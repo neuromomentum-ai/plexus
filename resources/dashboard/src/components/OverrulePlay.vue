@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { ApiError, get, post, remove } from '../api'
-import { foresightLines, historyLines, noteProblem, refusalWords } from '../evaluations/overrule'
+import { ALREADY, CHANGED, foresightLines, historyLines, noteProblem, refusalWords, shownOf } from '../evaluations/overrule'
 import type { OverruleAnswer, OverruleForesight, PlayDetail } from '../types'
 import { areaClass, errorClass, labelClass, noteClass } from './fields/style'
 
@@ -9,10 +9,15 @@ import { areaClass, errorClass, labelClass, noteClass } from './fields/style'
  * Setting the judge's flag aside on a play, and withdrawing it, for the play's panel of the evaluation's page; and the
  * play's earlier overrules, shown to every reader. `may` is the reader's ability to overrule: without it nothing is
  * read and only the history is shown. For a play the judge alone flagged it reads what an overrule would change as
- * the play is opened, and asks for a note; for an overruled play it reads what a withdrawal would change again before
- * a dialog asks. The server's refusal is the last word on everything else. After a write it emits `done` with what the
- * page says in its status line, and the page reads the evaluation and the play again; after a refusal, `refused`,
- * for the page to read them again too, since what the play may do has changed.
+ * the play is opened, and asks for a note; at the press it reads it once more, and sends nothing when that is a
+ * refusal, could not be read (a read that is refused is said as a write so answered is), is now a withdrawal's (said as already overruled), or would show something else than the form
+ * shows (the form then shows it and says so under the button, and a second press sends). For an overruled play it reads what a withdrawal would change again
+ * before a dialog asks. The server's refusal is the last word on everything else. After a write it emits `done` with
+ * what the page says in its status line, and the page reads the evaluation and the play again; after a refusal,
+ * `refused`, for the page to read them again too, since what the play may do has changed. A refusal is said as an
+ * alert with the focus on it: under the button that was pressed while the form stands, last in the section when
+ * something else has taken the form's place, and where the section was when there is none. A withdrawal's refusal is
+ * always said where the section was, whatever the section shows.
  */
 const props = defineProps<{ evaluation: number; play: PlayDetail; may: boolean }>()
 const emit = defineEmits<{ done: [said: string]; refused: [] }>()
@@ -29,6 +34,8 @@ const does = computed<'overrule' | 'withdraw' | null>(() => (!props.may ? null :
 const foresight = ref<OverruleForesight | null>(null)
 const reading = ref(false)
 const unread = ref(false)
+/** What the last failed read was: the status and body of the answer, for the press to say as a write so answered is said. */
+let failure: { status: number; body: unknown } | null = null
 // Each reading counts, so that the answer of one made for a play as it was before is let go.
 let readings = 0
 
@@ -60,6 +67,8 @@ const problemPresses = ref(0)
 /** What a refused write said, where the press was; keyed by `noticePresses` as the problem is. */
 const notice = ref<string | null>(null)
 const noticePresses = ref(0)
+/** Whose press the notice came from: only the overrule's own is said in the section; a withdrawal's stays where the section was. */
+const noticeOf = ref<'overrule' | 'withdraw'>('overrule')
 /** What a write did, said where the press was, until the next press. */
 const done = ref<string | null>(null)
 const busy = ref(false)
@@ -74,6 +83,27 @@ const heading = ref<HTMLElement | null>(null)
 const withdrawButton = ref<HTMLButtonElement | null>(null)
 /** A refusal is said once: not again under the sentence that the foresight, read again, shows in place of the controls. */
 const noticeShown = computed(() => (notice.value !== null && notice.value !== blocked.value ? notice.value : null))
+/** The section stands with its form: what a refusal of the press is said under. */
+const formStands = computed(() => does.value === 'overrule' && standing.value && !unread.value && blocked.value === null && fits.value !== null)
+/** The refusal of the overrule's own press, with the form standing. */
+const underButton = computed(() => noticeShown.value !== null && noticeOf.value === 'overrule' && formStands.value)
+/** The section stands, with something else in the form's place: the refusal is said last in it. */
+const inSection = computed(() => noticeShown.value !== null && noticeOf.value === 'overrule' && does.value === 'overrule' && standing.value && !formStands.value)
+/** Where the section was, or never stood: the refusal is said first, as it was before the section moved it. */
+const outside = computed(() => noticeShown.value !== null && !(noticeOf.value === 'overrule' && does.value === 'overrule' && standing.value))
+/** Where the refusal is drawn now: it moves as the play is read again, and the focus must move with it. */
+const noticePlace = computed(() => (outside.value ? 'outside' : inSection.value ? 'section' : underButton.value ? 'button' : null))
+
+watch(noticePlace, async (now, before) => {
+  // Before the DOM changes: whether the focus is on the sentence that is about to be drawn anew in another place.
+  const held = before !== null && now !== null && noticeBox.value !== null && document.activeElement === noticeBox.value
+
+  await nextTick()
+
+  if (held) {
+    noticeBox.value?.focus()
+  }
+})
 
 // The problem first, so that it is read before the line on the name.
 const described = computed(() => [fieldProblem.value !== null ? `${ids}-problem` : '', `${ids}-name`].filter((part) => part !== '').join(' '))
@@ -86,6 +116,7 @@ async function read(): Promise<void> {
   const mine = ++readings
   reading.value = true
   unread.value = false
+  failure = null
 
   try {
     const answer = await get<OverruleForesight>(`evaluations/${props.evaluation}/results/${props.play.id}/overrule`)
@@ -93,10 +124,11 @@ async function read(): Promise<void> {
     if (mine === readings) {
       foresight.value = answer
     }
-  } catch {
+  } catch (error) {
     if (mine === readings) {
       foresight.value = null
       unread.value = true
+      failure = error instanceof ApiError ? { status: error.status, body: error.body } : { status: 0, body: null }
     }
   } finally {
     if (mine === readings) {
@@ -152,6 +184,7 @@ async function wasRefused(message: string): Promise<void> {
   emit('refused')
   await read()
   notice.value = message
+  noticeOf.value = 'overrule'
   noticePresses.value++
   stateSaid.value = message === blocked.value
   await nextTick()
@@ -177,6 +210,72 @@ async function overrule(): Promise<void> {
   }
 
   busy.value = true
+  // What the form shows now: the press is stopped when what it would change, read again, is not this.
+  const shown = shownOf(fits.value)
+  await read()
+
+  // The play no longer offers an overrule (the page read it again meanwhile): the button is gone, with what stands in its place.
+  if (does.value !== 'overrule') {
+    busy.value = false
+    await nextTick()
+    const placed = stateBox.value ?? heading.value ?? withdrawButton.value
+    placed?.focus()
+
+    return
+  }
+
+  // The read succeeded, but its foresight is of the other kind (another overruled the play meanwhile): nothing is sent,
+  // and it is said as the server says it of a result already overruled, which also has the page read the play again.
+  if (!unread.value && fits.value === null) {
+    busy.value = false
+    await wasRefused(ALREADY)
+
+    return
+  }
+
+  // The press's read was refused (the ability taken away, the play gone, the session ended): said as the write would have
+  // said it, which also has the page read the play again.
+  if (failure !== null && [401, 403, 404, 419].includes(failure.status)) {
+    busy.value = false
+    await wasRefused(refusalWords(failure.status, failure.body))
+
+    return
+  }
+
+  // The read itself failed otherwise: its alert and "Try again" stand in the section, with the focus on them; the note stays for
+  // when the form returns.
+  if (fits.value === null) {
+    busy.value = false
+    await nextTick()
+    const placed = stateBox.value ?? heading.value
+    placed?.focus()
+
+    return
+  }
+
+  // A rule's sentence, or no name: it takes the form's place and is said as an alert.
+  if (blocked.value !== null) {
+    busy.value = false
+    stateSaid.value = true
+    noticePresses.value++
+    await nextTick()
+    stateBox.value?.focus()
+
+    return
+  }
+
+  // What the form shows would be something else: nothing is sent; the form shows it now, and says so under the button.
+  if (shownOf(fits.value) !== shown) {
+    busy.value = false
+    notice.value = CHANGED
+    noticeOf.value = 'overrule'
+    noticePresses.value++
+    stateSaid.value = false
+    await nextTick()
+    noticeBox.value?.focus()
+
+    return
+  }
 
   try {
     const answer = await post<OverruleAnswer>(`evaluations/${props.evaluation}/results/${props.play.id}/overrule`, { note: note.value })
@@ -308,6 +407,7 @@ async function leave(): Promise<void> {
 
   if (refusal !== null) {
     notice.value = refusal
+    noticeOf.value = 'withdraw'
     noticePresses.value++
     stateSaid.value = refusal === blocked.value
   }
@@ -365,16 +465,19 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
 </script>
 
 <template>
-  <!-- What a refused press came to stands outside what the play may do: a refusal can take that away (the ability to
-       overrule gone), and the sentence must stay where the press was, with the focus on it. -->
+  <!-- What a refused press came to is said in one of three places, by one element that takes the focus wherever it is
+       drawn: under the button that was pressed while the form stands; last in the section while something else has taken
+       the form's place; and, when there is no section (the ability to overrule gone, the play now offering the
+       withdrawal), where the section was, with the focus on it. A refusal of a withdrawal was not pressed in the form, and is
+       always said there. -->
   <div v-if="does !== null || done !== null || noticeShown !== null || shown || history.length > 0" class="flex min-w-0 flex-col gap-3.5">
     <p v-if="done !== null" ref="doneLine" tabindex="-1" class="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">{{ done }}</p>
-    <p v-if="noticeShown !== null" ref="noticeBox" :key="noticePresses" role="alert" tabindex="-1" :class="alertClass">{{ noticeShown }}</p>
+    <p v-if="outside" ref="noticeBox" :key="noticePresses" role="alert" tabindex="-1" :class="alertClass">{{ noticeShown }}</p>
 
     <section v-if="does === 'overrule' && standing" :aria-labelledby="`${ids}-heading`" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line px-3.5 pb-3.5 pt-3">
       <h3 :id="`${ids}-heading`" ref="heading" tabindex="-1" class="m-0 text-[15px] font-semibold leading-[22px]">Overrule the judge</h3>
 
-      <p v-if="reading" role="status" class="m-0 text-muted">Reading what this would change…</p>
+      <p v-if="reading && fits === null" role="status" class="m-0 text-muted">Reading what this would change…</p>
       <div v-else-if="unread" ref="stateBox" tabindex="-1" class="flex min-w-0 flex-col items-start gap-2">
         <p role="alert" :class="alertClass">{{ UNREAD }}</p>
         <button type="button" :class="secondary" @click="readAgain">Try again</button>
@@ -410,13 +513,15 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
         </div>
 
         <div class="flex min-w-0 flex-col items-end gap-1">
-          <button type="submit" :aria-disabled="busy ? 'true' : undefined" :aria-describedby="busy ? `${ids}-busy` : undefined" :class="primary">
+          <button type="submit" :aria-disabled="busy || reading ? 'true' : undefined" :aria-describedby="busy || reading ? `${ids}-busy` : undefined" :class="primary">
             Overrule this play
           </button>
-          <p v-if="busy" :id="`${ids}-busy`" role="status" :class="[noteClass, 'text-muted']">Recording the overrule…</p>
+          <p v-if="busy || reading" :id="`${ids}-busy`" role="status" :class="[noteClass, 'text-muted']">{{ reading ? 'Reading what this would change…' : 'Recording the overrule…' }}</p>
+          <p v-if="underButton" ref="noticeBox" :key="noticePresses" role="alert" tabindex="-1" :class="alertClass">{{ noticeShown }}</p>
         </div>
       </form>
 
+      <p v-if="inSection" ref="noticeBox" :key="noticePresses" role="alert" tabindex="-1" :class="alertClass">{{ noticeShown }}</p>
     </section>
 
     <div v-else-if="does === 'withdraw' && standing" class="flex min-w-0 flex-col items-start gap-2">

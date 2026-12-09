@@ -48,6 +48,21 @@ export function foresightLines(foresight: OverruleForesight): string[] {
   return [...groups, ...sentences]
 }
 
+/** The server's sentence for a result that is already overruled (`src/Evaluation/Overruling.php` says it for the 409), said by the page when its own read finds so before anything is sent. */
+export const ALREADY = 'That result is already overruled.'
+
+/** Said under the button when the foresight, read again at the press, would show something else than the form shows: nothing was sent. */
+export const CHANGED = 'This would now change something else. Nothing is recorded: read it above and press again.'
+
+/**
+ * Everything the form shows of a foresight: the name it would be recorded under, and its lines, in order. Two foresights
+ * give the same string exactly when the form would show the same; a group whose counts do not change is not shown, so it
+ * does not count. An array's JSON cannot give one string for two different sets of lines.
+ */
+export function shownOf(foresight: OverruleForesight): string {
+  return JSON.stringify([foresight.by, foresightLines(foresight)])
+}
+
 /** PHP's `trim()`: the server trims these characters only, so a no-break space is kept, and counted. */
 const trimmed = (text: string) => text.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '')
 
@@ -78,7 +93,7 @@ export function refusalWords(status: number, body: unknown, does: 'overrule' | '
   }
 
   if (status === 403) {
-    return FORBIDDEN
+    return does === 'overrule' ? FORBIDDEN : 'You may not withdraw an overrule.'
   }
 
   if (status === 404) {

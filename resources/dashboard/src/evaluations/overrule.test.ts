@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gate, GateGroup, OverruleEntry, OverruleForesight } from '../types'
-import { foresightLines, historyLines, noteProblem, refusalWords } from './overrule'
+import { ALREADY, CHANGED, foresightLines, historyLines, noteProblem, refusalWords, shownOf } from './overrule'
 
 const entry = (over: Partial<OverruleEntry> = {}): OverruleEntry => ({
   by: 'ada@example.com',
@@ -115,6 +115,48 @@ describe('foresightLines', () => {
   })
 })
 
+describe('shownOf', () => {
+  const answering = (over: Partial<GateGroup>) => group({ name: 'answering', passed: 20, total: 20, rate: 1, ok: true, ...over })
+  const withAnswering = (over: Partial<GateGroup>): OverruleForesight => {
+    const base = foresight()
+
+    return { ...base, gate: { before: base.gate!.before, after: gate([group({ passed: 14, rate: 14 / 15, ok: true }), answering(over)], true) } }
+  }
+
+  it('is equal for two foresights that differ only in a group whose counts do not change', () => {
+    expect(shownOf(withAnswering({ threshold: 0.5, rate: 0.99 }))).toBe(shownOf(foresight()))
+  })
+
+  it('differs when a changing group count differs', () => {
+    const base = foresight()
+    const other: OverruleForesight = { ...base, gate: { before: base.gate!.before, after: gate([group({ passed: 13, rate: 13 / 15 }), answering({})]) } }
+
+    expect(shownOf(other)).not.toBe(shownOf(base))
+  })
+
+  it('differs when the evaluation sentence, the version sentence or the name differs', () => {
+    expect(shownOf(foresight({ evaluation: 'The evaluation would still not pass.' }))).not.toBe(shownOf(foresight()))
+    expect(shownOf(foresight({ version: 'Version 4 would stay as it is.' }))).not.toBe(shownOf(foresight()))
+    expect(shownOf(foresight({ by: 'bo@example.com' }))).not.toBe(shownOf(foresight({ by: 'ada@example.com' })))
+  })
+
+  it('cannot give one string for two different sets of lines', () => {
+    expect(shownOf(foresight({ gate: null, evaluation: 'a', version: 'b' }))).not.toBe(shownOf(foresight({ gate: null, evaluation: 'a","b', version: null })))
+  })
+})
+
+describe('CHANGED', () => {
+  it('is the sentence of a foresight that changed before the press', () => {
+    expect(CHANGED).toBe('This would now change something else. Nothing is recorded: read it above and press again.')
+  })
+})
+
+describe('ALREADY', () => {
+  it("is the server's own sentence for a result that is already overruled", () => {
+    expect(ALREADY).toBe('That result is already overruled.')
+  })
+})
+
 describe('noteProblem', () => {
   it('asks for a note that is empty, or only blanks', () => {
     for (const text of ['', '   ', '\n\t \r\n']) {
@@ -156,7 +198,8 @@ describe('refusalWords', () => {
     expect(refusalWords(419, { message: 'CSRF token mismatch.' })).toBe('Your session has ended: reload the page to overrule.')
     expect(refusalWords(419, null, 'withdraw')).toBe('Your session has ended: reload the page to withdraw the overrule.')
     expect(refusalWords(403, { message: 'Forbidden.' })).toBe('You may not overrule the judge.')
-    expect(refusalWords(403, null, 'withdraw')).toBe('You may not overrule the judge.')
+    expect(refusalWords(403, null, 'withdraw')).toBe('You may not withdraw an overrule.')
+    expect(refusalWords(403, { message: 'Anything the server says.' }, 'withdraw')).toBe('You may not withdraw an overrule.')
   })
 
   it('says a play that is gone', () => {

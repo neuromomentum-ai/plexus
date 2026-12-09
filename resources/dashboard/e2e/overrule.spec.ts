@@ -23,6 +23,7 @@ const NOTE = `The reply is the fixed text, and it is the right one.\n<b>bold</b>
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MISSED_CHECKS = 'That result failed the case\'s own checks, and only a miss by the judge\'s flag alone may be overruled.'
 const NAMELESS = 'Your name could not be read, so the overrule cannot be recorded.'
+const CHANGED = 'This would now change something else. Nothing is recorded: read it above and press again.'
 const STILL_ANSWERS = 'answers now, though its latest evaluation did not pass: once retired it needs a new pass.'
 const STAYS_ACTIVE = `Version 1 ${STILL_ANSWERS}`
 const EARLIER = 'Overruled by bo@example.com on 29 Nov 2026, and withdrawn by ada@example.com on 29 Nov 2026.'
@@ -607,7 +608,9 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   // What follows routes the demo's evaluation 1 of `decide` (whose answering-1 the judge alone flagged in its third play):
   // the play, what an overrule would change and the writes are answered here, so that what the play may do changes
   // between the read and the press, as when another tab, or another person, acted first.
-  type World = { may: boolean; overruled: boolean; deletes: number; posts: number }
+  // `evaluation`: the sentence the overrule's GET answers (default: "The evaluation would pass."); `gets`: how many of
+  // those GETs were answered; `failGets`: how many of the next ones fail, with `failStatus` (500 by default); `gate`: what the GET answers as the gate; `hold`: a GET waits for it when set.
+  type World = { may: boolean; overruled: boolean; deletes: number; posts: number; refusal?: string | null; evaluation?: string; gets?: number; failGets?: number; failStatus?: number; gate?: object | null; hold?: Promise<void> }
 
   async function routed(page: Page, world: World, write: (world: World) => { status: number; message: string }): Promise<void> {
     await page.setViewportSize({ width: 375, height: 1400 })
@@ -632,14 +635,23 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await page.route(/\/api\/evaluations\/1\/results\/\d+\/overrule$/, async (route) => {
       const method = route.request().method()
       if (method === 'GET') {
+        world.gets = (world.gets ?? 0) + 1
+        if (world.hold !== undefined) {
+          await world.hold
+        }
         if (!world.may) {
           return route.fulfill({ status: 403, json: { message: 'Forbidden.' } })
+        }
+        if ((world.failGets ?? 0) > 0) {
+          world.failGets = (world.failGets ?? 0) - 1
+
+          return route.fulfill({ status: world.failStatus ?? 500, json: { message: 'Server Error' } })
         }
 
         return route.fulfill({
           json: world.overruled
             ? { does: 'withdraw', refusal: null, by: 'ada@example.com', gate: null, evaluation: 'The evaluation would no longer pass.', version: null }
-            : { does: 'overrule', refusal: null, by: 'ada@example.com', gate: null, evaluation: 'The evaluation would pass.', version: null },
+            : { does: 'overrule', refusal: world.refusal ?? null, by: 'ada@example.com', gate: world.gate ?? null, evaluation: world.evaluation ?? 'The evaluation would pass.', version: null },
         })
       }
       if (method === 'DELETE') {
@@ -653,6 +665,274 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     })
     await page.goto('/plexus/evaluations/1')
   }
+
+  const box = async (locator: Locator) => (await locator.boundingBox())!
+
+  test('a refused overrule is said under the button that was pressed, and holds the focus', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    const said = page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    await expect(sectionOf(page).getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
+    const button = await box(overruleOf(page))
+    expect((await box(said)).y).toBeGreaterThanOrEqual(button.y + button.height - 0.5)
+    await expect(fieldOf(page)).toHaveValue('Because.')
+    expect(await sideways(page), `past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
+    expect(world.posts).toBe(1)
+  })
+
+  test('a refused overrule whose form gave way to a sentence is said in the section, under that sentence', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    const running = 'The evaluation is still running; wait until it has finished.'
+    await routed(page, world, (w) => {
+      w.refusal = running
+
+      return { status: 409, message: 'That result is already overruled.' }
+    })
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    const other = sectionOf(page).getByText(running, { exact: true })
+    const said = sectionOf(page).getByRole('alert').filter({ hasText: 'That result is already overruled.' })
+    await expect(other).toBeVisible()
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    const above = await box(other)
+    expect((await box(said)).y).toBeGreaterThanOrEqual(above.y + above.height - 0.5)
+    await expect(fieldOf(page)).toHaveCount(0)
+    expect(world.posts).toBe(1)
+  })
+
+  test('a long refusal under the button wraps inside the section at the width of a phone', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    const long = `${'The rule that refuses this is long and says so at length. '.repeat(4)}${'Unbroken'.repeat(10)}`
+    await routed(page, world, () => ({ status: 409, message: long }))
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    const said = sectionOf(page).getByRole('alert').filter({ hasText: 'Unbroken' })
+    await expect(said).toBeVisible()
+    const around = await box(sectionOf(page))
+    const inside = await box(said)
+    expect(inside.x).toBeGreaterThanOrEqual(around.x)
+    expect(inside.x + inside.width).toBeLessThanOrEqual(around.x + around.width + 0.5)
+    expect(await sideways(page), `past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
+    await scanAt(page, said)
+  })
+
+  test('a foresight that changed before the press stops it, says so under the button, and the second press sends', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(sectionOf(page).getByText('The evaluation would pass.', { exact: true })).toBeVisible()
+    world.evaluation = 'The evaluation would still not pass.'
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    const said = sectionOf(page).getByRole('alert').filter({ hasText: CHANGED })
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    const button = await box(overruleOf(page))
+    expect((await box(said)).y).toBeGreaterThanOrEqual(button.y + button.height - 0.5)
+    await expect(sectionOf(page).getByText('The evaluation would still not pass.', { exact: true })).toBeVisible()
+    await expect(sectionOf(page).getByText('The evaluation would pass.', { exact: true })).toHaveCount(0)
+    await expect(fieldOf(page)).toHaveValue('Because.')
+    expect(world.posts).toBe(0)
+
+    await overruleOf(page).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
+    await expect(said).toHaveCount(0)
+    expect(world.posts).toBe(1)
+  })
+
+  test('a foresight that turned into a refusal before the press takes the form\'s place, as an alert, and nothing is sent', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    const running = 'The evaluation is still running; wait until it has finished.'
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(fieldOf(page)).toBeVisible()
+    world.refusal = running
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    const said = sectionOf(page).getByRole('alert').filter({ hasText: running })
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    await expect(fieldOf(page)).toHaveCount(0)
+    expect(world.posts).toBe(0)
+  })
+
+  test('a foresight that cannot be read again before the press sends nothing, and Try again brings the form back with the note', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(fieldOf(page)).toBeVisible()
+    world.failGets = 1
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    await expect(sectionOf(page).getByRole('alert').filter({ hasText: 'What this would change could not be read.' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    // The focus is on the block that holds the failed read's alert and its button.
+    await expect(sectionOf(page).locator('div[tabindex="-1"]').filter({ has: page.getByRole('button', { name: 'Try again' }) })).toBeFocused()
+    expect(world.posts).toBe(0)
+
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(fieldOf(page)).toBeVisible()
+    await expect(fieldOf(page)).toHaveValue('Because.')
+    expect(world.posts).toBe(0)
+  })
+
+  test('an overrule pressed on a play another has overruled meanwhile sends nothing, says it is already overruled, and offers the withdrawal', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(fieldOf(page)).toBeVisible()
+    await fieldOf(page).fill('Because.')
+    world.overruled = true
+
+    await overruleOf(page).click()
+
+    const said = page.getByRole('alert').filter({ hasText: 'That result is already overruled.' })
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    await expect(fieldOf(page)).toHaveCount(0)
+    await expect(withdrawOf(page)).toBeVisible()
+    await expect(said).toBeFocused()
+    expect(world.posts).toBe(0)
+  })
+
+  test('an overrule pressed after the ability was taken away sends nothing and says so', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(fieldOf(page)).toBeVisible()
+    await fieldOf(page).fill('Because.')
+    world.may = false
+
+    await overruleOf(page).click()
+
+    const said = page.getByRole('alert').filter({ hasText: 'You may not overrule the judge.' })
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    await expect(overruleOf(page)).toHaveCount(0)
+    expect(world.posts).toBe(0)
+  })
+
+  test('an overrule pressed after the session ended sends nothing and says so', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(fieldOf(page)).toBeVisible()
+    await fieldOf(page).fill('Because.')
+    // The press's read, and the one the refusal has the page make after it.
+    world.failGets = 2
+    world.failStatus = 401
+
+    await overruleOf(page).click()
+
+    const said = page.getByRole('alert').filter({ hasText: 'Your session has ended: reload the page to overrule.' })
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    expect(world.posts).toBe(0)
+  })
+
+  test('while the refused press is read again the form stays, says so under the button, and the button is disabled', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    let release: () => void = () => undefined
+    await routed(page, world, (w) => {
+      w.hold = new Promise<void>((resolve) => {
+        release = resolve
+      })
+
+      return { status: 500, message: 'Server Error' }
+    })
+    await expect(fieldOf(page)).toBeVisible()
+    await fieldOf(page).fill('Because.')
+
+    await overruleOf(page).click()
+
+    // The POST was refused; the read that follows it is held.
+    await expect(sectionOf(page).getByText('Reading what this would change…', { exact: true })).toBeVisible()
+    await expect(overruleOf(page)).toHaveAttribute('aria-disabled', 'true')
+    await expect(fieldOf(page)).toHaveValue('Because.')
+    expect(world.posts).toBe(1)
+
+    release()
+    const said = sectionOf(page).getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    const button = await box(overruleOf(page))
+    expect((await box(said)).y).toBeGreaterThanOrEqual(button.y + button.height - 0.5)
+  })
+
+  test('a foresight that changed only in a group the form does not show does not stop the press', async ({ page }) => {
+    const group = (name: string, passed: number, total: number, threshold: number) => ({ name, kind: null, passed, total, rate: passed / total, threshold, ok: true })
+    const gateOf = (threshold: number) => ({
+      before: { passed: false, errors: 0, failed: 0, groups: [group('declining', 14, 15, 0.9), group('answering', 20, 20, 0.5)] },
+      after: { passed: true, errors: 0, failed: 0, groups: [group('declining', 15, 15, 0.9), group('answering', 20, 20, threshold)] },
+    })
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0, gate: gateOf(0.5) }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(sectionOf(page).getByText('declining 15 of 15', { exact: false })).toBeVisible()
+    await expect(sectionOf(page).getByText('answering', { exact: false })).toHaveCount(0)
+    world.gate = gateOf(0.7)
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    await expect(page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: CHANGED })).toHaveCount(0)
+    expect(world.posts).toBe(1)
+  })
+
+  test('an unchanged foresight is read again and the overrule is sent once', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    let readsAtPost = -1
+    await routed(page, world, (w) => {
+      readsAtPost = w.gets ?? 0
+
+      return { status: 500, message: 'Server Error' }
+    })
+    await expect(fieldOf(page)).toBeVisible()
+    const before = world.gets ?? 0
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    await expect(page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
+    expect(world.posts).toBe(1)
+    expect(readsAtPost).toBe(before + 1)
+  })
+
+  test('the form stays while it is read again', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
+    await expect(fieldOf(page)).toBeVisible()
+    let release: () => void = () => undefined
+    world.hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+
+    const field = await fieldOf(page).elementHandle()
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    await expect(sectionOf(page).getByText('Reading what this would change…', { exact: true })).toBeVisible()
+    await expect(fieldOf(page)).toBeVisible()
+    await expect(fieldOf(page)).toHaveValue('Because.')
+    expect(await field!.evaluate((element) => element.isConnected)).toBe(true)
+    await expect(overruleOf(page)).toHaveAttribute('aria-disabled', 'true')
+    expect(world.posts).toBe(0)
+
+    release()
+    await expect(page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
+    expect(world.posts).toBe(1)
+  })
 
   test('a withdrawal refused because another withdrew first closes the dialog and says why where the press was, and sends no second', async ({ page }) => {
     const world: World = { may: true, overruled: true, deletes: 0, posts: 0 }
@@ -675,6 +955,45 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(fieldOf(page)).toBeVisible()
     await expect(withdrawOf(page)).toHaveCount(0)
     expect(world.deletes).toBe(1)
+    // It was not pressed in the overrule's form: it stays where the section was, above the section, and keeps the focus.
+    await expect(sectionOf(page).getByRole('alert').filter({ hasText: 'there is nothing to withdraw.' })).toHaveCount(0)
+    expect((await box(said)).y + (await box(said)).height).toBeLessThanOrEqual((await box(sectionOf(page))).y + 0.5)
+    await expect(said).toBeFocused()
+  })
+
+  test('an overrule refused whose play is then read as overruled moves its sentence out of the section and keeps the focus', async ({ page }) => {
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    await routed(page, world, (w) => {
+      w.overruled = true
+
+      return { status: 409, message: 'That result is already overruled.' }
+    })
+    // What the foresight says does not follow the play, and the page's reading of the play again comes late: the sentence
+    // is first said under the button (inside the section), then the play is read as overruled and the section goes.
+    await page.route(/\/api\/evaluations\/1\/results\/\d+\/overrule$/, async (route) => {
+      if (route.request().method() !== 'GET') {
+        return route.fallback()
+      }
+
+      return route.fulfill({ json: { does: 'overrule', refusal: null, by: 'ada@example.com', gate: null, evaluation: 'The evaluation would pass.', version: null } })
+    })
+    await page.route(/\/api\/evaluations\/1\/results\/\d+$/, async (route) => {
+      if (world.posts > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 600))
+      }
+      await route.fallback()
+    })
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+
+    const said = page.getByRole('alert').filter({ hasText: 'That result is already overruled.' })
+    await expect(sectionOf(page).getByRole('alert').filter({ hasText: 'That result is already overruled.' })).toBeVisible()
+    await expect(said).toBeFocused()
+    await expect(sectionOf(page)).toHaveCount(0)
+    await expect(said).toBeVisible()
+    await expect(said).toBeFocused()
+    expect(world.posts).toBe(1)
   })
 
   test('an overrule refused because the ability was taken away says so where the press was, and holds the focus', async ({ page }) => {
@@ -706,7 +1025,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await withdrawOf(page).click()
     await page.getByRole('button', { name: 'Withdraw it' }).click()
 
-    const said = page.getByRole('alert').filter({ hasText: 'You may not overrule the judge.' })
+    const said = page.getByRole('alert').filter({ hasText: 'You may not withdraw an overrule.' })
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(said).toBeVisible()
     await expect(said).toBeFocused()

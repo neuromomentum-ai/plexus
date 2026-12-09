@@ -1402,6 +1402,21 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- A version stores a node\'s empty settings, an empty knowledge, an empty layout, an empty host (its components) and the empty `groups` of its mark\'s gate as `{}`; a position and the mark\'s copy of a gate keep `1.0`, while a number in a graph, in the knowledge or in a skill is stored as before, since a version\'s hash does not see a number\'s type. No stored version is rewritten, no hash moves and there is no migration, so a host that reads a version\'s raw columns may see `{}` where it saw `[]`, and `1.0` where it saw `1` in a `layout` or `evaluation` column written since.', $this->page('CHANGELOG.md'));
     }
 
+    public function test_the_changelog_says_how_the_dashboard_overrules_since_the_last_release()
+    {
+        // Fails without: the changelog's line that tells of the overrule's form in the dashboard. Held on the whole
+        // page, since a release moves the line from Unreleased under its own heading.
+        $changelog = $this->page('CHANGELOG.md');
+
+        $this->assertStringContainsString('"Overrule this play" reads what the overrule would change once more before it sends', $changelog);
+        $this->assertStringContainsString('"This would now change something else. Nothing is recorded: read it above and press again."', $changelog);
+        // The note is said to stay in the field only where there is a field: at the stop for a changed foresight.
+        $this->assertStringContainsString('the form then stays with the note in it, shows what would change now and says', $changelog);
+        $this->assertStringNotContainsString('meanwhile; the note stays in the field', $changelog);
+        $this->assertStringContainsString('A refusal of an overrule is said under the button that was pressed', $changelog);
+        $this->assertStringContainsString('a refused withdrawal says "You may not withdraw an overrule."', $changelog);
+    }
+
     public function test_the_changelog_says_what_a_run_stores()
     {
         $this->assertStringContainsString('- A run\'s and a step\'s `input` and `output`, a message\'s `tool_calls`, a thread\'s `meta` and an entry\'s `data` keep a whole number written `1.0` and store an empty `input` of a run, an empty `output` of a run or of a step, an empty `meta`, an empty `data` that a host writes into an entry, a tool call\'s empty `arguments` and a tool step\'s empty `arguments` as `{}` (a step that was given nothing stores no input), and an evaluation result\'s copy of a run\'s output stores a tool call\'s empty `arguments` as `{}` as the run\'s own output does; a skill\'s `tools` stays a list. A row stored before is not rewritten by the package, and there is no migration, so a host that reads these raw columns may see `{}` where it saw `[]` and `1.0` where it saw `1` in rows written since, and a table holds both forms. A host\'s code that reads `$run->output`, `$run->input`, a step, `$message->tool_calls`, `$thread->meta` or `$entry->data` by type gets a float where a whole float was given and it read an integer back; an integer stays an integer. A queued run plays its input as it was stored, which is now as it was given (a run queued before this release keeps what it was stored with), so a whole float in it (`10.0`) no longer matches a condition\'s whole number (`equals: 10`, `in`), as a direct run never did. The dashboard\'s JSON of a run and the request the package\'s own history builds for the next turn do not change; a host\'s own history builder that reads a run\'s `input` and `output` reads them as every reader now does (a whole float as a float, everything else as before).', $this->page('CHANGELOG.md'));
@@ -2003,6 +2018,41 @@ class DocumentationTest extends TestCase
         $sentence = 'A reason of only blanks (spaces, tabs, line breaks) is read as none, as an empty one is. A real reason is shown as the host wrote it.';
         $this->assertStringContainsString($sentence, $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString($sentence, $this->page('docs/guides/evaluating.md'));
+    }
+
+    public function test_the_page_says_the_sentence_of_a_refused_withdrawal_as_the_dashboard_does()
+    {
+        // Fails without: the withdrawal's sentence in docs/guides/evaluating.md, or the 403 branch of refusalWords in resources/dashboard/src/evaluations/overrule.ts.
+        $sentence = 'You may not withdraw an overrule.';
+
+        $this->assertStringContainsString($sentence, $this->page('resources/dashboard/src/evaluations/overrule.ts'));
+        $this->assertStringContainsString('"'.$sentence.'"', $this->between('**The withdrawal.**', "\n\n", 'docs/guides/evaluating.md'));
+    }
+
+    public function test_the_page_says_where_a_refusal_of_an_overrule_is_said()
+    {
+        // Fails without: the last sentence of the paragraph "**The overrule.**" in docs/guides/evaluating.md.
+        $part = $this->between('**The overrule.**', "\n\n", 'docs/guides/evaluating.md');
+
+        $this->assertStringContainsString('A refusal is said under the button that was pressed, as an alert, with the focus on it, and what the play may do is read again;', $part);
+        $this->assertStringContainsString('when that takes the form away the refusal stands in the section under the sentence that took its place, and when the section itself is gone, where it was.', $part);
+        $this->assertStringNotContainsString('said where the press was, as an alert', $part);
+    }
+
+    public function test_the_page_says_the_overrule_reads_again_before_it_is_sent()
+    {
+        // Fails without: the sentences after the first of the paragraph "**The overrule.**" in docs/guides/evaluating.md, or CHANGED in resources/dashboard/src/evaluations/overrule.ts.
+        $part = $this->between('**The overrule.**', "\n\n", 'docs/guides/evaluating.md');
+        $changed = 'This would now change something else. Nothing is recorded: read it above and press again.';
+
+        $this->assertStringContainsString("'".$changed."'", $this->page('resources/dashboard/src/evaluations/overrule.ts'));
+        $this->assertStringContainsString('Before it is sent the page reads once more what the overrule would change; when that is no longer what the form shows, nothing is sent, the form shows what it would change now and says "'.$changed.'"; ', $part);
+        $this->assertStringContainsString('a refusal read then takes the form\'s place, and a read that fails says "What this would change could not be read." with "Try again", the note kept; a play another has overruled meanwhile says "That result is already overruled." and offers the withdrawal.', $part);
+        // The page says the server's own sentence for it: both hold it.
+        $this->assertStringContainsString("'That result is already overruled.'", $this->page('resources/dashboard/src/evaluations/overrule.ts'));
+        $this->assertStringContainsString("'That result is already overruled.'", $this->page('src/Evaluation/Overruling.php'));
+        $this->assertStringContainsString('A read that is refused (the ability taken away, the play gone, the session ended) says what a write so answered says.', $part);
+        $this->assertStringContainsString('"Overrule this play" sends a `POST` to the same address with `{"note": "…"}`. Before it is sent', $part);
     }
 
     public function test_the_canvas_part_quotes_the_words_of_the_edit_bar_the_keys_and_the_drawing_as_the_code_says_them()

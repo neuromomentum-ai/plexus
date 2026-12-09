@@ -437,6 +437,36 @@ class OverrulingTest extends TestCase
         $this->fail('The write was made.');
     }
 
+    // Fails without: overrule() checks the note before the transaction, so a bad note on a play that may not be overruled says the note's sentence
+    public function test_a_play_that_may_not_be_overruled_says_its_own_sentence_before_a_bad_notes()
+    {
+        $evaluation = $this->passedCleanly();
+        $result = $this->resultOf($evaluation);
+        $before = $this->snapshot($evaluation);
+        $own = $this->overruling()->whyNot($evaluation, $result);
+        $this->assertSame('That result passed; there is nothing to overrule.', $own);
+
+        foreach (['', " \n\t ", str_repeat('é', 2001)] as $note) {
+            $this->assertSame($own, $this->refusedWith(fn () => $this->overruling()->overrule($evaluation, $result, 'gedas', $note)));
+        }
+        $this->assertSame($before, $this->snapshot($evaluation));
+
+        // Guard, passes at once: the name is still asked first of all.
+        $this->assertSame('Your name could not be read, so the overrule cannot be recorded.', $this->refusedWith(fn () => $this->overruling()->overrule($evaluation, $result, ' ', '')));
+    }
+
+    // Guard, passes at once: a play that may be overruled still says the note's sentence, and nothing changes.
+    public function test_a_bad_note_on_a_play_that_may_be_overruled_says_the_notes_sentence_and_changes_nothing()
+    {
+        $evaluation = $this->flaggedByTheJudge();
+        $result = $this->resultOf($evaluation);
+        $before = $this->snapshot($evaluation);
+
+        $this->assertSame(Overruling::NO_NOTE, $this->refusedWith(fn () => $this->overruling()->overrule($evaluation, $result, 'gedas', ' ')));
+        $this->assertSame('The note is too long: 2000 characters at most.', $this->refusedWith(fn () => $this->overruling()->overrule($evaluation, $result, 'gedas', str_repeat('é', 2001))));
+        $this->assertSame($before, $this->snapshot($evaluation));
+    }
+
     public function test_the_engine_decides_what_a_note_and_a_name_may_be()
     {
         $evaluation = $this->flaggedByTheJudge();
@@ -1071,6 +1101,31 @@ class OverrulingTest extends TestCase
             Evaluation::whereKey($evaluation->getKey())->update(['status' => $status]);
             $this->assertNull($evaluation->fresh()->overruledLine(), $status);
         }
+    }
+
+    // Fails without: overrules() loads every column of each overruled result (select *)
+    public function test_overrules_asks_the_database_only_for_the_columns_it_gives()
+    {
+        $evaluation = $this->flaggedByTheJudge();
+        $this->overruling()->overrule($evaluation, $this->resultOf($evaluation), 'gedas', 'Fine.');
+
+        $selects = [];
+        DB::listen(function (QueryExecuted $query) use (&$selects) {
+            if (str_starts_with(strtolower($query->sql), 'select') && str_contains($query->sql, 'plexus_evaluation_results')) {
+                $selects[] = $query->sql;
+            }
+        });
+        $overrules = $evaluation->fresh()->overrules();
+
+        $this->assertCount(1, $selects);
+        $this->assertDoesNotMatchRegularExpression('/select\s+\*|\.\*/i', $selects[0]);
+        foreach (['case_id', 'run_index', 'overruled_by', 'overruled_at', 'overrule_note'] as $column) {
+            $this->assertStringContainsString($column, preg_split('/\sfrom\s/i', $selects[0])[0]);
+        }
+        $this->assertCount(1, $overrules);
+        $this->assertSame(['at', 'by', 'case_id', 'note', 'run_index'], collect(array_keys($overrules[0]))->sort()->values()->all());
+        $this->assertSame(['answering-1', 1, 'gedas', 'Fine.'], [$overrules[0]['case_id'], $overrules[0]['run_index'], $overrules[0]['by'], $overrules[0]['note']]);
+        $this->assertInstanceOf(CarbonInterface::class, $overrules[0]['at']);
     }
 
     public function test_overrules_that_did_not_decide_the_gate_are_listed_by_case_and_run_and_not_needed()

@@ -253,6 +253,12 @@ class Prune extends Command
      * evaluation of each version one of them passed: kept alone, an old overruled pass would outlive the later
      * failure that took its mark, and the next reconcile would mark the version by it again.
      *
+     * That one is the latest that counts under the flow's case set as it stands. When the flow's set has been replaced
+     * (or removed) since an overruled pass was played, nothing of that pass's own set counts, and the later failure
+     * would go by age while the pass stays, to count again, with the failure gone, the day the old set is given back:
+     * so for an overruled pass whose cases hash is not its flow's now, every evaluation of the same version, version
+     * hash and cases hash that ended at or after it is kept too. Compared as stored; no set is read for it.
+     *
      * @param  array<int, array{0: Flow, 1: array{0: ?CaseSet, 1: ?list<string>}}>  $reads
      * @return list<int>
      */
@@ -271,7 +277,35 @@ class Prune extends Command
             ->map(fn (Version $version) => $this->latestCounting($version, $reads)?->getKey())
             ->filter()->all();
 
-        return [...$ids, ...$latest];
+        return [...$ids, ...$latest, ...$this->endedLaterOnAReplacedSet($ids)];
+    }
+
+    /**
+     * For each overruled pass whose cases hash is not its flow's now, the evaluations of its version, version hash and
+     * cases hash that ended (passed or failed) at or after it, the pass itself among them. Hashes as stored, no set read.
+     *
+     * @param  list<int>  $overruled
+     * @return list<int>
+     */
+    private function endedLaterOnAReplacedSet(array $overruled): array
+    {
+        $passes = Evaluation::query()->whereIn('id', $overruled)->where('status', 'passed')->whereNotNull('finished_at')
+            ->get(['id', 'flow_id', 'version_id', 'version_hash', 'cases_hash', 'finished_at']);
+        $current = Flow::query()->whereIn('id', $passes->pluck('flow_id')->unique()->values())->pluck('cases_hash', 'id');
+
+        $kept = [];
+        foreach ($passes as $pass) {
+            $now = $current[$pass->flow_id] ?? null;
+            if ($pass->cases_hash === $now) {
+                continue;
+            }
+            $later = Evaluation::query()->where('version_id', $pass->version_id)->where('version_hash', $pass->version_hash)
+                ->where('cases_hash', $pass->cases_hash)->whereIn('status', ['passed', 'failed'])
+                ->whereNotNull('finished_at')->where('finished_at', '>=', $pass->finished_at)->pluck('id');
+            array_push($kept, ...$later->map(fn ($id) => (int) $id)->all());
+        }
+
+        return $kept;
     }
 
     /**

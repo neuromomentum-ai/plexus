@@ -373,7 +373,7 @@ class Evaluation extends Model
      */
     public function overrules(): array
     {
-        return $this->results()->whereNotNull('overruled_at')->get()
+        return $this->results()->whereNotNull('overruled_at')->get(['case_id', 'run_index', 'overruled_by', 'overruled_at', 'overrule_note'])
             ->sort(fn (EvaluationResult $a, EvaluationResult $b) => strcmp($a->case_id, $b->case_id) ?: $a->run_index <=> $b->run_index)
             ->map(fn (EvaluationResult $result) => [
                 'case_id' => $result->case_id,

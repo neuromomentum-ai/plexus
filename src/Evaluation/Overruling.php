@@ -88,25 +88,27 @@ final class Overruling
      * evaluation that now passes is passed and settles its version. The rules are asked again inside the transaction,
      * with the result's row locked, so of two overrules of one result at once one is made and the other refused.
      * The name is shaped as {@see Actor} shapes one (trimmed and cut to the column) and the note is kept trimmed;
-     * a name of blanks alone and a note {@see whyNotNoted()} refuses are refused before anything is read.
+     * a name of blanks alone is refused before anything is read; a note {@see whyNotNoted()} refuses is refused after
+     * the play's own rules, so a play that may not be overruled says its own sentence first, and before anything is written.
      *
      * @return array{before: array, after: array, status: string, changed: bool, settled: ?string, said: string}
      *
-     * @throws OverruleRefused with whyNot()'s sentence when the result may not be overruled, or the name's or the
+     * @throws OverruleRefused with the name's sentence, else whyNot()'s when the result may not be overruled, else the
      *                         note's; nothing is changed
      */
     public function overrule(Evaluation $evaluation, EvaluationResult $result, string $by, string $note): array
     {
         $by = Actor::named($by) ?? throw new OverruleRefused(self::NO_NAME);
         $note = trim($note);
-        $unfit = $this->whyNotNoted($note);
-        if ($unfit !== null) {
-            throw new OverruleRefused($unfit);
-        }
 
         [$before, $after, $changed] = $this->connection()->transaction(function () use ($evaluation, $result, $by, $note) {
             $result = $this->lock($evaluation, $result);
             $set = $this->allowed($this->asked($evaluation, $result));
+            // After the play's own rules, so a play that may not be overruled says its own sentence; before any write.
+            $unfit = $this->whyNotNoted($note);
+            if ($unfit !== null) {
+                throw new OverruleRefused($unfit);
+            }
             $before = $evaluation->regate($set);
 
             $result->update(['overruled_at' => now(), 'overruled_by' => $by, 'overrule_note' => $note]);

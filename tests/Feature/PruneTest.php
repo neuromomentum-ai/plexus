@@ -773,6 +773,51 @@ class PruneTest extends TestCase
         $this->assertNull($this->version->fresh()->passed_at);
     }
 
+    // Fails without: overruledEvaluations() keeps the latest counting evaluation under the flow's CURRENT set, so a later failure on the overruled pass's own replaced set is kept by nothing and goes by age
+    public function test_a_replaced_case_set_does_not_let_prune_forget_the_later_failure_of_an_overruled_pass()
+    {
+        $this->travelTo('2026-01-01 10:00:00');
+        $this->withCases();
+        $overruled = $this->evaluated('passed', now(), now());
+        $overruled->results()->first()->update(['overruled_at' => now(), 'overruled_by' => 'ada', 'overrule_note' => 'The reply is right.']);
+        $failed = $this->evaluated('failed', now()->addHour(), now()->addHour());
+        // The flow's cases replaced by another set: the hash stored on both evaluations is no longer the flow's.
+        $this->app->make(Plexus::class)->cases('decide', ['runs' => 2] + json_decode(file_get_contents(__DIR__.'/../fixtures/decide.cases.json'), true));
+        $this->assertNotSame($overruled->cases_hash, $this->version->flow->fresh()->cases_hash);
+
+        $this->travel(91)->days();
+        $this->artisan('plexus:prune')
+            ->expectsOutput('Deleted 0 evaluation(s) with their results.')
+            ->assertExitCode(0);
+
+        $this->assertNotNull(Evaluation::find($overruled->id));
+        $this->assertNotNull(Evaluation::find($failed->id), 'The later failure of an overruled pass, on the set it was overruled under, was deleted.');
+        // The old set given back: the pass counts again, and the failure still contradicts it.
+        $this->withCases();
+        $this->assertSame($overruled->cases_hash, $this->version->flow->fresh()->cases_hash);
+        $this->assertNull($this->version->fresh()->reconcile());
+        $this->assertNull($this->version->fresh()->passed_at);
+    }
+
+    // Guard, passes at once: an overruled pass with no later evaluation keeps nothing more when the set was replaced.
+    public function test_an_overruled_pass_with_no_later_evaluation_keeps_nothing_more_when_the_case_set_was_replaced()
+    {
+        $this->travelTo('2026-01-01 10:00:00');
+        $this->withCases();
+        $earlier = $this->evaluated('failed', now()->subHour(), now()->subHour());
+        $overruled = $this->evaluated('passed', now(), now());
+        $overruled->results()->first()->update(['overruled_at' => now(), 'overruled_by' => 'ada', 'overrule_note' => 'The reply is right.']);
+        $this->app->make(Plexus::class)->cases('decide', ['runs' => 2] + json_decode(file_get_contents(__DIR__.'/../fixtures/decide.cases.json'), true));
+
+        $this->travel(91)->days();
+        $this->artisan('plexus:prune')
+            ->expectsOutput('Deleted 1 evaluation(s) with their results.')
+            ->assertExitCode(0);
+
+        $this->assertNotNull(Evaluation::find($overruled->id));
+        $this->assertNull(Evaluation::find($earlier->id));
+    }
+
     public function test_an_empty_or_null_overrule_history_is_no_history_to_prune()
     {
         $this->travelTo('2026-01-01 10:00:00');

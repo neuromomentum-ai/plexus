@@ -4092,6 +4092,33 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- A replay the evaluator refuses in its own words (the evaluation did not end in an error, or the flow\'s cases changed since it played) is thrown as `NeuroMomentum\\Plexus\\Exceptions\\NotReplayable`, a `RuntimeException` with the same sentence. The evaluate dialog\'s replay and its estimate, and `plexus:eval --replay` at the replay\'s start, no longer say another exception\'s message as a refusal (a host node type that throws after the dialog\'s first reading, a database\'s error at the estimate or in the console): they let it out, a 500 in the dialog.', $unreleased);
     }
 
+    public function test_the_pages_say_what_prune_keeps_beside_an_overruled_pass_when_the_cases_were_replaced()
+    {
+        // Fails without: console.md's prune row and housekeeping.md saying nothing of the evaluations kept beside an overruled pass whose flow's cases were replaced since
+        $this->assertStringContainsString('with an overruled pass the latest counting evaluation of its version and, when its flow\'s cases have been replaced or removed since, the evaluations of the same version and cases that passed or failed at or after it', $this->page('docs/reference/housekeeping.md'));
+        $this->assertStringContainsString('(never one a version\'s mark names, one with an overrule or its history, the evaluations of the same version and cases that passed or failed at or after such a one that passed when its flow\'s cases have been replaced or removed since, or the latest counting one of an active version, and none of a flow whose stored cases no longer validate here)', $this->page('docs/reference/console.md'));
+    }
+
+    public function test_the_evaluating_guide_says_a_refused_result_says_its_own_sentence_before_a_notes()
+    {
+        // Fails without: the sentence after the note's length saying a result that may not be overruled is refused with its own sentence, whatever the note
+        $this->assertStringContainsString('A note too long is refused only for a result that may be overruled: a result refused below says its own sentence, however long the note.', $this->between('### Overruling a result', "\n### ", 'docs/guides/evaluating.md'));
+    }
+
+    public function test_the_changelog_says_what_prune_keeps_of_an_overruled_pass_after_a_replaced_set()
+    {
+        // Fails without: the changelog's line, under what is not released yet, on the evaluations plexus:prune keeps beside an overruled pass when the flow's cases were replaced
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- `plexus:prune` no longer deletes by age the later failure of an overruled pass once the flow\'s cases have been replaced or removed: beside such a pass it keeps every evaluation of the same version and cases that passed or failed at or after it. Before, only the latest evaluation counting under the new cases was kept, so the failure went while the pass stayed, and when the old cases were stored again the pass counted again and could mark the version passed.', $unreleased);
+    }
+
+    public function test_the_changelog_says_a_refused_overrule_says_its_own_sentence_before_the_notes()
+    {
+        // Fails without: the changelog's line, under what is not released yet, on Overruling::overrule() asking the note after the play's own rules
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- `Overruling::overrule()` checks the note after the result\'s own rules, so a result that may not be overruled is refused (`OverruleRefused`) with its own sentence, not the note\'s, when the note is empty or too long; for a result that may be overruled a bad note is refused with the note\'s sentence and nothing changes, as before.', $unreleased);
+    }
+
     public function test_getting_started_says_where_its_run_picture_comes_from()
     {
         // Fails without: the sentence under the picture saying it comes from the package's demo data (a reader has no "demo"), and naming the two steps of the reader's own run, which the picture's table of steps does not show (docs/getting-started.md)

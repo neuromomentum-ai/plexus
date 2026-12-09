@@ -1,0 +1,28 @@
+{
+    "plexus": 1,
+    "flow": {"slug": "stops", "name": "Answer, refused or cut short"},
+    "version": {
+        "note": "A refusal and a reply cut short by the token limit each get a fixed line of their own instead of failing the run.",
+        "graph": {
+            "schema": 1,
+            "nodes": [
+                {"id": "start", "type": "trigger.chat"},
+                {"id": "answer", "type": "agent", "config": {
+                    "instructions": "Answer the visitor in one sentence.",
+                    "max_tokens": 200,
+                    "output": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+                    "stops": ["refused", "cut"]
+                }},
+                {"id": "answered", "type": "output", "config": {"text": "{{ nodes.answer.structured.text }}"}},
+                {"id": "refused", "type": "output", "config": {"text": "I cannot answer that."}},
+                {"id": "cut", "type": "output", "config": {"text": "That answer ran too long. Please ask again."}}
+            ],
+            "edges": [
+                {"from": "start", "port": "out", "to": "answer"},
+                {"from": "answer", "port": "out", "to": "answered"},
+                {"from": "answer", "port": "refused", "to": "refused"},
+                {"from": "answer", "port": "cut", "to": "cut"}
+            ]
+        }
+    }
+}

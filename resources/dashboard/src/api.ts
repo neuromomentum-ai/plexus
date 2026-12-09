@@ -1,0 +1,163 @@
+import { config } from './config'
+
+export class ApiError extends Error {
+  readonly status: number
+  /** What the API said was wrong with the request: only a 422 gives it (a refused filter or layout), in a sentence of its own. */
+  readonly sentence: string | null
+  /** The parsed JSON of the refusal when it had one (a save's problems come in it), null otherwise. */
+  readonly body: unknown
+
+  constructor(status: number, sentence: string | null = null, body: unknown = null) {
+    super(`The API answered ${status}.`)
+    this.name = 'ApiError'
+    this.status = status
+    this.sentence = sentence
+    this.body = body
+  }
+}
+
+/**
+ * A success (a 2xx) whose body was not JSON: a proxy that answers HTML, an empty body. The write it answers may have been
+ * made. It is no `ApiError`, so what is said of a refusal is never said of it.
+ */
+export class UnreadAnswer extends Error {
+  readonly status: number
+
+  constructor(status: number) {
+    super(`The API answered ${status} with a body that could not be read.`)
+    this.name = 'UnreadAnswer'
+    this.status = status
+  }
+}
+
+export function apiUrl(path: string): string {
+  return `${config().path.replace(/\/+$/, '')}/api/${path.replace(/^\/+/, '')}`
+}
+
+/** Reads a path; a signal, when given, goes to `fetch`, so the read can be aborted. */
+export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, { headers: { Accept: 'application/json' }, ...(signal === undefined ? {} : { signal }) })
+}
+
+/**
+ * Sends JSON. Laravel's `web` group checks a write against the XSRF-TOKEN cookie it sets on every answer, so its value
+ * goes back as a header; a host that runs the dashboard under other middleware sets no such cookie, and none is sent.
+ */
+export function put<T>(path: string, body: unknown): Promise<T> {
+  return send<T>('PUT', path, body)
+}
+
+/** Sends JSON as `put` does, for a route that takes a POST; a 200 and a 201 both resolve. */
+export function post<T>(path: string, body: unknown): Promise<T> {
+  return send<T>('POST', path, body)
+}
+
+/** Sends JSON as `put` does, for a route that changes part of a thing with a PATCH. */
+export function patch<T>(path: string, body: unknown): Promise<T> {
+  return send<T>('PATCH', path, body)
+}
+
+/**
+ * Sends JSON as `post` does, with a key in `Idempotency-Key`, and says the status that answered: a route that answers a
+ * press it has seen before with a 200, and a new one with a 202, is told apart by it. The key is sent as a header only.
+ */
+export async function postKeyed<T>(path: string, body: unknown, key: string): Promise<{ status: number; body: T }> {
+  const token = cookie('XSRF-TOKEN')
+
+  return requestStatus<T>(path, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+      ...(token === null ? {} : { 'X-XSRF-TOKEN': token }),
+    },
+    body: JSON.stringify(body),
+  })
+}
+
+/**
+ * Sends the bytes it is given as they are, as JSON: a file is never parsed and written again, since a number written
+ * `1.0` would come back `1` and the file's hash covers it.
+ */
+export function postRaw<T>(path: string, body: Blob | string): Promise<T> {
+  return sendBody<T>('POST', path, body)
+}
+
+/**
+ * Sends a DELETE with no body, and the token as `put` sends it: a route that takes something away needs nothing more. A
+ * route that takes away from what the page read (a case, from the cases' stamp) is given that as a JSON body.
+ */
+export function remove<T>(path: string, body?: unknown): Promise<T> {
+  return body === undefined ? sendBody<T>('DELETE', path, null) : send<T>('DELETE', path, body)
+}
+
+function send<T>(method: string, path: string, body: unknown): Promise<T> {
+  return sendBody<T>(method, path, JSON.stringify(body))
+}
+
+function sendBody<T>(method: string, path: string, body: Blob | string | null): Promise<T> {
+  const token = cookie('XSRF-TOKEN')
+
+  return request<T>(path, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      ...(body === null ? {} : { 'Content-Type': 'application/json' }),
+      ...(token === null ? {} : { 'X-XSRF-TOKEN': token }),
+    },
+    ...(body === null ? {} : { body }),
+  })
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  return (await requestStatus<T>(path, init)).body
+}
+
+async function requestStatus<T>(path: string, init: RequestInit): Promise<{ status: number; body: T }> {
+  const response = await fetch(apiUrl(path), { credentials: 'same-origin', ...init })
+
+  if (!response.ok) {
+    const body = await bodyOf(response)
+
+    throw new ApiError(response.status, response.status === 422 ? sentenceOf(body) : null, body)
+  }
+
+  try {
+    return { status: response.status, body: (await response.json()) as T }
+  } catch {
+    throw new UnreadAnswer(response.status)
+  }
+}
+
+/** A cookie's value, URL-decoded; null when there is none, or when it cannot be decoded. */
+function cookie(name: string): string | null {
+  const found = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`))
+
+  if (found === undefined) {
+    return null
+  }
+
+  try {
+    return decodeURIComponent(found.slice(name.length + 1))
+  } catch {
+    return null
+  }
+}
+
+async function bodyOf(response: Response): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown
+  } catch {
+    return null
+  }
+}
+
+function sentenceOf(body: unknown): string | null {
+  const message = (body as { message?: unknown } | null)?.message
+
+  return typeof message === 'string' && message !== '' ? message : null
+}

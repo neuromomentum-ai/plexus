@@ -1,0 +1,374 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ApiError, post, put, remove } from '../api'
+import CaseFields from '../components/CaseFields.vue'
+import CaseRead from '../components/CaseRead.vue'
+import PageState from '../components/PageState.vue'
+import { caseBody, formFaults, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
+import { afterReadAgain, CASE_WORDS, saveOutcome, tryOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
+import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed } from '../cases/page'
+import { confirmDelete, NO_READ, savedWords } from '../cases/words'
+import { edited } from '../fences/page'
+import { useLeaving } from '../leaving'
+import { focusHeading } from '../navigation'
+import { useResource } from '../resource'
+import type { CasesAnswer, FlowShown } from '../types'
+
+/**
+ * A case of a flow, G2, at `/flows/:slug/cases/:id`, and the form of a new one at `/flows/:slug/cases/new`. One whom
+ * `casePlexus` allows is given the form: "Try the checks" plays its examples on the server and stores nothing, each
+ * example marked by what it did; "Save the case" sends it with the stamp the page read, and returns to G1, which says it
+ * is saved; "Delete the case" asks first. A save the server refuses says so above the form, as G4 draws it, and each
+ * field's sentence under the field; a save made by another meanwhile is said with "Read them again". Anyone else who may
+ * read the set reads the case read-only, as does everyone while the stored set no longer reads here. Leaving with
+ * changes unsaved asks first.
+ */
+const props = defineProps<{ slug: string; id?: string }>()
+
+const router = useRouter()
+const ids = useId()
+
+const { data, state, reload } = useResource<CasesAnswer>(() => `flows/${encodeURIComponent(props.slug)}/cases`)
+const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
+const name = computed(() => flow.value?.flow.name ?? props.slug)
+
+const isNew = computed(() => props.id === undefined)
+const set = computed(() => data.value?.set ?? null)
+const found = computed(() => (props.id === undefined ? null : (set.value?.cases.find((one) => one.id === props.id) ?? null)))
+const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
+const editable = computed(() => data.value !== null && data.value.can_change && readable.value && set.value !== null && (isNew.value || found.value !== null))
+const place = computed(() => {
+  if (state.value !== 'ready' || data.value === null) {
+    return state.value
+  }
+
+  if (!isNew.value && found.value === null) {
+    return 'missing'
+  }
+
+  return isNew.value && !data.value.can_change ? 'forbidden' : 'ready'
+})
+const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.notAllowed))
+
+const registry = computed(() => data.value?.checks ?? [])
+const registryMap = computed(() => Object.fromEntries(registry.value.map((check) => [check.name, check.requires])))
+const groups = computed(() => Object.entries(set.value?.groups ?? {}).map(([group, read]) => ({ name: group, kind: typeof read.kind === 'string' ? read.kind : '' })))
+
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+const stamp = ref<string | null>(null)
+const originalId = ref<string | null>(null)
+const opened = ref<CaseForm>(newCase([]))
+const form = ref<CaseForm>(newCase([]))
+const outcome = ref<{ kind: 'save' | 'delete'; said: SaveOutcome } | null>(null)
+const tried = ref<TryOutcome | null>(null)
+const busy = ref<'save' | 'try' | 'delete' | null>(null)
+// The form goes on to G1 after a save or a delete: leaving then asks nothing.
+let own = false
+
+// The form starts from the case as read, and again when the cases are read anew or another case is opened here.
+watch(
+  [data, () => props.id],
+  () => {
+    if (data.value === null) {
+      return
+    }
+
+    stamp.value = data.value.stamp
+    originalId.value = found.value?.id ?? null
+    opened.value = found.value === null ? newCase(groups.value.map((group) => group.name)) : toForm(found.value, registryMap.value)
+    form.value = clone(opened.value)
+    outcome.value = null
+    tried.value = null
+  },
+  { immediate: true },
+)
+
+useLeaving(() => (!own && editable.value && edited(opened.value, form.value) ? CASES.leaveCase : null))
+
+const idOf = (path: string) => `${ids}-${path.replace(/\./g, '-')}`
+const requires = (at: number): string[] => Object.keys(form.value.checks[at]?.fields ?? {})
+
+/** What the server and the form said, by the server's places: the last save's or delete's, else the last try's. */
+const fields = computed(() => outcome.value?.said.fields ?? tried.value?.fields ?? {})
+const said = computed(() => placed(fields.value, requires))
+
+function forget(keep: (path: string) => boolean): void {
+  const kept = (given: Record<string, string[]>) => Object.fromEntries(Object.entries(given).filter(([path]) => keep(path)))
+
+  if (outcome.value !== null) {
+    outcome.value = { ...outcome.value, said: { ...outcome.value.said, fields: kept(outcome.value.said.fields) } }
+  }
+
+  if (tried.value !== null) {
+    tried.value = { ...tried.value, fields: kept(tried.value.fields) }
+  }
+}
+
+/** A field typed in again loses what was said of it, and an edit of a turn, a check or an example the last try's marks. */
+function typed(path: string): void {
+  forget((server) => fieldFor(server, requires) !== path)
+  tried.value = untried(tried.value, path)
+}
+
+/** A row removed moves the rows after it: what was said of them by their place no longer stands, nor the last try's marks. */
+function moved(prefix: string): void {
+  forget((server) => server !== prefix && !server.startsWith(`${prefix}.`))
+  tried.value = untried(tried.value, prefix)
+}
+
+/** G4's box: what refused the last save, delete or try, above the form; null while nothing did. */
+const summary = computed(() => {
+  const listed = said.value.items.length
+
+  if (outcome.value !== null) {
+    return {
+      heading: outcome.value.kind === 'delete' ? CASES.notDeleted : CASES.notSaved,
+      intro: listed > 0 ? CASES.setThese : null,
+      alert: alertShown(outcome.value.said.alert, listed),
+      stale: outcome.value.said.stale,
+    }
+  }
+
+  if (tried.value !== null && tried.value.alert !== null) {
+    return { heading: tried.value.line === null && listed === 0 ? CASES.notTried : CASES.hasProblems, intro: null, alert: alertShown(tried.value.alert, listed), stale: false }
+  }
+
+  return null
+})
+
+const summaryBox = ref<HTMLElement | null>(null)
+
+async function toSummary(): Promise<void> {
+  await nextTick()
+  summaryBox.value?.focus()
+}
+
+function toField(target: string): void {
+  const field = document.getElementById(idOf(target))
+  field?.scrollIntoView({ block: 'center' })
+  field?.focus()
+}
+
+/** What the form finds itself before anything is sent: a JSON field that is no JSON object, and the id `new`. */
+function ownFaults(withId: boolean): Record<string, string[]> {
+  const faults = formFaults(form.value)
+  const id = withId ? idRefusal(form.value.id) : null
+
+  return id === null ? faults : { id: [id], ...faults }
+}
+
+const casePath = (id: string) => `flows/${encodeURIComponent(props.slug)}/cases/${encodeURIComponent(id)}`
+
+async function answer(send: () => Promise<unknown>): Promise<SaveOutcome> {
+  try {
+    return saveOutcome('case', 200, await send())
+  } catch (error) {
+    return error instanceof ApiError ? saveOutcome('case', error.status, error.body) : saveOutcome('case', 0, null)
+  }
+}
+
+async function done(words: string): Promise<void> {
+  own = true
+  announceCases(props.slug, words)
+  await router.push({ name: 'cases', params: { slug: props.slug } })
+}
+
+async function save(): Promise<void> {
+  if (busy.value !== null || !editable.value) {
+    return
+  }
+
+  const own_ = ownFaults(true)
+
+  if (Object.keys(own_).length > 0) {
+    tried.value = null
+    outcome.value = { kind: 'save', said: { saved: false, stamp: null, stale: false, alert: CASE_WORDS.caseProblems, fields: own_ } }
+    await toSummary()
+
+    return
+  }
+
+  busy.value = 'save'
+  const body = caseBody(form.value, stamp.value)
+  const result = await answer(() => (originalId.value === null ? post(`flows/${encodeURIComponent(props.slug)}/cases`, body) : put(casePath(originalId.value), body)))
+  busy.value = null
+
+  if (result.saved) {
+    await done(savedWords(form.value.id, 'case'))
+
+    return
+  }
+
+  tried.value = null
+  outcome.value = { kind: 'save', said: result }
+  await toSummary()
+}
+
+async function tryChecks(): Promise<void> {
+  if (busy.value !== null || !editable.value) {
+    return
+  }
+
+  outcome.value = null
+  const own_ = ownFaults(false)
+
+  if (Object.keys(own_).length > 0) {
+    tried.value = { ok: false, alert: CASE_WORDS.caseProblems, line: null, fields: own_, examples: {} }
+    await toSummary()
+
+    return
+  }
+
+  busy.value = 'try'
+
+  try {
+    tried.value = tryOutcome(200, await post(`flows/${encodeURIComponent(props.slug)}/cases/try`, tryBody(form.value, { originalId: originalId.value })))
+  } catch (error) {
+    tried.value = error instanceof ApiError ? tryOutcome(error.status, error.body) : tryOutcome(0, null)
+  }
+
+  busy.value = null
+
+  // A try refused is said above the form; one played is said by its line and its marks.
+  if (tried.value.line === null && tried.value.alert !== null) {
+    await toSummary()
+  }
+}
+
+async function deleteCase(): Promise<void> {
+  const id = originalId.value
+
+  if (busy.value !== null || !editable.value || id === null || !window.confirm(confirmDelete(id))) {
+    return
+  }
+
+  busy.value = 'delete'
+  const result = await answer(() => remove(casePath(id), { stamp: stamp.value }))
+  busy.value = null
+
+  if (result.saved) {
+    await done(savedWords(id, 'deleted'))
+
+    return
+  }
+
+  tried.value = null
+  outcome.value = { kind: 'delete', said: result }
+  await toSummary()
+}
+
+/**
+ * After a stale save: the cases as they are now, with their stamp, and nothing typed kept (the watch of the cases starts
+ * the form again). A read that fails keeps the form, the stamp and "Read them again", and says so.
+ */
+async function readAgain(): Promise<void> {
+  const before = data.value
+  await reload(true)
+  const read = data.value !== before
+
+  if (outcome.value !== null) {
+    const after = afterReadAgain(outcome.value.said, read)
+    outcome.value = after === null ? null : { ...outcome.value, said: after }
+  }
+
+  const main = document.querySelector('main')
+
+  if (read && main !== null) {
+    await focusHeading(main)
+  }
+}
+
+const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justify-center rounded-lg border border-solid px-3.5 font-semibold max-sm:w-full'
+</script>
+
+<template>
+  <!-- The form keeps to G2's measure (960 px) from the frame's left edge, as the fences' form keeps to its own. -->
+  <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
+    <div class="flex flex-col gap-1.5">
+      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
+        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
+        <span aria-hidden="true" class="text-line-strong">/</span>
+        <RouterLink :to="{ name: 'versions', params: { slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
+        <span aria-hidden="true" class="text-line-strong">/</span>
+        <RouterLink :to="{ name: 'cases', params: { slug } }" class="text-muted no-underline">{{ CASES.breadcrumb }}</RouterLink>
+        <span aria-hidden="true" class="text-line-strong">/</span>
+        <span class="min-w-0 text-ink [overflow-wrap:anywhere]">{{ id ?? CASES.newBreadcrumb }}</span>
+      </nav>
+      <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ id === undefined ? CASES.newHeading : CASES.caseHeading(id) }}</h1>
+      <!-- Said once the cases are read: until then the page cannot tell which lead is the reader's. -->
+      <p v-if="data !== null" class="m-0 max-w-[80ch] text-muted">{{ editable ? CASES.caseLead : CASES.readLead }}</p>
+    </div>
+
+    <PageState :state="place" :forbidden="forbidden" :missing="id === undefined ? null : CASES.noCase(id)">
+      <template v-if="data">
+        <!-- A set that no longer reads here: each fault in a line, and why nothing is saved from here. -->
+        <div v-if="!readable" class="flex min-w-0 flex-col gap-1 rounded-xl border border-warn-line bg-warn-tint px-5 py-4 text-warn-ink">
+          <p v-for="(problem, at) in data.problems" :key="at" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ problem }}</p>
+          <p class="m-0 max-w-[80ch] font-medium">{{ CASES.unreadable }}</p>
+        </div>
+
+        <!-- A new case of a flow with no set: the set's runs and groups come first, and G3 holds its first case. -->
+        <p v-if="id === undefined && set === null" class="m-0">
+          {{ CASES.noSetYet }}
+          <RouterLink :to="{ name: 'case-set', params: { slug } }" class="text-ink underline">{{ CASES.editSet }}</RouterLink>
+        </p>
+
+        <form v-else-if="editable" class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="save">
+          <!-- G4: what refused a save, a delete or a try, above the form; the focus is moved to it. -->
+          <div
+            v-if="summary !== null"
+            ref="summaryBox"
+            role="alert"
+            tabindex="-1"
+            :aria-labelledby="`${ids}-refused`"
+            class="flex min-w-0 flex-col gap-2 rounded-xl border border-fail bg-surface px-5 py-4"
+          >
+            <h2 :id="`${ids}-refused`" class="m-0 text-base font-semibold leading-6 text-fail">{{ summary.heading }}</h2>
+            <p v-if="summary.alert !== null" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ summary.alert }}</p>
+            <template v-if="said.items.length > 0">
+              <p v-if="summary.intro !== null" class="m-0">{{ summary.intro }}</p>
+              <ul class="m-0 flex flex-col gap-1 pl-5">
+                <li v-for="(item, at) in said.items" :key="at" class="[overflow-wrap:anywhere]">
+                  <template v-if="item.target !== null">
+                    <a :href="`#${idOf(item.target)}`" class="text-ink underline" @click.prevent="toField(item.target)">{{ item.label }}</a>: {{ item.text }}
+                  </template>
+                  <template v-else>{{ item.text }}</template>
+                </li>
+              </ul>
+            </template>
+            <p v-if="summary.stale" class="m-0">
+              <button type="button" class="h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink" @click="readAgain">
+                {{ CASES.readAgain }}
+              </button>
+            </p>
+          </div>
+
+          <CaseFields :form="form" :registry="registry" :groups="groups" :faults="said.byField" :tried="tried" :id-of="idOf" @typed="typed" @moved="moved" />
+
+          <div class="flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
+            <button type="button" :aria-disabled="busy !== null ? 'true' : undefined" :class="[buttonClass, 'border-line-strong bg-surface text-ink']" @click="tryChecks">
+              {{ busy === 'try' ? CASES.trying : CASES.try }}
+            </button>
+            <button type="submit" :aria-disabled="busy !== null ? 'true' : undefined" :class="[buttonClass, 'border-accent bg-accent px-4 text-surface']">
+              {{ busy === 'save' ? CASES.saving : CASES.save }}
+            </button>
+            <RouterLink :to="{ name: 'cases', params: { slug } }" :class="[buttonClass, 'border-line-strong bg-surface text-ink no-underline']">{{ CASES.cancel }}</RouterLink>
+            <button
+              v-if="originalId !== null"
+              type="button"
+              :aria-disabled="busy !== null ? 'true' : undefined"
+              :class="[buttonClass, 'border-fail bg-surface text-fail sm:ml-auto']"
+              @click="deleteCase"
+            >
+              {{ CASES.delete }}
+            </button>
+          </div>
+          <p class="m-0 text-muted">{{ CASES.leaving }}</p>
+        </form>
+
+        <CaseRead v-else-if="found !== null" :read="found" />
+      </template>
+    </PageState>
+  </div>
+</template>

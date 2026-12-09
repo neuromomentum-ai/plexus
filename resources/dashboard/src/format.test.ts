@@ -1,0 +1,352 @@
+import { describe, expect, it } from 'vitest'
+import { budgetWords, count, date, day, duration, elapsed, money, needs, rate, refusalWords, runCost, runsSentence, shortHash, size, stateWord, statusWord, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
+
+describe('money', () => {
+  it('shows two decimals from a cent up', () => {
+    expect(money('2.08')).toBe('2.08 USD')
+    expect(money(2.081)).toBe('2.08 USD')
+    expect(money('0.01')).toBe('0.01 USD')
+  })
+
+  it('shows five decimals under a cent', () => {
+    expect(money('0.00014')).toBe('0.00014 USD')
+    expect(money('0.004')).toBe('0.00400 USD')
+  })
+
+  it('shows zero plainly', () => {
+    expect(money('0')).toBe('0 USD')
+    expect(money(0)).toBe('0 USD')
+    expect(money('0.000000')).toBe('0 USD')
+  })
+
+  it('says there is no price for null', () => {
+    expect(money(null)).toBe('no price')
+  })
+})
+
+describe('duration', () => {
+  it('shows milliseconds under a second', () => {
+    expect(duration(0)).toBe('0 ms')
+    expect(duration(420)).toBe('420 ms')
+  })
+
+  it('shows seconds under a minute, rounded down', () => {
+    expect(duration(3640)).toBe('3.64 s')
+    expect(duration(59999)).toBe('59.99 s')
+  })
+
+  it('shows minutes from 60 s up', () => {
+    expect(duration(60000)).toBe('1 min')
+    expect(duration(44 * 60000 + 5000)).toBe('44 min')
+  })
+
+  it('shows hours from an hour up', () => {
+    expect(duration(72 * 60000)).toBe('1 h 12 min')
+    expect(duration(3600000)).toBe('1 h')
+  })
+
+  it('is empty for null', () => {
+    expect(duration(null)).toBe('')
+  })
+})
+
+describe('date', () => {
+  it('shows a UTC instant', () => {
+    expect(date('2026-11-28T08:25:00+00:00')).toBe('28 Nov 2026, 08:25 UTC')
+    expect(date('2026-01-05T23:07:59Z')).toBe('5 Jan 2026, 23:07 UTC')
+  })
+
+  it('reads an offset as the UTC instant it is', () => {
+    expect(date('2026-11-28T10:25:00+02:00')).toBe('28 Nov 2026, 08:25 UTC')
+  })
+
+  it('is empty for null', () => {
+    expect(date(null)).toBe('')
+  })
+})
+
+describe('day', () => {
+  it('shows the day of a UTC instant', () => {
+    expect(day('2026-11-28T08:25:00+00:00')).toBe('28 Nov 2026')
+    expect(day('2026-01-05T23:07:59Z')).toBe('5 Jan 2026')
+  })
+
+  it('reads an offset as the UTC day it is', () => {
+    expect(day('2026-11-28T23:30:00-02:00')).toBe('29 Nov 2026')
+  })
+
+  it('is empty for null, and for what is not a date', () => {
+    expect(day(null)).toBe('')
+    expect(day('soon')).toBe('')
+  })
+})
+
+describe('needs', () => {
+  it('writes a threshold as a percentage, rounded, since it is a setting and not a measure', () => {
+    expect(needs(0.9)).toBe('90%')
+    expect(needs(0.95)).toBe('95%')
+    expect(needs(0.29)).toBe('29%')
+    expect(needs(0.875)).toBe('88%')
+    expect(needs(1)).toBe('100%')
+  })
+})
+
+describe('rate', () => {
+  it('shows a percentage', () => {
+    expect(rate(0.84)).toBe('84%')
+    expect(rate(0.9)).toBe('90%')
+    expect(rate(0.29)).toBe('29%')
+    expect(rate(1)).toBe('100%')
+    expect(rate(0)).toBe('0%')
+  })
+
+  it('rounds down, so a miss never reads as a pass', () => {
+    expect(rate(0.899)).toBe('89%')
+  })
+})
+
+describe('count', () => {
+  it('chooses the noun by the number', () => {
+    expect(count(1, 'run', 'runs')).toBe('1 run')
+    expect(count(0, 'run', 'runs')).toBe('0 runs')
+    expect(count(495, 'run', 'runs')).toBe('495 runs')
+  })
+
+  it('separates thousands with a comma', () => {
+    expect(count(5461, 'step', 'steps')).toBe('5,461 steps')
+  })
+})
+
+describe('statusWord', () => {
+  it('words every status by its stored word with a capital, a waiting run and a stored refusal among them', () => {
+    expect(statusWord('done')).toBe('Done')
+    expect(statusWord('failed')).toBe('Failed')
+    expect(statusWord('running')).toBe('Running')
+    expect(statusWord('queued')).toBe('Queued')
+    expect(statusWord('refused')).toBe('Refused')
+  })
+
+  it('shows a status it does not know as its own word, capitalised', () => {
+    expect(statusWord('cancelled')).toBe('Cancelled')
+    expect(statusWord('x')).toBe('X')
+  })
+
+  it('does not leave an empty word', () => {
+    expect(statusWord('')).toBe('Unknown')
+  })
+
+  it('says Expired of a run that reads expired, whatever its status', () => {
+    expect(statusWord('queued', true)).toBe('Expired')
+    expect(statusWord('failed', true)).toBe('Expired')
+    expect(statusWord('queued')).toBe('Queued')
+    expect(statusWord('queued', false)).toBe('Queued')
+  })
+})
+
+describe('wallClock', () => {
+  it('reads the wall clock of the digits, in the zone they carry and not the browser\'s', () => {
+    expect(wallClock('2026-12-14T08:00:00+02:00')).toBe('14 Dec 2026, 08:00')
+    expect(wallClock('2026-10-25T03:30:00+03:00')).toBe('25 Oct 2026, 03:30')
+    expect(wallClock('2026-10-25T03:30:00+02:00')).toBe('25 Oct 2026, 03:30')
+    expect(wallClock('2026-12-05T09:00:00-05:00')).toBe('5 Dec 2026, 09:00')
+  })
+
+  it('says nothing of what is not an instant with an offset', () => {
+    expect(wallClock(null)).toBe('')
+    expect(wallClock('')).toBe('')
+    expect(wallClock('tomorrow')).toBe('')
+    expect(wallClock('2026-13-01T00:00:00+00:00')).toBe('')
+  })
+})
+
+describe('unendedWords', () => {
+  it('says whether a run that has not ended runs or waits', () => {
+    expect(unendedWords('running')).toBe('This run has not finished.')
+    expect(unendedWords('queued')).toBe('This run waits on the queue.')
+  })
+
+  it('says nothing of any other status', () => {
+    expect(unendedWords('done')).toBeNull()
+    expect(unendedWords('failed')).toBeNull()
+    expect(unendedWords('refused')).toBeNull()
+    expect(unendedWords('')).toBeNull()
+  })
+})
+
+describe('refusalWords', () => {
+  it('says of a refusal that no words were given', () => {
+    expect(refusalWords()).toBe('No words were given for this refusal.')
+  })
+})
+
+describe('usd', () => {
+  it('is the number of money, for a column that is headed USD', () => {
+    expect(usd('0.00011')).toBe('0.00011')
+    expect(usd('2.081')).toBe('2.08')
+    expect(usd('0')).toBe('0')
+  })
+
+  it('says when there is no price', () => {
+    expect(usd(null)).toBe('no price')
+  })
+})
+
+describe('runsSentence', () => {
+  it('says no run matches only when the total is 0', () => {
+    expect(runsSentence(0, 0, 1, 1)).toBe('No runs match.')
+  })
+
+  it('says nothing when the page has rows', () => {
+    expect(runsSentence(120, 50, 1, 3)).toBeNull()
+  })
+
+  it('says what is true of a page beyond the last, in the plural', () => {
+    expect(runsSentence(120, 0, 99, 3)).toBe('There is no page 99: these runs fill 3 pages.')
+  })
+
+  it('says it in the singular for one page', () => {
+    expect(runsSentence(5, 0, 2, 1)).toBe('There is no page 2: these runs fill 1 page.')
+  })
+})
+
+describe('runCost', () => {
+  it('shows nothing while the run runs, and tells a screen reader it is not known yet', () => {
+    expect(runCost({ status: 'running', cost_usd: null, called_model: true })).toEqual({ shown: '', hidden: 'not known yet' })
+    expect(runCost({ status: 'running', cost_usd: '0.5', called_model: true })).toEqual({ shown: '', hidden: 'not known yet' })
+  })
+
+  it('shows nothing of a run that waits on the queue, as of one that runs', () => {
+    expect(runCost({ status: 'queued', cost_usd: null, called_model: false })).toEqual({ shown: '', hidden: 'not known yet' })
+  })
+
+  it('says none of an expired run, whatever its status: no model was called', () => {
+    expect(runCost({ status: 'queued', cost_usd: null, called_model: false, expired: true })).toEqual({ shown: 'none', hidden: 'no model was called' })
+    expect(runCost({ status: 'failed', cost_usd: null, called_model: false, expired: true })).toEqual({ shown: 'none', hidden: 'no model was called' })
+    expect(runCost({ status: 'queued', cost_usd: null, called_model: false, expired: false })).toEqual({ shown: '', hidden: 'not known yet' })
+  })
+
+  it('says none for a refused run, which called no model', () => {
+    expect(runCost({ status: 'refused', cost_usd: null, called_model: false })).toEqual({ shown: 'none', hidden: 'no model was called' })
+  })
+
+  it('says none for a finished run that called no model', () => {
+    expect(runCost({ status: 'done', cost_usd: null, called_model: false })).toEqual({ shown: 'none', hidden: 'no model was called' })
+    expect(runCost({ status: 'failed', cost_usd: null, called_model: false })).toEqual({ shown: 'none', hidden: 'no model was called' })
+  })
+
+  it('says no price for a model call that had none', () => {
+    expect(runCost({ status: 'done', cost_usd: null, called_model: true })).toEqual({ shown: 'no price', hidden: null })
+  })
+
+  it('shows the money otherwise', () => {
+    expect(runCost({ status: 'done', cost_usd: '0.001059', called_model: true })).toEqual({ shown: '0.00106 USD', hidden: null })
+    expect(runCost({ status: 'failed', cost_usd: '0', called_model: false })).toEqual({ shown: '0 USD', hidden: null })
+  })
+})
+
+describe('stateWord', () => {
+  it.each([
+    ['draft', 'Draft'],
+    ['passed', 'Passed'],
+    ['active', 'Active'],
+    ['retired', 'Retired'],
+    ['archived', 'Archived'],
+    ['', 'Unknown'],
+  ])('words the state %j as %s', (state, words) => {
+    expect(stateWord(state)).toBe(words)
+  })
+})
+
+describe('budgetWords', () => {
+  it('says no budget is set when there is none', () => {
+    expect(budgetWords(null)).toBe('No budget is set.')
+    expect(budgetWords(undefined)).toBe('No budget is set.')
+  })
+
+  it('says the amounts of a budget as the engine stores it, in its currency', () => {
+    expect(budgetWords({ day: 5, month: 100, usd_rate: 0.92, currency: 'EUR' })).toBe('Budget: 5 EUR a day, 100 EUR a month.')
+    expect(budgetWords({ day: 2.5, month: 1250.75, usd_rate: 1, currency: 'USD' })).toBe('Budget: 2.50 USD a day, 1,250.75 USD a month.')
+  })
+
+  it('says only the parts that are set', () => {
+    expect(budgetWords({ day: 5, currency: 'EUR' })).toBe('Budget: 5 EUR a day.')
+    expect(budgetWords({ month: 100, day: 0, currency: 'EUR' })).toBe('Budget: 100 EUR a month.')
+  })
+
+  it.each([[{}], [{ day: 5 }], [{ day: '5', currency: 'EUR' }], [{ day: 5, currency: '' }], ['five'], [[5]], [7]])(
+    'says only that a budget is set when it cannot be read: %j',
+    (budget) => {
+      expect(budgetWords(budget)).toBe('A budget is set.')
+    },
+  )
+})
+
+describe('size', () => {
+  it.each([
+    [0, '0 KiB'],
+    [1, '1 KiB'],
+    [1024, '1 KiB'],
+    [1025, '2 KiB'],
+    [12288, '12 KiB'],
+    [2_000_000, '1,954 KiB'],
+  ])('says %d bytes as whole KiB, rounded up, at least one unless there is nothing: %s', (bytes, words) => {
+    expect(size(bytes)).toBe(words)
+  })
+})
+
+describe('shortHash', () => {
+  it('is the first eight characters of a hash', () => {
+    expect(shortHash('1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b')).toBe('1a2b3c4d')
+  })
+
+  it('is nothing for null and for an empty hash', () => {
+    expect(shortHash(null)).toBe('')
+    expect(shortHash('')).toBe('')
+  })
+
+  it('is a short hash as it is', () => {
+    expect(shortHash('1a2b3')).toBe('1a2b3')
+  })
+})
+
+describe('elapsed', () => {
+  it('counts whole seconds under a minute, rounded down', () => {
+    expect(elapsed(0)).toBe('0 s')
+    expect(elapsed(12999)).toBe('12 s')
+    expect(elapsed(59999)).toBe('59 s')
+  })
+
+  it('counts minutes and seconds under an hour, and leaves out no seconds', () => {
+    expect(elapsed(60000)).toBe('1 min')
+    expect(elapsed(65000)).toBe('1 min 5 s')
+  })
+
+  it('counts hours and minutes from an hour up', () => {
+    expect(elapsed(3600000)).toBe('1 h')
+    expect(elapsed(3725000)).toBe('1 h 2 min')
+  })
+})
+
+describe('clock', () => {
+  it('gives the time of day on the browser\'s clock with two digits each', () => {
+    expect(clock(new Date(2026, 11, 8, 9, 5, 59))).toBe('09:05')
+    expect(clock(new Date(2026, 11, 8, 23, 41))).toBe('23:41')
+    expect(clock(new Date(2026, 11, 8, 0, 0))).toBe('00:00')
+  })
+})
+
+describe('unattendedWords', () => {
+  it('says how many unattended runs did not end well since the window\'s first day, as day() writes it', () => {
+    // Fails without: unattendedWords() in format.ts.
+    expect(unattendedWords(1, '2026-12-02')).toBe('Since 2 Dec 2026, 1 run asked for by a schedule or a webhook did not end well.')
+    expect(unattendedWords(3, '2026-12-02')).toBe('Since 2 Dec 2026, 3 runs asked for by a schedule or a webhook did not end well.')
+    expect(unattendedWords(1000, '2026-12-02')).toBe('Since 2 Dec 2026, 1,000 runs asked for by a schedule or a webhook did not end well.')
+  })
+})
+
+describe('stalePageWords', () => {
+  it('says when the page was read and that reading it again failed', () => {
+    // Fails without: stalePageWords in format.ts.
+    expect(stalePageWords(new Date(2026, 11, 8, 10, 42))).toBe('What this page shows was read at 10:42. Reading it again failed, so it may be out of date.')
+  })
+})

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Hacker News</title>
+    <item>
+      <title>First story</title>
+      <link>https://example.com/first</link>
+      <pubDate>Thu, 05 Dec 2026 09:00:00 +0200</pubDate>
+      <description>The first summary.</description>
+    </item>
+    <item>
+      <title>Second story</title>
+      <link>https://example.com/second</link>
+      <pubDate>Wed, 04 Dec 2026 10:30:00 +0000</pubDate>
+      <description>The second summary.</description>
+    </item>
+  </channel>
+</rss>

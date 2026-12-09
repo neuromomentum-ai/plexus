@@ -1,0 +1,317 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Dashboard\Resources;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Route;
+use NeuroMomentum\Plexus\Dashboard\Finite;
+use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Hooks\Config as Hooks;
+use NeuroMomentum\Plexus\Hooks\Tokens;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\HookToken;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Queued\CronWords;
+use NeuroMomentum\Plexus\Queued\NextTimes;
+use NeuroMomentum\Plexus\Queued\Schedules;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PositiveInt;
+
+/**
+ * How a flow is started, as the dashboard reads it: what its active version starts at, its schedules with their last
+ * run and next time, its hook's address and tokens (never a token's hash), and what of it sleeps. A read: nothing is
+ * closed, expired or marked used, and at most two statements are made whatever the number of entries and tokens (and
+ * the settings' own read, once, when a time with no run at all would be told as missed: see missed()).
+ */
+final class TriggerResource
+{
+    private const FORMAT = 'Y-m-d\TH:i:sP';
+
+    private const FAULT = 'This time cannot be read on this host, so it never runs.';
+
+    private const BY = ['trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.webhook' => 'a webhook', 'trigger.schedule' => 'a schedule'];
+
+    public function __construct(private readonly Registry $registry, private readonly Tokens $tokens) {}
+
+    /** @return array<string, mixed> */
+    public function of(Flow $flow): array
+    {
+        $version = $flow->active_version_id === null ? null : $flow->activeVersion;
+        $kind = $version?->startsAt($this->registry);
+        $queue = $this->queue($kind);
+        $entries = $this->entries($flow);
+        $rows = $this->tokenRows($flow);
+
+        return [
+            'kind' => $kind,
+            'schedules' => $this->schedules($flow, $entries, $kind, $queue),
+            'hooks' => $this->hooks($flow, $rows),
+            'asleep' => $this->asleep($kind, $version?->number, count($entries), count($rows)),
+            'queue' => $queue,
+            'stamp' => self::stamp($flow),
+        ];
+    }
+
+    /**
+     * What a save of the times is made from: a hash of the stored `schedules` as the array cast reads it, and of nothing
+     * else of the settings or the row, so that another setting, or an activation, does not make a save stale.
+     * serialize() never throws, for a value written past every check (INF) as for any other.
+     */
+    public static function stamp(Flow $flow): string
+    {
+        return hash('sha256', serialize(($flow->settings ?? [])['schedules'] ?? null));
+    }
+
+    /**
+     * The setting's entries as stored, in their order, each read as what it is and never trusted.
+     *
+     * @return list<array{name: string, cron: string, timezone: string, on: bool, input: mixed}>
+     */
+    private function entries(Flow $flow): array
+    {
+        $stored = is_array($flow->settings) ? ($flow->settings['schedules'] ?? null) : null;
+        $entries = [];
+        foreach (is_array($stored) ? $stored : [] as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            $entries[] = self::asRead($entry);
+        }
+
+        return $entries;
+    }
+
+    /**
+     * A stored entry as the page is given it: its five keys, each read as what it is and never trusted. A save compares
+     * what the page sends back with this, to keep an entry the page did not change as it is stored.
+     *
+     * @param  array<mixed>  $entry
+     * @return array{name: string, cron: string, timezone: string, on: bool, input: mixed}
+     */
+    public static function asRead(array $entry): array
+    {
+        return [
+            'name' => is_string($entry['name'] ?? null) ? $entry['name'] : '',
+            'cron' => is_string($entry['cron'] ?? null) ? $entry['cron'] : '',
+            'timezone' => is_string($entry['timezone'] ?? null) ? $entry['timezone'] : '',
+            'on' => ($entry['on'] ?? null) === true,
+            'input' => self::input($entry['input'] ?? null),
+        ];
+    }
+
+    /** An input that is an object of finite numbers and texts, as one (an empty one is `{}`); null for any other value. */
+    private static function input(mixed $input): array|\stdClass|null
+    {
+        if (! is_array($input) || ($input !== [] && array_is_list($input)) || ! Finite::holds($input)) {
+            return null;
+        }
+
+        return $input === [] ? new \stdClass : $input;
+    }
+
+    /**
+     * @param  list<array{name: string, cron: string, timezone: string, on: bool, input: mixed}>  $entries
+     * @return list<array<string, mixed>>
+     */
+    private function schedules(Flow $flow, array $entries, ?string $kind, ?string $queue): array
+    {
+        $since = [];
+        $last = $this->lastRuns($flow, $entries, $since);
+
+        return array_map(function (array $entry) use ($flow, $last, $since, $kind, $queue) {
+            $fault = null;
+            $next = null;
+            $runs = $entry['on'] && $kind === 'trigger.schedule' && $queue === null;
+            try {
+                $found = NextTimes::after($entry, now(), 1);
+                $next = $runs && $found !== [] ? $found[0]->format(self::FORMAT) : null;
+            } catch (\Throwable) {
+                // A stored value is never trusted: a zone with a NUL byte throws a ValueError, which is no Exception.
+                $fault = self::FAULT;
+            }
+
+            return [
+                'name' => $entry['name'], 'cron' => $entry['cron'], 'words' => CronWords::of($entry['cron']),
+                'timezone' => $entry['timezone'], 'on' => $entry['on'],
+                'last' => $last[strtolower($entry['name'])] ?? null,
+                'next' => $next, 'fault' => $fault, 'input' => $entry['input'],
+                'missed' => $runs && $fault === null ? $this->missed($flow, $entry, $since[strtolower($entry['name'])] ?? null) : null,
+            ];
+        }, $entries);
+    }
+
+    /**
+     * The first time of an entry that would run which came more than two minutes ago and started no run, or null: read
+     * from the rows the box already holds, by the tick's own rule (NextTimes), and never written. Any run of the entry
+     * counts as one the scheduler made, whatever became of it, refused included. A time is looked for after the later of
+     * the entry's last run and the flow's last change, so a time that came before the entry was added, changed or
+     * switched on is never told. With no run at all and a change older than the runs kept, nothing is told: a pruned
+     * run cannot be told from none. The days kept are asked of Options only then, once a request: no other read asks.
+     *
+     * @param  array{name: string, cron: string, timezone: string, on: bool, input: mixed}  $entry
+     */
+    private function missed(Flow $flow, array $entry, ?\DateTimeInterface $ran): ?string
+    {
+        $changed = $flow->updated_at;
+        if ($changed === null) {
+            return null;
+        }
+
+        $since = $ran !== null && $ran > $changed ? $ran : $changed;
+        try {
+            $found = NextTimes::after($entry, $since, 1);
+        } catch (\Throwable) {
+            return null;
+        }
+        if ($found === [] || $found[0]->getTimestamp() >= now()->getTimestamp() - 120) {
+            return null;
+        }
+
+        if ($ran === null) {
+            // As prune reads it: anything but a positive whole number keeps everything, so no run is pruned.
+            $days = PositiveInt::of(app(Options::class)->get('retention_days'));
+            if ($days !== null && $changed->lessThan(now()->subDays($days))) {
+                return null;
+            }
+        }
+
+        return $found[0]->format(self::FORMAT);
+    }
+
+    /**
+     * Each entry's last run, by its name lowered, in one statement: the greatest id per caller among the flow's
+     * scheduled runs of the entries' callers.
+     *
+     * @param  list<array{name: string, cron: string, timezone: string, on: bool, input: mixed}>  $entries
+     * @param  array<string, \DateTimeInterface>  $since  filled with each last run's time, by the same name lowered
+     * @return array<string, array<string, mixed>>
+     */
+    private function lastRuns(Flow $flow, array $entries, array &$since = []): array
+    {
+        if ($entries === []) {
+            return [];
+        }
+
+        $callers = array_map(fn (array $entry) => Schedules::caller($entry['name']), $entries);
+        $rows = Run::query()
+            ->whereIn('id', Run::query()
+                ->where('flow_id', $flow->getKey())->where('triggered_by', 'schedule')->whereIn('caller', $callers)
+                ->groupBy('caller')->selectRaw('max(id)'))
+            ->select(['id', 'status', 'failure', 'caller', 'queued_at', 'started_at', 'cost_usd'])
+            ->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')])
+            ->get();
+
+        $zones = [];
+        foreach ($entries as $entry) {
+            $zones[strtolower(Schedules::caller($entry['name']))] = $entry['timezone'];
+        }
+
+        $last = [];
+        foreach ($rows as $row) {
+            $caller = strtolower((string) $row->caller);
+            $name = substr($caller, strlen('schedule:'));
+            // The greatest id of a name that two callers of different case both hold (a database that compares so).
+            if (isset($last[$name]) && $last[$name]['id'] > $row->getKey()) {
+                continue;
+            }
+            $at = $row->queued_at ?? $row->started_at;
+            if ($at === null) {
+                unset($since[$name]);
+            } else {
+                $since[$name] = $at->toDateTimeImmutable();
+            }
+            $last[$name] = [
+                'id' => $row->getKey(),
+                'status' => $row->status,
+                'failure' => $row->failure,
+                'expired' => RunResource::readsExpired($row),
+                'at' => $at === null ? null : $at->copy()->setTimezone($this->zone($zones[$caller] ?? 'UTC'))->format(self::FORMAT),
+                'cost_usd' => $row->cost_usd,
+                'called_model' => (bool) $row->getAttribute('called_model'),
+            ];
+        }
+
+        return $last;
+    }
+
+    private function zone(string $name): \DateTimeZone
+    {
+        try {
+            return new \DateTimeZone($name);
+        } catch (\Throwable) {
+            return new \DateTimeZone('UTC');
+        }
+    }
+
+    /** @return Collection<int, HookToken> */
+    private function tokenRows(Flow $flow)
+    {
+        return $this->tokens->of($flow);
+    }
+
+    /**
+     * @param  Collection<int, HookToken>  $rows
+     * @return array{address: string|null, off: string|null, tokens: list<array<string, mixed>>}
+     */
+    private function hooks(Flow $flow, $rows): array
+    {
+        $on = Route::has('plexus-hook');
+
+        return [
+            'address' => $on ? route('plexus-hook', ['slug' => $flow->slug]) : null,
+            'off' => $on ? null : 'No address answers on this host: '.(Hooks::fault() ?? (Hooks::path() === null
+                ? 'its configuration names no path for hooks.'
+                : 'its cached routes hold none; cache them again.')),
+            'tokens' => $rows->map(fn (HookToken $token) => [
+                'id' => $token->getKey(),
+                'name' => $token->name,
+                'last_four' => $token->last_four,
+                'author' => $token->author,
+                'created_at' => EvaluationResource::date($token->created_at),
+                'last_used_at' => EvaluationResource::date($token->last_used_at),
+            ])->all(),
+        ];
+    }
+
+    /** The sentences of what is held and not used: the times first, then the tokens. */
+    private function asleep(?string $kind, ?int $number, int $times, int $tokens): array
+    {
+        $asleep = [];
+        if ($times > 0 && $kind !== 'trigger.schedule') {
+            $asleep[] = 'This flow holds '.$times.($times === 1 ? ' time, and it does not run: ' : ' times, and none of them runs: ')
+                .$this->why($kind, $number, 'schedule');
+        }
+        if ($tokens > 0 && $kind !== 'trigger.webhook') {
+            $asleep[] = 'This flow holds '.$tokens.($tokens === 1 ? ' token' : ' tokens').', and its address answers nobody: '
+                .$this->why($kind, $number, 'webhook');
+        }
+
+        return $asleep;
+    }
+
+    private function why(?string $kind, ?int $number, string $wanted): string
+    {
+        if ($number === null) {
+            return 'it has no active version.';
+        }
+
+        return isset(self::BY[$kind])
+            ? "its active version, {$number}, is started by ".self::BY[$kind].", not by a {$wanted}."
+            : "its active version, {$number}, does not start at a {$wanted} trigger.";
+    }
+
+    private function queue(?string $kind): ?string
+    {
+        if (Worker::works()) {
+            return null;
+        }
+
+        return match ($kind) {
+            'trigger.schedule' => 'The times cannot run on this host: its queue would play a run inside the scheduler.',
+            'trigger.webhook' => 'The address cannot start a run on this host: its queue would play the run inside the request.',
+            default => null,
+        };
+    }
+}

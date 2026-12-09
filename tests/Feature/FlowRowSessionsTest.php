@@ -1,0 +1,160 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature;
+
+use Illuminate\Support\Facades\DB;
+use NeuroMomentum\Plexus\Dashboard\CaseWriting;
+use NeuroMomentum\Plexus\Dashboard\FenceWriting;
+use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
+use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
+use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Models\CaseChange;
+use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TwoSessions;
+use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
+use NeuroMomentum\Plexus\Tests\TestCase;
+
+/**
+ * Writes that take the flow's row, each against another process that holds the row, commits a change and lets go
+ * while the write waits. Without RefreshDatabase, whose transaction nothing else could see into: the rows are
+ * committed, and the schema is migrated afresh and emptied after.
+ *
+ * The mutations these tests name are caught on a server where a read after the wait sees the latest committed row, as
+ * MariaDB 11.4 and MySQL 8.4 do. On MariaDB with `innodb_snapshot_isolation=ON` (its default from 11.6) the unlocked
+ * write fails with "Record has changed since last read", Laravel retries it, and the retry reads afresh: the lost
+ * update would not show there.
+ */
+class FlowRowSessionsTest extends TestCase
+{
+    use ScheduledFlow;
+    use TwoSessions;
+    use WithoutSkillsMigration;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->twoSessionsOnly();
+        $this->artisan('migrate:fresh');
+    }
+
+    protected function tearDown(): void
+    {
+        DB::purge('plexus_other');
+        $connection = DB::connection(config('plexus.connection'));
+        // A test skipped on SQLite migrated nothing.
+        if (in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)) {
+            $connection->table('plexus_flows')->update(['active_version_id' => null]);
+            foreach (self::PLEXUS_TABLES as $table) {
+                $connection->table($table)->delete();
+            }
+        }
+
+        TestCase::tearDown();
+    }
+
+    // Fails without the lock in ScheduleWriting::save (->lockForUpdate()): the read does not wait, sees the budget
+    // the page's flow had, and the save writes it back over the one the other committed: 200, and the old budget.
+    public function test_a_save_of_the_times_that_waited_for_the_flows_row_keeps_the_budget_the_other_committed_meanwhile(): void
+    {
+        $times = [$this->entry('monday-morning')];
+        $budget = fn (int $day, int $month) => ['day' => $day, 'month' => $month, 'usd_rate' => 1, 'currency' => 'USD'];
+        $flow = $this->scheduled($times, ['budget' => $budget(5, 50)]);
+        $stamp = TriggerResource::stamp($flow);
+        $list = [$this->entry('monday-morning', on: false)];
+        [$process, $pipes, $first] = $this->startProcess(
+            'another-write.php', '2',
+            json_encode([['select id from plexus_flows where id = ? for update', [$flow->getKey()]]]),
+            json_encode([['update plexus_flows set settings = ? where id = ?', [json_encode(['budget' => $budget(9, 90), 'schedules' => $times]), $flow->getKey()]]]),
+        );
+        try {
+            $this->assertSame('held 1', $first, 'The other process: '.$this->processErrors($pipes));
+
+            $started = microtime(true);
+            [$status] = app(ScheduleWriting::class)->save($flow, $list, $stamp);
+            $elapsed = microtime(true) - $started;
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+
+        $this->assertGreaterThanOrEqual(1.5, $elapsed, 'The save did not wait for the flow\'s row.');
+        $this->assertSame(200, $status);
+        $this->assertSameStored(
+            json_encode(['budget' => $budget(9, 90), 'schedules' => $list]),
+            DB::table('plexus_flows')->where('id', $flow->getKey())->value('settings'),
+            'The budget is the other\'s, committed while the save waited, and the times are the save\'s.',
+        );
+    }
+
+    // The test of a save of the fences. Fails without the lock in FenceWriting::save (->lockForUpdate()): the read does
+    // not wait, sees the times the page's flow had, and the save writes them back over the ones the other committed.
+    public function test_a_save_of_the_fences_that_waited_for_the_flows_row_keeps_the_times_the_other_committed_meanwhile(): void
+    {
+        $times = [$this->entry('monday-morning')];
+        $flow = $this->scheduled($times, ['time_limit' => 30]);
+        $stamp = FenceWriting::stamp($flow);
+        $others = [$this->entry('monday-morning', on: false)];
+        [$process, $pipes, $first] = $this->startProcess(
+            'another-write.php', '2',
+            json_encode([['select id from plexus_flows where id = ? for update', [$flow->getKey()]]]),
+            json_encode([['update plexus_flows set settings = ? where id = ?', [json_encode(['time_limit' => 30, 'schedules' => $others]), $flow->getKey()]]]),
+        );
+        try {
+            $this->assertSame('held 1', $first, 'The other process: '.$this->processErrors($pipes));
+
+            $started = microtime(true);
+            [$status] = app(FenceWriting::class)->save($flow, ['time_limit' => 60], $stamp);
+            $elapsed = microtime(true) - $started;
+            $errors = $this->processErrors($pipes);
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+
+        $this->assertGreaterThanOrEqual(1.5, $elapsed, 'The save did not wait for the flow\'s row: '.$errors);
+        $this->assertSame(200, $status, $errors);
+        $this->assertSameStored(
+            json_encode(['time_limit' => 60, 'schedules' => $others]),
+            DB::table('plexus_flows')->where('id', $flow->getKey())->value('settings'),
+            'The fence is the save\'s, and the times are the other\'s, committed while the save waited.',
+        );
+    }
+
+    // Fails without the lock in CaseWriting::write (->lockForUpdate()): the read does not wait, sees the hash the
+    // page read, the stamp passes, and the save writes a set built from the old one over the other's: 200, not 409.
+    public function test_a_save_of_a_case_that_waited_for_the_flows_row_is_refused_as_stale_when_the_other_changed_the_cases_meanwhile(): void
+    {
+        $flow = $this->scheduled([]);
+        $plexus = $this->app->make(Plexus::class);
+        $plexus->cases('decide', ['runs' => 1] + json_decode(file_get_contents(__DIR__.'/../fixtures/decide.cases.json'), true));
+        $flow = $flow->fresh();
+        $stamp = $flow->cases_hash;
+        $set = $flow->cases;
+        $edited = $set['cases'][0];
+        $edited['turns'] = ['What does a flow cost, then?'];
+        $others = CaseSet::fromArray(['runs' => 2] + $set, $this->app->make(Registry::class));
+        $this->assertNotSame($stamp, $others->hash());
+        $before = CaseChange::count();
+        [$process, $pipes, $first] = $this->startProcess(
+            'another-write.php', '2',
+            json_encode([['select id from plexus_flows where id = ? for update', [$flow->getKey()]]]),
+            json_encode([['update plexus_flows set cases = ?, cases_hash = ? where id = ?', [json_encode($others->toArray()), $others->hash(), $flow->getKey()]]]),
+        );
+        try {
+            $this->assertSame('held 1', $first, 'The other process: '.$this->processErrors($pipes));
+
+            $started = microtime(true);
+            $answer = app(CaseWriting::class)->save($flow, $edited['id'], $edited, $stamp);
+            $elapsed = microtime(true) - $started;
+            $errors = $this->processErrors($pipes);
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+
+        $this->assertGreaterThanOrEqual(1.5, $elapsed, 'The save did not wait for the flow\'s row: '.$errors);
+        $this->assertSame([409, ['message' => CaseWriting::STALE]], $answer, $errors);
+        $this->assertSame($others->hash(), DB::table('plexus_flows')->where('id', $flow->getKey())->value('cases_hash'), 'The hash is the other\'s.');
+        $this->assertSame($before, CaseChange::count(), 'The refused save recorded no case change.');
+    }
+}

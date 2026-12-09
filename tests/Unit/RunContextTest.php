@@ -1,0 +1,61 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Unit;
+
+use NeuroMomentum\Plexus\Engine\RunContext;
+use PHPUnit\Framework\TestCase;
+
+class RunContextTest extends TestCase
+{
+    public function test_a_node_with_no_output_is_recorded_and_leaves_last_as_it_was()
+    {
+        $context = new RunContext(['text' => 'hi']);
+        $context->put('decide', ['text' => 'Two weeks.']);
+        $context->put('route', []);
+
+        $this->assertSame('Two weeks.', $context->get('last.text'));
+        $this->assertSame([], $context->get('nodes.route'));
+        $this->assertSame(['text' => 'Two weeks.'], $context->get('nodes.decide'));
+
+        $context->put('end', ['text' => 'Done.']);
+        $this->assertSame('Done.', $context->get('last.text'));
+    }
+
+    public function test_what_a_node_was_given_is_taken_once()
+    {
+        $context = new RunContext(['text' => 'hi']);
+        $this->assertSame([], $context->taken());
+
+        $context->given(['prompt' => 'hi']);
+        $this->assertSame(['prompt' => 'hi'], $context->taken());
+        $this->assertSame([], $context->taken());
+    }
+
+    public function test_set_makes_the_levels_on_the_way_and_forget_removes_one_key()
+    {
+        $context = new RunContext([]);
+
+        $context->set('visits.check', 1);
+        $context->set('feedback.write', ['reply' => 'A1', 'reason' => 'too wide']);
+        $context->set('visits.check', 2);
+
+        $this->assertSame(2, $context->get('visits.check'));
+        $this->assertSame('A1', $context->get('feedback.write.reply'));
+
+        $context->forget('feedback.write');
+        $context->forget('nothing.here.at.all');
+
+        $this->assertNull($context->get('feedback.write'));
+        $this->assertSame([], $context->get('feedback'));
+        $this->assertSame(2, $context->get('visits.check'));
+    }
+
+    public function test_set_replaces_a_scalar_on_the_way_with_a_level()
+    {
+        $context = new RunContext([]);
+        $context->set('a', 'text');
+        $context->set('a.b', 1);
+
+        $this->assertSame(['b' => 1], $context->get('a'));
+    }
+}

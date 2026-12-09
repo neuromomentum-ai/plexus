@@ -1,0 +1,159 @@
+# Fences
+
+This page describes the fences that stand in front of a run: locks, rate limits, a day and a month budget, a breaker, a check of the host's own, and the history of a flow's settings. It is for the developer who limits what a flow may do and the person who changes those limits.
+
+![The fences form of a flow in the dashboard: three rate limits, each with its name, what it counts by, the tag of the runs it counts, the most it allows and the hours it counts over.](../images/fences.png)
+
+## Fences
+
+A flow has settings, kept apart from its versions: they are operations, not behaviour, so they are in no hash and changing them makes no version. They are an object, and every key is optional: `limits`, `budget`, `breaker`, `time_limit` (seconds a run triggered through a thread may take, each turn an evaluation plays, and a queued run's deadline: see [Evaluating a flow](evaluating.md) and [Running a flow in the background](background-runs.md#running-a-flow-in-the-background)), `schedules` (the times that start the flow, which is no fence: see [Schedules](schedules.md); the dashboard writes it in a form of its own, see [Setting a flow's times](dashboard.md), while the other five keys are saved together, see [A flow's fences](dashboard.md)) and `refused` (the words a refused run answers with, by reason). Read and replace them with `plexus:settings <flow> [file]`; the file format carries them as `flow.settings`, and an import applies them only when it makes the flow. Settings written from PHP (`$flow->update(['settings' => ...])` in a seeder, say) are checked when the flow is saved, by the same rules: a fault throws `InvalidSettings`, whose `problems()` names each one, and nothing is stored. `null` settings are allowed and mean none.
+
+The fences are the rate limits, the budget and the breaker. `Plexus::run()` asks them before it starts a run, and `Plexus::queue()` when a run is asked for, as does a webhook's address (a queued run is asked again as it starts, see [Running a flow in the background](background-runs.md#running-a-flow-in-the-background)). This is the complete shape; leave out what the flow does not need:
+
+<!-- settings: example -->
+```json
+{
+  "limits": [
+    {"name": "per address", "by": "caller", "max": 10, "per_hours": 24},
+    {"name": "drafts per conversation", "by": "thread", "tag": "draft", "max": 3, "per_hours": 24}
+  ],
+  "budget": {"day": 1.0, "month": 10.0, "currency": "EUR", "usd_rate": 0.92},
+  "breaker": {"failures": 5, "window_minutes": 5, "rest_minutes": 10},
+  "time_limit": 30,
+  "schedules": [
+    {"name": "monday-morning", "cron": "0 8 * * 1", "timezone": "Europe/Vilnius", "input": {"text": "Summarise last week."}, "on": true}
+  ],
+  "refused": {
+    "rate": "You have asked a lot today. Please try again tomorrow.",
+    "budget": "We have reached today's limit. Please come back tomorrow.",
+    "resting": "We are having trouble right now. Please try again in a few minutes.",
+    "unpriced": "This flow is not set up to run."
+  }
+}
+```
+
+Save it as `settings.json` and apply it with `php artisan plexus:settings decide settings.json`. A file whose shape is wrong is refused with every fault printed.
+
+### A refused run
+
+The fences are checked in a fixed order, and the first to refuse gives the reason: `unpriced`, `resting`, `budget`, `rate`. A refused run makes no model call and stores no run, and nothing is counted, by a limit or the breaker, for it; on a thread it stores one entry in `plexus_thread_entries`, of the kind `refused`: what was asked and the words of the flow's refusal, as the run answered them (what was asked is the `text` of the input, null when it has none), and in `data` the `reason`, `period`, `caller` and `tag`, each null when there is none. What was asked is kept up to 4,000 characters, and a longer text is cut to them, with its full length in characters noted in the entry's data as `asked_cut`; a text of 4,000 characters or fewer is kept whole and has no `asked_cut`. A run asked for with no thread leaves nothing at all. The entry is no message, so a later turn's agent is not sent it; it is part of the thread's record (see [A thread's entries and its record](../reference/extending.md#a-threads-entries-and-its-record)). When the entry cannot be written, the error is reported with `report()` and the refusal is returned all the same. `Plexus::run()` returns an unsaved `Run` (it has no id, and `exists` is false) with status `refused`, the reason in `failure`, and the words `refused.<reason>` of the flow's settings as `output['text']`, or an empty text when the settings give none for that reason; `Plexus::queue()` does the same, and queues nothing. It does not throw. A run that is refused when it is asked for is therefore not in `plexus_runs`: to see how often it happens, count what `Plexus::run()` and `Plexus::queue()` returned, or, for a run asked on a thread, the `refused` entries of its threads (the dashboard does, see [Its conversations](dashboard.md)). Two exceptions. A queued run is asked again when a job takes it, and one the fences refuse then has its row already, so it is stored with status `refused`, the reason in `failure` and the words as `output['text']`. And a run a schedule asks for and a fence refuses is stored too, `refused` with its reason and the flow's words, since the time that asked for it is to be found (see [Schedules](schedules.md)). So is a schedule's time that comes while the run before it has not ended, with the reason `overlap`, which is no fence's and has no words in `refused`. A run a webhook asks for and a fence refuses is no exception: nothing is stored, and the refusal is answered, with its reason and the flow's words, as a 429 or a 503 (see [Webhooks](webhooks.md)).
+
+An evaluation is not asked: it plays a flow through the interpreter directly, so no fence refuses it, and its runs are counted by none of them (see [Evaluating a flow](evaluating.md)).
+
+### Asking before a run
+
+`Plexus::admission($flow, $thread = null, $caller = null, $tag = null, $version = null)` asks the flow's fences what a run of that thread, caller and tag would be told now, without starting one. It takes the same thread, caller, tag and version as `Plexus::run()`, in this order (`admission($flow, $thread, $caller, $tag, $version)`), and no input; name them (`caller: 'user-42'`) rather than count the commas. It throws what `run()` throws before a run starts: `UnknownFlow`, `NoActiveVersion` (without a version it asks of the flow's active one) and `NotOfThisFlow`. It returns a `NeuroMomentum\Plexus\Fences\Admission` with five properties, which `toArray()` gives as an array of those keys for a host that answers it as JSON: `admitted` (a bool), `reason` (`unpriced`, `resting`, `budget` or `rate`, null when admitted), `period`, `text` (the words `refused.<reason>` of the flow's settings, empty when admitted or when the settings give none) and `limits`.
+
+The verdict is `Fences::check()`'s, the same that a run is refused by, so `reason` and `text` are what `Plexus::run()` would return for it, and a host that binds its own `Fences` is heard here too. The `period` is `day` or `month` when the reason is `budget`, whichever of the two refused first, and null for every other reason and for an admission. It does not say how much of the budget is left, nor when a rest ends.
+
+`limits` has one entry for each limit of the flow, in the order of the settings, whether or not it would hold this run, each with the keys `name`, `by`, `tag` (null for a limit with none), `max`, `per_hours`, `used`, `left` and `applies`. `used` is the runs the limit counts for this caller or thread, by the count a limit refuses by (see [Rate limits](#rate-limits)), and `left` is `max` less `used`, and never below 0. They are null when the run has no one the limit counts by: no caller for a limit `by: caller`, no thread for a limit `by: thread`. A host that has no thread yet passes null (`Plexus::thread()` makes the thread when there is none) and shows a thread limit's `max`. `applies` says whether the limit would hold this run: its `tag` is none or the one asked, and the run has someone it counts by. A limit of the tag `draft` is listed with its counts when the question is about an untagged run, with `applies` false.
+
+<!-- sample: admission-from-php -->
+```php
+<?php
+
+use NeuroMomentum\Plexus\Facades\Plexus;
+
+// A flow whose limits are `asks` (by caller, 3 an hour) and `drafts` (by thread, tag `draft`, 2 an hour),
+// asked of an untagged run of a caller who has had one run this hour.
+$thread = Plexus::thread('decide', 'user-42');
+$admission = Plexus::admission('decide', $thread, 'user-42');
+
+$admitted = $admission->admitted;   // true
+$text = $admission->text;           // '': the flow's words for a refusal, none when admitted
+
+$asks = $admission->limits[0];
+$asks['used'];                      // 1
+$left = $asks['left'];              // 2
+$asks['applies'];                   // true
+
+$drafts = $admission->limits[1];
+$drafts['left'];                    // 2, counted all the same
+$drafts['applies'];                 // false: this run has no tag `draft`
+```
+
+Asking stores nothing, takes no lock, touches no thread and tells the breaker nothing, and it holds no slot. The verdict and the counts are two reads, and a run stored between them can make them differ by one. A run asked for a moment later is asked again, under the flow's lock when it has a limit, and that answer is the one that holds.
+
+### Rate limits
+
+`limits` is a list. Each limit counts the flow's runs started within the last `per_hours`, by `caller` or by `thread`: those that are `done`, and those still `running` that started within the last `abandoned_minutes` (a run in flight is being paid for; one older than that is taken for dead and holds no slot). It refuses a run, reason `rate`, once `max` are counted. The `caller` is the string given to `Plexus::run()`, and callers (and a limit's `tag`) are compared as the database compares them: under MySQL's and MariaDB's usual collations, which ignore case and trailing blanks, `Ann` and `ann` are one caller, while SQLite counts them apart. Pass a caller in the form you mean to count by; a run with no caller is not limited by a `caller` limit, and one with no thread is not limited by a `thread` limit. A queued run that waits on the queue counts as a running one does, from the time it was asked for (its `started_at` while it waits) until the minutes it may wait have passed (`plexus.queued.expire_minutes`, see [Running a flow in the background](background-runs.md#running-a-flow-in-the-background)): one that expired and was never closed holds no slot. A queued run is not on a thread, so a `thread` limit does not count it. A schedule's run has the caller `schedule:<name>`, so a limit `by: caller` counts each entry of the schedules apart (see [Schedules](schedules.md)). A hook's run has the caller `hook:<name>`, the name of the token, so a limit `by: caller` counts each token apart (see [Webhooks](webhooks.md)).
+
+A limit with a `tag` counts only runs of that tag, and speaks only of runs of that tag: a run with another tag, or with none, is not held back by it, however many runs of the tag are counted. A limit with no `tag` counts the runs of every tag and none. A failed or refused run is never counted, and neither is an evaluation's.
+
+A run of a flow with a limit is counted and stored under a lock of the flow (`Fences::admit()`): the fences are asked and the run's row is stored while the lock is held, and it is let go once the row is stored, before anything is played, so of runs asked for at once each counts those stored before it, and a limit holds to the run. A queued run's row is stored the same way, and a flow with no limit takes no lock, since nothing else a run is asked counts runs being stored. The lock is the database's own and needs no table: `GET_LOCK` on MariaDB and MySQL, on PostgreSQL an advisory lock held by a transaction (`pg_advisory_xact_lock`, in a transaction the call opens, which nests in one of your own), none on SQLite, which has one writer. On MariaDB and MySQL a lock not had within 5 seconds is reported (to Laravel's `report()`) and the run goes on without it, as runs went before; so is a lock whose statement throws, and so is a release that throws, which changes no answer. The wait counts against the flow's `time_limit`: a chat's deadline is reckoned before the lock is asked. On PostgreSQL the wait has no bound of 5 seconds: it waits as a row lock does. The count is read from the write connection. Ask for runs outside a transaction of your own: a run asked for inside one is committed with it, so it counts for others only once that transaction commits; on MariaDB, MySQL and SQLite the count reads that transaction's snapshot, so runs others stored after its first read are not counted; and on PostgreSQL the lock is held until your transaction commits. A limit counts the runs that still exist, so with `retention_days` shorter than a limit's window the runs that `plexus:prune` deleted are no longer counted.
+
+### Budget
+
+`budget` caps what a flow spends in a calendar day and a calendar month, both in UTC whatever the application's time zone: the day starts at midnight UTC and the month on its first day at midnight UTC. `day` and `month` are in `currency` (a label for you), and `usd_rate` is how many units of that currency one US dollar buys: the only conversion Plexus makes is multiplying the dollars spent by `usd_rate`, a rate you supply and keep up to date.
+
+Spending is counted from the steps' `cost_usd`, in US dollars, of the runs of this flow that started in the period, and converted by `usd_rate`: a run is refused, reason `budget`, once the day's or the month's spend times `usd_rate` is at or above its limit. A run is counted in the period it started in; a queued run starts when a job takes it, so one asked for before midnight and played after it is the new day's spend, and while it waits it has spent nothing. A run that died while `running` still counts what its steps spent; an evaluation's runs are never counted.
+
+A flow with a budget also needs every price known. A run is refused, reason `unpriced`, when a node of the graph calls a model that has no price (set on the Settings page, in `config('plexus.prices')` or in the catalog Plexus brings: see [What a run records](../reference/run-records.md#what-a-run-records)), or names no model at all. A stored graph that no longer validates here (a node type the host stopped registering) is not refused by this fence: the run fails on it, failure `node`, and is stored, as it is without a budget. A model call that answers with an id that has no price fails the run, failure `node`, with `A model call could not be priced: <id>.`, so nothing goes on with uncounted spend. That step, and any failed step whose usage could not be priced (a call that named no model, say), has a null `cost_usd` and is not in the spend; the spend is therefore what was priced, and a lower bound of what the provider billed. A period whose steps hold one with a model and no cost is marked as such (`partial`, in the fences' `spend` and in Run now's `spent`), and the dashboard says its sum as "at least" it. A model call that ended in an error (failure `provider`) is stored with the model the node named, or with an empty one when it named none (which a flow without a budget allows), so it is marked when that model has no price, and always when it named none. A step with no model call has no model and is not marked: a node that calls no model, a call refused for `size` before it was sent, and a node that threw an error of its own rather than a failed call's (failure `node`). Without a budget a model without a price is only a null `cost_usd`.
+
+No lock helps the budget: a step's cost is written only when its model call returns, so a run being played has spent nothing the count can see. Every run already in flight when the limit is reached is let through and counted afterwards, and a budget can be passed by what all the runs in flight at that moment cost, chats and queued runs alike. A limit (see [Rate limits](#rate-limits)) bounds how many those can be. A budget does not stop a run that has started, however much it ends up costing.
+
+### Breaker
+
+`breaker` rests a flow that keeps failing: `failures` runs that failed because the provider failed (failure `provider`) within `window_minutes` rest the flow for `rest_minutes`. While it rests every run is refused, reason `resting`, and no model call is made. When the rest ends the count starts again. Only a run that failed with `provider` counts. A run that is done, or that failed another way (`structure`, `size`, `node`, `limit`), neither counts nor resets the count: the count ends only when its failures leave the window or a rest ends. A run that finishes during a rest adds nothing and does not extend it. A refused run never ran and is not reported to the breaker, and neither is an evaluation's.
+
+What it does not guarantee. The count is one small entry per flow in the application's cache. Where the cache's store can lock (the `array`, `redis`, `database`, `file` and `memcached` stores can), a failure is counted under a lock of the flow; where it cannot, or the lock is not had within 5 seconds, or the lock fails otherwise (a `database` store with no `cache_locks` table, say: that is passed to Laravel's `report()` and the failure is still counted), two failures that land at the same moment may count as one, so the flow may need more than `failures` failures to rest. Under the lock a failure counted from an older read never erases a rest that was set since; without it, a rest set in the very narrow window between the count's last read and its write can still be erased, and a failure that reaches the threshold from an older read may start a fresh rest over a running one, which extends it. Runs already in flight when the rest begins are not stopped. A cache that is cleared forgets the count and the rest, and a store that processes do not share (the `array` store) gives each process a breaker of its own. A cache that throws, when the breaker reads it before a run or writes a failure after one, is passed to Laravel's `report()` and the run goes on as if the flow were not resting: the breaker fails open, while the budget and the limits, which read the database, still hold, and a finished run is always returned. A flow without a `breaker` has none.
+
+### A host's check
+
+The package's rules say what a flow's settings may look like; they cannot say what your application needs of them. A host adds a check of its own with `Plexus::settingsCheck()`. It is given the whole of the settings about to be stored (null read as `[]`) and the flow being saved, and answers a list of sentences: empty when it has nothing against them. This one keeps the `assistant` flow from being left with no limit that counts its question runs:
+
+<!-- sample: settings-check -->
+```php
+<?php
+
+use NeuroMomentum\Plexus\Facades\Plexus;
+use NeuroMomentum\Plexus\Models\Flow;
+
+Plexus::settingsCheck(function (array $settings, Flow $flow): array {
+    if ($flow->slug !== 'assistant') {
+        return [];
+    }
+
+    // A limit with no tag counts every run, the question runs too.
+    foreach ($settings['limits'] ?? [] as $limit) {
+        if (! isset($limit['tag']) || $limit['tag'] === 'question') {
+            return [];
+        }
+    }
+
+    return ['The assistant needs a limit that counts its question runs.'];
+});
+```
+
+Register a check once, in a service provider's `boot()`: every call adds one, and all are asked, in the order they were added, so a check registered twice runs twice. The check is asked whenever a flow's settings change and the package's own rules found nothing wrong with them: for a flow being made, settings that are neither null nor empty; for one that exists, settings that differ from the stored ones (the same settings written again, in another key order, are no change). That covers `plexus:settings`, the dashboard's writes (the fences' and the times'), an import that makes a flow and a host's own `$flow->update()` alike, so the console and a seeder cannot step around what the browser cannot. A write that goes around the `Flow` model (`DB::table()`, a query's `update()`) or saves without its events (`saveQuietly()`) asks no check, neither the package's rules nor the host's, and records no change. A flow made empty (the dashboard's "New flow") is not asked. Any sentence refuses the save by throwing `HostRefusedSettings`, a subclass of `InvalidSettings` whose `problems()` lists the sentences, and nothing is stored.
+
+What a check is given:
+
+- The check is always given a flow whose `slug` is set, even at an import that makes the flow, where it is a flow of the file's slug that is not stored yet. So a check may hold for one flow only, as the sample does, by its slug; it has no `id` to go by then, and for a flow that is stored `$flow->getOriginal('settings')` holds the settings before.
+- A check should read its `$settings` argument, not `$flow->settings`: they are the same at a save, and they differ at an import's validation, where the flow is a new one that holds none.
+
+What a check should know:
+
+- It runs inside the save's transaction, and on the times' and the fences' writes while the flow's row is held for update: keep it quick, and make no call that waits on a network. An import's first ask, at its validation, is outside any transaction; only the ask at the flow's save is inside one.
+- A check that throws is not caught: its exception goes out of the save, and nothing is stored. A check that answers anything but an array of strings is an `\UnexpectedValueException` that says what it answered, and nothing is stored either. A check that refuses every save locks the flow's settings, its times and its fences too, in the browser and the console alike, until the check is changed.
+- An import that makes a flow asks the check twice: in its validation, before anything is written, and again at the flow's save, so that a check that lets the first through and refuses the second still stops the import. An import that does not make the flow stores no settings and asks nothing.
+
+Where each path says it:
+
+- `plexus:settings` prints the sentences as it prints the package's own faults, and fails. `Flow::settingsProblems()` stays the package's rules alone.
+- The fences' save answers 422 `The application refused these fences.` and the times' save 422 `The application refused these times.`, each with `problems: {application: [...]}`; the dashboard shows the sentences above the form's fields, and the box of times says them after "The application refused these times." when a switch or a delete is refused.
+- An import, from the dashboard or `plexus:import`, adds the sentences to its own problems as `flow.settings: <sentence>`, and writes nothing.
+
+### The settings' history
+
+Every change of a flow's settings saved through the `Flow` model is recorded in `plexus_settings_changes` (a write around it, such as `DB::table()`, a query's `update()` or `saveQuietly()`, records nothing): one row with the settings before (null for a flow just made) and after, when it was made, by whom and how. A save that writes the same settings records nothing. A row says `via`:
+
+- `dashboard`: a write of the dashboard that may save a flow (the times, the fences, "New flow" and an import). `actor` is the name `Plexus::actor()` gives (see [Who may open it](dashboard.md#who-may-open-it)), cut to at most 191 characters, or null when nobody is named.
+- `console`: `plexus:settings` and `plexus:import`. `actor` is null.
+- `code`: everything else, such as a host's seeder, its own `update()`, a job or a test. `actor` is null.
+
+Whether the process runs in the console is not the test: a worker, the scheduler and a test run there too. The mark is held for the length of the save and is put back after it, even when it throws.
+
+A change is kept as long as its flow: `plexus:prune` leaves it, and it goes only with the flow it belongs to. A save whose settings are dirty runs in a transaction, which nests as a savepoint in one already open, and the row is written inside it: the settings and their record are stored together or not at all, on every path, and a row that cannot be written fails the save it belongs to. Everyone who may view reads the history, on the flow's page and at `/flows/{slug}/settings-changes` (see [A flow's fences](dashboard.md)). Undoing a change from it is not offered: a reader copies the old value back by hand.
+
+The settings are stored as JSON that keeps what was written. A whole number written `1.0` is stored `1.0`, and an empty `budget`, `breaker` or `refused`, an empty entry of `limits` or of `schedules`, an empty `input` of a time and settings with no key at all are stored as `{}`, in the `settings` column of the flow and in the `before` and `after` of each change; `limits` and `schedules` themselves are lists, and an empty one is stored `[]`; an empty object nested inside a filled `input` is stored `[]`. PHP reads them as it always did: `{}` is an empty array, and no hash moves. A stored row changes only at its next save that changes its settings, and there is no migration and no command. A number given over a stored number of the same value in the other type (`10` over `10.0`, or the reverse) is a change: the row is written, one change is recorded and the host's check is asked. A whole float (`30.0`) for a setting that must be an integer is refused by every way of writing, a save through the model included, with the check's own sentence, and nothing is stored. On MySQL's own JSON type that change is stored only in a later second than the row's last write (see [Requirements and install](../reference/installation.md#requirements-and-install)). A flow's cases and the history of their changes, an evaluation's gate, comparison and results, the catalog's prices, and the options and the history of their changes are kept the same way. A version keeps its empty maps the same way, and a whole float's fraction only in its layout and in its mark (see [The flow file](../reference/flow-file.md)). Runs, steps, messages, threads and entries are kept the same way (see [What a run records](../reference/run-records.md#what-a-run-records)).

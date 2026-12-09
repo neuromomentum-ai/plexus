@@ -1,0 +1,817 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use NeuroMomentum\Plexus\Models\Evaluation;
+use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\Support\WithoutCopiesMigration;
+use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\VersionCopies;
+
+class SchemaTest extends TestCase
+{
+    use RefreshDatabase;
+    use WithoutCopiesMigration;
+
+    /** @return list<array{list<string>, bool}> each index of the table as its columns and whether it is unique */
+    private function indexes(string $table): array
+    {
+        return array_map(fn (array $index) => [$index['columns'], $index['unique']], Schema::getIndexes($table));
+    }
+
+    public function test_the_tables_are_indexed_for_the_reads_the_engine_and_a_dashboard_make()
+    {
+        // A foreign key makes no index on PostgreSQL or SQLite, so every one that is read by is indexed here.
+        $this->assertContains([['run_id', 'sequence'], true], $this->indexes('plexus_steps'));
+        $this->assertContains([['thread_id', 'id'], false], $this->indexes('plexus_messages'));
+        $this->assertContains([['run_id'], false], $this->indexes('plexus_messages'));
+        $this->assertContains([['flow_id', 'started_at'], false], $this->indexes('plexus_runs'));
+        $this->assertContains([['version_id'], false], $this->indexes('plexus_runs'));
+        $this->assertContains([['thread_id'], false], $this->indexes('plexus_runs'));
+        $this->assertContains([['flow_id', 'thread_key'], true], $this->indexes('plexus_threads'));
+    }
+
+    public function test_every_index_name_fits_every_database_with_room_for_a_prefix()
+    {
+        // MySQL and MariaDB refuse a name over 64 characters and PostgreSQL cuts one over 63; a connection's table
+        // prefix is put before each name, so 48 leaves fifteen characters for it.
+        $tables = ['flows', 'versions', 'threads', 'runs', 'messages', 'steps', 'evaluations', 'evaluation_results'];
+        foreach ($tables as $table) {
+            foreach (Schema::getIndexes('plexus_'.$table) as $index) {
+                $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+            }
+        }
+        $this->assertContains([['evaluation_id', 'case_id', 'run_index'], true], $this->indexes('plexus_evaluation_results'));
+    }
+
+    public function test_reserved_words_are_not_column_names_and_steps_and_runs_are_timed()
+    {
+        $this->assertTrue(Schema::hasColumns('plexus_threads', ['thread_key']));
+        $this->assertFalse(Schema::hasColumn('plexus_threads', 'key'));
+        $this->assertTrue(Schema::hasColumns('plexus_runs', ['triggered_by', 'duration_ms']));
+        $this->assertFalse(Schema::hasColumn('plexus_runs', 'trigger'));
+        $this->assertTrue(Schema::hasColumn('plexus_steps', 'duration_ms'));
+    }
+
+    public function test_a_run_has_columns_for_when_it_was_asked_for_and_for_its_key()
+    {
+        $this->assertTrue(Schema::hasColumns('plexus_runs', ['queued_at', 'request_key']));
+        // A reserved word is no column name: the run's key is request_key, as a thread's is thread_key.
+        $this->assertFalse(Schema::hasColumn('plexus_runs', 'key'));
+        $this->assertContains([['flow_id', 'request_key'], true], $this->indexes('plexus_runs'));
+        $this->assertSame('plexus_runs_flow_request_key_unique', collect(Schema::getIndexes('plexus_runs'))->firstWhere('columns', ['flow_id', 'request_key'])['name']);
+        foreach (Schema::getIndexes('plexus_runs') as $index) {
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+    }
+
+    public function test_the_queued_migration_runs_after_the_earlier_ones_on_a_database_that_holds_rows()
+    {
+        // As the skills migration's test: rolled back and run again over a flow, a version and a run that exist, the
+        // schema put back and the flow deleted whatever the result, since MariaDB and MySQL commit a schema change at once.
+        $migration = require __DIR__.'/../../database/migrations/2026_12_04_000001_add_queued_at_and_request_key_to_plexus_runs.php';
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $columns = ['id', 'flow_id', 'version_id', 'thread_id', 'triggered_by', 'caller', 'tag', 'status', 'input', 'output', 'error', 'failure', 'cost_usd', 'started_at', 'finished_at', 'duration_ms', 'digested_at'];
+
+        try {
+            $id = DB::table('plexus_runs')->insertGetId([
+                'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'manual',
+                'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => now(),
+            ]);
+            $before = (array) DB::table('plexus_runs')->where('id', $id)->first($columns);
+            $migration->down();
+
+            $this->assertFalse(Schema::hasColumn('plexus_runs', 'queued_at'));
+            $this->assertFalse(Schema::hasColumn('plexus_runs', 'request_key'));
+
+            $migration->up();
+
+            $after = DB::table('plexus_runs')->where('id', $id)->first([...$columns, 'queued_at', 'request_key']);
+            $this->assertNull($after->queued_at);
+            $this->assertNull($after->request_key);
+            unset($after->queued_at, $after->request_key);
+            $this->assertSame($before, (array) $after);
+        } finally {
+            if (! Schema::hasColumn('plexus_runs', 'queued_at')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+    }
+
+    public function test_the_queued_columns_are_added_as_nullable_and_the_key_is_unique_in_its_flow_on_mysql_and_mariadb()
+    {
+        $this->app['config']->set('database.connections.maria', [
+            'driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '',
+        ]);
+        $default = DB::getDefaultConnection();
+        DB::setDefaultConnection('maria');
+
+        try {
+            $migration = require __DIR__.'/../../database/migrations/2026_12_04_000001_add_queued_at_and_request_key_to_plexus_runs.php';
+            $queries = DB::connection('maria')->pretend(fn () => $migration->up());
+        } finally {
+            DB::setDefaultConnection($default);
+        }
+
+        $sql = implode("\n", array_column($queries, 'query'));
+        $this->assertMatchesRegularExpression('/add `queued_at` timestamp null/', $sql);
+        $this->assertMatchesRegularExpression('/add `request_key` varchar\(191\) null/', $sql);
+        $this->assertStringContainsString('plexus_runs_flow_request_key_unique', $sql);
+    }
+
+    public function test_a_step_has_a_column_for_what_its_node_was_given()
+    {
+        $this->assertTrue(Schema::hasColumn('plexus_steps', 'input'));
+    }
+
+    public function test_an_evaluation_has_a_column_for_when_a_replay_resumed_it()
+    {
+        $this->assertTrue(Schema::hasColumns('plexus_evaluations', ['started_at', 'resumed_at', 'finished_at']));
+    }
+
+    public function test_an_evaluation_has_columns_for_its_limit_its_ending_and_its_turn()
+    {
+        $this->assertTrue(Schema::hasColumns('plexus_evaluations', ['limit_usd', 'ended_because', 'turn']));
+
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $evaluation = Evaluation::create([
+            'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'version_hash' => str_repeat('a', 64),
+            'cases_hash' => str_repeat('b', 64), 'runs' => 1, 'started_at' => now(),
+        ])->fresh();
+        $this->assertNull($evaluation->limit_usd);
+        $this->assertNull($evaluation->ended_because);
+        $this->assertSame(0, $evaluation->turn);
+    }
+
+    public function test_rolling_the_last_migration_back_drops_the_three_columns_and_keeps_the_table()
+    {
+        // down() is run directly, not through migrate:rollback, and the columns are put back after: on MariaDB and
+        // MySQL dropping a column commits at once, which the test's transaction cannot undo, and the schema is
+        // migrated once per process, so every test after this one would find the columns gone.
+        $migration = require __DIR__.'/../../database/migrations/2026_12_01_000001_add_limit_reason_and_turn_to_plexus_evaluations.php';
+
+        try {
+            $migration->down();
+
+            $this->assertTrue(Schema::hasTable('plexus_evaluations'));
+            $this->assertFalse(Schema::hasColumn('plexus_evaluations', 'limit_usd'));
+            $this->assertFalse(Schema::hasColumn('plexus_evaluations', 'ended_because'));
+            $this->assertFalse(Schema::hasColumn('plexus_evaluations', 'turn'));
+            $this->assertTrue(Schema::hasColumn('plexus_evaluations', 'resumed_at'));
+        } finally {
+            if (! Schema::hasColumn('plexus_evaluations', 'limit_usd')) {
+                $migration->up();
+            }
+        }
+    }
+
+    public function test_a_result_has_a_column_for_the_history_of_its_withdrawn_overrules()
+    {
+        $this->assertTrue(Schema::hasColumn('plexus_evaluation_results', 'overrule_history'));
+    }
+
+    public function test_rolling_the_overrule_history_back_drops_its_column_and_keeps_the_table()
+    {
+        // As for the migration of 6a: down() directly, and the column put back in a finally, since MariaDB and MySQL
+        // commit a dropped column at once and every test after this one reads the schema migrated once.
+        $migration = require __DIR__.'/../../database/migrations/2026_12_02_000001_add_overrule_history_to_plexus_evaluation_results.php';
+
+        try {
+            $migration->down();
+
+            $this->assertTrue(Schema::hasTable('plexus_evaluation_results'));
+            $this->assertFalse(Schema::hasColumn('plexus_evaluation_results', 'overrule_history'));
+            $this->assertTrue(Schema::hasColumns('plexus_evaluation_results', ['overruled_at', 'overruled_by', 'overrule_note']));
+        } finally {
+            if (! Schema::hasColumn('plexus_evaluation_results', 'overrule_history')) {
+                $migration->up();
+            }
+        }
+    }
+
+    public function test_the_library_has_a_table_of_skills_and_a_version_a_column_for_its_copies()
+    {
+        $this->assertTrue(Schema::hasColumns('plexus_skills', ['id', 'name', 'description', 'instructions', 'tools', 'author', 'created_at', 'updated_at']));
+        $this->assertContains([['name'], true], $this->indexes('plexus_skills'));
+        $this->assertTrue(Schema::hasColumn('plexus_versions', 'skills'));
+        foreach (Schema::getIndexes('plexus_skills') as $index) {
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+    }
+
+    public function test_the_skills_migration_runs_after_the_earlier_ones_on_a_database_that_holds_rows()
+    {
+        // Rolled back and run again over a flow and a version that already exist, as a host upgrading would run it.
+        // As for the migrations before it, MariaDB and MySQL commit each change of the schema at once, so the rows
+        // made here are deleted in the finally and the schema is put back whatever the result.
+        $migration = require __DIR__.'/../../database/migrations/2026_12_03_000001_create_plexus_skills_and_add_skills_to_plexus_versions.php';
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $columns = ['id', 'flow_id', 'number', 'graph', 'layout', 'knowledge', 'host', 'hash', 'state', 'note', 'author', 'evaluation'];
+
+        try {
+            $before = (array) DB::table('plexus_versions')->where('id', $version->getKey())->first($columns);
+            $migration->down();
+
+            $this->assertFalse(Schema::hasTable('plexus_skills'));
+            $this->assertFalse(Schema::hasColumn('plexus_versions', 'skills'));
+
+            $migration->up();
+
+            $after = DB::table('plexus_versions')->where('id', $version->getKey())->first([...$columns, 'skills']);
+            $this->assertNull($after->skills);
+            unset($after->skills);
+            $this->assertSame($before, (array) $after);
+            $this->assertSame(0, DB::table('plexus_skills')->count());
+        } finally {
+            if (! Schema::hasTable('plexus_skills')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+    }
+
+    public function test_long_texts_fit_on_mysql_and_mariadb()
+    {
+        // The SQL a MySQL server would be sent (MariaDB takes the same column types), made without one:
+        // pretend() never connects. The mariadb driver asks the server's version for a uuid column, so cannot.
+        $this->app['config']->set('database.connections.maria', [
+            'driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '',
+        ]);
+        $default = DB::getDefaultConnection();
+        DB::setDefaultConnection('maria');
+
+        try {
+            $migration = require __DIR__.'/../../database/migrations/2026_11_27_000001_create_plexus_tables.php';
+            $queries = DB::connection('maria')->pretend(fn () => $migration->up());
+        } finally {
+            DB::setDefaultConnection($default);
+        }
+
+        $sql = implode("\n", array_column($queries, 'query'));
+        $this->assertMatchesRegularExpression('/create table `plexus_messages` \(.*`text` longtext not null/', $sql);
+        $this->assertMatchesRegularExpression('/create table `plexus_steps` \(.*`error` longtext null/', $sql);
+        $this->assertMatchesRegularExpression('/create table `plexus_runs` \(.*`error` longtext null/', $sql);
+    }
+
+    public function test_the_library_has_tables_of_knowledge_bases_and_their_documents()
+    {
+        $this->assertTrue(Schema::hasColumns('plexus_knowledge_bases', ['id', 'name', 'description', 'author', 'created_at', 'updated_at']));
+        $this->assertContains([['name'], true], $this->indexes('plexus_knowledge_bases'));
+        $this->assertTrue(Schema::hasColumns('plexus_knowledge_documents', ['id', 'base_id', 'position', 'name', 'text', 'bytes', 'author', 'created_at', 'updated_at']));
+        // Not unique, and none on the name: a collation that ignores case would refuse "A.txt" beside "a.txt".
+        $this->assertContains([['base_id', 'position'], false], $this->indexes('plexus_knowledge_documents'));
+        $this->assertSame('plexus_knowledge_documents_place_index', collect(Schema::getIndexes('plexus_knowledge_documents'))->firstWhere('columns', ['base_id', 'position'])['name']);
+        $this->assertNotContains([['name'], true], $this->indexes('plexus_knowledge_documents'));
+        foreach (['plexus_knowledge_bases', 'plexus_knowledge_documents'] as $table) {
+            foreach (Schema::getIndexes($table) as $index) {
+                $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+            }
+        }
+    }
+
+    public function test_the_knowledge_migration_runs_after_the_earlier_ones_on_a_database_that_holds_rows()
+    {
+        // As the skills migration's test: rolled back and run again over a flow and a version that exist, the schema
+        // put back and the flow deleted whatever the result, since MariaDB and MySQL commit a schema change at once.
+        $migration = require __DIR__.'/../../database/migrations/2026_12_03_000002_create_plexus_knowledge_bases_and_documents.php';
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $columns = ['id', 'flow_id', 'number', 'graph', 'layout', 'knowledge', 'host', 'hash', 'state', 'note', 'author', 'evaluation', 'skills'];
+
+        try {
+            $before = (array) DB::table('plexus_versions')->where('id', $version->getKey())->first($columns);
+            $migration->down();
+
+            $this->assertFalse(Schema::hasTable('plexus_knowledge_bases'));
+            $this->assertFalse(Schema::hasTable('plexus_knowledge_documents'));
+
+            $migration->up();
+
+            $this->assertSame($before, (array) DB::table('plexus_versions')->where('id', $version->getKey())->first($columns));
+            $this->assertSame(0, DB::table('plexus_knowledge_bases')->count());
+            $this->assertSame(0, DB::table('plexus_knowledge_documents')->count());
+        } finally {
+            if (! Schema::hasTable('plexus_knowledge_bases')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+    }
+
+    public function test_a_documents_text_is_a_long_text_on_mysql_and_mariadb()
+    {
+        $this->app['config']->set('database.connections.maria', [
+            'driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '',
+        ]);
+        $default = DB::getDefaultConnection();
+        DB::setDefaultConnection('maria');
+
+        try {
+            $migration = require __DIR__.'/../../database/migrations/2026_12_03_000002_create_plexus_knowledge_bases_and_documents.php';
+            $queries = DB::connection('maria')->pretend(fn () => $migration->up());
+        } finally {
+            DB::setDefaultConnection($default);
+        }
+
+        $sql = implode("\n", array_column($queries, 'query'));
+        $this->assertMatchesRegularExpression('/create table `plexus_knowledge_documents` \(.*`text` longtext not null/', $sql);
+    }
+
+    public function test_the_hook_tokens_migration_adds_one_table_and_touches_nothing_that_was_there()
+    {
+        $migration = require __DIR__.'/../../database/migrations/2026_12_04_000002_create_plexus_hook_tokens.php';
+        $source = file_get_contents(__DIR__.'/../../database/migrations/2026_12_04_000002_create_plexus_hook_tokens.php');
+        $others = ['plexus_flows', 'plexus_versions', 'plexus_threads', 'plexus_runs', 'plexus_messages', 'plexus_steps', 'plexus_evaluations', 'plexus_evaluation_results', 'plexus_skills', 'plexus_knowledge_bases', 'plexus_knowledge_documents'];
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-04 18:00:00']);
+            $rows = fn () => array_map(fn (string $table) => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(), $others);
+            [$shaped, $held] = [$shape(), $rows()];
+
+            $migration->down();
+            $this->assertFalse(Schema::hasTable('plexus_hook_tokens'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Rolling it back touched another table.');
+
+            $migration->up();
+            $this->assertTrue(Schema::hasTable('plexus_hook_tokens'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Running it touched another table.');
+            $this->assertSame(0, DB::table('plexus_hook_tokens')->count());
+        } finally {
+            if (! Schema::hasTable('plexus_hook_tokens')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and one table.
+        foreach (['Schema::table', 'DB::', 'statement(', '->change(', 'unprepared('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(1, substr_count($source, 'Schema::create('));
+    }
+
+    public function test_the_hook_tokens_table_has_these_columns_and_these_indexes()
+    {
+        $columns = array_column(Schema::getColumns('plexus_hook_tokens'), 'name');
+        sort($columns);
+        $this->assertSame(['author', 'created_at', 'flow_id', 'id', 'last_four', 'last_used_at', 'name', 'token_hash'], $columns);
+        // A reserved word, or a word a reader could take for the secret itself, is no column name.
+        foreach (['key', 'token', 'hash', 'name_key', 'secret'] as $word) {
+            $this->assertFalse(Schema::hasColumn('plexus_hook_tokens', $word), $word);
+        }
+
+        $this->assertContains([['token_hash'], true], $this->indexes('plexus_hook_tokens'));
+        $this->assertContains([['flow_id', 'name'], true], $this->indexes('plexus_hook_tokens'));
+        $names = [];
+        foreach (Schema::getIndexes('plexus_hook_tokens') as $index) {
+            $names[$index['name']] = $index['columns'];
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+        $this->assertSame(['token_hash'], $names['plexus_hook_tokens_token_hash_unique'] ?? null);
+        $this->assertSame(['flow_id', 'name'], $names['plexus_hook_tokens_flow_name_unique'] ?? null);
+    }
+
+    /** @return list<string> the statements a connection of this driver would be sent for the hook tokens' migration */
+    private function hookTokensSql(string $driver): array
+    {
+        $this->app['config']->set('database.connections.pretended', $driver === 'pgsql'
+            ? ['driver' => 'pgsql', 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '']
+            : ['driver' => $driver, 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '']);
+        // Laravel keeps a connection under its name: one left by a pass of another driver would answer this one.
+        DB::purge('pretended');
+        $default = DB::getDefaultConnection();
+        DB::setDefaultConnection('pretended');
+
+        try {
+            $migration = require __DIR__.'/../../database/migrations/2026_12_04_000002_create_plexus_hook_tokens.php';
+
+            return array_column(DB::connection('pretended')->pretend(fn () => $migration->up()), 'query');
+        } finally {
+            DB::setDefaultConnection($default);
+        }
+    }
+
+    public function test_the_hook_tokens_timestamps_are_nullable_and_have_no_server_default_on_mysql_and_mariadb()
+    {
+        // Before MariaDB 10.10 a first timestamp column that is not null is given ON UPDATE CURRENT_TIMESTAMP by the
+        // server, and a write of last_used_at would then move created_at: this holds the SQL that is sent.
+        foreach (['mysql', 'mariadb'] as $driver) {
+            $sql = implode("\n", $this->hookTokensSql($driver));
+            $this->assertSame($driver, DB::connection('pretended')->getDriverName(), 'The pass pretends on its own driver.');
+
+            $this->assertStringContainsString('`created_at` timestamp null', $sql, $driver);
+            $this->assertStringContainsString('`last_used_at` timestamp null', $sql, $driver);
+            $this->assertStringContainsString('`token_hash` char(64) not null', $sql, $driver);
+            $this->assertStringContainsString('on delete cascade', $sql, $driver);
+            $this->assertStringNotContainsStringIgnoringCase('on update', $sql, $driver);
+            $this->assertStringNotContainsStringIgnoringCase('default current_timestamp', $sql, $driver);
+        }
+    }
+
+    public function test_the_hook_tokens_table_is_made_alone_with_its_keys_on_postgresql()
+    {
+        $statements = $this->hookTokensSql('pgsql');
+        $sql = implode("\n", $statements);
+
+        $this->assertSame(1, substr_count($sql, 'create table "plexus_hook_tokens"'));
+        $this->assertStringContainsString('on delete cascade', $sql);
+        $this->assertSame(2, substr_count($sql, ' unique ('));
+        foreach ($statements as $statement) {
+            $this->assertStringContainsString('"plexus_hook_tokens"', $statement);
+        }
+    }
+
+    public function test_the_settings_changes_table_has_these_columns_and_its_index_by_flow()
+    {
+        $columns = array_column(Schema::getColumns('plexus_settings_changes'), 'name');
+        sort($columns);
+        $this->assertSame(['actor', 'after', 'before', 'created_at', 'flow_id', 'id', 'via'], $columns);
+
+        $this->assertContains([['flow_id', 'id'], false], $this->indexes('plexus_settings_changes'));
+        foreach (Schema::getIndexes('plexus_settings_changes') as $index) {
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+    }
+
+    public function test_the_settings_changes_migration_adds_one_table_and_touches_nothing_that_was_there()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_05_000001_create_plexus_settings_changes.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = ['plexus_flows', 'plexus_versions', 'plexus_threads', 'plexus_runs', 'plexus_messages', 'plexus_steps', 'plexus_evaluations', 'plexus_evaluation_results', 'plexus_skills', 'plexus_knowledge_bases', 'plexus_knowledge_documents', 'plexus_hook_tokens'];
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-05 18:00:00']);
+            $rows = fn () => array_map(fn (string $table) => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(), $others);
+            [$shaped, $held] = [$shape(), $rows()];
+
+            $migration->down();
+            $this->assertFalse(Schema::hasTable('plexus_settings_changes'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Rolling it back touched another table.');
+
+            $migration->up();
+            $this->assertTrue(Schema::hasTable('plexus_settings_changes'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Running it touched another table.');
+            $this->assertSame(0, DB::table('plexus_settings_changes')->count());
+        } finally {
+            if (! Schema::hasTable('plexus_settings_changes')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and one table.
+        foreach (['Schema::table', 'DB::', 'statement(', '->change(', 'unprepared('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(1, substr_count($source, 'Schema::create('));
+    }
+
+    public function test_the_case_changes_table_has_these_columns_and_its_index_by_flow()
+    {
+        $columns = Schema::getColumns('plexus_case_changes');
+        $names = array_column($columns, 'name');
+        sort($names);
+        $this->assertSame(['actor', 'after', 'before', 'created_at', 'flow_id', 'hash_after', 'hash_before', 'id', 'via'], $names);
+
+        // A set can be large: before and after are text of any length on every database, not json.
+        foreach ($columns as $column) {
+            if (in_array($column['name'], ['before', 'after'], true)) {
+                $this->assertContains($column['type_name'], ['text', 'longtext'], $column['name']);
+                $this->assertTrue($column['nullable'], $column['name']);
+            }
+            if (in_array($column['name'], ['hash_before', 'hash_after'], true)) {
+                $this->assertTrue($column['nullable'], $column['name']);
+            }
+        }
+
+        $this->assertContains([['flow_id', 'id'], false], $this->indexes('plexus_case_changes'));
+        foreach (Schema::getIndexes('plexus_case_changes') as $index) {
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+    }
+
+    public function test_the_case_changes_migration_adds_one_table_and_touches_nothing_that_was_there()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_06_000001_create_plexus_case_changes.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = ['plexus_flows', 'plexus_versions', 'plexus_threads', 'plexus_runs', 'plexus_messages', 'plexus_steps', 'plexus_evaluations', 'plexus_evaluation_results', 'plexus_skills', 'plexus_knowledge_bases', 'plexus_knowledge_documents', 'plexus_hook_tokens', 'plexus_settings_changes'];
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-06 18:00:00']);
+            DB::table('plexus_settings_changes')->insert(['flow_id' => $version->flow_id, 'via' => 'code', 'after' => '{"time_limit":30}', 'created_at' => '2026-12-06 18:00:00']);
+            $rows = fn () => array_map(fn (string $table) => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(), $others);
+            [$shaped, $held] = [$shape(), $rows()];
+
+            $migration->down();
+            $this->assertFalse(Schema::hasTable('plexus_case_changes'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Rolling it back touched another table.');
+
+            $migration->up();
+            $this->assertTrue(Schema::hasTable('plexus_case_changes'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Running it touched another table.');
+            $this->assertSame(0, DB::table('plexus_case_changes')->count());
+        } finally {
+            if (! Schema::hasTable('plexus_case_changes')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and one table.
+        foreach (['Schema::table', 'DB::', 'statement(', '->change(', 'unprepared('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(1, substr_count($source, 'Schema::create('));
+    }
+
+    public function test_the_thread_entries_table_has_these_columns_and_its_index_by_thread()
+    {
+        $columns = Schema::getColumns('plexus_thread_entries');
+        $names = array_column($columns, 'name');
+        sort($names);
+        $this->assertSame(['after_run_id', 'answered', 'asked', 'created_at', 'data', 'id', 'kind', 'thread_id'], $names);
+
+        foreach ($columns as $column) {
+            // What was asked and answered can be long: text of any length on every database.
+            if (in_array($column['name'], ['asked', 'answered'], true)) {
+                $this->assertContains($column['type_name'], ['text', 'longtext'], $column['name']);
+            }
+            $nullable = in_array($column['name'], ['asked', 'answered', 'data', 'after_run_id', 'created_at'], true);
+            $this->assertSame($nullable, $column['nullable'], $column['name']);
+        }
+
+        $this->assertContains([['thread_id', 'id'], false], $this->indexes('plexus_thread_entries'));
+        foreach (Schema::getIndexes('plexus_thread_entries') as $index) {
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+
+        // The thread is a foreign key that goes with its thread; the run the entry followed is none, so a pruned run
+        // leaves it as it was.
+        $keys = array_map(fn (array $key) => [$key['columns'], $key['foreign_table'], $key['on_delete']], Schema::getForeignKeys('plexus_thread_entries'));
+        $this->assertCount(1, $keys);
+        $this->assertSame(['thread_id'], $keys[0][0]);
+        $this->assertStringEndsWith('plexus_threads', $keys[0][1]);
+        $this->assertSame('cascade', strtolower($keys[0][2]));
+    }
+
+    public function test_the_thread_entries_migration_adds_one_table_and_touches_nothing_that_was_there()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_06_000003_create_plexus_thread_entries.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = ['plexus_flows', 'plexus_versions', 'plexus_threads', 'plexus_runs', 'plexus_messages', 'plexus_steps', 'plexus_evaluations', 'plexus_evaluation_results', 'plexus_skills', 'plexus_knowledge_bases', 'plexus_knowledge_documents', 'plexus_hook_tokens', 'plexus_settings_changes', 'plexus_case_changes', 'plexus_knowledge_changes'];
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            $thread = '01890000-0000-7000-8000-000000000042';
+            DB::table('plexus_threads')->insert(['id' => $thread, 'flow_id' => $version->flow_id, 'thread_key' => 'user-42', 'created_at' => '2026-12-06 18:00:00', 'updated_at' => '2026-12-06 18:00:00']);
+            $run = DB::table('plexus_runs')->insertGetId(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'thread_id' => $thread, 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-06 18:00:00']);
+            DB::table('plexus_messages')->insert(['thread_id' => $thread, 'run_id' => $run, 'role' => 'user', 'text' => 'Hi', 'created_at' => '2026-12-06 18:00:00', 'updated_at' => '2026-12-06 18:00:00']);
+            DB::table('plexus_case_changes')->insert(['flow_id' => $version->flow_id, 'via' => 'code', 'after' => '{"schema":1,"cases":[]}', 'created_at' => '2026-12-06 18:00:00']);
+            $rows = fn () => array_map(fn (string $table) => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(), $others);
+            [$shaped, $held] = [$shape(), $rows()];
+
+            $migration->down();
+            $this->assertFalse(Schema::hasTable('plexus_thread_entries'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Rolling it back touched another table.');
+
+            $migration->up();
+            $this->assertTrue(Schema::hasTable('plexus_thread_entries'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Running it touched another table.');
+            $this->assertSame(0, DB::table('plexus_thread_entries')->count());
+        } finally {
+            if (! Schema::hasTable('plexus_thread_entries')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and one table.
+        foreach (['Schema::table', 'DB::', 'statement(', '->change(', 'unprepared('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(1, substr_count($source, 'Schema::create('));
+    }
+
+    // Fails without: the migration 2026_12_06_000002_create_plexus_knowledge_changes
+    public function test_the_knowledge_changes_table_has_these_columns_and_no_foreign_key()
+    {
+        $columns = Schema::getColumns('plexus_knowledge_changes');
+        $names = array_column($columns, 'name');
+        sort($names);
+        $this->assertSame(['action', 'actor', 'base', 'created_at', 'document', 'id', 'via'], $names);
+
+        $nullable = array_column($columns, 'nullable', 'name');
+        $this->assertSame([false, true, false, true, false], [$nullable['base'], $nullable['document'], $nullable['action'], $nullable['actor'], $nullable['via']]);
+        // What a row names is gone once it is written: the base or the document it records the delete of.
+        $this->assertSame([], Schema::getForeignKeys('plexus_knowledge_changes'));
+    }
+
+    // Fails without: the migration 2026_12_06_000002_create_plexus_knowledge_changes
+    public function test_the_knowledge_changes_migration_adds_one_table_and_touches_nothing_that_was_there()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_06_000002_create_plexus_knowledge_changes.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = ['plexus_flows', 'plexus_versions', 'plexus_threads', 'plexus_runs', 'plexus_messages', 'plexus_steps', 'plexus_evaluations', 'plexus_evaluation_results', 'plexus_skills', 'plexus_knowledge_bases', 'plexus_knowledge_documents', 'plexus_hook_tokens', 'plexus_settings_changes', 'plexus_case_changes', 'plexus_thread_entries'];
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-06 18:00:00']);
+            $base = DB::table('plexus_knowledge_bases')->insertGetId(['name' => 'faq', 'created_at' => '2026-12-06 18:00:00', 'updated_at' => '2026-12-06 18:00:00']);
+            DB::table('plexus_knowledge_documents')->insert(['base_id' => $base, 'position' => 0, 'name' => 'a.txt', 'text' => 'x', 'bytes' => 1, 'created_at' => '2026-12-06 18:00:00', 'updated_at' => '2026-12-06 18:00:00']);
+            $rows = fn () => array_map(fn (string $table) => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(), $others);
+            [$shaped, $held] = [$shape(), $rows()];
+
+            $migration->down();
+            $this->assertFalse(Schema::hasTable('plexus_knowledge_changes'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Rolling it back touched another table.');
+
+            $migration->up();
+            $this->assertTrue(Schema::hasTable('plexus_knowledge_changes'));
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Running it touched another table.');
+            $this->assertSame(0, DB::table('plexus_knowledge_changes')->count());
+        } finally {
+            if (! Schema::hasTable('plexus_knowledge_changes')) {
+                $migration->up();
+            }
+            DB::table('plexus_knowledge_documents')->delete();
+            DB::table('plexus_knowledge_bases')->delete();
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and one table.
+        foreach (['Schema::table', 'DB::', 'statement(', '->change(', 'unprepared(', '->foreign', 'constrained('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(1, substr_count($source, 'Schema::create('));
+    }
+
+    // Fails without: the migration 2026_12_07_000001_create_plexus_options
+    public function test_the_options_tables_have_these_columns_and_no_foreign_key()
+    {
+        $tables = [
+            'plexus_options' => ['actor' => true, 'id' => false, 'key' => false, 'updated_at' => true, 'value' => false, 'via' => false],
+            'plexus_catalog_models' => ['actor' => true, 'added' => false, 'id' => false, 'is_default' => false, 'model' => false, 'off' => false, 'prices' => true, 'provider' => true, 'updated_at' => true, 'via' => false],
+            'plexus_option_changes' => ['actor' => true, 'after' => true, 'before' => true, 'created_at' => true, 'id' => false, 'subject' => false, 'via' => false],
+        ];
+        foreach ($tables as $table => $nullable) {
+            $columns = array_column(Schema::getColumns($table), 'nullable', 'name');
+            ksort($columns);
+            $this->assertSame($nullable, $columns, $table);
+            // What a row names is a key of the config or a model's id, never a row of another table.
+            $this->assertSame([], Schema::getForeignKeys($table), $table);
+            foreach (Schema::getIndexes($table) as $index) {
+                $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+            }
+        }
+
+        // One row a key and one a model; the changes are read newest first, by the primary key.
+        $this->assertContains([['key'], true], $this->indexes('plexus_options'));
+        $this->assertContains([['model'], true], $this->indexes('plexus_catalog_models'));
+        $this->assertContains([['id'], true], $this->indexes('plexus_option_changes'));
+        // A model's three marks are off until one is set.
+        DB::table('plexus_catalog_models')->insert(['model' => 'claude-haiku-4-5', 'via' => 'code']);
+        $marks = (array) DB::table('plexus_catalog_models')->first(['added', 'off', 'is_default']);
+        $this->assertSame(['added' => false, 'off' => false, 'is_default' => false], array_map(fn ($mark) => (bool) $mark, $marks));
+    }
+
+    // Fails without: the migration 2026_12_07_000001_create_plexus_options
+    public function test_the_options_migration_adds_three_tables_and_touches_nothing_that_was_there()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_07_000001_create_plexus_options.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $mine = ['plexus_options', 'plexus_catalog_models', 'plexus_option_changes'];
+        $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && ! in_array($name, $mine, true))->sort()->values()->all();
+        $this->assertCount(17, $others);
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-07 18:00:00']);
+            DB::table('plexus_settings_changes')->insert(['flow_id' => $version->flow_id, 'via' => 'code', 'after' => '{"time_limit":30}', 'created_at' => '2026-12-07 18:00:00']);
+            $rows = fn () => array_map(fn (string $table) => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(), $others);
+            [$shaped, $held] = [$shape(), $rows()];
+
+            $migration->down();
+            foreach ($mine as $table) {
+                $this->assertFalse(Schema::hasTable($table), $table);
+            }
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Rolling it back touched another table.');
+
+            $migration->up();
+            foreach ($mine as $table) {
+                $this->assertTrue(Schema::hasTable($table), $table);
+                $this->assertSame(0, DB::table($table)->count(), $table);
+            }
+            $this->assertSame([$shaped, $held], [$shape(), $rows()], 'Running it touched another table.');
+        } finally {
+            if (! Schema::hasTable('plexus_options')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and three tables.
+        foreach (['Schema::table', 'DB::', 'statement(', '->change(', 'unprepared(', '->foreign', 'constrained('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(3, substr_count($source, 'Schema::create('));
+    }
+
+    // Fails without: the migration 2026_12_09_000001_create_plexus_version_copies
+    public function test_the_version_copies_table_has_these_columns_its_indexes_and_its_one_foreign_key()
+    {
+        $columns = array_column(Schema::getColumns('plexus_version_copies'), 'nullable', 'name');
+        ksort($columns);
+        $this->assertSame(['digest' => true, 'id' => false, 'kind' => false, 'name' => false, 'version_id' => false], $columns);
+
+        // Which versions hold a name of a kind, and a version's rows.
+        $indexes = $this->indexes('plexus_version_copies');
+        $this->assertContains([['kind', 'name', 'version_id'], false], $indexes);
+        $this->assertContains([['version_id'], false], $indexes);
+        foreach (Schema::getIndexes('plexus_version_copies') as $index) {
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+        $this->assertSame([[['id'], true]], array_values(array_filter($indexes, fn (array $index) => $index[1])), 'No unique index but the primary key.');
+
+        $keys = array_map(fn (array $key) => [$key['columns'], $key['foreign_table'], strtolower($key['on_delete'])], Schema::getForeignKeys('plexus_version_copies'));
+        $this->assertCount(1, $keys);
+        $this->assertSame(['version_id'], $keys[0][0]);
+        $this->assertStringEndsWith('plexus_versions', $keys[0][1]);
+        $this->assertSame('cascade', $keys[0][2]);
+    }
+
+    // Fails without: the migration 2026_12_09_000001_create_plexus_version_copies
+    public function test_the_version_copies_migration_adds_one_table_fills_it_and_touches_nothing_that_was_there()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_09_000001_create_plexus_version_copies.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_version_copies')->sort()->values()->all();
+        $this->assertCount(19, $others);
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            $thread = '01890000-0000-7000-8000-000000000043';
+            DB::table('plexus_threads')->insert(['id' => $thread, 'flow_id' => $version->flow_id, 'thread_key' => 'user-43', 'created_at' => '2026-12-09 18:00:00', 'updated_at' => '2026-12-09 18:00:00']);
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'thread_id' => $thread, 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-09 18:00:00']);
+            $base = DB::table('plexus_knowledge_bases')->insertGetId(['name' => 'faq', 'created_at' => '2026-12-09 18:00:00', 'updated_at' => '2026-12-09 18:00:00']);
+            DB::table('plexus_knowledge_documents')->insert(['base_id' => $base, 'position' => 0, 'name' => 'a.txt', 'text' => 'one', 'bytes' => 3, 'created_at' => '2026-12-09 18:00:00', 'updated_at' => '2026-12-09 18:00:00']);
+            $copy = ['description' => 'Drafts.', 'instructions' => 'Short.', 'tools' => []];
+            $faq = ['faq' => ['driver' => 'in_context', 'library' => true, 'documents' => [['name' => 'a.txt', 'text' => 'one']]]];
+            $held = [];
+            foreach ([2 => [['draft-message' => $copy], []], 3 => [null, $faq]] as $number => [$skills, $knowledge]) {
+                $held[] = DB::table('plexus_versions')->insertGetId([
+                    'flow_id' => $version->flow_id, 'number' => $number, 'graph' => '{"nodes":[],"edges":[]}', 'layout' => '{}',
+                    'knowledge' => json_encode($knowledge), 'host' => '{}', 'hash' => str_repeat((string) $number, 64), 'state' => 'draft',
+                    'skills' => $skills === null ? null : json_encode($skills), 'created_at' => '2026-12-09 18:00:00', 'updated_at' => '2026-12-09 18:00:00',
+                ]);
+            }
+            $rows = fn () => array_map(fn (string $table) => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(), $others);
+            [$shaped, $kept] = [$shape(), $rows()];
+
+            $migration->down();
+            $this->openATransactionAgain();
+            $this->assertFalse(Schema::hasTable('plexus_version_copies'));
+            $this->assertSame([$shaped, $kept], [$shape(), $rows()], 'Rolling it back touched another table.');
+
+            $this->copiesUp();
+            $this->assertTrue(Schema::hasTable('plexus_version_copies'));
+            $this->assertSame([$shaped, $kept], [$shape(), $rows()], 'Running it touched another table.');
+            $filled = DB::table('plexus_version_copies')->orderBy('version_id')->get(['version_id', 'kind', 'name', 'digest'])->map(fn ($row) => [(int) $row->version_id, $row->kind, $row->name, $row->digest])->all();
+            $this->assertSame([
+                [$held[0], 'skill', 'draft-message', VersionCopies::skillDigest($copy)],
+                [$held[1], 'knowledge', 'faq', VersionCopies::documentsDigest($faq['faq']['documents'])],
+            ], $filled);
+        } finally {
+            if (! Schema::hasTable('plexus_version_copies')) {
+                $this->copiesUp();
+            }
+            DB::table('plexus_knowledge_documents')->delete();
+            DB::table('plexus_knowledge_bases')->delete();
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // Purely additive: one table made, nothing that exists altered.
+        foreach (['Schema::table', '->change(', 'dropColumn', 'renameColumn', 'statement(', 'unprepared(', '->update('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(1, substr_count($source, 'Schema::create('));
+    }
+}

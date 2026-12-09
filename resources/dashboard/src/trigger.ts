@@ -1,0 +1,287 @@
+import { clock, date, day, wallClock } from './format'
+import type { FlowTrigger, ListedToken, ScheduleEntry } from './types'
+
+/** The words of the box that says how a flow is started: pure functions of what the flow's answer holds. */
+
+const HOW = 'How this flow is started'
+
+export const NO_TIME = 'No time is set, so nothing starts this flow by itself.'
+export const NO_TOKEN = 'No token is made yet.'
+/** An entry that is on and awake, with no fault, whose expression names a day that no month has (30 February): no next time, ever. */
+export const NEVER_WORDS = 'This time never comes, so it never runs.'
+
+/** What the address takes, said under it. */
+export const ADDRESS_WORDS =
+  'With the header Authorization: Bearer and a token, and a JSON object as the body, which the run is given. A service that may send the same notice twice names it in an Idempotency-Key header, and the second starts nothing.'
+
+/** What the tokens' list says of making and deleting one: nothing here does either. */
+export const REVOKE_WORDS = (slug: string, may = false): string =>
+  may
+    ? 'A token is shown once, when it is made. Deleting one shuts out whoever holds it, at once.'
+    : `A token is shown once, when it is made. php artisan plexus:hook-token ${slug} <name> makes one, and with --revoke deletes it.`
+
+/** The headings of the box's lists of what a flow holds and its active version does not start. */
+export const TIMES_ASLEEP_HEADING = 'Times, asleep'
+export const TOKENS_ASLEEP_HEADING = 'Tokens, asleep'
+
+/** Under the asleep times: they are changed at once, and run once a schedule version is active; the console's form for one who may not set. */
+export const TIMES_ASLEEP_WORDS = (may = false): string =>
+  may
+    ? 'A time is changed here at once, with no new version. It runs once a version that starts at a schedule trigger is active.'
+    : 'A time is changed at once, with no new version, by php artisan plexus:settings. It runs once a version that starts at a schedule trigger is active.'
+
+/** The box's heading; `code` is a host's own type, drawn in the mono face after the text. */
+export function startedHeading(kind: string | null, active: number | null): { text: string; code: string | null } {
+  if (active === null) {
+    return { text: `${HOW}: not yet, as no version is active`, code: null }
+  }
+
+  if (kind === null) {
+    return { text: `${HOW}: not known, as its active version cannot be read here`, code: null }
+  }
+
+  const by: Record<string, string> = {
+    'trigger.schedule': 'by a schedule',
+    'trigger.webhook': 'by a webhook',
+    'trigger.chat': 'by a chat',
+    'trigger.manual': "by hand, from the application's code or the console",
+  }
+
+  return by[kind] === undefined ? { text: `${HOW}: at its trigger`, code: kind } : { text: `${HOW}: ${by[kind]}`, code: null }
+}
+
+/**
+ * The sentence under the heading, for a schedule and a webhook; null for the others. Where the host's `queue` sentence says
+ * the times or the address cannot run, or (for a webhook) `off` says no address answers, the clause that says they do is left
+ * out: the sentence below says otherwise.
+ */
+export function leadWords(
+  kind: string | null,
+  active: number | null,
+  queue: string | null = null,
+  off: string | null = null,
+  may: { run: boolean; trigger: boolean } = { run: false, trigger: false },
+): string | null {
+  if (active === null) {
+    return null
+  }
+
+  if (kind === 'trigger.schedule') {
+    const runs = queue === null ? ', so the times below run it, on the queue' : ''
+
+    if (may.trigger) {
+      const others = may.run ? '"Run now" and the application\'s own code can start it too.' : "The application's own code and the console can start it too."
+
+      return `Version ${active} starts at a schedule trigger${runs}. A time is changed here at once, with no new version. ${others}`
+    }
+
+    return `Version ${active} starts at a schedule trigger${runs}. A time is changed at once, with no new version, by php artisan plexus:settings. The application's own code and the console can start it too.`
+  }
+
+  if (kind === 'trigger.webhook') {
+    return queue === null && off === null
+      ? `Version ${active} starts at a webhook trigger, so a service that holds one of the tokens below starts a run by sending JSON to this address. It is answered at once with the run's number; the run is played on the queue.`
+      : `Version ${active} starts at a webhook trigger.`
+  }
+
+  return null
+}
+
+/**
+ * What an entry's line says around its last run's status: when it ran (the entry's own wall clock) and which run, or that
+ * none did; and its next time, or why it has none when it is off, or that it never comes when it is on and awake. Nothing of
+ * a next time when it has a fault, which the box says in its place, nor when the host cannot run the times (`awake` false),
+ * where the box says so above.
+ */
+export function entryWords(entry: ScheduleEntry, awake = true): { last: { at: string; id: number } | null; none: string | null; next: string | null } {
+  let next: string | null = null
+
+  if (entry.fault === null) {
+    if (!entry.on) {
+      next = 'While it is off it has no next time.'
+    } else if (entry.next !== null) {
+      next = `Next: ${wallClock(entry.next)}.`
+    } else if (awake) {
+      next = NEVER_WORDS
+    }
+  }
+
+  return entry.last === null
+    ? { last: null, none: 'No run yet.', next }
+    : { last: { at: wallClock(entry.last.at), id: entry.last.id }, none: null, next }
+}
+
+/**
+ * What an entry's line says of a time of it that came and started no run, as the server reads it from the runs (`missed`, in
+ * the entry's own zone): by the entry's wall clock, as "Next:" and "Last:" are. Null when the server says none, says nothing of
+ * it, or gives no date.
+ */
+export function missedWords(entry: Pick<ScheduleEntry, 'missed'>): string | null {
+  const at = entry.missed === undefined || entry.missed === null ? '' : wallClock(entry.missed)
+
+  return at === '' ? null : `Its time of ${at} came and started no run: the host's scheduler may not be running php artisan plexus:schedule.`
+}
+
+/** When a token was made and by whom, and when it was last used, in UTC; never the token. */
+export function tokenWords(token: ListedToken): string {
+  const by = token.author === null ? '' : ` by ${token.author}`
+  const used = token.last_used_at === null ? 'Never used.' : `Last used ${date(token.last_used_at)}.`
+
+  return `Made on ${day(token.created_at)}${by}. ${used}`
+}
+
+/** What the canvas, a node's panel and the list of nodes say of how the flow is started, beside a trigger node. */
+export interface CanvasLine {
+  /** The words that lead, in the semibold weight; null when the line leads with `code` or with `rest`. */
+  strong: string | null
+  /** A time the server has no words for, as the expression itself, in the mono face. */
+  code: string | null
+  /** The rest of the line. Its parts stand apart by a newline: the drawing sets the first after the leading words and the others beside the link; elsewhere a newline reads as a space. */
+  rest: string
+  /** The sentences of what is wrong, after `rest`; the drawing says them by `word` and holds them whole in a title. */
+  notes: string[]
+  /** The short word the drawing's second line begins with when there is a warning of a kind that has one; null otherwise. */
+  word: string | null
+  warn: boolean
+}
+
+export const NO_TOKEN_LINE = 'No token is made, so nothing starts this flow by itself.'
+const NO_ADDRESS = 'No address answers on this host.'
+
+/** Why the node's line says the flow does not start there: there is no active version, it cannot be read, or it starts elsewhere. */
+function asleepWords(kind: string | null, active: number | null, type: string): string {
+  if (active === null) {
+    return 'Asleep: the flow has no active version.'
+  }
+
+  if (kind === null) {
+    return 'Asleep: its active version cannot be read here.'
+  }
+
+  return `Asleep: the active version does not start at ${type === 'trigger.schedule' ? 'a schedule' : 'a webhook'} trigger.`
+}
+
+/** What the box says under its heading when it was read at `at` and reading it again failed. */
+export function staleWords(at: Date): string {
+  return `What this box says was read at ${clock(at)}. Reading it again failed, so it may be out of date.`
+}
+
+/** Whether an entry runs: it is on and the host can read it. */
+const runs = (entry: Pick<ScheduleEntry, 'on' | 'fault'>): boolean => entry.on && entry.fault === null
+
+/** The longest delay a timer takes: 2^31 - 1 milliseconds; a longer one fires at once. */
+const LONGEST_DELAY_MS = 2 ** 31 - 1
+/** How long after a next time the box is read again, so the run has been recorded, and the least wait, so a time that has passed cannot loop. */
+const GRACE_MS = 90_000
+const LEAST_DELAY_MS = 60_000
+
+/** The earliest next time, in milliseconds, among the entries that run; null when none runs or none has a next time (a next time that is no date counts as none). */
+export function earliestNext(entries: Pick<ScheduleEntry, 'on' | 'fault' | 'next'>[]): number | null {
+  const times = entries
+    .filter(runs)
+    .map((entry) => (entry.next === null ? Number.NaN : new Date(entry.next).getTime()))
+    .filter((time) => !Number.isNaN(time))
+
+  return times.length === 0 ? null : Math.min(...times)
+}
+
+/**
+ * How many milliseconds from `now` until the box should be read again: 90 seconds after the earliest next time among the
+ * entries that run, never less than 60 seconds and never more than a timer can wait. Null when no entry runs or none has a
+ * next time (a next time that is no date counts as none).
+ */
+export function rereadDelay(entries: Pick<ScheduleEntry, 'on' | 'fault' | 'next'>[], now: Date | number = new Date()): number | null {
+  const earliest = earliestNext(entries)
+
+  if (earliest === null) {
+    return null
+  }
+
+  const wait = earliest + GRACE_MS - new Date(now).getTime()
+
+  return Math.min(LONGEST_DELAY_MS, Math.max(LEAST_DELAY_MS, wait))
+}
+
+/** The other entries, counted: how many, and whether they are on. */
+function others(rest: ScheduleEntry[]): string | null {
+  if (rest.length === 0) {
+    return null
+  }
+
+  const off = rest.filter((entry) => !runs(entry)).length
+
+  if (rest.length === 1) {
+    return `and 1 more time, ${off === 1 ? 'off' : 'on'}.`
+  }
+
+  return `and ${rest.length} more times, ${off === 0 ? 'all on' : off === rest.length ? 'all off' : `${off} of them off`}.`
+}
+
+/**
+ * The flow's present details in a line beside a schedule or a webhook trigger node, read from the flow's `trigger`, the number
+ * of its active version (null with none) and the node's type alone, so it is the same beside every version of the flow.
+ * Null for any other node.
+ */
+export function canvasLine(trigger: FlowTrigger, type: string, active: number | null): CanvasLine | null {
+  if (type !== 'trigger.schedule' && type !== 'trigger.webhook') {
+    return null
+  }
+
+  let line: CanvasLine
+
+  if (type === 'trigger.schedule') {
+    const first = trigger.schedules.find(runs) ?? trigger.schedules[0]
+
+    if (first === undefined) {
+      line = { strong: null, code: null, rest: NO_TIME, notes: [], word: null, warn: true }
+    } else {
+      const counted = others(trigger.schedules.filter((entry) => entry !== first))
+
+      line = {
+        strong: first.words,
+        code: first.words === null ? first.cron : null,
+        rest: `, ${first.timezone}, ${first.fault !== null ? 'cannot be read' : first.on ? 'on' : 'off'}${counted === null ? '' : `\n${counted}`}`,
+        notes: [],
+        word: null,
+        warn: false,
+      }
+    }
+  } else {
+    const tokens = trigger.hooks.tokens
+    const used = tokens.map((token) => token.last_used_at).filter((at): at is string => at !== null && !Number.isNaN(new Date(at).getTime()))
+    const latest = used.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0]
+
+    line =
+      tokens.length === 0
+        ? { strong: null, code: null, rest: NO_TOKEN_LINE, notes: [], word: null, warn: true }
+        : {
+            strong: tokens.length === 1 ? '1 token' : `${tokens.length} tokens`,
+            code: null,
+            rest: latest === undefined ? ', never used yet' : `, last used ${date(latest)}`,
+            notes: [],
+            word: null,
+            warn: false,
+          }
+
+    if (trigger.hooks.address === null) {
+      line.notes.push(NO_ADDRESS)
+      line.word = 'No address.'
+      line.warn = true
+    }
+  }
+
+  // What the word stands for comes first among the notes, so the drawing can say the others after it.
+  if (trigger.kind === type && trigger.queue !== null) {
+    line.notes.unshift(trigger.queue)
+    line.word = 'Not run here.'
+    line.warn = true
+  }
+
+  if (trigger.kind !== type) {
+    line.notes.unshift(asleepWords(trigger.kind, active, type))
+    line.word = 'Asleep.'
+    line.warn = true
+  }
+
+  return line
+}

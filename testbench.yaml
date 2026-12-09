@@ -1,0 +1,14 @@
+# The application the `demo` service serves (docker-compose.yml): Testbench's own skeleton, for demonstration only.
+providers:
+  - Laravel\Ai\AiServiceProvider
+  - NeuroMomentum\Plexus\PlexusServiceProvider
+  # The demo's gates (workbench/app/Providers): everyone may look; everyone may change unless the request carries
+  # the header X-Plexus-Demo-Viewer, or may not edit when it carries X-Plexus-Demo-Arranger. Not exported with the package.
+  - Workbench\App\Providers\DemoServiceProvider
+
+env:
+  # The `web` middleware needs an application key. This one is a fixed test value, plainly not a secret.
+  APP_KEY: base64:cGxleHVzLWRlbW8ta2V5LW5vdC1hLXNlY3JldCEhISE=
+  # Files, in the skeleton's storage/framework/sessions: not `array`, since a PUT needs a session that lasts from one
+  # request to the next; not `cookie`, since the key above is no secret and that driver unserializes what a cookie holds.
+  SESSION_DRIVER: file

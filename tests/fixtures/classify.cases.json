@@ -1,0 +1,22 @@
+{
+    "runs": 1,
+    "groups": {
+        "routing": {"kind": "quality"}
+    },
+    "cases": [
+        {
+            "id": "routing-1",
+            "group": "routing",
+            "turns": ["Wie erreiche ich Sie?"],
+            "checks": [
+                {"use": "left_by", "node": "classify", "port": "other"}
+            ],
+            "good": [
+                {"route": [{"node": "classify", "port": "other"}]}
+            ],
+            "bad": [
+                {"route": [{"node": "classify", "port": "en"}]}
+            ]
+        }
+    ]
+}

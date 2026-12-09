@@ -1,0 +1,39 @@
+{
+    "plexus": 1,
+    "flow": {"slug": "decide", "name": "Decide, then act"},
+    "version": {
+        "note": "Decides whether to answer, then answers or declines.",
+        "graph": {
+            "schema": 1,
+            "nodes": [
+                {"id": "start", "type": "trigger.chat"},
+                {"id": "decide", "type": "agent", "config": {
+                    "instructions": "Decide whether to answer, using only the documents.",
+                    "knowledge": ["site"],
+                    "output": {"type": "object", "properties": {
+                        "kind": {"type": "string", "enum": ["answer", "decline"]},
+                        "lang": {"type": "string"},
+                        "text": {"type": "string"}
+                    }, "required": ["kind", "lang", "text"]}
+                }},
+                {"id": "route", "type": "condition", "config": {"cases": [
+                    {"port": "declined", "path": "nodes.decide.structured.kind", "equals": "decline"}
+                ]}},
+                {"id": "declined", "type": "output", "config": {"text": "I cannot help with that."}},
+                {"id": "answered", "type": "output", "config": {"text": "{{ nodes.decide.structured.text }}"}}
+            ],
+            "edges": [
+                {"from": "start", "port": "out", "to": "decide"},
+                {"from": "decide", "port": "out", "to": "route"},
+                {"from": "route", "port": "declined", "to": "declined"},
+                {"from": "route", "port": "else", "to": "answered"}
+            ]
+        },
+        "knowledge": {
+            "site": {"driver": "in_context", "documents": [
+                {"name": "Services.txt", "text": "We build agent flows for Laravel."},
+                {"name": "Contact.txt", "text": "Write to the owner by e-mail."}
+            ]}
+        }
+    }
+}

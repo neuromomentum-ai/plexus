@@ -1,0 +1,50 @@
+{
+    "plexus": 1,
+    "flow": {"slug": "classify", "name": "Classify, then answer"},
+    "version": {
+        "note": "A model classifies the message first; a message in another language gets a fixed sentence, any other an answer. The intent only informs the answer: this flow sends nothing.",
+        "graph": {
+            "schema": 1,
+            "nodes": [
+                {"id": "start", "type": "trigger.chat"},
+                {"id": "classify", "type": "classify", "config": {
+                    "history": "thread",
+                    "route": "language",
+                    "classes": {
+                        "language": {"labels": {
+                            "en": "The message is written in English.",
+                            "lt": "The message is written in Lithuanian.",
+                            "other": "The message is written in any other language."
+                        }},
+                        "intent": {"labels": {
+                            "question": "The message asks about the company or its work, other than how to get in touch.",
+                            "contact": "The message asks how to get in touch with the company, or to leave it a message.",
+                            "send": "The message asks for a message already written to be sent.",
+                            "other": "The message is anything else."
+                        }}
+                    }
+                }},
+                {"id": "answer", "type": "agent", "config": {
+                    "instructions": "Answer using only the documents, in the language named before the message: en is English, lt is Lithuanian. When the intent is contact or send, say how to get in touch with the company, since you cannot send anything yourself.",
+                    "knowledge": ["site"],
+                    "prompt": "Language: {{ nodes.classify.language }}\nIntent: {{ nodes.classify.intent }}\n\n{{ input.text }}"
+                }},
+                {"id": "other_language", "type": "output", "config": {"text": "I answer in English and Lithuanian only. Atsakau tik angliškai ir lietuviškai."}},
+                {"id": "answered", "type": "output", "config": {"text": "{{ nodes.answer.text }}"}}
+            ],
+            "edges": [
+                {"from": "start", "port": "out", "to": "classify"},
+                {"from": "classify", "port": "en", "to": "answer"},
+                {"from": "classify", "port": "lt", "to": "answer"},
+                {"from": "classify", "port": "other", "to": "other_language"},
+                {"from": "answer", "port": "out", "to": "answered"}
+            ]
+        },
+        "knowledge": {
+            "site": {"driver": "in_context", "documents": [
+                {"name": "Services.txt", "text": "We build agent flows for Laravel."},
+                {"name": "Contact.txt", "text": "Write to the office by e-mail."}
+            ]}
+        }
+    }
+}

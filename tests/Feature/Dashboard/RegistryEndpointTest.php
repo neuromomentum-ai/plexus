@@ -1,0 +1,403 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Gate;
+use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Models\KnowledgeBase;
+use NeuroMomentum\Plexus\Models\KnowledgeDocument;
+use NeuroMomentum\Plexus\Models\Skill;
+use NeuroMomentum\Plexus\Nodes\NodeType;
+use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
+use NeuroMomentum\Plexus\Tests\TestCase;
+
+class RegistryEndpointTest extends TestCase
+{
+    // The answer lists the library, whose skills saved in the dashboard are rows.
+    use RefreshDatabase;
+    use WithoutKnowledgeMigration;
+
+    protected function defineEnvironment($app)
+    {
+        parent::defineEnvironment($app);
+        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+    }
+
+    public function test_the_registry_lists_the_built_in_node_types_and_what_each_is(): void
+    {
+        $nodes = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->keyBy('type');
+
+        $this->assertSame([true, false], [$nodes['trigger.chat']['trigger'], $nodes['trigger.chat']['calls_model']]);
+        foreach (['trigger.schedule', 'trigger.webhook'] as $type) {
+            $this->assertSame([true, false, []], [$nodes[$type]['trigger'], $nodes[$type]['calls_model'], $nodes[$type]['form']], $type);
+        }
+        $this->assertSame([false, true], [$nodes['agent']['trigger'], $nodes['agent']['calls_model']]);
+        $this->assertSame([false, false], [$nodes['output']['trigger'], $nodes['output']['calls_model']]);
+        $this->assertSame('instructions', $nodes['agent']['form'][0]['key']);
+        $this->assertSame([], $nodes['trigger.chat']['form']);
+
+        $types = $nodes->keys()->all();
+        $sorted = $types;
+        sort($sorted);
+        $this->assertSame($sorted, $types);
+    }
+
+    public function test_the_agents_structured_answer_is_a_schema_field(): void
+    {
+        $agent = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->firstWhere('type', 'agent');
+        $output = collect($agent['form'])->firstWhere('key', 'output');
+
+        $this->assertSame([
+            'key' => 'output',
+            'label' => 'Structured answer',
+            'kind' => 'schema',
+            'help' => 'What the model must answer with: named properties, each of a type. Left empty, the model answers in text.',
+        ], $output);
+    }
+
+    public function test_a_hosts_components_are_listed_beside_the_built_in_ones(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->tool('lookup', 'Some\\Tool');
+        $registry->guard('max_length', fn () => '');
+        $registry->history('last_four', fn () => []);
+        $registry->source('handbook', fn () => []);
+
+        $response = $this->getJson('/plexus/api/registry')->assertOk();
+
+        $this->assertContains('lookup', $response->json('tools'));
+        $this->assertContains('max_length', $response->json('guards'));
+        $this->assertContains('not_empty', $response->json('guards'));
+        $this->assertContains('last_four', $response->json('histories'));
+        $this->assertContains('thread', $response->json('histories'));
+        $this->assertSame(['handbook'], $response->json('sources'));
+    }
+
+    public function test_a_node_type_that_only_implements_the_interface_is_listed_with_an_empty_form(): void
+    {
+        $this->app->make(Registry::class)->node(new class implements NodeType
+        {
+            public function type(): string
+            {
+                return 'host.raw';
+            }
+
+            public function ports(array $config): array
+            {
+                return ['out'];
+            }
+
+            public function problems(array $config): array
+            {
+                return [];
+            }
+
+            public function uses(array $config): array
+            {
+                return [];
+            }
+
+            public function trigger(): bool
+            {
+                return false;
+            }
+
+            public function callsModel(): bool
+            {
+                return true;
+            }
+
+            public function bounds(): array
+            {
+                return [];
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                throw new \LogicException('not run in this test');
+            }
+        });
+
+        $raw = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->firstWhere('type', 'host.raw');
+
+        $this->assertSame(['type' => 'host.raw', 'trigger' => false, 'calls_model' => true, 'form' => []], $raw);
+    }
+
+    public function test_models_are_the_configs_and_the_catalogs_sorted(): void
+    {
+        config(['plexus.prices' => ['b-model' => [], 'a-model' => [], '4' => []]]);
+        $catalog = array_column(require __DIR__.'/../../../resources/models/anthropic.php', 'model');
+        sort($catalog, SORT_STRING);
+
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('models', ['4', 'a-model', 'b-model', ...$catalog]);
+    }
+
+    public function test_the_answer_holds_these_keys_and_no_other(): void
+    {
+        $response = $this->getJson('/plexus/api/registry')->assertOk();
+
+        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge'], array_keys($response->json()));
+    }
+
+    public function test_the_skills_are_the_usable_ones_of_the_library_sorted_and_without_their_instructions(): void
+    {
+        $base = sys_get_temp_dir().'/plexus-registry-skills-'.bin2hex(random_bytes(4));
+        config(['plexus.skills.paths' => [$base]]);
+        mkdir($base.'/plain-words', 0777, true);
+        file_put_contents($base.'/plain-words/SKILL.md', "---\nname: plain-words\ndescription: Says it plainly.\ntools:\n  - lookup\n---\nUse short words.\n");
+        mkdir($base.'/broken');
+        file_put_contents($base.'/broken/SKILL.md', "No front matter.\n");
+        Skill::query()->create(['name' => 'draft-message', 'description' => 'Drafts a message.', 'instructions' => 'Write it short.', 'tools' => []]);
+        // Hidden by the file of its name: listed once, as the file.
+        Skill::query()->create(['name' => 'plain-words', 'description' => 'The row of the name.', 'instructions' => 'Use long words.', 'tools' => []]);
+
+        try {
+            $response = $this->getJson('/plexus/api/registry')->assertOk();
+        } finally {
+            File::deleteDirectory($base);
+        }
+
+        $this->assertSame([
+            ['name' => 'draft-message', 'description' => 'Drafts a message.', 'tools' => []],
+            ['name' => 'plain-words', 'description' => 'Says it plainly.', 'tools' => ['lookup']],
+        ], $response->json('skills'));
+        $this->assertStringNotContainsString('Write it short.', $response->getContent());
+        $this->assertStringNotContainsString('Use short words.', $response->getContent());
+    }
+
+    public function test_without_the_skills_migration_the_registry_answers_no_skill(): void
+    {
+        // A host that has updated and not yet migrated: the dashboard is built from this answer, so it must stand.
+        $base = sys_get_temp_dir().'/plexus-registry-skills-'.bin2hex(random_bytes(4));
+        config(['plexus.skills.paths' => [$base]]);
+        mkdir($base.'/plain-words', 0777, true);
+        file_put_contents($base.'/plain-words/SKILL.md', "---\ndescription: Says it plainly.\n---\nUse short words.\n");
+
+        try {
+            $response = $this->withoutSkillsMigration(fn () => $this->getJson('/plexus/api/registry'));
+        } finally {
+            File::deleteDirectory($base);
+        }
+
+        // Not even a file's: a version could not hold it before the migration has run.
+        $response->assertOk()->assertJsonPath('skills', []);
+    }
+
+    public function test_a_row_with_a_problem_is_not_among_the_skills(): void
+    {
+        config(['plexus.skills.paths' => []]);
+        Skill::query()->create(['name' => 'draft-message', 'description' => 'Drafts a message.', 'instructions' => 'Write it short.', 'tools' => []]);
+        Skill::query()->create(['name' => 'plain-words', 'description' => 'Says it plainly.', 'instructions' => 'Use short words.', 'tools' => []]);
+        DB::connection(config('plexus.connection'))->table('plexus_skills')->where('name', 'draft-message')->update(['tools' => '"send_message"']);
+
+        $this->getJson('/plexus/api/registry')->assertOk()
+            ->assertJsonPath('skills', [['name' => 'plain-words', 'description' => 'Says it plainly.', 'tools' => []]]);
+    }
+
+    public function test_an_empty_library_is_no_skill(): void
+    {
+        config(['plexus.skills.paths' => []]);
+
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('skills', []);
+    }
+
+    public function test_no_secret_of_the_ai_config_is_in_the_answer(): void
+    {
+        config(['ai.providers.anthropic.key' => 'sk-test-not-a-real-key']);
+
+        $this->assertStringNotContainsString('sk-test-not-a-real-key', $this->getJson('/plexus/api/registry')->assertOk()->getContent());
+    }
+
+    public function test_the_registry_is_refused_to_one_who_may_not_view(): void
+    {
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => false);
+
+        $this->getJson('/plexus/api/registry')->assertForbidden();
+    }
+
+    public function test_each_registered_tool_is_detailed_with_its_description_and_the_usable_skills_that_bring_it(): void
+    {
+        config(['plexus.skills.paths' => []]);
+        $registry = $this->app->make(Registry::class);
+        $registry->tool('lookup', LookupTool::class);
+        $registry->tool('send_message', fn () => new LookupTool);
+        $registry->tool('broken', fn () => throw new \RuntimeException('cannot be made here'));
+        $registry->tool('not_a_tool', fn () => 'a string');
+        $registry->tool('missing', 'Some\\Missing\\Tool');
+        Skill::query()->create(['name' => 'plain-words', 'description' => 'Says it plainly.', 'instructions' => 'Use short words.', 'tools' => ['lookup', 'send_message']]);
+        Skill::query()->create(['name' => 'draft-message', 'description' => 'Drafts a message.', 'instructions' => 'Write it short.', 'tools' => ['send_message']]);
+        // A skill with a problem brings nothing.
+        Skill::query()->create(['name' => 'broken-skill', 'description' => '', 'instructions' => 'Write it short.', 'tools' => ['lookup']]);
+
+        $response = $this->getJson('/plexus/api/registry')->assertOk();
+
+        $this->assertSame(['broken', 'lookup', 'missing', 'not_a_tool', 'send_message'], $response->json('tools'));
+        $this->assertSame([
+            ['name' => 'broken', 'description' => null, 'brought_by' => []],
+            ['name' => 'lookup', 'description' => 'Looks a word up.', 'brought_by' => ['plain-words']],
+            ['name' => 'missing', 'description' => null, 'brought_by' => []],
+            ['name' => 'not_a_tool', 'description' => null, 'brought_by' => []],
+            ['name' => 'send_message', 'description' => 'Looks a word up.', 'brought_by' => ['draft-message', 'plain-words']],
+        ], $response->json('tool_details'));
+    }
+
+    public function test_a_tool_that_cannot_be_made_or_whose_description_throws_has_none_and_nothing_is_reported(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->tool('odd', fn () => new class extends LookupTool
+        {
+            public function description(): string
+            {
+                throw new \RuntimeException('no description here');
+            }
+        });
+        $registry->tool('broken', fn () => throw new \RuntimeException('cannot be made here'));
+        $registry->tool('missing', 'Some\\Missing\\Tool');
+        // A read that meets the host's mistake says so on the page; it is not an error of the application's.
+        Exceptions::fake();
+
+        $this->getJson('/plexus/api/registry')->assertOk()
+            ->assertJsonPath('tool_details', [
+                ['name' => 'broken', 'description' => null, 'brought_by' => []],
+                ['name' => 'missing', 'description' => null, 'brought_by' => []],
+                ['name' => 'odd', 'description' => null, 'brought_by' => []],
+            ]);
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_a_description_that_is_not_utf_8_is_cleaned_as_the_librarys_text_is(): void
+    {
+        $this->app->make(Registry::class)->tool('latin', fn () => new class extends LookupTool
+        {
+            public function description(): string
+            {
+                return "Looks a caf\xE9 up.";
+            }
+        });
+
+        $this->getJson('/plexus/api/registry')->assertOk()
+            ->assertJsonPath('tool_details', [['name' => 'latin', 'description' => 'Looks a caf? up.', 'brought_by' => []]]);
+    }
+
+    public function test_the_registry_makes_each_tool_once_a_request_and_again_in_the_next(): void
+    {
+        $made = 0;
+        $this->app->make(Registry::class)->tool('counted', function () use (&$made) {
+            $made++;
+
+            return new LookupTool;
+        });
+
+        $this->getJson('/plexus/api/registry')->assertOk()
+            ->assertJsonPath('tool_details.0.description', 'Looks a word up.');
+        // A pin: the registry asks each tool once already; the memo must not make it more often.
+        $this->assertSame(1, $made);
+
+        $this->app->forgetScopedInstances();
+        $this->getJson('/plexus/api/registry')->assertOk();
+        // A pin: the binding is scoped, not a singleton; tried by binding it as a singleton: the second request then makes nothing and the count stays 1.
+        $this->assertSame(2, $made);
+    }
+
+    public function test_the_registry_reads_the_library_once(): void
+    {
+        config(['plexus.skills.paths' => []]);
+        $this->app->make(Registry::class)->tool('lookup', LookupTool::class);
+        Skill::query()->create(['name' => 'plain-words', 'description' => 'Says it plainly.', 'instructions' => 'Use short words.', 'tools' => ['lookup']]);
+        $connection = DB::connection(config('plexus.connection'));
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+
+        $this->getJson('/plexus/api/registry')->assertOk();
+
+        $reads = array_filter(array_column($connection->getQueryLog(), 'query'), fn (string $sql) => preg_match('/\bfrom\s+[`"]?plexus_skills\b/i', $sql) === 1);
+        $this->assertCount(1, $reads);
+    }
+
+    private function base(string $name, array $texts, ?string $description = null): void
+    {
+        $base = KnowledgeBase::create(['name' => $name, 'description' => $description]);
+        foreach ($texts as $position => $text) {
+            KnowledgeDocument::create(['base_id' => $base->getKey(), 'position' => $position, 'name' => "{$position}.md", 'text' => $text, 'bytes' => strlen($text)]);
+        }
+    }
+
+    public function test_the_knowledge_is_the_bases_of_the_library_that_hold_a_document_sorted_and_without_their_texts(): void
+    {
+        $this->base('prices', ['Secret price list.', 'More secrets.'], 'What it costs.');
+        $this->base('empty', []);
+        $this->base('faq', ['Secret answers.']);
+
+        $response = $this->getJson('/plexus/api/registry')->assertOk();
+
+        $this->assertSame([
+            ['name' => 'faq', 'description' => null, 'documents' => 1, 'bytes' => 15],
+            ['name' => 'prices', 'description' => 'What it costs.', 'documents' => 2, 'bytes' => 31],
+        ], $response->json('knowledge'));
+        $this->assertStringNotContainsString('Secret', $response->getContent());
+    }
+
+    public function test_the_knowledge_is_none_in_a_library_that_holds_none_and_without_the_migration(): void
+    {
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('knowledge', []);
+        $this->base('faq', ['x']);
+
+        $response = $this->withoutKnowledgeMigration(fn () => $this->getJson('/plexus/api/registry'));
+
+        $response->assertOk()->assertJsonPath('knowledge', []);
+    }
+
+    public function test_the_registry_reads_the_library_of_knowledge_once(): void
+    {
+        $this->base('faq', ['x']);
+        $this->base('prices', ['y']);
+        $connection = DB::connection(config('plexus.connection'));
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+
+        $this->getJson('/plexus/api/registry')->assertOk();
+
+        $reads = array_filter(array_column($connection->getQueryLog(), 'query'), fn (string $sql) => preg_match('/\bfrom\s+[`"]?plexus_knowledge_bases\b/i', $sql) === 1);
+        $this->assertCount(1, $reads);
+    }
+
+    public function test_model_efforts_lists_each_choosable_model_that_takes_one_with_its_provider_path_and_values(): void
+    {
+        // Fails without: 'model_efforts' => $catalog->efforts(), (RegistryController)
+        config(['plexus.efforts' => ['claude-opus-5-5' => ['values' => ['low', 'high']]]]);
+
+        $efforts = $this->getJson('/plexus/api/registry')->assertOk()->json('model_efforts');
+
+        $this->assertContains(['model' => 'claude-opus-5-5', 'provider' => 'anthropic', 'path' => ['output_config', 'effort'], 'values' => ['low', 'high']], $efforts);
+        $this->assertSame(array_keys($efforts), range(0, count($efforts) - 1));
+        foreach ($efforts as $entry) {
+            $this->assertSame(['model', 'provider', 'path', 'values'], array_keys($entry));
+        }
+    }
+
+    public function test_model_efforts_is_a_list_even_when_no_model_takes_one(): void
+    {
+        // Fails without: 'model_efforts' => $catalog->efforts(), (RegistryController); an empty list is [] in the JSON, never {}.
+        $file = require __DIR__.'/../../../resources/models/anthropic.php';
+        config(['plexus.efforts' => array_fill_keys(array_column(array_filter($file, fn (array $entry) => isset($entry['efforts'])), 'model'), null)]);
+
+        $response = $this->getJson('/plexus/api/registry')->assertOk();
+
+        $this->assertSame([], $response->json('model_efforts'));
+        $this->assertStringContainsString('"model_efforts":[]', $response->getContent());
+    }
+}

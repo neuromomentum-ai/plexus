@@ -1,0 +1,478 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Graph;
+
+use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\Canonical;
+
+final class Graph
+{
+    /**
+     * @param  array<string, array>  $nodes  by id: ['id', 'type', 'config'], sorted by id
+     * @param  list<array>  $edges  sorted by from, port, then to
+     * @param  array<string, array{x: int|float, y: int|float}>  $layout  the position of each node that was given one, by id
+     * @param  list<string>  $uses  the components the graph names, sorted
+     */
+    private function __construct(
+        private readonly array $nodes,
+        private readonly array $edges,
+        private readonly array $layout,
+        private readonly string $triggerId,
+        private readonly bool $callsModel,
+        private readonly array $uses,
+    ) {}
+
+    /** @throws InvalidGraph with every problem found, not only the first */
+    public static function fromArray(array $graph, Registry $registry): self
+    {
+        $found = self::scan($graph, $registry, false);
+
+        if ($found['problems'] !== []) {
+            throw new InvalidGraph(array_map(
+                fn (array $problem) => $problem[0] === null ? $problem[1] : "{$problem[0]}: {$problem[1]}",
+                $found['problems'],
+            ));
+        }
+
+        ['nodes' => $nodes, 'layout' => $layout, 'triggers' => $triggers, 'edges' => $edges, 'callsModel' => $callsModel, 'uses' => $uses] = $found;
+
+        // The order of a file is not behaviour: sorted, a reordered file is the same graph and the same hash.
+        uksort($nodes, fn ($a, $b) => strcmp((string) $a, (string) $b));
+        uksort($layout, fn ($a, $b) => strcmp((string) $a, (string) $b));
+        // strcmp, not <=>: two numeric strings would compare as numbers, and the order must not depend on the file's.
+        usort($edges, fn ($a, $b) => strcmp($a['from'], $b['from']) ?: strcmp($a['port'], $b['port']) ?: strcmp($a['to'], $b['to']));
+
+        $uses = array_map('strval', array_keys($uses));
+        sort($uses, SORT_STRING);
+
+        return new self($nodes, $edges, $layout, $triggers[0], $callsModel, $uses);
+    }
+
+    /**
+     * What is wrong with a graph, without an exception, whatever it is given: the problems fromArray words as
+     * "{id}: ...", by node id and without the prefix, and every other problem as worded. Both are empty exactly
+     * when fromArray would not throw (a type that throws on a config is, here, that node's problem). A node id made
+     * only of digits is an integer key, as PHP's arrays make it, so a caller casts the key to a string.
+     *
+     * @return array{nodes: array<int|string, list<string>>, graph: list<string>}
+     */
+    public static function check(mixed $graph, Registry $registry): array
+    {
+        $result = ['nodes' => [], 'graph' => []];
+        foreach (self::scan($graph, $registry, true)['problems'] as [$id, $problem]) {
+            if ($id === null) {
+                $result['graph'][] = $problem;
+            } else {
+                $result['nodes'][$id][] = $problem;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * The sentences for each node that reads, from the run, a node the graph does not hold (a rename or a delete leaves
+     * such a reading behind): `reads nodes.<id>.<rest>, and the graph has no node <id>`, one for each distinct path, in
+     * the order read, by the id of the node that reads (a node id made only of digits is an integer key, as check()
+     * answers). A path that does not begin `nodes.<id>`, or has no id, is not a reading of a node. A node is asked what
+     * it reads only when its type is registered and is a Node; a type that throws in reads() is skipped, so that
+     * the check never fails on a host's code; its readings are then not named (check() never calls reads()).
+     * Not part of check() or fromArray(): a stored version with such a reading is still read and run as it is. It never
+     * throws, whatever it is given.
+     *
+     * @return array<int|string, list<string>>
+     */
+    public static function unread(mixed $graph, Registry $registry): array
+    {
+        $graph = is_array($graph) ? $graph : [];
+
+        // The nodes as scan() keeps them: a usable id, and the first of a duplicate.
+        $held = [];
+        foreach (self::list($graph['nodes'] ?? []) as $raw) {
+            $id = is_array($raw) ? ($raw['id'] ?? null) : null;
+            if (is_string($id) && preg_match('/^[A-Za-z0-9_-]+$/', $id) && ! isset($held[$id])) {
+                $held[$id] = $raw;
+            }
+        }
+
+        $unread = [];
+        foreach ($held as $id => $raw) {
+            $type = $raw['type'] ?? null;
+            if (! is_string($type) || ! $registry->has($type) || ! ($nodeType = $registry->nodeType($type)) instanceof Node) {
+                continue;
+            }
+            $config = $raw['config'] ?? [];
+            $config = is_array($config) && ($config === [] || ! array_is_list($config)) ? $config : [];
+
+            try {
+                $paths = $nodeType->reads($config);
+            } catch (\Throwable) {
+                continue;
+            }
+
+            foreach (is_array($paths) ? $paths : [] as $path) {
+                if (! is_string($path) || preg_match('/^nodes\.([^.]+)(\..*)?$/s', $path, $found) !== 1 || isset($held[$found[1]])) {
+                    continue;
+                }
+                $sentence = "reads {$path}, and the graph has no node {$found[1]}";
+                if (! in_array($sentence, $unread[$id] ?? [], true)) {
+                    $unread[$id][] = $sentence;
+                }
+            }
+        }
+
+        return $unread;
+    }
+
+    /**
+     * Every problem of a graph, each as the node it speaks of (or null: the graph's own) and the sentence without
+     * the node's id, in the order they are found; and what fromArray builds a graph from.
+     *
+     * Tolerant, as check() is, a type that throws on a config is that node's problem, and what a type answers that
+     * is not the list it should be is left out. Not tolerant, as fromArray is, whatever a type throws goes out.
+     *
+     * @return array{problems: list<array{?string, string}>, nodes: array, layout: array, triggers: list<string>, edges: list<array>, callsModel: bool, uses: array}
+     */
+    private static function scan(mixed $graph, Registry $registry, bool $tolerant): array
+    {
+        $graph = is_array($graph) ? $graph : [];
+        $problems = [];
+        $failed = [];
+        $ask = function (string $id, callable $call, mixed $otherwise) use ($tolerant, &$problems, &$failed) {
+            if (! $tolerant) {
+                return $call();
+            }
+            try {
+                return $call();
+            } catch (\Throwable $e) {
+                if (! isset($failed[$id])) {
+                    $failed[$id] = true;
+                    $problems[] = [$id, 'the node type could not read this config ('.(new \ReflectionClass($e))->getShortName().')'];
+                }
+
+                return $otherwise;
+            }
+        };
+        // What a type answers is a list of strings; a tolerant reading drops what is not.
+        $strings = fn (mixed $answer) => $tolerant && $answer !== null
+            ? array_values(array_filter(is_array($answer) ? $answer : [], 'is_string'))
+            : $answer;
+
+        if (($graph['schema'] ?? null) !== 1) {
+            $problems[] = [null, 'schema must be 1'];
+        }
+
+        $nodes = [];
+        $layout = [];
+        $triggers = [];
+        $callsModel = false;
+        $uses = [];
+        foreach (self::list($graph['nodes'] ?? []) as $index => $raw) {
+            $id = is_array($raw) ? ($raw['id'] ?? null) : null;
+            if (! is_string($id) || $id === '') {
+                $problems[] = [null, "node {$index} has no string id"];
+
+                continue;
+            }
+            if (! preg_match('/^[A-Za-z0-9_-]+$/', $id)) {
+                $problems[] = [null, "node id \"{$id}\" may hold only letters, digits, - and _"];
+
+                continue;
+            }
+            if (isset($nodes[$id])) {
+                $problems[] = [$id, 'duplicate id'];
+
+                continue;
+            }
+
+            $config = $raw['config'] ?? [];
+            if (! is_array($config) || ($config !== [] && array_is_list($config))) {
+                $problems[] = [$id, 'config must be an object'];
+                $config = [];
+            }
+            $position = self::position($raw['position'] ?? null);
+            if ($position !== null) {
+                $layout[$id] = $position;
+            }
+            $nodes[$id] = [
+                'id' => $id,
+                'type' => $raw['type'] ?? null,
+                'config' => $config,
+            ];
+
+            $type = $nodes[$id]['type'];
+            if (! is_string($type) || ! $registry->has($type)) {
+                $problems[] = [$id, 'unknown type "'.(is_string($type) ? $type : '').'"'];
+
+                continue;
+            }
+
+            $nodeType = $registry->nodeType($type);
+            foreach ($strings($ask($id, fn () => $nodeType->problems($config), [])) as $problem) {
+                $problems[] = [$id, $problem];
+            }
+            $uses["node:{$type}"] = true;
+            foreach ($strings($ask($id, fn () => $nodeType->uses($config), [])) as $component) {
+                $uses[$component] = true;
+            }
+            if ($ask($id, fn () => $nodeType->trigger(), false)) {
+                $triggers[] = $id;
+            }
+            $callsModel = $callsModel || $ask($id, fn () => $nodeType->callsModel(), false);
+        }
+
+        foreach ($nodes as $id => $node) {
+            if (array_key_exists('feedback_for', $node['config'])) {
+                $target = $node['config']['feedback_for'];
+                if (! is_string($target) || ($nodes[$target]['type'] ?? null) !== 'agent') {
+                    $problems[] = [(string) $id, 'feedback_for must be the id of an agent node'];
+                }
+            }
+        }
+
+        if (count($triggers) !== 1) {
+            $problems[] = [null, 'a graph needs exactly one trigger, found '.count($triggers)];
+        }
+
+        $edges = [];
+        foreach (self::list($graph['edges'] ?? []) as $index => $raw) {
+            $edge = [];
+            foreach (['from', 'port', 'to'] as $key) {
+                if (! is_array($raw) || ! is_string($raw[$key] ?? null)) {
+                    $problems[] = [null, "edge {$index}: {$key} must be a string"];
+                } else {
+                    $edge[$key] = $raw[$key];
+                }
+            }
+            if (count($edge) === 3) {
+                $edges[] = $edge;
+            }
+        }
+
+        foreach ($edges as $edge) {
+            $label = "edge {$edge['from']}.{$edge['port']} -> {$edge['to']}";
+            $fromOk = isset($nodes[$edge['from']]);
+            if (! $fromOk) {
+                $problems[] = [null, "{$label}: no node {$edge['from']}"];
+            }
+            if (! isset($nodes[$edge['to']])) {
+                $problems[] = [null, "{$label}: no node {$edge['to']}"];
+            }
+            if ($fromOk && self::knows($registry, $nodes[$edge['from']])) {
+                $from = $nodes[$edge['from']];
+                $ports = $strings($ask((string) $edge['from'], fn () => self::ports($registry, $from), null));
+                if ($ports !== null && ! in_array($edge['port'], $ports, true)) {
+                    $problems[] = [null, "{$label}: node {$edge['from']} has no port {$edge['port']}"];
+                }
+            }
+        }
+
+        $seen = [];
+        foreach ($edges as $edge) {
+            $key = $edge['from']."\0".$edge['port'];
+            if (isset($seen[$key]) && isset($nodes[$edge['from']])) {
+                $problems[] = [null, "{$edge['from']}.{$edge['port']}: more than one edge leaves this port"];
+            }
+            $seen[$key] = true;
+        }
+
+        if (count($triggers) === 1) {
+            $reached = self::reach($triggers[0], $edges);
+            foreach (array_keys($nodes) as $id) {
+                if (! isset($reached[$id])) {
+                    $problems[] = [(string) $id, 'no edge reaches this node from the trigger'];
+                }
+            }
+        }
+
+        $bounded = [];
+        foreach ($nodes as $id => $node) {
+            if (self::knows($registry, $node)) {
+                $bounded[$id] = $strings($ask((string) $id, fn () => $registry->nodeType($node['type'])->bounds(), []));
+            }
+        }
+        if (self::hasCycleWithout($bounded, $nodes, $edges)) {
+            $problems[] = [null, 'a cycle passes through no port that bounds it'];
+        }
+
+        return [
+            'problems' => $problems,
+            'nodes' => $nodes,
+            'layout' => $layout,
+            'triggers' => $triggers,
+            'edges' => $edges,
+            'callsModel' => $callsModel,
+            'uses' => $uses,
+        ];
+    }
+
+    /** The trigger node: ['id', 'type', 'config']. */
+    public function trigger(): array
+    {
+        return $this->nodes[$this->triggerId];
+    }
+
+    public function node(string $id): array
+    {
+        return $this->nodes[$id] ?? throw new \OutOfBoundsException("No node {$id} in this graph.");
+    }
+
+    /** The node the edge from that port leads to, or null. */
+    public function next(string $id, string $port): ?string
+    {
+        foreach ($this->edges as $edge) {
+            if ($edge['from'] === $id && $edge['port'] === $port) {
+                return $edge['to'];
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<array> sorted by id */
+    public function nodes(): array
+    {
+        return array_values($this->nodes);
+    }
+
+    public function callsModel(): bool
+    {
+        return $this->callsModel;
+    }
+
+    /**
+     * The host components this graph names, sorted: `node:<type>` for every node type in it, and what each node's
+     * config names (its tools, guard, history builder). A version's hash takes the declared versions of these alone.
+     *
+     * @return list<string>
+     */
+    public function uses(): array
+    {
+        return $this->uses;
+    }
+
+    /**
+     * The behaviour form, which is what a version stores and hashes: no positions, nodes sorted by id,
+     * edges by from, port and to, and keys sorted at every level; every other list keeps its order.
+     */
+    public function toArray(): array
+    {
+        return Canonical::sorted([
+            'schema' => 1,
+            'nodes' => array_values($this->nodes),
+            'edges' => $this->edges,
+        ]);
+    }
+
+    /**
+     * Where an editor draws each node that was given a position, by id: not behaviour, so not hashed, and free to
+     * change. A node without one has no entry: it was not placed, which is not the same as placed at the origin.
+     *
+     * @return array<string, array{x: int|float, y: int|float}>
+     */
+    public function layout(): array
+    {
+        return $this->layout;
+    }
+
+    /** Whether any node gave a position. */
+    public function hasLayout(): bool
+    {
+        return $this->layout !== [];
+    }
+
+    /** @return array{x: int|float, y: int|float}|null null unless both are numbers, or numeric strings (stored as numbers) */
+    private static function position(mixed $raw): ?array
+    {
+        if (! is_array($raw)) {
+            return null;
+        }
+
+        $position = [];
+        foreach (['x', 'y'] as $axis) {
+            $value = $raw[$axis] ?? null;
+            if (! is_int($value) && ! is_float($value) && ! (is_string($value) && is_numeric($value))) {
+                return null;
+            }
+            $number = is_string($value) ? $value + 0 : $value;
+            if (is_float($number) && ! is_finite($number)) {
+                return null;
+            }
+            $position[$axis] = $number;
+        }
+
+        return $position;
+    }
+
+    private static function list(mixed $value): array
+    {
+        return is_array($value) ? $value : [];
+    }
+
+    private static function knows(Registry $registry, array $node): bool
+    {
+        return is_string($node['type']) && $registry->has($node['type']);
+    }
+
+    private static function ports(Registry $registry, array $node): array
+    {
+        return $registry->nodeType($node['type'])->ports($node['config']);
+    }
+
+    /** @return array<string, true> */
+    private static function reach(string $from, array $edges): array
+    {
+        $reached = [$from => true];
+        $queue = [$from];
+        while ($queue !== []) {
+            $id = array_shift($queue);
+            foreach ($edges as $edge) {
+                if ($edge['from'] === $id && ! isset($reached[$edge['to']])) {
+                    $reached[$edge['to']] = true;
+                    $queue[] = $edge['to'];
+                }
+            }
+        }
+
+        return $reached;
+    }
+
+    /**
+     * A cycle that ends is one that leaves some node by a port that node bounds; so with every such
+     * edge cut, any cycle left is one that may never end.
+     *
+     * @param  array<string, list<string>>  $bounded  each node's bounding ports
+     */
+    private static function hasCycleWithout(array $bounded, array $nodes, array $edges): bool
+    {
+        $adjacent = [];
+        foreach ($edges as $edge) {
+            if (isset($nodes[$edge['from']], $nodes[$edge['to']])
+                && ! in_array($edge['port'], $bounded[$edge['from']] ?? [], true)) {
+                $adjacent[$edge['from']][] = $edge['to'];
+            }
+        }
+
+        $state = [];
+        $visit = function (string $id) use (&$visit, &$state, $adjacent): bool {
+            $state[$id] = 1;
+            foreach ($adjacent[$id] ?? [] as $to) {
+                if (($state[$to] ?? 0) === 1 || (($state[$to] ?? 0) === 0 && $visit($to))) {
+                    return true;
+                }
+            }
+            $state[$id] = 2;
+
+            return false;
+        };
+
+        foreach (array_keys($nodes) as $id) {
+            if (($state[$id] ?? 0) === 0 && $visit($id)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

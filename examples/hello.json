@@ -1,0 +1,17 @@
+{
+    "plexus": 1,
+    "flow": {"slug": "hello", "name": "Hello"},
+    "version": {
+        "note": "Answers with fixed text; calls no model.",
+        "graph": {
+            "schema": 1,
+            "nodes": [
+                {"id": "start", "type": "trigger.chat"},
+                {"id": "end", "type": "output", "config": {"text": "Hello from Plexus."}}
+            ],
+            "edges": [
+                {"from": "start", "port": "out", "to": "end"}
+            ]
+        }
+    }
+}

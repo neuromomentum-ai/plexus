@@ -1,0 +1,7 @@
+vendor/
+composer.lock
+.phpunit.cache/
+resources/dashboard/node_modules/
+resources/dashboard/playwright-report/
+resources/dashboard/test-results/
+*.sqlite

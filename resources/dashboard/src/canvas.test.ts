@@ -1,0 +1,605 @@
+import { describe, expect, it } from 'vitest'
+import {
+  afterSave,
+  anyInvalid,
+  editedSinceWords,
+  checkProblems,
+  checkSentence,
+  firstSelected,
+  graphSentence,
+  markInvalid,
+  nextNumber,
+  noteAfterSave,
+  opensAsList,
+  formUnread,
+  panelFoot,
+  refusalShown,
+  saveReason,
+  settingRows,
+  shownVersion,
+  standing,
+  versionOption,
+  withProblems,
+} from './canvas'
+import type { GraphEdge, GraphNode } from './types'
+
+const node = (id: string, more: Partial<GraphNode> = {}): GraphNode => ({
+  id,
+  type: 'agent',
+  known: true,
+  trigger: false,
+  calls_model: false,
+  ports: ['out'],
+  config: {},
+  ...more,
+})
+
+const edge = (from: string, to: string, port = 'out'): GraphEdge => ({ from, port, to })
+
+describe('standing', () => {
+  it('says this version is the active one', () => {
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } } })).toBe('This is the active version.')
+  })
+
+  it('names the active version when it is another', () => {
+    expect(standing({ id: 5, flow: { active_version: { id: 4, number: 2 } } })).toBe('Version 2 is active.')
+  })
+
+  it('says when no version is active', () => {
+    expect(standing({ id: 5, flow: { active_version: null } })).toBe('No version is active yet.')
+  })
+})
+
+describe('graphSentence', () => {
+  const graph = {
+    nodes: [
+      node('start', { type: 'trigger.chat', trigger: true }),
+      node('decide', { calls_model: true }),
+      node('judge', { calls_model: true }),
+      node('out', { ports: [] }),
+    ],
+    edges: [edge('start', 'decide'), edge('decide', 'judge'), edge('judge', 'out')],
+  }
+
+  it('says a readable graph is valid, with its counts', () => {
+    expect(graphSentence(true, graph)).toBe('The graph is valid: 4 nodes, 3 connections, 2 nodes call a model.')
+  })
+
+  it('words a single node, connection and model call in the singular', () => {
+    expect(graphSentence(true, { nodes: [node('a', { calls_model: true }), node('b', { ports: [] })], edges: [edge('a', 'b')] })).toBe(
+      'The graph is valid: 2 nodes, 1 connection, 1 node calls a model.',
+    )
+    expect(graphSentence(true, { nodes: [node('a', { ports: [] })], edges: [] })).toBe(
+      'The graph is valid: 1 node, 0 connections, no node calls a model.',
+    )
+  })
+
+  it('counts the connections as drawn: one to a missing node and an exact repeat are not drawn', () => {
+    expect(
+      graphSentence(true, { nodes: [node('a'), node('b', { ports: [] })], edges: [edge('a', 'b'), edge('a', 'b'), edge('a', 'gone')] }),
+    ).toBe('The graph is valid: 2 nodes, 1 connection, no node calls a model.')
+  })
+
+  it('says a graph that is not readable is shown as stored, without the model calls', () => {
+    expect(graphSentence(false, graph)).toBe('Shown as stored: 4 nodes, 3 connections.')
+    expect(graphSentence(false, { nodes: [node('a')], edges: [edge('a', 'a')] })).toBe('Shown as stored: 1 node, 1 connection.')
+  })
+})
+
+describe('opensAsList', () => {
+  const media = (narrow: boolean) => (query: string) => ({ matches: query === '(max-width: 767.98px)' ? narrow : !narrow })
+
+  it('opens as a list below 768 px of width', () => {
+    expect(opensAsList(media(true))).toBe(true)
+  })
+
+  it('opens as a drawing at 768 px and wider', () => {
+    expect(opensAsList(media(false))).toBe(false)
+  })
+
+  it('opens as a drawing when the width cannot be asked', () => {
+    expect(opensAsList(undefined)).toBe(false)
+  })
+})
+
+describe('firstSelected', () => {
+  it('is the trigger, the first by id of several', () => {
+    expect(firstSelected([node('b'), node('t2', { trigger: true }), node('a'), node('t1', { trigger: true })])).toBe('t1')
+  })
+
+  it('is the first node by id when none is a known trigger', () => {
+    expect(firstSelected([node('b'), node('a', { known: false, trigger: null }), node('c')])).toBe('a')
+  })
+
+  it('is none for an empty graph', () => {
+    expect(firstSelected([])).toBeNull()
+  })
+})
+
+describe('versionOption', () => {
+  const hash = '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b'
+
+  it('names a version with the first eight characters of its hash and its state in lower case', () => {
+    expect(versionOption({ number: 2, state: 'draft', hash })).toBe('Version 2 (1a2b3c4d), draft')
+    expect(versionOption({ number: 1, state: 'active', hash })).toBe('Version 1 (1a2b3c4d), active')
+  })
+
+  it('names a version without a hash as it was named before', () => {
+    expect(versionOption({ number: 2, state: 'draft', hash: '' })).toBe('Version 2, draft')
+  })
+
+  it('names a state it does not know as stored, and an empty one as unknown', () => {
+    expect(versionOption({ number: 3, state: 'Archived', hash })).toBe('Version 3 (1a2b3c4d), archived')
+    expect(versionOption({ number: 4, state: '', hash: '' })).toBe('Version 4, unknown')
+  })
+})
+
+describe('shownVersion', () => {
+  const list = (slug: string) => ({ flow: { slug }, versions: [{ id: 7, number: 1 }, { id: 9, number: 2 }] })
+
+  it('is the version of the number in the address, from the list of the slug in the address once it is ready', () => {
+    expect(shownVersion('ready', list('decide'), 'decide', '2')).toEqual({ id: 9, number: 2 })
+    expect(shownVersion('ready', list('decide'), 'decide', '1')).toEqual({ id: 7, number: 1 })
+  })
+
+  it('is none while the list is not ready, though it still holds the list read before', () => {
+    for (const state of ['loading', 'forbidden', 'missing', 'failed'] as const) {
+      expect(shownVersion(state, list('decide'), 'decide', '1'), state).toBeNull()
+    }
+  })
+
+  it('is none when the list in hand is another flow\'s, as while the next slug\'s list loads', () => {
+    expect(shownVersion('ready', list('sketch'), 'decide', '1')).toBeNull()
+  })
+
+  it('is none without a list, and for a number the list does not hold', () => {
+    expect(shownVersion('ready', null, 'decide', '1')).toBeNull()
+    expect(shownVersion('ready', list('decide'), 'decide', '3')).toBeNull()
+    expect(shownVersion('ready', list('decide'), 'decide', '01')).toBeNull()
+    expect(shownVersion('ready', list('decide'), 'decide', '')).toBeNull()
+  })
+})
+
+describe('settingRows', () => {
+  it('shows a short string, a number and a bool as text, in the order stored', () => {
+    expect(settingRows({ text: 'Hello.', max: 900, strict: false })).toEqual([
+      { key: 'text', as: 'text', text: 'Hello.', value: 'Hello.' },
+      { key: 'max', as: 'text', text: '900', value: 900 },
+      { key: 'strict', as: 'text', text: 'false', value: false },
+    ])
+  })
+
+  it('reads a string longer than 200 characters in a block of its own', () => {
+    const long = 'x'.repeat(201)
+
+    expect(settingRows({ a: 'x'.repeat(200), b: long }).map((row) => row.as)).toEqual(['text', 'long'])
+  })
+
+  it('shows an empty string as two quotes, so it is not a blank line', () => {
+    expect(settingRows({ voice: '' })).toEqual([{ key: 'voice', as: 'empty', text: '""', value: '' }])
+  })
+
+  it('shows anything else as JSON', () => {
+    expect(settingRows({ cases: [{ port: 'a' }], none: null }).map((row) => row.as)).toEqual(['json', 'json'])
+  })
+})
+
+describe('checkSentence', () => {
+  const graph = { nodes: [node('a', { calls_model: true }), node('b', { ports: [] })], edges: [edge('a', 'b')] }
+  const unedited = { edited: false, readable: true, state: 'idle' as const, problemCount: 0, valid: false, sentence: null }
+
+  it('says what the stored graph says when the page is not edited', () => {
+    expect(checkSentence(unedited, graph)).toBe(graphSentence(true, graph))
+    expect(checkSentence({ ...unedited, readable: false }, graph)).toBe(graphSentence(false, graph))
+  })
+
+  it('says it is checking, from the first edit until the answer', () => {
+    expect(checkSentence({ ...unedited, edited: true, state: 'checking' }, graph)).toBe('Checking…')
+  })
+
+  it('says the edited graph is valid with the counts of the graph as checked', () => {
+    expect(checkSentence({ ...unedited, edited: true, state: 'checked', valid: true }, graph)).toBe(
+      'The graph is valid: 2 nodes, 1 connection, 1 node calls a model.',
+    )
+    expect(checkSentence({ ...unedited, edited: true, state: 'checked', valid: true }, { nodes: [node('a', { ports: [] })], edges: [] })).toBe(
+      'The graph is valid: 1 node, 0 connections, no node calls a model.',
+    )
+  })
+
+  it('counts the problems, one in the singular', () => {
+    const problems = { ...unedited, edited: true, state: 'checked' as const }
+
+    expect(checkSentence({ ...problems, problemCount: 1 }, graph)).toBe('1 problem')
+    expect(checkSentence({ ...problems, problemCount: 3 }, graph)).toBe('3 problems')
+  })
+
+  it('says a graph is not valid when the answer says so and names no problem it draws', () => {
+    expect(checkSentence({ ...unedited, edited: true, state: 'checked', valid: false }, graph)).toBe('The graph is not valid.')
+  })
+
+  it('says the session ended, the person may not check, and that the check failed, with the server sentence when it gave one', () => {
+    const edited = { ...unedited, edited: true }
+
+    expect(checkSentence({ ...edited, state: 'ended' }, graph)).toBe('Your session has ended: reload the page to go on editing.')
+    expect(checkSentence({ ...edited, state: 'refused' }, graph)).toBe('You may not check a graph.')
+    expect(checkSentence({ ...edited, state: 'failed' }, graph)).toBe('The graph could not be checked.')
+    expect(checkSentence({ ...edited, state: 'failed', sentence: 'A number in the graph is not finite.' }, graph)).toBe(
+      'A number in the graph is not finite.',
+    )
+  })
+})
+
+describe('checkProblems', () => {
+  const UNREACHED = 'no connection reaches this node from the trigger'
+  const graph = (nodes: GraphNode[], edges: GraphEdge[] = []) => ({ nodes, edges })
+
+  it('lists a node problem for each, in the order of the graph, then the graph own; a line names its node', () => {
+    const nodes = [node('b'), node('a'), node('c')]
+
+    expect(checkProblems(graph(nodes), new Map([['a', ['one', 'two']], ['b', ['three']], ['gone', ['x']]]), ['loose'])).toEqual([
+      { node: 'b', text: 'b: three' },
+      { node: 'a', text: 'a: one' },
+      { node: 'a', text: 'a: two' },
+      { node: null, text: 'loose' },
+    ])
+  })
+
+  it.each(['__proto__', 'constructor', 'toString'])('lists the problems of a node named %s', (id) => {
+    expect(checkProblems(graph([node(id)]), new Map([[id, ['bad']]]), [])).toEqual([{ node: id, text: `${id}: bad` }])
+  })
+
+  it('is empty when nothing is wrong', () => {
+    expect(checkProblems(graph([node('a')]), new Map(), [])).toEqual([])
+  })
+
+  it('keeps a line for each node that is not reached while they are three or fewer', () => {
+    const nodes = [node('a'), node('b'), node('c'), node('start')]
+
+    expect(checkProblems(graph(nodes), new Map([['a', [UNREACHED]], ['b', ['bad', UNREACHED]], ['c', [UNREACHED]]]), [])).toEqual([
+      { node: 'a', text: `a: ${UNREACHED}` },
+      { node: 'b', text: 'b: bad' },
+      { node: 'b', text: `b: ${UNREACHED}` },
+      { node: 'c', text: `c: ${UNREACHED}` },
+    ])
+  })
+
+  it('says more than three in one line, first, with the node no connection leads to; the rest follow as they were', () => {
+    const nodes = [node('a'), node('b'), node('c'), node('d'), node('start')]
+    const edges = [edge('b', 'c'), edge('c', 'd'), edge('d', 'a'), edge('b', 'b')]
+    const byNode = new Map([['a', [UNREACHED]], ['b', [UNREACHED, 'bad']], ['c', ['reads nodes.x, and the graph has no node x', UNREACHED]], ['d', [UNREACHED]]])
+
+    expect(checkProblems(graph(nodes, edges), byNode, ['loose'])).toEqual([
+      { node: 'b', text: '4 nodes are not reached from the trigger: no connection leads to b.' },
+      { node: 'b', text: 'b: bad' },
+      { node: 'c', text: 'c: reads nodes.x, and the graph has no node x' },
+      { node: null, text: 'loose' },
+    ])
+  })
+
+  it('names two such nodes, and counts those past two', () => {
+    const four = [node('a'), node('b'), node('c'), node('d')]
+    const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
+
+    expect(checkProblems(graph(four, [edge('a', 'c'), edge('b', 'd')]), all, [])).toEqual([
+      { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a or b.' },
+    ])
+    expect(checkProblems(graph(four, [edge('d', 'd')]), all, [])).toEqual([
+      { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a, b or 2 more of them.' },
+    ])
+  })
+
+  it('does not take a connection from a node the graph lacks as one that leads to a node', () => {
+    const four = [node('a'), node('b'), node('c'), node('d')]
+    const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
+
+    expect(checkProblems(graph(four, [edge('ghost', 'a'), edge('a', 'b'), edge('b', 'c'), edge('c', 'd')]), all, [])).toEqual([
+      { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a.' },
+    ])
+  })
+
+  it('names the first by id when a connection leads to each of them: they go round', () => {
+    const four = [node('d'), node('c'), node('b'), node('a')]
+    const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
+
+    expect(checkProblems(graph(four, [edge('a', 'b'), edge('b', 'c'), edge('c', 'd'), edge('d', 'a')]), all, [])).toEqual([
+      { node: 'a', text: '4 nodes are not reached from the trigger: the first is a.' },
+    ])
+  })
+})
+
+describe('standing, edited', () => {
+  it('puts the edit in front of where the flow stands, and leaves the unedited line as it is', () => {
+    const version = { id: 5, flow: { active_version: { id: 4, number: 2 } } }
+
+    expect(standing(version)).toBe('Version 2 is active.')
+    expect(standing(version, false)).toBe('Version 2 is active.')
+    expect(standing(version, true)).toBe('Edited, not saved. Version 2 is active.')
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } } }, true)).toBe('Edited, not saved. This is the active version.')
+  })
+})
+
+describe('standing, of the active version whose evaluation did not pass', () => {
+  const SAID = 'This is the active version. It answers now, though its latest evaluation did not pass: once retired it needs a new pass.'
+  const flow = (status: string | null) => ({ active_version: { id: 4, number: 2, evaluation: status === null ? null : { id: 9, status } } })
+
+  it('says it answers though its evaluation failed, on its own canvas', () => {
+    expect(standing({ id: 4, flow: flow('failed') })).toBe(SAID)
+  })
+
+  it('keeps the edit in front of it', () => {
+    expect(standing({ id: 4, flow: flow('failed') }, true)).toBe(`Edited, not saved. ${SAID}`)
+  })
+
+  it('says it of the active version on the canvas of another version too, where the flow\'s card leads', () => {
+    const OTHER = 'Version 2 is active. It answers now, though its latest evaluation did not pass: once retired it needs a new pass.'
+
+    expect(standing({ id: 5, flow: flow('failed') })).toBe(OTHER)
+    expect(standing({ id: 5, flow: flow('failed') }, true)).toBe(`Edited, not saved. ${OTHER}`)
+  })
+
+  it('says the shown version\'s own pass with its overrules after it, as this version\'s', () => {
+    expect(standing({ id: 5, flow: flow('failed'), evaluation: { status: 'passed', overruled: 1 } })).toBe(
+      "Version 2 is active. It answers now, though its latest evaluation did not pass: once retired it needs a new pass. This version's evaluation passed, with 1 play overruled.",
+    )
+  })
+
+  it('adds nothing when its evaluation passed, is of another status, or there is none', () => {
+    expect(standing({ id: 4, flow: flow('passed') })).toBe('This is the active version.')
+    expect(standing({ id: 4, flow: flow('error') })).toBe('This is the active version.')
+    expect(standing({ id: 4, flow: flow(null) })).toBe('This is the active version.')
+    expect(standing({ id: 5, flow: flow('passed') })).toBe('Version 2 is active.')
+    expect(standing({ id: 5, flow: flow('error') })).toBe('Version 2 is active.')
+    expect(standing({ id: 5, flow: flow(null) })).toBe('Version 2 is active.')
+  })
+})
+
+describe('standing, of a pass with plays overruled', () => {
+  const active = { active_version: { id: 4, number: 2 } }
+  const shown = (status: string, overruled: number) => ({ id: 4, flow: active, evaluation: { status, overruled } })
+
+  it('says the plays overruled after where the flow stands, as this version\'s, whichever version is active', () => {
+    expect(standing(shown('passed', 2))).toBe("This is the active version. This version's evaluation passed, with 2 plays overruled.")
+    expect(standing(shown('passed', 1))).toBe("This is the active version. This version's evaluation passed, with 1 play overruled.")
+    expect(standing({ ...shown('passed', 2), id: 5 })).toBe("Version 2 is active. This version's evaluation passed, with 2 plays overruled.")
+    expect(standing({ id: 5, flow: { active_version: null }, evaluation: { status: 'passed', overruled: 1 } })).toBe(
+      "No version is active yet. This version's evaluation passed, with 1 play overruled.",
+    )
+  })
+
+  it('says nothing more of a pass without overrules, an evaluation that did not pass or is played, or none', () => {
+    expect(standing(shown('passed', 0))).toBe('This is the active version.')
+    expect(standing(shown('failed', 2))).toBe('This is the active version.')
+    expect(standing(shown('running', 2))).toBe('This is the active version.')
+    expect(standing({ id: 4, flow: active, evaluation: null })).toBe('This is the active version.')
+  })
+
+  it('keeps the edit in front', () => {
+    expect(standing(shown('passed', 2), true)).toBe("Edited, not saved. This is the active version. This version's evaluation passed, with 2 plays overruled.")
+  })
+})
+
+describe('afterSave', () => {
+  const sent = {}
+  const base = { created: true, sent, current: sent, here: true }
+
+  it('goes to the new version when a version was made and nothing was edited since', () => {
+    expect(afterSave(base)).toBe('go')
+  })
+
+  it('stays, with the link, when the graph was edited after it was sent', () => {
+    expect(afterSave({ ...base, current: {} })).toBe('stay')
+    expect(afterSave({ ...base, current: null })).toBe('stay')
+  })
+
+  it('does nothing when no version was made, or the reader has left the page', () => {
+    expect(afterSave({ ...base, created: false })).toBe('none')
+    expect(afterSave({ ...base, here: false })).toBe('none')
+    expect(afterSave({ ...base, here: false, current: {} })).toBe('none')
+  })
+})
+
+describe('noteAfterSave', () => {
+  it('clears the note when the page goes to the version it was saved with', () => {
+    // Fails without: the `go` arm of noteAfterSave().
+    expect(noteAfterSave('go', 'Softer decline.', 'Softer decline.')).toBe('')
+  })
+
+  it('clears it when the page stays only if it still says what was sent, and keeps a note typed since', () => {
+    // Fails without: `now === sent` in the `stay` arm of noteAfterSave().
+    expect(noteAfterSave('stay', 'Softer decline.', 'Softer decline.')).toBe('')
+    expect(noteAfterSave('stay', 'Softer decline.', 'Softer decline, and shorter.')).toBe('Softer decline, and shorter.')
+  })
+
+  it('keeps it when no version was made', () => {
+    // Fails without: the `none` arm of noteAfterSave() answering `now`.
+    expect(noteAfterSave('none', 'Softer decline.', 'Softer decline.')).toBe('Softer decline.')
+  })
+})
+
+describe('editedSinceWords', () => {
+  it('says which version was made and that the later edits are not in it', () => {
+    expect(editedSinceWords(5)).toBe('Saved as version 5. You have edited since: those edits are not in it.')
+  })
+})
+
+describe('nextNumber', () => {
+  it('is the highest number plus one, whatever the order, and 1 for a flow with none', () => {
+    expect(nextNumber([])).toBe(1)
+    expect(nextNumber([{ number: 1 }, { number: 3 }, { number: 2 }])).toBe(4)
+    expect(nextNumber([{ number: 7 }])).toBe(8)
+  })
+})
+
+describe('saveReason', () => {
+  const ok = { edited: true, saving: false, unsendable: false, problems: false, unread: false }
+
+  it('is null when the graph can be saved', () => {
+    expect(saveReason(ok)).toBeNull()
+  })
+
+  it('says why not, one reason at a time', () => {
+    expect(saveReason({ ...ok, edited: false })).toBe('Nothing is edited.')
+    expect(saveReason({ ...ok, problems: true })).toBe("Mend the graph's problems to save.")
+    expect(saveReason({ ...ok, unsendable: true })).toBe('A field holds what cannot be sent: mend it to save.')
+    expect(saveReason({ ...ok, saving: true })).toBe('Saving…')
+  })
+
+  it('names the saving first, then the field, then the problems, then that nothing is edited', () => {
+    expect(saveReason({ edited: false, saving: true, unsendable: true, problems: true, unread: true })).toBe('Saving…')
+    // Text that does not parse is not an edit: the field is what the person must hear of.
+    expect(saveReason({ edited: false, saving: false, unsendable: true, problems: true, unread: false })).toBe('A field holds what cannot be sent: mend it to save.')
+    expect(saveReason({ edited: true, saving: false, unsendable: true, problems: true, unread: false })).toBe('A field holds what cannot be sent: mend it to save.')
+    expect(saveReason({ edited: false, saving: false, unsendable: false, problems: true, unread: false })).toBe("Mend the graph's problems to save.")
+    expect(saveReason({ edited: false, saving: false, unsendable: false, problems: false, unread: false })).toBe('Nothing is edited.')
+  })
+})
+
+describe('saveReason when the form could not be read', () => {
+  it('says so, in place of saying that nothing is edited, after what is being saved', () => {
+    const base = { edited: false, saving: false, unsendable: false, problems: false, unread: true }
+
+    expect(saveReason(base)).toBe('The form could not be read.')
+    expect(saveReason({ ...base, saving: true })).toBe('Saving…')
+  })
+})
+
+describe('formUnread', () => {
+  it('is said of one who may edit when the registry failed or was refused', () => {
+    expect(formUnread(true, 'failed')).toBe('The form for these settings could not be read: they are shown as stored.')
+    expect(formUnread(true, 'forbidden')).toBe('The form for these settings could not be read: they are shown as stored.')
+  })
+
+  it('says nothing while the registry is loading, once it is read, or of one who may not edit', () => {
+    expect(formUnread(true, 'loading')).toBeNull()
+    expect(formUnread(true, 'ready')).toBeNull()
+    expect(formUnread(false, 'failed')).toBeNull()
+    expect(formUnread(false, 'forbidden')).toBeNull()
+  })
+})
+
+describe('refusalShown', () => {
+  const graph = { nodes: [], edges: [] }
+  const refusal = { problems: ['p'], nodes: new Map<string, string[]>(), of: graph }
+
+  it('holds only while the graph is the one that was refused', () => {
+    expect(refusalShown(refusal, graph)).toBe(refusal)
+    expect(refusalShown(refusal, { nodes: [], edges: [] })).toBeNull()
+    expect(refusalShown(refusal, null)).toBeNull()
+    expect(refusalShown(null, graph)).toBeNull()
+  })
+})
+
+describe('withProblems', () => {
+  it("puts the refusal's problems on the nodes, and none on the nodes it does not name", () => {
+    const graph = { nodes: [node('a', { problems: ['old'] }), node('__proto__'), node('c', { problems: ['gone'] })], edges: [edge('a', 'c')] }
+    const shown = withProblems(graph, new Map([['__proto__', ['bad']], ['a', ['worse']]]))
+
+    expect(shown.nodes.map((one) => one.problems)).toEqual([['worse'], ['bad'], []])
+    expect(shown.edges).toBe(graph.edges)
+    expect(graph.nodes[0]!.problems).toEqual(['old'])
+  })
+})
+
+describe('panelFoot', () => {
+  it('says what a save makes, and what it leaves', () => {
+    expect(panelFoot({ next: 4, number: 3, knowledge: [] })).toBe(
+      'Saving makes version 4 and leaves version 3 as it is. A version that calls a model can be activated once its evaluation has passed.',
+    )
+  })
+
+  it('adds the documents a version keeps when it holds knowledge', () => {
+    expect(panelFoot({ next: 4, number: 3, knowledge: ['faq'] })).toBe(
+      "Saving makes version 4 and leaves version 3 as it is. It keeps version 3's documents, but for the library's bases: one is copied in when a node first names it, and left out when none does. A version that calls a model can be activated once its evaluation has passed.",
+    )
+  })
+})
+
+describe('markInvalid', () => {
+  it('keeps the keys that cannot be sent, per node, without changing the map it was given', () => {
+    const none = new Map<string, ReadonlySet<string>>()
+    const one = markInvalid(none, 'a', 'k', true)
+    const two = markInvalid(one, 'b', 'k', true)
+
+    expect(none.size).toBe(0)
+    expect(anyInvalid(one)).toBe(true)
+    expect(anyInvalid(two)).toBe(true)
+    expect(anyInvalid(markInvalid(two, 'a', 'k', false))).toBe(true)
+    expect(anyInvalid(markInvalid(markInvalid(two, 'a', 'k', false), 'b', 'k', false))).toBe(false)
+  })
+
+  it('holds a node until each of its keys is mended, and takes no key twice', () => {
+    let held = markInvalid(new Map(), '__proto__', 'x', true)
+    held = markInvalid(held, '__proto__', 'x', true)
+    held = markInvalid(held, '__proto__', 'y', true)
+    held = markInvalid(held, '__proto__', 'x', false)
+
+    expect(anyInvalid(held)).toBe(true)
+    expect(held.get('__proto__')?.size).toBe(1)
+    expect(anyInvalid(markInvalid(held, '__proto__', 'y', false))).toBe(false)
+    expect(anyInvalid(markInvalid(new Map(), 'a', 'k', false))).toBe(false)
+  })
+})
+
+describe('standing, of documents behind their source', () => {
+  const BEHIND = 'The documents of "documents" have changed at their source since this version was made.'
+  const UNREADABLE = 'The source of "kept" cannot be read here, so it cannot be told whether its documents have changed.'
+  const flow = { active_version: { id: 4, number: 2, evaluation: { id: 9, status: 'failed' } } }
+
+  it('says what is behind, then what cannot be read, after everything said before', () => {
+    expect(standing({ id: 5, flow, evaluation: { status: 'passed', overruled: 1 }, documents: { behind: ['documents'], unreadable: ['kept'] } }, true)).toBe(
+      "Edited, not saved. Version 2 is active. It answers now, though its latest evaluation did not pass: once retired it needs a new pass. This version's evaluation passed, with 1 play overruled. " +
+        `${BEHIND} ${UNREADABLE}`,
+    )
+  })
+
+  it('says each alone after where the flow stands', () => {
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, documents: { behind: ['documents'], unreadable: [] } })).toBe(`This is the active version. ${BEHIND}`)
+    expect(standing({ id: 5, flow: { active_version: null }, documents: { behind: [], unreadable: ['kept'] } })).toBe(`No version is active yet. ${UNREADABLE}`)
+  })
+
+  it('adds nothing when both lists are empty or none were answered', () => {
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, documents: { behind: [], unreadable: [] } })).toBe('This is the active version.')
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } } })).toBe('This is the active version.')
+  })
+})
+
+describe('standing, of the skills the version holds', () => {
+  const BEHIND = 'The documents of "documents" have changed at their source since this version was made.'
+  const flow = { active_version: { id: 4, number: 2, evaluation: { id: 9, status: 'failed' } } }
+  const held = (name: string, library: 'same' | 'changed' | 'unusable' | 'missing') => ({ name, tools: [], library })
+
+  it('says what the library lists and cannot use after what has changed and before what it no longer has', () => {
+    expect(
+      standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [held('a', 'missing'), held('b', 'unusable'), held('c', 'changed')] }),
+    ).toBe('This is the active version. Holds 3 skills: a, b and c. c has changed in the library since. b cannot be used from the library now. a is no longer in the library.')
+  })
+
+  it('says what it holds, then what has changed in the library since, then what the library no longer has, after everything said before', () => {
+    expect(
+      standing(
+        {
+          id: 5,
+          flow,
+          evaluation: { status: 'passed', overruled: 1 },
+          documents: { behind: ['documents'], unreadable: [] },
+          held_skills: [held('draft-message', 'changed'), held('old-pricing', 'missing')],
+        },
+        true,
+      ),
+    ).toBe(
+      "Edited, not saved. Version 2 is active. It answers now, though its latest evaluation did not pass: once retired it needs a new pass. This version's evaluation passed, with 1 play overruled. " +
+        `${BEHIND} Holds 2 skills: draft-message and old-pricing. draft-message has changed in the library since. old-pricing is no longer in the library.`,
+    )
+  })
+
+  it('says only what it holds when every copy is the library\'s', () => {
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [held('draft-message', 'same')] })).toBe(
+      'This is the active version. Holds 1 skill: draft-message.',
+    )
+  })
+
+  it('adds nothing for a version that holds none, or an answer without the key', () => {
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [] })).toBe('This is the active version.')
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } } })).toBe('This is the active version.')
+  })
+})

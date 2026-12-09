@@ -1,0 +1,90 @@
+import { date, elapsed } from './format'
+
+/** How often a page of a run that waits or runs reads it again, quietly: as an evaluation's page does. */
+export const POLL_MS = 10_000
+
+/** How often a page of a run being played reads it again: its node at work is seen almost as it changes. */
+export const RUNNING_POLL_MS = 2_000
+
+/** How often a run's page reads it again: often while it is played, less while it waits or reads as abandoned. */
+export function pollMs(run: { status: string; abandoned?: boolean }): number {
+  return run.status === 'running' && run.abandoned !== true ? RUNNING_POLL_MS : POLL_MS
+}
+
+/** A run is read again while it waits (and has not run past its minutes) or runs; any other has ended or will never be played. */
+export function readsAgain(run: { status: string; expired: boolean }): boolean {
+  return !run.expired && (run.status === 'queued' || run.status === 'running')
+}
+
+/**
+ * Who asked for a run, by what the run says of itself: its kind and the shape of its caller. A caller of another shape
+ * than its kind's is not said, and neither is a manual run's, which the host names as it likes, but for a caller of the
+ * dashboard's own shape (`dashboard:{who}`, as "Run now" names it).
+ */
+export function askedBy(triggeredBy: string, caller: string | null): string {
+  if (triggeredBy === 'manual') {
+    if (caller === 'dashboard' || caller?.startsWith('dashboard:')) {
+      const who = caller.slice('dashboard:'.length)
+
+      return who === '' ? 'from the dashboard' : `from the dashboard by ${who}`
+    }
+
+    return "by the application's code or the console"
+  }
+
+  const name = caller === null ? '' : caller.slice(caller.indexOf(':') + 1)
+  const prefix = triggeredBy === 'schedule' ? 'schedule:' : triggeredBy === 'webhook' ? 'hook:' : null
+
+  if (prefix === null || caller === null || !caller.startsWith(prefix) || name === '') {
+    return ''
+  }
+
+  return triggeredBy === 'schedule' ? `by the schedule ${name}` : `by a call with the token ${name}`
+}
+
+type Asked = { queued_at: string | null; triggered_by: string; caller: string | null }
+
+/** "Asked for on 7 Dec 2026, 08:00 UTC by the schedule monday-morning."; nothing when the run was given no time. */
+function askedLine(run: Asked): string {
+  if (run.queued_at === null || date(run.queued_at) === '') {
+    return ''
+  }
+
+  const by = askedBy(run.triggered_by, run.caller)
+
+  return `Asked for on ${date(run.queued_at)}${by === '' ? '' : ` ${by}`}.`
+}
+
+/** What a run that waits on the queue says: since when, until when, and that its page reads itself again. */
+export function waitingWords(run: Asked & { expires_at: string | null }): string {
+  const until = run.expires_at === null || date(run.expires_at) === '' ? '' : `If no worker takes it by ${date(run.expires_at)}, it is not played.`
+
+  return [askedLine(run), until, `This page reads itself again every ${POLL_MS / 1000} seconds.`].filter((part) => part !== '').join(' ')
+}
+
+/** What a run that waited past its minutes says, under the sentence of why it was not played. */
+export function expiredWords(run: Asked): string {
+  return [askedLine(run), 'No worker took it in time, so no model was called.'].filter((part) => part !== '').join(' ')
+}
+
+/** What a refused run says of its asking, under the words of its refusal; nothing when it was not given a time. */
+export function refusedAskedWords(run: Asked): string {
+  const line = askedLine(run)
+
+  return line === '' ? '' : `${line} No model was called and nothing was paid.`
+}
+
+/** What the page of a run being played says of reading it again. */
+export function playingWords(): string {
+  return `This page reads itself again every ${RUNNING_POLL_MS / 1000} seconds while it runs.`
+}
+
+/** "Now running: step 4, facts, for 12 s."; without the time when the application does not say it. */
+export function atWorkWords(step: { sequence: number; node_id: string }, ms: number | null): string {
+  return `Now running: step ${step.sequence}, ${step.node_id}${ms === null ? '' : `, for ${elapsed(ms)}`}.`
+}
+
+/** What the page of a run that still reads as running, but started longer ago than a run is let run, says of it. */
+export function abandonedWords(): string {
+  return 'It started longer ago than a run is let run, so it was most likely abandoned: no worker plays it any more.'
+}

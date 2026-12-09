@@ -1,0 +1,248 @@
+/** How the dashboard words what it reads: one place, so a number reads the same on every page. */
+
+export function money(usd: string | number | null): string {
+  if (usd === null) {
+    return 'no price'
+  }
+
+  const value = Number(usd)
+
+  if (value === 0) {
+    return '0 USD'
+  }
+
+  return `${value < 0.01 ? value.toFixed(5) : value.toFixed(2)} USD`
+}
+
+/** Rounded down throughout: 59999 ms is never shown as 60.00 s. */
+export function duration(ms: number | null): string {
+  if (ms === null) {
+    return ''
+  }
+
+  if (ms < 1000) {
+    return `${Math.floor(ms)} ms`
+  }
+
+  if (ms < 60_000) {
+    return `${(Math.floor(ms / 10) / 100).toFixed(2)} s`
+  }
+
+  const minutes = Math.floor(ms / 60_000)
+
+  if (minutes < 60) {
+    return `${minutes} min`
+  }
+
+  const rest = minutes % 60
+
+  return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`
+}
+
+/** How long something at work has run, in whole seconds: "12 s", "1 min 5 s", "1 h 2 min". A count, not a measure. */
+export function elapsed(ms: number): string {
+  const seconds = Math.floor(Math.max(0, ms) / 1000)
+
+  if (seconds < 60) {
+    return `${seconds} s`
+  }
+
+  const minutes = Math.floor(seconds / 60)
+
+  if (minutes < 60) {
+    return seconds % 60 === 0 ? `${minutes} min` : `${minutes} min ${seconds % 60} s`
+  }
+
+  return minutes % 60 === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** An instant in UTC whatever the browser's zone, so two readers see the same words. */
+export function date(iso: string | null): string {
+  if (iso === null) {
+    return ''
+  }
+
+  const at = new Date(iso)
+
+  if (Number.isNaN(at.getTime())) {
+    return ''
+  }
+
+  const two = (n: number) => String(n).padStart(2, '0')
+
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${two(at.getUTCHours())}:${two(at.getUTCMinutes())} UTC`
+}
+
+/** The day of an instant in UTC, as `date` writes it without the time: where the day is all a sentence needs. */
+export function day(iso: string | null): string {
+  if (iso === null) {
+    return ''
+  }
+
+  const at = new Date(iso)
+
+  return Number.isNaN(at.getTime()) ? '' : `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`
+}
+
+/** Rounded down, so 0.899 is never shown as passing a 90% threshold. The small term absorbs 0.29 * 100 = 28.999…. */
+export function rate(r: number): string {
+  return `${Math.floor(r * 100 + 1e-9)}%`
+}
+
+/** A size in whole KiB, rounded up, so a text is never said to be nothing; none at all is 0 KiB. */
+export function size(bytes: number): string {
+  return `${Math.ceil(bytes / 1024).toLocaleString('en-US')} KiB`
+}
+
+/** A group's threshold, as the rate it needs: rounded, since it is a setting and not a measure. */
+export function needs(threshold: number): string {
+  return `${Math.round(threshold * 100)}%`
+}
+
+export function count(n: number, one: string, many: string): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+}
+
+/** The flow card's sign: how many runs a schedule or a webhook asked for did not end well since the window's first day. */
+export function unattendedWords(n: number, since: string): string {
+  return `Since ${day(since)}, ${count(n, 'run', 'runs')} asked for by a schedule or a webhook did not end well.`
+}
+
+/** The number of a price, for a column headed USD: the unit is said once, in the heading. */
+export function usd(price: string | number | null): string {
+  return money(price).replace(/ USD$/, '')
+}
+
+const capital = (word: string) => (word === '' ? 'Unknown' : word.charAt(0).toUpperCase() + word.slice(1))
+
+/**
+ * A run's status in words: its stored word with a capital (`queued` reads Queued), so that one the dashboard does not
+ * know is shown as it is, never hidden. A run that reads expired (the answer says so; the browser decides nothing of
+ * time) is Expired, whatever its row says.
+ */
+export function statusWord(status: string, expired = false): string {
+  if (expired) {
+    return 'Expired'
+  }
+
+  return capital(status)
+}
+
+/** What a run that has not ended says of itself: that it runs or that it waits on the queue; null of any other. */
+export function unendedWords(status: string): string | null {
+  if (status === 'running') {
+    return 'This run has not finished.'
+  }
+
+  return status === 'queued' ? 'This run waits on the queue.' : null
+}
+
+/** What a run's page says of a refusal that was given no words, the same for every reason; the reason itself is said in the page's heading, by the failure map. */
+export function refusalWords(): string {
+  return 'No words were given for this refusal.'
+}
+
+/** A version's state in words; one the dashboard does not know is shown as it is stored, never hidden. */
+export function stateWord(state: string): string {
+  return capital(state)
+}
+
+/**
+ * A flow's budget as the engine stores it: a day's and a month's limit in the budget's currency. The parts that are
+ * set are said with their amounts; a budget of a shape this cannot read is said to be set, and no more.
+ */
+export function budgetWords(budget: unknown): string {
+  if (budget === null || budget === undefined) {
+    return 'No budget is set.'
+  }
+
+  if (typeof budget !== 'object' || Array.isArray(budget)) {
+    return 'A budget is set.'
+  }
+
+  const { day, month, currency } = budget as Record<string, unknown>
+  const amount = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0
+      ? `${value.toLocaleString('en-US', Number.isInteger(value) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
+      : null
+  const parts = [
+    amount(day) === null ? null : `${amount(day)} a day`,
+    amount(month) === null ? null : `${amount(month)} a month`,
+  ].filter((part) => part !== null)
+
+  if (typeof currency !== 'string' || currency === '' || parts.length === 0) {
+    return 'A budget is set.'
+  }
+
+  return `Budget: ${parts.join(', ')}.`
+}
+
+/** What a page of runs without rows says: no run matches only when none does, else the page is past the last one. */
+export function runsSentence(total: number, rows: number, page: number, pages: number): string | null {
+  if (total === 0) {
+    return 'No runs match.'
+  }
+
+  return rows > 0 ? null : `There is no page ${page}: these runs fill ${pages} ${pages === 1 ? 'page' : 'pages'}.`
+}
+
+/**
+ * A run's cost by what is known: none for an expired run, which was never played; nothing while it runs or waits; none when it called no model; no price when a model call had
+ * none; else the money. `hidden` is said to a screen reader only, beside what is shown.
+ */
+export function runCost(run: { status: string; cost_usd: string | null; called_model: boolean; expired?: boolean }): { shown: string; hidden: string | null } {
+  if (run.expired === true) {
+    return { shown: 'none', hidden: 'no model was called' }
+  }
+
+  if (run.status === 'running' || run.status === 'queued') {
+    return { shown: '', hidden: 'not known yet' }
+  }
+
+  if (run.cost_usd === null && !run.called_model) {
+    return { shown: 'none', hidden: 'no model was called' }
+  }
+
+  return { shown: money(run.cost_usd), hidden: null }
+}
+
+/**
+ * The wall clock an ISO 8601 string with an offset holds, read from its digits and not through `Date`: no zone of the
+ * browser's, and not UTC, so an entry's time reads as its own zone says it. Empty for anything else.
+ */
+export function wallClock(iso: string | null): string {
+  const found = iso === null ? null : /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(iso)
+
+  if (found === null) {
+    return ''
+  }
+
+  const [year, month, dayOfMonth, hour, minute] = found.slice(1).map(Number) as [number, number, number, number, number]
+
+  if (month < 1 || month > 12 || dayOfMonth < 1 || dayOfMonth > new Date(Date.UTC(year, month, 0)).getUTCDate() || hour > 23 || minute > 59) {
+    return ''
+  }
+
+  const two = (n: number) => String(n).padStart(2, '0')
+
+  return `${dayOfMonth} ${MONTHS[month - 1]} ${year}, ${two(hour)}:${two(minute)}`
+}
+
+/** The time of day of an instant on the browser's own clock, as two digits and two: where the page says when it read something. */
+export function clock(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+
+  return `${two(at.getHours())}:${two(at.getMinutes())}`
+}
+
+/** What a page says, above what it shows, when it was read at `at` and reading it again failed. */
+export function stalePageWords(at: Date): string {
+  return `What this page shows was read at ${clock(at)}. Reading it again failed, so it may be out of date.`
+}
+
+/** The first eight characters of a version's hash, beside its number; nothing when it has none. */
+export function shortHash(hash: string | null): string {
+  return hash === null ? '' : hash.slice(0, 8)
+}

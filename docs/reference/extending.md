@@ -1,0 +1,316 @@
+# Extending
+
+How an application adds to Plexus in PHP: tools, guards, history builders, node types, components, and the gates and closures a host sets. Read it when your application needs something of its own that a flow can name.
+
+## Extending
+
+Everything you add is registered by name, through the `Plexus` facade, in a service provider's `boot()`. A flow file refers to these names, and an import that names something not registered is refused.
+
+The tool is a class of the `laravel/ai` SDK:
+
+<!-- sample: tool-class -->
+```php
+<?php
+
+namespace App\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request;
+
+class LookupTool implements Tool
+{
+    public function name(): string
+    {
+        return 'lookup';
+    }
+
+    public function description(): string
+    {
+        return 'Looks a word up.';
+    }
+
+    public function handle(Request $request): string
+    {
+        return 'found '.$request['q'];
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return ['q' => $schema->string()->required()];
+    }
+}
+```
+
+A node type is a class that extends `Node`. Extend it rather than implementing the `NodeType` interface directly: the interface may gain methods, and `Node` gives each a default. A node type names its type, its ports for a config, and runs:
+
+<!-- sample: node-class -->
+```php
+<?php
+
+namespace App\Plexus;
+
+use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Engine\Template;
+use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Nodes\Outcome;
+
+class ShoutNode extends Node
+{
+    public function type(): string
+    {
+        return 'shout';
+    }
+
+    public function ports(array $config): array
+    {
+        return ['out'];
+    }
+
+    public function run(array $config, RunContext $context): Outcome
+    {
+        $text = Template::render($config['text'] ?? '{{ last.text }}', $context);
+
+        return new Outcome('out', ['text' => mb_strtoupper($text)]);
+    }
+}
+```
+
+A node type may also override `problems(array $config)` to name what is wrong with a config (the import then refuses the file), `uses(array $config)` to list the components a config names, as `tool:<name>`, `guard:<name>` or `history:<name>` (see "A component version"; like `ports()` and `problems()` it must not throw on a malformed config), `trigger()`, `callsModel()` (true keeps a version from activation until it has passed an evaluation) and `bounds()` (the list of the node's ports by which a cycle through it always ends; a judge returns `['fail']`). Return a `Usage` in the `Outcome` to have the step's tokens and cost recorded. Call `$context->given([...])` with what the node read from the run, before anything that can throw, to have it stored as the step's `input`.
+
+A type that extends `Node` also overrides `reads(array $config): array` to answer the dot paths its `run()` reads from the run with that config (`nodes.ask.prompt`, `input.text`), as the built-in types do. The browser's check and an import's notes use them to name a reading of a node the graph does not hold, and the canvas shows them: the node's panel lists them under "Reads from the run", and the question before a node is deleted names the nodes that read it. A type that extends a built-in one inherits its readings; a type that does not say has none, and a rename or a delete that breaks what it reads is then not named. It must not throw: a type that throws there is skipped.
+
+A node type that extends `Node` may describe its settings with `form()`, so that the dashboard shows them as a form to one who may edit. It returns a list of fields. A field is an array with a `key` (the setting's name in the config), a `label` and a `kind`, which is one of `text`, `long_text`, `number`, `choice`, `names`, `toggle`, `json` and `schema` (a JSON Schema of an object, edited as a list of named properties while each is of a simple type, else as JSON; see [Editing a node's settings](../guides/building-a-flow.md)); it may also have a `help` (one sentence, shown under the field), `options` and `also`. `options` belongs to a `choice` and a `names` field: it is the name of a list the application holds (`models`, `tools`, `guards`, `histories` or `knowledge`), or a fixed list, given as strings or as a map of each value to its label. `also` goes beside such a name and lists, in the same two ways, values that are offered as well as the names it holds. A key that no field describes stays editable under "Other settings", and a type that has no `form()` is edited as one JSON field, "Settings". A form changes how a config is filled in and nothing of how it is checked: `problems()` still decides.
+
+<!-- sample: node-form -->
+```php
+<?php
+
+namespace App\Plexus;
+
+use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Nodes\Outcome;
+
+class StampNode extends Node
+{
+    public function type(): string
+    {
+        return 'stamp';
+    }
+
+    public function ports(array $config): array
+    {
+        return ['out'];
+    }
+
+    public function form(): array
+    {
+        return [
+            ['key' => 'mark', 'label' => 'Mark', 'kind' => 'text', 'help' => 'The word put in front of the text.'],
+            ['key' => 'style', 'label' => 'Style', 'kind' => 'choice', 'help' => 'How the mark is written.', 'options' => ['plain' => 'As it is', 'loud' => 'In capitals']],
+            ['key' => 'times', 'label' => 'Times', 'kind' => 'number', 'help' => 'How many times the mark is put.'],
+        ];
+    }
+
+    public function run(array $config, RunContext $context): Outcome
+    {
+        $mark = ($config['style'] ?? 'plain') === 'loud' ? mb_strtoupper($config['mark'] ?? '') : ($config['mark'] ?? '');
+
+        return new Outcome('out', ['text' => str_repeat($mark.' ', $config['times'] ?? 1).$context->get('last.text')]);
+    }
+}
+```
+
+The registrations:
+
+<!-- sample: provider -->
+```php
+<?php
+
+namespace App\Providers;
+
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\ServiceProvider;
+use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Facades\Plexus;
+use NeuroMomentum\Plexus\History;
+use NeuroMomentum\Plexus\Models\Thread;
+
+class PlexusServiceProvider extends ServiceProvider
+{
+    public function boot(): void
+    {
+        // A tool: a class name (made by the container) or a closure that returns a Tool.
+        // The third argument, optional, is its component version (below).
+        Plexus::tool('lookup', \App\Tools\LookupTool::class, '2026-11');
+
+        // A guard: the text and the node's config in, the text to pass on out.
+        // The third argument lists the options a guard node must give. The fifth, optional, is a validator:
+        // it is given the node's whole config, `use` and `text` included, with the required options present, and answers a list of sentences, empty when they hold.
+        Plexus::guard('max_length', function (string $text, array $config, RunContext $context): string {
+            return mb_substr($text, 0, (int) $config['limit']);
+        }, ['limit'], null, fn (array $config): array => is_int($config['limit']) ? [] : ['the limit must be a whole number']);
+
+        // A source: the documents of a knowledge base, read once when a file is imported, and again on the
+        // dashboard's reads, to say whether a version's documents are behind it: keep it quick, and let it change nothing.
+        Plexus::source('handbook', function (): array {
+            return collect(File::files(resource_path('handbook')))
+                ->map(fn ($file) => ['name' => $file->getFilename(), 'text' => File::get($file->getPathname())])
+                ->all();
+        });
+
+        // A history builder: the messages an agent node with "history": "last_four" sends.
+        Plexus::history('last_four', function (Thread $thread, RunContext $context): array {
+            return array_slice(History::thread($thread), -4);
+        });
+
+        // A node type.
+        Plexus::node(new \App\Plexus\ShoutNode);
+
+        // A global component version, below: something no graph names, which every version uses.
+        Plexus::version('house_style', '2026-11');
+    }
+}
+```
+
+A history builder returns a list of `['role' => 'user' or 'assistant', 'text' => '...']`. `History::thread()` is the built-in `thread` builder.
+
+A message of the role `assistant` may also hold `loaded`, a list of the names of the skills the node loaded on the turn that message answers: the agent is then sent those loads again before it (see [What a thread keeps](../guides/skills.md#running)). The built-in builder writes it; a builder of your own that returns only `role` and `text` keeps no skill. To keep them, ask `History::loaded($thread, $context)`: it answers, for the node now asking, the names each run of the thread loaded, by the run's id (`[12 => ['draft-message']]`), each name once in the order first loaded, with no entry for a run that loaded none, and nothing at all, without a query, when the answering version holds no skill. Put a run's names on the first assistant message you write for that run. The agent node keeps of them only the skills it is given, so a builder need not know a node's config; it keeps a name only on the first message that carries it, so a skill loaded on two turns is sent once; it drops the key from a message of any other role; and a name with no message to sit on is simply not kept. A builder that passes the built-in's messages on may call `History::thread($thread, $context)` instead and keep their `loaded` keys.
+
+A guard's **validator** is optional. It is asked when a graph is imported, saved or drafted, and refuses the graph with its sentences led by the node's id; it is never asked when a stored version is read or run, so a version saved before the validator existed keeps running as it did. A guard registered without one is checked for its `requires` options alone, and a validator should not refuse a key it does not know: a host's guards add options of their own (the built-in validators look only at `pattern` and `fallback`). The built-in `not_empty` and `withhold` guards have one: their `fallback` must be a string and the `withhold` pattern must compile.
+
+A **component version** is a string of your own choosing that enters the hash of every version that uses the component. A tool, a guard, a history builder or a node type behaves as the code you wrote at the time; the flow file only names it. A component is named `<kind>:<name>`, of the kinds `node`, `tool`, `guard` and `history`, and its version is given where it is registered, as the last argument (a guard's before its optional validator): `Plexus::node($type, $version)`, `Plexus::tool($name, $tool, $version)`, `Plexus::guard($name, $guard, $requires, $version, $validator)` and `Plexus::history($name, $builder, $version)`. `Plexus::version('tool:lookup', '2026-11')` says the same thing. A version uses the node types of its graph and what their configs name: an `agent` node its `tools` and its `history` builder (the built-in `thread` unless it says `none`), and the version the tools of the skills it holds (see [Skills](../guides/skills.md)), a `classify` node its `history`, a `tool` node its `tool` and a `guard` node the guard it `use`s. Only those enter its hash, so a component you add or change for one flow touches only the versions whose graphs name it. A component registered with no version enters no hash, nor does the built-in `thread` builder, and giving one a version later is a change for the versions that use it. Any other name given to `Plexus::version()` is a **global**, which every version uses: give one to what no graph names but everything depends on, such as a prompt library your tools share or the client of a service every tool calls. Knowledge sources and checks have no version: a version holds a copy of its documents, and a check is no part of a version.
+
+When you change what a component does, change its version string, and an import of the same file then makes a new version with a new hash, which needs its own evaluation. A version made before the change is compared with the component versions registered now, the globals and those of the components its own graph uses, as its hash took them: it cannot be evaluated (`plexus:eval`, `Evaluator::play()` and `Evaluator::replay()` refuse it before anything is stored or called) nor activated, and both say "A component this version uses has changed since it was made: draft it again and evaluate it." The version that is active when you change a component stays active and runs: a change does not take it down. A version whose stored graph no longer validates here (a node type, tool or guard it names is no longer registered) cannot be compared at all: `Version::componentsChanged()`, and so `Evaluator::play()` and `Evaluator::replay()`, throw `InvalidGraph`, whose `problems()` names each one, and `plexus:eval` prints them, one to a line, and exits 1.
+
+The package's own node types follow the same rule. A built-in type is given a version when what it sends a model changes, and an upgrade that raises one makes every version that uses the type say the sentence above until it is drafted and evaluated again; the active version goes on running meanwhile. `node:agent` is at `2` (a schema's properties go out in the order of its `required` list), `node:classify` at `3` (`2`: its reason is asked for before its labels; `3`: the reason is asked for in the language of the message) and `node:judge` at `1` (the heading of the input in its prompt was reworded to "The input's text:"). The other built-in types have no version yet. One change was left out of this on purpose: when a thread began to keep a loaded skill (see [What a thread keeps](../guides/skills.md#running)), `node:agent` stayed at `2` and the `thread` history was given no version, since either would have asked every version that uses an agent to be evaluated again for a change that reaches only a version that holds skills, and only on a later turn of a thread. A version that holds skills and passed its evaluation before that upgrade keeps its mark, and answers such turns with the skill in front of it.
+
+**`Plexus::unableToQueue()`.** A host that knows it cannot hand a run to its queue now, such as while no worker is running, says so with a closure beside `Plexus::unableToEvaluate()` (see [Evaluating from the browser](../guides/evaluating.md#evaluating-from-the-browser)). It is called with no argument, and a non-empty string it answers is the reason: "Run now" says it before every other reason, in the box and in the dialog, in place of its button, and a press is refused with it (503, `reason` `host`). A reason of only blanks (spaces, tabs, line breaks) is read as none, as an empty one is. A real reason is shown as the host wrote it. Anything else lets a press go on. It is asked by "Run now" alone (see [Running a flow now](../guides/dashboard.md)): at each read of a flow's page by one whom `runPlexus` allows (the canvas's read of it included) and at each press, and never by `Plexus::queue()`, `plexus:run --queue`, `plexus:schedule` or the webhooks' address, which ask the queue as they did. A closure that throws is reported at the read, where the page says `This host could not say whether a run can be queued now.`, and is not caught at a press: its exception is let out as any exception of a route is.
+
+<!-- sample: unable-to-queue -->
+```php
+<?php
+
+use Illuminate\Support\Facades\Cache;
+use NeuroMomentum\Plexus\Facades\Plexus;
+
+Plexus::unableToQueue(fn () => Cache::get('queue-paused') ? 'The queue is paused for a deploy: run the flow once it is back.' : null);
+```
+
+### A thread's entries and its record
+
+A thread holds its runs and its messages. It can also hold **entries**, turns that are no run: the refused turns of a run asked on it (see [A refused run](../guides/fences.md#a-refused-run)), and entries of your own. A host adds one with `Plexus::entry($thread, $kind, $asked, $answered, $data)`, to a thread that is stored (one `Plexus::thread()` made, or found). Each is written at once to `plexus_thread_entries`, after the thread's newest run (before its first, when it has none), and the call returns the `ThreadEntry`. The kind is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`; `refused` and `run` are the package's own and are refused. `$asked` and `$answered` are texts, each optional, and `$data` is an object with keys, empty or not. A fault throws `\InvalidArgumentException` with a sentence, and nothing is stored.
+
+`History::record($thread)` reads the whole record of a thread in the order it happened: its runs by id, and each entry right after the run that was its thread's newest when it was written (`after_run_id`); no clock is read. A turn is `{kind: 'run', run_id, status, asked, answered, at}` for a run, and `{kind, asked, answered, data, at}` for an entry (`data` is an empty array for none), `asked` and `answered` being the texts of the run's input and output, null when there is none. This sample adds an entry and makes a history builder that sends it as a message:
+
+<!-- sample: thread-entries -->
+```php
+<?php
+
+use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Facades\Plexus;
+use NeuroMomentum\Plexus\History;
+use NeuroMomentum\Plexus\Models\Thread;
+
+// The application tells the user their order is ready: a turn of the conversation that is no run.
+$thread = Plexus::thread('assistant', 'user-42');
+Plexus::entry($thread, 'ready', answered: 'Your order is ready.', data: ['order' => 'A-1042']);
+
+// A history builder that makes messages of the whole record, the application's entries too.
+Plexus::history('with_entries', function (Thread $thread, RunContext $context): array {
+    $messages = [];
+    foreach (History::record($thread) as $turn) {
+        if ($turn['kind'] === 'refused') {
+            continue;
+        }
+        if ($turn['asked'] !== null) {
+            $messages[] = ['role' => 'user', 'text' => $turn['asked']];
+        }
+        if ($turn['answered'] !== null) {
+            $messages[] = ['role' => 'assistant', 'text' => $turn['answered']];
+        }
+    }
+
+    return $messages;
+});
+```
+
+An entry is never sent to a model by the package. The default `thread` history is unchanged: it is the thread's messages, as before, so a flow that names no builder sends what it always sent. A host's builder may read the record and make messages of it, as above, and then an agent that names it sees what the builder chose. The text of an entry is yours to keep free of what must not be shown: the dashboard shows it, to everyone who may view, on the conversation's page (see [Its conversations](../guides/dashboard.md)), and a builder like the one above sends it to a model. `plexus:prune` deletes an entry after `retention_days` (see [Housekeeping](housekeeping.md)). `$thread->entries()` lists them by id.
+
+### Tools Plexus gives
+
+`read_feed` is the only tool Plexus ships. It reads the news feeds (RSS 2.0 and Atom 1.0) a host names and gives a model their newest items as plain text, so an agent can write about what happened today without a host writing a tool for it. A host registers it as it registers a tool of its own, with a version:
+
+<!-- sample: read-feed -->
+```php
+<?php
+
+use NeuroMomentum\Plexus\Facades\Plexus;
+
+Plexus::tool('read_feed', \NeuroMomentum\Plexus\Tools\ReadFeed::class, '1');
+```
+
+The feeds it may read are the host's own, named under `feeds` in `config/plexus.php`, each by a name and an `https://` address. A model is given the names and never the addresses, so it cannot make the tool read a page it was not given. The key is read as `config('plexus.feeds', [])`: a host whose own `config/plexus.php` was published before the key existed has none, and every name is then the problem "no feed of that name" (and, as every feed failed, the tool throws) until the host adds it.
+
+<!-- sample: read-feed-config -->
+```php
+<?php
+
+return ['feeds' => [
+    'hn' => 'https://hnrss.org/frontpage',
+    'laravel' => 'https://laravel-news.com/feed',
+]];
+```
+
+The tool takes four arguments, all of them strings, though `limit` and `since_hours` may also be numbers; any other kind of value is read as missing:
+
+| Argument | Meaning |
+| --- | --- |
+| `feeds` | The names of the feeds to read, separated by commas. A name given twice is read once. |
+| `limit` | The most items to take from each feed, 1 to 50. 20 when it is missing or is not a number; a number outside the bounds is brought to the nearest one. |
+| `since_hours` | Leaves out an item published more than this many hours ago, 1 to 8760 (a year). 36 when it is missing, blank or not a number; a number outside the bounds is brought to the nearest one. An item with no date is kept. |
+| `items` | A JSON list of items to use in place of any feed, each `{"feed", "title", "link", "published", "summary"}`. When it is given and not blank, no feed is fetched and `feeds` is not read. |
+
+The answer is a JSON text with the items newest first, then `counts` and `problems`:
+
+```json
+{
+  "items": [
+    {
+      "feed": "hn",
+      "title": "A new release of the compiler",
+      "link": "https://example.com/release",
+      "published": "2026-12-05T08:30:00+00:00",
+      "summary": "The release notes in plain text."
+    }
+  ],
+  "counts": {"read": 41, "kept": 1},
+  "problems": ["laravel: the answer was 503."]
+}
+```
+
+An item holds the `feed` it came from, its `title`, its `link`, its `published` date and its `summary`. The title and the summary are plain text: only the first 100 000 bytes of each are read, the tags of known HTML elements are stripped, a script, a style or a comment with what it holds (one never closed, to the end), while any other `<…>` is kept as text (so `Vec<T>` stays as it is), entities are decoded, white space is folded to single spaces, and the title and the summary are each cut at 600 characters. `published` is ISO 8601 in UTC; a date with no timezone is read as UTC, and it is `null` when the date cannot be read, when it does not spell its year in four digits of their own (`1e2026` is no date), when its year is not 1970 to 9999, or when it is more than a day after now (a feed's wrong clock must not put its item first). An entry with no title, or with no link that is an absolute `http://` or `https://` address (a `javascript:` or a relative link is none), is not an item and is dropped; so is a given item. Of each feed the items newer than `since_hours` are taken, newest first, up to `limit`; the feeds are then merged, an item whose `link` an earlier one has is dropped, and the result is put newest first again, the items with no date last. `counts.read` is the number of items the feeds gave (those with a title and such a link) before `since_hours`, `limit` and duplicates, and `counts.kept` is the number in `items`.
+
+A feed that fails does not fail the tool: it is a sentence in `problems`, and the other feeds are answered. The sentences, with the feed's name first:
+
+- `hn: no feed of that name.`
+- `hn: the address is not https.` (the address the host configured for it does not begin with `https://`; nothing is fetched)
+- `hn: the answer was 503.` (the status the feed's server answered, when it was not a success)
+- `hn: the answer is not an RSS or Atom feed.`
+- `hn: the feed is larger than 2 MB.`
+- `hn: the feed could not be reached.` (the connection failed or broke off, the feed took more than its 10 seconds in all, the feed sent the tool on to an address that is not `https://`, or reading it failed in any other way)
+
+A problem is only ever one of these sentences: no feed's address and no library's message reaches the model.
+
+The tool throws when it cannot answer at all: with "Name at least one feed." when no feed is named and no `items` are given, with "No feed could be read." and every problem when every named feed failed, and with an `InvalidArgumentException` that names `items` when `items` is not a JSON list of items.
+
+Each feed is read within 10 seconds in all, from connecting to the last byte of its body, at most 2 MB of it counted after any compression is undone (a larger body is refused as it arrives, and no more is ever held), and only over `https://`. The package requires PHP's cURL extension, through which the HTTP client bounds the whole transfer, headers and body, by those 10 seconds. The tool caches nothing: every call reads the feeds again.
+
+**Fixed news in a case.** A case that must not depend on the day's news gives the tool the items itself. A `tool` node passes on what the case's input holds, and the items are cleaned and counted as fetched ones are, each under the `feed` it names (`items` when it names none):
+
+```json
+{"id": "news", "type": "tool", "config": {"tool": "read_feed", "arguments": {"items": "{{ input.items }}"}}}
+```
+
+An `items` list in a case's input then reaches the tool as JSON text, and the flow plays the same news every time, with no network.

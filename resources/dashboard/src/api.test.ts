@@ -1,0 +1,359 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, apiUrl, get, patch, post, postKeyed, postRaw, put, remove, UnreadAnswer } from './api'
+import { resetConfig } from './config'
+
+function setPath(path: string): void {
+  resetConfig()
+  document.body.innerHTML = `<script type="application/json" id="plexus-config">${JSON.stringify({ path })}</script>`
+}
+
+beforeEach(() => {
+  setPath('/plexus')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+})
+
+describe('api', () => {
+  it('builds an address under the dashboard path', () => {
+    expect(apiUrl('registry')).toBe('/plexus/api/registry')
+    expect(apiUrl('/runs/12')).toBe('/plexus/api/runs/12')
+  })
+
+  it('follows a path of several segments', () => {
+    setPath('/admin/flows-ui')
+    expect(apiUrl('registry')).toBe('/admin/flows-ui/api/registry')
+  })
+
+  it('does not build a protocol-relative address when the dashboard is at the root', () => {
+    setPath('/')
+    expect(apiUrl('registry')).toBe('/api/registry')
+  })
+
+  it('throws the status of an answer that is not 2xx', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"message":"Forbidden."}', { status: 403 })))
+    await expect(get('registry')).rejects.toMatchObject({ name: 'ApiError', status: 403 })
+  })
+
+  it('carries the sentence of a 422', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"message":"status must be running, done or failed."}', { status: 422 })))
+    await expect(get('runs')).rejects.toMatchObject({ status: 422, sentence: 'status must be running, done or failed.' })
+  })
+
+  it('throws an UnreadAnswer with the status of a 2xx whose body is not JSON, and it is no ApiError', async () => {
+    // Fails without: `throw new UnreadAnswer(response.status)` in requestStatus() of api.ts.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>OK</html>', { status: 200, headers: { 'Content-Type': 'text/html' } })))
+    const thrown = await put('knowledge/faq', {}).catch((error: unknown) => error)
+
+    expect(thrown).toBeInstanceOf(UnreadAnswer)
+    expect(thrown).not.toBeInstanceOf(ApiError)
+    expect(thrown).toMatchObject({ name: 'UnreadAnswer', status: 200 })
+  })
+
+  it('throws an UnreadAnswer for a 201 with an empty body and for a 204', async () => {
+    // Fails without: `throw new UnreadAnswer(response.status)` in requestStatus() of api.ts.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 201 })))
+    await expect(post('knowledge', {})).rejects.toMatchObject({ name: 'UnreadAnswer', status: 201 })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    await expect(remove('knowledge/faq')).rejects.toMatchObject({ name: 'UnreadAnswer', status: 204 })
+  })
+
+  it('still throws an ApiError for a refusal whose body is not JSON', async () => {
+    // A pin: a 502 of a proxy (HTML) is an ApiError with no body, as before.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Bad gateway</html>', { status: 502 })))
+    await expect(put('knowledge/faq', {})).rejects.toMatchObject({ name: 'ApiError', status: 502, body: null })
+  })
+
+  it('carries no sentence when a 422 does not give one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('not json', { status: 422 })))
+    await expect(get('runs')).rejects.toMatchObject({ status: 422, sentence: null })
+  })
+
+  it('carries no sentence of any other status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"message":"Server error."}', { status: 500 })))
+    await expect(get('runs')).rejects.toMatchObject({ status: 500, sentence: null })
+  })
+
+  it('returns the JSON of a 200, asking the same origin for JSON', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"tools":["lookup"]}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(get<{ tools: string[] }>('registry')).resolves.toEqual({ tools: ['lookup'] })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/plexus/api/registry',
+      expect.objectContaining({
+        credentials: 'same-origin',
+        headers: expect.objectContaining({ Accept: 'application/json' }),
+      }),
+    )
+  })
+})
+
+describe('get: the signal', () => {
+  it('hands the signal it is given to fetch', async () => {
+    // Fails without: the signal given to fetch in get() (api.ts)
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const signal = new AbortController().signal
+
+    await get('registry', signal)
+    expect(fetchMock).toHaveBeenCalledWith('/plexus/api/registry', expect.objectContaining({ signal }))
+  })
+
+  it('sends no signal key when it is given none', async () => {
+    // A guard: it holds the claim that a get given no signal writes no `signal` key into what it hands to fetch. No mutation of the code as built was seen to turn it red.
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await get('registry')
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty('signal')
+  })
+})
+
+describe('put', () => {
+  const answering = (status: number, body: string) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    return fetchMock
+  }
+
+  it('sends JSON to the same origin, asking for JSON, and returns the JSON of a 200', async () => {
+    const fetchMock = answering(200, '{"positions":{"start":{"x":10,"y":0}}}')
+
+    await expect(put('versions/1/layout', { positions: { start: { x: 10.4, y: 0 } } })).resolves.toEqual({
+      positions: { start: { x: 10, y: 0 } },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/plexus/api/versions/1/layout')
+    expect(init).toMatchObject({
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    })
+    expect(JSON.parse(init!.body as string)).toEqual({ positions: { start: { x: 10.4, y: 0 } } })
+  })
+
+  it('sends the XSRF-TOKEN cookie, URL-decoded, as the X-XSRF-TOKEN header', async () => {
+    document.cookie = 'other=1'
+    document.cookie = `XSRF-TOKEN=${encodeURIComponent('eyJpdiI6IkFi+/=Q==')}`
+    const fetchMock = answering(200, '{}')
+
+    await put('versions/1/layout', { positions: {} })
+
+    expect((fetchMock.mock.calls[0]![1]!.headers as Record<string, string>)['X-XSRF-TOKEN']).toBe('eyJpdiI6IkFi+/=Q==')
+  })
+
+  it('sends no X-XSRF-TOKEN header without the cookie', async () => {
+    document.cookie = 'other=1'
+    const fetchMock = answering(200, '{}')
+
+    await put('versions/1/layout', { positions: {} })
+
+    expect(Object.keys(fetchMock.mock.calls[0]![1]!.headers as Record<string, string>)).not.toContain('X-XSRF-TOKEN')
+  })
+
+  it('carries the sentence of a 422', async () => {
+    answering(422, '{"message":"nowhere is not a node of this version."}')
+    await expect(put('versions/1/layout', { positions: {} })).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 422,
+      sentence: 'nowhere is not a node of this version.',
+    })
+  })
+
+  it.each([403, 419])('throws a %i with its status and no sentence', async (status) => {
+    answering(status, '{"message":"No."}')
+    await expect(put('versions/1/layout', { positions: {} })).rejects.toMatchObject({ name: 'ApiError', status, sentence: null })
+  })
+})
+
+describe('postKeyed', () => {
+  it('sends the key as Idempotency-Key and says the status that answered, a 200 apart from a 202', async () => {
+    for (const status of [200, 202]) {
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"run":5,"status":"queued"}', { status }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(postKeyed('flows/decide/runs', { input: {} }, 'key-1')).resolves.toEqual({ status, body: { run: 5, status: 'queued' } })
+      expect(fetchMock.mock.calls[0]![1]).toMatchObject({
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': 'key-1' },
+      })
+    }
+  })
+
+  it('throws an ApiError of a refusal, as post does', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"message":"No."}', { status: 409 })))
+
+    await expect(postKeyed('flows/decide/runs', {}, 'k')).rejects.toMatchObject({ name: 'ApiError', status: 409 })
+  })
+})
+
+describe('post', () => {
+  const answering = (status: number, body: string) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    return fetchMock
+  }
+
+  it('sends JSON to the same origin, asking for JSON, and returns the JSON of a 201', async () => {
+    const fetchMock = answering(201, '{"version":{"id":7,"number":3,"hash":"abc","state":"draft"},"created":true}')
+
+    await expect(post('flows/decide/versions', { note: 'n' })).resolves.toEqual({
+      version: { id: 7, number: 3, hash: 'abc', state: 'draft' },
+      created: true,
+    })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/plexus/api/flows/decide/versions')
+    expect(init).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    })
+    expect(JSON.parse(init!.body as string)).toEqual({ note: 'n' })
+  })
+
+  it('returns the JSON of a 200 too', async () => {
+    answering(200, '{"created":false}')
+    await expect(post('graphs/check', {})).resolves.toEqual({ created: false })
+  })
+
+  it('sends the XSRF-TOKEN cookie, URL-decoded, as the X-XSRF-TOKEN header', async () => {
+    document.cookie = `XSRF-TOKEN=${encodeURIComponent('a+b/c==')}`
+    const fetchMock = answering(200, '{}')
+
+    await post('graphs/check', {})
+
+    expect((fetchMock.mock.calls[0]![1]!.headers as Record<string, string>)['X-XSRF-TOKEN']).toBe('a+b/c==')
+  })
+
+  it('sends no X-XSRF-TOKEN header without the cookie', async () => {
+    const fetchMock = answering(200, '{}')
+
+    await post('graphs/check', {})
+
+    expect(Object.keys(fetchMock.mock.calls[0]![1]!.headers as Record<string, string>)).not.toContain('X-XSRF-TOKEN')
+  })
+
+  it('carries the sentence and the parsed body of a 422', async () => {
+    answering(422, '{"message":"No.","problems":["a"],"nodes":{"x":["b"]}}')
+    await expect(post('flows/decide/versions', {})).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 422,
+      sentence: 'No.',
+      body: { message: 'No.', problems: ['a'], nodes: { x: ['b'] } },
+    })
+  })
+
+  it('carries a null body when the refusal is not JSON', async () => {
+    answering(422, 'not json')
+    await expect(post('graphs/check', {})).rejects.toMatchObject({ status: 422, sentence: null, body: null })
+  })
+
+  it.each([403, 419])('throws a %i with its status and no sentence', async (status) => {
+    answering(status, '{"message":"No."}')
+    await expect(post('graphs/check', {})).rejects.toMatchObject({ name: 'ApiError', status, sentence: null })
+  })
+})
+
+describe('remove', () => {
+  const answering = (status: number, body: string) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    return fetchMock
+  }
+
+  it('sends a DELETE with no body to the same origin, asking for JSON, with the token, and returns the JSON of a 200', async () => {
+    document.cookie = `XSRF-TOKEN=${encodeURIComponent('a+b/c==')}`
+    const fetchMock = answering(200, '{"changed":true}')
+
+    await expect(remove('evaluations/3/results/12/overrule')).resolves.toEqual({ changed: true })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/plexus/api/evaluations/3/results/12/overrule')
+    expect(init).toMatchObject({ method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-XSRF-TOKEN': 'a+b/c==' } })
+    expect(init!.body).toBeUndefined()
+    expect(Object.keys(init!.headers as Record<string, string>)).not.toContain('Content-Type')
+  })
+
+  it('sends the body it is given as JSON, for a route that takes what it removes from (a stamp)', async () => {
+    const fetchMock = answering(200, '{"saved":true}')
+
+    await expect(remove('flows/cased/cases/answering-2', { stamp: 'a'.repeat(64) })).resolves.toEqual({ saved: true })
+    const [, init] = fetchMock.mock.calls[0]!
+    expect(init).toMatchObject({ method: 'DELETE', headers: { 'Content-Type': 'application/json' } })
+    expect(JSON.parse(init!.body as string)).toEqual({ stamp: 'a'.repeat(64) })
+  })
+
+  it('throws a 409 with its parsed body', async () => {
+    answering(409, '{"message":"No."}')
+    await expect(remove('evaluations/3/results/12/overrule')).rejects.toMatchObject({ name: 'ApiError', status: 409, body: { message: 'No.' } })
+  })
+})
+
+describe('postRaw', () => {
+  const answering = (status: number, body: string) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    return fetchMock
+  }
+
+  it('sends the very string given, untouched, as JSON, with the token', async () => {
+    document.cookie = `XSRF-TOKEN=${encodeURIComponent('t0k')}`
+    const fetchMock = answering(201, '{"created":true}')
+    const file = '{"a": 1.0,\n "b":[1e2]}'
+
+    await expect(postRaw('flows/import', file)).resolves.toEqual({ created: true })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/plexus/api/flows/import')
+    expect(init!.body).toBe(file)
+    expect(init).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': 't0k' },
+    })
+  })
+
+  it('passes a Blob straight to fetch', async () => {
+    const fetchMock = answering(200, '{}')
+    const file = new Blob(['{"n":1.0}'], { type: 'application/json' })
+
+    await postRaw('flows/import', file)
+
+    expect(fetchMock.mock.calls[0]![1]!.body).toBe(file)
+  })
+
+  it('throws what post throws, a 422 with its sentence and body', async () => {
+    answering(422, '{"message":"The file was not imported.","problems":["a"]}')
+    await expect(postRaw('flows/import', '{}')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 422,
+      sentence: 'The file was not imported.',
+      body: { problems: ['a'] },
+    })
+  })
+
+  it('throws a 413 whose body is not JSON, with a null body', async () => {
+    answering(413, '<html>Too large</html>')
+    await expect(postRaw('flows/import', '{}')).rejects.toMatchObject({ status: 413, sentence: null, body: null })
+  })
+})
+
+describe('patch', () => {
+  it('sends JSON as a PATCH, with the token, and returns the JSON of a 200', async () => {
+    document.cookie = `XSRF-TOKEN=${encodeURIComponent('a+b/c==')}`
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"saved":true}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(patch('settings/models/claude-a', { off: true })).resolves.toEqual({ saved: true })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/plexus/api/settings/models/claude-a')
+    expect(init).toMatchObject({ method: 'PATCH', credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': 'a+b/c==' } })
+    expect(JSON.parse(init!.body as string)).toEqual({ off: true })
+  })
+})

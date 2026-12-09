@@ -1,0 +1,139 @@
+services:
+  php:
+    build:
+      context: .docker/php
+    working_dir: /package
+    volumes:
+      - .:/package
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      COMPOSER_HOME: /tmp/composer
+
+  # The dashboard's interface: Vue, built with Vite. Nothing of it runs in a host application; only dist/ ships.
+  node:
+    image: node:22-alpine
+    working_dir: /package/resources/dashboard
+    volumes:
+      - .:/package
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      npm_config_cache: /tmp/npm
+      HOME: /tmp
+
+  # The application the owner opens at http://localhost:8010/plexus: Testbench's own skeleton (see testbench.yaml) with
+  # the package's providers, in the `local` environment, where a gate the host has not defined is open. For
+  # demonstration only. It works in a copy of the skeleton under /tmp (APP_BASE_PATH), because serving writes a .env and
+  # the installed files into the skeleton, and the suite shares the skeleton in vendor/. Each start installs the
+  # dashboard's files into the copy and gives it a SQLite database (.docker/demo.sh): a new one, migrated and seeded
+  # with workbench/database/seeders/DemoSeeder, or, when PLEXUS_DEMO_DB names a SQLite file of the host, a copy of that
+  # file served as it is (`make demo DB=...`). The file is mounted read-only, so the original is never opened for
+  # writing. Empty, the variable mounts /dev/null, which the script never reads; the path is not created if it is
+  # missing (`make demo` says so first). A new database is also played on the `database` queue, by a worker the script
+  # starts beside the server, so an evaluation started in the browser is played (by the demo's own caller, which calls
+  # no model and plays a skill load and a tool call for `demo-agent` only: workbench/app/DemoCaller.php); a database
+  # handed over stays on `sync`, where the dialog shows the command.
+  demo:
+    build:
+      context: .docker/php
+    working_dir: /package
+    volumes:
+      - .:/package
+      - type: bind
+        source: ${PLEXUS_DEMO_DB:-/dev/null}
+        target: /demo-given.sqlite
+        read_only: true
+        bind:
+          create_host_path: false
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      COMPOSER_HOME: /tmp/composer
+      APP_ENV: local
+      APP_BASE_PATH: /tmp/demo
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /tmp/demo/database/demo.sqlite
+      # Nothing of the dashboard writes outside plexus_ tables, and a database handed over has none of the others.
+      CACHE_STORE: array
+      PLEXUS_DEMO_DB: ${PLEXUS_DEMO_DB:-}
+      # Longer than any play's job may take (Worker::timeout(): 150 seconds for the demo's judged flows), so the queue
+      # never hands a job that is still being played to the worker again; the driver's default of 90 is too short.
+      DB_QUEUE_RETRY_AFTER: 300
+    command: ["sh", "/package/.docker/demo.sh"]
+    ports:
+      # Bound to this machine only: in `local` with no gates the dashboard is open to whoever can reach it.
+      - "127.0.0.1:8010:8000"
+    # Healthy while the server answers and, when .docker/demo.sh started a queue worker, while that worker runs: a
+    # process that has ended leaves an empty command line, even before it is reaped.
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$pid = @file_get_contents('/tmp/demo/worker.pid'); exit(@fsockopen('127.0.0.1', 8000) && ($$pid === false || @file_get_contents('/proc/'.trim($$pid).'/cmdline') != '') ? 0 : 1);"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  # The browser test (`make ui-e2e`). The image's tag and the @playwright/test version in
+  # resources/dashboard/package.json are the same version, pinned exactly: change them together. It reaches the
+  # demo service by its name inside the Compose network, so it needs no published port.
+  browser:
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
+    working_dir: /package/resources/dashboard
+    volumes:
+      - .:/package
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      BASE_URL: http://demo:8000
+      HOME: /tmp
+      # Set by GitHub on every runner: playwright.config.ts then forbids `test.only`, runs two workers, writes the HTML
+      # report and bounds the run. Empty here.
+      CI: ${CI:-}
+    depends_on:
+      - demo
+
+  # The suite's second database, for `make test-mariadb` only: the version the first host runs. Its credentials are for tests
+  # and are not secrets; no port is published, so it is reached from the php service alone. tmpfs: nothing is kept.
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: plexus_test
+      MARIADB_USER: plexus
+      MARIADB_PASSWORD: plexus
+      MARIADB_ROOT_PASSWORD: plexus-root
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # The suite's third database, for `make test-pgsql` only. Its credentials are for tests and are not secrets; no port
+  # is published, so it is reached from the php service alone. tmpfs: nothing is kept.
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: plexus_test
+      POSTGRES_USER: plexus
+      POSTGRES_PASSWORD: plexus
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "plexus", "-d", "plexus_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # The suite's fourth database, for `make test-mysql` only: MySQL 8.4, which the mariadb service does not cover. Its
+  # credentials are for tests and are not secrets; no port is published, so it is reached from the php service alone.
+  # tmpfs: nothing is kept.
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: plexus_test
+      MYSQL_USER: plexus
+      MYSQL_PASSWORD: plexus
+      MYSQL_ROOT_PASSWORD: plexus-root
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uplexus", "-pplexus"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

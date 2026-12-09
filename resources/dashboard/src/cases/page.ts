@@ -1,0 +1,287 @@
+import type { CaseChange, CaseData } from '../types'
+import { CASE_WORDS, refusalList } from './outcome'
+import { recentLine, whenWho } from './words'
+
+/** What the pages of a flow's cases say: the box on the flow's page, G1's cases, G2's case, G3's runs, groups and judge, G6's history. */
+export const CASES = {
+  heading: 'Its cases',
+  open: 'Open the cases',
+  add: 'Add a case',
+  editSet: 'Edit runs, groups and judge',
+  unread: 'Its cases could not be read.',
+  unreadable:
+    "The flow's stored cases no longer read here, so none can be saved from this page: register the checks they use again, or set them right with php artisan plexus:cases.",
+
+  pageHeading: (name: string): string => `The cases of ${name}`,
+  breadcrumb: 'Its cases',
+  theSet: 'The set',
+  groups: 'Groups',
+  judge: 'The judge',
+  hash: 'Its hash',
+  instructions: 'Its instructions',
+  noJudge: 'No judge: its checks alone decide each answer.',
+  noSet: 'No set is stored yet.',
+  group: 'Group',
+  everyGroup: 'Every group',
+  caseColumn: 'Case',
+  saidColumn: 'What is said',
+  checksColumn: 'Checks',
+  examplesColumn: 'Good / bad',
+  noneInGroup: 'No case of this group.',
+  last: 'Its last changes',
+  all: 'All changes of its cases',
+  noChange: 'No change of its cases is recorded.',
+
+  caseHeading: (id: string): string => `The case ${id}`,
+  newHeading: 'A new case',
+  newBreadcrumb: 'A new case',
+  caseLead:
+    '"Try the checks" plays its good and bad examples through its checks here and stores nothing. "Save the case" makes a new case set: the evaluations made before it no longer count for the flow\'s versions.',
+  readLead: 'What an evaluation plays of this case, how each answer is checked, and the examples that prove its checks.',
+  theCase: 'The case',
+  id: 'Its id',
+  idHelp: 'Letters, digits, ., _ and -; unique in the set, whatever the case of its letters.',
+  groupLabel: 'Its group',
+  said: 'What is said',
+  saidHelp: 'One turn after another, on one thread.',
+  turn: (number: number): string => `Turn ${number}`,
+  turnHelp: 'The run is given this as its text.',
+  turnJsonHelp: 'A JSON object: its text, and what else the run is given.',
+  asJson: 'Give the turn a JSON object instead',
+  asText: 'Give the turn as text',
+  addTurn: 'Add a turn',
+  removeTurn: (number: number): string => `Remove turn ${number}`,
+  checks: 'Its checks',
+  checksHelp: 'Each is one of the checks the application registers. Its options are the ones the check asks for; any other is given as JSON.',
+  check: (number: number): string => `Check ${number}`,
+  checkLabel: 'Check',
+  chooseCheck: 'Choose a check',
+  notRegistered: (use: string): string => `${use}, not registered`,
+  noOptions: 'This check asks for no options.',
+  others: 'Its other options',
+  othersHelp: 'A JSON object of the options the check does not ask for.',
+  removeCheck: (number: number, use: string): string => (use === '' ? `Remove check ${number}` : `Remove check ${number}, ${use}`),
+  addCheck: 'Add a check',
+  examples: 'Its examples',
+  examplesHelp: 'Outputs that prove the checks work: every good one must pass them, every bad one must fail.',
+  example: (kind: 'good' | 'bad', number: number): string => `${kind === 'good' ? 'Good' : 'Bad'} example ${number}`,
+  text: 'Its text',
+  fixed: "The flow's own fixed text",
+  ended: 'Ended at',
+  more: 'More of the output as JSON',
+  moreLabel: 'More of the output',
+  moreHelp: 'A JSON object of the rest of the output: route, earlier, and the keys of the application.',
+  removeExample: (kind: 'good' | 'bad', number: number): string => `Remove ${kind} example ${number}`,
+  addGood: 'Add a good example',
+  addBad: 'Add a bad example',
+  try: 'Try the checks',
+  trying: 'Trying…',
+  save: 'Save the case',
+  saving: 'Saving…',
+  cancel: 'Cancel',
+  delete: 'Delete the case',
+  leaving: 'Leaving with changes unsaved asks first.',
+  notSaved: 'The case was not saved',
+  setNotSaved: 'The set was not saved',
+  notTried: 'The checks were not tried',
+  notDeleted: 'The case was not deleted',
+  hasProblems: 'The case has problems',
+  noCase: (id: string): string => `There is no case ${id} in this flow's set.`,
+  noSetYet: 'This flow has no case set yet: give it runs and groups first.',
+  setThese: 'Nothing was changed. Set these right and save again:',
+  readAgain: 'Read them again',
+  leaveCase: 'Leave without saving? Your changes to the case are not stored.',
+  leaveSet: 'Leave without saving? Your changes to the runs, groups and judge are not stored.',
+  newIsAddress: '"new" is the address of this form: choose another id.',
+  options: 'Its options',
+  noTurn: 'No turn.',
+  noCheck: 'No check.',
+  noExample: 'None.',
+  yes: 'yes',
+  no: 'no',
+
+  setHeading: (name: string): string => `Runs, groups and judge of ${name}'s cases`,
+  setBreadcrumb: 'Runs, groups and judge',
+  setLead: "Saved together. A save makes a new case set: the evaluations made before it no longer count for the flow's versions.",
+  firstLead: "A flow's first set is saved with its first case: a set needs at least one.",
+  runs: 'Runs',
+  runsLabel: 'Each case is played',
+  runsHelp: 'From 1 to 20 times.',
+  groupsHelp: 'A safety group fails the evaluation when it falls under its share; a quality group too. A group that a case uses cannot be removed.',
+  groupN: (number: number): string => `Group ${number}`,
+  name: 'Name',
+  kind: 'Kind',
+  threshold: 'Share that must pass',
+  thresholdHelp: 'From 0 to 1: 0.9 is nine plays in ten.',
+  removeGroup: (name: string, number: number): string => (name.trim() === '' ? `Remove group ${number}` : `Remove the group ${name}`),
+  remove: 'Remove',
+  addGroup: 'Add a group',
+  judgeOn: 'A model judges each answer as well as its checks',
+  model: 'Its model',
+  asked: 'What the flow asked, from',
+  askedHelp: "A path into a node's output; empty: the turn's text.",
+  notAsked: 'Outputs it is not asked about',
+  notAskedHelp: "JSON: an output's key to the values left to the checks. The model's other fields (temperature and the like) are given as JSON below.",
+  modelOthers: "The model's other fields",
+  firstCase: 'Its first case',
+  saveSet: 'Save runs, groups and judge',
+
+  historyHeading: (name: string): string => `Changes of the cases of ${name}`,
+  historyBreadcrumb: 'Changes of its cases',
+  historyLead:
+    "Every save of the flow's cases, newest first, from this page, the console or the application's code, with the set's hash before and after: an evaluation counts only for the set it was made on.",
+  what: 'What',
+  was: 'Was',
+  became: 'Became',
+  asItWas: 'Show the case as it was',
+  asItWasHint: 'The cases as they were are in the change: "Show the case as it was" opens it read-only.',
+  beforeHeading: 'The cases as they were',
+  beforeLead: (when: string): string => `The set as it stood before the change of ${when}, read-only.`,
+  noBefore: 'There was no set before this change.',
+  backToChanges: 'All changes of its cases',
+  older: 'Older changes',
+  newer: 'Newer changes',
+} as const
+
+/** The one case id the page of a new case stands at: such a case is listed without a link, and the form refuses it. */
+export const NEW_ID = 'new'
+
+export const hasCasePage = (id: string): boolean => id !== NEW_ID
+
+/** What the form says of an id it refuses before any save: the address of the form of a new case. */
+export const idRefusal = (id: string): string | null => (id.trim() === NEW_ID ? CASES.newIsAddress : null)
+
+/** How many cases use a group: such a group cannot be removed, and its name is not edited. */
+export const usedBy = (cases: Pick<CaseData, 'group'>[], group: string): number => cases.filter((one) => one.group === group).length
+
+/** A change in the box's last changes: when and by whom, as the muted words begin it, and what it changed. */
+export function recentParts(change: CaseChange): { who: string; said: string } {
+  const line = recentLine(change)
+  const who = whenWho(change)
+
+  return line.startsWith(`${who} `) ? { who, said: line.slice(who.length + 1) } : { who: '', said: line }
+}
+
+/** The help under a required option of a check: what JSON, or what text, it is given as. */
+export function optionHelp(name: string): string {
+  switch (name) {
+    case 'phrases':
+      return 'A JSON list of phrases.'
+    case 'patterns':
+      return 'A JSON list of regular expressions.'
+    case 'node':
+      return "A node's id, as plain text."
+    case 'port':
+      return "A port's name, as plain text."
+    case 'text':
+      return 'The text, as it is.'
+    default:
+      return 'Plain text, or JSON for a list, a number or an object.'
+  }
+}
+
+const EXAMPLE_FIELDS = ['ended_at', 'fixed']
+const JUDGE_FIELDS = ['model', 'instructions', 'asked', 'not_asked']
+const GROUP_FIELDS = ['name', 'kind', 'threshold']
+
+/**
+ * The field a fault the server names stands under, by the form's own paths: a check as a whole leads to its choice, an
+ * option the check does not ask for to "Its other options", an example's key the form does not show to "More of the
+ * output", a model field of the judge to its other fields. Null for a fault of no field (the set, the stamp), said in the
+ * summary alone. `requires` is what each check of the form asks for, by its place.
+ */
+export function fieldFor(path: string, requires: (at: number) => readonly string[] = () => []): string | null {
+  const parts = path.split('.')
+  const [head = '', second = '', third] = parts
+
+  switch (head) {
+    case 'id':
+    case 'group':
+    case 'runs':
+      return parts.length === 1 ? head : null
+    case 'turns':
+      return second === '' ? null : `turns.${second}`
+    case 'checks':
+      if (second === '') {
+        return null
+      }
+
+      return third === undefined || third === 'use' ? `checks.${second}.use` : requires(Number(second)).includes(third) ? `checks.${second}.${third}` : `checks.${second}.others`
+    case 'good':
+    case 'bad':
+      if (second === '') {
+        return null
+      }
+
+      return third === undefined || third === 'text' ? `${head}.${second}` : EXAMPLE_FIELDS.includes(third) ? `${head}.${second}.${third}` : `${head}.${second}.more`
+    case 'groups': {
+      if (parts.length < 2) {
+        return null
+      }
+
+      const last = parts[parts.length - 1]!
+      const named = parts.length > 2 && GROUP_FIELDS.includes(last)
+      const name = parts.slice(1, named ? -1 : undefined).join('.')
+
+      return `groups.${name}.${named ? last : 'name'}`
+    }
+    case 'judge':
+      return second === '' ? 'judge.model' : JUDGE_FIELDS.includes(second) ? `judge.${second}` : 'judge.others'
+    default:
+      return null
+  }
+}
+
+/** A sentence as it ends: with its own stop, or a full stop. */
+const ended = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
+
+/** A fault in G4's list: the words of its link (none for a fault of no field), its sentence, and the field it leads to. */
+export interface PlacedFault {
+  label: string | null
+  text: string
+  target: string | null
+}
+
+/**
+ * The server's faults as the form says them: G4's list in the form's order, each linked to the field it is of, and each
+ * field's sentences under it, by the form's own paths ({@see fieldFor}).
+ */
+export function placed(fields: Record<string, string[]>, requires: (at: number) => readonly string[] = () => []): { items: PlacedFault[]; byField: Record<string, string[]> } {
+  const byField: Record<string, string[]> = {}
+  const items = refusalList(fields).map((item) => {
+    const target = fieldFor(item.path, requires)
+    const text = ended(item.text)
+
+    if (target !== null) {
+      byField[target] = [...(byField[target] ?? []), capital(text)]
+    }
+
+    return { label: target === null ? null : item.label, text, target }
+  })
+
+  return { items, byField }
+}
+
+/** The refusal's own sentence above G4's list: not that the case or the set has problems while the list says which. */
+export function alertShown(alert: string | null, listed: number): string | null {
+  const general = alert === CASE_WORDS.caseProblems || alert === CASE_WORDS.setProblems
+
+  return general && listed > 0 ? null : alert
+}
+
+// G1 says a save or a delete once, when it is opened by it: carried here, as the fences' save is.
+let announced: { slug: string; words: string } | null = null
+
+export function announceCases(slug: string, words: string): void {
+  announced = { slug, words }
+}
+
+/** What a save or a delete that led here said, for this flow; asking ends it. */
+export function takeCasesSaid(slug: string): string | null {
+  const found = announced
+  announced = null
+
+  return found !== null && found.slug === slug ? found.words : null
+}

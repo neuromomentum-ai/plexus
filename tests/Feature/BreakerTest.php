@@ -1,0 +1,403 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature;
+
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Lock;
+use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Contracts\Cache\Store;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
+use NeuroMomentum\Plexus\Agents\AgentResult;
+use NeuroMomentum\Plexus\Agents\Caller;
+use NeuroMomentum\Plexus\Agents\FakeCaller;
+use NeuroMomentum\Plexus\Engine\Usage;
+use NeuroMomentum\Plexus\Fences\Breaker;
+use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\TestCase;
+
+class BreakerTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private FakeCaller $caller;
+
+    private function imported(?array $breaker = ['failures' => 5, 'window_minutes' => 5, 'rest_minutes' => 10]): Version
+    {
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $settings = ['refused' => ['resting' => 'Resting for a while.']];
+        if ($breaker !== null) {
+            $settings['breaker'] = $breaker;
+        }
+        $version->flow->update(['settings' => $settings, 'active_version_id' => $version->getKey()]);
+
+        return $version->fresh('flow');
+    }
+
+    private function answer(string $finish, ?array $structured = null): AgentResult
+    {
+        return new AgentResult('', $structured, [], $finish, new Usage('anthropic', 'm1', 1, 1));
+    }
+
+    /** @param  list<string>  $finishes  what each call answers with: error, ok or nostructure */
+    private function calls(string ...$finishes): void
+    {
+        $this->caller = new FakeCaller(...array_map(fn (string $what) => match ($what) {
+            'error' => $this->answer('error'),
+            'ok' => $this->answer('stop', ['kind' => 'answer', 'lang' => 'en', 'text' => 'Yes.']),
+            'nostructure' => $this->answer('stop'),
+        }, $finishes));
+        $this->app->instance(Caller::class, $this->caller);
+    }
+
+    private function go(): Run
+    {
+        return $this->app->make(Plexus::class)->run('decide', ['text' => 'hi'], caller: 'a');
+    }
+
+    public function test_five_provider_failures_in_five_minutes_rest_the_flow_until_the_rest_ends()
+    {
+        $this->imported();
+        $this->calls('error', 'error', 'error', 'error', 'error', 'ok', 'ok');
+
+        foreach (range(1, 5) as $_) {
+            $run = $this->go();
+            $this->assertSame('provider', $run->failure);
+            $this->travel(30)->seconds();
+        }
+        $this->assertCount(5, $this->caller->specs);
+
+        $refused = $this->go();
+        $this->assertSame('refused', $refused->status);
+        $this->assertSame('resting', $refused->failure);
+        $this->assertSame('Resting for a while.', $refused->output['text']);
+        $this->assertCount(5, $this->caller->specs, 'A resting flow makes no call.');
+
+        $this->travel(9)->minutes();
+        $this->assertSame('resting', $this->go()->failure);
+        $this->assertCount(5, $this->caller->specs);
+
+        $this->travel(2)->minutes();
+        $this->assertSame('done', $this->go()->status);
+        $this->assertCount(6, $this->caller->specs);
+    }
+
+    public function test_the_rest_ends_by_the_clock_not_by_the_cache_being_cleared()
+    {
+        $version = $this->imported(['failures' => 1, 'window_minutes' => 5, 'rest_minutes' => 10]);
+        $this->calls('error', 'ok');
+        $this->go();
+        $fences = $this->app->make(Fences::class);
+
+        $this->assertSame('resting', $fences->check($version->flow, $version, null, 'a', null)->reason);
+        $this->travel(601)->seconds();
+        $this->assertNull($fences->check($version->flow, $version, null, 'a', null));
+        $this->assertNotNull(Cache::get('plexus:breaker:'.$version->flow_id), 'The entry is still there: only time ended the rest.');
+    }
+
+    public function test_failures_further_apart_than_the_window_do_not_rest_the_flow()
+    {
+        $this->imported();
+        $this->calls(...array_fill(0, 8, 'error'));
+
+        foreach (range(1, 8) as $_) {
+            $this->assertSame('failed', $this->go()->status);
+            $this->travel(2)->minutes();
+        }
+
+        $this->assertCount(8, $this->caller->specs, 'No run was refused.');
+    }
+
+    public function test_a_structure_or_node_failure_does_not_count_and_neither_does_a_success_reset()
+    {
+        $this->imported(['failures' => 3, 'window_minutes' => 5, 'rest_minutes' => 10]);
+        // Two provider failures, then a success, a structure failure and a node failure (the fake has nothing left).
+        $this->calls('error', 'error', 'ok', 'nostructure');
+        $this->assertSame('provider', $this->go()->failure);
+        $this->assertSame('provider', $this->go()->failure);
+        $this->assertSame('done', $this->go()->status);
+        $this->assertSame('structure', $this->go()->failure);
+        $this->assertSame('node', $this->go()->failure);
+
+        // The third provider failure still rests it: the others neither counted nor reset the two.
+        $this->calls('error', 'ok');
+        $this->assertSame('provider', $this->go()->failure);
+        $this->assertSame('resting', $this->go()->failure);
+    }
+
+    // Fails without: || $run->failure !== 'provider' (Breaker::report)
+    public function test_a_size_failure_does_not_count()
+    {
+        $this->imported(['failures' => 3, 'window_minutes' => 5, 'rest_minutes' => 10]);
+        // Two provider failures, then three calls over the cap, which are never made.
+        $this->calls('error', 'error');
+        $this->assertSame('provider', $this->go()->failure);
+        $this->assertSame('provider', $this->go()->failure);
+        config(['plexus.max_prompt_bytes' => 10]);
+        foreach (range(1, 3) as $_) {
+            $this->assertSame('size', $this->go()->failure);
+        }
+        $this->assertCount(2, $this->caller->specs);
+
+        // The third provider failure is what rests it: the size failures did not count.
+        config(['plexus.max_prompt_bytes' => null]);
+        $this->calls('error', 'ok');
+        $this->assertSame('provider', $this->go()->failure);
+        $this->assertSame('resting', $this->go()->failure);
+    }
+
+    public function test_a_flow_without_a_breaker_counts_nothing_and_never_rests()
+    {
+        $version = $this->imported(null);
+        $this->calls(...array_fill(0, 10, 'error'));
+
+        foreach (range(1, 10) as $_) {
+            $this->assertSame('provider', $this->go()->failure);
+        }
+
+        $this->assertNull(Cache::get('plexus:breaker:'.$version->flow_id));
+    }
+
+    public function test_the_state_stays_small_and_a_check_writes_nothing()
+    {
+        $version = $this->imported(['failures' => 3, 'window_minutes' => 60, 'rest_minutes' => 10]);
+        $this->calls('error', 'error');
+        $this->go();
+        $this->go();
+        $before = Cache::get('plexus:breaker:'.$version->flow_id);
+        $this->assertCount(2, $before['failures']);
+
+        $this->app->make(Fences::class)->check($version->flow, $version, null, 'a', null);
+
+        $this->assertSame($before, Cache::get('plexus:breaker:'.$version->flow_id));
+    }
+
+    public function test_the_breaker_is_per_flow()
+    {
+        $this->imported(['failures' => 1, 'window_minutes' => 5, 'rest_minutes' => 10]);
+        $data = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true);
+        $data['flow']['slug'] = 'other';
+        $other = $this->app->make(Plexus::class)->import($data);
+        $other->flow->update(['settings' => ['breaker' => ['failures' => 1, 'window_minutes' => 5, 'rest_minutes' => 10]], 'active_version_id' => $other->getKey()]);
+        $this->calls('error', 'ok');
+
+        $this->go();
+
+        $this->assertSame('resting', $this->go()->failure);
+        $this->assertSame('done', $this->app->make(Plexus::class)->run('other', ['text' => 'hi'])->status);
+    }
+
+    /** A breaker whose cache store fails as told: on every read, on every write, or both. */
+    private function brokenCache(bool $read, bool $write): void
+    {
+        $cache = \Mockery::mock(Repository::class);
+        $read
+            ? $cache->shouldReceive('get')->andThrow(new \RuntimeException('The cache is down.'))
+            : $cache->shouldReceive('get')->andReturn(null);
+        $write
+            ? $cache->shouldReceive('put')->andThrow(new \RuntimeException('The cache is down.'))
+            : $cache->shouldReceive('put')->andReturn(true);
+        $this->app->instance(Breaker::class, new Breaker($cache));
+        $this->app->forgetInstance(Fences::class);
+    }
+
+    public function test_a_cache_that_throws_on_read_lets_the_run_through_with_its_answer_and_reports_the_error()
+    {
+        Exceptions::fake();
+        $this->imported();
+        $this->brokenCache(read: true, write: true);
+        $this->calls('ok', 'error');
+
+        $run = $this->go();
+        $this->assertSame('done', $run->status);
+        $this->assertSame('Yes.', $run->output['text']);
+        $this->assertTrue($run->exists);
+
+        $failed = $this->go();
+        $this->assertSame('failed', $failed->status);
+        $this->assertSame('provider', $failed->failure);
+        Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'The cache is down.');
+    }
+
+    public function test_a_cache_that_throws_on_write_returns_the_finished_run_and_reports_the_error()
+    {
+        Exceptions::fake();
+        $this->imported();
+        $this->brokenCache(read: false, write: true);
+        $this->calls('error');
+
+        $run = $this->go();
+
+        $this->assertSame('failed', $run->status);
+        $this->assertSame('provider', $run->failure);
+        $this->assertSame(1, Run::count());
+        Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'The cache is down.');
+    }
+
+    private function providerFailure(): Run
+    {
+        $run = new Run(['status' => 'failed', 'failure' => 'provider']);
+        $run->status = 'failed';
+        $run->failure = 'provider';
+
+        return $run;
+    }
+
+    public function test_a_stale_failure_does_not_clear_a_rest_set_since()
+    {
+        // Fails without: the writer that read the older entry stores until null over the rest another worker set.
+        $flow = $this->imported()->flow;
+        $key = 'plexus:breaker:'.$flow->getKey();
+        $until = now()->addMinutes(10)->getTimestamp();
+        $stale = ['failures' => [now()->getTimestamp() - 5], 'until' => null];
+
+        $cache = new class(new ArrayStore, $stale, $key) extends \Illuminate\Cache\Repository
+        {
+            private int $reads = 0;
+
+            public function __construct($store, private array $stale, private string $key)
+            {
+                parent::__construct($store);
+            }
+
+            public function get($key, $default = null): mixed
+            {
+                return $key === $this->key && $this->reads++ === 0 ? $this->stale : parent::get($key, $default);
+            }
+        };
+        $cache->put($key, ['failures' => [], 'until' => $until], 600);
+
+        (new Breaker($cache))->report($flow, $this->providerFailure());
+
+        $this->assertSame($until, $cache->get($key)['until']);
+    }
+
+    public function test_a_store_without_locks_still_counts()
+    {
+        // Fails without: a breaker that needs a lock provider counts nothing on a store without one.
+        $flow = $this->imported(['failures' => 2, 'window_minutes' => 5, 'rest_minutes' => 10])->flow;
+        $store = new class implements Store
+        {
+            private array $data = [];
+
+            public function get($key)
+            {
+                return $this->data[$key] ?? null;
+            }
+
+            public function many(array $keys)
+            {
+                return array_map(fn ($k) => $this->get($k), array_combine($keys, $keys));
+            }
+
+            public function put($key, $value, $seconds)
+            {
+                $this->data[$key] = $value;
+
+                return true;
+            }
+
+            public function putMany(array $values, $seconds)
+            {
+                foreach ($values as $k => $v) {
+                    $this->put($k, $v, $seconds);
+                }
+
+                return true;
+            }
+
+            public function increment($key, $value = 1)
+            {
+                return false;
+            }
+
+            public function decrement($key, $value = 1)
+            {
+                return false;
+            }
+
+            public function forever($key, $value)
+            {
+                return $this->put($key, $value, 0);
+            }
+
+            public function forget($key)
+            {
+                unset($this->data[$key]);
+
+                return true;
+            }
+
+            public function flush()
+            {
+                $this->data = [];
+
+                return true;
+            }
+
+            public function touch($key, $seconds)
+            {
+                return true;
+            }
+
+            public function getPrefix()
+            {
+                return '';
+            }
+        };
+        $breaker = new Breaker(new \Illuminate\Cache\Repository($store));
+
+        $breaker->report($flow, $this->providerFailure());
+        $this->assertFalse($breaker->resting($flow));
+        $breaker->report($flow, $this->providerFailure());
+        $this->assertTrue($breaker->resting($flow));
+    }
+
+    public function test_a_lock_that_fails_otherwise_than_by_a_timeout_is_reported_and_the_failure_still_counts()
+    {
+        // Fails without: Breaker::count() catching any Throwable of the lock, not only LockTimeoutException, and going on to tally().
+        Exceptions::fake();
+        $flow = $this->imported(['failures' => 2, 'window_minutes' => 5, 'rest_minutes' => 10])->flow;
+        // A database store with no cache_locks table, or a Redis hiccup on the lock key alone.
+        $store = new class extends ArrayStore
+        {
+            public function lock($name, $seconds = 0, $owner = null)
+            {
+                return new class($name, $seconds, $owner) extends Lock
+                {
+                    public function acquire()
+                    {
+                        throw new \RuntimeException('The lock is down.');
+                    }
+
+                    public function release()
+                    {
+                        throw new \LogicException('A lock never had is not let go.');
+                    }
+
+                    public function forceRelease()
+                    {
+                        throw new \LogicException('A lock never had is not let go.');
+                    }
+
+                    protected function getCurrentOwner()
+                    {
+                        return null;
+                    }
+                };
+            }
+        };
+        $breaker = new Breaker(new \Illuminate\Cache\Repository($store));
+
+        $breaker->report($flow, $this->providerFailure());
+        $this->assertFalse($breaker->resting($flow));
+        $breaker->report($flow, $this->providerFailure());
+        $this->assertTrue($breaker->resting($flow));
+        Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'The lock is down.');
+        Exceptions::assertNotReported(\LogicException::class);
+    }
+}

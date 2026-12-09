@@ -1,0 +1,106 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Console;
+
+use Illuminate\Console\Command;
+use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Fences\Settings;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Queued\Schedules;
+use NeuroMomentum\Plexus\Registry;
+
+class RunSchedules extends Command
+{
+    protected $signature = 'plexus:schedule';
+
+    protected $description = 'Ask for the queued run of each schedule that is due in this minute';
+
+    public function handle(Schedules $schedules, Registry $registry): int
+    {
+        // One instant for the whole tick, so every flow is asked about the same minute however long the tick takes.
+        $now = now()->toDateTimeImmutable();
+        $any = false;
+        $failed = false;
+        $works = null;
+
+        // One narrow statement: never `cases`, which may be large, and no flow that has no active version.
+        $flows = Flow::query()->whereNotNull('active_version_id')->orderBy('id')->get(['id', 'slug', 'settings', 'active_version_id']);
+
+        foreach ($flows as $listed) {
+            try {
+                $entries = $listed->setting('schedules', []);
+                if (! is_array($entries)) {
+                    throw new \UnexpectedValueException('The schedules are not a list.');
+                }
+
+                $flow = null;
+                $awake = null;
+                foreach ($entries as $place => $entry) {
+                    $name = is_array($entry) && is_string($entry['name'] ?? null) && preg_match(Settings::SCHEDULE_NAME, $entry['name']) === 1 ? $entry['name'] : "#{$place}";
+
+                    // One entry's reading and firing: whatever is thrown costs that entry alone.
+                    try {
+                        if (! is_array($entry)) {
+                            throw new \UnexpectedValueException('The entry is not an object.');
+                        }
+                        if (! Schedules::due($entry, $now)) {
+                            continue;
+                        }
+                        $any = true;
+
+                        // Read whole, and its active version with it, only in a minute in which an entry of it is due.
+                        $flow ??= Flow::query()->find($listed->getKey());
+                        if ($flow === null || $flow->activeVersion === null) {
+                            continue;
+                        }
+
+                        $awake ??= $flow->activeVersion->startsAt($registry) === Schedules::TRIGGER;
+                        if (! $awake) {
+                            $this->line("Left the schedule {$name} of {$flow->slug} asleep: its active version does not start at a schedule trigger.");
+
+                            continue;
+                        }
+
+                        // Asked only now that an entry is due in a flow that is awake: a host that has the scheduler's
+                        // line and no schedule due is told nothing and is not failed.
+                        $works ??= Worker::works();
+                        if (! $works) {
+                            $this->line('Nothing was started: the queue would play a run inside the scheduler. Set a queue connection a worker plays.');
+
+                            return self::FAILURE;
+                        }
+
+                        $run = $schedules->fire($flow, $entry, $now);
+                        $this->line(match (true) {
+                            ! $run->wasRecentlyCreated => "Run {$run->getKey()} of {$flow->slug} already holds this minute of the schedule {$name}.",
+                            $run->status === 'refused' => "Stored run {$run->getKey()} of {$flow->slug} as refused ({$run->failure}) for the schedule {$name}.",
+                            default => "Asked for run {$run->getKey()} of {$flow->slug} for the schedule {$name}.",
+                        });
+                    } catch (\Throwable $error) {
+                        $failed = true;
+                        $this->line("The schedule {$name} of {$listed->slug} failed: {$this->brief($error)}");
+                        report($error);
+                    }
+                }
+            } catch (\Throwable $error) {
+                $failed = true;
+                $this->line("The schedules of {$listed->slug} could not be read: {$this->brief($error)}");
+                report($error);
+            }
+        }
+
+        if (! $any && ! $failed) {
+            $this->line('No schedule was due.');
+        }
+
+        return $failed ? self::FAILURE : self::SUCCESS;
+    }
+
+    /** The class of an exception and the first line of its message, cut at 200 characters, as plexus:digest words one. */
+    private function brief(\Throwable $error): string
+    {
+        $first = trim(strtok($error->getMessage(), "\r\n") ?: '');
+
+        return $error::class.': '.mb_substr($first, 0, 200);
+    }
+}

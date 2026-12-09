@@ -1,0 +1,189 @@
+<?php
+
+namespace NeuroMomentum\Plexus;
+
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\ServiceProvider;
+use NeuroMomentum\Plexus\Agents\Caller;
+use NeuroMomentum\Plexus\Agents\EnvironmentKeys;
+use NeuroMomentum\Plexus\Agents\LaravelAiCaller;
+use NeuroMomentum\Plexus\Agents\ProviderKeys;
+use NeuroMomentum\Plexus\Console\ActivateVersion;
+use NeuroMomentum\Plexus\Console\Cases;
+use NeuroMomentum\Plexus\Console\Copies;
+use NeuroMomentum\Plexus\Console\Digest;
+use NeuroMomentum\Plexus\Console\Evaluate;
+use NeuroMomentum\Plexus\Console\ExportFlow;
+use NeuroMomentum\Plexus\Console\FlowSettings;
+use NeuroMomentum\Plexus\Console\HookTokens;
+use NeuroMomentum\Plexus\Console\ImportFlow;
+use NeuroMomentum\Plexus\Console\Install;
+use NeuroMomentum\Plexus\Console\Overrule;
+use NeuroMomentum\Plexus\Console\Prune;
+use NeuroMomentum\Plexus\Console\RunFlow;
+use NeuroMomentum\Plexus\Console\RunSchedules;
+use NeuroMomentum\Plexus\Dashboard\Address;
+use NeuroMomentum\Plexus\Dashboard\Assets;
+use NeuroMomentum\Plexus\Engine\ModelCatalog;
+use NeuroMomentum\Plexus\Evaluation\Checks;
+use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Hooks\Config;
+use NeuroMomentum\Plexus\Http\Middleware\Authorize;
+use NeuroMomentum\Plexus\Http\Middleware\CreditsSettings;
+use NeuroMomentum\Plexus\Nodes\AgentNode;
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
+use NeuroMomentum\Plexus\Nodes\ClassifyNode;
+use NeuroMomentum\Plexus\Nodes\ConditionNode;
+use NeuroMomentum\Plexus\Nodes\GuardNode;
+use NeuroMomentum\Plexus\Nodes\JudgeNode;
+use NeuroMomentum\Plexus\Nodes\ManualTrigger;
+use NeuroMomentum\Plexus\Nodes\OutputNode;
+use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
+use NeuroMomentum\Plexus\Nodes\ToolNode;
+use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
+use NeuroMomentum\Plexus\Redaction\PatternRedactor;
+use NeuroMomentum\Plexus\Redaction\Redactor;
+use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\SettingsAuthor;
+
+class PlexusServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->mergeConfigFrom(__DIR__.'/../config/plexus.php', 'plexus');
+
+        $this->app->bindIf(Caller::class, LaravelAiCaller::class);
+        // A host that binds its own ProviderKeys keeps it: the settings page shows only what that answers of a key.
+        $this->app->bindIf(ProviderKeys::class, EnvironmentKeys::class);
+        // What masks a step's stored input and error with plexus.redact_steps on; Plexus::redactUsing() puts a host's own.
+        $this->app->singletonIf(Redactor::class, PatternRedactor::class);
+
+        // After every provider has registered (so the recorders' configs are merged) and before any has booted (so
+        // their own boot reads the list as it is made here).
+        $this->app->booting(fn () => $this->leaveTokenAddressOutOfRecorders());
+
+        $this->app->singleton(Plexus::class);
+        $this->app->singleton(Fences::class);
+        $this->app->singleton(SettingsAuthor::class);
+        // Scoped: a request and a queued job each read the values set in the dashboard afresh.
+        $this->app->scoped(Options::class);
+        // Scoped: the models set there, with their prices, are read once a request and once a queued job.
+        $this->app->scoped(ModelCatalog::class);
+        // Scoped: a registered tool is made at most once a request to read its description, and again in the next.
+        $this->app->scoped(ToolDescriptions::class);
+        $this->app->singleton(Assets::class, fn () => new Assets(__DIR__.'/../dist', public_path('vendor/plexus')));
+
+        $this->app->singleton(Registry::class, function ($app) {
+            $registry = new Registry;
+            $registry->node(new ManualTrigger);
+            $registry->node(new ChatTrigger);
+            $registry->node(new ScheduleTrigger);
+            $registry->node(new WebhookTrigger);
+            $registry->node(new OutputNode);
+            $registry->node(new ConditionNode);
+            $registry->node(new GuardNode($registry));
+            // Resolved at each call, so a Caller bound later (or in a test) is the one used.
+            // A built-in type's version is raised when what it sends a model changes, as a host raises its own:
+            // every version that uses the type is then another version and asks for an evaluation of its own.
+            // 2: a schema's properties go out in the order of its `required` list, and a classifier is asked for
+            // its reason before its labels. 3, the classifier alone: its reason is asked for in the language of
+            // the message. The judge's 1: the heading of the input in its prompt was reworded to "The input's text:".
+            $registry->node(new AgentNode($registry, fn () => $app->make(Caller::class)), '2');
+            $registry->node(new JudgeNode(fn () => $app->make(Caller::class)), '1');
+            $registry->node(new ClassifyNode($registry, fn () => $app->make(Caller::class)), '3');
+            $registry->node(new ToolNode($registry, $app));
+            $registry->history('thread', History::thread(...));
+            $registry->guard('not_empty', Guards::notEmpty(...), ['fallback'], null, Guards::notEmptyProblems(...));
+            $registry->check('equals', Checks::equals(...), ['text'], Checks::equalsProblems(...));
+            $registry->check('contains_any', Checks::containsAny(...), ['phrases'], Checks::containsAnyProblems(...));
+            $registry->check('matches_none', Checks::matchesNone(...), ['patterns'], Checks::matchesNoneProblems(...));
+            $registry->check('left_by', Checks::leftBy(...), ['node', 'port'], Checks::leftByProblems(...));
+            $registry->check('ends_at', Checks::endsAt(...), ['node'], Checks::endsAtProblems(...));
+            $registry->check('is_fixed', Checks::isFixed(...));
+            $registry->check('no_new_numbers', Checks::noNewNumbers(...));
+            $registry->guard('withhold', Guards::withhold(...), ['pattern', 'fallback'], null, Guards::withholdProblems(...));
+
+            return $registry;
+        });
+    }
+
+    /**
+     * The address that answers a made token, once and in clear, is left out of Telescope's and Debugbar's records, for
+     * whichever of the two is installed. A config that is absent is not made, and a pattern already there is not added again.
+     */
+    private function leaveTokenAddressOutOfRecorders(): void
+    {
+        $prefix = Address::prefix();
+
+        if ($prefix === null) {
+            return;
+        }
+
+        $pattern = ($prefix === '' ? '' : $prefix.'/').'api/flows/*/hook-tokens';
+
+        foreach (['telescope' => 'ignore_paths', 'debugbar' => 'except'] as $package => $key) {
+            if (! is_array(config($package))) {
+                continue;
+            }
+
+            $held = config("{$package}.{$key}", []);
+            $held = is_array($held) ? $held : [];
+
+            if (! in_array($pattern, $held, true)) {
+                config(["{$package}.{$key}" => [...$held, $pattern]]);
+            }
+        }
+    }
+
+    public function boot(): void
+    {
+        $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'plexus');
+        $this->app['router']->aliasMiddleware('plexus.can', Authorize::class);
+        $this->app['router']->aliasMiddleware('plexus.credits', CreditsSettings::class);
+
+        // An empty path (null, false, or only whitespace) switches the dashboard off, with a domain or without. The root
+        // (slashes alone) is for a domain of its own: without one its catch-all would answer the whole site. A host
+        // that has cached its routes has the dashboard's in the cache.
+        $path = Address::prefix();
+
+        if (! $this->app->routesAreCached() && Config::dashboardIsOn()) {
+            // Only what is really absent is dropped: a prefix of '0' is a prefix, which a bare array_filter would lose.
+            Route::group(array_filter([
+                'prefix' => $path,
+                'domain' => config('plexus.domain'),
+                'middleware' => config('plexus.middleware'),
+            ], fn ($value) => ! in_array($value, [null, '', []], true)), __DIR__.'/../routes/dashboard.php');
+        }
+
+        // The webhook is registered only where a sound path is named, and never throws: a path with a fault, or a domain
+        // that is not a host name, registers nothing (Hooks\Config says why). '0' is a sound path, so null is what is
+        // asked, never truthiness. A host that has cached its routes has the hook's in the cache, or not.
+        $hooks = Config::path();
+
+        if (! $this->app->routesAreCached() && $hooks !== null) {
+            Route::group(array_filter([
+                'prefix' => $hooks,
+                'domain' => Config::domain(),
+                'middleware' => Config::middleware(),
+            ], fn ($value) => ! in_array($value, [null, '', []], true)), __DIR__.'/../routes/hooks.php');
+        }
+
+        if ($this->app->runningInConsole()) {
+            $this->publishes([
+                __DIR__.'/../config/plexus.php' => config_path('plexus.php'),
+            ], 'plexus-config');
+
+            $this->publishes([
+                __DIR__.'/../dist' => public_path('vendor/plexus'),
+            ], 'plexus-assets');
+
+            // The digest mail's view alone: a host's frozen copy of the dashboard's page would go stale.
+            $this->publishes([
+                __DIR__.'/../resources/views/digest.blade.php' => resource_path('views/vendor/plexus/digest.blade.php'),
+            ], 'plexus-views');
+
+            $this->commands([ImportFlow::class, ExportFlow::class, RunFlow::class, ActivateVersion::class, FlowSettings::class, Cases::class, Evaluate::class, Overrule::class, Prune::class, Digest::class, RunSchedules::class, HookTokens::class, Copies::class, Install::class]);
+        }
+    }
+}

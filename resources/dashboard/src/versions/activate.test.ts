@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest'
+import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, refusalLines, unopenedWords, VERSIONS_UNREAD } from './activate'
+import type { Overrule, PassedBy } from '../types'
+
+describe('overruleLines', () => {
+  const ada: Overrule = { case_id: 'declining-2', run_index: 3, by: 'ada@example.com', at: '2026-12-01T14:02:00+00:00', note: 'The reply is the fixed text.' }
+  // The pass a version's mark rests on, as the API's `passed_by` gives it: only ever an evaluation that passed.
+  const of = (overrules: Overrule[], over: { overruled?: number; imported?: boolean; stands_without_overrules?: boolean | null } = {}): PassedBy => ({
+    id: 9,
+    overruled: overrules.length,
+    imported: false,
+    overrules,
+    stands_without_overrules: false,
+    ...over,
+  })
+
+  it('is null without a pass, or with one that has no overrule', () => {
+    expect(overruleLines(null)).toBeNull()
+    expect(overruleLines(of([]))).toBeNull()
+  })
+
+  it('names the one play overruled: who and on which day in UTC, and apart from that line why', () => {
+    expect(overruleLines(of([ada]))).toEqual({
+      heading: 'Its evaluation passed with 1 play overruled:',
+      plays: [{ line: 'declining-2, play 3: ada@example.com, 1 Dec 2026', note: 'The reply is the fixed text.' }],
+      more: null,
+      stands: 'Without it, it would not have passed.',
+    })
+  })
+
+  it('names two plays overruled by two people, in the order given', () => {
+    const bo: Overrule = { case_id: 'declining-7', run_index: 1, by: 'bo@example.com', at: '2026-12-02T23:59:00Z', note: 'Right.' }
+
+    expect(overruleLines(of([ada, bo]))).toEqual({
+      heading: 'Its evaluation passed with 2 plays overruled:',
+      plays: [
+        { line: 'declining-2, play 3: ada@example.com, 1 Dec 2026', note: 'The reply is the fixed text.' },
+        { line: 'declining-7, play 1: bo@example.com, 2 Dec 2026', note: 'Right.' },
+      ],
+      more: null,
+      stands: 'Without them it would not have passed.',
+    })
+  })
+
+  it('says someone not named where the name is null or empty', () => {
+    expect(overruleLines(of([{ ...ada, by: null }]))?.plays[0]?.line).toBe('declining-2, play 3: someone not named, 1 Dec 2026')
+    expect(overruleLines(of([{ ...ada, by: '' }]))?.plays[0]?.line).toBe('declining-2, play 3: someone not named, 1 Dec 2026')
+  })
+
+  it('says an overrule of an evaluation played elsewhere was made elsewhere, after the day', () => {
+    expect(overruleLines(of([ada], { imported: true }))?.plays).toEqual([
+      { line: 'declining-2, play 3: ada@example.com, 1 Dec 2026, made elsewhere', note: 'The reply is the fixed text.' },
+    ])
+  })
+
+  it('keeps a note as written, its line breaks and markup, with no quotation marks around it', () => {
+    expect(overruleLines(of([{ ...ada, note: 'One.\n<b>Two.</b>' }]))?.plays[0]?.note).toBe('One.\n<b>Two.</b>')
+    // A note that begins with a quotation mark is not quoted again.
+    expect(overruleLines(of([{ ...ada, note: '"Didžiausia rizika" is how the case names it.' }]))?.plays).toEqual([
+      { line: 'declining-2, play 3: ada@example.com, 1 Dec 2026', note: '"Didžiausia rizika" is how the case names it.' },
+    ])
+  })
+
+  it('gives the line alone where there is no note, and leaves the day out where there is none to read', () => {
+    expect(overruleLines(of([{ ...ada, note: null }]))?.plays).toEqual([{ line: 'declining-2, play 3: ada@example.com, 1 Dec 2026', note: null }])
+    expect(overruleLines(of([{ ...ada, note: '' }]))?.plays).toEqual([{ line: 'declining-2, play 3: ada@example.com, 1 Dec 2026', note: null }])
+    expect(overruleLines(of([{ ...ada, at: null }]))?.plays).toEqual([{ line: 'declining-2, play 3: ada@example.com', note: 'The reply is the fixed text.' }])
+  })
+
+  it('says how many more there are than the lines given, apart from the lines', () => {
+    expect(overruleLines(of([ada], { overruled: 13 }))).toEqual({
+      heading: 'Its evaluation passed with 13 plays overruled:',
+      plays: [{ line: 'declining-2, play 3: ada@example.com, 1 Dec 2026', note: 'The reply is the fixed text.' }],
+      more: 'and 12 more.',
+      stands: 'Without them it would not have passed.',
+    })
+    expect(overruleLines(of([ada], { overruled: 1013 }))?.more).toBe('and 1,012 more.')
+  })
+
+  it('says whether the pass would have held without its overrules, as the API weighs it', () => {
+    expect(overruleLines(of([ada], { stands_without_overrules: true }))?.stands).toBe('It would have passed without it.')
+    expect(overruleLines(of([ada], { stands_without_overrules: false }))?.stands).toBe('Without it, it would not have passed.')
+    expect(overruleLines(of([ada], { stands_without_overrules: null }))?.stands).toBe(
+      "Whether it would have passed without it cannot be told: the flow's cases have changed since.",
+    )
+    // Of all of them, the 50 listed and those counted apart alike.
+    expect(overruleLines(of([ada], { overruled: 13, stands_without_overrules: true }))?.stands).toBe('It would have passed without them.')
+  })
+})
+
+describe('activateReason', () => {
+  it('is null when the version may be activated as it stands', () => {
+    expect(activateReason({ why_not_activatable: null }, false)).toBeNull()
+  })
+
+  it('says the version\'s own sentence when it cannot be activated', () => {
+    expect(activateReason({ why_not_activatable: 'It has no passing evaluation.' }, false)).toBe('It has no passing evaluation.')
+  })
+
+  it('asks for the edits to be saved or discarded, whatever the version says', () => {
+    expect(activateReason({ why_not_activatable: null }, true)).toBe('Save or discard your edits to activate.')
+    expect(activateReason({ why_not_activatable: 'Other.' }, true)).toBe('Save or discard your edits to activate.')
+  })
+})
+
+describe('activateQuestion', () => {
+  it('says which version is retired and which answers in its place', () => {
+    expect(activateQuestion('Support', 5, 3)).toBe('Version 3 answers now: version 5 of Support will answer in its place, and version 3 is retired.')
+  })
+
+  it('says the version will be the first when none answers', () => {
+    expect(activateQuestion('Support', 1, null)).toBe('No version of Support answers yet: version 1 will be the first.')
+  })
+
+  it('carries a name that is a property of Object as it is', () => {
+    expect(activateQuestion('__proto__', 2, null)).toBe('No version of __proto__ answers yet: version 2 will be the first.')
+    expect(activateQuestion('constructor', 2, 1)).toContain('version 2 of constructor will')
+  })
+})
+
+describe('activatedWords', () => {
+  it('says the version is active, then each note', () => {
+    expect(activatedWords(4, [])).toBe('Version 4 is active.')
+    expect(activatedWords(4, ['One.'])).toBe('Version 4 is active. One.')
+    expect(activatedWords(4, ['One.', 'Two.'])).toBe('Version 4 is active. One. Two.')
+  })
+})
+
+describe('refusalLines', () => {
+  it('says the message, then each note, then each problem', () => {
+    expect(refusalLines(409, { message: 'Refused.', notes: ['n1', 'n2'], problems: ['p1'] })).toEqual(['Refused.', 'n1', 'n2', 'p1'])
+    expect(refusalLines(409, { message: 'Refused.', notes: [] })).toEqual(['Refused.'])
+  })
+
+  it('says a problem of the graph in the page\'s words: "connection" where the engine says "edge"', () => {
+    expect(refusalLines(409, { message: 'Refused.', notes: [], problems: ['reply: no edge reaches this node from the trigger'] })).toEqual([
+      'Refused.',
+      'reply: no connection reaches this node from the trigger',
+    ])
+  })
+
+  it('ignores what is not a sentence, and is never silent', () => {
+    expect(refusalLines(500, null)).toEqual(['The version could not be activated.'])
+    expect(refusalLines(409, { message: 5, notes: 'x', problems: [1, 'p'] })).toEqual(['The version could not be activated.', 'p'])
+    expect(refusalLines(0, null)).toEqual(['The version could not be activated.'])
+  })
+
+  it('says an ended session in its own words', () => {
+    expect(refusalLines(419, { message: 'CSRF token mismatch.' })).toEqual(['Your session has ended: reload the page to activate.'])
+    expect(refusalLines(401, null)).toEqual(['Your session has ended: reload the page to activate.'])
+  })
+})
+
+describe('unopenedWords', () => {
+  const draft = { number: 2, state: 'draft' }
+
+  it('says nothing of a version that may be activated: the question opens', () => {
+    expect(unopenedWords(draft, true, null)).toBe('')
+  })
+
+  it('says a version became the active one meanwhile', () => {
+    expect(unopenedWords({ number: 2, state: 'active' }, true, null)).toBe('Version 2 is already active.')
+  })
+
+  it('says the reason the version read again gives', () => {
+    expect(unopenedWords(draft, true, 'A version that calls a model needs a passed evaluation.')).toBe('A version that calls a model needs a passed evaluation.')
+  })
+
+  it('says the permission was taken away, before anything of the version', () => {
+    expect(unopenedWords(draft, false, null)).toBe('You may no longer activate a version.')
+    expect(unopenedWords({ number: 2, state: 'active' }, false, 'Other.')).toBe('You may no longer activate a version.')
+  })
+
+  it('says of the active version that it is, whatever reason stands with it', () => {
+    expect(unopenedWords({ number: 7, state: 'active' }, true, 'Save or discard your edits to activate.')).toBe('Version 7 is already active.')
+  })
+
+  it('says nothing when the version could not be read: the page says that itself', () => {
+    expect(unopenedWords(null, true, null)).toBe('')
+  })
+})
+
+describe('activateGone', () => {
+  it('is false while the button stands: a version not active, for one who may activate', () => {
+    expect(activateGone({ state: 'draft' }, true)).toBe(false)
+    expect(activateGone({ state: 'retired' }, true)).toBe(false)
+  })
+
+  it('is true once the version is the active one, the permission is gone, or the version is', () => {
+    expect(activateGone({ state: 'active' }, true)).toBe(true)
+    expect(activateGone({ state: 'draft' }, false)).toBe(true)
+    expect(activateGone(null, true)).toBe(true)
+  })
+})
+
+describe('VERSIONS_UNREAD', () => {
+  it('is the sentence the card says when the list could not be read again', () => {
+    // Fails without: VERSIONS_UNREAD in versions/activate.ts.
+    expect(VERSIONS_UNREAD).toBe('The versions could not be read again: try once more, or reload the page.')
+  })
+})
+
+describe('documentsParagraph', () => {
+  it('says the documents are behind, then what the version would answer with, as one paragraph', () => {
+    expect(documentsParagraph({ number: 4, documents: { behind: ['documents'], unreadable: [] } })).toBe(
+      'The documents of "documents" have changed at their source since this version was made. Version 4 would answer with the documents it was made with.',
+    )
+    expect(documentsParagraph({ number: 3, documents: { behind: ['a', 'b'], unreadable: ['c'] } })).toBe(
+      'The documents of "a" and "b" have changed at their sources since this version was made. Version 3 would answer with the documents it was made with.',
+    )
+  })
+
+  it('says the library\'s sentence when a base of the library is behind, then what the version would answer with once', () => {
+    expect(documentsParagraph({ number: 3, documents: { behind: [], unreadable: [], library: { behind: ['harbour-office'], gone: [] } } })).toBe(
+      'The documents of "harbour-office" have changed in the library since this version was made. Version 3 would answer with the documents it was made with.',
+    )
+    expect(documentsParagraph({ number: 3, documents: { behind: ['site'], unreadable: [], library: { behind: ['harbour-office'], gone: [] } } })).toBe(
+      'The documents of "site" have changed at their source since this version was made. The documents of "harbour-office" have changed in the library since this version was made. Version 3 would answer with the documents it was made with.',
+    )
+  })
+
+  it('is null when only a base the library lacks, or nothing, is behind', () => {
+    expect(documentsParagraph({ number: 3, documents: { behind: [], unreadable: [], library: { behind: [], gone: ['x'] } } })).toBeNull()
+  })
+
+  it('is null when nothing is behind, whatever cannot be read', () => {
+    expect(documentsParagraph({ number: 4, documents: { behind: [], unreadable: [] } })).toBeNull()
+    expect(documentsParagraph({ number: 4, documents: { behind: [], unreadable: ['c'] } })).toBeNull()
+    expect(documentsParagraph({ number: 4 })).toBeNull()
+  })
+})

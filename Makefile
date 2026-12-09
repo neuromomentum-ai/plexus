@@ -1,0 +1,117 @@
+.PHONY: install test test-l12 test-mariadb test-pgsql test-mysql lint lint-fix shell ui-install ui-build ui-test ui-check ui-e2e docs-shots demo
+
+RUN = docker compose run --rm php
+
+install:
+	docker compose build
+	$(RUN) composer install
+
+test:
+	$(RUN) vendor/bin/phpunit
+
+# The suite against Laravel 12 (Testbench 10), in a copy under the container's /tmp: vendor/ and composer.lock stay as they are.
+test-l12:
+	$(RUN) bash -c 'set -e; rm -rf /tmp/l12 && mkdir /tmp/l12 \
+		&& cp -r composer.json phpunit.xml README.md .gitattributes SECURITY.md CHANGELOG.md CONTRIBUTING.md LICENSE THIRD-PARTY-NOTICES.md Makefile docker-compose.yml .github config database dist docs examples routes src tests workbench /tmp/l12/ && mkdir -p /tmp/l12/resources/dashboard && cp -r resources/views resources/models /tmp/l12/resources/ && cp -r resources/dashboard/src resources/dashboard/playwright.config.ts resources/dashboard/package.json resources/dashboard/package-lock.json /tmp/l12/resources/dashboard/ && cd /tmp/l12 \
+		&& composer require --dev --no-update "orchestra/testbench:^10.0" \
+		&& composer update --no-interaction --prefer-dist --no-progress \
+		&& vendor/bin/phpunit'
+
+# The suite against the mariadb service (MariaDB 11.4, what the first host runs), twice: with the `mariadb` driver and with
+# the `mysql` driver, which a host's config/database.php may use for MariaDB. It fails if either fails. The service is
+# started for this run and removed after it, whatever the result, so `make test` never needs it.
+MARIADB_ENV = -e DB_HOST=mariadb -e DB_PORT=3306 -e DB_DATABASE=plexus_test -e DB_USERNAME=plexus -e DB_PASSWORD=plexus
+
+test-mariadb:
+	docker compose up -d --wait mariadb
+	docker compose run --rm -e DB_CONNECTION=mariadb $(MARIADB_ENV) php vendor/bin/phpunit; \
+		mariadb=$$?; \
+		docker compose run --rm -e DB_CONNECTION=mysql $(MARIADB_ENV) php vendor/bin/phpunit; \
+		mysql=$$?; \
+		docker compose rm --stop --force mariadb; \
+		echo "mariadb driver: exit $$mariadb; mysql driver: exit $$mysql"; \
+		[ $$mariadb -eq 0 ] && [ $$mysql -eq 0 ]
+
+# The suite against the postgres service (PostgreSQL 18). The service is started for this run and removed after it,
+# whatever the result; the target fails if the suite failed.
+PGSQL_ENV = -e DB_CONNECTION=pgsql -e DB_HOST=postgres -e DB_PORT=5432 -e DB_DATABASE=plexus_test -e DB_USERNAME=plexus -e DB_PASSWORD=plexus
+
+test-pgsql:
+	docker compose up -d --wait postgres
+	docker compose run --rm $(PGSQL_ENV) php vendor/bin/phpunit; \
+		pgsql=$$?; \
+		docker compose rm --stop --force postgres; \
+		echo "pgsql: exit $$pgsql"; \
+		exit $$pgsql
+
+# The suite against the mysql service (MySQL 8.4), with the `mysql` driver. The service is started for this run and
+# removed after it, whatever the result; the target fails if the suite failed.
+MYSQL_ENV = -e DB_CONNECTION=mysql -e DB_HOST=mysql -e DB_PORT=3306 -e DB_DATABASE=plexus_test -e DB_USERNAME=plexus -e DB_PASSWORD=plexus
+
+test-mysql:
+	docker compose up -d --wait mysql
+	docker compose run --rm $(MYSQL_ENV) php vendor/bin/phpunit; \
+		mysql=$$?; \
+		docker compose rm --stop --force mysql; \
+		echo "mysql: exit $$mysql"; \
+		exit $$mysql
+
+lint:
+	$(RUN) vendor/bin/pint --test
+
+lint-fix:
+	$(RUN) vendor/bin/pint
+
+shell:
+	$(RUN) bash
+
+# The dashboard's interface (resources/dashboard). Its built files are committed in dist/; a host never needs Node.
+NODE = docker compose run --rm node
+
+ui-install:
+	$(NODE) npm ci
+
+ui-build:
+	$(NODE) npm run build
+
+ui-test:
+	$(NODE) npm test
+
+# Rebuild and fail if dist/ differs from what is committed: a changed, deleted or untracked file all count.
+ui-check: ui-build
+	git status --short -- dist
+	test -z "$$(git status --porcelain -- dist)"
+
+# The browser test (Playwright, in the browser service) against the demo service, which it reaches by name inside the
+# Compose network (the demo installs the dashboard's files into itself as it starts). Always the seeded database,
+# whatever PLEXUS_DEMO_DB the caller's environment holds. The demo is stopped and removed after the run, whatever the
+# result, and the target fails if the test failed. A failed run keeps the demo's log (the server's and the queue worker's
+# output) beside the traces, in resources/dashboard/test-results/demo.log.
+ui-e2e:
+	export PLEXUS_DEMO_DB=; docker compose up -d --wait demo \
+		&& docker compose run --rm browser npx playwright test; \
+		status=$$?; \
+		if [ $$status -ne 0 ]; then \
+			mkdir -p resources/dashboard/test-results; \
+			docker compose logs --no-color demo > resources/dashboard/test-results/demo.log 2>&1; \
+		fi; \
+		docker compose rm --stop --force demo; \
+		exit $$status
+
+# The pictures of the documentation (docs/images/), taken from the seeded demo by e2e/docs-shots.spec.ts, which `make
+# ui-e2e` never runs. Like ui-e2e it starts the demo, runs the one project and removes the demo whatever the result.
+docs-shots:
+	export PLEXUS_DEMO_DB=; docker compose up -d --wait demo \
+		&& docker compose run --rm -e DOCS_SHOTS=1 browser npx playwright test --project=docs-shots; \
+		status=$$?; \
+		docker compose rm --stop --force demo; \
+		exit $$status
+
+# The application to open in your own browser: http://localhost:8010/plexus, with rows to look at (seeded). With
+# `make demo DB=/path/to/file.sqlite` it serves a copy of that SQLite file instead, as it is: the file is mounted
+# read-only and never written, and nothing migrates or seeds the copy. Stop it with ctrl-c; the container is removed
+# after it, so nothing of it stays behind.
+demo:
+	@test -z "$$DB" || test -f "$$DB" || { echo "DB=$$DB is not a file: give the path of a SQLite file." >&2; exit 1; }
+	@test -z "$$DB" || test -r "$$DB" || { echo "DB=$$DB cannot be read: give a SQLite file you may read." >&2; exit 1; }
+	if [ -n "$$DB" ]; then export PLEXUS_DEMO_DB="$$(realpath -- "$$DB")"; else export PLEXUS_DEMO_DB=; fi; docker compose up demo; docker compose rm --stop --force demo

@@ -1,0 +1,253 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\TestCase;
+
+/** What the flow's page reads of "Run now" for one who may press it: what a press would meet, and the day's spend. */
+class RunNowReadTest extends TestCase
+{
+    use RefreshDatabase;
+    use ScheduledFlow;
+
+    protected function defineEnvironment($app)
+    {
+        parent::defineEnvironment($app);
+        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+        $app['config']->set('plexus.queue.connection', 'database');
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Queue::fake();
+        $this->travelTo('2026-12-07 10:00:00');
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+        Gate::define('runPlexus', fn (?Authenticatable $user) => true);
+        $this->app->make(Plexus::class)->actor(fn () => 'ada@example.com');
+    }
+
+    private function read(): array
+    {
+        return $this->getJson('/plexus/api/flows/decide')->assertOk()->json('run_now');
+    }
+
+    /** A run of the flow, started at this instant, with one step that cost this much. */
+    private function spent(string $cost, string $at = 'now', string $by = 'manual', string $status = 'done', string $caller = 'someone'): Run
+    {
+        $started = $at === 'now' ? now('UTC') : now('UTC')->modify($at);
+        $run = $this->queued(['status' => $status, 'triggered_by' => $by, 'caller' => $caller, 'started_at' => $started]);
+        $run->steps()->create(['sequence' => 1, 'node_id' => 'decide', 'type' => 'agent', 'cost_usd' => $cost, 'started_at' => $started]);
+
+        return $run;
+    }
+
+    /** @return array<string, list<array<string, mixed>>> every row of every plexus_ table, in primary key order */
+    private function rows(): array
+    {
+        $tables = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_'))->sort()->values();
+
+        return $tables->mapWithKeys(fn (string $table) => [
+            $table => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(),
+        ])->all();
+    }
+
+    public function test_the_page_reads_what_a_press_would_meet_and_the_days_spend(): void
+    {
+        $this->scheduled([]);
+        $this->flow->update(['settings' => ['budget' => ['day' => 5, 'month' => 50, 'usd_rate' => 0.92, 'currency' => 'EUR']]]);
+        $this->spent('0.30');
+        $this->spent('0.15');
+        $this->spent('9.00', '-1 day');
+        $this->spent('4.00', 'now', 'evaluation');
+
+        $this->assertSame(
+            ['version' => 1, 'calls_model' => true, 'refusal' => null, 'reason' => null, 'spent' => ['amount' => '0.41', 'currency' => 'EUR', 'day' => '5.00', 'partial' => false]],
+            $this->read(),
+        );
+    }
+
+    // Fails without: `$partial = Spend::partial($flow, $day);` in RunNow::spent
+    public function test_the_days_spend_says_whether_it_holds_a_call_with_no_price(): void
+    {
+        $this->scheduled([]);
+        $this->flow->update(['settings' => ['budget' => ['day' => 5, 'month' => 50, 'usd_rate' => 1, 'currency' => 'USD']]]);
+        $this->spent('0.30');
+        $this->spent('0.20', 'now', 'manual', 'failed')->steps()->first()->update(['model' => 'priced-model']);
+
+        $this->assertSame(['amount' => '0.50', 'currency' => 'USD', 'day' => '5.00', 'partial' => false], $this->read()['spent']);
+
+        $this->spent('0.00', 'now', 'manual', 'failed')->steps()->first()->update(['model' => 'unpriced-model', 'cost_usd' => null]);
+
+        $this->assertSame(['amount' => '0.50', 'currency' => 'USD', 'day' => '5.00', 'partial' => true], $this->read()['spent']);
+    }
+
+    public function test_with_no_budget_the_spend_is_in_dollars_and_a_graph_with_no_model_calls_none(): void
+    {
+        $this->scheduled([], [], 'trigger.chat');
+        $this->spent('0.30');
+        $this->spent('0.15');
+
+        $read = $this->read();
+        $this->assertSame(['amount' => '0.45', 'currency' => 'USD', 'day' => null, 'partial' => false], $read['spent']);
+        $this->assertTrue($read['calls_model']);
+
+        // A graph of a chat trigger and an output calls no model.
+        $file = json_decode(file_get_contents(__DIR__.'/../../fixtures/decide.json'), true);
+        $file['version']['graph'] = [
+            'schema' => 1,
+            'nodes' => [['id' => 'start', 'type' => 'trigger.chat'], ['id' => 'done', 'type' => 'output', 'config' => ['text' => 'Hi']]],
+            'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'done']],
+        ];
+        $file['version']['knowledge'] = [];
+        $plain = $this->app->make(Plexus::class)->import($file);
+        $this->flow->update(['active_version_id' => $plain->getKey()]);
+
+        $read = $this->read();
+        $this->assertSame([$plain->number, false], [$read['version'], $read['calls_model']]);
+    }
+
+    public function test_each_refusal_is_read_as_the_route_would_answer_it(): void
+    {
+        $this->scheduled([]);
+        $budget = ['day' => 1, 'month' => 10, 'usd_rate' => 1, 'currency' => 'USD'];
+        $host = null;
+        $this->app->make(Plexus::class)->unableToQueue(function () use (&$host) {
+            return $host;
+        });
+        $states = [
+            'host' => [function () use (&$host) {
+                $host = 'A deploy is under way.';
+            }, function () use (&$host) {
+                $host = null;
+            }],
+            'inactive' => [fn () => $this->flow->update(['active_version_id' => null]), fn () => $this->flow->update(['active_version_id' => $this->version->getKey()])],
+            'queue' => [fn () => config(['plexus.queue.connection' => null, 'queue.default' => 'sync']), fn () => config(['plexus.queue.connection' => 'database'])],
+            'budget' => [
+                fn () => [$this->flow->update(['settings' => ['budget' => $budget]]), $this->spent('5')],
+                fn () => [$this->flow->update(['settings' => []]), DB::table('plexus_steps')->delete(), Run::query()->delete()],
+            ],
+            'unpriced' => [
+                fn () => [$this->flow->update(['settings' => ['budget' => $budget]]), config(['plexus.prices' => []])],
+                fn () => [$this->flow->update(['settings' => []]), config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]])],
+            ],
+            'resting' => [
+                fn () => [$this->flow->update(['settings' => ['breaker' => ['failures' => 5, 'window_minutes' => 5, 'rest_minutes' => 10]]]), Cache::put('plexus:breaker:'.$this->flow->getKey(), ['failures' => [], 'until' => now()->addMinutes(10)->getTimestamp()])],
+                fn () => [$this->flow->update(['settings' => []]), Cache::forget('plexus:breaker:'.$this->flow->getKey())],
+            ],
+            'rate' => [
+                fn () => [$this->flow->update(['settings' => ['limits' => [['name' => 'each', 'max' => 1, 'per_hours' => 1, 'by' => 'caller']]]]), $this->spent('0', 'now', 'manual', 'done', 'dashboard:ada@example.com')],
+                fn () => [$this->flow->update(['settings' => []]), DB::table('plexus_steps')->delete(), Run::query()->delete()],
+            ],
+        ];
+
+        $this->assertNull($this->read()['refusal'], 'Nothing stands in the way to begin with.');
+        foreach ($states as $reason => [$begin, $end]) {
+            $begin();
+            $read = $this->read();
+            $sent = $this->postJson('/plexus/api/flows/decide/runs', ['input' => ['text' => 'Hello']]);
+
+            $this->assertSame($reason, $read['reason'], $reason);
+            $this->assertNotNull($read['refusal'], $reason);
+            $this->assertSame([$sent->json('message'), $sent->json('reason')], [$read['refusal'], $read['reason']], $reason.': the route says what the page read.');
+            $end();
+            $this->assertNull($this->read()['refusal'], $reason.' is lifted.');
+        }
+    }
+
+    public function test_a_closure_that_throws_is_reported_and_read_as_the_hosts_reason(): void
+    {
+        Exceptions::fake();
+        $this->scheduled([]);
+        $this->app->make(Plexus::class)->unableToQueue(fn () => throw new \RuntimeException('The deploy lock is unreadable.'));
+
+        $read = $this->read();
+
+        $this->assertSame(['This host could not say whether a run can be queued now.', 'host', 1], [$read['refusal'], $read['reason'], $read['version']]);
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The deploy lock is unreadable.');
+    }
+
+    public function test_a_fault_that_is_not_the_hosts_is_reported_and_read_as_a_fault_of_its_own(): void
+    {
+        Exceptions::fake();
+        $this->scheduled([]);
+        $this->app->bind(Fences::class, fn () => throw new \RuntimeException('The database is down.'));
+
+        $read = $this->read();
+
+        $this->assertSame(['Whether a run can be queued now could not be read here.', 'fault', 1], [$read['refusal'], $read['reason'], $read['version']]);
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The database is down.');
+    }
+
+    public function test_one_who_may_not_run_is_read_nothing_and_the_host_is_not_asked(): void
+    {
+        $this->scheduled([]);
+        $asked = 0;
+        $this->app->make(Plexus::class)->unableToQueue(function () use (&$asked) {
+            $asked++;
+
+            return null;
+        });
+        Gate::define('runPlexus', fn (?Authenticatable $user) => false);
+        $statements = [];
+        DB::listen(function (QueryExecuted $query) use (&$statements) {
+            $statements[] = $query->sql;
+        });
+
+        $answer = $this->getJson('/plexus/api/flows/decide')->assertOk();
+
+        $this->assertNull($answer->json('run_now'));
+        $this->assertArrayHasKey('run_now', $answer->json());
+        $this->assertSame(0, $asked);
+        $this->assertSame([], array_values(array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_steps'))));
+    }
+
+    public function test_the_read_writes_nothing_and_its_statements_do_not_grow_with_the_runs(): void
+    {
+        $this->scheduled([]);
+        $this->flow->update(['settings' => [
+            'budget' => ['day' => 50, 'month' => 500, 'usd_rate' => 1, 'currency' => 'USD'],
+            'limits' => [['name' => 'each', 'max' => 100, 'per_hours' => 1, 'by' => 'caller']],
+        ]]);
+        $statements = function (): array {
+            $seen = [];
+            $listening = true;
+            DB::listen(function (QueryExecuted $query) use (&$seen, &$listening) {
+                if ($listening) {
+                    $seen[] = $query->sql;
+                }
+            });
+            $this->getJson('/plexus/api/flows/decide')->assertOk();
+            $listening = false;
+
+            return $seen;
+        };
+
+        $this->spent('0.10');
+        $statements();
+        $before = $this->rows();
+        $few = $statements();
+        $this->assertSame($before, $this->rows());
+        foreach (range(1, 29) as $_) {
+            $this->spent('0.10');
+        }
+        $many = $statements();
+
+        $this->assertSame(count($few), count($many), 'The statements do not grow with the runs.');
+        $this->assertSame([], array_values(array_filter($many, fn (string $sql) => ! preg_match('/^\s*select\b/i', $sql))));
+        $this->assertSame('3.00', $this->read()['spent']['amount']);
+    }
+}

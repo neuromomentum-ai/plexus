@@ -1,0 +1,106 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Engine;
+
+use NeuroMomentum\Plexus\Models\Thread;
+use NeuroMomentum\Plexus\Models\Version;
+
+/** The data of one run: its input, what each node put out, and the latest output that was not empty as `last`. */
+final class RunContext
+{
+    /** The conversation this run belongs to, when it has one; the interpreter sets it. */
+    public ?Thread $thread = null;
+
+    /** The version being run, so a node can read its knowledge; the interpreter sets it. */
+    public ?Version $version = null;
+
+    /** The id of the node about to run, so a node can keep state of its own; the interpreter sets it. */
+    public ?string $nodeId = null;
+
+    /** When the run must end, as a microtime(true) value, or null for no limit; a model node reads it to bound its call. */
+    public ?float $deadline = null;
+
+    private array $data;
+
+    /** What the node about to run read from the run, for its step to keep. */
+    private array $given = [];
+
+    public function __construct(array $input)
+    {
+        $this->data = ['input' => $input, 'nodes' => [], 'last' => []];
+    }
+
+    /** Reads a dot path such as 'input.text' or 'nodes.decide.structured.kind'. */
+    public function get(string $path, mixed $default = null): mixed
+    {
+        $value = $this->data;
+
+        foreach (explode('.', $path) as $segment) {
+            if (! is_array($value) || ! array_key_exists($segment, $value)) {
+                return $default;
+            }
+            $value = $value[$segment];
+        }
+
+        return $value;
+    }
+
+    /** Writes a dot path, making the levels on the way; a node keeps its own state under `visits`, `feedback`, `asked` and `loaded`. */
+    public function set(string $path, mixed $value): void
+    {
+        $target = &$this->data;
+        foreach (explode('.', $path) as $segment) {
+            if (! isset($target[$segment]) || ! is_array($target[$segment])) {
+                $target[$segment] = [];
+            }
+            $target = &$target[$segment];
+        }
+        $target = $value;
+    }
+
+    public function forget(string $path): void
+    {
+        $segments = explode('.', $path);
+        $last = array_pop($segments);
+        $target = &$this->data;
+        foreach ($segments as $segment) {
+            if (! isset($target[$segment]) || ! is_array($target[$segment])) {
+                return;
+            }
+            $target = &$target[$segment];
+        }
+        unset($target[$last]);
+    }
+
+    /**
+     * Records what a node put out. A node with no output (a condition only chooses a port) leaves `last`
+     * as it was, so "decide, then route, then say {{ last.text }}" still reads the decision.
+     */
+    public function put(string $nodeId, array $output): void
+    {
+        $this->data['nodes'][$nodeId] = $output;
+        if ($output !== []) {
+            $this->data['last'] = $output;
+        }
+    }
+
+    /** Records what the running node read from the run; a node calls it before anything that can throw, so a failed step has it. */
+    public function given(array $input): void
+    {
+        $this->given = $input;
+    }
+
+    /** What the node gave, once: the interpreter takes it after the node and before the next one. */
+    public function taken(): array
+    {
+        $given = $this->given;
+        $this->given = [];
+
+        return $given;
+    }
+
+    public function all(): array
+    {
+        return $this->data;
+    }
+}

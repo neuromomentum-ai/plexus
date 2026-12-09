@@ -1,0 +1,326 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/jetbrains-mono';
+/* Vue Flow's own rules, without its theme, in a layer so the utilities and the graph's rules below win over them. */
+@import '@vue-flow/core/dist/style.css' layer(components);
+
+@theme {
+  --color-ground: #fafafa;
+  --color-surface: #ffffff;
+  --color-ink: #18181b;
+  --color-muted: #52525b;
+  --color-line: #e4e4e7;
+  --color-line-strong: #a1a1aa;
+  --color-accent: #c8260a;
+  --color-pass: #15803d;
+  --color-fail: #b91c1c;
+  --color-warn: #b45309;
+  --color-badge: #f4f4f5;
+  --color-fail-tint: #fef2f2;
+  --color-fail-line: #fecaca;
+  --color-fail-ink: #991b1b;
+  --color-pass-tint: #f0fdf4;
+  --color-pass-line: #bbf7d0;
+  --color-pass-ink: #166534;
+  --color-warn-tint: #fffbeb;
+  --color-warn-line: #fde68a;
+  --color-warn-ink: #92400e;
+  --color-miss: #7c2d12;
+  --color-card-line: #a1a1aa;
+  --color-port: #52525b;
+  --color-edge: #71717a;
+  --color-edge-lit: #c8260a;
+  --color-ring-tint: rgb(200 38 10 / 0.14);
+  /* The halo of the dot a dragged line ends in: the accent, a little stronger than a ring's tint. */
+  --color-end-halo: rgb(200 38 10 / 0.18);
+  --color-grid: #d4d4d8;
+  /* What the reader chose in a list: neutral, since a failure's tint would say something went wrong. */
+  --color-selected: #f4f4f5;
+  --shadow-card: 0 1px 2px rgb(24 24 27 / 0.08);
+
+  /* The frame: one side gutter for the header and the page (px-gutter), and the widest a page's frame grows (max-w-frame). */
+  --spacing-gutter: clamp(16px, 2.5vw, 40px);
+  --container-frame: 1760px;
+
+  --font-sans: 'Instrument Sans Variable', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  /* A heading focused by the page itself, after a change of page or a choice: out of the tab order, so no keyboard reaches it. */
+  [tabindex='-1']:focus {
+    outline: none;
+  }
+}
+
+@layer components {
+  /* The primary action, filled with ink: "Show", "Open", and the links that open the canvas, which look like buttons. */
+  .primary-action {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--color-ink);
+    border-radius: 0.5rem;
+    background: var(--color-ink);
+    color: var(--color-surface);
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+  }
+}
+
+/* A long text opened wide: a modal dialog as wide as the window allows, up to 1100 px, and as high; a narrow window gives it the whole window. */
+@layer components {
+  .wide-editor {
+    margin: auto;
+    padding: 0;
+    width: min(100vw - 2rem, 1100px);
+    max-width: none;
+    height: calc(100dvh - 2rem);
+    max-height: none;
+    border: 1px solid var(--color-line-strong);
+    border-radius: 0.75rem;
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  .wide-editor::backdrop {
+    background: rgb(24 24 27 / 0.6);
+  }
+
+  @media (max-width: 767.98px) {
+    .wide-editor {
+      width: 100vw;
+      height: 100dvh;
+      border: 0;
+      border-radius: 0;
+    }
+  }
+
+  /* The page behind a modal dialog does not scroll. */
+  html:has(.wide-editor:modal),
+  html:has(.new-flow:modal) {
+    overflow: hidden;
+  }
+}
+
+/* What Vue Flow draws itself, which no utility reaches: connections, ports and the small map. */
+@layer components {
+  .plexus-graph .vue-flow__edge-path {
+    stroke: var(--color-edge);
+    stroke-width: 1.5;
+  }
+
+  .plexus-graph .vue-flow__edge.is-muted .vue-flow__edge-path {
+    stroke: var(--color-line-strong);
+  }
+
+  .plexus-graph .vue-flow__edge.is-lit .vue-flow__edge-path {
+    stroke: var(--color-edge-lit);
+    stroke-width: 2;
+  }
+
+  /* A connection back carries its port's name on its run back, lit with the line when the run took it. */
+  .plexus-graph .vue-flow__edge-text {
+    fill: var(--color-muted);
+    font-family: var(--font-mono);
+  }
+
+  .plexus-graph .vue-flow__edge-textbg {
+    fill: var(--color-surface);
+  }
+
+  .plexus-graph .vue-flow__edge.is-lit .vue-flow__edge-text {
+    fill: var(--color-accent);
+  }
+
+  /* The connection into the node at work flows toward it; with reduced motion it stays a still dashed line. */
+  .plexus-map .vue-flow__edge.is-flowing .vue-flow__edge-path {
+    stroke-dasharray: 8 6;
+    animation: plexus-flow 0.9s linear infinite;
+  }
+
+  /* The node at work's halo pulses; with reduced motion it stays lit. */
+  .plexus-at-work {
+    animation: plexus-pulse 1.6s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .plexus-map .vue-flow__edge.is-flowing .vue-flow__edge-path,
+    .plexus-at-work {
+      animation: none;
+    }
+  }
+
+  @keyframes plexus-flow {
+    to {
+      stroke-dashoffset: -14;
+    }
+  }
+
+  @keyframes plexus-pulse {
+    0%,
+    100% {
+      opacity: 0.45;
+    }
+
+    50% {
+      opacity: 1;
+    }
+  }
+
+  /* On the map a line keeps its width however small the graph is drawn. */
+  .plexus-map .vue-flow__edge-path {
+    vector-effect: non-scaling-stroke;
+    stroke-width: 1;
+  }
+
+  .plexus-map .vue-flow__edge.is-lit .vue-flow__edge-path {
+    stroke-width: 2.5;
+  }
+
+  .plexus-graph .vue-flow__handle {
+    width: 8px;
+    height: 8px;
+    min-width: 0;
+    min-height: 0;
+    border: 1.5px solid var(--color-port);
+    border-radius: 50%;
+    background: var(--color-surface);
+  }
+
+  .plexus-map .vue-flow__handle {
+    visibility: hidden;
+  }
+
+  /* A card's own handle takes no drag of its own: only a port's handle is dragged from. */
+  .plexus-graph .vue-flow__handle.target {
+    cursor: default;
+  }
+
+  /* The line a connection is dragged with: the accent a chosen card is ringed in, dashed. */
+  .plexus-graph .vue-flow__connection-path {
+    stroke: var(--color-accent);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+  }
+
+  /* Over a card that refuses the port, a connection's grey, thinner: letting go there connects nothing. */
+  .plexus-graph.is-refusing .vue-flow__connection-path {
+    stroke: var(--color-edge);
+    stroke-width: 1.5;
+    stroke-dasharray: 5 4;
+  }
+
+  /* Over the port's own card no line is drawn: the card is grey and dashed already, with its sign and its note. */
+  .plexus-graph.is-over-own .vue-flow__connection-path {
+    display: none;
+  }
+
+  .plexus-graph .vue-flow__minimap {
+    margin: 16px;
+    padding: 8px;
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* A small drawing is better without the map of the whole, which would cover too much of it. */
+  @container drawing (max-width: 639.98px) {
+    .plexus-graph .vue-flow__minimap {
+      display: none;
+    }
+  }
+
+  .plexus-graph .vue-flow__minimap svg {
+    display: block;
+  }
+
+  .plexus-graph .vue-flow__minimap-node {
+    fill: var(--color-line-strong);
+    stroke: none;
+  }
+
+  /* The line beside a trigger is no card of the flow: the small map draws a shape for each card and none for it. */
+  .plexus-graph .vue-flow__minimap-node.plexus-minimap-skip {
+    display: none;
+  }
+
+  /* Everything but the part on screen is veiled; the part on screen is outlined in the accent. */
+  .plexus-graph .vue-flow__minimap-mask {
+    fill: rgb(255 255 255 / 0.6);
+    stroke: var(--color-accent);
+    stroke-width: 1.2;
+    vector-effect: non-scaling-stroke;
+  }
+}
+
+/* Outside the layers on purpose: a text utility (text-ink, text-muted) is in a layer and must not win over the hover. */
+a:hover {
+  color: var(--color-accent);
+}
+
+/* A link that looks like the primary action keeps its colour under the pointer: the accent on ink would not read. */
+a.primary-action:hover {
+  color: var(--color-surface);
+}
+
+/* While a connection is dragged each card's own target handle covers the whole card, so a drop anywhere on it is a drop on
+   the handle. `top` needs `!important` because the card sets an inline `top` on that handle; `left` does not. These rules
+   need not stand outside the layers (Vue Flow's CSS is imported into the components layer, so they would win there too);
+   they are left where they were put. */
+.plexus-graph.is-connecting .vue-flow__handle.target.connectable {
+  top: 0 !important;
+  left: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  transform: none;
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: crosshair;
+}
+
+/* The card it would connect to, ringed and tinted as a chosen card is. */
+.plexus-graph.is-connecting .vue-flow__handle.target.vue-flow__handle-valid {
+  border-color: var(--color-accent);
+  background: var(--color-ring-tint);
+}
+
+/* Where the line meets that card, on its left edge at the height its handle stands unstretched (`--plexus-end-y`, set by
+   NodeCard.vue): a dot of the accent, r 6.5 with a white stroke of 2, in a halo to r 13. Placed from inside the handle's
+   2 px border. */
+.plexus-graph.is-connecting .vue-flow__handle.target.vue-flow__handle-valid::before {
+  content: '';
+  position: absolute;
+  left: calc(-2px - 5.5px);
+  top: calc(var(--plexus-end-y, 0px) - 2px - 5.5px);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 7.5px var(--color-end-halo);
+  pointer-events: none;
+}

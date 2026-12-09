@@ -1,0 +1,197 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { flowPageTitle, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, scrollFor } from './navigation'
+
+describe('leaveQuestion', () => {
+  it("asks, with the version's number, when something is edited and the page is not going on by its own", () => {
+    expect(leaveQuestion({ edited: true, own: false, number: 3 })).toBe('Leave without saving? Your edits to version 3 are not stored.')
+  })
+
+  it('does not ask when nothing is edited, or when the page moves itself after a save', () => {
+    expect(leaveQuestion({ edited: false, own: false, number: 3 })).toBeNull()
+    expect(leaveQuestion({ edited: true, own: true, number: 3 })).toBeNull()
+    expect(leaveQuestion({ edited: false, own: true, number: 3 })).toBeNull()
+  })
+})
+
+const at = (name: string, params: Record<string, string> = {}) => ({ name, params })
+
+describe('flowPageTitle', () => {
+  it("titles a flow's own page by the flow's name, as its heading says it", () => {
+    expect(flowPageTitle('fences', 'Fenced')).toBe('The fences of Fenced · Plexus')
+    expect(flowPageTitle('settings-changes', 'Fenced')).toBe('Changes of the settings of Fenced · Plexus')
+    expect(flowPageTitle('cases', 'Cased')).toBe('The cases of Cased · Plexus')
+    expect(flowPageTitle('case-set', 'Cased')).toBe("Runs, groups and judge of Cased's cases · Plexus")
+    expect(flowPageTitle('case-changes', 'Cased')).toBe('Changes of the cases of Cased · Plexus')
+    expect(flowPageTitle('conversations', 'Assistant')).toBe('The conversations of Assistant · Plexus')
+  })
+})
+
+describe('pageTitle', () => {
+  it.each([
+    [at('flows'), 'Flows · Plexus'],
+    [at('versions', { slug: 'decide' }), 'Versions · Plexus'],
+    [at('canvas', { slug: 'decide', number: '2' }), 'Version 2 · Plexus'],
+    [at('fences', { slug: 'decide' }), 'The fences of decide · Plexus'],
+    [at('settings-changes', { slug: 'decide' }), 'Changes of the settings of decide · Plexus'],
+    [at('cases', { slug: 'decide' }), 'The cases of decide · Plexus'],
+    [at('case-set', { slug: 'decide' }), "Runs, groups and judge of decide's cases · Plexus"],
+    [at('case-changes', { slug: 'decide' }), 'Changes of the cases of decide · Plexus'],
+    [at('case', { slug: 'decide', id: 'answering-2' }), 'The case answering-2 · Plexus'],
+    [at('case-new', { slug: 'decide' }), 'A new case · Plexus'],
+    [at('conversations', { slug: 'assistant' }), 'The conversations of assistant · Plexus'],
+    [at('conversation', { id: '8f3cb2aa-0000-4000-8000-000000000a91' }), 'A conversation · Plexus'],
+    [at('runs'), 'Runs · Plexus'],
+    [at('run', { id: '12' }), 'Run 12 · Plexus'],
+    [at('evaluations'), 'Evaluations · Plexus'],
+    [at('evaluation', { id: '3' }), 'Evaluation 3 · Plexus'],
+    [at('play', { id: '3', result: '40' }), 'Evaluation 3 · Plexus'],
+    [at('skills'), 'Skills · Plexus'],
+    [at('skill', { name: 'draft-message' }), 'draft-message · Plexus'],
+    [at('skill-new'), 'New skill · Plexus'],
+    [at('skill-edit', { name: 'draft-message' }), 'Edit draft-message · Plexus'],
+    [at('knowledge'), 'Knowledge · Plexus'],
+    [at('knowledge-base', { name: 'harbour-office' }), 'harbour-office · Plexus'],
+    [at('knowledge-new'), 'New knowledge base · Plexus'],
+    [at('knowledge-edit', { name: 'harbour-office' }), 'Edit harbour-office · Plexus'],
+    [at('knowledge-document-new', { name: 'harbour-office' }), 'New document · Plexus'],
+    [at('knowledge-document-edit', { name: 'harbour-office', id: '7' }), 'Edit a document · Plexus'],
+    [at('components'), 'Components · Plexus'],
+    [at('settings'), 'Settings · Plexus'],
+    [at('settings-history'), 'Changes of the settings · Plexus'],
+    [at('not-found', { pathMatch: 'no' }), 'Not found · Plexus'],
+  ])('titles %o as %s', (route, title) => {
+    expect(pageTitle(route)).toBe(title)
+  })
+
+  it('titles a route it does not know as not found', () => {
+    expect(pageTitle({ name: undefined, params: {} })).toBe('Not found · Plexus')
+  })
+})
+
+describe('markOf', () => {
+  it('marks a section as the page on its own page, and as the place on a page under it', () => {
+    expect(markOf('/runs', '/runs')).toBe('page')
+    expect(markOf('/runs/12', '/runs')).toBe('true')
+    expect(markOf('/runsx', '/runs')).toBeUndefined()
+    expect(markOf('/flows/assistant/conversations', '/flows')).toBe('true')
+  })
+
+  it("marks Flows on a conversation's page, a page of a flow's", () => {
+    expect(markOf('/conversations/8f3cb2aa-0000-4000-8000-000000000a91', '/flows')).toBe('true')
+    expect(markOf('/conversations/8f3cb2aa-0000-4000-8000-000000000a91', '/runs')).toBeUndefined()
+  })
+})
+
+describe('frameOf', () => {
+  it('gives the whole window to a route whose meta asks for it', () => {
+    expect(frameOf({ frame: 'full' })).toBe('full')
+  })
+
+  it('gives every other route the bounded frame', () => {
+    expect(frameOf({})).toBe('bounded')
+    expect(frameOf({ frame: 'wide' })).toBe('bounded')
+    expect(frameOf({ frame: ['full'] })).toBe('bounded')
+  })
+})
+
+describe('onlyPlayChanged', () => {
+  it('is true when the play changes within one evaluation', () => {
+    expect(onlyPlayChanged(at('play', { id: '3', result: '41' }), at('play', { id: '3', result: '40' }))).toBe(true)
+    expect(onlyPlayChanged(at('play', { id: '3', result: '41' }), at('evaluation', { id: '3' }))).toBe(true)
+  })
+
+  it('is false for another evaluation or another page', () => {
+    expect(onlyPlayChanged(at('play', { id: '4', result: '41' }), at('play', { id: '3', result: '40' }))).toBe(false)
+    expect(onlyPlayChanged(at('run', { id: '3' }), at('play', { id: '3', result: '40' }))).toBe(false)
+    expect(onlyPlayChanged(at('evaluation', { id: '3' }), at('evaluations'))).toBe(false)
+  })
+})
+
+describe('inPlace', () => {
+  it('is true when only the play of one evaluation changes', () => {
+    expect(inPlace(at('play', { id: '3', result: '41' }), at('evaluation', { id: '3' }))).toBe(true)
+  })
+
+  it('is true when the versions page of one flow changes only its query, the pair compared', () => {
+    expect(inPlace(at('versions', { slug: 'support' }), at('versions', { slug: 'support' }))).toBe(true)
+  })
+
+  it('is false when only the query of Runs changes: another filter or page of runs starts at the top', () => {
+    expect(inPlace(at('runs'), at('runs'))).toBe(false)
+  })
+
+  it('is false when only the query of Evaluations changes', () => {
+    expect(inPlace(at('evaluations'), at('evaluations'))).toBe(false)
+  })
+
+  it('is false for the versions page of another flow, or another page', () => {
+    expect(inPlace(at('versions', { slug: 'support' }), at('versions', { slug: 'sketch' }))).toBe(false)
+    expect(inPlace(at('versions', { slug: 'support' }), at('canvas', { slug: 'support', number: '2' }))).toBe(false)
+    expect(inPlace(at('canvas', { slug: 'support', number: '2' }), at('versions', { slug: 'support' }))).toBe(false)
+  })
+})
+
+describe('scrollFor', () => {
+  it('keeps the position when only the pair of versions compared changes', () => {
+    expect(scrollFor(at('versions', { slug: 'support' }), at('versions', { slug: 'support' }), null)).toBe(false)
+  })
+
+  it('goes back to the saved position on back and forward on the versions page too', () => {
+    expect(scrollFor(at('versions', { slug: 'support' }), at('versions', { slug: 'support' }), { left: 0, top: 900 })).toEqual({ left: 0, top: 900 })
+  })
+
+  it('goes to the top for the versions page of another flow', () => {
+    expect(scrollFor(at('versions', { slug: 'support' }), at('versions', { slug: 'sketch' }), null)).toEqual({ top: 0 })
+  })
+
+  it('goes back to the saved position on back and forward', () => {
+    expect(scrollFor(at('runs'), at('run', { id: '1' }), { left: 0, top: 640 })).toEqual({ left: 0, top: 640 })
+  })
+
+  it('keeps the position when only the play changes', () => {
+    expect(scrollFor(at('play', { id: '3', result: '41' }), at('play', { id: '3', result: '40' }), null)).toBe(false)
+  })
+
+  it('goes to the top otherwise', () => {
+    expect(scrollFor(at('run', { id: '9' }), at('play', { id: '3', result: '40' }), null)).toEqual({ top: 0 })
+  })
+})
+
+describe('focusHeading', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('focuses the page heading, which a click or a tab does not reach', async () => {
+    document.body.innerHTML = '<main><h1>Runs</h1></main>'
+
+    await focusHeading(document.querySelector('main')!)
+
+    const heading = document.querySelector('h1')!
+    expect(document.activeElement).toBe(heading)
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('focuses a heading that appears later, when it appears', async () => {
+    document.body.innerHTML = '<main><p>Reading…</p></main>'
+    const main = document.querySelector('main')!
+
+    const done = focusHeading(main)
+    main.insertAdjacentHTML('beforeend', '<h1>Run 4</h1>')
+    await done
+
+    expect(document.activeElement).toBe(document.querySelector('h1'))
+  })
+
+  it('gives up on a heading when the reader has gone on', async () => {
+    document.body.innerHTML = '<main><p>Reading…</p></main>'
+    const main = document.querySelector('main')!
+
+    const first = focusHeading(main)
+    const second = focusHeading(main)
+    main.insertAdjacentHTML('beforeend', '<h1>Flows</h1>')
+    await Promise.all([first, second])
+
+    expect(document.activeElement).toBe(document.querySelector('h1'))
+  })
+})

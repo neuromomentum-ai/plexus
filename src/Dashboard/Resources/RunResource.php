@@ -1,0 +1,309 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Dashboard\Resources;
+
+use Carbon\CarbonInterface;
+use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Step;
+use NeuroMomentum\Plexus\Models\Thread;
+use NeuroMomentum\Plexus\Queued\Config;
+use NeuroMomentum\Plexus\Skills\Loads;
+use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PositiveInt;
+
+/**
+ * A run as the dashboard shows it. Read, never written; and what is stored is data, not a shape to trust: a run's
+ * input or output may be null, empty or lack what the page looks for, and then there is nothing to show, not an error.
+ */
+final class RunResource
+{
+    private const CUT = 200;
+
+    /**
+     * The list's row. It needs the run's flow and version loaded, and of the run only the columns it shows and its
+     * input and output; it never reads a step. Whether a step called a model comes as `called_model` from the list's
+     * own query, or from the steps when they are loaded.
+     *
+     * @return array<string, mixed>
+     */
+    public function summary(Run $run): array
+    {
+        $input = $run->input;
+        $output = $run->output;
+
+        return [
+            'id' => $run->getKey(),
+            'status' => $run->status,
+            'failure' => $run->failure,
+            'flow' => ['slug' => $run->flow->slug, 'name' => $run->flow->name],
+            'version' => ['id' => $run->version->getKey(), 'number' => $run->version->number, 'hash' => $run->version->hash],
+            'triggered_by' => $run->triggered_by,
+            'started_at' => EvaluationResource::date($run->started_at),
+            'duration_ms' => $run->duration_ms,
+            'cost_usd' => $run->cost_usd,
+            'asked' => self::words($input),
+            'answered' => self::words($output),
+            'ended_at' => self::endedAt($output),
+            // A run whose cost is null called no model, or called one with no price: this tells the two apart.
+            'called_model' => $run->relationLoaded('steps')
+                ? $run->steps->contains(fn (Step $step) => $step->model !== null)
+                : (bool) $run->getAttribute('called_model'),
+            'expired' => self::readsExpired($run),
+        ];
+    }
+
+    /**
+     * Whether a run reads as expired: one already closed as expired, or one still `queued` that has waited the minutes
+     * or more, by the rule of `Run::expired()` and the server's clock. Said, never done: the row is left as it is. It
+     * reads only the status, the failure and the start, which the list already holds.
+     */
+    public static function readsExpired(Run $run): bool
+    {
+        if ($run->status === 'failed') {
+            return $run->failure === 'expired';
+        }
+
+        return $run->status === 'queued'
+            && $run->started_at !== null
+            && $run->started_at->lessThanOrEqualTo(now()->subMinutes(Config::expireMinutes()));
+    }
+
+    /**
+     * The summary and what the page of one run shows. Its steps are one query and the evaluation link at most two.
+     *
+     * @return array<string, mixed>
+     */
+    public function detail(Run $run): array
+    {
+        $output = $run->output;
+        $allowed = self::turnsAllowed($run->version->graph);
+        $abandoned = self::abandoned($run);
+        // Being played: running, and not for longer than a run is let run. An abandoned run says no time at work.
+        $played = $run->status === 'running' && ! $abandoned;
+
+        return $this->summary($run) + [
+            'finished_at' => EvaluationResource::date($run->finished_at),
+            'input' => $run->input,
+            'output' => $output,
+            'error' => $run->error,
+            // The engine's rule: only true is the flow's own words; a key of any other value is not; none is not known.
+            'fixed' => is_array($output) && array_key_exists('fixed', $output) ? $output['fixed'] === true : null,
+            'caller' => $run->caller,
+            'tag' => $run->tag,
+            'thread_id' => $run->thread_id,
+            'thread' => $run->thread_id === null ? null : [
+                'id' => $run->thread_id,
+                // Null when the thread's row is gone, or it holds no key.
+                'key' => Thread::query()->whereKey($run->thread_id)->value('thread_key'),
+                'runs' => self::ofThread($run->thread_id, withStart: true),
+            ],
+            'evaluation' => $this->evaluation($run),
+            'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played))->all(),
+            'queued_at' => EvaluationResource::date($run->queued_at),
+            // Until when a waiting run may wait: the rule of `Run::inQueue()`, said as a time.
+            'expires_at' => $run->status === 'queued' && $run->started_at !== null
+                ? EvaluationResource::date($run->started_at->copy()->addMinutes(Config::expireMinutes()))
+                : null,
+            // What closing it would store; a run already closed carries it in `error`.
+            'expired_error' => $run->status === 'queued' && self::readsExpired($run) ? Run::expiredSentence() : null,
+            // How long a run being played has run so far, by the server's clock, so a page need not trust its own.
+            'running_ms' => $played ? self::since($run->started_at) : null,
+            'abandoned' => $abandoned,
+        ];
+    }
+
+    /**
+     * The runs of a thread, oldest first, in one query: where each ended is read from its stored output as the
+     * list reads it. A thread whose row is gone still has the runs that carry its id.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function ofThread(string $threadId, bool $withStart = false): array
+    {
+        return Run::query()
+            ->where('thread_id', $threadId)
+            ->select(['id', 'status', 'started_at', 'output'])
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Run $run) => ['id' => $run->getKey(), 'status' => $run->status]
+                + ($withStart ? ['started_at' => EvaluationResource::date($run->started_at)] : [])
+                + ['ended_at' => self::endedAt($run->output)])
+            ->all();
+    }
+
+    /** Where a run ended, as its stored output says; null when it does not. */
+    public static function endedAt(mixed $output): ?string
+    {
+        return is_array($output) && is_string($output['ended_at'] ?? null) ? $output['ended_at'] : null;
+    }
+
+    /** The text of an input or an output, cut by characters; null when there is none or it is not text. */
+    private static function words(mixed $stored): ?string
+    {
+        $text = is_array($stored) ? ($stored['text'] ?? null) : null;
+
+        if (! is_string($text)) {
+            return null;
+        }
+
+        return mb_strlen($text) > self::CUT ? mb_substr($text, 0, self::CUT).'…' : $text;
+    }
+
+    /**
+     * The result that names this run says which case and run index it played; a run on an evaluation's thread that
+     * no result names (an earlier turn) names the evaluation alone.
+     *
+     * @return array{id: int, case_id: string|null, run_index: int|null, result_id: int|null}|null
+     */
+    private function evaluation(Run $run): ?array
+    {
+        $result = EvaluationResult::query()->where('plexus_run_id', $run->getKey())->orderBy('id')->first();
+
+        if ($result !== null) {
+            return [
+                'id' => $result->evaluation_id,
+                'case_id' => $result->case_id,
+                'run_index' => $result->run_index,
+                'result_id' => $result->getKey(),
+            ];
+        }
+
+        $meta = $run->thread_id === null ? null : Thread::query()->find($run->thread_id)?->meta;
+        $id = is_array($meta) ? ($meta['evaluation'] ?? null) : null;
+
+        return is_int($id) ? ['id' => $id, 'case_id' => null, 'run_index' => null, 'result_id' => null] : null;
+    }
+
+    /**
+     * @param  array<string, int>  $allowed  the model turns each agent node of the run's version is allowed, by node id
+     * @return array<string, mixed>
+     */
+    private function step(Step $step, array $allowed, bool $played): array
+    {
+        return [
+            'sequence' => $step->sequence,
+            'node_id' => $step->node_id,
+            'type' => $step->type,
+            'port' => $step->port,
+            'duration_ms' => $step->duration_ms,
+            'cost_usd' => $step->cost_usd,
+            'provider' => $step->provider,
+            'model' => $step->model,
+            'input_tokens' => (int) $step->input_tokens,
+            'output_tokens' => (int) $step->output_tokens,
+            'cache_read_tokens' => (int) $step->cache_read_tokens,
+            'cache_write_tokens' => (int) $step->cache_write_tokens,
+            'input' => $step->input,
+            'output' => $step->output,
+            'error' => $step->error,
+            'failure' => $step->failure,
+            'loaded_skills' => self::loadedSkills($step->output),
+            'turns' => self::turns($step, $allowed[$step->node_id] ?? null),
+            'kept_skills' => self::keptSkills($step),
+            // The step at work: one not yet finished of a run being played. A step left unfinished by a run that
+            // ended otherwise is not at work, and says no time.
+            'running_ms' => $played && $step->finished_at === null ? self::since($step->started_at) : null,
+        ];
+    }
+
+    /**
+     * Whether a run reads as abandoned: still running, but started the abandoned minutes ago or more, by the rule of
+     * `Run::scopeInFlight()` and the server's clock. No worker plays it any more; nothing is written to its row.
+     */
+    private static function abandoned(Run $run): bool
+    {
+        return $run->status === 'running'
+            && $run->started_at !== null
+            && $run->started_at->lessThanOrEqualTo(now()->subMinutes(PositiveInt::of(app(Options::class)->get('abandoned_minutes')) ?? 15));
+    }
+
+    /** The milliseconds from a time to now, by the server's clock: never less than nothing, and null for no time. */
+    private static function since(?CarbonInterface $from): ?int
+    {
+        return $from === null ? null : max(0, now()->getTimestampMs() - $from->getTimestampMs());
+    }
+
+    /**
+     * The model turns each agent node of a version's graph is allowed: its `max_steps`, 1 when it has none. A node
+     * whose `max_steps` is not what a config may hold is left out, and so is anything that is not an agent node.
+     *
+     * @return array<string, int>
+     */
+    private static function turnsAllowed(mixed $graph): array
+    {
+        $allowed = [];
+        foreach (is_array($graph) && is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [] as $node) {
+            if (! is_array($node) || ($node['type'] ?? null) !== 'agent' || ! is_string($node['id'] ?? null)) {
+                continue;
+            }
+
+            $steps = is_array($node['config'] ?? null) ? ($node['config']['max_steps'] ?? 1) : 1;
+            if (is_int($steps) && $steps >= 1) {
+                $allowed[$node['id']] = $steps;
+            }
+        }
+
+        return $allowed;
+    }
+
+    /**
+     * The model turns an agent's step took, as its output recorded them, of those its node is allowed; null of a step
+     * that recorded none (one stored before they were recorded, or made by a caller that does not count them) and of
+     * a step of another type, whose `turns` would be its own. `allowed` is null when the run's version does not hold
+     * the step's node as an agent. `at_limit`: the last turn it was allowed called a tool, so no turn was left to run
+     * it; never of a node allowed one turn, which reports a called tool to the flow by design.
+     *
+     * @return array{taken: int, allowed: int|null, at_limit: bool}|null
+     */
+    private static function turns(Step $step, ?int $allowed): ?array
+    {
+        $output = $step->output;
+        $taken = is_array($output) ? ($output['turns'] ?? null) : null;
+        if ($step->type !== 'agent' || ! is_int($taken) || $taken < 1) {
+            return null;
+        }
+
+        return [
+            'taken' => $taken,
+            'allowed' => $allowed,
+            'at_limit' => $allowed !== null && $allowed >= 2 && $taken >= $allowed && ($output['finish'] ?? null) === 'tool_calls',
+        ];
+    }
+
+    /**
+     * The skills a step loaded, in the order first loaded, each once; what is stored is not trusted, so a step whose
+     * output is odd loaded nothing.
+     *
+     * @return list<string>
+     */
+    private static function loadedSkills(mixed $output): array
+    {
+        return Loads::of(is_array($output) ? ($output['tool_calls'] ?? null) : null);
+    }
+
+    /**
+     * The skills an agent was given from earlier turns of its thread: the names its stored input's messages carry as
+     * `loaded`, in the order first met, each once. Only an agent is sent them, and only on its assistant messages: a
+     * node of another type on a host's history builder may record such a key and is sent nothing for it. Anything
+     * odd gives none.
+     *
+     * @return list<string>
+     */
+    private static function keptSkills(Step $step): array
+    {
+        $input = $step->input;
+        $messages = $step->type === 'agent' && is_array($input) ? ($input['messages'] ?? null) : null;
+        $kept = [];
+        foreach (is_array($messages) ? $messages : [] as $message) {
+            $loaded = is_array($message) && ($message['role'] ?? null) === 'assistant' ? ($message['loaded'] ?? null) : null;
+            foreach (is_array($loaded) ? $loaded : [] as $name) {
+                if (is_string($name) && ! in_array($name, $kept, true)) {
+                    $kept[] = $name;
+                }
+            }
+        }
+
+        return $kept;
+    }
+}

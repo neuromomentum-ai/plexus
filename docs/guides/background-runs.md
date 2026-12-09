@@ -1,0 +1,138 @@
+# Background runs
+
+This page describes how a flow runs in the background: `Plexus::queue()` and the queued run it stores, the console command that asks for one, and the queue worker that plays that run and the evaluations started in the dashboard. It is for the developer who deploys an application that uses Plexus.
+
+## Running a flow in the background
+
+`Plexus::run()` plays a flow inside the process that calls it, and the caller waits for it. `Plexus::queue()` asks for the same play on your application's queue: it stores the run, hands one job to the queue and returns the row at once, and a worker plays it later. It is for work that nobody waits for. It needs the migration `2026_12_04_000001_add_queued_at_and_request_key_to_plexus_runs` (see [Requirements and install](../reference/installation.md)) and a worker (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)).
+
+The dashboard's "Run now" (see [Running a flow now](dashboard.md)) is one more way of asking for the same thing: it stores a run of the flow's active version as `manual`, with the caller `dashboard:{name}` (`dashboard` when nobody is named), hands its job to the queue and goes to the run's page. The flow's own budget and limits stand in front of it as in front of any queued run, and the host's ceilings on chats do not apply to it. It needs a worker like any queued run, and a host whose queue would play the run inside the request is refused with a sentence, since the dashboard never plays a run inside its own request. It is asked for by one whom `runPlexus` allows, and a host can say it cannot be asked for now (see `Plexus::unableToQueue()` under [Extending](../reference/extending.md#extending)).
+
+<!-- sample: queue-from-php -->
+```php
+<?php
+
+use NeuroMomentum\Plexus\Facades\Plexus;
+
+$run = Plexus::queue('decide', ['text' => 'What do you build?'], caller: 'user-42', key: 'order-1042');
+$run->status;              // 'queued', or 'refused' when a fence refused it (the run is then unsaved)
+$run->wasRecentlyCreated;  // true: this call made the run
+
+// The same key again answers the run that holds it, and queues nothing.
+$again = Plexus::queue('decide', ['text' => 'What do you build?'], caller: 'user-42', key: 'order-1042');
+$again->getKey() === $run->getKey();  // true
+$again->wasRecentlyCreated;           // false
+```
+
+**Asking.** `Plexus::queue()` takes the flow's slug, the input, an optional `$caller`, an optional `$tag` and an optional `$key`, and returns a `Run`. It takes no thread and no version: a queued run is never on a thread (a chat stays inside its request), and it plays the flow's active version, which is fixed when the run is asked for, so a version activated while the run waits changes nothing. Its `triggered_by` is `manual`. An unknown slug throws `UnknownFlow` and a flow with no active version throws `NoActiveVersion`, both before anything is stored. The fences are asked as `Plexus::run()` asks them (see [Fences](fences.md)), and a run one of them refuses comes back unsaved, with status `refused` and the reason in `failure`, and nothing is queued.
+
+**The key.** `$key` is 1 to 191 characters (another length throws `InvalidArgumentException`, and nothing is stored). It names the request, so that the same request asked twice is one run: the pair of the flow and the key is unique, and keys are compared as the database compares them (under the usual collations of MySQL and MariaDB `Order-1` and `order-1` are one key, while SQLite counts them apart). Asking with a key that a run of the flow holds answers that run as it stands, with `wasRecentlyCreated` false, and asks neither for the version nor the fences, stores nothing and queues nothing; so it answers even while the flow rests. Of two askings of one key at once, one row is stored and both are answered with it. A run keeps its key whatever becomes of it, a failed one too: to play a request again, ask under a new key. A run asked for without a key is its own, and so is one a fence refused, which is unsaved and holds no key. When the run that holds the key has waited longer than its minutes (see "Expiry") and nothing has closed it, it is closed as expired there and then, and answered closed.
+
+**The states.** A queued run is a row of `plexus_runs`, with `queued_at`, the time it was asked for, and `request_key`. Its `status` is `queued` while it waits, `running` once a job has taken it, and then `done` or `failed`. A run may also be `refused`, stored: a run the fences refuse as a job takes it is stored so, with the reason in `failure` and the words of the flow's settings as `output['text']`, since it has been asked for and somebody is to find what became of it (a comment in the first migration says that a refused run is never stored; that held until now). A run refused when it is asked for is still not stored (see [A refused run](fences.md#a-refused-run)), unless a schedule asked for it (see [Schedules](schedules.md)). While a run waits its `started_at` is the time it was asked for, and once a job takes it, the time its play began; so a limit counts a waiting run from its asking, and a budget counts a run that was asked for before midnight and began after it in the new day, when it spends. `Run::inQueue()` is the scope of the runs that are `queued` and have not expired. The dashboard's list of runs and a run's page say of a run that it waits, and of a stored refused one why (of an overlap, the heading `Refused: the run before it had not ended (overlap)`; of a refusal with no words given, that none were); its filter by who triggered a run offers `manual`, `chat`, `evaluation`, `schedule`, `webhook` and `unattended` (a schedule or a webhook), and its filter by status offers all seven, `queued`, `running`, `done`, `failed`, `refused`, `expired` and `unwell` (did not end well), and a queued run past its minutes reads Expired there whether or not anything has closed its row (see [Statuses of runs](dashboard.md)). A flow's page says how the flow is started (see [How a flow is started](dashboard.md)).
+
+**The fences, twice.** All four fences are asked when the run is asked for. When a job takes the run, the three that speak of the flow, `unpriced`, `resting` and `budget`, are asked again, since what they said may no longer hold; the rate is not asked again, because a waiting run counts toward a limit already (see [Rate limits](fences.md#rate-limits)). A run they now refuse is stored `refused` and played no further. This asking again is what keeps a burst of runs asked for at once inside a budget: each sees what the ones before it spent. The budget still holds only within the runs in flight (see [Budget](fences.md#budget)): a run already playing when the limit is reached is finished and counted. A host that binds its own subclass of `NeuroMomentum\Plexus\Fences\Fences` and overrides `check()` to add a fence of its own overrides `again()` too if that fence should also be asked when a queued run starts: `check()` is asked when `queue()` is called, `again()` when a job takes the run. `check()` is asked through `Fences::admit()`, under the flow's lock when the flow has a limit: a fence of your own is asked inside it, so keep it quick.
+
+**Expiry.** A run waits for a job for `plexus.queued.expire_minutes` (15; a value under 1 is read as 1). One that has waited so long is never played. It is closed as `failed`, failure `expired`, error `The run waited on the queue for more than 15 minutes and was not played.` (`1 minute` when the minutes are one), by the job when it comes late, by `plexus:prune` when no job comes (no worker is running, say; see [Housekeeping](../reference/housekeeping.md#housekeeping)), or by a key asked again. It is counted two ways. By the wall clock, a run has expired when its `started_at` is that many minutes old, which is what the limits and `plexus:prune` read. And by the seconds its job carries from the moment of asking, which the job reads before it takes the run, so that a change of the clock cannot make a job play a run late. Where the application's time zone has clock changes, in the repeated hour prune may close, and a limit may count, a waiting run up to an hour late; a run is never played late. Plexus does not start or watch a worker: with none running, every queued run expires.
+
+**The play.** The job is `NeuroMomentum\Plexus\Jobs\RunQueued`, with one try. It takes the run in one conditional write, from `queued` to `running`, so a job delivered twice plays the run once: the second copy finds nothing to take and does nothing. It asks the fences again, plays the stored row from its trigger as `Plexus::run()` plays a run, ends it and tells the breaker its outcome. A run that fails comes to its row as `failed`, as ever, and nothing is thrown. A queued run plays its input as it was stored, which is now as it was given (a run queued before this release keeps what it was stored with), so a whole float in it (`10.0`) is a float there, as in a direct run, and a condition's `equals` or `in` of whole numbers does not hold for it (see [Condition](../reference/node-types.md#condition)).
+
+**The deadline.** A queued run's deadline is the flow's `time_limit` setting, or `plexus.queued.time_limit` (240 seconds; a value under 1 is read as 1) when the flow sets none, as it is read when the run is played, and never later than the job's own timeout less 30 seconds. A run still going when it passes fails before its next step, failure `limit`, "The run did not end in time." The job's timeout is that deadline, as it was when the run was asked for, plus 30 seconds, since the deadline is read between steps and a step may be in a model call. The worker keeps the timeout when PHP has the `pcntl` extension (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)).
+
+**One ending.** Every write that ends a queued run is conditional on the row being still `running` (or `queued`, for an expiry): the play's own ending, the queue giving the job up, and `plexus:prune`. The first to write wins. A play that finds its row closed leaves it closed: it stores nothing of its ending, raises no event and tells the breaker nothing, and its steps stay. When the queue gives a job up (its worker died, so the job stayed reserved until `retry_after` passed), it closes a run still `queued` or `running` as `failed`, failure `limit`, error `The run was abandoned.`, as `plexus:prune` does once `abandoned_minutes` have passed. The connection's `retry_after` must be longer than the longest job, as it must be for an evaluation's: a flow whose `time_limit` is 300 seconds makes a job of 330, so a `retry_after` of 330 is too short for it. With one that is too short the queue gives a job up while its first copy is still playing, and the run may read "abandoned" though its steps went on to the end. Nothing is played twice. Set `abandoned_minutes` longer than the longest queued play too: with `plexus.queued.time_limit` set past it, prune would close plays that are still going and a limit would stop counting them.
+
+**A queue that cannot take the job.** When the job cannot be handed to the queue, the run is closed at once as `failed`, failure `queue`, error `The run could not be handed to the queue.`, and the queue's own exception is the one `Plexus::queue()` lets out, even when a listener of the event throws. The queue's own message may name a host or a table, so the row never keeps it. The run keeps its key.
+
+**A queue that plays at once.** `Plexus::queue()` does what the configured queue does. With a driver that plays a job in the process that hands it over (`sync`), the run has ended when `queue()` returns, and the run it returns has been read afresh. Nothing is refused for it, and the work is done inside the call, where the caller waits.
+
+**Inside a transaction.** Call `Plexus::queue()` outside a transaction of your own, or use the database's own queue. On a queue connection that you set to hand jobs over after the commit (`after_commit`), a call made inside your transaction hands its job over when the transaction commits: a failure to hand it over then surfaces at the commit, not in `queue()`, and the run is closed at once as one not handed over (`failed`, `queue`), its event raised, as outside a transaction; the run `queue()` returned is that same object, so a caller holding it sees it turn `failed`. This holds when the connection Plexus names (`plexus.queue.connection`, or the default connection when it names none) is the one that waits for the commit. A failover connection whose member waits, or a queue route to a connection that waits, is the queue's own waiting, as before: a failure at the commit leaves the run to expire. A job that cannot be built closes its run. A rollback leaves neither the row nor the job when Plexus is on the connection of your transaction (`plexus.connection` is null or the same); on a connection of its own the row stays, committed at once, and expires. On a connection that hands a job over at once, a call made inside your transaction on a queue that is not the database's own may have its job come before the row is committed: the job finds nothing, and the run expires. Inside such a transaction on MariaDB a key that another asking has just stored may not be readable yet; the database's exception is then let out and nothing is queued.
+
+**The event.** `NeuroMomentum\Plexus\Events\RunEnded` carries a run once its row is final, so that the code that asked for it can act on the outcome. Its `run` is the row as the ending left it.
+
+<!-- sample: run-ended -->
+```php
+<?php
+
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use NeuroMomentum\Plexus\Events\RunEnded;
+
+Event::listen(function (RunEnded $event) {
+    $run = $event->run;
+
+    Log::info("Run {$run->getKey()} ({$run->request_key}) ended: {$run->status}.", [
+        'failure' => $run->failure,       // null for a run that is done
+        'text' => $run->output['text'] ?? null,
+    ]);
+});
+```
+
+It is raised once for each stored row that `Plexus::queue()` made, or a schedule asked for, by the write that made the row final and by nobody else: `done` or `failed` by its play, `refused` as its job took it or as a schedule asked for it, expired, abandoned, and not handed to the queue. `plexus:prune` therefore closes these rows one by one, each in its own conditional write, where it closes any other run in one; a listener that throws there is reported and the sweep goes on. A run played inside `Plexus::run()` raises none, since its caller holds it, and neither does a refused run that was never stored. The event is raised in the process that wrote the ending: a worker, the console, or the request that asked.
+
+**From the console.** `php artisan plexus:run <flow> --queue` asks for a queued run of the flow's active version, with the input `['text' => <input>]`, and prints its id (with `--json`, a JSON object holding `id` and `status`). It takes no version number: a queued run plays the active version, and giving one fails with "A queued run plays the active version: give no version with --queue." A run a fence refuses prints `The run was refused (<reason>)` and the words the settings give, stores nothing and fails. With a driver that plays at once, the run has ended when the id is printed.
+
+What it does not do: it plays no run on a thread, does not try a run again (a job has one try, and a run that failed stays failed), does not start or watch a worker, and does not tell anyone that a run ended except through the event.
+
+
+### A queue worker for Plexus
+
+An evaluation started in the browser is played by your application's queue, one play to a job: a job plays one play, stores its result and queues the next, so no request and no single job holds the whole of an evaluation that may take most of an hour. `plexus.queue.connection` (`PLEXUS_QUEUE_CONNECTION`) and `plexus.queue.name` (`PLEXUS_QUEUE`) say which connection and queue; `null` is the application's default connection and that connection's default queue. A connection whose driver is `sync` (which would play the whole evaluation inside the request), `null` (which drops every job), `deferred` or `background` (which run a job in the web process after its response, or in a process it spawns, on no worker), or that is not configured, plays nothing later: there the dialog shows "This application has no queue worker to play an evaluation. Run it from the console:" with the command, and no button to play.
+
+A run asked for with `Plexus::queue()` (see [Running a flow in the background](#running-a-flow-in-the-background)), by a schedule or by a webhook is played by the same worker, on the same connection, and on the queue `plexus.queued.queue` names (`PLEXUS_RUNS_QUEUE`), or, when that is `null` or empty, on the evaluations' queue. Give runs a queue of their own, `PLEXUS_RUNS_QUEUE=plexus-runs`, and tell the worker to take it first: `--queue=plexus-runs,plexus`. An evaluation is one job for each play, hundreds in a row, and a run queued behind them on one queue would wait until they were done and expire unplayed; on a queue of its own that the worker takes first, a run waits for the play in hand at most. A webhook's address only asks, and a worker plays: on a connection whose driver would play the job inside the request it starts nothing and answers 503 (see [Webhooks](webhooks.md)).
+
+Run a worker for that connection and queue:
+
+```bash
+php artisan queue:work {connection} --queue={runs-name},{name} --tries=1 --timeout={seconds}
+```
+
+`--tries=1`, since the queue must never try a play again: one that throws closes its evaluation as an `error`, and a replay plays it again. Each job carries its own timeout, which the worker keeps when PHP has the `pcntl` extension: the turns of the case that has the most, each at the flow's `time_limit` (60 seconds when the flow has none), plus the judge's `timeout` (60 seconds when it names none; nothing when the set has no judge), plus 30 seconds; a queued run's job is its flow's deadline (the `time_limit` of its settings, or `plexus.queued.time_limit`, 240 seconds) plus 30 seconds. Give `--timeout` at least the longest of these. The connection's `retry_after` must be longer than the job's timeout, or the queue hands a job that is still being played to a worker again: that second delivery has no attempt left, so the queue gives it up and the evaluation is closed while the first copy is still playing, "It stopped because its worker did not finish a play."; the first copy stores its play, finds the evaluation closed and queues nothing. Nothing is played twice, and a replay plays the rest. A queue that may deliver a job twice by itself (Amazon SQS's standard queues) is the same case. The `database` driver's default (`DB_QUEUE_RETRY_AFTER`, 90 seconds) is too short for a flow whose longest case has three turns, with a `time_limit` of 35 seconds and a judge whose `timeout` is 120: 3 × 35 + 120 + 30 = 255 seconds. It is too short for a queued run of a flow whose `time_limit` is 90, a job of 120. A flow whose `time_limit` is 300 makes a job of 330 seconds, for which a `retry_after` of 330 is too short as well, since it must be longer, not equal.
+
+Nothing rests on a cache lock, so the cache store need not support locks. Each evaluation holds a turn, and a job carries the turn it is for and takes it, in one conditional write, before it plays. A job queued twice is two jobs: the second copy finds its turn taken by the first, and plays nothing and queues nothing, so only the job that takes the turn plays. A job the queue delivers again is another case: with one try, the redelivery never plays; the queue gives it up, and the evaluation is closed if it is still at that job's turn. That is why `retry_after` must be longer than a play.
+
+`PLEXUS_QUEUE_CONNECTION`, `PLEXUS_QUEUE` and `PLEXUS_RUNS_QUEUE` belong to the application's environment (its `.env`), which every process of it shares, not to the worker alone: the web process queues the first play of an evaluation, and the worker queues each next one, so both must name the same connection and queue, and the worker must listen there. A worker started with `--queue=plexus` while the application has no `PLEXUS_QUEUE` never sees a play: the first one goes to the connection's default queue, and the evaluation stays "Being played" until it is abandoned; a worker that does not listen on `PLEXUS_RUNS_QUEUE` never sees a run, and every run expires. So does the connection's `retry_after` (`DB_QUEUE_RETRY_AFTER` for the `database` driver), which the worker reads.
+
+A worker stopped in the middle of a play loses that play: its job stays reserved, the queue gives it up once `retry_after` has passed, and the evaluation is closed then, as an `error`, "It stopped because its worker did not finish a play." (a replay plays what is missing). So stop a worker gently: `queue:work` finishes the play in hand on SIGTERM when PHP has the `pcntl` extension, given the time. Give it at least the job's timeout: `stopwaitsecs` for Supervisor, and `stop_grace_period` for Docker Compose, as below. `queue:work` handles SIGTERM itself when PHP has `pcntl`; `init: true` passes the signal on when a shell or an entrypoint stands between Compose and PHP. Without PHP's `pcntl` extension `queue:work` has no handler for SIGTERM, so a gentle stop is a kill (the play in hand is lost and its job is given up after `retry_after`), and neither the worker's `--timeout` nor the job's timeout is kept; `php -m | grep pcntl` shows whether an image has it.
+
+With Supervisor, run in the application's directory, whose `.env` holds `PLEXUS_QUEUE_CONNECTION=database`, `PLEXUS_QUEUE=plexus`, `PLEXUS_RUNS_QUEUE=plexus-runs` and `DB_QUEUE_RETRY_AFTER=360`, for jobs of 330 seconds at the longest (a flow whose `time_limit` is at most 300), which 360 is longer than:
+
+```ini
+[program:plexus-worker]
+command=php /var/www/app/artisan queue:work database --queue=plexus-runs,plexus --tries=1 --timeout=330
+directory=/var/www/app
+user=www-data
+numprocs=1
+autostart=true
+autorestart=true
+stopwaitsecs=330
+redirect_stderr=true
+stdout_logfile=/var/www/app/storage/logs/plexus-worker.log
+```
+
+With Docker Compose, the worker beside the application's own service, from the same image and with the same four variables:
+
+```yaml
+x-plexus-queue: &plexus-queue
+  PLEXUS_QUEUE_CONNECTION: database
+  PLEXUS_QUEUE: plexus
+  PLEXUS_RUNS_QUEUE: plexus-runs
+  DB_QUEUE_RETRY_AFTER: 360
+
+services:
+  app:
+    image: your-application
+    environment:
+      <<: *plexus-queue
+
+  plexus-worker:
+    image: your-application
+    command: php artisan queue:work database --queue=plexus-runs,plexus --tries=1 --timeout=330
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 330s
+    environment:
+      <<: *plexus-queue
+```
+
+A job that cannot be queued closes its evaluation at once. When a start or a replay cannot queue the first play, the dialog says the queue's message (the 503 of [Evaluating from the browser](evaluating.md#evaluating-from-the-browser)); when a play cannot queue the next one, the evaluation ends as an `error`, "It stopped because a play could not be handed to the queue.", and a replay plays the rest. The queue's message may name a host or a table, so the evaluation never keeps it, and everyone who may view reads only that sentence: the message is in the 503 of a start or a replay, said to the one who pressed, and in the application's log, where the route reports it and where the worker reports the job that failed (and among the failed jobs, where the application keeps them). A worker that dies mid-play leaves its evaluation "Being played" until the queue gives its job up, once `retry_after` has passed, and closes the evaluation, "It stopped because its worker did not finish a play.". Should that not come (a queue that keeps no reserved jobs, a worker that never runs again), the evaluation is abandoned once `abandoned_minutes` have passed without a new result, and closed by whichever comes first: a start or a replay of its version, a job of it that a worker takes only then (which plays nothing), the queue giving its job up, or `plexus:prune`. Set `abandoned_minutes` longer than the longest play may take, a queued run's included.
+
+What it does not do: Plexus does not start, watch or restart a worker, and does not know whether one is running, only whether the connection's driver would play a job later; with none running, an evaluation waits as "Being played" until it is abandoned. The scheduler plays nothing: it asks for a run a schedule is due for (see [Schedules](schedules.md)), and a worker plays it.

@@ -1,0 +1,764 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
+
+use Illuminate\Auth\GenericUser;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
+use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\KnowledgeBase;
+use NeuroMomentum\Plexus\Models\KnowledgeDocument;
+use NeuroMomentum\Plexus\Models\Skill;
+use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
+use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
+use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+class GraphCheckEndpointTest extends TestCase
+{
+    use RefreshDatabase;
+    use WatchesTheLibrary;
+    use WithoutSkillsMigration;
+
+    protected function defineEnvironment($app)
+    {
+        parent::defineEnvironment($app);
+        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+    }
+
+    private function open(): void
+    {
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+        Gate::define('editPlexus', fn (?Authenticatable $user) => true);
+    }
+
+    private function fixture(string $name): array
+    {
+        return json_decode(file_get_contents(__DIR__."/../../fixtures/{$name}.json"), true);
+    }
+
+    private function version(string $name = 'decide'): Version
+    {
+        return $this->app->make(Plexus::class)->import($this->fixture($name));
+    }
+
+    private function check(string $body, string $type = 'application/json')
+    {
+        return $this->call('POST', '/plexus/api/graphs/check', [], [], [], ['CONTENT_TYPE' => $type, 'HTTP_ACCEPT' => 'application/json'], $body);
+    }
+
+    private function checkGraph(array $graph, array $more = [])
+    {
+        return $this->check(json_encode(['graph' => $graph] + $more));
+    }
+
+    /** @return array<string, list<array<string, mixed>>> every row of every plexus_ table */
+    private function rows(): array
+    {
+        $tables = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_'))->sort()->values();
+
+        return $tables->mapWithKeys(fn (string $table) => [
+            $table => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(),
+        ])->all();
+    }
+
+    private function graphOf(string $name = 'decide'): array
+    {
+        return $this->fixture($name)['version']['graph'];
+    }
+
+    public function test_a_sound_graph_is_valid_and_each_node_has_its_ports(): void
+    {
+        $this->open();
+
+        $response = $this->checkGraph($this->graphOf())->assertOk();
+
+        $response->assertJsonPath('valid', true)->assertJsonPath('problems', []);
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $this->assertSame(['answered', 'decide', 'declined', 'route', 'start'], $nodes->keys()->sort()->values()->all());
+        $this->assertSame(['declined', 'else'], $nodes['route']['ports']);
+        $this->assertSame([], $nodes['route']['problems']);
+        $this->assertSame('condition', $nodes['route']['type']);
+        $this->assertTrue($nodes['route']['known']);
+        $this->assertCount(4, $response->json('graph.edges'));
+        foreach ($response->json('graph.nodes') as $node) {
+            $this->assertSame(['id', 'type', 'known', 'trigger', 'calls_model', 'ports', 'reads', 'config', 'problems'], array_keys($node));
+        }
+        $this->assertSame(['nodes.decide.structured.kind'], $nodes['route']['reads'], 'What the node reads from the run, as it is sent.');
+    }
+
+    #[DataProvider('newTriggers')]
+    public function test_a_graph_that_starts_at_a_schedule_or_a_webhook_trigger_names_no_problem(string $type): void
+    {
+        $this->open();
+        $graph = $this->graphOf();
+        $graph['nodes'][0]['type'] = $type;
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $response->assertJsonPath('valid', true)->assertJsonPath('problems', []);
+        $start = collect($response->json('graph.nodes'))->firstWhere('id', 'start');
+        $this->assertSame([$type, true, ['out'], []], [$start['type'], $start['trigger'], $start['ports'], $start['problems']]);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function newTriggers(): array
+    {
+        return ['schedule' => ['trigger.schedule'], 'webhook' => ['trigger.webhook']];
+    }
+
+    public function test_a_classifiers_new_label_has_its_port(): void
+    {
+        $this->open();
+        $graph = $this->graphOf('classify');
+        $graph['nodes'][1]['config']['classes']['language']['labels']['de'] = 'The message is written in German.';
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $classify = collect($response->json('graph.nodes'))->firstWhere('id', 'classify');
+        $this->assertContains('de', $classify['ports']);
+        $this->assertContains('en', $classify['ports']);
+    }
+
+    public function test_a_nodes_problem_is_on_the_node_and_the_graphs_is_apart(): void
+    {
+        $this->open();
+        $graph = $this->graphOf();
+        $graph['nodes'][4]['config']['text'] = 5;
+        $graph['edges'][] = ['from' => 'start', 'port' => 'out', 'to' => 'nowhere'];
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $this->assertFalse($response->json('valid'));
+        $this->assertNotSame([], $nodes['answered']['problems']);
+        $this->assertSame([], $nodes['decide']['problems']);
+        $this->assertNotSame([], $response->json('problems'));
+        foreach (array_merge($response->json('problems'), $nodes['answered']['problems']) as $problem) {
+            $this->assertIsString($problem);
+            $this->assertStringNotContainsString('answered: ', $problem);
+        }
+    }
+
+    public function test_only_the_graphs_own_problem_makes_it_invalid_too(): void
+    {
+        $this->open();
+        $graph = $this->graphOf();
+        $graph['edges'][] = ['from' => 'start', 'port' => 'out', 'to' => 'nowhere'];
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $this->assertFalse($response->json('valid'));
+        $this->assertNotSame([], $response->json('problems'));
+        $this->assertSame([], collect($response->json('graph.nodes'))->pluck('problems')->flatten()->all());
+    }
+
+    public function test_a_knowledge_name_the_version_edited_from_does_not_hold_is_a_problem(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $graph = $this->graphOf();
+        $graph['nodes'][1]['config']['knowledge'] = ['site', 'faq'];
+
+        $with = $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
+        $nodes = collect($with->json('graph.nodes'))->keyBy('id');
+        $this->assertSame(['knowledge "faq" is not in this version.'], $nodes['decide']['problems']);
+        $this->assertFalse($with->json('valid'));
+        $this->assertSame([], $with->json('problems'));
+
+        $without = $this->checkGraph($graph)->assertOk();
+        $this->assertTrue($without->json('valid'));
+
+        $asString = $this->checkGraph($graph, ['from' => (string) $version->getKey()])->assertOk();
+        $this->assertFalse($asString->json('valid'));
+    }
+
+    private function library(string $name, array $documents = [['a.md', 'one']]): void
+    {
+        $base = KnowledgeBase::create(['name' => $name]);
+        foreach ($documents as $position => [$title, $text]) {
+            KnowledgeDocument::create(['base_id' => $base->getKey(), 'position' => $position, 'name' => $title, 'text' => $text, 'bytes' => strlen($text)]);
+        }
+    }
+
+    public function test_a_library_base_the_version_does_not_hold_is_a_name_a_save_would_take(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->library('faq');
+        $this->library('empty', []);
+        $graph = $this->graphOf();
+        $graph['nodes'][1]['config']['knowledge'] = ['site', 'faq'];
+
+        $taken = $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
+        $graph['nodes'][1]['config']['knowledge'] = ['site', 'empty'];
+        $none = $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
+
+        $this->assertTrue($taken->json('valid'));
+        $this->assertSame([], collect($taken->json('graph.nodes'))->pluck('problems')->flatten()->all());
+        $this->assertFalse($none->json('valid'));
+        $this->assertSame(['knowledge "empty" is not in this version.'], collect($none->json('graph.nodes'))->keyBy('id')['decide']['problems']);
+    }
+
+    public function test_a_check_without_from_reads_no_library_and_a_check_that_would_take_a_base_writes_nothing(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->library('faq');
+        $graph = $this->graphOf();
+        $graph['nodes'][1]['config']['knowledge'] = ['site', 'faq'];
+        $before = $this->rows();
+
+        $this->assertNoQueryOnTheLibrary(fn () => $this->checkGraph($graph)->assertOk()->assertJsonPath('valid', true));
+
+        $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk()->assertJsonPath('valid', true);
+        $this->assertSame($before, $this->rows());
+    }
+
+    public function test_a_check_learns_the_names_a_save_would_hold_without_reading_a_text(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->library('faq');
+        $graph = $this->graphOf();
+        $graph['nodes'][1]['config']['knowledge'] = ['site', 'faq'];
+        $queries = $this->queriesOnTheLibrary(fn () => $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk()->assertJsonPath('valid', true));
+
+        $this->assertNotSame([], $queries, 'The library is asked for its names.');
+        $selects = array_values(array_filter($queries, fn (string $query) => preg_match('/\btext\b/', $query) === 1));
+        $this->assertSame([], $selects);
+    }
+
+    public function test_the_knowledge_problem_comes_after_the_types_own_and_a_numeric_id_is_found(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $graph = $this->graphOf();
+        $graph['nodes'][] = ['id' => '7', 'type' => 'agent', 'config' => ['knowledge' => ['gone']]];
+        $graph['edges'][] = ['from' => 'start', 'port' => 'out', 'to' => '7'];
+
+        $response = $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
+
+        $problems = collect($response->json('graph.nodes'))->firstWhere('id', '7')['problems'];
+        $this->assertGreaterThan(1, count($problems));
+        $this->assertSame('knowledge "gone" is not in this version.', $problems[array_key_last($problems)]);
+    }
+
+    public function test_the_answer_never_carries_a_documents_text(): void
+    {
+        $this->open();
+        $version = $this->version();
+
+        $response = $this->checkGraph($this->graphOf(), ['from' => $version->getKey()])->assertOk();
+
+        $this->assertStringNotContainsString('We build agent flows', $response->getContent());
+    }
+
+    /** The graph with the node `decide` renamed `ask`, its edges moved and nothing else: what a rename in the browser does. */
+    private function renamed(array $graph): array
+    {
+        foreach ($graph['nodes'] as &$node) {
+            $node['id'] = $node['id'] === 'decide' ? 'ask' : $node['id'];
+        }
+        unset($node);
+        foreach ($graph['edges'] as &$edge) {
+            $edge['from'] = $edge['from'] === 'decide' ? 'ask' : $edge['from'];
+            $edge['to'] = $edge['to'] === 'decide' ? 'ask' : $edge['to'];
+        }
+        unset($edge);
+
+        return $graph;
+    }
+
+    /** Stores the decide flow's cases, with this judge when one is given. */
+    private function storeCases(?array $judge): void
+    {
+        $set = $this->fixture('decide.cases');
+        if ($judge !== null) {
+            $set['judge'] = $judge + ['model' => 'm', 'instructions' => 'Flag a reply that is wrong.'];
+        }
+        $this->app->make(Plexus::class)->cases('decide', $set);
+    }
+
+    public function test_a_reading_of_a_node_that_is_not_there_is_the_readers_problem(): void
+    {
+        $this->open();
+
+        $response = $this->checkGraph($this->renamed($this->graphOf()))->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $this->assertFalse($response->json('valid'));
+        $this->assertSame([], $response->json('problems'));
+        $this->assertSame(['reads nodes.decide.structured.kind, and the graph has no node decide'], $nodes['route']['problems']);
+        $this->assertSame(['reads nodes.decide.structured.text, and the graph has no node decide'], $nodes['answered']['problems']);
+        $this->assertSame([], $nodes['ask']['problems']);
+        $this->assertSame([], $nodes['declined']['problems']);
+    }
+
+    public function test_a_graph_whose_readings_all_resolve_is_as_before(): void
+    {
+        $this->open();
+        $version = $this->version();
+
+        $response = $this->checkGraph($this->graphOf(), ['from' => $version->getKey()])->assertOk();
+
+        $this->assertTrue($response->json('valid'));
+        $this->assertSame([], $response->json('problems'));
+        $this->assertSame([], collect($response->json('graph.nodes'))->pluck('problems')->flatten()->all());
+    }
+
+    public function test_the_stale_readings_come_after_the_types_own_problems_and_before_the_knowledges(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $graph = $this->graphOf();
+        $graph['nodes'][] = ['id' => '7', 'type' => 'agent', 'config' => ['prompt' => '{{ nodes.gone.text }}', 'knowledge' => ['gone']]];
+        $graph['edges'][] = ['from' => 'start', 'port' => 'out', 'to' => '7'];
+
+        $response = $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
+
+        $problems = collect($response->json('graph.nodes'))->firstWhere('id', '7')['problems'];
+        $this->assertCount(3, $problems);
+        $this->assertStringContainsString('instructions', $problems[0]);
+        $this->assertSame('reads nodes.gone.text, and the graph has no node gone', $problems[1]);
+        $this->assertSame('knowledge "gone" is not in this version.', $problems[2]);
+    }
+
+    public function test_the_judges_path_to_a_node_that_is_not_there_is_the_graphs_own_problem(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->storeCases(['asked' => 'nodes.decide.structured.text']);
+
+        $response = $this->checkGraph($this->renamed($this->graphOf()), ['from' => $version->getKey()])->assertOk();
+
+        $this->assertFalse($response->json('valid'));
+        $this->assertSame(
+            ["The cases' judge is shown nodes.decide.structured.text, and the graph has no node decide."],
+            $response->json('problems'),
+        );
+
+        $with = $this->checkGraph($this->graphOf(), ['from' => $version->getKey()])->assertOk();
+        $this->assertTrue($with->json('valid'));
+        $this->assertSame([], $with->json('problems'));
+    }
+
+    public function test_the_judges_path_is_not_looked_at_without_from(): void
+    {
+        $this->open();
+        $this->version();
+        $this->storeCases(['asked' => 'nodes.decide.structured.text']);
+
+        $response = $this->checkGraph($this->graphOf())->assertOk();
+
+        $this->assertTrue($response->json('valid'));
+        $this->assertSame([], $response->json('problems'));
+
+        $stale = $this->checkGraph($this->renamed($this->graphOf()))->assertOk();
+        $this->assertSame([], $stale->json('problems'));
+    }
+
+    public function test_no_cases_no_judge_no_path_or_cases_that_cannot_be_read_here_are_as_before(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $stale = $this->renamed($this->graphOf());
+        // The nodes' stale readings are named in any case; what is asked here is the graph's own problems.
+        $answers = [];
+        $answers['no cases'] = $this->checkGraph($stale, ['from' => $version->getKey()])->json('problems');
+
+        $this->storeCases(null);
+        $answers['cases and no judge'] = $this->checkGraph($stale, ['from' => $version->getKey()])->json('problems');
+
+        $this->storeCases([]);
+        $answers['a judge and no path'] = $this->checkGraph($stale, ['from' => $version->getKey()])->json('problems');
+
+        $this->storeCases(['asked' => 'nodes.decide.structured.text']);
+        // Written around the model, which refuses a set that does not read.
+        Flow::query()->where('slug', 'decide')->firstOrFail()->forceFill(['cases' => ['runs' => 'many'] + $this->fixture('decide.cases') + ['judge' => ['asked' => 'nodes.decide.structured.text']]])->saveQuietly();
+        $answers['cases that cannot be read'] = $this->checkGraph($stale, ['from' => $version->getKey()])->json('problems');
+
+        foreach ($answers as $label => $problems) {
+            $this->assertSame([], $problems, $label);
+        }
+    }
+
+    // Fails without: ReadsGraphBodies::unread() asks caseSetOrProblems(), so a throwing check leaves the case set unlooked-at as a set that does not validate does
+    public function test_a_check_that_now_throws_leaves_the_case_set_unlooked_at_as_cases_that_cannot_be_read_do(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->storeCases(['asked' => 'nodes.decide.structured.text']);
+        $stale = $this->renamed($this->graphOf());
+
+        $answers = [];
+        foreach (['no longer validates' => fn () => 'never', 'throws' => fn () => throw new \RuntimeException('The host broke.')] as $name => $check) {
+            $this->app->make(Registry::class)->check('ends_at', $check, ['node']);
+            Exceptions::fake();
+            $response = $this->checkGraph($stale, ['from' => $version->getKey()])->assertOk();
+            $answers[$name] = [$response->status(), $response->getContent()];
+        }
+
+        $this->assertSame($answers['no longer validates'], $answers['throws']);
+        $this->assertSame([], json_decode($answers['throws'][1], true)['problems']);
+        $this->assertStringNotContainsString('The host broke.', $answers['throws'][1]);
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The host broke.');
+    }
+
+    public function test_it_stores_nothing(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $graph = $this->graphOf();
+        $graph['nodes'][3]['config']['text'] = 'A new sentence.';
+        $before = $this->rows();
+        $writing = [];
+        DB::listen(function ($query) use (&$writing) {
+            if (! preg_match('/^\s*select\b/i', $query->sql)) {
+                $writing[] = $query->sql;
+            }
+        });
+
+        $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
+        $this->checkGraph(['nodes' => 5])->assertOk();
+
+        $this->assertSame([], $writing);
+        $this->assertSame($before, $this->rows());
+    }
+
+    public static function refusals(): array
+    {
+        $graph = '{"schema": 1, "nodes": [], "edges": []}';
+        $object = 'graph must be an object.';
+        $from = "from must be a version's id.";
+        $finite = 'A number in the graph is not finite.';
+        $node = fn (string $rest) => '{"graph": {"nodes": [{"id": "a", "type": "output"'.$rest.'}], "edges": []}}';
+
+        return [
+            'not json' => ['graph=1', $object],
+            'empty body' => ['', $object],
+            'a list at the top' => ['[]', $object],
+            'a string at the top' => ['"x"', $object],
+            'no graph' => ['{}', $object],
+            'graph null' => ['{"graph": null}', $object],
+            'graph a list' => ['{"graph": []}', $object],
+            'graph a list of nodes' => ['{"graph": [1, 2]}', $object],
+            'graph a string' => ['{"graph": "x"}', $object],
+            'graph a number' => ['{"graph": 5}', $object],
+            'from a float' => ['{"graph": '.$graph.', "from": 1.5}', $from],
+            'from negative' => ['{"graph": '.$graph.', "from": -1}', $from],
+            'from a bool' => ['{"graph": '.$graph.', "from": true}', $from],
+            'from null' => ['{"graph": '.$graph.', "from": null}', $from],
+            'from a list' => ['{"graph": '.$graph.', "from": [1]}', $from],
+            'from an object' => ['{"graph": '.$graph.', "from": {}}', $from],
+            'from not digits' => ['{"graph": '.$graph.', "from": "1x"}', $from],
+            'from empty' => ['{"graph": '.$graph.', "from": ""}', $from],
+            'from signed' => ['{"graph": '.$graph.', "from": "-1"}', $from],
+            'from a decimal' => ['{"graph": '.$graph.', "from": "1.5"}', $from],
+            'INF in a nodes config' => [$node(', "config": {"x": 1e999}'), $finite],
+            '-INF in a nodes config' => [$node(', "config": {"x": -1e999}'), $finite],
+            'INF deep in a config' => [$node(', "config": {"x": {"y": [1, {"z": [2, 1e999]}]}}'), $finite],
+            'INF in a position' => [$node(', "position": {"x": 1e999, "y": 0}'), $finite],
+            'INF in a graph of no node' => ['{"graph": {"schema": 1e999}}', $finite],
+            'INF before from is judged' => ['{"graph": {"schema": 1e999}, "from": "x"}', $finite],
+            'from zero' => ['{"graph": '.$graph.', "from": 0}', 'NOT FOUND'],
+            'from a float of a whole number' => ['{"graph": '.$graph.', "from": 12.0}', $from],
+            'from beyond the range of an integer' => ['{"graph": '.$graph.', "from": 99999999999999999999}', $from],
+            'the graph before from' => ['{"graph": 5, "from": "x"}', $object],
+        ];
+    }
+
+    #[DataProvider('refusals')]
+    public function test_a_refusal_is_a_422_with_one_sentence(string $body, string $message): void
+    {
+        $this->open();
+        $this->version();
+
+        if ($message === 'NOT FOUND') {
+            $this->check($body)->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+
+            return;
+        }
+        $this->check($body)->assertStatus(422)->assertExactJson(['message' => $message]);
+    }
+
+    public static function notJson(): array
+    {
+        return [
+            'a form' => ['application/x-www-form-urlencoded', 'graph%5Bnodes%5D=1'],
+            'plain text holding JSON' => ['text/plain', '{"graph": {"nodes": []}}'],
+            'no type' => ['', '{"graph": {"nodes": []}}'],
+        ];
+    }
+
+    #[DataProvider('notJson')]
+    public function test_a_body_that_is_not_sent_as_json_is_a_415(string $type, string $body): void
+    {
+        $this->open();
+
+        $this->check($body, $type)->assertStatus(415)->assertExactJson(['message' => 'The body must be JSON.']);
+    }
+
+    public function test_a_version_that_does_not_exist_is_not_found(): void
+    {
+        $this->open();
+        $version = $this->version();
+
+        foreach ([9999, '9999', str_repeat('9', 40)] as $id) {
+            $this->checkGraph($this->graphOf(), ['from' => $id])->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+        }
+        $this->checkGraph($this->graphOf(), ['from' => $version->getKey()])->assertOk();
+    }
+
+    public function test_a_version_of_another_flow_may_be_named_and_only_its_knowledge_names_are_read(): void
+    {
+        $this->open();
+        $this->version();
+        $other = $this->version('classify');
+        $graph = $this->graphOf();
+        $graph['nodes'][1]['config']['knowledge'] = ['site', 'faq'];
+
+        $response = $this->checkGraph($graph, ['from' => $other->getKey()])->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $this->assertSame(['knowledge "faq" is not in this version.'], $nodes['decide']['problems']);
+        $this->assertFalse($response->json('valid'));
+        foreach (($this->fixture('classify')['version']['knowledge']) as $name => $knowledge) {
+            foreach ($knowledge['documents'] ?? [] as $document) {
+                $this->assertStringNotContainsString($document['text'], $response->getContent());
+            }
+        }
+    }
+
+    public function test_it_needs_the_ability_to_edit(): void
+    {
+        $this->version();
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+        Gate::define('changePlexus', fn (?Authenticatable $user) => true);
+        Gate::define('editPlexus', fn (?Authenticatable $user) => $user !== null && $user->getAuthIdentifier() === 1);
+        $body = json_encode(['graph' => $this->graphOf()]);
+
+        $this->check($body)->assertForbidden();
+        $this->actingAs(new GenericUser(['id' => 2]));
+        $this->check($body)->assertForbidden();
+        $this->actingAs(new GenericUser(['id' => 1]));
+        $this->check($body)->assertOk();
+    }
+
+    public function test_the_gates_are_asked_before_the_body_is_read(): void
+    {
+        $this->open();
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => false);
+        $this->check('', 'text/plain')->assertForbidden();
+
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+        Gate::define('editPlexus', fn (?Authenticatable $user) => false);
+        $this->check('', 'text/plain')->assertForbidden();
+    }
+
+    public function test_a_get_is_the_apis_404_and_a_put_or_delete_is_a_405(): void
+    {
+        $this->open();
+
+        // A GET is the API's own "not found", as for any address the API does not have.
+        $this->getJson('/plexus/api/graphs/check')->assertNotFound();
+        $this->putJson('/plexus/api/graphs/check', [])->assertStatus(405);
+        $this->deleteJson('/plexus/api/graphs/check')->assertStatus(405);
+    }
+
+    public static function strange(): array
+    {
+        $node = fn (mixed $id, mixed $type, mixed $config) => ['id' => $id, 'type' => $type, 'config' => $config];
+        $wrap = fn (array $nodes, mixed $edges = []) => ['schema' => 1, 'nodes' => $nodes, 'edges' => $edges];
+
+        return [
+            'nothing' => [new \stdClass],
+            'nodes a string' => [['nodes' => 'x']],
+            'nodes an object' => [['nodes' => ['a' => ['id' => 'a', 'type' => 'output']]]],
+            'schema and nodes of strange types' => [['schema' => [1], 'nodes' => 5, 'edges' => 'y']],
+            'nodes that are not nodes' => [$wrap(['start', null, 3, [1, 2]])],
+            'an id that is a list' => [$wrap([$node(['a'], 'output', [])])],
+            'an id that is a number' => [$wrap([$node(7, 'output', [])])],
+            'a numeric id' => [$wrap([$node('7', 'output', ['text' => 5]), $node('0', 'trigger.chat', [])], [['from' => '0', 'port' => 'out', 'to' => '7']])],
+            'a duplicate id' => [$wrap([$node('a', 'output', ['text' => 'x']), $node('a', 'output', ['text' => 'y'])])],
+            'a type that is a list' => [$wrap([$node('a', ['output'], [])])],
+            'a type nobody registered' => [$wrap([$node('a', 'host.gone', ['x' => 1])])],
+            'a config that is a list' => [$wrap([$node('a', 'output', ['x', 'y'])])],
+            'a config that is a string' => [$wrap([$node('a', 'output', 'text')])],
+            'a classifier whose classes is a string' => [$wrap([$node('a', 'classify', ['classes' => 'x', 'route' => []])])],
+            'a classifier whose labels are a string' => [$wrap([$node('a', 'classify', ['classes' => ['c' => ['labels' => 'x']], 'route' => 'c'])])],
+            'a condition whose cases is a string' => [$wrap([$node('a', 'condition', ['cases' => 'x'])])],
+            'an agent of strange values' => [$wrap([$node('a', 'agent', ['instructions' => ['x'], 'tools' => 5, 'knowledge' => 'k', 'output' => 'x'])])],
+            'edges that are not edges' => [$wrap([], [3, null, 'x', ['from' => ['a']]])],
+            'edges by string keys' => [$wrap([], ['k' => ['from' => 'a']])],
+            'a position that is a string' => [['schema' => 1, 'nodes' => [['id' => 'a', 'type' => 'output', 'position' => 'x']]]],
+        ];
+    }
+
+    #[DataProvider('strange')]
+    public function test_a_malformed_graph_is_answered_never_a_500(mixed $graph): void
+    {
+        $this->open();
+        $version = $this->version();
+
+        foreach ([[], ['from' => $version->getKey()]] as $more) {
+            $response = $this->check(json_encode(['graph' => $graph] + $more))->assertOk();
+
+            $this->assertFalse($response->json('valid'));
+            $this->assertIsArray($response->json('problems'));
+            foreach ($response->json('graph.nodes') as $node) {
+                $this->assertIsArray($node['problems']);
+                $this->assertContainsOnly('string', $node['problems']);
+            }
+            $this->assertStringStartsWith('{"graph":{"nodes":[', $response->getContent());
+        }
+    }
+
+    public function test_a_graph_nested_deeper_than_the_answer_can_carry_is_refused_not_a_500(): void
+    {
+        $this->open();
+        $deep = '1';
+        for ($i = 0; $i < 400; $i++) {
+            $deep = '{"a":'.$deep.'}';
+        }
+
+        $this->check('{"graph": {"nodes": [{"id": "a", "type": "output", "config": '.$deep.'}], "edges": []}}')
+            ->assertStatus(422)->assertExactJson(['message' => 'graph must be an object.']);
+    }
+
+    /** The decide graph, its agent naming these skills with the turns a load needs. */
+    private function skilled(array $skills = ['draft-message']): array
+    {
+        $graph = $this->graphOf();
+        $graph['nodes'][1]['config']['skills'] = $skills;
+        $graph['nodes'][1]['config']['max_steps'] = 3;
+
+        return $graph;
+    }
+
+    private function problemsOf($response, string $id): array
+    {
+        return collect($response->json('graph.nodes'))->firstWhere('id', $id)['problems'];
+    }
+
+    public function test_a_skill_the_library_does_not_have_is_a_problem_with_or_without_from(): void
+    {
+        $this->open();
+        config(['plexus.skills.paths' => []]);
+        $version = $this->version();
+
+        foreach ([[], ['from' => $version->getKey()]] as $more) {
+            $response = $this->checkGraph($this->skilled(), $more)->assertOk();
+
+            $this->assertSame(['skill "draft-message" is not in the library.'], $this->problemsOf($response, 'decide'));
+            $this->assertFalse($response->json('valid'));
+            $this->assertSame([], $response->json('problems'));
+        }
+    }
+
+    public function test_a_skill_of_the_library_is_no_problem_and_one_whose_tool_is_not_registered_is(): void
+    {
+        $this->open();
+        config(['plexus.skills.paths' => []]);
+        Skill::query()->create(['name' => 'draft-message', 'description' => 'Drafts a message.', 'instructions' => 'Write it short.', 'tools' => []]);
+
+        $this->assertTrue($this->checkGraph($this->skilled())->assertOk()->json('valid'));
+
+        Skill::query()->where('name', 'draft-message')->update(['tools' => json_encode(['send_message'])]);
+        $response = $this->checkGraph($this->skilled())->assertOk();
+        $this->assertSame(['skill "draft-message" brings the tool "send_message", which is not registered.'], $this->problemsOf($response, 'decide'));
+        $this->assertFalse($response->json('valid'));
+    }
+
+    public function test_a_preload_is_checked_under_its_node_and_an_odd_one_is_a_problem_not_a_500(): void
+    {
+        $this->open();
+        config(['plexus.skills.paths' => []]);
+        Skill::query()->create(['name' => 'draft-message', 'description' => 'Drafts a message.', 'instructions' => 'Write it short.', 'tools' => []]);
+        $given = function (mixed $preload) {
+            $graph = $this->skilled();
+            $graph['nodes'][1]['config']['preload'] = $preload;
+
+            return $this->checkGraph($graph)->assertOk();
+        };
+
+        $sound = $given(['draft-message']);
+        $this->assertSame([], $this->problemsOf($sound, 'decide'));
+        $this->assertTrue($sound->json('valid'));
+
+        $gone = $given(['gone']);
+        $this->assertSame(['preload names "gone", which is not among the node\'s skills'], $this->problemsOf($gone, 'decide'));
+        $this->assertFalse($gone->json('valid'));
+
+        // Two lists inside it: array_unique warns only when it compares two arrays.
+        foreach ([[['x']], [['x'], ['y']]] as $inside) {
+            $odd = $given($inside);
+            $this->assertSame(['preload must be a list of skill names'], $this->problemsOf($odd, 'decide'), json_encode($inside));
+            $this->assertFalse($odd->json('valid'));
+        }
+    }
+
+    public function test_a_skill_the_library_no_longer_has_is_taken_from_the_version_given_as_from(): void
+    {
+        $this->open();
+        config(['plexus.skills.paths' => []]);
+        $flow = $this->version()->flow;
+        $graph = $this->skilled();
+        $graph['nodes'][1]['config']['knowledge'] = [];
+        $held = Version::draft($flow, Graph::fromArray($graph, $this->app->make(Registry::class)), [], null, null, [
+            'draft-message' => ['description' => 'Drafts a message.', 'instructions' => 'Write it short.', 'tools' => []],
+        ]);
+
+        $this->assertTrue($this->checkGraph($graph, ['from' => $held->getKey()])->assertOk()->json('valid'));
+        $this->assertFalse($this->checkGraph($graph)->assertOk()->json('valid'));
+    }
+
+    public function test_the_skill_problems_come_after_the_knowledges(): void
+    {
+        $this->open();
+        config(['plexus.skills.paths' => []]);
+        $version = $this->version();
+        $graph = $this->skilled();
+        $graph['nodes'][1]['config']['knowledge'] = ['site', 'faq'];
+
+        $response = $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
+
+        $this->assertSame(['knowledge "faq" is not in this version.', 'skill "draft-message" is not in the library.'], $this->problemsOf($response, 'decide'));
+    }
+
+    public function test_a_graph_that_names_no_skill_never_reads_the_library(): void
+    {
+        $this->open();
+        $version = $this->version();
+        // Only what the request asks of the table, not the helper's dropping and putting back.
+        $listening = false;
+        $queries = [];
+        DB::listen(function ($query) use (&$queries, &$listening) {
+            if ($listening && str_contains($query->sql, 'plexus_skills')) {
+                $queries[] = $query->sql;
+            }
+        });
+
+        $valid = $this->withoutSkillsTable(function () use ($version, &$listening) {
+            $listening = true;
+            $valid = [
+                $this->checkGraph($this->graphOf(), ['from' => $version->getKey()])->assertOk()->json('valid'),
+                $this->checkGraph($this->graphOf())->assertOk()->json('valid'),
+            ];
+            $listening = false;
+
+            return $valid;
+        });
+
+        $this->assertSame([true, true], $valid);
+        $this->assertSame([], $queries);
+    }
+}

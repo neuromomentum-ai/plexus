@@ -1,0 +1,638 @@
+<script setup lang="ts">
+import { computed, h, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { ApiError, post, put } from '../api'
+import { useLeaving } from '../leaving'
+import { inputOf, modeOf, type InputMode } from '../runInput'
+import { cronFor, cronOf, nextWords, pickedOf, type Picked, type Repeats } from '../schedules/cron'
+import { checkOutcome, type Entry, saveOutcome, scheduleBody, type ScheduleCheck, TIME, withEntry } from '../schedules/write'
+import RunInput from './RunInput.vue'
+import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
+
+/**
+ * The form of a time of a flow's schedule, in the pattern of RunNow: a dialog opened by `open()` with the time to edit, or
+ * none for a new one. The pickers build a five-field expression, or it is typed; the server says it in words with its next
+ * three times as it is typed (300 ms after the last change, the answer of an older asking dropped), and gives PHP's own list
+ * of timezones. A save sends the page's whole list with this entry put in, from the stamp the page read (both read from the
+ * props at the moment of saving, which the page reads again after a stale save). While a save is in flight the buttons are
+ * aria-disabled and Escape does nothing. Closing or leaving with edits asks first.
+ */
+const props = defineProps<{ entries: Entry[]; stamp: string }>()
+const emit = defineEmits<{ saved: [name: string]; stale: [] }>()
+
+type Field = 'name' | 'cron' | 'timezone' | 'input' | 'on'
+const FIELDS: readonly Field[] = ['name', 'cron', 'timezone', 'input', 'on']
+
+const NO_CLOCK = 'Choose the time of day.'
+const NO_DAY_OF_MONTH = 'Choose a day of the month, 1 to 31.'
+const CHECK_WAIT = 300
+
+/** A list of sentences, each under the field it is of, with the mark that is not the ink alone. */
+const Problems = (given: { lines: string[]; id: string }) =>
+  given.lines.length === 0
+    ? null
+    : h(
+        'div',
+        { id: given.id, class: 'flex flex-col gap-1' },
+        given.lines.map((line) =>
+          h('p', { class: errorClass }, [
+            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: 'mt-0.5 flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]' }, [
+              h('path', { d: 'M7 2.5v5M7 10.5v.5' }),
+            ]),
+            h('span', { class: 'min-w-0 [overflow-wrap:anywhere]' }, line),
+          ]),
+        ),
+      )
+Problems.props = ['lines', 'id']
+
+const ids = useId()
+const dialog = ref<HTMLDialogElement | null>(null)
+const nameInput = ref<HTMLInputElement | null>(null)
+const atInput = ref<HTMLInputElement | null>(null)
+const dayInput = ref<HTMLInputElement | null>(null)
+const cronInput = ref<HTMLInputElement | null>(null)
+const zoneSelect = ref<HTMLSelectElement | null>(null)
+const switchInput = ref<HTMLInputElement | null>(null)
+const alertBox = ref<HTMLElement | null>(null)
+const applicationBox = ref<HTMLElement | null>(null)
+const runInput = ref<InstanceType<typeof RunInput> | null>(null)
+
+// The contents exist only while the dialog is open, so each opening starts from what the page read.
+const shown = ref(false)
+const busy = ref(false)
+const slug = ref('')
+const original = ref<string | null>(null)
+const stored = ref<string | null>(null)
+const picked = ref<Picked>(pickedOf('0 8 * * *'))
+const name = ref('')
+const zone = ref('UTC')
+const typed = ref<{ mode: InputMode; text: string }>({ mode: 'text', text: '' })
+const on = ref(true)
+const openedAs = ref('')
+// The zone the form opened with, which stays the first of the zones offered.
+const openedZone = ref('UTC')
+const zoneKnown = ref(false)
+// PHP's list of timezones, from the check's answer; kept for the next opening.
+const zones = ref<string[]>([])
+const problems = ref<Record<Field, string[]>>({ name: [], cron: [], timezone: [], input: [], on: [] })
+const alert = ref<string | null>(null)
+/** The host's own sentences, when its check refused the save: said above the fields, under the alert that names them. */
+const application = ref<string[]>([])
+const inputProblem = ref<string | null>(null)
+let opener: Element | null = null
+// Closing the dialog is answered for: confirmed, saved, or nothing to lose.
+let closingOk = false
+
+const snapshot = (): string => JSON.stringify([name.value, picked.value, zone.value, typed.value, on.value])
+const edited = computed(() => shown.value && snapshot() !== openedAs.value)
+
+useLeaving(() => (edited.value && !closingOk ? TIME.leaveQuestion : null))
+
+/** The expression the pickers write now; null while they say none. */
+const expression = computed(() => cronOf(picked.value))
+const noDay = computed(() => picked.value.repeats === 'week' && picked.value.days.length === 0)
+
+/** What is wrong with the pickers' own choice, said under their row: nothing is checked or sent while any is. */
+const pickerProblems = computed(() => {
+  const lines: string[] = []
+  const now = picked.value
+
+  if (now.repeats !== 'cron' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(now.at)) {
+    lines.push(NO_CLOCK)
+  }
+
+  if (noDay.value) {
+    lines.push(TIME.noDay)
+  }
+
+  if (now.repeats === 'month' && !(Number.isInteger(now.dayOfMonth) && now.dayOfMonth >= 1 && now.dayOfMonth <= 31)) {
+    lines.push(NO_DAY_OF_MONTH)
+  }
+
+  return lines
+})
+
+// The check of what is typed: the answer of the asking that was sent last, for the expression and zone it was sent for.
+const checked = ref<{ cron: string; zone: string; result: ScheduleCheck | null } | null>(null)
+let timer: ReturnType<typeof setTimeout> | null = null
+let asking = 0
+
+const answered = computed(() => {
+  const read = checked.value
+
+  return read !== null && read.cron === expression.value && read.zone === zone.value ? read : null
+})
+const checkProblems = computed(() => answered.value?.result?.problems ?? { cron: [], timezone: [] })
+
+function stopAsking(): void {
+  asking += 1
+
+  if (timer !== null) {
+    clearTimeout(timer)
+    timer = null
+  }
+}
+
+async function sendCheck(): Promise<void> {
+  const cron = expression.value
+  const where = zone.value
+  const mine = ++asking
+
+  if (!shown.value || cron === null) {
+    return
+  }
+
+  let result: ScheduleCheck | null
+
+  try {
+    result = checkOutcome(200, await post<unknown>('schedules/check', { cron, timezone: where }))
+  } catch (error) {
+    result = error instanceof ApiError ? checkOutcome(error.status, error.body) : null
+  }
+
+  // An older asking is dropped: a newer one was sent, or the dialog was closed.
+  if (mine !== asking || !shown.value) {
+    return
+  }
+
+  if (result !== null) {
+    zones.value = result.timezones
+
+    // A new time starts from the browser's zone; PHP does not know every zone a browser names, and then it is UTC.
+    if (original.value === null && !zoneKnown.value && zone.value === where && !result.timezones.includes(where)) {
+      zoneKnown.value = true
+      zone.value = 'UTC'
+      openedZone.value = 'UTC'
+      openedAs.value = snapshot()
+      void sendCheck()
+
+      return
+    }
+
+    zoneKnown.value = true
+  }
+
+  checked.value = { cron, zone: where, result }
+}
+
+/** Asks after a change of the expression or the zone, once the typing has paused. */
+function ask(): void {
+  stopAsking()
+
+  if (shown.value && expression.value !== null) {
+    timer = setTimeout(() => {
+      timer = null
+      void sendCheck()
+    }, CHECK_WAIT)
+  }
+}
+
+watch([expression, zone], ask)
+
+/** The zones offered: the one the form opened with first (marked when PHP does not know it), then PHP's list. */
+const zoneOptions = computed(() => {
+  const first = openedZone.value
+  const known = zones.value.length === 0 || zones.value.includes(first)
+
+  return [{ value: first, label: known ? first : TIME.unknownZone(first) }, ...zones.value.filter((one) => one !== first).map((one) => ({ value: one, label: one }))]
+})
+
+const sentence = (words: string): string => (words.endsWith('.') ? words : `${words}.`)
+
+const said = computed(() => {
+  if (pickerProblems.value.length > 0 || expression.value === null) {
+    return { kind: 'none' as const }
+  }
+
+  const read = answered.value
+
+  if (read === null) {
+    return { kind: 'reading' as const }
+  }
+
+  if (read.result === null) {
+    return { kind: 'unread' as const }
+  }
+
+  if (read.result.problems.cron.length > 0 || read.result.problems.timezone.length > 0) {
+    return { kind: 'none' as const }
+  }
+
+  return { kind: 'ok' as const, words: read.result.words, next: read.result.next, cron: expression.value }
+})
+
+const idOf = (part: string): string => `${ids}-${part}`
+const described = (...parts: string[]): string | undefined => {
+  const kept = parts.filter((part) => part !== '')
+
+  return kept.length === 0 ? undefined : kept.join(' ')
+}
+
+/** The sentences of the pickers' row and of the cron field, as the check and the pickers say them, then the save's. */
+const rowLines = computed(() => [...pickerProblems.value, ...(picked.value.repeats === 'cron' ? [] : [...checkProblems.value.cron, ...problems.value.cron])])
+const cronLines = computed(() => (picked.value.repeats === 'cron' ? [...checkProblems.value.cron, ...problems.value.cron] : []))
+const zoneLines = computed(() => [...checkProblems.value.timezone, ...problems.value.timezone])
+
+/** What is typed again loses what the last save said of it. */
+function typedIn(field: Field): void {
+  if (problems.value[field].length > 0) {
+    problems.value = { ...problems.value, [field]: [] }
+  }
+}
+
+function repeat(to: Repeats): void {
+  const now = picked.value
+
+  if (to === 'cron') {
+    picked.value = { ...now, repeats: 'cron', cron: expression.value ?? now.cron }
+  } else if (now.repeats === 'cron') {
+    const as = pickedOf(now.cron)
+
+    picked.value = as.repeats === 'cron' ? { ...now, repeats: to, cron: '' } : { ...as, repeats: to, cron: '' }
+  } else {
+    picked.value = { ...now, repeats: to }
+  }
+
+  typedIn('cron')
+}
+
+function pickDay(day: number, ticked: boolean): void {
+  const days = ticked ? [...new Set([...picked.value.days, day])] : picked.value.days.filter((one) => one !== day)
+
+  picked.value = { ...picked.value, days: days.sort((a, b) => a - b) }
+}
+
+const browserZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
+async function open(what: { slug: string; entry: Entry | null }): Promise<void> {
+  opener = document.activeElement
+  slug.value = what.slug
+  original.value = what.entry?.name ?? null
+  stored.value = what.entry?.cron ?? null
+  name.value = what.entry?.name ?? ''
+  picked.value = pickedOf(what.entry?.cron ?? '0 8 * * *')
+  zone.value = what.entry?.timezone ?? browserZone()
+  openedZone.value = zone.value
+  // A stored zone is the host's to name; a new time's is the browser's, which the first answer confirms or replaces.
+  zoneKnown.value = what.entry !== null
+  typed.value = modeOf(what.entry === null ? {} : what.entry.input)
+  on.value = what.entry?.on ?? true
+  problems.value = { name: [], cron: [], timezone: [], input: [], on: [] }
+  alert.value = null
+  application.value = []
+  inputProblem.value = null
+  checked.value = null
+  closingOk = false
+  busy.value = false
+  openedAs.value = snapshot()
+  shown.value = true
+  await nextTick()
+  dialog.value?.showModal()
+  nameInput.value?.focus()
+  stopAsking()
+  void sendCheck()
+}
+
+/** When the reader last answered the question of closing: Escape in a time field is told to the dialog twice, and is asked once. */
+let questionedAt = Number.NEGATIVE_INFINITY
+
+/** Escape: nothing while a save is in flight, a question when there are edits. */
+function cancel(event: Event): void {
+  if (busy.value) {
+    event.preventDefault()
+
+    return
+  }
+
+  if (edited.value) {
+    const again = performance.now() - questionedAt < 250
+    const yes = again ? false : window.confirm(TIME.closeQuestion)
+    questionedAt = performance.now()
+
+    if (!yes) {
+      event.preventDefault()
+
+      return
+    }
+  }
+
+  closingOk = true
+}
+
+function closed(): void {
+  // The event of a closing comes a moment after it: a dialog opened again meanwhile is open now, and has nothing to do.
+  if (dialog.value?.open === true) {
+    return
+  }
+
+  // A browser that lets a second Escape through while a save is in flight, or while the question stands: the dialog is held open.
+  if (busy.value || (edited.value && !closingOk)) {
+    dialog.value?.showModal()
+
+    return
+  }
+
+  stopAsking()
+  shown.value = false
+
+  if (opener instanceof HTMLElement && opener.isConnected) {
+    opener.focus()
+  }
+
+  opener = null
+}
+
+function dismiss(): void {
+  if (busy.value || (edited.value && !window.confirm(TIME.closeQuestion))) {
+    return
+  }
+
+  closingOk = true
+  dialog.value?.close()
+}
+
+function focusFirst(): void {
+  const first = FIELDS.find((field) => (field === 'input' ? inputProblem.value !== null : problems.value[field].length > 0))
+  const targets: Record<Field, () => { focus: () => void } | null | undefined> = {
+    name: () => nameInput.value,
+    cron: () => (picked.value.repeats === 'cron' ? cronInput.value : picked.value.repeats === 'month' ? dayInput.value : atInput.value),
+    timezone: () => zoneSelect.value,
+    input: () => runInput.value,
+    on: () => switchInput.value,
+  }
+
+  ;(first === undefined ? alertBox.value : targets[first]())?.focus()
+}
+
+async function submit(): Promise<void> {
+  if (busy.value) {
+    return
+  }
+
+  problems.value = { name: [], cron: [], timezone: [], input: [], on: [] }
+  alert.value = null
+  application.value = []
+  inputProblem.value = null
+
+  const cron = cronFor(picked.value, stored.value)
+  const given = inputOf(typed.value.mode, typed.value.text)
+
+  if (cron === null || pickerProblems.value.length > 0) {
+    await nextTick()
+    ;(noDay.value ? dialog.value?.querySelector<HTMLElement>('fieldset input') : picked.value.repeats === 'month' ? dayInput.value : atInput.value)?.focus()
+
+    return
+  }
+
+  if ('problem' in given) {
+    inputProblem.value = given.problem
+    await nextTick()
+    focusFirst()
+
+    return
+  }
+
+  const entry: Entry = { name: name.value, cron, timezone: zone.value, input: given.input, on: on.value }
+  const list = withEntry(props.entries, original.value, entry)
+  const place = list.indexOf(entry)
+
+  busy.value = true
+  let outcome: ReturnType<typeof saveOutcome>
+
+  try {
+    await put<unknown>(`flows/${encodeURIComponent(slug.value)}/schedules`, scheduleBody(list, props.stamp))
+    outcome = saveOutcome(200, { saved: true }, place)
+  } catch (error) {
+    outcome = error instanceof ApiError ? saveOutcome(error.status, error.body, place) : saveOutcome(0, null, place)
+  }
+
+  busy.value = false
+
+  if (outcome.saved) {
+    closingOk = true
+    dialog.value?.close()
+    emit('saved', entry.name)
+
+    return
+  }
+
+  problems.value = outcome.fields
+  alert.value = outcome.alert
+  application.value = outcome.application
+  await nextTick()
+  // The application's refusal stands above the fields and names none of them: the focus goes to it.
+  if (application.value.length > 0) {
+    applicationBox.value?.focus()
+  } else {
+    focusFirst()
+  }
+
+  if (outcome.stale) {
+    emit('stale')
+  }
+}
+
+onBeforeUnmount(stopAsking)
+
+// `isOpen` holds the page's background reads while the form is open: it saves the list and the stamp the page read.
+defineExpose({ open, isOpen: computed(() => shown.value) })
+
+const fieldClass = [controlClass, 'box-border']
+const helpClass = [noteClass, 'text-muted']
+</script>
+
+<template>
+  <dialog
+    ref="dialog"
+    class="schedule-form m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),496px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    :aria-labelledby="idOf('heading')"
+    @cancel="cancel"
+    @close="closed"
+  >
+    <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
+      <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ TIME.heading(slug) }}</h2>
+
+      <!-- The application's own check refused the save: its message, then each of its sentences, above every field. -->
+      <div
+        v-if="application.length > 0"
+        ref="applicationBox"
+        role="alert"
+        tabindex="-1"
+        class="flex min-w-0 flex-col gap-1 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5 text-[13px] text-fail-ink"
+      >
+        <p class="m-0 font-semibold [overflow-wrap:anywhere]">{{ alert }}</p>
+        <ul class="m-0 flex list-disc flex-col gap-0.5 pl-5">
+          <li v-for="(line, at) in application" :key="at" class="[overflow-wrap:anywhere]">{{ line }}</li>
+        </ul>
+      </div>
+
+      <div class="flex min-w-0 flex-col gap-1">
+        <label :for="idOf('name')" :class="labelClass">{{ TIME.name }}</label>
+        <input
+          :id="idOf('name')"
+          ref="nameInput"
+          v-model="name"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+          :aria-describedby="described(idOf('name-help'), problems.name.length > 0 ? idOf('name-error') : '')"
+          :aria-invalid="problems.name.length > 0 ? 'true' : undefined"
+          :class="[fieldClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
+          @input="typedIn('name')"
+        />
+        <p :id="idOf('name-help')" :class="helpClass">{{ TIME.nameHelp }}</p>
+        <Problems :id="idOf('name-error')" :lines="problems.name" />
+      </div>
+
+      <div class="flex min-w-0 flex-wrap gap-3">
+        <div class="flex min-w-0 flex-[1_1_200px] flex-col gap-1">
+          <label :for="idOf('repeats')" :class="labelClass">{{ TIME.repeats }}</label>
+          <select
+            :id="idOf('repeats')"
+            :value="picked.repeats"
+            :aria-describedby="described(rowLines.length > 0 ? idOf('row-error') : '')"
+            :class="[fieldClass, borderOf(false)]"
+            @change="repeat(($event.target as HTMLSelectElement).value as Repeats)"
+          >
+            <option value="day">{{ TIME.every.day }}</option>
+            <option value="week">{{ TIME.every.week }}</option>
+            <option value="month">{{ TIME.every.month }}</option>
+            <option value="cron">{{ TIME.every.cron }}</option>
+          </select>
+        </div>
+        <div v-if="picked.repeats !== 'cron'" class="flex min-w-0 flex-[0_1_120px] flex-col gap-1">
+          <label :for="idOf('at')" :class="labelClass">{{ TIME.at }}</label>
+          <input
+            :id="idOf('at')"
+            ref="atInput"
+            v-model="picked.at"
+            type="time"
+            :aria-describedby="described(rowLines.length > 0 ? idOf('row-error') : '')"
+            :aria-invalid="rowLines.length > 0 ? 'true' : undefined"
+            :class="[fieldClass, borderOf(rowLines.length > 0)]"
+          />
+        </div>
+      </div>
+
+      <fieldset v-if="picked.repeats === 'week'" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" :aria-describedby="described(rowLines.length > 0 ? idOf('row-error') : '')">
+        <legend :class="[labelClass, 'p-0']">{{ TIME.on }}</legend>
+        <div class="flex flex-wrap gap-x-3.5 gap-y-1.5">
+          <label v-for="(label, i) in TIME.days" :key="label" class="flex min-h-7 cursor-pointer items-center gap-1.5">
+            <input
+              type="checkbox"
+              class="m-0 size-4 accent-ink"
+              :checked="picked.days.includes(i + 1)"
+              @change="pickDay(i + 1, ($event.target as HTMLInputElement).checked)"
+            />
+            {{ label }}
+          </label>
+        </div>
+      </fieldset>
+
+      <div v-if="picked.repeats === 'month'" class="flex min-w-0 flex-col gap-1">
+        <label :for="idOf('day')" :class="labelClass">{{ TIME.dayOfMonth }}</label>
+        <input
+          :id="idOf('day')"
+          ref="dayInput"
+          v-model.number="picked.dayOfMonth"
+          type="number"
+          min="1"
+          max="31"
+          step="1"
+          :aria-describedby="described(idOf('day-help'), rowLines.length > 0 ? idOf('row-error') : '')"
+          :aria-invalid="rowLines.length > 0 ? 'true' : undefined"
+          :class="[fieldClass, borderOf(rowLines.length > 0), 'max-w-28']"
+        />
+        <p :id="idOf('day-help')" :class="helpClass">{{ TIME.dayOfMonthHelp }}</p>
+      </div>
+
+      <Problems :id="idOf('row-error')" :lines="rowLines" />
+
+      <div v-if="picked.repeats === 'cron'" class="flex min-w-0 flex-col gap-1">
+        <label :for="idOf('cron')" :class="labelClass">{{ TIME.cron }}</label>
+        <input
+          :id="idOf('cron')"
+          ref="cronInput"
+          v-model="picked.cron"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+          :aria-describedby="described(idOf('cron-help'), cronLines.length > 0 ? idOf('cron-error') : '')"
+          :aria-invalid="cronLines.length > 0 ? 'true' : undefined"
+          :class="[fieldClass, borderOf(cronLines.length > 0), 'font-mono text-[13px]']"
+          @input="typedIn('cron')"
+        />
+        <p :id="idOf('cron-help')" :class="helpClass">{{ TIME.cronHelp }}</p>
+        <Problems :id="idOf('cron-error')" :lines="cronLines" />
+      </div>
+
+      <div class="flex min-w-0 flex-col gap-1">
+        <label :for="idOf('zone')" :class="labelClass">{{ TIME.zone }}</label>
+        <select
+          :id="idOf('zone')"
+          ref="zoneSelect"
+          v-model="zone"
+          :aria-describedby="described(zoneLines.length > 0 ? idOf('zone-error') : '')"
+          :aria-invalid="zoneLines.length > 0 ? 'true' : undefined"
+          :class="[fieldClass, borderOf(zoneLines.length > 0)]"
+          @change="typedIn('timezone')"
+        >
+          <option v-for="option in zoneOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+        </select>
+        <Problems :id="idOf('zone-error')" :lines="zoneLines" />
+      </div>
+
+      <!-- What the time says once it is saved, as it is typed: said by a screen reader when it changes. -->
+      <div role="status" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line bg-badge px-3 py-2.5" :class="said.kind === 'none' ? 'sr-only' : ''">
+        <template v-if="said.kind === 'ok'">
+          <p class="m-0 min-w-0 [overflow-wrap:anywhere]">
+            <b v-if="said.words !== null" class="font-semibold">{{ sentence(said.words) }}</b>{{ ' ' }}<span class="text-muted">{{ TIME.keptAs }}</span>{{ ' ' }}
+            <span class="font-mono text-[13px]">{{ said.cron }}</span>
+          </p>
+          <p class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ nextWords(said.next) }}</p>
+        </template>
+        <p v-else-if="said.kind === 'reading'" class="m-0 text-muted">{{ TIME.reading }}</p>
+        <p v-else-if="said.kind === 'unread'" class="m-0 text-muted">{{ TIME.unread }}</p>
+      </div>
+
+      <RunInput :id="ids" ref="runInput" v-model="typed" :problem="inputProblem" />
+
+      <div class="flex min-w-0 flex-col gap-1">
+        <label class="flex min-h-7 cursor-pointer items-center gap-2">
+          <input
+            ref="switchInput"
+            v-model="on"
+            type="checkbox"
+            class="m-0 size-4 accent-ink"
+            :aria-describedby="described(problems.on.length > 0 ? idOf('on-error') : '')"
+            :aria-invalid="problems.on.length > 0 ? 'true' : undefined"
+            @change="typedIn('on')"
+          />
+          <span>{{ TIME.switch }}</span>
+        </label>
+        <Problems :id="idOf('on-error')" :lines="problems.on" />
+      </div>
+
+      <div v-if="alert !== null && application.length === 0" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ alert }}</div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button type="submit" :aria-disabled="busy ? 'true' : undefined" class="primary-action h-8 px-3">{{ busy ? TIME.saving : TIME.save }}</button>
+        <button
+          type="button"
+          :aria-disabled="busy ? 'true' : undefined"
+          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          @click="dismiss"
+        >
+          {{ TIME.cancel }}
+        </button>
+      </div>
+    </form>
+  </dialog>
+</template>

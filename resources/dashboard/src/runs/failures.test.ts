@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import { failureWords } from './failures'
+
+describe('failureWords', () => {
+  it.each([
+    ['provider', "the model's provider"],
+    ['structure', 'an answer not in the shape asked for'],
+    ['size', 'too much to send to the model'],
+    ['node', 'an error in a node'],
+    ['limit', 'a limit of steps or time'],
+    ['queue', 'the queue did not take it'],
+    ['expired', 'it waited too long on the queue'],
+    ['rate', 'a limit of runs'],
+    ['budget', 'the budget'],
+    ['resting', "the provider's rest"],
+    ['unpriced', 'a model with no price'],
+    ['overlap', 'the run before it had not ended'],
+  ])('says %s in words', (code, words) => {
+    expect(failureWords(code)).toBe(words)
+  })
+
+  it('returns a code it does not know as stored', () => {
+    expect(failureWords('gone_wrong')).toBe('gone_wrong')
+    expect(failureWords('constructor')).toBe('constructor')
+  })
+
+  it('says nothing for null, undefined and an empty code', () => {
+    expect(failureWords(null)).toBe('')
+    expect(failureWords(undefined)).toBe('')
+    expect(failureWords('')).toBe('')
+  })
+})

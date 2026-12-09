@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest'
+import { isReactive, ref } from 'vue'
+import type { GraphEdge, GraphNode } from '../types'
+import type { Graph } from './edit'
+import { copiesOf, duplicated, duplicatedGroup, freeId } from './duplicate'
+
+function node(id: string, extra: Partial<GraphNode> = {}): GraphNode {
+  return { id, type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config: { model: 'm' }, ...extra }
+}
+
+const edge = (from: string, port: string, to: string): GraphEdge => ({ from, port, to })
+
+describe('freeId', () => {
+  it.each([
+    [[], 'lang', 'lang'],
+    [['lang'], 'lang', 'lang-2'],
+    [['lang', 'lang-2'], 'lang', 'lang-3'],
+    [['agent-2'], 'agent-2', 'agent-3'],
+    [['agent-9'], 'agent-9', 'agent-10'],
+    [['x-01'], 'x-01', 'x-01-2'],
+    [['x-1'], 'x-1', 'x-1-2'],
+    [['__proto__'], '__proto__', '__proto__-2'],
+  ])('with %j taken, %s gives %s', (taken, id, expected) => {
+    // Fails without: the counting on of a taken id in freeId().
+    expect(freeId(new Set(taken), id)).toBe(expected)
+  })
+})
+
+describe('duplicated', () => {
+  const graph = (): Graph => ({
+    nodes: [
+      node('start', { trigger: true }),
+      node('decide', { ports: ['loop', 'out'], config: { a: 1 }, reads: ['input.text'], problems: ['wrong'] }),
+      node('route'),
+      node('mystery', { known: false, trigger: null, calls_model: null, ports: ['x', 'y'] }),
+    ],
+    edges: [edge('start', 'out', 'decide'), edge('decide', 'loop', 'decide'), edge('decide', 'out', 'route'), edge('route', 'out', 'decide')],
+  })
+
+  it('copies the node under the next free id with only its connections to itself', () => {
+    // Fails without: the copy of the node and the filter of its edges to itself.
+    const made = duplicated(graph(), 'decide')
+
+    expect(made!.node).toEqual({ id: 'decide-2', type: 'agent', known: true, trigger: false, calls_model: true, ports: ['loop', 'out'], config: { a: 1 }, reads: ['input.text'] })
+    expect('problems' in made!.node).toBe(false)
+    expect(made!.edges).toEqual([edge('decide-2', 'loop', 'decide-2')])
+  })
+
+  it('shares no nested setting with the original', () => {
+    // Fails without: the deep copy (copied()) of the config in duplicated().
+    const nested = { nodes: [], edges: [], rules: [{ when: 'yes', to: ['a'] }] }
+    const made = duplicated({ nodes: [node('plan', { config: nested })], edges: [] }, 'plan')
+
+    expect(made!.node.config).toEqual(nested)
+    expect(made!.node.config.rules).not.toBe(nested.rules)
+    expect((made!.node.config.rules as { to: string[] }[])[0]!.to).not.toBe(nested.rules[0]!.to)
+  })
+
+  it('copies the settings of a graph held as the page holds it, in a deep ref', () => {
+    // Fails without: copied()'s JSON round trip; structuredClone in its place throws on the reactive proxies.
+    const held = ref<Graph>({ nodes: [node('plan', { config: { rules: [{ when: 'yes' }] } })], edges: [] })
+    // A list a field spread from the reactive config: a raw array holding a reactive proxy.
+    held.value.nodes[0]!.config = { ...held.value.nodes[0]!.config, rules: [...(held.value.nodes[0]!.config.rules as object[])] }
+    const made = duplicated(held.value, 'plan')
+
+    expect(made!.node.config).toEqual({ rules: [{ when: 'yes' }] })
+    expect(isReactive(made!.node.config.rules)).toBe(false)
+  })
+
+  it('keeps a node of a type this application does not register as it is', () => {
+    // Fails without: copying known and ports.
+    const made = duplicated(graph(), 'mystery')
+
+    expect(made!.node).toMatchObject({ id: 'mystery-2', known: false, ports: ['x', 'y'] })
+    expect(made!.edges).toEqual([])
+  })
+
+  it('refuses a trigger and an id the graph lacks', () => {
+    // Fails without: the trigger and the missing-node checks.
+    expect(duplicated(graph(), 'start')).toBeNull()
+    expect(duplicated(graph(), 'nobody')).toBeNull()
+  })
+})
+
+describe('copiesOf', () => {
+  it('counts on with no clash among the copies and no clash with what is taken: lang and lang-2 into {lang}', () => {
+    // Fails without: the copies being added to `taken` as the copying goes, in copiesOf().
+    const made = copiesOf(new Set(['lang']), [node('lang'), node('lang-2')], [edge('lang', 'out', 'lang-2')])
+
+    expect(made.pairs).toEqual([['lang', 'lang-2'], ['lang-2', 'lang-3']])
+    expect(made.nodes.map((one) => one.id)).toEqual(['lang-2', 'lang-3'])
+    expect(made.edges).toEqual([edge('lang-2', 'out', 'lang-3')])
+  })
+
+  it('keeps an id that is free', () => {
+    // Fails without: freeId() answering the id itself when it is free.
+    const made = copiesOf(new Set(['other']), [node('lang'), node('plan')], [])
+
+    expect(made.pairs).toEqual([['lang', 'lang'], ['plan', 'plan']])
+  })
+
+  it('leaves a trigger out with its connections, and says so', () => {
+    // Fails without: the trigger branch of copiesOf().
+    const made = copiesOf(new Set(), [node('start', { trigger: true }), node('check')], [edge('start', 'out', 'check')])
+
+    expect(made.nodes.map((one) => one.id)).toEqual(['check'])
+    expect(made.triggers).toEqual(['start'])
+    expect(made.edges).toEqual([])
+  })
+
+  it('copies the settings, not the object of the original', () => {
+    // Fails without: copied() of the config in copiesOf().
+    const original = node('plan', { config: { rules: [1] } })
+    const made = copiesOf(new Set(), [original], [])
+
+    expect(made.nodes[0]!.config).toEqual({ rules: [1] })
+    expect(made.nodes[0]!.config).not.toBe(original.config)
+  })
+
+  it('copies a node named __proto__ and its connection like any other', () => {
+    // Fails without: the Map (not a plain object) holding the new ids.
+    const made = copiesOf(new Set(['__proto__']), [node('__proto__'), node('b')], [edge('__proto__', 'out', 'b')])
+
+    expect(made.pairs).toEqual([['__proto__', '__proto__-2'], ['b', 'b']])
+    expect(made.edges).toEqual([edge('__proto__-2', 'out', 'b')])
+  })
+})
+
+describe('duplicatedGroup', () => {
+  const graph = (): Graph => ({
+    nodes: [node('start', { trigger: true }), node('check'), node('decide', { ports: ['loop', 'out'] }), node('route'), node('outside')],
+    edges: [
+      edge('start', 'out', 'check'),
+      edge('check', 'out', 'decide'),
+      edge('decide', 'out', 'route'),
+      edge('route', 'out', 'outside'),
+      edge('outside', 'out', 'check'),
+      edge('decide', 'loop', 'decide'),
+    ],
+  })
+
+  it('copies each node under a free id, with the connections among the group following the new ids', () => {
+    // Fails without: the copy of each node and the filter of the edges to those with both ends in the group.
+    const made = duplicatedGroup(graph(), ['check', 'decide', 'route'])
+
+    expect(made.nodes.map((one) => one.id)).toEqual(['check-2', 'decide-2', 'route-2'])
+    expect(made.pairs).toEqual([['check', 'check-2'], ['decide', 'decide-2'], ['route', 'route-2']])
+    expect(made.edges).toEqual([edge('check-2', 'out', 'decide-2'), edge('decide-2', 'out', 'route-2'), edge('decide-2', 'loop', 'decide-2')])
+    expect(made.triggers).toEqual([])
+    expect(made.nodes[1]).toMatchObject({ type: 'agent', ports: ['loop', 'out'], config: { model: 'm' } })
+  })
+
+  it('never copies a connection to or from a node outside the group', () => {
+    // Fails without: the `both ends in the group` test of the edge filter.
+    const made = duplicatedGroup(graph(), ['check', 'decide'])
+
+    expect(made.edges).toEqual([edge('check-2', 'out', 'decide-2'), edge('decide-2', 'loop', 'decide-2')])
+  })
+
+  it('leaves a trigger out, says so, and drops the connections it had', () => {
+    // Fails without: the trigger branch of duplicatedGroup().
+    const made = duplicatedGroup(graph(), ['start', 'check', 'decide'])
+
+    expect(made.nodes.map((one) => one.id)).toEqual(['check-2', 'decide-2'])
+    expect(made.triggers).toEqual(['start'])
+    expect(made.pairs).toEqual([['check', 'check-2'], ['decide', 'decide-2']])
+    expect(made.edges.some((one) => one.from === 'start' || one.to === 'start')).toBe(false)
+  })
+
+  it('counts on with no clash among the copies: lang and lang-2 give lang-3 and lang-4', () => {
+    // Fails without: the copies being added to the ids taken as the copying goes.
+    const made = duplicatedGroup({ nodes: [node('lang'), node('lang-2')], edges: [edge('lang', 'out', 'lang-2')] }, ['lang', 'lang-2'])
+
+    expect(made.pairs).toEqual([['lang', 'lang-3'], ['lang-2', 'lang-4']])
+    expect(made.edges).toEqual([edge('lang-3', 'out', 'lang-4')])
+  })
+
+  it('gives nothing for a group of triggers alone, and ignores an id the graph lacks', () => {
+    // Fails without: the trigger and missing-node checks.
+    expect(duplicatedGroup(graph(), ['start'])).toEqual({ nodes: [], edges: [], pairs: [], triggers: ['start'] })
+    expect(duplicatedGroup(graph(), ['nobody'])).toEqual({ nodes: [], edges: [], pairs: [], triggers: [] })
+  })
+
+  it('copies in the order of the ids given, not of the graph', () => {
+    // Fails without: the walk over `ids` (not over graph.nodes) in duplicatedGroup().
+    expect(duplicatedGroup(graph(), ['route', 'check']).pairs).toEqual([['route', 'route-2'], ['check', 'check-2']])
+  })
+
+  it('shares no setting with the originals and drops what a check found', () => {
+    // Fails without: copied() and the `problems` drop in the group's copy.
+    const nested = { rules: [{ to: ['a'] }] }
+    const made = duplicatedGroup({ nodes: [node('plan', { config: nested, problems: ['wrong'] })], edges: [] }, ['plan'])
+
+    expect(made.nodes[0]!.config.rules).not.toBe(nested.rules)
+    expect('problems' in made.nodes[0]!).toBe(false)
+  })
+
+  it('is what duplicated() answers for one id', () => {
+    // Pin: duplicated() is the one-id case of duplicatedGroup(); the older tests above hold its fields.
+    const one = duplicatedGroup(graph(), ['decide'])
+
+    expect(duplicated(graph(), 'decide')).toEqual({ node: one.nodes[0], edges: one.edges })
+  })
+})

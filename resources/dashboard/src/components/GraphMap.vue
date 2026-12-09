@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { computed, watch } from 'vue'
+import { place } from '../graph/place'
+import { useResource } from '../resource'
+import type { VersionDetail } from '../types'
+import GraphCanvas from './GraphCanvas.vue'
+
+const props = defineProps<{
+  versionId: number
+  lit: { nodes: Set<string>; edges: Set<string> } | null
+  /** The nodes the page has chosen (on a run's page, the step's node), each ringed; the map itself chooses nothing. */
+  chosen: readonly string[]
+  /** The node at work in a run being played and the words of its chip. */
+  running?: { node: string; words: string } | null
+  /** The connection the run took into the node at work. */
+  flowing?: string | null
+  /** The nodes the run visited more than once, with how many times. */
+  visits?: Map<string, number>
+}>()
+const emit = defineEmits<{
+  select: [id: string]
+  /** The graph of that version as the API gave it, or null when it cannot be read: the page that owns the map may count on it. */
+  read: [versionId: number, graph: VersionDetail['graph'] | null]
+}>()
+
+const { data, state } = useResource<{ version: VersionDetail }>(() => `versions/${props.versionId}`)
+
+const version = computed(() => (state.value === 'ready' ? (data.value?.version ?? null) : null))
+
+// What is not placed is placed here and never saved: a map only reads, whoever is reading.
+const positions = computed(() => (version.value === null ? {} : place(version.value.graph.nodes, version.value.graph.edges, version.value.positions)))
+
+watch(
+  [state, version],
+  () => {
+    if (state.value !== 'loading') {
+      emit('read', props.versionId, version.value?.graph ?? null)
+    }
+  },
+  { immediate: true },
+)
+</script>
+
+<template>
+  <p v-if="state === 'loading'" class="m-0 text-muted">Reading the graph…</p>
+  <p v-else-if="version === null" class="m-0 text-muted">The graph of this version cannot be shown.</p>
+  <!-- A picture of what the page says in words: hidden from a screen reader, with no tab stop; Vue Flow draws nothing in a box of no height. -->
+  <div v-else aria-hidden="true" class="h-[clamp(220px,30vh,380px)] w-full overflow-hidden rounded-lg border border-line bg-surface">
+    <GraphCanvas
+      :graph="version.graph"
+      :positions="positions"
+      mode="map"
+      :movable="false"
+      :connectable="false"
+      :chosen="chosen"
+      :lit="lit"
+      :running="running"
+      :flowing="flowing"
+      :visits="visits"
+      :open-key="null"
+      @select="(id) => emit('select', id)"
+    />
+  </div>
+</template>

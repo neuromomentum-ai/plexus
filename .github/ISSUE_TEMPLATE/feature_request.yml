@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest something Plexus does not do yet.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do and what stops you.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: How it could work. Say what you do today in its place.
+    validations:
+      required: true

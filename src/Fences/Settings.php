@@ -1,0 +1,225 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Fences;
+
+use Cron\CronExpression;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Support\Json;
+
+/** The shape of a flow's settings, checked where they enter: the console and a flow file's import. */
+final class Settings
+{
+    private const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'schedules', 'refused'];
+
+    public const MAX_SCHEDULES = 50;
+
+    /** What an entry's name must match: 1 to 64 letters, digits, - or _. */
+    public const SCHEDULE_NAME = '/\A[A-Za-z0-9_-]{1,64}\z/';
+
+    private const SCHEDULE_KEYS = ['name', 'cron', 'timezone', 'input', 'on'];
+
+    private const REASONS = ['rate', 'budget', 'resting', 'unpriced'];
+
+    /** @return list<string> every fault, none when the settings are sound */
+    public static function problems(array $settings): array
+    {
+        $problems = [];
+
+        foreach (array_keys($settings) as $key) {
+            if (! in_array($key, self::KEYS, true)) {
+                $problems[] = "settings.{$key} is not a known key";
+            }
+        }
+
+        if (array_key_exists('limits', $settings)) {
+            array_push($problems, ...self::limits($settings['limits']));
+        }
+        if (array_key_exists('budget', $settings)) {
+            array_push($problems, ...self::budget($settings['budget']));
+        }
+        if (array_key_exists('breaker', $settings)) {
+            array_push($problems, ...self::breaker($settings['breaker']));
+        }
+        if (array_key_exists('time_limit', $settings)) {
+            $limit = $settings['time_limit'];
+            if (! is_int($limit) || $limit < 1 || $limit > 600) {
+                $problems[] = 'settings.time_limit must be an integer from 1 to 600';
+            }
+        }
+        if (array_key_exists('schedules', $settings)) {
+            array_push($problems, ...self::schedules($settings['schedules']));
+        }
+        if (array_key_exists('refused', $settings)) {
+            array_push($problems, ...self::refused($settings['refused']));
+        }
+
+        return $problems;
+    }
+
+    /**
+     * The settings as a file writes them: PHP reads {} as [], so every map the settings hold (see Flow::JSON_MAPS) is
+     * written back as an object when it is empty, as the row stores it.
+     */
+    public static function written(?array $settings): array|\stdClass
+    {
+        return Json::objectsAt($settings ?? [], Flow::JSON_MAPS['settings']);
+    }
+
+    private static function schedules(mixed $schedules): array
+    {
+        if (! is_array($schedules) || ! array_is_list($schedules)) {
+            return ['settings.schedules must be a list'];
+        }
+        if (count($schedules) > self::MAX_SCHEDULES) {
+            return ['settings.schedules must hold at most '.self::MAX_SCHEDULES.' entries'];
+        }
+
+        $problems = [];
+        $names = [];
+        foreach ($schedules as $index => $entry) {
+            $at = "settings.schedules.{$index}";
+            // [] is what {} reads as: an object that lacks all five.
+            if (! is_array($entry) || ($entry !== [] && array_is_list($entry))) {
+                $problems[] = "{$at} must be an object";
+
+                continue;
+            }
+            foreach (array_keys($entry) as $key) {
+                if (! in_array($key, self::SCHEDULE_KEYS, true)) {
+                    $problems[] = "{$at}.{$key} is not a known key";
+                }
+            }
+
+            $name = $entry['name'] ?? null;
+            if (! is_string($name) || preg_match(self::SCHEDULE_NAME, $name) !== 1) {
+                $problems[] = "{$at}.name must be 1 to 64 letters, digits, - or _";
+            } elseif (isset($names[strtolower($name)])) {
+                $problems[] = "{$at}.name is already the name of settings.schedules.{$names[strtolower($name)]}, whatever the case of its letters";
+            } else {
+                $names[strtolower($name)] = $index;
+            }
+
+            $cron = $entry['cron'] ?? null;
+            if (! is_string($cron) || strlen($cron) > 100 || preg_match('/\A\S+(?: \S+){4}\z/', $cron) !== 1) {
+                $problems[] = "{$at}.cron must be five fields with one space between them, at most 100 characters";
+            } elseif (! self::accepts($cron)) {
+                $problems[] = "{$at}.cron is not a cron expression the cron library accepts";
+            }
+
+            $zone = $entry['timezone'] ?? null;
+            if (! is_string($zone) || ! in_array($zone, \DateTimeZone::listIdentifiers(), true)) {
+                $problems[] = "{$at}.timezone must be a timezone identifier, as Europe/Vilnius or UTC";
+            }
+
+            $input = $entry['input'] ?? null;
+            if (! is_array($input) || ($input !== [] && array_is_list($input))) {
+                $problems[] = "{$at}.input must be an object";
+            }
+
+            if (! is_bool($entry['on'] ?? null)) {
+                $problems[] = "{$at}.on must be true or false";
+            }
+        }
+
+        return $problems;
+    }
+
+    /** Whatever the library throws, not only its own exception, is "not accepted". */
+    private static function accepts(string $cron): bool
+    {
+        try {
+            new CronExpression($cron);
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private static function limits(mixed $limits): array
+    {
+        if (! is_array($limits) || ! array_is_list($limits)) {
+            return ['settings.limits must be a list'];
+        }
+
+        $problems = [];
+        foreach ($limits as $index => $limit) {
+            $at = "settings.limits.{$index}";
+            if (! is_array($limit)) {
+                $problems[] = "{$at} must be an object";
+
+                continue;
+            }
+            if (! is_string($limit['name'] ?? null) || $limit['name'] === '') {
+                $problems[] = "{$at}.name must be a non-empty string";
+            }
+            foreach (['max', 'per_hours'] as $key) {
+                if (! is_int($limit[$key] ?? null) || $limit[$key] < 1) {
+                    $problems[] = "{$at}.{$key} must be an integer of at least 1";
+                }
+            }
+            if (! in_array($limit['by'] ?? null, ['caller', 'thread'], true)) {
+                $problems[] = "{$at}.by must be caller or thread";
+            }
+            if (isset($limit['tag']) && ! is_string($limit['tag'])) {
+                $problems[] = "{$at}.tag must be a string";
+            }
+        }
+
+        return $problems;
+    }
+
+    private static function budget(mixed $budget): array
+    {
+        if (! is_array($budget)) {
+            return ['settings.budget must be an object'];
+        }
+
+        $problems = [];
+        foreach (['day', 'month', 'usd_rate'] as $key) {
+            $value = $budget[$key] ?? null;
+            if ((! is_int($value) && ! is_float($value)) || $value <= 0) {
+                $problems[] = "settings.budget.{$key} must be a number above 0";
+            }
+        }
+        if (! is_string($budget['currency'] ?? null) || $budget['currency'] === '') {
+            $problems[] = 'settings.budget.currency must be a non-empty string';
+        }
+
+        return $problems;
+    }
+
+    private static function breaker(mixed $breaker): array
+    {
+        if (! is_array($breaker)) {
+            return ['settings.breaker must be an object'];
+        }
+
+        $problems = [];
+        foreach (['failures', 'window_minutes', 'rest_minutes'] as $key) {
+            if (! is_int($breaker[$key] ?? null) || $breaker[$key] < 1) {
+                $problems[] = "settings.breaker.{$key} must be an integer of at least 1";
+            }
+        }
+
+        return $problems;
+    }
+
+    private static function refused(mixed $refused): array
+    {
+        if (! is_array($refused)) {
+            return ['settings.refused must be an object'];
+        }
+
+        $problems = [];
+        foreach ($refused as $reason => $text) {
+            if (! in_array($reason, self::REASONS, true)) {
+                $problems[] = "settings.refused.{$reason} is not a known reason";
+            } elseif (! is_string($text)) {
+                $problems[] = "settings.refused.{$reason} must be a string";
+            }
+        }
+
+        return $problems;
+    }
+}

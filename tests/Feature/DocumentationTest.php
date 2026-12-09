@@ -4209,9 +4209,17 @@ class DocumentationTest extends TestCase
     public function test_the_dashboard_guide_and_the_changelog_say_a_body_that_is_no_json_object_is_told_so()
     {
         // Fails without: the guide and the changelog saying nothing of the message "The body must be a JSON object." that the skills' create and edit routes give a body that is no JSON object
-        $this->assertStringContainsString('is read as one with no fields, so its problems are those of fields left out. A new skill\'s or an edit\'s 422 for the problems of such a body says `The body must be a JSON object.` as its `message`, where a body of no fields says `The skill has problems.`; an edit of a row whose stored name breaks the rule says `The skill has problems.` whatever the body; the delete, which needs no body, reads such a body as one without an `id`, and so deletes the row of that name. A problem of the rule is 422', $this->page('docs/guides/dashboard.md'));
+        $this->assertStringContainsString('is read as one with no fields, so its problems are those of fields left out. A new skill\'s or an edit\'s 422 for the problems of such a body says `The body must be a JSON object.` as its `message`, where a body of no fields says `The skill has problems.`; an edit of a row whose stored name breaks the rule says `The skill has problems.` whatever the body; the delete, which needs no body, refuses text that does not parse (below) and reads a list or a string as a body without an `id`, and so deletes the row of that name. A problem of the rule is 422', $this->page('docs/guides/dashboard.md'));
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
         $this->assertStringContainsString('- The 422 that a new skill or an edit of a skill answers for the problems of a body that is no JSON object (an empty body, text that does not parse, a list, a string, a number, `true`, `false` or `null`) has the message `The body must be a JSON object.`, where it said `The skill has problems.`, the message of a body whose fields are missing; its `problems` are unchanged, the same as those of a body of no fields. An edit of a row whose stored name breaks the rule still says `The skill has problems.`, whatever the body.', $unreleased);
+    }
+
+    public function test_the_dashboard_guide_and_the_changelog_say_a_delete_refuses_a_body_that_cannot_be_read_as_json()
+    {
+        // Fails without: the guide and the changelog saying nothing of the 422 `The body could not be read as JSON: nothing was deleted.` that a skill's delete answers a body that does not parse
+        $this->assertStringContainsString('It needs no body; one sent must be JSON, and is read only for an `id` (below). A body that cannot be read as JSON (text cut short, for one) is 422 `{"message": "The body could not be read as JSON: nothing was deleted."}`, and nothing is deleted; a body of only whitespace counts as no body, and JSON that is no object (a list, as a PHP client sends an empty array) is read as a body without an `id`.', $this->page('docs/guides/dashboard.md'));
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- Deleting a skill (`DELETE api/skills/{name}`) refuses a body that cannot be read as JSON (text cut short, for one) with 422 `The body could not be read as JSON: nothing was deleted.` and deletes nothing, where it read such a body as one without an `id` and deleted the row without its check for a stale page. No body, a body of only whitespace, an object, and JSON that is no object (a list, as a PHP client sends an empty array) delete as before.', $unreleased);
     }
 
     public function test_getting_started_says_where_its_run_picture_comes_from()

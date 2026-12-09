@@ -27,6 +27,9 @@ class SkillsController
     /** How deep a body may nest; a skill's fields are flat, so a deeper one is not a skill's. */
     private const DEPTH = 64;
 
+    /** The message of a 422 for a delete whose body is text that does not parse as JSON. */
+    private const UNREAD = 'The body could not be read as JSON: nothing was deleted.';
+
     /**
      * How often an edit's or a delete's transaction is tried when the database refuses it for another's (a deadlock, or
      * SQLite's "database is locked", which takes no lock for update): tried again, it reads the row as the other left
@@ -192,12 +195,20 @@ class SkillsController
      * Deletes the row of the address's name, hidden by a file or not, whatever its values; the file's skill is left as
      * it was. A name only a file has is not deleted. No version changes: each keeps its copy. It needs no body; one that
      * is sent must be JSON, as every write of the dashboard, and is read only for an optional `id`: one that is not the
-     * id of the row under the name is the stale refusal, and nothing is deleted.
+     * id of the row under the name is the stale refusal, and nothing is deleted. A body that is text that does not parse
+     * as JSON is refused with 422 and nothing is deleted; JSON that is no object is read as a body without an `id`. A
+     * body of only whitespace (spaces, tabs, line ends) is as no body.
      */
     public function destroy(Request $request, string $name): JsonResponse
     {
         if ($request->getContent() !== '' && ! $request->isJson()) {
             return $this->notJson();
+        }
+        if (trim($request->getContent(), " \t\n\r") !== '') {
+            json_decode($request->getContent(), false, self::DEPTH);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                return response()->json(['message' => self::UNREAD], 422);
+            }
         }
         if (strlen($name) > SkillResource::LONGEST) {
             return $this->missing();

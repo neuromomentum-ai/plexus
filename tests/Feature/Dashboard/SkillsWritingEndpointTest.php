@@ -247,6 +247,39 @@ class SkillsWritingEndpointTest extends TestCase
         $this->assertSame([], $this->skills());
     }
 
+    /** @return array<string, array{string}> */
+    public static function bodiesThatAreNoJsonObject(): array
+    {
+        return [
+            'an empty body' => [''],
+            'text' => ['not json'],
+            'a list' => ['[1]'],
+            'a string' => ['"x"'],
+            'a number' => ['1'],
+            'true' => ['true'],
+            'null' => ['null'],
+        ];
+    }
+
+    #[DataProvider('bodiesThatAreNoJsonObject')]
+    public function test_a_body_that_is_no_json_object_is_told_so_and_keeps_its_problems(string $body): void
+    {
+        // Fails without: the message is "The skill has problems.", as for a body of no fields, and says nothing of the body.
+        $this->row('old-pricing');
+        $stored = $this->skills();
+
+        foreach ([['POST', '/plexus/api/skills'], ['PUT', '/plexus/api/skills/old-pricing']] as [$method, $uri]) {
+            $empty = $this->send($method, $uri, '{}')->assertStatus(422)->json();
+            $told = $this->send($method, $uri, $body)->assertStatus(422)->json();
+
+            $this->assertSame('The body must be a JSON object.', $told['message']);
+            $this->assertSame('The skill has problems.', $empty['message']);
+            $this->assertSame(array_diff_key($empty, ['message' => 0]), array_diff_key($told, ['message' => 0]), "{$method} keeps its problems");
+        }
+
+        $this->assertSame($stored, $this->skills());
+    }
+
     public function test_tools_that_are_not_a_list_of_names_are_refused(): void
     {
         foreach ([['a' => 'lookup'], (object) [], 'lookup', [1], [['lookup']]] as $tools) {
@@ -386,7 +419,7 @@ class SkillsWritingEndpointTest extends TestCase
     {
         foreach (['[]', '"draft-message"', 'not json', '[{"name": "draft-message"}]'] as $body) {
             $this->send('POST', '/plexus/api/skills', $body)->assertStatus(422)->assertExactJson([
-                'message' => 'The skill has problems.',
+                'message' => 'The body must be a JSON object.',
                 'problems' => [
                     'name' => [self::NAME_RULE],
                     'description' => ['description must be a non-empty string'],

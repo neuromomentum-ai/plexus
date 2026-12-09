@@ -4119,6 +4119,31 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- `Overruling::overrule()` checks the note after the result\'s own rules, so a result that may not be overruled is refused (`OverruleRefused`) with its own sentence, not the note\'s, when the note is empty or too long; for a result that may be overruled a bad note is refused with the note\'s sentence and nothing changes, as before.', $unreleased);
     }
 
+    public function test_the_pages_and_the_changelog_say_the_browsers_import_asks_the_plexus_class()
+    {
+        // Fails without: the dashboard guide and the changelog saying nothing of Plexus::importWith(), which the browser's import asks, where it asked the Portable behind it
+        $this->assertStringContainsString('The import asks the `Plexus` class through its method `importWith($file, $carry = true, $author = null)`, which `plexus:import`, `import()` and `importReport()` also go through, so an application that binds its own subclass of `Plexus` and overrides `importWith()` is asked by the browser as by the console; a subclass that overrides only `import()` or `importReport()` is not asked by the browser. `importWith()` answers what `importReport()` does, with a fourth item that says whether the call made the flow.', $this->page('docs/guides/dashboard.md'));
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- The dashboard\'s import of a flow file asks `Plexus::importWith()`, a new method of the `Plexus` class, where it asked the `Portable` service behind it, and `Plexus::import()` and `Plexus::importReport()`, the latter asked by `plexus:import`, now go through it too, so an application that binds its own subclass of `Plexus` and overrides `importWith()` is asked by the browser\'s import as by `plexus:import`; a subclass that overrides only `import()` or `importReport()` is not asked by the browser. `importWith($file, $carry = true, $author = null)` answers what `importReport()` does, with a fourth item that says whether the call made the flow.', $unreleased);
+    }
+
+    public function test_the_evaluating_guide_and_the_changelog_say_why_the_eval_command_reports_a_running_evaluation()
+    {
+        // Fails without: the guide and the changelog saying nothing of the line plexus:eval prints when its evaluation is still running, taken over by a replay from the browser
+        $line = 'It was reopened elsewhere while this command played: this command played no more of it.';
+        $this->assertStringContainsString("When the evaluation is closed and replayed elsewhere while the command plays it (stopped or found abandoned, then replayed from the browser or by another `plexus:eval --replay`), the command plays no more of it, and its report says `The evaluation running.` and then `{$line}`", $this->page('docs/guides/evaluating.md'));
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString("- `plexus:eval` says why the evaluation its report calls `running` is still running: it was closed and replayed elsewhere while the command played (stopped or found abandoned, then replayed from the browser or by another `plexus:eval --replay`), and after `The evaluation running.` it now prints `{$line}`; it printed only `The evaluation running.` before.", $unreleased);
+    }
+
+    public function test_the_dashboard_guide_and_the_changelog_say_a_body_that_is_no_json_object_is_told_so()
+    {
+        // Fails without: the guide and the changelog saying nothing of the message "The body must be a JSON object." that the skills' create and edit routes give a body that is no JSON object
+        $this->assertStringContainsString('is read as one with no fields, so its problems are those of fields left out. A new skill\'s or an edit\'s 422 for the problems of such a body says `The body must be a JSON object.` as its `message`, where a body of no fields says `The skill has problems.`; an edit of a row whose stored name breaks the rule says `The skill has problems.` whatever the body; the delete, which needs no body, reads such a body as one without an `id`, and so deletes the row of that name. A problem of the rule is 422', $this->page('docs/guides/dashboard.md'));
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- The 422 that a new skill or an edit of a skill answers for the problems of a body that is no JSON object (an empty body, text that does not parse, a list, a string, a number, `true`, `false` or `null`) has the message `The body must be a JSON object.`, where it said `The skill has problems.`, the message of a body whose fields are missing; its `problems` are unchanged, the same as those of a body of no fields. An edit of a row whose stored name breaks the rule still says `The skill has problems.`, whatever the body.', $unreleased);
+    }
+
     public function test_getting_started_says_where_its_run_picture_comes_from()
     {
         // Fails without: the sentence under the picture saying it comes from the package's demo data (a reader has no "demo"), and naming the two steps of the reader's own run, which the picture's table of steps does not show (docs/getting-started.md)

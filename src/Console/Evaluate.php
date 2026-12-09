@@ -212,6 +212,19 @@ class Evaluate extends Command
         };
     }
 
+    /**
+     * What the evaluation became. One still running at the end of this command's play is one closed and reopened
+     * meanwhile as a later turn (a stop or an abandoned close, then a replay): that turn's player plays what is left,
+     * and this command plays no more.
+     */
+    private function statusLine(Evaluation $evaluation): void
+    {
+        $this->line("The evaluation {$evaluation->status}.");
+        if ($evaluation->status === 'running') {
+            $this->line('It was reopened elsewhere while this command played: this command played no more of it.');
+        }
+    }
+
     private function report(Evaluation $evaluation, $version): void
     {
         $gate = $evaluation->gate;
@@ -220,7 +233,7 @@ class Evaluate extends Command
         // An evaluation closed before its end, such as one that reached its limit, was never judged: it has no gate.
         if ($gate === null) {
             $this->line('cost: '.number_format((float) $evaluation->cost_usd, 4, '.', '').' USD'.($evaluation->cost_partial ? ' (partial: some calls have no price)' : ''));
-            $this->line("The evaluation {$evaluation->status}.");
+            $this->statusLine($evaluation);
             if ($evaluation->ended_because !== null) {
                 $this->line($evaluation->ended_because);
             }
@@ -249,7 +262,7 @@ class Evaluate extends Command
         }
 
         $this->line('cost: '.number_format((float) $evaluation->cost_usd, 4, '.', '').' USD'.($evaluation->cost_partial ? ' (partial: some calls have no price)' : ''));
-        $this->line("The evaluation {$evaluation->status}.");
+        $this->statusLine($evaluation);
 
         if ($evaluation->settled !== null) {
             $this->line($evaluation->settled);

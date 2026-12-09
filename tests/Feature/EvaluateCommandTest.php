@@ -619,6 +619,26 @@ class EvaluateCommandTest extends TestCase
         $this->assertSame(1, $evaluation->results()->count());
     }
 
+    public function test_a_limited_play_taken_over_elsewhere_says_it_was_reopened_there()
+    {
+        // Fails without: the report ends at "The evaluation running." and says nothing of why the evaluation is still running.
+        $this->store($this->cases(['runs' => 1]));
+        $fake = new FakeCaller(function () {
+            $evaluator = $this->app->make(Evaluator::class);
+            $evaluation = Evaluation::sole();
+            $this->assertTrue($evaluator->stop($evaluation, 'ada@example.com'));
+            $evaluator->reopen($evaluation, '2.50');
+
+            return $this->decide('decline');
+        }, ...array_slice($this->rightAnswers(), 1));
+        $this->app->instance(Caller::class, $fake);
+
+        $this->artisan('plexus:eval', ['flow' => 'decide', '--yes' => true, '--limit' => '2.50'])
+            ->expectsOutputToContain('The evaluation running.')
+            ->expectsOutput('It was reopened elsewhere while this command played: this command played no more of it.')
+            ->assertExitCode(1);
+    }
+
     public function test_a_replay_sets_the_limit_it_is_given_and_clears_a_stored_one_otherwise()
     {
         $evaluation = $this->errored();

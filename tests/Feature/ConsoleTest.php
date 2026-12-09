@@ -2,12 +2,14 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use ArrayObject;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
@@ -75,6 +77,67 @@ class ConsoleTest extends TestCase
         $this->artisan('plexus:import', ['file' => $this->fixture()])
             ->expectsOutputToContain("decide version 1 {$version->hash}")
             ->assertExitCode(0);
+    }
+
+    /** A Plexus the application bound, which records what importWith() is asked. */
+    private function plexusThatRecordsImportWith(ArrayObject $asked): Plexus
+    {
+        $plexus = new class($this->app->make(Registry::class), $this->app->make(Portable::class), $this->app->make(Interpreter::class), $asked) extends Plexus
+        {
+            public function __construct(Registry $registry, Portable $portable, Interpreter $interpreter, private ArrayObject $asked)
+            {
+                parent::__construct($registry, $portable, $interpreter);
+            }
+
+            public function importWith(array $file, bool $carry = true, ?string $author = null): array
+            {
+                $this->asked[] = [$file, $carry, $author];
+
+                return parent::importWith($file, $carry, $author);
+            }
+        };
+        $this->app->instance(Plexus::class, $plexus);
+
+        return $plexus;
+    }
+
+    public function test_plexus_import_asks_the_import_with_of_the_plexus_the_application_bound()
+    {
+        // Fails without: plexus:import asks importReport(), which hands on to the Portable, so a subclass's importWith() is asked zero times (here once per run: twice).
+        $asked = new ArrayObject;
+        $this->plexusThatRecordsImportWith($asked);
+        $file = json_decode(file_get_contents($this->fixture()), true);
+
+        $this->artisan('plexus:import', ['file' => $this->fixture()])->assertExitCode(0);
+        $version = Flow::first()->versions()->sole();
+        $this->assertSame(1, $version->number);
+
+        $this->artisan('plexus:import', ['file' => $this->fixture()])
+            ->expectsOutputToContain("decide version 1 {$version->hash}")
+            ->assertExitCode(0);
+
+        $this->assertCount(2, $asked);
+        $this->assertSame([$file, true, null], $asked[0]);
+        $this->assertSame([$file, true, null], $asked[1]);
+        $this->assertSame(1, Flow::first()->versions()->count());
+    }
+
+    public function test_the_plexus_import_and_import_report_each_ask_import_with_once()
+    {
+        // Fails without: import() and importReport() hand on to the Portable, so a subclass's importWith() is asked zero times.
+        $asked = new ArrayObject;
+        $plexus = $this->plexusThatRecordsImportWith($asked);
+        $file = json_decode(file_get_contents($this->fixture()), true);
+
+        $version = $plexus->import($file);
+        $this->assertCount(1, $asked);
+        $this->assertSame([$file, true, null], $asked[0]);
+
+        $report = $plexus->importReport($file);
+        $this->assertCount(2, $asked);
+        $this->assertSame([$file, true, null], $asked[1]);
+        $this->assertTrue($version->is($report[0]));
+        $this->assertCount(3, $report);
     }
 
     /** The fixture with the node `decide` renamed `ask`, its edges moved and nothing else. */

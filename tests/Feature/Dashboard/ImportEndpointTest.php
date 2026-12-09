@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 
+use ArrayObject;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
@@ -19,6 +21,7 @@ use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -479,6 +482,46 @@ class ImportEndpointTest extends TestCase
         Gate::define('editPlexus', fn (?Authenticatable $user) => false);
 
         $this->submit('not json', 'text/plain')->assertForbidden();
+    }
+
+    public function test_the_browsers_import_asks_the_plexus_the_application_bound(): void
+    {
+        // Fails without: the Plexus class has no importWith(), so a subclass cannot hear the browser's import, which asks the Portable behind it.
+        $this->open();
+        $this->actingAs(new GenericUser(['id' => 1, 'email' => 'ann@example.test']));
+        $asked = new ArrayObject;
+        $this->app->instance(Plexus::class, new class($this->app->make(Registry::class), $this->app->make(Portable::class), $this->app->make(Interpreter::class), $asked) extends Plexus
+        {
+            public function __construct(Registry $registry, Portable $portable, Interpreter $interpreter, private ArrayObject $asked)
+            {
+                parent::__construct($registry, $portable, $interpreter);
+            }
+
+            public function importWith(array $file, bool $carry = true, ?string $author = null): array
+            {
+                $this->asked[] = [$file, $carry, $author];
+
+                return parent::importWith($file, $carry, $author);
+            }
+        });
+        $file = $this->placed($this->file(), 500);
+
+        $response = $this->send($file)->assertCreated();
+
+        $unplaced = $file;
+        foreach ($unplaced['version']['graph']['nodes'] as $i => $node) {
+            unset($unplaced['version']['graph']['nodes'][$i]['position']);
+        }
+        $this->assertCount(1, $asked);
+        $this->assertSame([$unplaced, false, 'ann@example.test'], $asked[0]);
+        $version = Version::query()->sole();
+        $response->assertExactJson([
+            'flow' => ['slug' => 'decide', 'name' => 'Decide, then act', 'created' => true],
+            'version' => ['id' => $version->getKey(), 'number' => 1, 'state' => 'draft', 'hash' => $version->hash],
+            'created' => true,
+            'notes' => [],
+            'evaluation' => null,
+        ]);
     }
 
     public function test_a_request_without_the_csrf_token_is_refused_before_everything_else(): void

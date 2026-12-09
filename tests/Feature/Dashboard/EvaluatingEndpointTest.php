@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Evaluation\Checks;
+use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -1514,5 +1515,35 @@ class EvaluatingEndpointTest extends TestCase
         $this->assertSame('error', $failed->fresh()->status);
         $this->assertSame($turn, $failed->fresh()->turn);
         Queue::assertNothingPushed();
+    }
+
+    public function test_a_replay_of_an_error_with_every_result_stored_plays_nothing_and_settles_the_evaluation(): void
+    {
+        // A guard: it passes at once, as the server already takes this replay (the dashboard offers none of it).
+        $this->open();
+        $version = $this->version();
+        $this->evaluation($version, '2.00');
+        $stopped = $this->evaluation($version, '1.10', 20, ['status' => 'error', 'ended_because' => 'It was stopped by ada@example.com.', 'gate' => null]);
+        // The helper's results sit in a group of its own; these are in the groups of the set, so that a gate can be drawn.
+        $stopped->results()->where('case_id', 'like', 'declining-%')->update(['group' => 'declining']);
+        $stopped->results()->where('case_id', 'like', 'answering-%')->update(['group' => 'answering']);
+
+        $estimate = $this->replayEstimate($stopped)->assertOk();
+        $this->assertSame(0, $estimate->json('plays'));
+        $this->assertNull($estimate->json('refusal'));
+
+        $this->replay($stopped, ['limit' => '3.00', 'estimate' => (string) $estimate->json('estimate.usd')])->assertOk()
+            ->assertExactJson(['evaluation' => ['id' => $stopped->getKey(), 'status' => 'running']]);
+        Queue::assertPushed(PlayEvaluation::class, 1);
+        Queue::assertPushed(PlayEvaluation::class, fn (PlayEvaluation $job) => $job->evaluation === $stopped->getKey() && $job->turn === 2);
+
+        $job = new PlayEvaluation($stopped->getKey(), 2);
+        $job->handle($this->app->make(Evaluator::class));
+
+        $settled = $stopped->fresh();
+        $this->assertSame('passed', $settled->status);
+        $this->assertNotNull($settled->gate);
+        $this->assertSame(20, $settled->results()->count());
+        $this->assertSame('1.100000', $settled->cost_usd);
     }
 }

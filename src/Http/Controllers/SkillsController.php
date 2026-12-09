@@ -21,6 +21,9 @@ use NeuroMomentum\Plexus\Skills\Library;
  */
 class SkillsController
 {
+    /** The message of a 422 for a body that is no JSON object; its problems are those of a body of no fields. */
+    private const NOT_AN_OBJECT = 'The body must be a JSON object.';
+
     /** How deep a body may nest; a skill's fields are flat, so a deeper one is not a skill's. */
     private const DEPTH = 64;
 
@@ -89,7 +92,7 @@ class SkillsController
         $body = $this->body($request);
         $problems = $this->problems($body, $registry, true);
         if (isset($problems['name'])) {
-            return $this->unsound($problems);
+            return $this->unsound($problems, $this->isObject($request));
         }
 
         $name = $body['name'];
@@ -101,7 +104,7 @@ class SkillsController
             return $this->refused(self::ROW_TAKEN);
         }
         if ($problems !== []) {
-            return $this->unsound($problems);
+            return $this->unsound($problems, $this->isObject($request));
         }
 
         try {
@@ -163,7 +166,7 @@ class SkillsController
                 $problems['saved_at'] = [self::SAVED_AT];
             }
             if ($problems !== []) {
-                return $this->unsound($problems);
+                return $this->unsound($problems, $this->isObject($request));
             }
             $stored = self::instant($row);
             if ($savedAt !== $stored || ! $this->sameRow($body, $row)) {
@@ -227,7 +230,9 @@ class SkillsController
 
     /**
      * The body's fields, as arrays. A body that is not a JSON object is one of no fields, whose problems are then said
-     * under each. `tools` sent as an object stays one, which is no list, though PHP would read `{}` as an empty array.
+     * under each, as a body of `{}` has them; a refusal of it says besides that the body is no object
+     * ({@see isObject()}).
+     * `tools` sent as an object stays one, which is no list, though PHP would read `{}` as an empty array.
      *
      * @return array<string, mixed>
      */
@@ -245,6 +250,11 @@ class SkillsController
         }
 
         return $body;
+    }
+
+    private function isObject(Request $request): bool
+    {
+        return json_decode($request->getContent(), false, self::DEPTH) instanceof \stdClass;
     }
 
     /**
@@ -398,9 +408,9 @@ class SkillsController
     }
 
     /** @param  array<string, list<string>>  $problems */
-    private function unsound(array $problems): JsonResponse
+    private function unsound(array $problems, bool $object = true): JsonResponse
     {
-        return response()->json(['message' => 'The skill has problems.', 'problems' => $problems], 422);
+        return response()->json(['message' => $object ? 'The skill has problems.' : self::NOT_AN_OBJECT, 'problems' => $problems], 422);
     }
 
     private function refused(string $message): JsonResponse

@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus;
 
 use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
@@ -13,6 +14,7 @@ use NeuroMomentum\Plexus\Fences\Admission;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
+use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
@@ -144,7 +146,7 @@ class Plexus
 
     public function import(array $file): Version
     {
-        return $this->portable->import($file);
+        return $this->importWith($file)[0];
     }
 
     /**
@@ -155,7 +157,26 @@ class Plexus
      */
     public function importReport(array $file): array
     {
-        return $this->portable->importReport($file);
+        [$version, $line, $notes] = $this->importWith($file);
+
+        return [$version, $line, $notes];
+    }
+
+    /**
+     * Like importReport(), with the choice of whether a carried evaluation is taken, and an author for a version it
+     * makes; a fourth item says whether this call made the flow. The dashboard's import asks it, and import() and
+     * importReport() go through it, so an application that binds its own subclass and overrides it is asked by the
+     * browser, by `plexus:import` and by both methods. What it answers and throws is {@see Portable::importWith()}'s.
+     *
+     * @return array{0: Version, 1: ?string, 2: list<string>, 3: bool}
+     *
+     * @throws InvalidGraph with every problem of the file; nothing is stored then
+     * @throws InvalidCases when $carry is true, the file carries an evaluation, and the cases the flow holds here no longer validate
+     * @throws UniqueConstraintViolationException when another import made the same flow or version at the same moment; nothing is stored
+     */
+    public function importWith(array $file, bool $carry = true, ?string $author = null): array
+    {
+        return $this->portable->importWith($file, $carry, $author);
     }
 
     public function export(Version $version): array

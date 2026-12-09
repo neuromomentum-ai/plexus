@@ -23,7 +23,7 @@ use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
-use NeuroMomentum\Plexus\Portable;
+use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 
@@ -223,7 +223,7 @@ class FlowsController
      * left as it is, not even its layout is written (a layout is otherwise saved only behind `changePlexus`). The
      * file's positions go only to the version this import makes; the file's hash does not cover them.
      */
-    public function import(Request $request, Portable $portable, Registry $registry): JsonResponse
+    public function import(Request $request, Plexus $plexus, Registry $registry): JsonResponse
     {
         if (($notJson = $this->refuseUnlessJson($request)) !== null) {
             return $notJson;
@@ -245,7 +245,7 @@ class FlowsController
         }
 
         try {
-            [$version, $line, $notes, $made] = $portable->importWith($file, false, Actor::of($request));
+            [$version, $line, $notes, $made] = $plexus->importWith($file, false, Actor::of($request));
         } catch (InvalidGraph|InvalidCases $e) {
             return response()->json(['message' => 'The file was not imported.', 'problems' => $e->problems()], 422);
         } catch (UniqueConstraintViolationException) {

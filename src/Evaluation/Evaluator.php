@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
+use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
@@ -163,8 +164,8 @@ class Evaluator
      * their rows, the cost of what is played is added to the stored one, and the evaluation then ends as play()'s
      * does, so one that ends passed or failed is evidence from the time it ends.
      *
-     * @throws \RuntimeException when the evaluation did not end in an error, or the flow's case set is no longer the
-     *                           one it played; nothing is changed
+     * @throws NotReplayable when the evaluation did not end in an error, or the flow's case set is no longer the
+     *                       one it played; nothing is changed
      * @throws ComponentsChanged when the host's components are not those the version was made with
      * @throws InvalidGraph when the version's stored graph no longer validates here, with each problem named
      * @throws InvalidCases when the flow's stored cases no longer validate here, with each problem named
@@ -181,8 +182,8 @@ class Evaluator
      * plays nothing: playOne() plays what it lacks, as replay() does. The reason it ended, its gate and its
      * comparison are cleared.
      *
-     * @throws \RuntimeException when the evaluation did not end in an error, or the flow's case set is no longer the
-     *                           one it played; nothing is changed
+     * @throws NotReplayable when the evaluation did not end in an error, or the flow's case set is no longer the
+     *                       one it played; nothing is changed
      * @throws ComponentsChanged when the host's components are not those the version was made with
      * @throws InvalidGraph when the version's stored graph no longer validates here, with each problem named
      * @throws InvalidCases when the flow's stored cases no longer validate here, with each problem named
@@ -221,7 +222,7 @@ class Evaluator
                 'compared' => null,
             ]) === 1;
         if (! $claimed) {
-            throw new \RuntimeException(self::notAnError('running'));
+            throw new NotReplayable(self::notAnError('running'));
         }
         $evaluation->refresh();
 
@@ -274,7 +275,7 @@ class Evaluator
      *
      * @return array{0: Version, 1: Flow, 2: CaseSet}
      *
-     * @throws \RuntimeException when the evaluation did not end in an error, or the case set has changed since it played
+     * @throws NotReplayable when the evaluation did not end in an error, or the case set has changed since it played
      * @throws ComponentsChanged when the host's components are not those the version was made with
      * @throws InvalidGraph when the version's stored graph no longer validates here
      * @throws InvalidCases when the flow's stored cases no longer validate here
@@ -284,7 +285,7 @@ class Evaluator
     {
         $evaluation->refresh();
         if ($evaluation->status !== 'error') {
-            throw new \RuntimeException(self::notAnError($evaluation->status));
+            throw new NotReplayable(self::notAnError($evaluation->status));
         }
 
         return $this->replayableAsStored($evaluation, $naming);
@@ -297,7 +298,7 @@ class Evaluator
      *
      * @return array{0: Version, 1: Flow, 2: CaseSet}
      *
-     * @throws \RuntimeException when the evaluation neither ended in an error nor is abandoned, or the case set has changed
+     * @throws NotReplayable when the evaluation neither ended in an error nor is abandoned, or the case set has changed
      * @throws ComponentsChanged when the host's components are not those the version was made with
      * @throws InvalidGraph when the version's stored graph no longer validates here
      * @throws InvalidCases when the flow's stored cases no longer validate here
@@ -307,7 +308,7 @@ class Evaluator
     {
         $evaluation->refresh();
         if ($evaluation->status !== 'error' && ! ($evaluation->status === 'running' && $evaluation->isAbandoned())) {
-            throw new \RuntimeException(self::notAnError($evaluation->status));
+            throw new NotReplayable(self::notAnError($evaluation->status));
         }
 
         return $this->replayableAsStored($evaluation, true);
@@ -325,7 +326,7 @@ class Evaluator
         // The results that stand were judged against the set the evaluation played: another set's are no part of them.
         $set = $flow->caseSet($this->registry, $naming);
         if ($set === null || $set->hash() !== $evaluation->cases_hash) {
-            throw new \RuntimeException("The flow's cases have changed since this evaluation: play a new one.");
+            throw new NotReplayable("The flow's cases have changed since this evaluation: play a new one.");
         }
 
         if ($version->componentsChanged()) {

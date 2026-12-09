@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
+use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
@@ -2880,5 +2881,56 @@ class EvaluatorTest extends TestCase
                 $this->assertSame($broke, $thrown);
             }
         }
+    }
+
+    // Fails without: `NotReplayable` and the four throws of it in Evaluator (replay's lost claim, replayable's and wouldReplay's status, replayableAsStored's cases): the class is not there, and the same sentences come as a plain \RuntimeException, which a caller cannot tell from a host's own
+    public function test_a_replay_refused_in_the_evaluators_own_words_throws_not_replayable()
+    {
+        $evaluation = $this->erroredEvaluation();
+        $evaluator = $this->evaluator();
+
+        foreach (['passed', 'failed', 'running'] as $status) {
+            $evaluation->update(['status' => $status]);
+            foreach ([
+                'replayable' => fn () => $evaluator->replayable($evaluation),
+                'wouldReplay' => fn () => $evaluator->wouldReplay($evaluation),
+                'replay' => fn () => $evaluator->replay($evaluation),
+            ] as $name => $call) {
+                try {
+                    $call();
+                    $this->fail("{$name}() of a {$status} evaluation was not refused.");
+                } catch (NotReplayable $error) {
+                    $this->assertSame("Only an evaluation that ended in an error is replayed; this one is {$status}.", $error->getMessage());
+                }
+            }
+        }
+
+        $evaluation->update(['status' => 'error']);
+        $this->store($this->cases(['runs' => 3]));
+        foreach (['replayable' => fn () => $evaluator->replayable($evaluation), 'wouldReplay' => fn () => $evaluator->wouldReplay($evaluation)] as $name => $call) {
+            try {
+                $call();
+                $this->fail("{$name}() of an evaluation whose cases changed was not refused.");
+            } catch (NotReplayable $error) {
+                $this->assertSame('The flow\'s cases have changed since this evaluation: play a new one.', $error->getMessage());
+            }
+        }
+
+        // The claim lost to another replay, the fourth throw.
+        $this->store($this->cases(['runs' => 2]));
+        $claimed = false;
+        Version::retrieved(function () use ($evaluation, &$claimed) {
+            if (! $claimed) {
+                $claimed = true;
+                Evaluation::whereKey($evaluation->getKey())->update(['status' => 'running', 'finished_at' => null, 'resumed_at' => now()]);
+            }
+        });
+        try {
+            $evaluator->replay($evaluation);
+            $this->fail('A replay whose claim was lost was played.');
+        } catch (NotReplayable $error) {
+            $this->assertSame('Only an evaluation that ended in an error is replayed; this one is running.', $error->getMessage());
+        }
+        $this->assertTrue($claimed);
     }
 }

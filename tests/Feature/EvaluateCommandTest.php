@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ThrowsOnALaterRead;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class EvaluateCommandTest extends TestCase
@@ -684,5 +685,18 @@ class EvaluateCommandTest extends TestCase
         $this->artisan('plexus:eval', ['flow' => 'decide', '--replay' => $evaluation->id, '--yes' => true])
             ->expectsOutput("The flow's cases have changed since this evaluation: play a new one.")
             ->assertExitCode(1);
+    }
+
+    // Fails without: `NotReplayable|ComponentsChanged` as the only exceptions Console\Evaluate::replay() prints: the node type throws when the version's graph is read for the replay, and the command prints the host's message and exits 1
+    public function test_a_replay_lets_a_host_node_types_exception_out()
+    {
+        $evaluation = $this->errored();
+        $registry = $this->app->make(Registry::class);
+        $registry->node(new ThrowsOnALaterRead($registry->nodeType('condition'), 0));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('The host broke.');
+
+        $this->artisan('plexus:eval', ['flow' => 'decide', '--replay' => $evaluation->id, '--yes' => true]);
     }
 }

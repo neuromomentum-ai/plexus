@@ -7,6 +7,7 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 ## [Unreleased]
 
 - In the evaluate dialog a check that throws at a reading of the stored cases after the dialog's first one is answered as one that throws at the first: a start, a replay and a replay's estimate answer the refusal of cases that no longer validate here with the check's sentence (409, 409 and 200) and report the exception, where a start answered 500 and a replay could say the exception's own message; a check that throws as the evaluation is handed to the queue closes it as an error and is answered 503 with the check's sentence, not the exception's message. `plexus:eval --replay` lets such an exception out at the replay's start, as the start of a new evaluation does, where it printed a `\RuntimeException`'s message as a refusal.
+- A replay the evaluator refuses in its own words (the evaluation did not end in an error, or the flow's cases changed since it played) is thrown as `NeuroMomentum\Plexus\Exceptions\NotReplayable`, a `RuntimeException` with the same sentence. The evaluate dialog's replay and its estimate, and `plexus:eval --replay` at the replay's start, no longer say another exception's message as a refusal (a host node type that throws after the dialog's first reading, a database's error at the estimate or in the console): they let it out, a 500 in the dialog.
 
 ## [0.3.0] - 2026-12-09
 

@@ -4079,6 +4079,19 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- In the evaluate dialog a check that throws at a reading of the stored cases after the dialog\'s first one is answered as one that throws at the first: a start, a replay and a replay\'s estimate answer the refusal of cases that no longer validate here with the check\'s sentence (409, 409 and 200) and report the exception, where a start answered 500 and a replay could say the exception\'s own message; a check that throws as the evaluation is handed to the queue closes it as an error and is answered 503 with the check\'s sentence, not the exception\'s message. `plexus:eval --replay` lets such an exception out at the replay\'s start, as the start of a new evaluation does, where it printed a `\\RuntimeException`\'s message as a refusal.', $unreleased);
     }
 
+    public function test_the_evaluating_guide_names_the_exception_a_refused_replay_is_thrown_as()
+    {
+        // Fails without: the sentence after the replay's refusals naming NotReplayable, which Evaluator::replay() and reopen() throw for the first two of them
+        $this->assertStringContainsString('and when a component the version uses has changed or its graph no longer validates, as a new evaluation is. From PHP the first two are thrown as `NeuroMomentum\\Plexus\\Exceptions\\NotReplayable`, a `RuntimeException` that carries the sentence. Otherwise the evaluation is claimed back to `running`', $this->page('docs/guides/evaluating.md'));
+    }
+
+    public function test_the_changelog_says_a_replay_lets_out_what_is_not_the_evaluators_own_refusal()
+    {
+        // Fails without: the changelog's line, under what is not released yet, on NotReplayable and on the dialog's replay and estimate and the console's replay letting out what is not the evaluator's own refusal
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- A replay the evaluator refuses in its own words (the evaluation did not end in an error, or the flow\'s cases changed since it played) is thrown as `NeuroMomentum\\Plexus\\Exceptions\\NotReplayable`, a `RuntimeException` with the same sentence. The evaluate dialog\'s replay and its estimate, and `plexus:eval --replay` at the replay\'s start, no longer say another exception\'s message as a refusal (a host node type that throws after the dialog\'s first reading, a database\'s error at the estimate or in the console): they let it out, a 500 in the dialog.', $unreleased);
+    }
+
     public function test_getting_started_says_where_its_run_picture_comes_from()
     {
         // Fails without: the sentence under the picture saying it comes from the package's demo data (a reader has no "demo"), and naming the two steps of the reader's own run, which the picture's table of steps does not show (docs/getting-started.md)

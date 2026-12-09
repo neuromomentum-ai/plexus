@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\HoldsAToolGone;
+use NeuroMomentum\Plexus\Tests\Support\ThrowsOnALaterRead;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -1419,5 +1420,99 @@ class EvaluatingEndpointTest extends TestCase
             $this->estimate($id)->assertNotFound()->assertExactJson(['message' => 'Not found.']);
             $this->replayEstimate($id)->assertNotFound()->assertExactJson(['message' => 'Not found.']);
         }
+    }
+
+    /** The condition node type, as it was, throwing from the asks of uses() after the first $after, or only on those up to $until when that is given. */
+    private function aNodeTypeThatThrowsAfter(int $after, ?int $until = null): ThrowsOnALaterRead
+    {
+        $registry = $this->app->make(Registry::class);
+        $type = new ThrowsOnALaterRead($registry->nodeType('condition'), $after, $until);
+        $registry->node($type);
+
+        return $type;
+    }
+
+    /** How many times the node type is asked by one whole read of the decide flow's version: the dialog's reading asks it that often. */
+    private function asksOfOneNodeRead(Version $version): int
+    {
+        $registry = $this->app->make(Registry::class);
+        $counted = new ThrowsOnALaterRead($registry->nodeType('condition'));
+        $registry->node($counted);
+        $version->componentsChanged();
+
+        return $counted->asked;
+    }
+
+    // Fails without: `NotReplayable|ComponentsChanged` as the only exceptions Evaluating::unreplayable() makes a refusal of: the node type throws on the ask of wouldReplay(), the estimate's second reading, and its \RuntimeException is answered as the refusal with the host's own message, status 200
+    public function test_a_replays_estimate_lets_a_host_node_types_exception_out_where_it_said_its_message(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $failed = $this->errored($version);
+        $this->assertSame(1, $this->asksOfOneNodeRead($version));
+        // ofEvaluation() reads the type twice in read() (componentsChanged() and the estimate's unpriced()) and once in unreplayable().
+        $this->aNodeTypeThatThrowsAfter(2);
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->replayEstimate($failed);
+            $this->fail('The host\'s exception was answered as a refusal.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The host broke.', $error->getMessage());
+        }
+    }
+
+    // Fails without: the same catch in Evaluating::replay(): the node type throws on the reopening's ask, the fourth, and the reading made again works, so the \RuntimeException is answered 409 with the host's own message as `message`
+    public function test_a_replay_lets_a_host_node_types_exception_out_where_it_said_its_message(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->evaluation($version, '2.00');
+        $failed = $this->errored($version);
+        $turn = $failed->turn;
+        $this->aNodeTypeThatThrowsAfter(3, 4);
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
+            $this->fail('The host\'s exception was answered as a refusal.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The host broke.', $error->getMessage());
+        }
+
+        $this->assertSame('error', $failed->fresh()->status);
+        $this->assertSame($turn, $failed->fresh()->turn);
+        $this->assertSame(9, $failed->results()->count());
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: `InvalidCases` among what Evaluating::replay()'s last catch answers when the reading made again holds no refusal: the check misses a good example only on the reopening's reads and works again at the reading made again, so the reopening's InvalidCases is thrown on, a 500, where it was a 409 with its own sentence
+    public function test_a_replay_whose_reopening_alone_finds_the_cases_no_longer_validating_still_answers_409_with_that_sentence(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->evaluation($version, '2.00');
+        $failed = $this->errored($version);
+        $turn = $failed->turn;
+        $read = $this->asksOfOneRead();
+        // ofEvaluation() reads the set twice; the reopening's read is the third and misses every good example, and the reading made again works.
+        $asked = 0;
+        $this->app->make(Registry::class)->check('ends_at', function (...$given) use (&$asked, $read) {
+            $asked++;
+            if ($asked > 2 * $read && $asked <= 3 * $read) {
+                return 'It ended elsewhere.';
+            }
+
+            return Checks::endsAt(...$given);
+        }, ['node'], Checks::endsAtProblems(...));
+
+        $replay = $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
+
+        // The InvalidCases' own message, as before the change: the reading made again held no refusal to put in its place.
+        $replay->assertStatus(409);
+        $this->assertStringStartsWith('Invalid cases: declining-1: good example 1 fails: ends_at: It ended elsewhere.', (string) $replay->json('message'));
+        $this->assertSame('error', $failed->fresh()->status);
+        $this->assertSame($turn, $failed->fresh()->turn);
+        Queue::assertNothingPushed();
     }
 }

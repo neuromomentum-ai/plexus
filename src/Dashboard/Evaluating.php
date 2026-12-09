@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
+use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -149,6 +150,12 @@ final class Evaluating
             // Another replay claimed it first, or something changed since the reading: the transaction is rolled
             // back, and nothing was changed.
             $shape = $this->ofEvaluation($evaluation);
+            // The sentence is the reading's, or else Plexus's own, worded for the one who asked (the evaluator's
+            // refusal, or the graph's or the cases' problems): any other exception is the host's or the database's,
+            // and is thrown on, as a start does.
+            if ($shape['refusal'] === null && ! $error instanceof NotReplayable && ! $error instanceof ComponentsChanged && ! $error instanceof InvalidCases && ! $error instanceof InvalidGraph) {
+                throw $error;
+            }
 
             return [409, ['message' => $shape['refusal'] ?? $error->getMessage()] + $shape];
         }
@@ -410,7 +417,8 @@ final class Evaluating
             report($threw->getPrevious());
 
             return ['refusal' => InvalidCases::unreadable($evaluation->version()->firstOrFail()->flow()->firstOrFail()->slug), 'problems' => [$threw->getMessage()]];
-        } catch (\RuntimeException $error) {
+        } catch (NotReplayable|ComponentsChanged $error) {
+            // The evaluator's own sentence; what the host's code throws is not worded for anyone and is let out.
             return ['refusal' => $error->getMessage()];
         }
 

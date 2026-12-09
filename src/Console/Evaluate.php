@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
+use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
@@ -151,12 +152,13 @@ class Evaluate extends Command
 
             return self::FAILURE;
         } catch (InvalidCases $error) {
-            // Before the RuntimeException below, which it is one of.
+            // Told with its problems, in its own words.
             return $this->unreadableCases($flow->slug, $error);
         } catch (CheckThrew $threw) {
             // As a new evaluation's start lets it out: the host's exception, not a refusal of the evaluator's.
             throw $threw->getPrevious();
-        } catch (\RuntimeException $error) {
+        } catch (NotReplayable|ComponentsChanged $error) {
+            // The evaluator's own sentence; anything else is the host's or the database's, and comes out as it is.
             $this->error($error->getMessage());
 
             return self::FAILURE;

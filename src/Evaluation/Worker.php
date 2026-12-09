@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Evaluation;
 
+use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -86,12 +87,15 @@ final class Worker
 
     /**
      * Queues the job that plays the evaluation's next play, on the connection and queue Plexus is set to use (null
-     * names the application's default). Every exception of the queue is let out.
+     * names the application's default). Every exception of the queue is let out, and so is a check's, as it is, unless
+     * $naming.
+     *
+     * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */
-    public static function dispatch(Evaluation $evaluation): void
+    public static function dispatch(Evaluation $evaluation, bool $naming = false): void
     {
         $flow = $evaluation->flow()->firstOrFail();
-        $set = $flow->caseSet(app(Registry::class)) ?? throw new \RuntimeException("The flow {$flow->slug} has no cases to play.");
+        $set = $flow->caseSet(app(Registry::class), $naming) ?? throw new \RuntimeException("The flow {$flow->slug} has no cases to play.");
 
         PlayEvaluation::dispatch($evaluation->getKey(), $evaluation->turn, self::timeout($flow, $set))
             ->onConnection(config('plexus.queue.connection'))

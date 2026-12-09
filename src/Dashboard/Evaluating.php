@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Evaluation\Estimate;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Evaluation\Spending;
 use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
@@ -89,13 +90,17 @@ final class Evaluating
      */
     public function start(Version $version, \stdClass $body): array
     {
-        $limit = $this->check($this->ofVersion($version), $body, null);
+        $shape = $this->ofVersion($version);
+        $limit = $this->check($shape, $body, null);
         if (is_array($limit)) {
             return $limit;
         }
 
         try {
-            $opened = $this->underTheCeiling(fn () => $this->alone((int) $version->flow_id, $version->getKey(), null, $limit, '0.00', fn () => $this->evaluator->open($version, null, $limit)));
+            $opened = $this->underTheCeiling(fn () => $this->alone((int) $version->flow_id, $version->getKey(), null, $limit, '0.00', fn () => $this->evaluator->open($version, null, $limit, true)));
+        } catch (CheckThrew $threw) {
+            // A check that threw on this read and not on the reading above: told as the refusal it is, from the estimate shown.
+            return $this->checkThrew($threw, $version->flow()->firstOrFail()->slug, $shape);
         } catch (\RuntimeException $error) {
             // What changed between the reading and the opening (a component, the graph, the cases) is answered as the
             // refusal it now is; anything else, a database's fault among them, is not this request's to answer.
@@ -125,14 +130,18 @@ final class Evaluating
      */
     public function replay(Evaluation $evaluation, \stdClass $body): array
     {
-        $limit = $this->check($this->ofEvaluation($evaluation), $body, $evaluation);
+        $shape = $this->ofEvaluation($evaluation);
+        $limit = $this->check($shape, $body, $evaluation);
         if (is_array($limit)) {
             return $limit;
         }
 
         try {
             $spent = self::cents(self::micros((string) $evaluation->cost_usd));
-            $reopened = $this->underTheCeiling(fn () => $this->alone((int) $evaluation->flow_id, (int) $evaluation->version_id, $evaluation->getKey(), $limit, $spent, fn () => $this->evaluator->reopen($evaluation, $limit)));
+            $reopened = $this->underTheCeiling(fn () => $this->alone((int) $evaluation->flow_id, (int) $evaluation->version_id, $evaluation->getKey(), $limit, $spent, fn () => $this->evaluator->reopen($evaluation, $limit, true)));
+        } catch (CheckThrew $threw) {
+            // Nothing was changed: the transaction is rolled back.
+            return $this->checkThrew($threw, $evaluation->version()->firstOrFail()->flow()->firstOrFail()->slug, $shape);
         } catch (\RuntimeException $error) {
             if ($error instanceof \PDOException) {
                 throw $error;
@@ -190,6 +199,23 @@ final class Evaluating
     private function underTheCeiling(\Closure $then): mixed
     {
         return Spending::ceiling() === null ? $then() : app(Lock::class)->hold('evaluations', $then);
+    }
+
+    /**
+     * The refusal of a start or replay whose opening or reopening met a check that throws: the host's exception is
+     * reported, and the answer says the check's sentence, with the estimate as it was shown (its figures are those of
+     * the reading shown, made before the check threw). The reading is not made again, so the refusal named here is the
+     * one in the body whatever a further read would say.
+     *
+     * @param  array<string, mixed>  $shape
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    private function checkThrew(CheckThrew $threw, string $slug, array $shape): array
+    {
+        report($threw->getPrevious());
+        $sentence = InvalidCases::unreadable($slug);
+
+        return [409, ['message' => $sentence] + array_merge($shape, ['refusal' => $sentence, 'problems' => [$threw->getMessage()]])];
     }
 
     /**
@@ -288,10 +314,11 @@ final class Evaluating
     private function handOn(Evaluation $evaluation, int $status): array
     {
         try {
-            Worker::dispatch($evaluation);
+            Worker::dispatch($evaluation, true);
         } catch (\Throwable $error) {
             $this->evaluator->failedToGoOn($evaluation, $error);
-            report($error);
+            // A check that threw while the job's time was worked out: its sentence is said, the host's exception reported.
+            report($error instanceof CheckThrew ? $error->getPrevious() : $error);
 
             return [503, [
                 'message' => "The evaluation could not be handed to the queue, so nothing was played: {$error->getMessage()}",
@@ -369,7 +396,7 @@ final class Evaluating
      * Why the evaluation may not be replayed, in the evaluator's own sentences; null when it may. One that is running
      * and abandoned may: the replay closes it first.
      *
-     * @return ?array{refusal: string}
+     * @return ?array{refusal: string, problems?: list<string>}
      */
     private function unreplayable(Evaluation $evaluation): ?array
     {
@@ -378,6 +405,11 @@ final class Evaluating
         } catch (InvalidGraph|InvalidCases) {
             // Told by read() already, which comes first.
             return null;
+        } catch (CheckThrew $threw) {
+            // A check that threw on this read and not on read()'s: the sentence naming it, the host's exception reported.
+            report($threw->getPrevious());
+
+            return ['refusal' => InvalidCases::unreadable($evaluation->version()->firstOrFail()->flow()->firstOrFail()->slug), 'problems' => [$threw->getMessage()]];
         } catch (\RuntimeException $error) {
             return ['refusal' => $error->getMessage()];
         }

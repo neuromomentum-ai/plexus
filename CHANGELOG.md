@@ -6,6 +6,8 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+- In the evaluate dialog a check that throws at a reading of the stored cases after the dialog's first one is answered as one that throws at the first: a start, a replay and a replay's estimate answer the refusal of cases that no longer validate here with the check's sentence (409, 409 and 200) and report the exception, where a start answered 500 and a replay could say the exception's own message; a check that throws as the evaluation is handed to the queue closes it as an error and is answered 503 with the check's sentence, not the exception's message. `plexus:eval --replay` lets such an exception out at the replay's start, as the start of a new evaluation does, where it printed a `\RuntimeException`'s message as a refusal.
+
 ## [0.3.0] - 2026-12-09
 
 - Flows are graphs of nodes, stored as versioned, hashed data, imported from a file or made in the dashboard, and exported again.

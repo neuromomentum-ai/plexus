@@ -662,4 +662,27 @@ class EvaluateCommandTest extends TestCase
             ->assertExitCode(0);
         $this->assertNull($stored->fresh()->limit_usd);
     }
+
+    // Fails without: `replayable($evaluation, true)` and `throw $threw->getPrevious()` in Console\Evaluate::replay: the command prints the host's message and exits 1
+    public function test_a_replay_lets_a_checks_exception_out_as_a_new_evaluations_start_does()
+    {
+        $evaluation = $this->errored();
+        $this->app->make(Registry::class)->check('ends_at', fn () => throw new \RuntimeException('The host broke.'), ['node']);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('The host broke.');
+
+        $this->artisan('plexus:eval', ['flow' => 'decide', '--replay' => $evaluation->id, '--yes' => true]);
+    }
+
+    // Guard, passes at once: a replay the evaluator refuses in its own words is still printed, with exit 1
+    public function test_a_replay_the_evaluator_refuses_in_its_own_words_still_prints_that_line()
+    {
+        $evaluation = $this->errored();
+        $evaluation->update(['cases_hash' => str_repeat('0', 64)]);
+
+        $this->artisan('plexus:eval', ['flow' => 'decide', '--replay' => $evaluation->id, '--yes' => true])
+            ->expectsOutput("The flow's cases have changed since this evaluation: play a new one.")
+            ->assertExitCode(1);
+    }
 }

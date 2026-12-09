@@ -3858,8 +3858,8 @@ class DocumentationTest extends TestCase
         // Fails without: the guide says nothing of a check that throws while a write reads the stored set, or of a file whose own cases use one
         $evaluating = $this->page('docs/guides/evaluating.md');
         $this->assertStringContainsString('A check that throws while a write that does not play the examples for you reads the stored set is counted as a set that no longer validates here, with the problem `The check <name> could not be asked: it failed on the application\'s side.`, and the exception is reported. An overrule, its withdrawal and the foresight of either are refused with `The flow <slug>\'s stored cases no longer validate here:`, and the console\'s `plexus:overrule` prints the problem `The check <name> could not be asked: it failed on the application\'s side.` after it, as `php artisan plexus:import` does when it refuses a file that carries an evaluation (the browser\'s import never carries one). `plexus:prune` keeps the flow\'s evaluations, the settle that ends an evaluation and a reconcile give and take no mark, activation goes on under the stored mark and says the mark was not checked, an export of the version carries no evaluation, and a graph\'s check and the save of a version from the dashboard do not check the graph against a stored set that does not read, and show no problem of it. In the evaluate dialog the estimate answers 200 with that refusal and the problems, and the start answers 409 with the same.', $evaluating);
-        $this->assertStringContainsString('A check must not throw: one that throws while an evaluation is played closes the evaluation as an error and is let out, one that throws as `plexus:eval` reads the stored set at a new evaluation\'s start is let out before anything is played, and one that throws while a set is given by `plexus:cases <flow> <file>` or `Plexus::cases()` is let out as it is; one that throws while a page or one of the writes named in "Changed in the browser." above reads the stored set does not escape.', $evaluating);
-        $this->assertStringContainsString('An imported file whose own cases use a check that throws is refused as a file with the problem `cases: The check <name> could not be asked: it failed on the application\'s side.` and nothing is stored. `plexus:eval` at a new evaluation\'s start, an evaluation\'s play, `plexus:cases <flow> <file>` and the host\'s own `Plexus::cases()` still let the exception out.', $evaluating);
+        $this->assertStringContainsString('A check must not throw: one that throws while an evaluation is played closes the evaluation as an error and is let out, one that throws as `plexus:eval` reads the stored set at the start of a new evaluation or of a replay is let out before anything is played, and one that throws while a set is given by `plexus:cases <flow> <file>` or `Plexus::cases()` is let out as it is; one that throws while a page or one of the writes named in "Changed in the browser." above reads the stored set does not escape.', $evaluating);
+        $this->assertStringContainsString('An imported file whose own cases use a check that throws is refused as a file with the problem `cases: The check <name> could not be asked: it failed on the application\'s side.` and nothing is stored. `plexus:eval` at the start of a new evaluation or of a replay, an evaluation\'s play, `plexus:cases <flow> <file>` and the host\'s own `Plexus::cases()` still let the exception out.', $evaluating);
         $this->assertStringContainsString('`cases: The check <name> could not be asked: it failed on the application\'s side.` for a file whose own cases use a check that throws)', $this->page('docs/guides/dashboard.md'));
     }
 
@@ -3868,7 +3868,8 @@ class DocumentationTest extends TestCase
         // Fails without: the changelog saying nothing of a check that throws while a write reads the stored set, in 0.3.0, the version it went out with (it stood under Unreleased until the owner chose on 2026-12-09 to release it with 0.3.0)
         $released = $this->between('## [0.3.0]', "\n[Unreleased]: ", 'CHANGELOG.md');
         $this->assertStringContainsString('- A check that throws while a write reads the stored cases of a flow, or while an imported file\'s own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console\'s overrule and import and the evaluate dialog say the check\'s sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation\'s start, an evaluation\'s play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.', $released);
-        $this->assertSame("## [Unreleased]\n\n", $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md'));
+        // It went out with 0.3.0, so what is not released yet does not say it again.
+        $this->assertStringNotContainsString('A check that throws while a write reads the stored cases', $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md'));
     }
 
     public function test_the_extending_page_documents_a_guards_optional_validator()
@@ -4069,6 +4070,13 @@ class DocumentationTest extends TestCase
             ."[← README](../README.md) | [The ideas →](the-ideas.md)\n",
             $page,
         );
+    }
+
+    public function test_the_changelog_says_the_evaluate_dialog_names_a_check_that_throws_at_a_later_reading()
+    {
+        // Fails without: the changelog's line, under what is not released yet, on a check that throws only at a reading after the evaluate dialog's first one, and on plexus:eval --replay letting it out
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- In the evaluate dialog a check that throws at a reading of the stored cases after the dialog\'s first one is answered as one that throws at the first: a start, a replay and a replay\'s estimate answer the refusal of cases that no longer validate here with the check\'s sentence (409, 409 and 200) and report the exception, where a start answered 500 and a replay could say the exception\'s own message; a check that throws as the evaluation is handed to the queue closes it as an error and is answered 503 with the check\'s sentence, not the exception\'s message. `plexus:eval --replay` lets such an exception out at the replay\'s start, as the start of a new evaluation does, where it printed a `\\RuntimeException`\'s message as a refusal.', $unreleased);
     }
 
     public function test_getting_started_says_where_its_run_picture_comes_from()

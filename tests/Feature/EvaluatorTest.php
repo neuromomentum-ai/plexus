@@ -2821,4 +2821,64 @@ class EvaluatorTest extends TestCase
 
         $this->assertSame(0, $this->evaluator()->open($this->version)->turn);
     }
+
+    /** The ends_at check, which the decide cases use, throwing the host's exception on every ask from now on. */
+    private function theCheckThrows(): \RuntimeException
+    {
+        $broke = new \RuntimeException('The host broke.');
+        $this->app->make(Registry::class)->check('ends_at', fn () => throw $broke, ['node']);
+
+        return $broke;
+    }
+
+    // Fails without: `bool $naming` passed on to `$flow->caseSet($this->registry, $naming)` in Evaluator::opened: open() takes no fourth argument and lets the host's own exception out
+    public function test_open_with_naming_names_a_check_that_throws()
+    {
+        $this->store($this->cases());
+        $broke = $this->theCheckThrows();
+
+        try {
+            $this->evaluator()->open($this->version, null, null, true);
+            $this->fail('The check should have been named.');
+        } catch (CheckThrew $threw) {
+            $this->assertSame($broke, $threw->getPrevious());
+        }
+
+        $this->assertSame(0, Evaluation::query()->count());
+    }
+
+    // Fails without: `$this->replayableAsStored($evaluation, true)` in Evaluator::wouldReplay: the host's own exception is let out
+    public function test_would_replay_names_a_check_that_throws()
+    {
+        $evaluation = $this->erroredEvaluation();
+        $broke = $this->theCheckThrows();
+
+        try {
+            $this->evaluator()->wouldReplay($evaluation);
+            $this->fail('The check should have been named.');
+        } catch (CheckThrew $threw) {
+            $this->assertSame($broke, $threw->getPrevious());
+        }
+    }
+
+    // Guard, passes at once: what play(), open(), replayable() and replay() did before they could name a check, they still do without asking to
+    public function test_play_open_and_replay_without_naming_let_a_checks_exception_out_as_it_is()
+    {
+        $evaluation = $this->erroredEvaluation();
+        $broke = $this->theCheckThrows();
+
+        foreach ([
+            fn () => $this->evaluator()->play($this->version),
+            fn () => $this->evaluator()->open($this->version),
+            fn () => $this->evaluator()->replayable($evaluation),
+            fn () => $this->evaluator()->replay($evaluation),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('The host\'s exception should have been let out.');
+            } catch (\Throwable $thrown) {
+                $this->assertSame($broke, $thrown);
+            }
+        }
+    }
 }

@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Console;
 use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Evaluation\Estimate;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
+use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
@@ -142,7 +143,7 @@ class Evaluate extends Command
         }
 
         try {
-            [$version, , $set] = $evaluator->replayable($evaluation);
+            [$version, , $set] = $evaluator->replayable($evaluation, true);
         } catch (InvalidGraph $error) {
             foreach ($error->problems() as $problem) {
                 $this->error($problem);
@@ -152,6 +153,9 @@ class Evaluate extends Command
         } catch (InvalidCases $error) {
             // Before the RuntimeException below, which it is one of.
             return $this->unreadableCases($flow->slug, $error);
+        } catch (CheckThrew $threw) {
+            // As a new evaluation's start lets it out: the host's exception, not a refusal of the evaluator's.
+            throw $threw->getPrevious();
         } catch (\RuntimeException $error) {
             $this->error($error->getMessage());
 

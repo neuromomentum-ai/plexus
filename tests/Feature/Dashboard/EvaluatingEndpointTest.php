@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
+use NeuroMomentum\Plexus\Evaluation\Checks;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -19,6 +20,7 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\HoldsAToolGone;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /** Evaluating a version from the browser: what it would cost, and why it may not be started. */
 class EvaluatingEndpointTest extends TestCase
@@ -1217,6 +1219,196 @@ class EvaluatingEndpointTest extends TestCase
         $this->stop($running)->assertStatus(419);
 
         $this->assertSame('running', $running->fresh()->status);
+    }
+
+    /** How many times one whole read of the decide flow's stored set asks the ends_at check, the check left working. */
+    private function asksOfOneRead(): int
+    {
+        $asked = 0;
+        $this->app->make(Registry::class)->check('ends_at', function (...$given) use (&$asked) {
+            $asked++;
+
+            return Checks::endsAt(...$given);
+        }, ['node'], Checks::endsAtProblems(...));
+        Flow::where('slug', 'decide')->sole()->caseSet($this->app->make(Registry::class));
+
+        return $asked;
+    }
+
+    /** The ends_at check as it was, throwing $kind on every ask after the first $reads whole reads of the set, or only on the asks up to $until when that is given. */
+    private function outageAfter(int $reads, string $kind, ?int $until = null): void
+    {
+        $asked = 0;
+        $this->app->make(Registry::class)->check('ends_at', function (...$given) use (&$asked, $reads, $kind, $until) {
+            $asked++;
+            if ($asked > $reads && ($until === null || $asked <= $until)) {
+                throw new $kind('The host broke.');
+            }
+
+            return Checks::endsAt(...$given);
+        }, ['node'], Checks::endsAtProblems(...));
+    }
+
+    /** @return array<string, array{0: class-string<\Throwable>}> */
+    public static function kindsOfException(): array
+    {
+        return ['a runtime exception' => [\RuntimeException::class], 'a logic exception' => [\LogicException::class], 'an error' => [\Error::class]];
+    }
+
+    private const CHECK_SENTENCE = "The check ends_at could not be asked: it failed on the application's side.";
+
+    // Fails without: `$this->evaluator->open($version, null, $limit, true)` and the `catch (CheckThrew)` in Evaluating::start: the check throws only on the second read, open()'s, and works again at the third, so that without the catch the CheckThrew falls to the generic catch, whose read works again, and is thrown on: a 500; without `true`, the host's exception comes out of open() and, the read working again, is thrown on by the generic catch: a 500, for every kind
+    #[DataProvider('kindsOfException')]
+    public function test_a_start_whose_opening_meets_a_check_that_throws_after_the_first_read_is_refused_with_the_checks_sentence(string $kind): void
+    {
+        $this->open();
+        $version = $this->version();
+        $read = $this->asksOfOneRead();
+        // ofVersion() makes one whole read before open() makes its own: the check throws on the first ask of that second one and works again after it.
+        $this->outageAfter($read, $kind, $read + 1);
+        Exceptions::fake();
+
+        $start = $this->start($version, ['limit' => 3]);
+
+        $start->assertStatus(409);
+        $this->assertSame("The flow decide's stored cases no longer validate here:", $start->json('message'));
+        $this->assertSame("The flow decide's stored cases no longer validate here:", $start->json('refusal'));
+        $this->assertSame([self::CHECK_SENTENCE], $start->json('problems'));
+        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'problems'], array_keys($start->json()));
+        $this->assertStringNotContainsString('The host broke.', $start->getContent());
+        $this->assertSame(0, Evaluation::query()->count());
+        Queue::assertNothingPushed();
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported($kind);
+    }
+
+    // Fails without: wouldReplay() naming in Evaluator::replayableAsStored, which Evaluating::unreplayable asks for the replay's own second read: a \RuntimeException is answered with the host's own message, any other kind is a 500; answered before anything is reopened
+    #[DataProvider('kindsOfException')]
+    public function test_a_replay_whose_own_second_read_meets_a_check_that_throws_after_the_first_read_is_refused_with_the_checks_sentence(string $kind): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->evaluation($version, '2.00');
+        $failed = $this->errored($version);
+        $turn = $failed->turn;
+        $this->outageAfter($this->asksOfOneRead(), $kind);
+        Exceptions::fake();
+
+        $replay = $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
+
+        $replay->assertStatus(409);
+        $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('message'));
+        $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('refusal'));
+        $this->assertSame([self::CHECK_SENTENCE], $replay->json('problems'));
+        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'problems'], array_keys($replay->json()));
+        $this->assertStringNotContainsString('The host broke.', $replay->getContent());
+        $this->assertSame('error', $failed->fresh()->status);
+        $this->assertSame($turn, $failed->fresh()->turn);
+        Queue::assertNothingPushed();
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported($kind);
+    }
+
+    // Fails without: `$this->evaluator->reopen($evaluation, $limit, true)` and the `catch (CheckThrew)` in Evaluating::replay: the check throws only on the first ask of the third read, the reopening's, and works again after it. Without the catch, every kind is answered with the CheckThrew's own message as the refusal and no problems; without `true`, a \RuntimeException is answered with the host's own message and any other kind is a 500
+    #[DataProvider('kindsOfException')]
+    public function test_a_replay_whose_reopening_meets_a_check_that_throws_after_two_reads_and_works_again_is_refused_with_the_checks_sentence(string $kind): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->evaluation($version, '2.00');
+        $failed = $this->errored($version);
+        $turn = $failed->turn;
+        $read = $this->asksOfOneRead();
+        $this->outageAfter(2 * $read, $kind, 2 * $read + 1);
+        Exceptions::fake();
+
+        $replay = $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
+
+        $replay->assertStatus(409);
+        $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('message'));
+        $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('refusal'));
+        $this->assertSame([self::CHECK_SENTENCE], $replay->json('problems'));
+        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'problems'], array_keys($replay->json()));
+        $this->assertStringNotContainsString('The host broke.', $replay->getContent());
+        $this->assertSame('error', $failed->fresh()->status);
+        $this->assertSame($turn, $failed->fresh()->turn);
+        Queue::assertNothingPushed();
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported($kind);
+    }
+
+    // Fails without: `Worker::dispatch($evaluation, true)` in Evaluating::handOn: the 503 says the host's own message as the queue's, for any kind of exception
+    #[DataProvider('kindsOfException')]
+    public function test_a_start_whose_hand_off_meets_a_check_that_throws_is_answered_with_the_checks_sentence_and_nothing_of_the_hosts(string $kind): void
+    {
+        $this->open();
+        $version = $this->version();
+        // ofVersion() reads once, open() twice, and the hand-off is the third read: the check throws from the first ask of it on.
+        $this->outageAfter(2 * $this->asksOfOneRead(), $kind);
+        Exceptions::fake();
+
+        $start = $this->start($version, ['limit' => 3]);
+
+        $evaluation = Evaluation::sole();
+        $start->assertStatus(503);
+        $start->assertExactJson([
+            'message' => 'The evaluation could not be handed to the queue, so nothing was played: '.self::CHECK_SENTENCE,
+            'evaluation' => ['id' => $evaluation->getKey(), 'status' => 'error'],
+        ]);
+        $this->assertStringNotContainsString('The host broke.', $start->getContent());
+        $this->assertSame('error', $evaluation->status);
+        $this->assertSame('It stopped because a play could not be handed to the queue.', $evaluation->ended_because);
+        Queue::assertNothingPushed();
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported($kind);
+    }
+
+    // Fails without: `Worker::dispatch($evaluation, true)` in Evaluating::handOn: the 503 says the host's own message as the queue's, for any kind of exception
+    #[DataProvider('kindsOfException')]
+    public function test_a_replay_whose_hand_off_meets_a_check_that_throws_is_answered_with_the_checks_sentence_and_nothing_of_the_hosts(string $kind): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->evaluation($version, '2.00');
+        $failed = $this->errored($version);
+        // ofEvaluation() reads twice, reopen() is the third and the hand-off the fourth: the check throws from the first ask of it on.
+        $this->outageAfter(3 * $this->asksOfOneRead(), $kind);
+        Exceptions::fake();
+
+        $replay = $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
+
+        $replay->assertStatus(503);
+        $replay->assertExactJson([
+            'message' => 'The evaluation could not be handed to the queue, so nothing was played: '.self::CHECK_SENTENCE,
+            'evaluation' => ['id' => $failed->getKey(), 'status' => 'error'],
+        ]);
+        $this->assertStringNotContainsString('The host broke.', $replay->getContent());
+        $this->assertSame('error', $failed->fresh()->status);
+        $this->assertSame('It stopped because a play could not be handed to the queue.', $failed->fresh()->ended_because);
+        Queue::assertNothingPushed();
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported($kind);
+    }
+
+    // Fails without: `$this->evaluator->wouldReplay($evaluation)` naming in Evaluator::replayableAsStored: the estimate's `refusal` is `The host broke.` (a \RuntimeException) or a 500
+    #[DataProvider('kindsOfException')]
+    public function test_a_replays_estimate_meets_a_check_that_throws_after_the_first_read_and_says_the_checks_sentence(string $kind): void
+    {
+        $this->open();
+        $version = $this->version();
+        $this->evaluation($version, '2.00');
+        $failed = $this->errored($version);
+        $this->outageAfter($this->asksOfOneRead(), $kind);
+        Exceptions::fake();
+
+        $estimate = $this->replayEstimate($failed);
+
+        $estimate->assertOk();
+        $this->assertSame("The flow decide's stored cases no longer validate here:", $estimate->json('refusal'));
+        $this->assertSame([self::CHECK_SENTENCE], $estimate->json('problems'));
+        $this->assertStringNotContainsString('The host broke.', $estimate->getContent());
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported($kind);
     }
 
     public function test_an_estimate_of_nothing_is_not_found(): void

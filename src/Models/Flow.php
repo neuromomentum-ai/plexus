@@ -235,10 +235,14 @@ class Flow extends Model
         return Settings::problems($settings);
     }
 
-    /** The case set stored with the flow, as the registry sees it now; null when there is none. */
-    public function caseSet(Registry $registry): ?CaseSet
+    /**
+     * The case set stored with the flow, as the registry sees it now; null when there is none. With $naming, a check
+     * or its validator that throws comes out as CheckThrew, the host's exception its previous, as caseSetOrProblems()
+     * reads it; without, the host's exception goes out as it is.
+     */
+    public function caseSet(Registry $registry, bool $naming = false): ?CaseSet
     {
-        return $this->cases === null ? null : CaseSet::fromArray($this->cases, $registry);
+        return $this->cases === null ? null : CaseSet::fromArray($this->cases, $registry, $naming);
     }
 
     /**

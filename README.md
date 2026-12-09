@@ -134,7 +134,7 @@ What each page describes is in [the documentation's index](docs/README.md).
 
 ## Contributing, security and changes
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how Plexus is developed and tested and how to send a change, [SECURITY.md](SECURITY.md) how to report a vulnerability privately, and [CHANGELOG.md](CHANGELOG.md) what each version changed.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how Plexus is developed and tested and how to send a change, [SECURITY.md](SECURITY.md) how to report a vulnerability privately, [CHANGELOG.md](CHANGELOG.md) what each version changed, and [ROADMAP.md](ROADMAP.md) what comes next.
 
 ## License
 

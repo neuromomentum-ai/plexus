@@ -111,12 +111,12 @@ class DocumentationTest extends TestCase
         return implode("\n", array_map(fn (string $file) => $this->page($file), $this->documentationFiles()));
     }
 
-    /** The files the documentation is made of, from the root; the roadmap, the notes and the plans are not. */
+    /** The files the documentation is made of, from the root, ROADMAP.md among them; docs/roadmap.md, the notes and the plans are not. */
     private function documentationFiles(): array
     {
         $root = realpath(__DIR__.'/../../');
         $files = ['README.md'];
-        foreach (['CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md'] as $name) {
+        foreach (['CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md', 'ROADMAP.md'] as $name) {
             if (is_file($root.'/'.$name)) {
                 $files[] = $name;
             }
@@ -3343,6 +3343,26 @@ class DocumentationTest extends TestCase
             $this->assertNotFalse($found, "The front page has no {$heading} after the one before it.");
             $at = $found + 1;
         }
+    }
+
+    public function test_the_front_page_points_at_the_roadmap()
+    {
+        // Fails without: the clause of ROADMAP.md in "Contributing, security and changes" of README.md, the one line the front page adds to mockup P1.
+        $this->assertStringContainsString(
+            '[CHANGELOG.md](CHANGELOG.md) what each version changed, and [ROADMAP.md](ROADMAP.md) what comes next.',
+            $this->between('## Contributing, security and changes', '## License'),
+        );
+
+        // Fails without: ROADMAP.md among the files of the documentation, so that its links are checked as every page's are.
+        $this->assertContains('ROADMAP.md', $this->documentationFiles());
+
+        // Fails without: a version under each of the roadmap's first two parts, and the milestones' address for a reader to follow.
+        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## Now', '## Next', 'ROADMAP.md'));
+        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## Next', '## Later', 'ROADMAP.md'));
+        $this->assertStringContainsString('https://github.com/neuromomentum-ai/plexus/milestones', $this->page('ROADMAP.md'));
+
+        // Fails without: the copy the suite on Laravel 12 runs in taking ROADMAP.md, where the link test would find no such file.
+        $this->assertMatchesRegularExpression('/cp -r [^\n]*\bROADMAP\.md\b/', $this->page('Makefile'));
     }
 
     public function test_the_badges_name_the_package_the_workflow_and_the_repository()

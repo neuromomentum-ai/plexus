@@ -12,7 +12,7 @@ test:
 # The suite against Laravel 12 (Testbench 10), in a copy under the container's /tmp: vendor/ and composer.lock stay as they are.
 test-l12:
 	$(RUN) bash -c 'set -e; rm -rf /tmp/l12 && mkdir /tmp/l12 \
-		&& cp -r composer.json phpunit.xml README.md .gitattributes SECURITY.md CHANGELOG.md CONTRIBUTING.md LICENSE THIRD-PARTY-NOTICES.md Makefile docker-compose.yml .github config database dist docs examples routes src tests workbench /tmp/l12/ && mkdir -p /tmp/l12/resources/dashboard && cp -r resources/views resources/models /tmp/l12/resources/ && cp -r resources/dashboard/src resources/dashboard/playwright.config.ts resources/dashboard/package.json resources/dashboard/package-lock.json /tmp/l12/resources/dashboard/ && cd /tmp/l12 \
+		&& cp -r composer.json phpunit.xml README.md .gitattributes SECURITY.md CHANGELOG.md CONTRIBUTING.md ROADMAP.md LICENSE THIRD-PARTY-NOTICES.md Makefile docker-compose.yml .github config database dist docs examples routes src tests workbench /tmp/l12/ && mkdir -p /tmp/l12/resources/dashboard && cp -r resources/views resources/models /tmp/l12/resources/ && cp -r resources/dashboard/src resources/dashboard/playwright.config.ts resources/dashboard/package.json resources/dashboard/package-lock.json /tmp/l12/resources/dashboard/ && cd /tmp/l12 \
 		&& composer require --dev --no-update "orchestra/testbench:^10.0" \
 		&& composer update --no-interaction --prefer-dist --no-progress \
 		&& vendor/bin/phpunit'

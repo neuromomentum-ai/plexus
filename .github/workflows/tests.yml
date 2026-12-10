@@ -1,8 +1,28 @@
 name: tests
 
+# What runs, and where. In a public repository every push and pull request runs all eight jobs: its minutes are free.
+# In a private repository a push or a pull request runs three of them:
+#   - the suite on SQLite, with PHP 8.4 and Laravel 13;
+#   - the suite on MariaDB, the database of the first host, with PHP 8.4 and Laravel 12;
+#   - the interface.
+# The other five (the three other pairs of PHP and Laravel, PostgreSQL, MySQL) run there when someone presses "Run
+# workflow", which runs all eight anywhere. A private repository whose variable TESTS_ON_PUSH is `off` runs none on a
+# push or a pull request, only by the button. A skipped job costs no minutes.
 on:
   push:
+    # Working notes that no test reads. A push of a tag is not filtered by paths: it always runs.
+    paths-ignore:
+      - 'docs/superpowers/**'
+      - 'docs/roadmap.md'
   pull_request:
+  workflow_dispatch:
+
+# In a private repository a newer push to a branch stops the run of the push before it: its runs share a group a branch.
+# In a public one each run is a group of its own, so none waits for another or is stopped, and every commit shows its
+# own result.
+concurrency:
+  group: tests-${{ github.event.repository.private && github.ref || github.run_id }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event.repository.private == true }}
 
 # The jobs only read the repository; the token may do no more.
 permissions:
@@ -10,17 +30,14 @@ permissions:
 
 jobs:
   tests:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' || vars.TESTS_ON_PUSH != 'off' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # All four pairs; or, in a private repository on a push or a pull request, PHP 8.4 with Laravel 13 alone: the
+      # Laravel the MariaDB job does not run.
       matrix:
-        php: ['8.3', '8.4']
-        laravel: ['12', '13']
-        include:
-          - laravel: '12'
-            testbench: '^10.0'
-          - laravel: '13'
-            testbench: '^11.0'
+        include: ${{ fromJSON((!github.event.repository.private || github.event_name == 'workflow_dispatch') && '[{"php":"8.3","laravel":"12","testbench":"^10.0"},{"php":"8.3","laravel":"13","testbench":"^11.0"},{"php":"8.4","laravel":"12","testbench":"^10.0"},{"php":"8.4","laravel":"13","testbench":"^11.0"}]' || '[{"php":"8.4","laravel":"13","testbench":"^11.0"}]') }}
     name: PHP ${{ matrix.php }}, Laravel ${{ matrix.laravel }}
     steps:
       - uses: actions/checkout@v7
@@ -41,6 +58,7 @@ jobs:
         run: vendor/bin/pint --test
 
   mariadb:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' || vars.TESTS_ON_PUSH != 'off' }}
     runs-on: ubuntu-latest
     name: PHP 8.4, Laravel 12, MariaDB 11.4
     services:
@@ -93,6 +111,7 @@ jobs:
         run: vendor/bin/phpunit
 
   pgsql:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     name: PHP 8.4, Laravel 12, PostgreSQL 18
     services:
@@ -133,6 +152,7 @@ jobs:
         run: vendor/bin/phpunit
 
   mysql:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     name: PHP 8.4, Laravel 12, MySQL 8.4
     services:
@@ -174,6 +194,7 @@ jobs:
         run: vendor/bin/phpunit
 
   interface:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' || vars.TESTS_ON_PUSH != 'off' }}
     runs-on: ubuntu-latest
     name: Dashboard interface, Node 22
     defaults:

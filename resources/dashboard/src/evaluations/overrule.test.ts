@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gate, GateGroup, OverruleEntry, OverruleForesight } from '../types'
-import { ALREADY, CHANGED, foresightLines, historyLines, noteProblem, refusalWords, shownOf } from './overrule'
+import { ALREADY, CHANGED, CHANGED_BEHIND, foresightLines, historyLines, noteProblem, refusalWords, shownOf } from './overrule'
 
 const entry = (over: Partial<OverruleEntry> = {}): OverruleEntry => ({
   by: 'ada@example.com',
@@ -148,6 +148,7 @@ describe('shownOf', () => {
 describe('CHANGED', () => {
   it('is the sentence of a foresight that changed before the press', () => {
     expect(CHANGED).toBe('This would now change something else. Nothing is recorded: read it above and press again.')
+    expect(CHANGED_BEHIND).toBe('This would now change something else. Nothing is recorded.')
   })
 })
 

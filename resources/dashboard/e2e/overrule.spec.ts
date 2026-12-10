@@ -600,10 +600,10 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   // the play, what an overrule would change and the writes are answered here, so that what the play may do changes
   // between the read and the press, as when another tab, or another person, acted first.
   // `evaluation`: the sentence the overrule's GET answers (default: "The evaluation would pass."); `gets`: how many of
-  // those GETs were answered; `failGets`: how many of the next ones fail, with `failStatus` (500 by default); `gate`: what the GET answers as the gate; `hold`: a GET waits for it when set.
-  type World = { may: boolean; overruled: boolean; deletes: number; posts: number; refusal?: string | null; evaluation?: string; gets?: number; failGets?: number; failStatus?: number; gate?: object | null; hold?: Promise<void> }
+  // those GETs were answered; `failGets`: how many of the next ones fail, with `failStatus` (500 by default); `gate`: what the GET answers as the gate; `hold`: a GET waits for it when set; `holdWrite`: a POST or a DELETE waits for it when set, once it is counted; `holdOnce`: the next GET waits for it, and no other.
+  type World = { may: boolean; overruled: boolean; deletes: number; posts: number; refusal?: string | null; evaluation?: string; gets?: number; failGets?: number; failStatus?: number; gate?: object | null; hold?: Promise<void>; holdWrite?: Promise<void>; holdOnce?: Promise<void> }
 
-  async function routed(page: Page, world: World, write: (world: World) => { status: number; message: string }): Promise<void> {
+  async function routed(page: Page, world: World, write: (world: World) => { status: number; message: string; body?: object }): Promise<void> {
     await page.setViewportSize({ width: 375, height: 1400 })
     await page.route('**/plexus/api/evaluations/1', async (route) => {
       const response = await route.fetch()
@@ -630,6 +630,11 @@ test.describe('who may not overrule, and a press refused or not read again', () 
         if (world.hold !== undefined) {
           await world.hold
         }
+        if (world.holdOnce !== undefined) {
+          const held = world.holdOnce
+          world.holdOnce = undefined
+          await held
+        }
         if (!world.may) {
           return route.fulfill({ status: 403, json: { message: 'Forbidden.' } })
         }
@@ -650,9 +655,12 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       } else {
         world.posts++
       }
+      if (world.holdWrite !== undefined) {
+        await world.holdWrite
+      }
       const answer = write(world)
 
-      return route.fulfill({ status: answer.status, json: { message: answer.message } })
+      return route.fulfill({ status: answer.status, json: answer.body ?? { message: answer.message } })
     })
     await page.goto('/plexus/evaluations/1')
   }
@@ -790,7 +798,8 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
     await overruleOf(page).click()
 
-    const said = page.getByRole('alert').filter({ hasText: 'That result is already overruled.' })
+    // By its words and not by its role: the page reads the play again, which may move the sentence, and a sentence that moved is no alert.
+    const said = page.getByText('That result is already overruled.', { exact: true })
     await expect(said).toBeVisible()
     await expect(said).toBeFocused()
     await expect(fieldOf(page)).toHaveCount(0)
@@ -808,7 +817,8 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
     await overruleOf(page).click()
 
-    const said = page.getByRole('alert').filter({ hasText: 'You may not overrule the judge.' })
+    // By its words and not by its role: the page reads the play again, which moves the sentence, and a sentence that moved is no alert.
+    const said = page.getByText('You may not overrule the judge.', { exact: true })
     await expect(said).toBeVisible()
     await expect(said).toBeFocused()
     await expect(overruleOf(page)).toHaveCount(0)
@@ -955,15 +965,32 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   test('an overrule refused whose play is then read as overruled moves its sentence out of the section and keeps the focus', async ({ page }) => {
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     await routed(page, world, (w) => {
+      // The overrule is refused as already made; the withdrawal pressed after it is refused as there being nothing to withdraw.
+      if (w.deletes > 0) {
+        w.overruled = false
+
+        return { status: 409, message: 'That result is not overruled; there is nothing to withdraw.' }
+      }
+
       w.overruled = true
 
       return { status: 409, message: 'That result is already overruled.' }
     })
-    // What the foresight says does not follow the play, and the page's reading of the play again comes late: the sentence
-    // is first said under the button (inside the section), then the play is read as overruled and the section goes.
+    // What the foresight says does not follow the play for the read the refusal makes, and the page's reading of the play
+    // again comes late: the sentence is first said under the button (inside the section), then the play is read as
+    // overruled and the section goes. The reads after that follow the play, so that its withdrawal can be asked.
+    let readsAfterPress = 0
     await page.route(/\/api\/evaluations\/1\/results\/\d+\/overrule$/, async (route) => {
       if (route.request().method() !== 'GET') {
         return route.fallback()
+      }
+
+      if (world.posts > 0) {
+        readsAfterPress++
+      }
+
+      if (readsAfterPress >= 2 && world.overruled) {
+        return route.fulfill({ json: { does: 'withdraw', refusal: null, by: 'ada@example.com', gate: null, evaluation: 'The evaluation would no longer pass.', version: null } })
       }
 
       return route.fulfill({ json: { does: 'overrule', refusal: null, by: 'ada@example.com', gate: null, evaluation: 'The evaluation would pass.', version: null } })
@@ -979,12 +1006,28 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await overruleOf(page).click()
 
     const said = page.getByRole('alert').filter({ hasText: 'That result is already overruled.' })
+    // The press's own refusal is an alert, said where the press was.
     await expect(sectionOf(page).getByRole('alert').filter({ hasText: 'That result is already overruled.' })).toBeVisible()
     await expect(said).toBeFocused()
     await expect(sectionOf(page)).toHaveCount(0)
-    await expect(said).toBeVisible()
-    await expect(said).toBeFocused()
+    // Fails without: `moved` in components/OverrulePlay.vue, which takes the alert role from a sentence that only changed place (a screen reader hears it twice).
+    // Moved by the play read again, with no new press: the sentence is drawn in its new place, still takes the focus, and is no alert. What is proved is the DOM; no screen reader was run.
+    const moved = page.getByText('That result is already overruled.', { exact: true })
+    await expect(moved).toBeVisible()
+    await expect(moved).toBeFocused()
+    await expect(said).toHaveCount(0)
     expect(world.posts).toBe(1)
+
+    // A new press that is refused says its refusal as an alert again, though a sentence moved before it. Fails without: `moved`
+    // keyed to `noticePresses` in components/OverrulePlay.vue (tried: with `moved` always true the refusal is no alert).
+    await withdrawOf(page).click()
+    await page.getByRole('button', { name: 'Withdraw it' }).click()
+    // The dialog's own alert goes with the dialog: what stays is the page's sentence where the section was.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const fresh = page.getByRole('alert').filter({ hasText: 'That result is not overruled; there is nothing to withdraw.' })
+    await expect(fresh).toBeVisible()
+    await expect(fresh).toBeFocused()
+    expect(world.deletes).toBe(1)
   })
 
   test('an overrule refused because the ability was taken away says so where the press was, and holds the focus', async ({ page }) => {
@@ -998,7 +1041,8 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await fieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
-    const said = page.getByRole('alert').filter({ hasText: 'You may not overrule the judge.' })
+    // By its words and not by its role: the page reads the play again, which moves the sentence, and a sentence that moved is no alert.
+    const said = page.getByText('You may not overrule the judge.', { exact: true })
     await expect(said).toBeVisible()
     await expect(said).toBeFocused()
     await expect(overruleOf(page)).toHaveCount(0)
@@ -1069,5 +1113,248 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(panelOf(page).getByRole('heading', { name: /, play \d+$/ })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Overrule the judge' })).toHaveCount(0)
     await expect(withdrawOf(page)).toHaveCount(0)
+  })
+
+  // A press left behind: the play is chosen away from while the overrule is on its way. Its component is out of the page
+  // when the answer comes, and the page, not the panel, says what it came to.
+  const SUCCESS = { result: {}, evaluation: { id: 1, status: 'passed', overruled: 1 }, changed: true, notes: [] }
+  const statusOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()
+
+  /**
+   * Presses "Overrule this play" on the open play with its answer held (the press's `POST`, or with `held` 'read' the
+   * read the press makes before it sends), and chooses another play. Returns the first play's name as the panel's
+   * heading says it, the address of its link among the cases (`ownHref`, to come back to it), `release`, and how many
+   * reads of an evaluation and of a play were answered after the other was chosen.
+   */
+  async function pressedAndLeft(page: Page, world: World, write: (world: World) => { status: number; message: string; body?: object }, held: 'write' | 'read' = 'write') {
+    let release: () => void = () => {}
+    const waiting = new Promise<void>((resolve) => (release = resolve))
+    // A held write is the press's own POST; a held read is the one the press makes of what it would change, before it sends.
+    if (held === 'write') {
+      world.holdWrite = waiting
+    }
+    await routed(page, world, write)
+    // The evaluation as the server holds it once the overrule is recorded: the head says one play overruled.
+    let recorded = false
+    await page.route('**/plexus/api/evaluations/1', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.evaluation.can.overrule = true
+
+      if (recorded) {
+        body.evaluation.overruled = 1
+      }
+
+      await route.fulfill({ response, json: body })
+    })
+    const reads = { evaluation: 0, play: 0 }
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && /\/plexus\/api\/evaluations\/1$/.test(request.url())) {
+        reads.evaluation++
+      }
+
+      if (request.method() === 'GET' && /\/plexus\/api\/evaluations\/1\/results\/\d+$/.test(request.url())) {
+        reads.play++
+      }
+    })
+
+    const heading = panelOf(page).getByRole('heading', { name: /, play \d+$/ })
+    const name = ((await heading.textContent()) ?? '').replace(/\s+/g, ' ').trim()
+    await fieldOf(page).fill('Because.')
+    await expect(fieldOf(page)).toBeVisible()
+
+    if (held === 'read') {
+      const gets = world.gets ?? 0
+      world.holdOnce = waiting
+      await overruleOf(page).click()
+      await expect.poll(() => world.gets).toBe(gets + 1)
+    } else {
+      await overruleOf(page).click()
+      await expect.poll(() => world.posts).toBe(1)
+    }
+
+    // Another play of the table is chosen: the panel's component of the first is out of the page.
+    const ownHref = await page.getByRole('region', { name: 'Cases with a miss' }).locator('a[aria-current="true"]').first().getAttribute('href')
+    await page.getByRole('region', { name: 'Cases with a miss' }).getByRole('link').and(page.locator(':not([aria-current])')).first().click()
+    await expect(heading).not.toHaveText(name)
+    await expect(heading).toBeFocused()
+    await fieldOf(page).fill('Typed for the other play.')
+    await expect(fieldOf(page)).toBeFocused()
+    const before = { ...reads }
+
+    return {
+      name,
+      ownHref,
+      reads,
+      before,
+      release: () => {
+        recorded = true
+        release()
+      },
+    }
+  }
+
+  test('an overrule pressed and left behind by choosing another play is said by the page, which reads the evaluation again and leaves the open play alone', async ({ page }) => {
+    // Fails without: `behind` handed down by pages/Evaluation.vue to OverrulePlay and called by `wasDone` (nothing is said, nothing is read).
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    const press = await pressedAndLeft(page, world, () => ({ status: 200, message: '', body: SUCCESS }))
+
+    press.release()
+    await expect(statusOf(page)).toHaveText(`${press.name}: Overruled.`)
+    await expect(page.getByText('1 play overruled', { exact: false })).toBeVisible()
+    // The play now open is not read again, keeps what was typed in its form and the focus it had.
+    expect(press.reads.play).toBe(press.before.play)
+    expect(press.reads.evaluation).toBeGreaterThan(press.before.evaluation)
+    await expect(fieldOf(page)).toHaveValue('Typed for the other play.')
+    await expect(fieldOf(page)).toBeFocused()
+    await expect(panelOf(page).getByText('Overruled.', { exact: true })).toHaveCount(0)
+    expect(world.posts).toBe(1)
+  })
+
+  test('an overrule pressed and left behind that is refused is said by the page with the play named, and the open play is left alone', async ({ page }) => {
+    // Fails without: `behind` handed down by pages/Evaluation.vue to OverrulePlay and called by `wasRefused` (the refusal is said nowhere).
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    const press = await pressedAndLeft(page, world, () => ({ status: 409, message: 'The evaluation is still running; wait until it has finished.' }))
+
+    press.release()
+    await expect(statusOf(page)).toHaveText(`${press.name}: The evaluation is still running; wait until it has finished.`)
+    expect(press.reads.play).toBe(press.before.play)
+    await expect.poll(() => press.reads.evaluation).toBeGreaterThan(press.before.evaluation)
+    await expect(fieldOf(page)).toHaveValue('Typed for the other play.')
+    await expect(fieldOf(page)).toBeFocused()
+    await expect(panelOf(page).getByRole('alert')).toHaveCount(0)
+    expect(world.posts).toBe(1)
+  })
+
+  // A press left behind that its own read before the press stops: nothing is sent, and the page says why, naming the play.
+  for (const [what, says, change] of [
+    ['what it would change is now something else', 'This would now change something else. Nothing is recorded.', (world: World) => void (world.evaluation = 'The evaluation would now fail.')],
+    ['what it would change cannot be read', 'What this would change could not be read.', (world: World) => void (world.failGets = 1)],
+    ['the rule now refuses it', 'The evaluation is still running; wait until it has finished.', (world: World) => void (world.refusal = 'The evaluation is still running; wait until it has finished.')],
+  ] as const) {
+    test(`an overrule pressed and left behind, whose read before the press finds ${what}, sends nothing and has the page say so`, async ({ page }) => {
+      // Fails without: `props.behind?.refused(...)` in the branch of components/OverrulePlay.vue that stops the press for this (nothing is said).
+      const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+      const press = await pressedAndLeft(page, world, () => ({ status: 500, message: 'Server Error' }), 'read')
+
+      change(world)
+      press.release()
+      await expect(statusOf(page)).toHaveText(`${press.name}: ${says}`)
+      await expect.poll(() => press.reads.evaluation).toBeGreaterThan(press.before.evaluation)
+      expect(press.reads.play).toBe(press.before.play)
+      await expect(fieldOf(page)).toHaveValue('Typed for the other play.')
+      await expect(fieldOf(page)).toBeFocused()
+      expect(world.posts).toBe(0)
+    })
+  }
+
+  // A withdrawal left behind: its dialog is modal, so only the browser's Back leaves the play while it is open.
+  for (const [what, write, says] of [
+    ['withdrawn', () => ({ status: 200, message: '', body: SUCCESS }), 'The overrule is withdrawn.'],
+    ['refused', () => ({ status: 409, message: 'The evaluation is still running; wait until it has finished.' }), 'The evaluation is still running; wait until it has finished.'],
+  ] as const) {
+    test(`a withdrawal left behind by the browser's Back, and then ${what}, is said by the page with the play named`, async ({ page }) => {
+      // Fails without: `props.behind?.done(...)` in wasDone and `props.behind?.refused(...)` in the catch of withdraw() in components/OverrulePlay.vue (nothing is said).
+      const world: World = { may: true, overruled: true, deletes: 0, posts: 0 }
+      let release: () => void = () => {}
+      world.holdWrite = new Promise<void>((resolve) => (release = resolve))
+      await routed(page, world, write)
+
+      // The first play opened, then another chosen (a step in the history), its withdrawal asked and sent.
+      await page.getByRole('region', { name: 'Cases with a miss' }).getByRole('link').and(page.locator(':not([aria-current])')).first().click()
+      const heading = panelOf(page).getByRole('heading', { name: /, play \d+$/ })
+      await expect(withdrawOf(page)).toBeVisible()
+      const name = ((await heading.textContent()) ?? '').replace(/\s+/g, ' ').trim()
+      await withdrawOf(page).click()
+      await page.getByRole('button', { name: 'Withdraw it' }).click()
+      await expect.poll(() => world.deletes).toBe(1)
+
+      await page.goBack()
+      await expect(heading).not.toHaveText(name)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      release()
+      await expect(statusOf(page)).toHaveText(`${name}: ${says}`)
+      expect(world.deletes).toBe(1)
+    })
+  }
+
+  test('a press left behind on one evaluation, answered after the page moved to another, leaves the other evaluation\'s line and reads alone', async ({ page }) => {
+    // Fails without: the check of the evaluation before `say('', null)` in `pressHeard` of pages/Evaluation.vue (the other's line is emptied).
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    let release: () => void = () => {}
+    world.holdWrite = new Promise<void>((resolve) => (release = resolve))
+    await routed(page, world, () => ({ status: 200, message: '', body: SUCCESS }))
+    // Evaluation 3, of `decide` too: its plays are answered as the world's are, and its overrule is answered at once.
+    await page.route('**/plexus/api/evaluations/3', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.evaluation.can.overrule = true
+      await route.fulfill({ response, json: body })
+    })
+    await page.route(/\/api\/evaluations\/3\/results\/\d+$/, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      // The page asks for the first evaluation's play at the other's address for a moment, and is refused: that stays so.
+      if (!response.ok()) {
+        return route.fulfill({ response, json: body })
+      }
+
+      Object.assign(body.result, { result: 'warn', checks_passed: true, mark: 'judge', overruled: null, overrule_history: [] })
+      await route.fulfill({ response, json: body })
+    })
+    await page.route(/\/api\/evaluations\/3\/results\/\d+\/overrule$/, async (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { does: 'overrule', refusal: null, by: 'ada@example.com', gate: null, evaluation: 'The evaluation would pass.', version: null } })
+      }
+
+      return route.fulfill({ json: { ...SUCCESS, evaluation: { id: 3, status: 'passed', overruled: 1 } } })
+    })
+    const reads: string[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && /\/plexus\/api\/evaluations\/1(\/results\/\d+)?$/.test(request.url())) {
+        reads.push(request.url())
+      }
+    })
+
+    await fieldOf(page).fill('Because.')
+    await overruleOf(page).click()
+    await expect.poll(() => world.posts).toBe(1)
+
+    // A move inside the application, then an overrule of the other evaluation, which the status line says.
+    await page.evaluate((to) => {
+      history.pushState({}, '', to)
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+    }, '/plexus/evaluations/3')
+    await expect(page.getByRole('heading', { name: 'Evaluation 3', level: 1, exact: true })).toBeVisible()
+    await fieldOf(page).fill('Because, here.')
+    await overruleOf(page).click()
+    await expect(statusOf(page)).toHaveText('Overruled.')
+
+    const readsBefore = reads.length
+    release()
+    await expect.poll(() => world.posts).toBe(1)
+    await page.evaluate(async () => {
+      await fetch('/plexus/api/flows')
+    })
+    await expect(statusOf(page)).toHaveText('Overruled.')
+    expect(reads.length).toBe(readsBefore)
+  })
+
+  test('a press left behind, answered after the person came back to that play, has the page read the play again', async ({ page }) => {
+    // Fails without: the play read again in `pressHeard` of pages/Evaluation.vue (the new panel of the play still offers the overrule).
+    const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
+    const press = await pressedAndLeft(page, world, (w) => {
+      w.overruled = true
+
+      return { status: 200, message: '', body: SUCCESS }
+    })
+
+    // Back to the play: a new panel, with its form, which the held answer is of.
+    await page.locator(`a[href="${press.ownHref}"]`).first().click()
+    await expect(overruleOf(page)).toBeVisible()
+    press.release()
+    await expect(statusOf(page)).toHaveText(`${press.name}: Overruled.`)
+    await expect(withdrawOf(page)).toBeVisible()
+    await expect(overruleOf(page)).toHaveCount(0)
   })
 })

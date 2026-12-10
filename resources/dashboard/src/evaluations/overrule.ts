@@ -1,5 +1,15 @@
 import { day, needs, rate } from '../format'
-import type { GateGroup, OverruleEntry, OverruleForesight } from '../types'
+import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '../types'
+
+/**
+ * What the evaluation's page hands to a play's panel so that it hears a press whose panel has gone from the page (another
+ * play was chosen before the answer came): called, with the evaluation and the play the press was for, and what the
+ * panel would have said: the sentence of what was done, or of the refusal.
+ */
+export interface PressBehind {
+  done: (evaluation: number, play: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string) => void
+  refused: (evaluation: number, play: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string) => void
+}
 
 const EMPTY = "Say why the judge's flag is set aside."
 const LONG = 'The note is too long: 2000 characters at most.'
@@ -51,8 +61,10 @@ export function foresightLines(foresight: OverruleForesight): string[] {
 /** The server's sentence for a result that is already overruled (`src/Evaluation/Overruling.php` says it for the 409), said by the page when its own read finds so before anything is sent. */
 export const ALREADY = 'That result is already overruled.'
 
-/** Said under the button when the foresight, read again at the press, would show something else than the form shows: nothing was sent. */
+/** Said under the button when the foresight, read again at the press, would show something else than the form shows: nothing was sent. For a panel still in the page, which shows the new lines above. */
 export const CHANGED = 'This would now change something else. Nothing is recorded: read it above and press again.'
+/** Said by the page for a press whose panel has left it, where there is nothing above to read: nothing was sent. */
+export const CHANGED_BEHIND = 'This would now change something else. Nothing is recorded.'
 
 /**
  * Everything the form shows of a foresight: the name it would be recorded under, and its lines, in order. Two foresights

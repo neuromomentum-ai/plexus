@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, UnreadAnswer } from '../api'
 import type { ImportedFlow } from '../types'
-import { importedWords, importRefusal } from './importFlow'
+import { importedWords, importRefusal, isImportedFlow } from './importFlow'
 
 const answer = (over: Partial<ImportedFlow> = {}): ImportedFlow => ({
   flow: { slug: 'decide', name: 'Decide', created: false },
@@ -90,5 +90,37 @@ describe('importRefusal', () => {
 
     expect(importRefusal(new TypeError('Failed to fetch'))).toEqual(unsent)
     expect(importRefusal(null)).toEqual(unsent)
+  })
+})
+
+describe('isImportedFlow', () => {
+  it('passes the report of an imported flow, with or without an evaluation sentence', () => {
+    expect(isImportedFlow(answer())).toBe(true)
+    expect(isImportedFlow(answer({ evaluation: 'The evaluation was not taken.', notes: ['One.'] }))).toBe(true)
+  })
+
+  it('passes a report whose version numbers are strings of digits, as a driver that gives numbers as strings answers', () => {
+    expect(isImportedFlow({ ...answer(), version: { id: '7', number: '3' } })).toBe(true)
+  })
+
+  it('fails what is JSON but no report', () => {
+    expect(isImportedFlow({})).toBe(false)
+    expect(isImportedFlow(null)).toBe(false)
+    expect(isImportedFlow([])).toBe(false)
+    expect(isImportedFlow('imported')).toBe(false)
+  })
+
+  it('fails a report that lacks what the dialog reads', () => {
+    expect(isImportedFlow({ ...answer(), flow: undefined })).toBe(false)
+    expect(isImportedFlow({ ...answer(), notes: undefined })).toBe(false)
+    expect(isImportedFlow({ ...answer(), flow: { name: 'Decide', created: false } })).toBe(false)
+    expect(isImportedFlow({ ...answer(), flow: { slug: 'decide', name: 'Decide' } })).toBe(false)
+    expect(isImportedFlow({ ...answer(), version: { id: 7, number: null } })).toBe(false)
+    expect(isImportedFlow({ ...answer(), version: { id: 7, number: '' } })).toBe(false)
+    expect(isImportedFlow({ ...answer(), version: { id: 7, number: 'x' } })).toBe(false)
+    expect(isImportedFlow({ ...answer(), version: { id: '', number: 3 } })).toBe(false)
+    expect(isImportedFlow({ ...answer(), created: 'yes' })).toBe(false)
+    expect(isImportedFlow({ ...answer(), evaluation: 4 })).toBe(false)
+    expect(isImportedFlow({ ...answer(), evaluation: undefined })).toBe(false)
   })
 })

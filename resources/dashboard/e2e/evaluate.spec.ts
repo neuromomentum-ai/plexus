@@ -1260,6 +1260,291 @@ test("answered: a settle whose own read is still in flight when the page moves t
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([])
 })
 
+test("answered: a stop of one evaluation, answered after the page moved to another, keeps the page quiet of that one only: the other's end is said", async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the id the quiet is for in pages/Evaluation.vue (`ownReadOf`; the page would keep the other's end quiet, and say the stop's reason of it).
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
+  const other = (await evaluationsOf(page, 'evaluable'))[0]!.id
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let sent = 0
+
+  await page.route(`**/plexus/api/evaluations/${limited}`, async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { evaluation: Record<string, unknown> }
+
+    playing(body.evaluation)
+    await route.fulfill({ response: answer, json: body })
+  })
+  // The other is played at the page's first read of it; the second, which the page's own read after the stop makes, is held;
+  // the third, a poll's, finds it ended.
+  await page.route(`**/plexus/api/evaluations/${other}`, async (route) => {
+    const mine = ++sent
+
+    if (mine === 2) {
+      await new Promise<void>(() => {})
+    }
+
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { evaluation: Record<string, unknown> }
+
+    playing(body.evaluation)
+
+    if (mine > 2) {
+      Object.assign(body.evaluation, { status: 'error', abandoned: false, ended_because: null, gate: null })
+    }
+
+    await route.fulfill({ response: answer, json: body })
+  })
+  // The stop's answer is held: the page moves to the other evaluation first.
+  await page.route(`**/plexus/api/evaluations/${limited}/stop`, async (route) => {
+    await held
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } })
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+  await expect(page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true })).toBeVisible()
+  // The poll's timer is run to a tick first, so that the next tick is just under ten seconds off whenever the page's own read
+  // of the stop starts, and always comes before that read's own limit of ten seconds.
+  await applied(page)
+  await page.clock.runFor(10_000)
+  await applied(page)
+  await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
+  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+
+  // A move inside the application, which a client-side link makes: the page is not loaded again.
+  await page.evaluate((to) => {
+    history.pushState({}, '', to)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+  }, `/plexus/evaluations/${other}`)
+  await expect(headingOf(page, other)).toBeVisible()
+  await expect(page.getByText(/^Being played: /)).toBeVisible()
+  expect(sent).toBe(1)
+
+  release()
+  await expect.poll(() => sent).toBe(2)
+
+  // The poll's read comes inside the page's own read of the stop, which is still held: the next tick is due before that
+  // read's limit (see the run to a tick above). The clock runs a second at a time, a request of the page before each.
+  for (let step = 0; step < 9 && sent < 3; step++) {
+    await applied(page)
+    await page.clock.runFor(1_000)
+  }
+
+  await expect.poll(() => sent).toBe(3)
+  await expect(lineOf(page)).toHaveText(`Evaluation ${other} ended in an error.`)
+})
+
+/**
+ * `limited` answered as being played until the page sends its stop, and as ended by a stop after it; the stop's own
+ * answer is held until `release` and then given by `answerStop`. A poll's read is made while the stop is out, finds the
+ * evaluation ended and has been applied when this returns; every text the page's status line comes to hold is recorded,
+ * and `said()` gives them.
+ */
+async function stopInFlight(
+  page: Page,
+  answerStop: (route: Route, post: number) => Promise<void>,
+  change: (evaluation: Record<string, unknown>, read: number) => void = () => {},
+  gate: (read: number) => Promise<void> | undefined = () => undefined,
+): Promise<{ release: () => void; said: () => Promise<string[]>; answered: () => number }> {
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
+  let posted = false
+  let answered = 0
+  let readsAfter = 0
+  let posts = 0
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+
+  await page.route(`**/plexus/api/evaluations/${limited}`, async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { evaluation: Record<string, unknown> }
+    const after = posted
+    const nth = after ? ++readsAfter : 0
+
+    if (after) {
+      Object.assign(body.evaluation, { status: 'error', abandoned: false, ended_because: 'It was stopped.', gate: null, missing: 27 })
+      change(body.evaluation, nth)
+      await gate(nth)
+    } else {
+      playing(body.evaluation)
+    }
+
+    await route.fulfill({ response: answer, json: body }).catch(() => undefined)
+
+    if (after) {
+      answered += 1
+    }
+  })
+  await page.route(`**/plexus/api/evaluations/${limited}/stop`, async (route) => {
+    posted = true
+    const post = ++posts
+
+    if (post === 1) {
+      await held
+    }
+
+    await answerStop(route, post)
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+  await expect(page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true })).toBeVisible()
+  // Every text the status line comes to hold from now on, from the records themselves.
+  await page.evaluate(() => {
+    const held: string[] = []
+    ;(window as unknown as { held: string[] }).held = held
+    document.querySelectorAll('p.sr-only[role="status"]').forEach((line) => {
+      new MutationObserver((records) => {
+        for (const record of records) {
+          const text = [...record.addedNodes].map((node) => node.textContent ?? '').join('')
+
+          if (text !== '' && held[held.length - 1] !== text) {
+            held.push(text)
+          }
+        }
+      }).observe(line, { childList: true, characterData: true, subtree: true })
+    })
+  })
+
+  await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
+  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await expect.poll(() => posted).toBe(true)
+
+  // The poll's read, made while the stop is out.
+  await applied(page)
+  await page.clock.runFor(10_000)
+  await expect.poll(() => answered).toBeGreaterThan(0)
+  await applied(page)
+  await expect(page.getByText('Error', { exact: true })).toBeVisible()
+
+  return { release, answered: () => answered, said: () => page.evaluate(() => (window as unknown as { held: string[] }).held) }
+}
+
+const ENDED = () => `Evaluation ${limited} ended in an error.`
+
+test("answered: a poll's read that finds the end while a stop is out says nothing, and the stop's reason is the one sentence", async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: `@sending="stopSending"` on the StopEvaluation of pages/Evaluation.vue (the end's sentence is said at the poll's read, before the reason).
+  const stop = await stopInFlight(page, (route) => route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } }))
+
+  await expect(lineOf(page)).toHaveText('')
+  stop.release()
+  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await applied(page)
+  expect(await stop.said()).toEqual(['It was stopped.'])
+  await expect(page.getByRole('status').filter({ hasText: 'ended in an error.' })).toHaveCount(0)
+})
+
+for (const [way, answerStop] of [
+  ['refused', (route: Route) => route.fulfill({ status: 409, json: { message: 'It has ended already.' } })],
+  ['not sent', (route: Route) => route.abort()],
+] as const) {
+  test(`answered: a stop that is ${way}, after a poll's read found the end, has the end said, once, when the quiet is lifted`, async ({ page }) => {
+    test.setTimeout(60_000)
+    // Fails without: the quiet kept while the stop is out, in pages/Evaluation.vue (the end would be said at the poll's read, not after the refusal).
+    const stop = await stopInFlight(page, answerStop)
+
+    await expect(lineOf(page)).toHaveText('')
+    stop.release()
+    await expect(lineOf(page)).toHaveText(ENDED())
+    await applied(page)
+    expect(await stop.said()).toEqual([ENDED()])
+  })
+}
+
+test('answered: a stop whose dialog goes while it is out, as the page stops offering it, has the end said and the quiet lifted', async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the watcher of `can.evaluate` that lifts the quiet in pages/Evaluation.vue (the end would never be said).
+  const stop = await stopInFlight(page, (route) => route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } }), (evaluation) => {
+    evaluation.can = { evaluate: false, overrule: false }
+  })
+
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(lineOf(page)).toHaveText(ENDED())
+  stop.release()
+  await applied(page)
+  expect(await stop.said()).toEqual([ENDED()])
+})
+
+test("answered: a stop that was asked and not sent holds no quiet: a poll's read that finds the end says it", async ({ page }) => {
+  test.setTimeout(60_000)
+  // A pin: it passes before any change; it holds that the quiet begins with the send and not with the dialog.
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
+  let ended = false
+  await evaluationAnswered(page, limited, (evaluation) => (ended ? Object.assign(evaluation, { status: 'error', abandoned: false, gate: null, missing: 27 }) : playing(evaluation)))
+  await page.goto(`/plexus/evaluations/${limited}`)
+  await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
+  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialogOf(page, `Stop evaluation ${limited}?`)).toHaveCount(0)
+
+  ended = true
+  await applied(page)
+  await page.clock.runFor(10_000)
+  await expect(lineOf(page)).toHaveText(ENDED())
+})
+
+test("answered: a second stop pressed while the first one's refusal is being read again does not lose the end a poll found, which is said once the second is refused", async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the generation of `stopSending` and `stopUnsent`, and the `swallowed` that `stopSending` keeps, in pages/Evaluation.vue (the end the poll found is dropped and never said).
+  let release: () => void = () => {}
+  const read = new Promise<void>((resolve) => (release = resolve))
+  let second: () => void = () => {}
+  const answerSecond = new Promise<void>((resolve) => (second = resolve))
+  let gated = false
+  const stop = await stopInFlight(
+    page,
+    async (route, post) => {
+      if (post === 1) {
+        await route.fulfill({ status: 409, json: { message: 'It has ended already.' } })
+
+        return
+      }
+
+      await answerSecond
+      await route.fulfill({ status: 409, json: { message: 'It has ended already.' } })
+    },
+    undefined,
+    // The poll's read comes first and goes through; the read after the refusal is held.
+    (nth) => {
+      if (nth === 2) {
+        gated = true
+
+        return read
+      }
+    },
+  )
+
+  stop.release()
+  await expect.poll(() => gated).toBe(true)
+  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  release()
+  await expect.poll(() => stop.answered()).toBe(2)
+  await applied(page)
+  await expect(lineOf(page)).toHaveText('')
+
+  // The second stop is refused as well: the end the poll found while they were out is said now, once.
+  second()
+  await expect(lineOf(page)).toHaveText(ENDED())
+  await applied(page)
+  expect(await stop.said()).toEqual([ENDED()])
+})
+
+test("answered: a read of the stop's own that takes the ability away says the stop's reason and not the end before it", async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the `stopOut` check in the watcher of `can.evaluate` in pages/Evaluation.vue (the end the poll's read found is said, then the reason).
+  const stop = await stopInFlight(
+    page,
+    (route) => route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } }),
+    (evaluation, nth) => {
+      if (nth >= 2) {
+        evaluation.can = { evaluate: false, overrule: false }
+      }
+    },
+  )
+
+  stop.release()
+  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await applied(page)
+  expect(await stop.said()).toEqual(['It was stopped.'])
+})
+
 test('answered: a replay whose estimate says no play is missing is a settle in the dialog and in the sentence after it, whatever the page offered', async ({ page }) => {
   // Fails without: the heading and the page's sentence following the estimate, in components/EvaluateVersion.vue and pages/Evaluation.vue (the heading would say "Replay evaluation N?" over the button "Settle the evaluation", then "is being played again.").
   // The page shows the error with plays missing, and offers "Replay what is missing"; the estimate it then reads says there are none.

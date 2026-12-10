@@ -203,13 +203,22 @@ function say(text: string, of: 'replayed' | 'stopped' | 'ended' | 'abandoned' | 
 watch(() => props.id, () => say('', null))
 
 /**
- * Set while the read of a stop, a replay or a settle from the page is made: it may see the end, and the page says its own
- * sentence of it, not the watcher's. This relies on an order: the resource sets its data inside `read()`, which queues
- * the watcher's job, so the watcher runs before the `await reload()` of `wasStopped` / `wasReplayed` goes on, while the
- * flag is still set. A poll's read that the page's own read supersedes is answered through the resource's `latest`, that
- * is, with the page's own read's answer, so keeping it quiet is right: the one answer that is shown is the page's own.
+ * The id of the evaluation whose stop, replay or settle the page is dealing with, set from the moment a stop is sent
+ * (`stopSending`) or a replay or settle is started until the page's own read after it has landed (null otherwise): a
+ * read may see that evaluation's end, and the page says its own sentence of it, not the watcher's. The quiet is for that
+ * evaluation only: a read of another one, which the page has moved to meanwhile (the answer of a stop may come after
+ * the move), is read as any read is, and its end is said. This relies on an order: the resource sets its data inside
+ * `read()`, which queues the watcher's job, so the watcher runs before the `await reload()` of `wasStopped` /
+ * `wasReplayed` goes on, while the id is still set. A poll's read that the page's own read supersedes is answered
+ * through the resource's `latest`, that is, with the page's own read's answer, so keeping it quiet is right: the one
+ * answer that is shown is the page's own.
+ *
+ * A stop that comes to nothing (refused, not sent, or its dialog gone) has no sentence of its own, so the end a read
+ * found while it was out is kept in `swallowed` and said when the quiet is lifted (`liftQuiet`); a stop that is answered
+ * says its reason in its place, and a replay says its own, so they let it go.
  */
-let ownRead = false
+let ownReadOf: number | null = null
+let swallowed: { words: string; of: 'ended' | 'abandoned' } | null = null
 
 // In order: a line that no longer holds is emptied, then the end the read found is said (so a replayed evaluation that
 // ends has the end's sentence, and nothing of being played again).
@@ -221,12 +230,47 @@ watch(evaluation, (one, before) => {
   // A stop's reason that still holds is the one sentence of that event: a later read that finds the end (the stop's own
   // read having failed, so that the page still showed the evaluation running) adds nothing to it.
   const reasoned = one !== null && spoke.value === 'stopped' && stillSaid('stopped', one)
-  const end = ownRead || reasoned ? null : endWords(before, one)
+  const quiet = one !== null && ownReadOf === one.id
+  const end = reasoned ? null : endWords(before, one)
 
-  if (end !== null) {
+  if (end === null) {
+    return
+  }
+
+  if (quiet) {
+    swallowed = end
+  } else {
     say(end.words, end.of)
   }
 })
+
+/**
+ * The quiet ends without a stop's reason to say: the end a read found meanwhile, if one did, is said now, unless the page
+ * has moved to another evaluation or the evaluation has left the state that end spoke of (a person hears no end of one
+ * that is being played again).
+ */
+function liftQuiet(): void {
+  const of = ownReadOf
+  const held = swallowed
+  ownReadOf = null
+  swallowed = null
+
+  if (held !== null && of !== null && props.id === String(of) && evaluation.value?.id === of && stillSaid(held.of, evaluation.value)) {
+    say(held.words, held.of)
+  }
+}
+
+// A stop's dialog the page stops offering while a stop is out never reports: the quiet is lifted here. Once the stop is
+// answered the page's own read of it has the quiet, and says the reason.
+watch(
+  () => evaluation.value?.can.evaluate === true,
+  (may) => {
+    if (!may && stopOut) {
+      stopOut = false
+      liftQuiet()
+    }
+  },
+)
 
 /** The focus goes to the page's heading after a stop or a replay: the button that held it is gone. */
 async function toHeading(): Promise<void> {
@@ -246,15 +290,48 @@ function stop(): void {
   }
 }
 
-async function wasStopped(reason: string | null): Promise<void> {
-  // The evaluation the stop was of: a page moved to another evaluation's address meanwhile says nothing of this one.
-  const of = props.id
-  ownRead = true
+/**
+ * Whether a stop is out (sent, and not yet answered, or refused and not yet read again), and which one: each stop sent
+ * counts, so that the read a refusal makes lifts the quiet only if no later stop was sent meanwhile. An end that a read
+ * found before it is kept, for the stop that comes to nothing to say.
+ */
+let stopOut = false
+let stopsSent = 0
+
+/** A stop is sent: until it is answered the page says nothing of that evaluation's end, as the stop's reason is the one sentence of it. */
+function stopSending(sending: number): void {
+  stopOut = true
+  stopsSent++
+  ownReadOf = sending
+}
+
+/** A stop that was refused, or never reached the server: the page reads again, and says an end that any read found meanwhile. */
+async function stopUnsent(): Promise<void> {
+  const mine = stopsSent
 
   try {
     await reload(true)
   } finally {
-    ownRead = false
+    // Another stop sent while this read was out has the quiet now.
+    if (mine === stopsSent) {
+      stopOut = false
+      liftQuiet()
+    }
+  }
+}
+
+async function wasStopped(reason: string | null, stopped: number): Promise<void> {
+  // The evaluation the stop was of: a page moved to another evaluation's address meanwhile says nothing of this one.
+  const of = String(stopped)
+  stopOut = false
+  stopsSent++
+  ownReadOf = stopped
+
+  try {
+    await reload(true)
+  } finally {
+    ownReadOf = null
+    swallowed = null
   }
 
   if (props.id !== of) {
@@ -281,6 +358,29 @@ function overruleRefused(): void {
   void reloadPlay(true)
 }
 
+/**
+ * A press whose panel left the page before its answer (another play was chosen; the press still went): when the page
+ * still shows that evaluation, it is read again, quietly, and the status line says what came of it naming the play, as
+ * the panel's heading does, since the person now looks at another one. The play now open is read again only when it is
+ * the one the press was of (the person came back to it: that is a new panel, which still offers what was done); any
+ * other is left alone, with its form, and nothing moves its focus. A page that shows another evaluation reads nothing
+ * and says nothing: its line is its own.
+ */
+async function pressHeard(evaluation: number, left: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string): Promise<void> {
+  if (props.id !== String(evaluation)) {
+    return
+  }
+
+  say('', null)
+  await Promise.all([reload(true), play.value?.id === left.id ? reloadPlay(true) : Promise.resolve(true)])
+
+  if (props.id === String(evaluation)) {
+    say(`${left.case_id}, play ${left.run_index}: ${said}`, null)
+  }
+}
+
+const behind = { done: pressHeard, refused: pressHeard }
+
 const evaluateDialog = ref<InstanceType<typeof EvaluateVersion> | null>(null)
 
 function replay(): void {
@@ -296,20 +396,21 @@ function replay(): void {
  * A replay or a settle started (the dialog says which, by what it showed): it is the same evaluation, so the page reads
  * it again and polls while it runs.
  */
-async function wasReplayed(_id: number, settled: boolean): Promise<void> {
+async function wasReplayed(id: number, settled: boolean): Promise<void> {
   const again = !settled
   evaluateDialog.value?.close()
   // The evaluation the replay or the settle was of: a page moved to another evaluation's address meanwhile says nothing.
-  const of = props.id
+  const of = String(id)
   // Its own read is quiet as a stop's is: one sentence is said for the event, and the watcher is not to say another.
-  ownRead = true
+  ownReadOf = id
 
   let read = false
 
   try {
     read = await reload(true)
   } finally {
-    ownRead = false
+    ownReadOf = null
+    swallowed = null
   }
 
   if (props.id !== of) {
@@ -692,6 +793,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
                 :evaluation="evaluation.id"
                 :play="play"
                 :may="evaluation.can.overrule === true"
+                :behind="behind"
                 @done="wasOverruled"
                 @refused="overruleRefused"
               />
@@ -702,6 +804,6 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
     </template>
   </PageState>
 
-  <StopEvaluation v-if="evaluation?.can.evaluate" ref="stopDialog" @stopped="wasStopped" @refused="reload(true)" @gone="toHeading" />
+  <StopEvaluation v-if="evaluation?.can.evaluate" ref="stopDialog" @sending="stopSending" @stopped="wasStopped" @refused="stopUnsent" @gone="toHeading" />
   <EvaluateVersion v-if="evaluation?.can.evaluate" ref="evaluateDialog" @started="wasReplayed" />
 </template>

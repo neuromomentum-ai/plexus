@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
 import { postRaw, UnreadAnswer } from '../api'
-import { importedWords, importRefusal } from '../flows/importFlow'
+import { importedWords, importRefusal, isImportedFlow } from '../flows/importFlow'
 import type { ImportedFlow } from '../types'
 import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
 
@@ -11,7 +11,8 @@ import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
  * file" does. While the request is in flight Cancel and Escape do nothing, so an import is never lost to a dismissed
  * dialog. A refusal is said inside with its problems and the field is kept for another file; a success replaces the form
  * by what was done, and the page reads its list again (`imported`). An answer of success that could not be read says the
- * flow may have been imported, keeps the form as it was, and has the page read its list again too (`unread`).
+ * flow may have been imported, keeps the form as it was, and has the page read its list again too (`unread`); so does an
+ * answer that is JSON but no flow's report.
  */
 const emit = defineEmits<{ imported: [answer: ImportedFlow]; unread: [] }>()
 
@@ -112,6 +113,11 @@ async function submit(): Promise<void> {
 
   try {
     const answer = await postRaw<ImportedFlow>('flows/import', file)
+
+    // JSON that is no flow's report (a proxy's `{}`) is read as an answer that could not be read: the flow may be stored.
+    if (!isImportedFlow(answer)) {
+      throw new UnreadAnswer(200)
+    }
 
     busy.value = false
     done.value = answer

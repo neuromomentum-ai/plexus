@@ -234,6 +234,23 @@ test('an answer that cannot be read says the flow may have been imported, and th
   await expect(page.getByText('Imported unread', { exact: true })).toBeVisible()
 })
 
+test('an answer that is JSON but no flow report is said as one that cannot be read, and no flow is shown as made', async ({ page }) => {
+  // A proxy that answers JSON of its own: the browser is given `{}` with a 200.
+  await page.route('**/plexus/api/flows/import', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
+  await page.goto('/plexus/flows')
+  await buttonOf(page).click()
+  await choose(page, { ...ONE, flow: { slug: 'imported-empty-json', name: 'Imported empty json' } })
+  await importOf(page).click()
+
+  const alert = dialogOf(page).getByRole('alert')
+
+  await expect(alert).toHaveText(UNREAD)
+  await expect(alert).toBeFocused()
+  await expect(importOf(page)).toBeVisible()
+  await expect(dialogOf(page)).not.toContainText('was made')
+  await expect(dialogOf(page).getByRole('link', { name: /Open version/ })).toHaveCount(0)
+})
+
 test('at 375 px, an answer that cannot be read lies inside the dialog and nothing scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.route('**/plexus/api/flows/import', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Bad gateway page</body></html>' }))

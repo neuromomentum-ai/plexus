@@ -5,6 +5,33 @@ const FAILED = 'The file could not be imported.'
 const UNSENT = 'The file could not be sent: choose it again and import.'
 const UNREAD = 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.'
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** A number, or a string of digits as a driver that gives numbers as strings answers: the dialog only prints them and puts the number in an address. */
+const isCount = (value: unknown): boolean => typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))
+
+/**
+ * Whether a body of success is the report of an imported flow: exactly what the dialog and `importedWords` read. Any
+ * other JSON (`{}` from a proxy, for one) is no report, and is said as an answer that could not be read. A version's
+ * id and number pass as a string of digits too, though the type says a number: nothing here reads them as numbers.
+ */
+export function isImportedFlow(value: unknown): value is ImportedFlow {
+  if (!isObject(value) || !isObject(value.flow) || !isObject(value.version)) {
+    return false
+  }
+
+  return (
+    typeof value.flow.slug === 'string' &&
+    typeof value.flow.name === 'string' &&
+    typeof value.flow.created === 'boolean' &&
+    isCount(value.version.id) &&
+    isCount(value.version.number) &&
+    typeof value.created === 'boolean' &&
+    Array.isArray(value.notes) &&
+    (typeof value.evaluation === 'string' || value.evaluation === null)
+  )
+}
+
 /** What the dialog says once a file was imported: the flow if it was made, the version, each note, and the evaluation's sentence as the API gave it. */
 export function importedWords(answer: ImportedFlow): string[] {
   const { flow, version } = answer

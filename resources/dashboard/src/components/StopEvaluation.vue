@@ -4,12 +4,14 @@ import { ApiError, post } from '../api'
 
 /**
  * The dialog that stops an evaluation being played, for the evaluation's page. `open()` takes the evaluation's id.
- * While the request is in flight Cancel and Escape do nothing, so a stop is never lost to a dismissed dialog. On a stop
- * the dialog closes and emits `stopped` with the reason the server gives; a refusal is said inside, as an alert, the
- * dialog stays, and `refused` lets the page read again what it shows behind. Closed after that, when the page has taken
- * away the button that opened it, it emits `gone`, for the page to put the focus somewhere.
+ * It emits `sending` with the evaluation's id as the request is sent, and every way out of it is told to the page: while
+ * the request is in flight Cancel and Escape do nothing, so a stop is never lost to a dismissed dialog. On a stop the
+ * dialog closes and emits `stopped` with the reason the server gives and the id of the evaluation stopped; a refusal, or a
+ * request that got no answer, is said inside, as an alert, the dialog stays, and `refused` lets the page read again what
+ * it shows behind. Closed after that, when the page has taken away the button that opened it, it emits `gone`, for the
+ * page to put the focus somewhere.
  */
-const emit = defineEmits<{ stopped: [reason: string | null]; refused: []; gone: [] }>()
+const emit = defineEmits<{ sending: [evaluation: number]; stopped: [reason: string | null, evaluation: number]; refused: []; gone: [] }>()
 
 const ids = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -97,6 +99,8 @@ async function submit(): Promise<void> {
 
   busy.value = true
   refusal.value = null
+  // The page keeps quiet of the evaluation's end from here: the stop's reason, or what the page reads after a refusal, says it.
+  emit('sending', id.value)
 
   try {
     const answer = await post<{ evaluation: { id: number; status: string; ended_because: string | null } }>(`evaluations/${id.value}/stop`, {})
@@ -105,7 +109,7 @@ async function submit(): Promise<void> {
     // The page moves focus to its heading once it has read again; the button that opened the dialog is gone by then.
     opener = null
     dialog.value?.close()
-    emit('stopped', answer.evaluation.ended_because ?? null)
+    emit('stopped', answer.evaluation.ended_because ?? null, id.value)
   } catch (error) {
     busy.value = false
     refusal.value = refusalOf(error)

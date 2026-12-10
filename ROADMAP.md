@@ -8,25 +8,23 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.4.0: Approval and sub-flows
+### v0.4.0: A run can wait
 
-- **Approval node.** A run stops and waits for a person. The dashboard and an API show what waits. A yes or a no, with a note and the person's name, resumes the run on the queue. A time limit sends the run down a branch for "no answer".
-- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences are to apply. Which version of the called flow runs, and how the evaluation gate covers it, is settled in this version's design.
+- **Approval node.** A run stops and waits for a person. The dashboard and an API show what waits. A yes or a no, with a note and the person's name, resumes the run on the queue. A time limit sends the run down a branch for "no answer". An event tells your application that a run has started to wait, so that it can tell the person. It is planned for flows with a manual, a schedule or a webhook trigger, not for a flow with a chat trigger (`trigger.chat`).
+- **Delay node.** A run waits ("wait three days") and then goes on, on the queue.
+
+Both need one new ability, planned for this version: a run that stops at a node, keeps what its steps have produced, and goes on later.
+
+Still open, to be decided when v0.4.0 is designed: how a run that your application plays inside its own call waits, and whether a delay is allowed in a flow with a chat trigger.
 
 ## Next
 
-### v0.5.0: Flow control
+### v0.5.0: Flows start flows
 
-- **Transform node.** It reshapes a step's output for the next step without a model call.
-- **Delay.** "Wait three days."
-- **Loop over a list.** "Do this for each item", with an upper bound, so that a loop cannot spend without end. Today the one loop a graph has is a judge sending a reply back to its agent.
-- **Error branch.** A branch taken when a node fails, instead of the whole run failing, beside the `refused` and `cut` ports an agent and a classify have today.
-
-### v0.6.0: Laravel triggers
-
+- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences are to apply. Which version of the called flow runs, and how the evaluation gate covers it, are still open; both will be decided when v0.5.0 is designed.
 - **A model event starts a flow:** created, updated or deleted.
 - **Any Laravel event starts a flow.**
-- **A mail trigger.**
+- **An incoming mail starts a flow.**
 
 Every trigger is planned to keep the same rules:
 
@@ -35,6 +33,14 @@ Every trigger is planned to keep the same rules:
 - only the fields you name go into the run's input;
 - a trigger belongs to a version of the flow and goes live with it through the same gate;
 - a flow cannot set itself off without end.
+
+The last rule is planned to hold for a sub-flow too: a flow that calls a flow that calls the first is to be stopped at a set depth.
+
+### v0.6.0: Flow control
+
+- **Transform node.** It reshapes a step's output for the next step without a model call.
+- **Loop over a list.** "Do this for each item", with an upper bound, so that a loop cannot spend without end. Today the one loop a graph has is a judge sending a reply back to its agent.
+- **Error branch.** A branch taken when a node fails, instead of the whole run failing, beside the `refused` and `cut` ports an agent and a classify can have today.
 
 ### v0.7.0: Ready-made tools
 

@@ -107,9 +107,10 @@ final class FlowResource
     }
 
     /**
-     * The runs of each flow: one grouped query for the whole list, none for no flow. It reads every run row those
-     * flows keep (no index holds `status` or `triggered_by`), so its cost follows the runs that are kept. A flow with
-     * no run is still answered, with `by_trigger` an empty object so it serialises as one.
+     * The runs of each flow: one grouped query for the whole list, none for no flow. Where the index of `flow_id`,
+     * `triggered_by` and `status` is there (the migration of 2026-12-10) the database answers it from that index and
+     * reads no run row; until that migration has run it reads every run row those flows keep. A flow with no run is still
+     * answered, with `by_trigger` an empty object so it serialises as one.
      *
      * @param  list<int>  $flowIds
      * @return array<int, array{total: int, failed: int, by_trigger: object}>

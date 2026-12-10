@@ -9,6 +9,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use NeuroMomentum\Plexus\Dashboard\Resources\FlowResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
@@ -281,6 +282,28 @@ class FlowsEndpointTest extends TestCase
         $this->addRun(Flow::where('slug', 'decide')->first(), $version, 'chat', 'failed');
 
         $this->assertSame(1, $this->countingQueries($version->getConnection(), '/plexus/api/flows/decide'));
+    }
+
+    public function test_on_sqlite_the_count_of_the_flows_runs_is_answered_from_the_index_alone(): void
+    {
+        // Fails without: the index of flow_id, triggered_by and status (the plan then searches another index that
+        // begins with flow_id, groups in a temporary tree and reads each run's row). The three servers choose by the
+        // table's size, so only SQLite's plan is asserted.
+        $connection = (new Run)->getConnection();
+        if ($connection->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('The plan is asserted on SQLite alone.');
+        }
+        $version = $this->decide();
+        $this->addRun(Flow::where('slug', 'decide')->first(), $version, 'chat', 'failed');
+
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+        $this->app->make(FlowResource::class)->runs([$version->flow_id]);
+        $query = $connection->getQueryLog()[0];
+
+        $plan = implode("\n", array_column($connection->select('explain query plan '.$query['query'], $query['bindings']), 'detail'));
+
+        $this->assertStringContainsString('USING COVERING INDEX plexus_runs_flow_trigger_status_index', $plan);
     }
 
     public function test_each_flow_of_the_list_counts_its_own_runs_and_its_page_says_the_same(): void

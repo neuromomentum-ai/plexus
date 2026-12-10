@@ -814,4 +814,58 @@ class SchemaTest extends TestCase
         }
         $this->assertSame(1, substr_count($source, 'Schema::create('));
     }
+
+    // Fails without: the migration 2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs
+    public function test_the_runs_are_indexed_by_flow_trigger_and_status()
+    {
+        $this->assertContains([['flow_id', 'triggered_by', 'status'], false], $this->indexes('plexus_runs'));
+        $this->assertTrue(Schema::hasIndex('plexus_runs', 'plexus_runs_flow_trigger_status_index'));
+    }
+
+    // Fails without: the migration's down() dropping its one index alone, its up() adding it over rows that exist, and its guard of a second up()
+    public function test_the_runs_index_migration_adds_one_index_and_touches_no_row_no_column_and_no_other_index()
+    {
+        $migration = require __DIR__.'/../../database/migrations/2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs.php';
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $own = [['flow_id', 'triggered_by', 'status'], false];
+        $sorted = function (array $indexes): array {
+            sort($indexes);
+
+            return $indexes;
+        };
+
+        try {
+            $id = DB::table('plexus_runs')->insertGetId([
+                'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'manual',
+                'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => now(),
+            ]);
+            $row = (array) DB::table('plexus_runs')->where('id', $id)->first();
+            $columns = Schema::getColumnListing('plexus_runs');
+            $with = $this->indexes('plexus_runs');
+            $without = array_values(array_filter($with, fn (array $index) => $index !== $own));
+            $this->assertCount(count($with) - 1, $without);
+
+            $migration->down();
+
+            $this->assertSame($sorted($without), $sorted($this->indexes('plexus_runs')));
+            $this->assertSame($columns, Schema::getColumnListing('plexus_runs'));
+            $this->assertSame($row, (array) DB::table('plexus_runs')->where('id', $id)->first());
+
+            // A second down() finds nothing to drop and says nothing.
+            $migration->down();
+
+            $migration->up();
+            // As a start killed after the index was made and before the migration was recorded leaves it: run again.
+            $migration->up();
+
+            $this->assertSame($sorted($with), $sorted($this->indexes('plexus_runs')));
+            $this->assertSame($columns, Schema::getColumnListing('plexus_runs'));
+            $this->assertSame($row, (array) DB::table('plexus_runs')->where('id', $id)->first());
+        } finally {
+            if (! Schema::hasIndex('plexus_runs', 'plexus_runs_flow_trigger_status_index')) {
+                $migration->up();
+            }
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+    }
 }

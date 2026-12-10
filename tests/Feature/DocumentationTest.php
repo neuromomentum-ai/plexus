@@ -1755,7 +1755,7 @@ class DocumentationTest extends TestCase
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
         $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen'];
         $this->assertCount(20, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
@@ -1777,7 +1777,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(13, $migrations);
+        $this->assertCount(14, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -4344,6 +4344,14 @@ class DocumentationTest extends TestCase
         // Fails without: the changelog's line of the runs of the flows counted in one query
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
         $this->assertStringContainsString("- The dashboard's list of flows (`GET api/flows`) counts the runs of all its flows in one query, and a flow's page (`GET api/flows/{slug}`) counts its runs in one, where each flow cost two queries. The numbers answered are the same.", $unreleased);
+    }
+
+    public function test_the_installation_page_and_the_changelog_say_what_the_runs_index_is_and_costs()
+    {
+        // Fails without: the installation page's bullet of the migration that indexes the runs by flow, trigger and status, and the changelog's line of it
+        $this->assertStringContainsString('- `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs` adds one index to `plexus_runs`, of `flow_id`, `triggered_by` and `status`, and alters no column and no row. The dashboard counts the runs of the flows it lists from it; until it has run, every page answers the same and that count reads every run row those flows keep. On a table of many runs the index takes time to build. MariaDB and MySQL go on writing runs while they build it, but the build begins and ends by waiting for the transactions open on the table, and every read and write of the table waits behind it while it waits. PostgreSQL holds every write to the table until the index is built, and SQLite every write to the database. So migrate at a quiet hour where the table holds many runs.', $this->page('docs/reference/installation.md'));
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString('- A new migration, `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs`, adds one index to `plexus_runs`, of `flow_id`, `triggered_by` and `status`, from which the dashboard counts the runs of the flows it lists without reading their rows. It alters no column and no row: run `php artisan migrate` after the update, at a quiet hour where the table holds many runs.', $unreleased);
     }
 
     public function test_getting_started_says_where_its_run_picture_comes_from()

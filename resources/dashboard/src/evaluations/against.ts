@@ -66,14 +66,16 @@ export function optionWords(other: { id: number; version: { number: number }; st
  * A version's evaluations in words, oldest first; null for none or one, which the verdict line says. Only the latest
  * are given when there are many: the sentence says so.
  */
-export function history(evaluations: readonly { status: string }[], count: number): string | null {
+export function history(evaluations: readonly { id: number; status: string }[], count: number, abandoned: number | null = null): string | null {
   const total = Math.max(count, evaluations.length)
 
   if (total < 2 || evaluations.length === 0) {
     return null
   }
 
-  const words = evaluations.map((one) => statusWords(one.status)).join(', then ')
+  const words = evaluations
+    .map((one) => (one.id === abandoned && one.status === 'running' ? 'abandoned' : statusWords(one.status)))
+    .join(', then ')
 
   return total > evaluations.length
     ? `Evaluated ${figure(total)} times: … ${words} (the latest ${figure(evaluations.length)} of ${figure(total)}).`

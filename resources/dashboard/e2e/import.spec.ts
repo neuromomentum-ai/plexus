@@ -203,6 +203,56 @@ test('the file is read from the field when Import is pressed, and a file that co
   await expect(dialogOf(page).getByRole('alert')).toHaveText('The file could not be sent: choose it again and import.')
 })
 
+const UNREAD = 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.'
+
+/** A flow of a slug no other test names. */
+const UNREAD_FLOW = { ...ONE, flow: { slug: 'imported-unread', name: 'Imported unread' } }
+
+test('an answer that cannot be read says the flow may have been imported, and the list behind is read again', async ({ page }) => {
+  // The request reaches the server, which stores the flow; the browser is given a proxy's page in place of its answer.
+  await page.route('**/plexus/api/flows/import', async (route) => {
+    const response = await route.fetch()
+
+    await route.fulfill({ status: response.status(), contentType: 'text/html', body: '<html><body>Bad gateway page</body></html>' })
+  })
+  await page.goto('/plexus/flows')
+  await expect(page.getByRole('link', { name: 'Imported unread' })).toHaveCount(0)
+  await buttonOf(page).click()
+  await choose(page, UNREAD_FLOW)
+  await importOf(page).click()
+
+  const alert = dialogOf(page).getByRole('alert')
+
+  await expect(alert).toHaveText(UNREAD)
+  await expect(alert).toBeFocused()
+  await expect(dialogOf(page)).toBeVisible()
+  await expect(importOf(page)).toBeVisible()
+  await expect(dialogOf(page)).not.toContainText('was made')
+
+  await dialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialogOf(page)).toBeHidden()
+  await expect(page.getByText('Imported unread', { exact: true })).toBeVisible()
+})
+
+test('at 375 px, an answer that cannot be read lies inside the dialog and nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.route('**/plexus/api/flows/import', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Bad gateway page</body></html>' }))
+  await page.goto('/plexus/flows')
+  await buttonOf(page).click()
+  await choose(page, THREE)
+  await importOf(page).click()
+
+  const alert = dialogOf(page).getByRole('alert')
+
+  await expect(alert).toHaveText(UNREAD)
+  const at = (await alert.boundingBox())!
+  const box = (await dialogOf(page).boundingBox())!
+
+  expect(at.x).toBeGreaterThanOrEqual(box.x)
+  expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width)
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
+})
+
 test.describe('a valid file', () => {
   test.describe.configure({ mode: 'serial' })
 
@@ -407,6 +457,22 @@ test('a file imported on Versions reads the box of how the flow is started again
 
   await expect(page.getByText("How this flow is started: by hand, from the application's code or the console")).toBeVisible()
   await expect(page.getByText('How this flow is started: by a chat')).toHaveCount(0)
+})
+
+test("an answer that cannot be read on Versions reads the flow's list of versions again", async ({ page }) => {
+  // Fails without: `@unread="readAgain"` on the ImportFlow of pages/Versions.vue (no read of the list follows the alert).
+  // Nothing is written: the answer is made, a proxy's page in place of a 200.
+  await page.route('**/plexus/api/flows/import', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Bad gateway page</body></html>' }))
+  const reads: string[] = []
+  page.on('request', (request) => request.method() === 'GET' && /\/plexus\/api\/flows\/revised\/versions$/.test(new URL(request.url()).pathname) && reads.push(request.url()))
+  await opened(page, '/plexus/flows/revised/versions')
+  const before = reads.length
+  expect(before).toBeGreaterThan(0)
+
+  await choose(page, UNREAD_FLOW)
+  await importOf(page).click()
+  await expect(dialogOf(page).getByRole('alert')).toHaveText(UNREAD)
+  await expect.poll(() => reads.length).toBe(before + 1)
 })
 
 test.describe('at 375 px', () => {

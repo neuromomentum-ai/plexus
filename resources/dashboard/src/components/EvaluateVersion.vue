@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useId } from 'vue'
 import { ApiError, get, post } from '../api'
 import {
+  dialogHeading,
   elsewhereLine,
   estimateFailure,
   estimateLine,
@@ -15,6 +16,7 @@ import {
   startRefusal,
   type EvaluateTarget,
 } from '../evaluations/evaluate'
+import { STORED } from '../evaluation'
 import { pageWordsOf } from '../graph/words'
 import type { EvaluationEstimate, StartedEvaluation } from '../types'
 import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
@@ -26,9 +28,12 @@ import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
  * this month, and the spending limit to agree to; a refusal is said instead, with no button to play, and so is an
  * application with no queue worker, under what would be played and cost, since its reader goes to the console next. The limit is judged as the server judges it when "Play" is pressed, and nothing is sent while
  * it would be refused. While the start is in flight Cancel and Escape do nothing. The dialog does not close on a start:
- * it emits `started` with the evaluation's id, and the page that opened it goes there (or calls `close()`).
+ * it emits `started` with the evaluation's id and whether what was sent was a settle, and the page that opened it goes there
+ * (or calls `close()`). A replay whose estimate says no play is missing says so ("Every play is stored") in place of the
+ * plays, the estimate and the plays played elsewhere, and its button settles the evaluation; its heading says "Settle"
+ * then too, as the target says `settle` until the estimate is read.
  */
-const emit = defineEmits<{ started: [id: number] }>()
+const emit = defineEmits<{ started: [id: number, settled: boolean] }>()
 
 const ids = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -64,15 +69,9 @@ let opener: Element | null = null
 let readings = 0
 
 const replay = computed(() => target.value !== null && 'evaluation' in target.value)
-const title = computed(() => {
-  const at = target.value
-
-  if (at === null) {
-    return ''
-  }
-
-  return 'evaluation' in at ? `Replay evaluation ${at.evaluation.id}?` : `Evaluate version ${at.version.number}?`
-})
+const title = computed(() => (target.value === null ? '' : dialogHeading(target.value, estimate.value)))
+/** A replay whose estimate says no play is missing: the dialog says it plays nothing and spends nothing, and settles it. */
+const stored = computed(() => replay.value && estimate.value !== null && estimate.value.plays === 0)
 /** What the dialog shows once the estimate is read: a refusal, no worker, or what may be played. */
 const stage = computed(() => {
   const read = estimate.value
@@ -265,6 +264,8 @@ async function submit(): Promise<void> {
   }
 
   busy.value = true
+  // What the dialog showed when it was pressed: a settle if its estimate said no play was missing.
+  const settled = stored.value
 
   try {
     const answer = await post<StartedEvaluation>('evaluation' in at ? `evaluations/${at.evaluation.id}/replay` : `versions/${at.version.id}/evaluations`, {
@@ -274,7 +275,7 @@ async function submit(): Promise<void> {
 
     busy.value = false
     started.value = true
-    emit('started', answer.evaluation.id)
+    emit('started', answer.evaluation.id, settled)
   } catch (error) {
     busy.value = false
     await refused(error instanceof ApiError ? startRefusal(error.status, error.body) : startRefusal(0, null))
@@ -358,11 +359,12 @@ defineExpose({ open, close })
            console: one who goes there next reads what he is about to spend before he leaves the page. -->
       <template v-else-if="estimate !== null && (stage === 'ready' || stage === 'console')">
         <div class="flex min-w-0 flex-col gap-1">
-          <p v-if="plays !== null" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ plays }}</p>
+          <p v-if="stored" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ STORED }}</p>
+          <p v-else-if="plays !== null" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ plays }}</p>
           <!-- What a replay has spent is said with the limit, which the console's replay does not take. -->
           <p v-if="spent !== null && stage === 'ready'" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ spent }}</p>
-          <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ estimateLine(estimate.estimate) }}</p>
-          <p v-if="elsewhere !== null" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ elsewhere }}</p>
+          <p v-if="!stored" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ estimateLine(estimate.estimate) }}</p>
+          <p v-if="elsewhere !== null && !stored" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ elsewhere }}</p>
         </div>
         <div class="flex min-w-0 flex-col gap-1">
           <p v-for="(line, index) in month" :key="index" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ line }}</p>

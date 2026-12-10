@@ -32,12 +32,12 @@
     "src": "node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-vietnamese-wght-normal.woff2"
   },
   "src/main.ts": {
-    "file": "assets/main-YpODrMif.js",
+    "file": "assets/main-CGeqQY8U.js",
     "name": "main",
     "src": "src/main.ts",
     "isEntry": true,
     "css": [
-      "assets/main-j9J8JNMC.css"
+      "assets/main-CouaYk6T.css"
     ],
     "assets": [
       "assets/instrument-sans-latin-ext-wght-normal-B5bTHO_g.woff2",

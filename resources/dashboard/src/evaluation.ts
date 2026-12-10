@@ -24,8 +24,11 @@ export const STILL_ACTIVE = 'answers now, though its latest evaluation did not p
 const NOT_COUNTED =
   'is its latest and does not count: the cases, the plays asked for a case or a component have changed since, or it did not end as passed or failed.'
 
+const ABANDONED = 'No result has been stored for some time.'
+
 /**
- * A version's line, by precedence: its latest evaluation being played; the evaluation its mark follows; a latest
+ * A version's line, by precedence: its latest evaluation being played, or abandoned (still marked running, with no
+ * result stored for some time: in an error's tone, as the evaluations list gives it); the evaluation its mark follows; a latest
  * evaluation that does not count; none at all. The engine stores 'running', 'passed', 'failed' and 'error'; a status
  * not known here reads as not passed, with the heading alone when nothing in the gate says more.
  */
@@ -35,6 +38,12 @@ export function verdict(version: Pick<VersionSummary, 'number' | 'state' | 'eval
   // The engine keeps a version active when the evaluation its state follows fails later (an overrule withdrawn, a new
   // play): it still answers, and only this line says that what it stands on no longer passes.
   const warning = version.state === 'active' && evaluation?.status === 'failed' ? `Version ${version.number} ${STILL_ACTIVE}` : null
+
+  if (latest !== null && latest.status === 'running' && latest.abandoned) {
+    const stands = evaluation !== null && evaluation.id !== latest.id ? ` Evaluation ${evaluation.id} stands.` : ''
+
+    return { tone: 'error', heading: `Evaluation ${latest.id} is abandoned`, detail: `${ABANDONED}${stands}`, caveat, warning, link: latest.id }
+  }
 
   if (latest !== null && latest.status === 'running') {
     const stands = evaluation !== null && evaluation.id !== latest.id ? `Until it ends, evaluation ${evaluation.id} stands.` : ''
@@ -98,6 +107,10 @@ export function overruledLine(evaluation: Pick<EvaluationDetail, 'status' | 'ove
 }
 
 function base(evaluation: EvaluationSummary): Omit<Verdict, 'caveat' | 'warning' | 'link'> {
+  if (evaluation.status === 'running' && evaluation.abandoned) {
+    return { tone: 'error', heading: `Evaluation ${evaluation.id} is abandoned`, detail: ABANDONED }
+  }
+
   if (evaluation.status === 'running') {
     return { tone: 'running', heading: `Evaluation ${evaluation.id} is being played`, detail: '' }
   }
@@ -272,12 +285,50 @@ export function endedLine(evaluation: Pick<EvaluationSummary, 'status' | 'ended_
 }
 
 /**
- * Whether the page's status line may still say what it said of a replay ('replayed': it is being played again) or a
- * stop ('stopped': its reason), given the evaluation as now read: a line that no longer holds is emptied, so a screen
- * reader that comes back to it does not hear a state the evaluation has left.
+ * Whether the page's status line may still say what it said of a replay ('replayed': it is being played again), a
+ * stop ('stopped': its reason), an end the page's own read found ('ended') or an abandonment it found ('abandoned'),
+ * given the evaluation as now read: a line that no longer holds is emptied, so a screen reader that comes back to it
+ * does not hear a state the evaluation has left.
  */
-export function stillSaid(spoke: 'replayed' | 'stopped', evaluation: Pick<EvaluationSummary, 'status' | 'abandoned'>): boolean {
-  return spoke === 'replayed' ? evaluation.status === 'running' && !evaluation.abandoned : evaluation.status !== 'running'
+export function stillSaid(
+  spoke: 'replayed' | 'stopped' | 'ended' | 'abandoned',
+  evaluation: Pick<EvaluationSummary, 'status' | 'abandoned'>,
+): boolean {
+  switch (spoke) {
+    case 'replayed':
+      return evaluation.status === 'running' && !evaluation.abandoned
+    case 'abandoned':
+      return evaluation.status === 'running' && evaluation.abandoned
+    default:
+      return evaluation.status !== 'running'
+  }
+}
+
+/**
+ * What the page says to a screen reader when its own read finds that an evaluation it saw being played has ended, or
+ * has become abandoned: null for a read of another evaluation, of one that was not running, of one still being played,
+ * or of one already abandoned.
+ */
+export function endWords(
+  before: Pick<EvaluationSummary, 'id' | 'status' | 'abandoned'> | null,
+  now: Pick<EvaluationSummary, 'id' | 'status' | 'abandoned'> | null,
+): { words: string; of: 'ended' | 'abandoned' } | null {
+  if (before === null || now === null || before.id !== now.id || before.status !== 'running') {
+    return null
+  }
+
+  switch (now.status) {
+    case 'running':
+      return now.abandoned && !before.abandoned
+        ? { words: `Evaluation ${now.id} is abandoned: no result has been stored for some time.`, of: 'abandoned' }
+        : null
+    case 'passed':
+      return { words: `Evaluation ${now.id} ended: it passed.`, of: 'ended' }
+    case 'error':
+      return { words: `Evaluation ${now.id} ended in an error.`, of: 'ended' }
+    default:
+      return { words: `Evaluation ${now.id} ended: it did not pass.`, of: 'ended' }
+  }
 }
 
 /** What two reads of an ended evaluation are compared on: the results stored and the cost. */
@@ -308,6 +359,17 @@ export function readsOn(last: Figures, previous: Figures | null, more: number): 
   }
 
   return previous === null || previous.results !== last.results || previous.cost_usd !== last.cost_usd
+}
+
+/** What a banner and a dialog say of an evaluation that lacks no play: it is settled, not replayed. */
+export const STORED = 'Every play is stored: nothing is played and nothing is spent.'
+
+/**
+ * Whether the evaluation lacks no play but did not end as its plays would: an error stopped during its very last play,
+ * or one abandoned. A replay of it plays nothing and settles it by its gate. `missing` of null is not known, not none.
+ */
+export function settles(evaluation: Pick<EvaluationDetail, 'status' | 'abandoned' | 'missing'>): boolean {
+  return evaluation.missing === 0 && (evaluation.status === 'error' || (evaluation.status === 'running' && evaluation.abandoned))
 }
 
 /** The plays an evaluation lacks; null when it lacks none, or when that is not known. */

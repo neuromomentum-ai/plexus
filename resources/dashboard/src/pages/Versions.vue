@@ -456,7 +456,11 @@ const rows = computed(() =>
   (data.value?.versions ?? []).map((version) => ({
     version,
     line: verdict(version),
-    told: history(version.evaluations, version.evaluations_count),
+    told: history(
+      version.evaluations,
+      version.evaluations_count,
+      version.latest_evaluation?.abandoned ? version.latest_evaluation.id : null,
+    ),
     changed: changedSince(version),
     bare: fileWithout(version),
   })),
@@ -681,7 +685,7 @@ const inks: Record<Verdict['tone'], string> = {
     </div>
   </PageState>
 
-  <ImportFlow v-if="data?.can.edit" ref="importFlow" @imported="wasImported" />
+  <ImportFlow v-if="data?.can.edit" ref="importFlow" @imported="wasImported" @unread="readAgain" />
 
   <!-- Kept while the reader may activate: a refusal is read again behind the dialog, and must not take it away. -->
   <ActivateVersion v-if="data?.can.activate" ref="dialog" @activated="wasActivated" @refused="readAgain" />

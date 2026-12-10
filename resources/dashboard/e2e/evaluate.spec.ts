@@ -139,6 +139,9 @@ function centsOf(usd: string): string {
 
 const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
+/** The evaluation page's own status line, the one a screen reader hears (the page's first: others, a play's or a gate's, come after it). */
+const lineOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()
+
 /** The box under the verdict row: what is said of the evaluation, and Stop or Replay. */
 const bannerOf = (page: Page) => page.locator('main').locator('div.rounded-xl.border', { has: page.locator('p') }).first()
 
@@ -559,6 +562,183 @@ test('answered: an abandoned evaluation says so, and offers the replay, with no 
   await expect(page.getByText('Being played', { exact: true })).toHaveCount(0)
 })
 
+const STORED = 'Every play is stored: nothing is played and nothing is spent.'
+
+/** A real evaluation answered as an error that ended in the very last play: every play stored, the reason its own. */
+const lastPlay = (evaluation: Record<string, unknown>) => {
+  Object.assign(evaluation, { status: 'error', abandoned: false, missing: 0, ended_because: 'It was stopped.', finished_at: null, gate: null })
+}
+
+/** The replay estimate of the evaluation `id`, answered as the server answers one that lacks no play: no plays, no refusal. */
+async function nothingToReplay(page: Page, id: number): Promise<void> {
+  await page.route(`**/plexus/api/evaluations/${id}/replay-estimate`, async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as Estimate
+    Object.assign(body, { plays: 0, estimate: null, elsewhere: null, refusal: null, worker: true })
+    await route.fulfill({ response: answer, json: body })
+  })
+}
+
+test('answered: an error with every play stored offers to settle it, and the settle is sent to the replay', async ({ page }) => {
+  // Fails without: `settles` in mayReplay, the banner's line and the button of pages/Evaluation.vue (the page offers nothing).
+  // As the server answers once the replay is handed on: being played, until the page's own read finds it ended.
+  let handedOn = false
+  await evaluationAnswered(page, limited, (evaluation) => (handedOn ? playing(evaluation) : lastPlay(evaluation)))
+  await nothingToReplay(page, limited)
+  const replayed: string[] = []
+  await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
+    handedOn = true
+    replayed.push(route.request().method())
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'running' } } })
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+
+  const banner = bannerOf(page)
+  await expect(banner.getByText(STORED, { exact: true })).toBeVisible()
+  await expect(banner.getByRole('button', { name: 'Settle the evaluation', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Replay what is missing', exact: true })).toHaveCount(0)
+  await expect(page.getByText(/are missing|is missing/)).toHaveCount(0)
+
+  await banner.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
+  await expect(dialog.getByText(STORED, { exact: true })).toBeVisible()
+  await expect(dialog.getByText(/are missing|is missing/)).toHaveCount(0)
+  await expect(dialog.getByText(/Estimated cost/)).toHaveCount(0)
+  await expect(fieldOf(dialog)).toBeVisible()
+  await fieldOf(dialog).fill('1.00')
+  await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+
+  await expect(dialog).toHaveCount(0)
+  expect(replayed).toEqual(['POST'])
+  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
+  await expect(headingOf(page, limited)).toBeFocused()
+})
+
+for (const [name, button, dialogTitle, answer, start, ended] of [
+  ['a settle', 'Settle the evaluation', 'Settle evaluation', lastPlay, /^Settle the evaluation$/, ['passed', 'Evaluation %d ended: it passed.', 'is being settled.']],
+  ['a replay', 'Replay what is missing', 'Replay evaluation', () => {}, /^Replay \d+ plays?$/, ['error', 'Evaluation %d ended in an error.', 'is being played again.']],
+] as const) {
+  test(`answered: ${name} whose own read finds the evaluation no longer being played says what it came to, once, and not that it is being played`, async ({ page }) => {
+    // Fails without: wasReplayed in pages/Evaluation.vue taking the end's sentence of its own read (it would say "${ended[2]}").
+    let sent = false
+    await evaluationAnswered(page, limited, (evaluation) => {
+      answer(evaluation)
+
+      if (sent) {
+        Object.assign(evaluation, { status: ended[0], abandoned: false })
+      }
+    })
+    if (name === 'a settle') {
+      await nothingToReplay(page, limited)
+    }
+    await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
+      sent = true
+      await route.fulfill({ json: { evaluation: { id: limited, status: 'running' } } })
+    })
+    await page.goto(`/plexus/evaluations/${limited}`)
+    await page.evaluate(() => {
+      const held: string[] = []
+      ;(window as unknown as { held: string[] }).held = held
+      document.querySelectorAll('p.sr-only[role="status"]').forEach((line) => {
+        new MutationObserver(() => {
+          const text = line.textContent ?? ''
+
+          if (text !== '' && held[held.length - 1] !== text) {
+            held.push(text)
+          }
+        }).observe(line, { childList: true, characterData: true, subtree: true })
+      })
+    })
+
+    await page.getByRole('button', { name: button, exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: new RegExp(`^${dialogTitle} ${limited}\\?$`) })
+    await fieldOf(dialog).fill('1.00')
+    await dialog.getByRole('button', { name: start }).click()
+
+    await expect(lineOf(page)).toHaveText(ended[1].replace('%d', String(limited)))
+    await expect(headingOf(page, limited)).toBeFocused()
+    await page.waitForTimeout(500)
+    expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual([ended[1].replace('%d', String(limited))])
+    await expect(page.getByRole('status').filter({ hasText: ended[2] })).toHaveCount(0)
+  })
+}
+
+test('answered: a settle whose own read fails says it is being settled, and never that the evaluation ended', async ({ page }) => {
+  // Fails without: the answer of `reload(true)` in wasReplayed (the old data would be taken for what the read found: "ended in an error.").
+  let sent = false
+  await page.route(`**/plexus/api/evaluations/${limited}`, async (route) => {
+    if (!sent) {
+      const answer = await route.fetch()
+      const body = (await answer.json()) as { evaluation: Record<string, unknown> }
+      lastPlay(body.evaluation)
+      await route.fulfill({ response: answer, json: body })
+
+      return
+    }
+
+    await route.fulfill({ status: 500, json: { message: 'no' } })
+  })
+  await nothingToReplay(page, limited)
+  await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
+    sent = true
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'running' } } })
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+
+  await page.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
+  await fieldOf(dialog).fill('1.00')
+  await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+
+  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
+  await expect(headingOf(page, limited)).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: 'ended in an error.' })).toHaveCount(0)
+})
+
+test('answered: an abandoned evaluation with every play stored offers to settle it, and not to replay what is missing', async ({ page }) => {
+  // A pin: it passes before this test, since `settles` already counts an abandoned evaluation; it holds that branch of `settles` (evaluation.ts) in the browser.
+  await evaluationAnswered(page, limited, (evaluation) => {
+    abandon(evaluation)
+    evaluation.missing = 0
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+
+  const banner = bannerOf(page)
+  await expect(banner.getByText(ABANDONED, { exact: true })).toBeVisible()
+  await expect(banner.getByText(STORED, { exact: true })).toBeVisible()
+  await expect(banner.getByRole('button', { name: 'Settle the evaluation', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Replay what is missing', exact: true })).toHaveCount(0)
+  await expect(page.getByText(/are missing|is missing/)).toHaveCount(0)
+})
+
+test('answered: one who may not evaluate sees no line and no button of an error with every play stored', async ({ page }) => {
+  // A pin: it passes before the page offers a settle at all; it holds the `can.evaluate` of the banner's line and of mayReplay once it does.
+  await evaluationAnswered(page, limited, (evaluation) => {
+    lastPlay(evaluation)
+    evaluation.can = { ...(evaluation.can as Record<string, unknown>), evaluate: false }
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+
+  await expect(bannerOf(page)).toBeVisible()
+  await expect(page.getByText('Error', { exact: true })).toBeVisible()
+  await expect(page.getByText(STORED, { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Settle|Replay)/ })).toHaveCount(0)
+})
+
+test('answered: an error whose missing plays are not known offers neither a settle nor a replay', async ({ page }) => {
+  // A pin: it passes before the page offers a settle at all; it holds the `=== 0` of `settles` (null is not known, not none).
+  await evaluationAnswered(page, limited, (evaluation) => {
+    lastPlay(evaluation)
+    evaluation.missing = null
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+
+  await expect(bannerOf(page)).toBeVisible()
+  await expect(page.getByText('Error', { exact: true })).toBeVisible()
+  await expect(page.getByText(STORED, { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Settle|Replay)/ })).toHaveCount(0)
+})
+
 test("answered: a running evaluation's read that gets no answer is waited for, not read over, and after ten seconds the page says reading failed; the next read's answer takes the sentence away", async ({ page }) => {
   // Fails without: () => reload(true) as the tick in Evaluation.vue (with a tick that does not return its read, a third read starts at the second tick and supersedes the held one before its limit ends it: the page shows 55 and never the sentence).
   // Fails without: the limit's timer of a quiet read in read() (resource.ts) (without it the held read never ends, and no sentence comes).
@@ -673,7 +853,47 @@ test('answered: in the list, an abandoned evaluation\'s result is Abandoned, sai
   await expect(row.getByText('Being played', { exact: true })).toHaveCount(0)
 })
 
-test('answered: replayed, then found abandoned, the page empties its status line', async ({ page }) => {
+test("answered: a version's card and the flow's band say an abandoned evaluation is abandoned", async ({ page }) => {
+  type Listed = { number: number; evaluation: Record<string, unknown> | null; latest_evaluation: Record<string, unknown> | null }
+  // The seeded flow `overrulable`: its newest version, with the summary of its own evaluation, answered as running for some time.
+  const read = (await (await page.request.get('/plexus/api/flows/overrulable/versions')).json()) as { versions: Listed[] }
+  const newest = read.versions.reduce((one, other) => (other.number > one.number ? other : one))
+  const own = newest.evaluation!
+  const id = own.id as number
+  const abandoned = { ...own, status: 'running', abandoned: true, gate: null }
+  await page.route('**/plexus/api/flows/overrulable/versions', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as { versions: Listed[] }
+    body.versions.find((one) => one.number === newest.number)!.latest_evaluation = abandoned
+    await route.fulfill({ response, json: body })
+  })
+  await page.route('**/plexus/api/flows', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as { flows: { slug: string; latest_version: Listed | null }[] }
+    body.flows.find((flow) => flow.slug === 'overrulable')!.latest_version!.latest_evaluation = abandoned
+    await route.fulfill({ response, json: body })
+  })
+
+  await page.goto('/plexus/flows/overrulable/versions')
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${newest.number}`, level: 2, exact: true }) })
+  await expect(card.getByText(`Evaluation ${id} is abandoned`, { exact: true })).toBeVisible()
+  await expect(card.getByText('No result has been stored for some time.', { exact: true })).toBeVisible()
+  await expect(card.getByRole('link', { name: 'Read the evaluation', exact: true })).toHaveAttribute('href', `/plexus/evaluations/${id}`)
+  await expect(card.getByText(/being played/)).toHaveCount(0)
+
+  await page.goto('/plexus/flows')
+  const flow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Overrulable', level: 2, exact: true }) })
+  await expect(flow.getByText(`Evaluation ${id} is abandoned`, { exact: true })).toBeVisible()
+  await expect(flow.getByText(/being played/)).toHaveCount(0)
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/plexus/flows/overrulable/versions')
+  await expect(card.getByText(`Evaluation ${id} is abandoned`, { exact: true })).toBeVisible()
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('answered: a replay found abandoned is no longer said to be played again, and is said to be abandoned', async ({ page }) => {
   test.setTimeout(60_000)
   // The evaluation as it really is (an error) until the replay is answered; then being played, then abandoned.
   let state: 'real' | 'playing' | 'abandoned' = 'real'
@@ -701,7 +921,8 @@ test('answered: replayed, then found abandoned, the page empties its status line
   // The next read, at most 10 seconds on, finds it abandoned: the line that said it is being played is emptied.
   await expect(bannerOf(page).getByText(ABANDONED, { exact: true })).toBeVisible({ timeout: 12_000 })
   await expect(status).toHaveCount(0)
-  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveCount(0)
+  // In its place the line says that it is abandoned, as the read that found it so says it.
+  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is abandoned: no result has been stored for some time.`)
 })
 
 test('answered: stopped while a play is in flight, the page reads on three times and until its figures agree twice, comes to show the play stored after the stop, then reads no more', async ({ page }) => {
@@ -762,8 +983,245 @@ test('answered: stopped while a play is in flight, the page reads on three times
   expect(afterStop).toBe(4)
 })
 
+const ENDS: [string, Record<string, unknown>, string][] = [
+  ['passed', { status: 'passed' }, 'ended: it passed.'],
+  ['failed', { status: 'failed' }, 'ended: it did not pass.'],
+  ['error', { status: 'error' }, 'ended in an error.'],
+  ['abandoned', { status: 'running', abandoned: true }, 'is abandoned: no result has been stored for some time.'],
+]
+
+for (const [name, now, words] of ENDS) {
+  test(`answered: the read that finds the evaluation ended says what it came to (${name})`, async ({ page }) => {
+    // Fails without: the watcher of `evaluation` in Evaluation.vue that says endWords(before, one) (the status line stays empty).
+    // The first read answers it being played, the next one as the row says; the page's clock is the test's.
+    await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
+    let reads = 0
+    await evaluationAnswered(page, limited, (evaluation) => {
+      reads += 1
+      playing(evaluation)
+
+      if (reads > 1) {
+        Object.assign(evaluation, { abandoned: false, ended_because: null }, now)
+      }
+    })
+    await page.goto(`/plexus/evaluations/${limited}`)
+    await expect(page.getByText(/^Being played: /)).toBeVisible()
+    expect(reads).toBe(1)
+    await expect(lineOf(page)).toHaveText('')
+
+    await page.clock.runFor(10_000)
+    await expect.poll(() => reads).toBe(2)
+    await expect(lineOf(page)).toHaveText(`Evaluation ${limited} ${words}`)
+    await expect(page.getByRole('status').filter({ hasText: `Evaluation ${limited} ${words}` })).toHaveCount(1)
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+}
+
+test('answered: a page opened on an ended evaluation says nothing', async ({ page }) => {
+  // A pin: it passes before any change, since an ended evaluation is not read again, and it holds the first read's null `before` of endWords. Seen failing by a made-up `before` given to endWords on a first read (the opening read would be said: "ended in an error.").
+  await page.goto(`/plexus/evaluations/${limited}`)
+  await expect(bannerOf(page)).toBeVisible()
+  await expect(lineOf(page)).toHaveText('')
+})
+
+test('answered: a stop from the page says its reason and never the end\'s sentence', async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the flag around the read of wasStopped (the end's sentence would be said before the reason).
+  let stopped = false
+  await evaluationAnswered(page, limited, (evaluation) => {
+    if (!stopped) {
+      playing(evaluation)
+      Object.assign(evaluation, { results: 12, due: 40, limit_usd: '1.00', cost_usd: '0.012000', cost_partial: false })
+    } else {
+      Object.assign(evaluation, { status: 'error', abandoned: false, ended_because: 'It was stopped.', gate: null })
+    }
+  })
+  await page.route(`**/plexus/api/evaluations/${limited}/stop`, async (route) => {
+    stopped = true
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } })
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+  await expect(page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true })).toBeVisible()
+  // Every text the status line comes to hold, from now on.
+  await page.evaluate(() => {
+    const held: string[] = []
+    ;(window as unknown as { held: string[] }).held = held
+    document.querySelectorAll('p.sr-only[role="status"]').forEach((line) => {
+      new MutationObserver(() => {
+        const text = line.textContent ?? ''
+
+        if (text !== '' && held[held.length - 1] !== text) {
+          held.push(text)
+        }
+      }).observe(line, { childList: true, characterData: true, subtree: true })
+    })
+  })
+
+  await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
+  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await page.waitForTimeout(11_000)
+  expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual(['It was stopped.'])
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('answered: a stop whose own read fails says its reason, and the later read that finds the end says nothing more', async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the reason kept against the end in the watcher of `evaluation` in Evaluation.vue (the end's sentence "ended in an error." would be said over the reason).
+  // The stop is answered as the server answers it; the page's own read after it fails; the next, polled one finds the end.
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
+  let stopped = false
+  let failed = false
+  let later = 0
+  await page.route(`**/plexus/api/evaluations/${limited}`, async (route) => {
+    if (stopped && !failed) {
+      failed = true
+      await route.fulfill({ status: 500, json: { message: 'no' } })
+
+      return
+    }
+
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { evaluation: Record<string, unknown> }
+
+    if (!stopped) {
+      playing(body.evaluation)
+      Object.assign(body.evaluation, { results: 12, due: 40, limit_usd: '1.00', cost_usd: '0.012000', cost_partial: false })
+    } else {
+      later += 1
+      Object.assign(body.evaluation, { status: 'error', abandoned: false, ended_because: 'It was stopped.', gate: null, results: 13, missing: 27 })
+    }
+
+    await route.fulfill({ response: answer, json: body })
+  })
+  await page.route(`**/plexus/api/evaluations/${limited}/stop`, async (route) => {
+    stopped = true
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } })
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+  await expect(page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true })).toBeVisible()
+  // Every text the status line comes to hold from now on, from the records themselves: two changes in successive microtasks collapse into one callback.
+  await page.evaluate(() => {
+    const held: string[] = []
+    ;(window as unknown as { held: string[] }).held = held
+    document.querySelectorAll('p.sr-only[role="status"]').forEach((line) => {
+      new MutationObserver((records) => {
+        for (const record of records) {
+          const text = [...record.addedNodes].map((node) => node.textContent ?? '').join('')
+
+          if (text !== '' && held[held.length - 1] !== text) {
+            held.push(text)
+          }
+        }
+      }).observe(line, { childList: true, characterData: true, subtree: true })
+    })
+  })
+
+  await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
+  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await expect(lineOf(page)).toHaveText('It was stopped.')
+  expect(failed).toBe(true)
+
+  await page.clock.runFor(10_000)
+  await expect.poll(() => later).toBe(1)
+  await expect(page.getByText('13 plays', { exact: false }).first()).toBeVisible()
+  await page.waitForTimeout(500)
+  await expect(lineOf(page)).toHaveText('It was stopped.')
+  expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual(['It was stopped.'])
+  await expect(page.getByRole('status').filter({ hasText: 'ended in an error.' })).toHaveCount(0)
+})
+
+test("answered: a settle whose own read is still in flight when the page moves to another evaluation says nothing of either", async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the id taken at the start of wasReplayed in pages/Evaluation.vue (the other evaluation would be said to have ended).
+  const other = (await evaluationsOf(page, 'evaluable'))[0]!.id
+  let sent = false
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(`**/plexus/api/evaluations/${limited}`, async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { evaluation: Record<string, unknown> }
+
+    if (!sent) {
+      lastPlay(body.evaluation)
+    } else {
+      await held
+      playing(body.evaluation)
+    }
+
+    await route.fulfill({ response: answer, json: body }).catch(() => undefined)
+  })
+  await nothingToReplay(page, limited)
+  await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
+    sent = true
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'running' } } })
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+  await page.evaluate(() => {
+    const said: string[] = []
+    ;(window as unknown as { said: string[] }).said = said
+    // The page's own line, its first.
+    new MutationObserver((records) => {
+      for (const record of records) {
+        const text = [...record.addedNodes].map((node) => node.textContent ?? '').join('')
+
+        if (text !== '') {
+          said.push(text)
+        }
+      }
+    }).observe(document.querySelector('p.sr-only[role="status"]')!, { childList: true, characterData: true, subtree: true })
+  })
+
+  await page.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
+  await fieldOf(dialog).fill('1.00')
+  await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(sent).toBe(true)
+
+  // A move inside the application, while the page's own read of the settle is held.
+  await page.evaluate((to) => {
+    history.pushState({}, '', to)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+  }, `/plexus/evaluations/${other}`)
+  await expect(headingOf(page, other)).toBeVisible()
+  await expect(page.getByText(`Evaluation ${other}`, { exact: false }).first()).toBeVisible()
+  release()
+  await page.waitForTimeout(1_000)
+
+  await expect(lineOf(page)).toHaveText('')
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([])
+})
+
+test('answered: a replay whose estimate says no play is missing is a settle in the dialog and in the sentence after it, whatever the page offered', async ({ page }) => {
+  // Fails without: the heading and the page's sentence following the estimate, in components/EvaluateVersion.vue and pages/Evaluation.vue (the heading would say "Replay evaluation N?" over the button "Settle the evaluation", then "is being played again.").
+  // The page shows the error with plays missing, and offers "Replay what is missing"; the estimate it then reads says there are none.
+  let sent = false
+  await evaluationAnswered(page, limited, (evaluation) => {
+    if (sent) {
+      playing(evaluation)
+    }
+  })
+  await nothingToReplay(page, limited)
+  await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
+    sent = true
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'running' } } })
+  })
+  await page.goto(`/plexus/evaluations/${limited}`)
+
+  await page.getByRole('button', { name: 'Replay what is missing', exact: true }).click()
+  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
+  await expect(dialog).toBeVisible()
+  await fieldOf(dialog).fill('1.00')
+  await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+
+  await expect(dialog).toHaveCount(0)
+  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
+  await expect(headingOf(page, limited)).toBeFocused()
+})
+
 for (const width of [375, 1280, 1920]) {
-  test(`at ${width} px, the dialog as a form, as a refusal and with no worker, and the page being played, stopped and abandoned, pass axe and do not scroll sideways`, async ({ page }) => {
+  test(`at ${width} px, the dialog as a form, as a refusal and with no worker, and the page being played, stopped, abandoned and with the settle's banner and dialog, pass axe and do not scroll sideways`, async ({ page }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width, height: 900 })
     let shape: (estimate: Estimate) => void = () => {}
@@ -800,6 +1258,25 @@ for (const width of [375, 1280, 1920]) {
       await scan(page)
       expect(await sideways(page), state).toBeLessThanOrEqual(0)
     }
+
+    // An error that lacks no play: the banner's line and its button, then the settle's dialog, which says the same line.
+    await page.unroute(`**/plexus/api/evaluations/${limited}`)
+    await evaluationAnswered(page, limited, lastPlay)
+    await nothingToReplay(page, limited)
+    await page.goto(`/plexus/evaluations/${limited}`)
+    await expect(bannerOf(page).getByText(STORED, { exact: true }), 'settle banner').toBeVisible()
+    const settle = bannerOf(page).getByRole('button', { name: 'Settle the evaluation', exact: true })
+    await expect(settle, 'settle banner').toBeVisible()
+    await scan(page)
+    expect(await sideways(page), 'settle banner').toBeLessThanOrEqual(0)
+
+    await settle.click()
+    const settling = dialogOf(page, `Settle evaluation ${limited}?`)
+    await expect(settling.getByText(STORED, { exact: true }), 'settle dialog').toBeVisible()
+    await expect(fieldOf(settling), 'settle dialog').toBeVisible()
+    await scan(page)
+    expect(await sideways(page), 'settle dialog').toBeLessThanOrEqual(0)
+    expect(await settling.evaluate((element) => element.scrollWidth - element.clientWidth), 'settle dialog').toBeLessThanOrEqual(0)
   })
 }
 

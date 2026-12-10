@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../api'
+import { ApiError, UnreadAnswer } from '../api'
 import type { ImportedFlow } from '../types'
 import { importedWords, importRefusal } from './importFlow'
 
@@ -72,6 +72,16 @@ describe('importRefusal', () => {
   it('never stays silent: an answer it cannot read says the file could not be imported', () => {
     expect(importRefusal(new ApiError(500, null, null)).message).toBe('The file could not be imported.')
     expect(importRefusal(new ApiError(500, null, { message: '' })).message).toBe('The file could not be imported.')
+  })
+
+  it('says an answer of success that could not be read as a flow that may have been imported, whatever its status', () => {
+    const unread = {
+      message: 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.',
+      problems: [],
+    }
+
+    expect(importRefusal(new UnreadAnswer(200))).toEqual(unread)
+    expect(importRefusal(new UnreadAnswer(201))).toEqual(unread)
   })
 
   it('says no answer at all as a file that could not be sent, to be chosen again', () => {

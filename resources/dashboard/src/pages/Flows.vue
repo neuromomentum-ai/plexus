@@ -81,7 +81,7 @@ const bands: Record<Verdict['tone'], string> = {
     </div>
   </div>
   <NewFlow v-if="canEdit" ref="newFlow" />
-  <ImportFlow v-if="canEdit" ref="importFlow" @imported="reload(true)" />
+  <ImportFlow v-if="canEdit" ref="importFlow" @imported="reload(true)" @unread="reload(true)" />
 
   <PageState :state="state">
     <p v-if="data && data.flows.length === 0" class="m-0 text-muted">

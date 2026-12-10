@@ -17,7 +17,7 @@ import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import { compareWords, judgeLine } from '../compare'
 import { countedOverruled } from '../evaluations/against'
-import { endedLine, missingLine, overruledLine, progressLine, readsOn, resultWords, spentLine, stillSaid, type Figures } from '../evaluation'
+import { endedLine, endWords, missingLine, overruledLine, progressLine, readsOn, resultWords, settles, spentLine, stillSaid, STORED, type Figures } from '../evaluation'
 import { count, date, money } from '../format'
 import { gateSentence } from '../gate'
 import { focusHeading } from '../navigation'
@@ -174,30 +174,57 @@ const spending = computed(() => {
     return null
   }
 
-  return one.status === 'running' || (one.status === 'error' && (one.ended_because !== null || missing.value !== null)) ? spentLine(one) : null
+  return one.status === 'running' || (one.status === 'error' && (one.ended_because !== null || missing.value !== null || settling.value)) ? spentLine(one) : null
 })
 
+/** Whether it lacks no play (an error stopped in its very last play, or abandoned): it is settled, not replayed. */
+const settling = computed(() => evaluation.value !== null && settles(evaluation.value))
+
 const mayStop = computed(() => evaluation.value?.can.evaluate === true && evaluation.value.status === 'running' && !evaluation.value.abandoned)
-const mayReplay = computed(() => evaluation.value?.can.evaluate === true && (abandoned.value || (evaluation.value.status === 'error' && missing.value !== null)))
+const mayReplay = computed(
+  () => evaluation.value?.can.evaluate === true && (settling.value || abandoned.value || (evaluation.value.status === 'error' && missing.value !== null)),
+)
 
 /**
- * What the page says of a stop or a replay, heard by a screen reader, since the region is there from the start; to the
- * eye the banner says it, where the button was pressed. Pressing either again, or another evaluation, takes it back,
- * and so does a read that finds the evaluation no longer in the state it spoke of (`spoke`).
+ * What the page says of a stop, a replay, or the end of the evaluation it watched, heard by a screen reader, since the
+ * region is there from the start; to the eye the banner says it, where the button was pressed. `spoke` is what kind it
+ * is: 'stopped' (a stop's reason), 'replayed' (it is being played again), 'ended' (the page's own read found it ended)
+ * or 'abandoned' (that read found it abandoned). Pressing a button again, or another evaluation, takes it back, and so
+ * does a read that finds the evaluation no longer in the state it spoke of.
  */
 const said = ref('')
-const spoke = ref<'replayed' | 'stopped' | null>(null)
+const spoke = ref<'replayed' | 'stopped' | 'ended' | 'abandoned' | null>(null)
 
-function say(text: string, of: 'replayed' | 'stopped' | null): void {
+function say(text: string, of: 'replayed' | 'stopped' | 'ended' | 'abandoned' | null): void {
   said.value = text
   spoke.value = of
 }
 
 watch(() => props.id, () => say('', null))
 
-watch(evaluation, (one) => {
+/**
+ * Set while the read of a stop, a replay or a settle from the page is made: it may see the end, and the page says its own
+ * sentence of it, not the watcher's. This relies on an order: the resource sets its data inside `read()`, which queues
+ * the watcher's job, so the watcher runs before the `await reload()` of `wasStopped` / `wasReplayed` goes on, while the
+ * flag is still set. A poll's read that the page's own read supersedes is answered through the resource's `latest`, that
+ * is, with the page's own read's answer, so keeping it quiet is right: the one answer that is shown is the page's own.
+ */
+let ownRead = false
+
+// In order: a line that no longer holds is emptied, then the end the read found is said (so a replayed evaluation that
+// ends has the end's sentence, and nothing of being played again).
+watch(evaluation, (one, before) => {
   if (one !== null && spoke.value !== null && !stillSaid(spoke.value, one)) {
     say('', null)
+  }
+
+  // A stop's reason that still holds is the one sentence of that event: a later read that finds the end (the stop's own
+  // read having failed, so that the page still showed the evaluation running) adds nothing to it.
+  const reasoned = one !== null && spoke.value === 'stopped' && stillSaid('stopped', one)
+  const end = ownRead || reasoned ? null : endWords(before, one)
+
+  if (end !== null) {
+    say(end.words, end.of)
   }
 })
 
@@ -220,7 +247,20 @@ function stop(): void {
 }
 
 async function wasStopped(reason: string | null): Promise<void> {
-  await reload(true)
+  // The evaluation the stop was of: a page moved to another evaluation's address meanwhile says nothing of this one.
+  const of = props.id
+  ownRead = true
+
+  try {
+    await reload(true)
+  } finally {
+    ownRead = false
+  }
+
+  if (props.id !== of) {
+    return
+  }
+
   say(reason ?? (evaluation.value === null ? null : endedLine(evaluation.value)) ?? `Evaluation ${props.id} is stopped.`, 'stopped')
   await toHeading()
 }
@@ -248,15 +288,45 @@ function replay(): void {
 
   if (one !== null) {
     say('', null)
-    void evaluateDialog.value?.open({ evaluation: { id: one.id }, version: { number: one.version.number }, flow: one.flow.slug })
+    void evaluateDialog.value?.open({ evaluation: { id: one.id }, version: { number: one.version.number }, flow: one.flow.slug, ...(settling.value ? { settle: true } : {}) })
   }
 }
 
-/** A replay started: it is the same evaluation, played again, so the page reads it again and polls while it runs. */
-async function wasReplayed(): Promise<void> {
+/**
+ * A replay or a settle started (the dialog says which, by what it showed): it is the same evaluation, so the page reads
+ * it again and polls while it runs.
+ */
+async function wasReplayed(_id: number, settled: boolean): Promise<void> {
+  const again = !settled
   evaluateDialog.value?.close()
-  await reload(true)
-  say(`Evaluation ${props.id} is being played again.`, 'replayed')
+  // The evaluation the replay or the settle was of: a page moved to another evaluation's address meanwhile says nothing.
+  const of = props.id
+  // Its own read is quiet as a stop's is: one sentence is said for the event, and the watcher is not to say another.
+  ownRead = true
+
+  let read = false
+
+  try {
+    read = await reload(true)
+  } finally {
+    ownRead = false
+  }
+
+  if (props.id !== of) {
+    return
+  }
+
+  const one = evaluation.value
+  // A read that brought an answer finding it no longer being played (a settle plays nothing, and a worker may end it
+  // first) says what it came to; a read that failed leaves the old data, and what is known is that the replay started.
+  const end = read && one !== null && one.status !== 'running' ? endWords({ id: one.id, status: 'running', abandoned: false }, one) : null
+
+  if (end !== null) {
+    say(end.words, end.of)
+  } else {
+    say(again ? `Evaluation ${props.id} is being played again.` : `Evaluation ${props.id} is being settled.`, 'replayed')
+  }
+
   await toHeading()
 }
 
@@ -398,11 +468,12 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
           <p v-for="(line, index) in banner" :key="index" class="m-0 max-w-[80ch] text-[15px] leading-[22px] [overflow-wrap:anywhere]">{{ line }}</p>
           <p v-if="spending" class="m-0 max-w-[80ch] text-[15px] leading-[22px]">{{ spending }}</p>
           <p v-if="missing" class="m-0 max-w-[80ch] text-[15px] leading-[22px]">{{ missing }}</p>
+          <p v-else-if="settling && evaluation.can.evaluate" class="m-0 max-w-[80ch] text-[15px] leading-[22px]">{{ STORED }}</p>
         </div>
         <button v-if="mayStop" type="button" :aria-label="`Stop evaluation ${evaluation.id}`" :class="button" class="cursor-pointer self-start" @click="stop">
           Stop
         </button>
-        <button v-else-if="mayReplay" type="button" :class="button" class="cursor-pointer self-start" @click="replay">Replay what is missing</button>
+        <button v-else-if="mayReplay" type="button" :class="button" class="cursor-pointer self-start" @click="replay">{{ settling ? 'Settle the evaluation' : 'Replay what is missing' }}</button>
       </div>
 
       <!-- Side by side once the row holds both (620 + 20 + 340 px), where the column stops at 560 px and the gate takes the rest. -->

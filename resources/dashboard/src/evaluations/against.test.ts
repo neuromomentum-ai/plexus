@@ -123,6 +123,15 @@ describe('history', () => {
     expect(history([ev(1, 'passed'), ev(2, 'passed')], 0)).toBe('Evaluated 2 times: passed, then passed.')
   })
 
+  it('reads the latest evaluation as abandoned when it is the one given as abandoned and is running', () => {
+    expect(history([ev(1, 'passed'), ev(2, 'running')], 2, 2)).toBe('Evaluated 2 times: passed, then abandoned.')
+  })
+
+  it('reads as before with no abandoned evaluation, or one that is not running', () => {
+    expect(history([ev(1, 'passed'), ev(2, 'running')], 2, null)).toBe('Evaluated 2 times: passed, then being played.')
+    expect(history([ev(1, 'passed'), ev(2, 'running')], 2, 1)).toBe('Evaluated 2 times: passed, then being played.')
+  })
+
   it('puts the thousands apart', () => {
     expect(history([ev(1, 'passed'), ev(2, 'failed')], 1234)).toBe('Evaluated 1,234 times: … passed, then not passed (the latest 2 of 1,234).')
   })

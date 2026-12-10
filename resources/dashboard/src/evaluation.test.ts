@@ -11,8 +11,11 @@ import {
   progressLine,
   readsOn,
   resultWords,
+  settles,
   spentLine,
+  STORED,
   standsWords,
+  endWords,
   stillSaid,
   verdict,
 } from './evaluation'
@@ -92,6 +95,43 @@ describe('verdict', () => {
       warning: null,
       link: 9,
     })
+  })
+
+  it('says an abandoned evaluation is abandoned, in an error\'s tone, and that none stands when none counts', () => {
+    expect(verdict(version(null, true, { ...evaluation('running', null, 9), abandoned: true }))).toEqual({
+      tone: 'error',
+      heading: 'Evaluation 9 is abandoned',
+      detail: 'No result has been stored for some time.',
+      caveat: null,
+      warning: null,
+      link: 9,
+    })
+  })
+
+  it('says which evaluation stands when the version\'s mark follows another than the abandoned one', () => {
+    const line = verdict(version(evaluation('failed', gate({ failed: 1 }), 4), true, { ...evaluation('running', null, 9), abandoned: true }))
+
+    expect(line.tone).toBe('error')
+    expect(line.heading).toBe('Evaluation 9 is abandoned')
+    expect(line.detail).toBe('No result has been stored for some time. Evaluation 4 stands.')
+    expect(line.link).toBe(9)
+  })
+
+  it('keeps the caveat and the warning beside an abandoned evaluation', () => {
+    const line = verdict(version(evaluation('failed', gate({ failed: 1 }), 4), false, { ...evaluation('running', null, 9), abandoned: true }, 'active'))
+
+    expect(line.caveat).toBe('(not checked against the cases, which cannot be read here)')
+    expect(line.warning).toContain('Version 2 answers now')
+  })
+
+  it('still says an evaluation that is not abandoned is being played', () => {
+    expect(verdict(version(null, true, { ...evaluation('running', null, 9), abandoned: false })).heading).toBe('Evaluation 9 is being played')
+  })
+
+  it('reads the evaluation the mark follows as abandoned when it is itself running and abandoned', () => {
+    const line = verdict(version({ ...evaluation('running', null, 6), abandoned: true }, true, null))
+
+    expect(line).toMatchObject({ tone: 'error', heading: 'Evaluation 6 is abandoned', detail: 'No result has been stored for some time.', link: 6 })
   })
 
   it('keeps the caveat of the evaluation that stands while another is played', () => {
@@ -527,6 +567,23 @@ describe('missingLine', () => {
   })
 })
 
+describe('settles', () => {
+  it('is an error that lacks no play, or an abandoned evaluation that lacks none', () => {
+    expect(settles({ status: 'error', abandoned: false, missing: 0 })).toBe(true)
+    expect(settles({ status: 'running', abandoned: true, missing: 0 })).toBe(true)
+    expect(STORED).toBe('Every play is stored: nothing is played and nothing is spent.')
+  })
+
+  it('is not one that lacks plays, or whose lack is not known, or that is not an error or abandoned', () => {
+    expect(settles({ status: 'error', abandoned: false, missing: 2 })).toBe(false)
+    expect(settles({ status: 'error', abandoned: false, missing: null })).toBe(false)
+    expect(settles({ status: 'running', abandoned: true, missing: 2 })).toBe(false)
+    expect(settles({ status: 'running', abandoned: false, missing: 0 })).toBe(false)
+    expect(settles({ status: 'passed', abandoned: false, missing: 0 })).toBe(false)
+    expect(settles({ status: 'failed', abandoned: false, missing: 0 })).toBe(false)
+  })
+})
+
 describe('stillSaid', () => {
   const now = (status: string, abandoned = false) => ({ status, abandoned })
 
@@ -544,6 +601,60 @@ describe('stillSaid', () => {
     expect(stillSaid('stopped', now('error'))).toBe(true)
     expect(stillSaid('stopped', now('running'))).toBe(false)
     expect(stillSaid('stopped', now('running', true))).toBe(false)
+  })
+
+  it('keeps an end\'s sentence while the evaluation is not played, and drops it once it is played again', () => {
+    expect(stillSaid('ended', now('passed'))).toBe(true)
+    expect(stillSaid('ended', now('error'))).toBe(true)
+    expect(stillSaid('ended', now('running'))).toBe(false)
+    expect(stillSaid('ended', now('running', true))).toBe(false)
+  })
+
+  it('keeps that it is abandoned while it is running and abandoned, and drops it once it stores a result again or ends', () => {
+    expect(stillSaid('abandoned', now('running', true))).toBe(true)
+    expect(stillSaid('abandoned', now('running'))).toBe(false)
+    expect(stillSaid('abandoned', now('error'))).toBe(false)
+    expect(stillSaid('abandoned', now('passed'))).toBe(false)
+  })
+})
+
+describe('endWords', () => {
+  const read = (status: string, abandoned = false, id = 13) => ({ id, status, abandoned })
+
+  it.each([
+    ['passed', 'Evaluation 13 ended: it passed.'],
+    ['error', 'Evaluation 13 ended in an error.'],
+    ['failed', 'Evaluation 13 ended: it did not pass.'],
+    ['something-new', 'Evaluation 13 ended: it did not pass.'],
+  ])('says what a running evaluation came to when it is read as %s', (status, words) => {
+    expect(endWords(read('running'), read(status))).toEqual({ words, of: 'ended' })
+  })
+
+  it('says that it ended when an abandoned evaluation ends', () => {
+    expect(endWords(read('running', true), read('error'))).toEqual({ words: 'Evaluation 13 ended in an error.', of: 'ended' })
+  })
+
+  it('says that it is abandoned when a running evaluation is now read as abandoned', () => {
+    expect(endWords(read('running'), read('running', true))).toEqual({
+      words: 'Evaluation 13 is abandoned: no result has been stored for some time.',
+      of: 'abandoned',
+    })
+  })
+
+  it('says nothing of a running evaluation that is still running, or was already abandoned', () => {
+    expect(endWords(read('running'), read('running'))).toBeNull()
+    expect(endWords(read('running', true), read('running', true))).toBeNull()
+    expect(endWords(read('running', true), read('running'))).toBeNull()
+  })
+
+  it('says nothing of another evaluation, of a side that is not given, or of one that had ended before', () => {
+    expect(endWords(read('running', false, 12), read('passed'))).toBeNull()
+    expect(endWords(null, read('passed'))).toBeNull()
+    expect(endWords(read('running'), null)).toBeNull()
+    expect(endWords(null, null)).toBeNull()
+    expect(endWords(read('error'), read('running'))).toBeNull()
+    expect(endWords(read('error'), read('passed'))).toBeNull()
+    expect(endWords(read('passed'), read('error'))).toBeNull()
   })
 })
 

@@ -3,6 +3,7 @@ import {
   elsewhereLine,
   estimateLine,
   estimateFailure,
+  dialogHeading,
   editsReason,
   isEstimate,
   limitProblem,
@@ -231,6 +232,29 @@ describe('playButton', () => {
     expect(playButton(false, 375)).toBe('Play the evaluation')
     expect(playButton(true, 163)).toBe('Replay 163 plays')
     expect(playButton(true, 1)).toBe('Replay 1 play')
+    expect(playButton(true, 0)).toBe('Settle the evaluation')
+    expect(playButton(false, 0)).toBe('Play the evaluation')
+  })
+})
+
+describe('dialogHeading', () => {
+  const replay = { evaluation: { id: 13 }, version: { number: 2 }, flow: 'support' }
+
+  it('names a version to evaluate', () => {
+    expect(dialogHeading({ version: { id: 7, number: 2 }, flow: 'support' }, null)).toBe('Evaluate version 2?')
+    expect(dialogHeading({ version: { id: 7, number: 2 }, flow: 'support' }, { plays: 0 })).toBe('Evaluate version 2?')
+  })
+
+  it('follows the target for a replay until the estimate is read', () => {
+    expect(dialogHeading(replay, null)).toBe('Replay evaluation 13?')
+    expect(dialogHeading({ ...replay, settle: true }, null)).toBe('Settle evaluation 13?')
+  })
+
+  it('follows the estimate once it is read, as the lines and the button do, whatever the target said', () => {
+    expect(dialogHeading(replay, { plays: 0 })).toBe('Settle evaluation 13?')
+    expect(dialogHeading(replay, { plays: 12 })).toBe('Replay evaluation 13?')
+    expect(dialogHeading({ ...replay, settle: true }, { plays: 12 })).toBe('Replay evaluation 13?')
+    expect(dialogHeading({ ...replay, settle: true }, { plays: 0 })).toBe('Settle evaluation 13?')
   })
 })
 

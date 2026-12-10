@@ -3,9 +3,12 @@ import type { EvaluationEstimate, EvaluationMonth } from '../types'
 
 /**
  * What the dialog evaluates: a version (its id and number), or an evaluation that ended in an error, to be replayed
- * (its id, with its version's number); with the flow's slug either way.
+ * (its id, with its version's number; `settle` when it lacks no play, so that the heading says it is settled); with the
+ * flow's slug either way.
  */
-export type EvaluateTarget = { version: { id: number; number: number }; flow: string } | { evaluation: { id: number }; version: { number: number }; flow: string }
+export type EvaluateTarget =
+  | { version: { id: number; number: number }; flow: string }
+  | { evaluation: { id: number }; version: { number: number }; flow: string; settle?: boolean }
 
 /** What the dialog says when the application has no queue worker; the console's command follows it. */
 export const NO_WORKER = 'This application has no queue worker to play an evaluation. Run it from the console:'
@@ -134,8 +137,26 @@ export function editsReason(edited: boolean, evaluate: boolean, activate: boolea
   return `Save or discard your edits to ${evaluate && activate ? 'evaluate or activate' : evaluate ? 'evaluate' : 'activate'}.`
 }
 
-/** The words of the dialog's button: a start, or a replay of the plays that are missing. */
+/**
+ * The dialog's heading: a version is evaluated; an evaluation is replayed or, when it lacks no play, settled. Before the
+ * estimate is read the target says which (`settle`); once it is read the estimate does, as the dialog's lines and button do.
+ */
+export function dialogHeading(at: EvaluateTarget, estimate: Pick<EvaluationEstimate, 'plays'> | null): string {
+  if (!('evaluation' in at)) {
+    return `Evaluate version ${at.version.number}?`
+  }
+
+  const settle = estimate === null ? at.settle === true : estimate.plays === 0
+
+  return `${settle ? 'Settle' : 'Replay'} evaluation ${at.evaluation.id}?`
+}
+
+/** The words of the dialog's button: a start, a replay of the plays that are missing, or, of none, a settling. */
 export function playButton(replay: boolean, plays: number): string {
+  if (replay && plays === 0) {
+    return 'Settle the evaluation'
+  }
+
   return replay ? `Replay ${count(plays, 'play', 'plays')}` : 'Play the evaluation'
 }
 

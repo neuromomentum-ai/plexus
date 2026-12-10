@@ -1,8 +1,9 @@
-import { ApiError } from '../api'
+import { ApiError, UnreadAnswer } from '../api'
 import type { ImportedFlow } from '../types'
 
 const FAILED = 'The file could not be imported.'
 const UNSENT = 'The file could not be sent: choose it again and import.'
+const UNREAD = 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.'
 
 /** What the dialog says once a file was imported: the flow if it was made, the version, each note, and the evaluation's sentence as the API gave it. */
 export function importedWords(answer: ImportedFlow): string[] {
@@ -24,10 +25,15 @@ const sentences = (value: unknown): string[] =>
 /**
  * What a refusal is said as: the API's message and each of its problems. A 413 comes from the host's own server, whose
  * body may not be JSON, so it is said in the page's words; so is an ended session; a refusal with no message is never silent.
- * No answer at all is most often a file the browser would not send, because it was changed on disk since it was chosen:
- * choosing it again sends it.
+ * An answer of success that could not be read (a proxy's page, an empty body) is no refusal: the import may have been
+ * stored, so it says so, and not that the file was not sent. No answer at all is most often a file the browser would not
+ * send, because it was changed on disk since it was chosen: choosing it again sends it.
  */
 export function importRefusal(error: unknown): { message: string; problems: string[] } {
+  if (error instanceof UnreadAnswer) {
+    return { message: UNREAD, problems: [] }
+  }
+
   if (!(error instanceof ApiError)) {
     return { message: UNSENT, problems: [] }
   }

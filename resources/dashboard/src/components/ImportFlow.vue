@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
-import { ApiError, postRaw } from '../api'
+import { postRaw, UnreadAnswer } from '../api'
 import { importedWords, importRefusal } from '../flows/importFlow'
 import type { ImportedFlow } from '../types'
 import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
@@ -10,9 +10,10 @@ import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
  * as it is: the page does not read it, so a number written `1.0` stays so. Choosing a file sends nothing; "Import the
  * file" does. While the request is in flight Cancel and Escape do nothing, so an import is never lost to a dismissed
  * dialog. A refusal is said inside with its problems and the field is kept for another file; a success replaces the form
- * by what was done, and the page reads its list again (`imported`).
+ * by what was done, and the page reads its list again (`imported`). An answer of success that could not be read says the
+ * flow may have been imported, keeps the form as it was, and has the page read its list again too (`unread`).
  */
-const emit = defineEmits<{ imported: [answer: ImportedFlow] }>()
+const emit = defineEmits<{ imported: [answer: ImportedFlow]; unread: [] }>()
 
 const ids = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -119,7 +120,12 @@ async function submit(): Promise<void> {
     openLink.value?.$el.focus()
   } catch (error) {
     busy.value = false
-    refusal.value = importRefusal(error instanceof ApiError ? error : null)
+    refusal.value = importRefusal(error)
+
+    if (error instanceof UnreadAnswer) {
+      emit('unread')
+    }
+
     await nextTick()
     alertBox.value?.focus()
   }

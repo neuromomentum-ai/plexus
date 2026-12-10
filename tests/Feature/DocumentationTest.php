@@ -1417,6 +1417,36 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('a refused withdrawal says "You may not withdraw an overrule."', $changelog);
     }
 
+    public function test_the_changelog_says_what_the_dashboard_says_of_an_unread_import_and_of_an_evaluation_that_ended_was_abandoned_or_lacks_no_play()
+    {
+        // Fails without: the changelog's line of the four things the dashboard says since the last release. Held on the
+        // whole page, since a release moves the line from Unreleased under its own heading; each sentence is held to
+        // the source that says it, so the line cannot quote words the dashboard no longer says.
+        $changelog = $this->page('CHANGELOG.md');
+        $root = __DIR__.'/../../resources/dashboard/src/';
+        $evaluation = file_get_contents($root.'evaluation.ts');
+
+        $this->assertStringContainsString('"The answer could not be read: the flow may have been imported. Look at the flows before you import it again."', $changelog);
+        $this->assertStringContainsString('The answer could not be read: the flow may have been imported. Look at the flows before you import it again.', file_get_contents($root.'flows/importFlow.ts'));
+
+        $this->assertStringContainsString('say an abandoned evaluation is abandoned ("Evaluation 12 is abandoned", "No result has been stored for some time.")', $changelog);
+        $this->assertStringContainsString(' is abandoned`', $evaluation);
+        $this->assertStringContainsString('No result has been stored for some time.', $evaluation);
+
+        foreach ([' ended: it passed.', ' ended: it did not pass.', ' ended in an error.', ' is abandoned: no result has been stored for some time.'] as $end) {
+            $this->assertStringContainsString('"Evaluation 13'.$end.'"', $changelog);
+            $this->assertStringContainsString($end, $evaluation);
+        }
+
+        $this->assertStringContainsString('says "Every play is stored: nothing is played and nothing is spent." and offers "Settle the evaluation" to one who may evaluate', $changelog);
+        $this->assertStringContainsString('Every play is stored: nothing is played and nothing is spent.', $evaluation);
+        $this->assertStringContainsString('Settle the evaluation', file_get_contents($root.'evaluations/evaluate.ts'));
+        // The abandoned one was offered a replay before: only an error that lacks no play was offered nothing.
+        $this->assertStringContainsString('to one who may evaluate, where the page offered such an error nothing and such an abandoned evaluation "Replay what is missing"', $changelog);
+        $this->assertStringContainsString('Replay what is missing', file_get_contents($root.'pages/Evaluation.vue'));
+        $this->assertStringContainsString('No PHP source and nothing the API answers changed for the four.', $changelog);
+    }
+
     public function test_the_changelog_says_what_a_run_stores()
     {
         $this->assertStringContainsString('- A run\'s and a step\'s `input` and `output`, a message\'s `tool_calls`, a thread\'s `meta` and an entry\'s `data` keep a whole number written `1.0` and store an empty `input` of a run, an empty `output` of a run or of a step, an empty `meta`, an empty `data` that a host writes into an entry, a tool call\'s empty `arguments` and a tool step\'s empty `arguments` as `{}` (a step that was given nothing stores no input), and an evaluation result\'s copy of a run\'s output stores a tool call\'s empty `arguments` as `{}` as the run\'s own output does; a skill\'s `tools` stays a list. A row stored before is not rewritten by the package, and there is no migration, so a host that reads these raw columns may see `{}` where it saw `[]` and `1.0` where it saw `1` in rows written since, and a table holds both forms. A host\'s code that reads `$run->output`, `$run->input`, a step, `$message->tool_calls`, `$thread->meta` or `$entry->data` by type gets a float where a whole float was given and it read an integer back; an integer stays an integer. A queued run plays its input as it was stored, which is now as it was given (a run queued before this release keeps what it was stored with), so a whole float in it (`10.0`) no longer matches a condition\'s whole number (`equals: 10`, `in`), as a direct run never did. The dashboard\'s JSON of a run and the request the package\'s own history builds for the next turn do not change; a host\'s own history builder that reads a run\'s `input` and `output` reads them as every reader now does (a whole float as a float, everything else as before).', $this->page('CHANGELOG.md'));
@@ -4220,6 +4250,93 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('It needs no body; one sent must be JSON, and is read only for an `id` (below). A body that cannot be read as JSON (text cut short, for one) is 422 `{"message": "The body could not be read as JSON: nothing was deleted."}`, and nothing is deleted; a body of only whitespace counts as no body, and JSON that is no object (a list, as a PHP client sends an empty array) is read as a body without an `id`.', $this->page('docs/guides/dashboard.md'));
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
         $this->assertStringContainsString('- Deleting a skill (`DELETE api/skills/{name}`) refuses a body that cannot be read as JSON (text cut short, for one) with 422 `The body could not be read as JSON: nothing was deleted.` and deletes nothing, where it read such a body as one without an `id` and deleted the row without its check for a stale page. No body, a body of only whitespace, an object, and JSON that is no object (a list, as a PHP client sends an empty array) delete as before.', $unreleased);
+    }
+
+    public function test_the_dashboard_guide_says_an_import_answer_that_cannot_be_read_may_have_been_stored()
+    {
+        // Fails without: the guide saying nothing of the sentence an unread answer of success gets in the import dialog (resources/dashboard/src/flows/importFlow.ts)
+        $sentence = 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.';
+
+        $this->assertStringContainsString($sentence, $this->page('docs/guides/dashboard.md'));
+        $this->assertStringContainsString($sentence, file_get_contents(__DIR__.'/../../resources/dashboard/src/flows/importFlow.ts'));
+    }
+
+    public function test_the_evaluating_guide_says_a_version_card_names_an_abandoned_evaluation_abandoned()
+    {
+        // Fails without: the guide saying nothing of what a version's card and a flow's band say of an abandoned evaluation (resources/dashboard/src/evaluation.ts)
+        $guide = $this->page('docs/guides/evaluating.md');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/evaluation.ts');
+
+        foreach (['Evaluation 13 is abandoned', 'No result has been stored for some time.', 'Evaluation 12 stands.', 'Read the evaluation'] as $sentence) {
+            $this->assertStringContainsString($sentence, $guide);
+        }
+        // With the template literal's closing backtick: the older sentence "It is abandoned: …" must not satisfy the heading.
+        // And " Evaluation N stands." as the abandoned card says it: "Until it ends, evaluation N stands." of the card being played says the same words.
+        foreach (['is abandoned`', 'No result has been stored for some time.', '` Evaluation ${evaluation.id} stands.`'] as $sentence) {
+            $this->assertStringContainsString($sentence, $source);
+        }
+        $this->assertStringContainsString('Read the evaluation', file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Versions.vue'));
+    }
+
+    public function test_the_evaluating_guide_says_the_status_line_names_the_end_the_page_read()
+    {
+        // Fails without: the guide saying nothing of the sentences the page's own read says when it finds the evaluation ended (resources/dashboard/src/evaluation.ts)
+        $guide = $this->page('docs/guides/evaluating.md');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/evaluation.ts');
+
+        foreach ([
+            'Evaluation 13 ended: it passed.',
+            'Evaluation 13 ended: it did not pass.',
+            'Evaluation 13 ended in an error.',
+            'Evaluation 13 is abandoned: no result has been stored for some time.',
+        ] as $sentence) {
+            $this->assertStringContainsString($sentence, $guide);
+        }
+        // The last with its closing backtick: "It is abandoned: …" of endedLine says the same words and is not the status line's.
+        foreach ([' ended: it passed.', ' ended: it did not pass.', ' ended in an error.', ' is abandoned: no result has been stored for some time.`'] as $sentence) {
+            $this->assertStringContainsString($sentence, $source);
+        }
+    }
+
+    public function test_the_evaluating_guide_says_the_line_of_an_abandoned_evaluation_is_emptied_by_a_result_and_a_stops_reason_stays()
+    {
+        // Fails without: the guide saying the line is emptied "or ends" (on an end the line says how it ended), and saying nothing of a stop whose own reading failed (pages/Evaluation.vue, the watcher of `evaluation`)
+        $guide = $this->page('docs/guides/evaluating.md');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Evaluation.vue');
+
+        $this->assertStringContainsString('(the line is emptied again if it stores a result; when it ends, the line says how)', $guide);
+        $this->assertStringNotContainsString('if it stores a result, or ends', $guide);
+        $this->assertStringContainsString('a stop from the page says its reason in the status line instead, never the end\'s sentence, and keeps it when the reading that followed the stop failed and a later one finds the end.', $guide);
+        $this->assertStringContainsString("spoke.value === 'stopped' && stillSaid('stopped', one)", $source);
+    }
+
+    public function test_the_evaluating_guide_says_an_error_with_every_play_stored_is_settled()
+    {
+        // Fails without: the guide saying nothing of the settle an error with every play stored offers (resources/dashboard/src/evaluation.ts, evaluations/evaluate.ts, pages/Evaluation.vue)
+        $guide = $this->page('docs/guides/evaluating.md');
+        $root = __DIR__.'/../../resources/dashboard/src/';
+
+        foreach ([
+            'Every play is stored: nothing is played and nothing is spent.',
+            'Settle the evaluation',
+            'Settle evaluation 13?',
+            'Evaluation 13 is being settled.',
+        ] as $sentence) {
+            $this->assertStringContainsString($sentence, $guide);
+        }
+        $this->assertStringContainsString('Every play is stored: nothing is played and nothing is spent.', file_get_contents($root.'evaluation.ts'));
+        $this->assertStringContainsString('Settle the evaluation', file_get_contents($root.'evaluations/evaluate.ts'));
+        // The dialog's heading, as the function that builds it says it.
+        $this->assertStringContainsString('${settle ? \'Settle\' : \'Replay\'} evaluation ${at.evaluation.id}?', file_get_contents($root.'evaluations/evaluate.ts'));
+        $this->assertStringContainsString(' is being settled.', file_get_contents($root.'pages/Evaluation.vue'));
+    }
+
+    public function test_the_evaluating_guide_says_a_replay_whose_own_reading_finds_it_ended_says_the_end()
+    {
+        // Fails without: the guide saying "is being played again." and "is being settled." of every replay and settle (pages/Evaluation.vue, wasReplayed)
+        $guide = $this->page('docs/guides/evaluating.md');
+
+        $this->assertStringContainsString('If the page\'s own reading after a replay or a settle already finds the evaluation ended, because a settle plays nothing and a worker may end it first, it says the end instead ("Evaluation 13 ended: it passed.", "Evaluation 13 ended: it did not pass." or "Evaluation 13 ended in an error."), once, and nothing of being played again or settled.', $guide);
     }
 
     public function test_the_changelog_says_the_flows_runs_are_counted_in_one_query(): void

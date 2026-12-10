@@ -9,6 +9,20 @@ services:
     environment:
       COMPOSER_HOME: /tmp/composer
 
+  # The same Dockerfile built on PHP 8.3, the oldest PHP composer.json allows, for `make test-php83` alone: every other
+  # target runs `php`, which is PHP 8.4.
+  php83:
+    build:
+      context: .docker/php
+      args:
+        PHP_VERSION: "8.3"
+    working_dir: /package
+    volumes:
+      - .:/package
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      COMPOSER_HOME: /tmp/composer
+
   # The dashboard's interface: Vue, built with Vite. Nothing of it runs in a host application; only dist/ ships.
   node:
     image: node:22-alpine

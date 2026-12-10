@@ -3395,6 +3395,40 @@ class DocumentationTest extends TestCase
         $this->assertMatchesRegularExpression('/cp -r [^\n]*\bROADMAP\.md\b/', $this->page('Makefile'));
     }
 
+    /**
+     * composer.json promises PHP 8.3 and every other target runs the PHP 8.4 image: `make test-php83` plays the suite on
+     * PHP 8.3, in an image and a copy of its own.
+     *
+     * Fails without: the target, the `php83` service built on PHP 8.3, the image's default left at 8.4, a copy that
+     * takes neither vendor/ nor composer.lock, the row.
+     */
+    public function test_make_test_php83_plays_the_suite_on_the_oldest_php_the_package_allows()
+    {
+        $root = __DIR__.'/../..';
+        $makefile = file_get_contents($root.'/Makefile');
+        $compose = file_get_contents($root.'/docker-compose.yml');
+
+        // The oldest PHP composer.json allows is the PHP the service is built on; a service that names none gets 8.4.
+        $this->assertSame('^8.3', json_decode(file_get_contents($root.'/composer.json'), true)['require']['php']);
+        $this->assertStringStartsWith("ARG PHP_VERSION=8.4\nFROM php:\${PHP_VERSION}-cli\n", file_get_contents($root.'/.docker/php/Dockerfile'));
+        $this->assertMatchesRegularExpression('/^  php83:\n    build:\n      context: \.docker\/php\n      args:\n        PHP_VERSION: "8\.3"\n/m', $compose);
+        $this->assertSame(1, substr_count($compose, 'PHP_VERSION: "'));
+
+        // The target runs in that service and in the copy, and stops with a sentence if the service's PHP is not 8.3.
+        $this->assertMatchesRegularExpression('/^\.PHONY: .*\btest-php83\b/m', $makefile);
+        $this->assertMatchesRegularExpression('/^test-php83:\n\tdocker compose run --rm php83 .*\$\(call copy,php83\)/m', $makefile);
+        $this->assertStringContainsString('PHP_VERSION_ID >= 80300 && PHP_VERSION_ID < 80400', $makefile);
+        $this->assertStringContainsString('The php83 service is not PHP 8.3', $makefile);
+
+        // The copy holds neither vendor/ nor composer.lock, so an install in it leaves both as they are.
+        $this->assertSame(1, preg_match('/^copy = (?:.*\\\\\n)*.*$/m', $makefile, $copy));
+        $this->assertStringContainsString('cp -r composer.json ', $copy[0]);
+        $this->assertDoesNotMatchRegularExpression('/\b(?:vendor|composer\.lock)\b/', $copy[0]);
+
+        $this->assertStringContainsString('| `make test-php83` | Runs the suite on PHP 8.3, the oldest PHP `composer.json` allows, with the newest Laravel it allows there (Laravel 13 today), in the `php83` service (the same Dockerfile, built on `php:8.3-cli`) and in a copy inside the container, leaving `vendor/`, `composer.lock` and the PHP 8.4 image of every other target as they are. Run it before you send a change to the PHP code: nothing else runs PHP 8.3 before the CI does. |', $this->between('## Development', '## Installing from a checkout', 'CONTRIBUTING.md'));
+        $this->assertStringContainsString('Before you send it, run `make test` and `make lint`, run `make test-php83` when the PHP code changed, and run `make ui-check` when the dashboard changed', $this->page('CONTRIBUTING.md'));
+    }
+
     public function test_the_badges_name_the_package_the_workflow_and_the_repository()
     {
         // Fails without: the six badges at the head of the front page, each pointing at the package, the workflow or the repository's public address.

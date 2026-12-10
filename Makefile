@@ -1,4 +1,4 @@
-.PHONY: install test test-l12 test-mariadb test-pgsql test-mysql lint lint-fix shell ui-install ui-build ui-test ui-check ui-e2e docs-shots demo
+.PHONY: install test test-l12 test-php83 test-mariadb test-pgsql test-mysql lint lint-fix shell ui-install ui-build ui-test ui-check ui-e2e docs-shots demo
 
 RUN = docker compose run --rm php
 
@@ -9,11 +9,25 @@ install:
 test:
 	$(RUN) vendor/bin/phpunit
 
+# A copy of all the suite reads, under the container's /tmp, and the shell moved into it: vendor/ and composer.lock are
+# not in it, so an install there leaves them as they are. $(1) names the copy.
+copy = rm -rf /tmp/$(1) && mkdir /tmp/$(1) \
+		&& cp -r composer.json phpunit.xml README.md .gitattributes SECURITY.md CHANGELOG.md CONTRIBUTING.md ROADMAP.md LICENSE THIRD-PARTY-NOTICES.md Makefile docker-compose.yml .docker .github config database dist docs examples routes src tests workbench /tmp/$(1)/ && mkdir -p /tmp/$(1)/resources/dashboard && cp -r resources/views resources/models /tmp/$(1)/resources/ && cp -r resources/dashboard/src resources/dashboard/playwright.config.ts resources/dashboard/package.json resources/dashboard/package-lock.json /tmp/$(1)/resources/dashboard/ && cd /tmp/$(1)
+
 # The suite against Laravel 12 (Testbench 10), in a copy under the container's /tmp: vendor/ and composer.lock stay as they are.
 test-l12:
-	$(RUN) bash -c 'set -e; rm -rf /tmp/l12 && mkdir /tmp/l12 \
-		&& cp -r composer.json phpunit.xml README.md .gitattributes SECURITY.md CHANGELOG.md CONTRIBUTING.md ROADMAP.md LICENSE THIRD-PARTY-NOTICES.md Makefile docker-compose.yml .github config database dist docs examples routes src tests workbench /tmp/l12/ && mkdir -p /tmp/l12/resources/dashboard && cp -r resources/views resources/models /tmp/l12/resources/ && cp -r resources/dashboard/src resources/dashboard/playwright.config.ts resources/dashboard/package.json resources/dashboard/package-lock.json /tmp/l12/resources/dashboard/ && cd /tmp/l12 \
+	$(RUN) bash -c 'set -e; $(call copy,l12) \
 		&& composer require --dev --no-update "orchestra/testbench:^10.0" \
+		&& composer update --no-interaction --prefer-dist --no-progress \
+		&& vendor/bin/phpunit'
+
+# The suite on PHP 8.3, the oldest PHP composer.json allows, in the php83 service and in a copy under its /tmp: vendor/,
+# composer.lock and the PHP 8.4 image every other target runs stay as they are. It stops before installing, with a
+# sentence, if the service's PHP is not 8.3, and installs the newest Composer picks for PHP 8.3: Laravel 13 today
+# (Laravel 12 with PHP 8.3 runs in the CI alone).
+test-php83:
+	docker compose run --rm php83 bash -c 'set -e; $(call copy,php83) \
+		&& { php -r "exit(PHP_VERSION_ID >= 80300 && PHP_VERSION_ID < 80400 ? 0 : 1);" || { echo "The php83 service is not PHP 8.3: rebuild it with docker compose build php83." >&2; exit 1; }; } \
 		&& composer update --no-interaction --prefer-dist --no-progress \
 		&& vendor/bin/phpunit'
 

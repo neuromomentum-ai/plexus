@@ -8,12 +8,13 @@ Everything runs in Docker; do not run `php` or `composer` on the host.
 
 | Command | Does |
 | --- | --- |
-| `make install` | Builds the image and runs `composer install`. |
+| `make install` | Builds the images and runs `composer install`. |
 | `make test` | Runs the PHPUnit suite, against SQLite in memory. |
 | `make test-mariadb` | Starts the `mariadb` service (MariaDB 11.4, no published port), runs the suite against it twice, with the `mariadb` driver and with the `mysql` driver, removes it again, and fails if either run failed. `make test` needs no database service. |
 | `make test-pgsql` | Starts the `postgres` service (PostgreSQL 18, no published port), runs the suite against it with the `pgsql` driver, removes it again whatever the result, and fails if the run failed. **It exits with the suite's own status:** 0 when the suite passed, as `make test` does. |
 | `make test-mysql` | Starts the `mysql` service (MySQL 8.4, no published port), runs the suite against it with the `mysql` driver, removes it again whatever the result, and fails if the run failed. |
 | `make test-l12` | Runs the suite against Laravel 12 (Testbench 10), in a copy inside the container, leaving `vendor/` as it is. `make test` runs Laravel 13. |
+| `make test-php83` | Runs the suite on PHP 8.3, the oldest PHP `composer.json` allows, with the newest Laravel it allows there (Laravel 13 today), in the `php83` service (the same Dockerfile, built on `php:8.3-cli`) and in a copy inside the container, leaving `vendor/`, `composer.lock` and the PHP 8.4 image of every other target as they are. Run it before you send a change to the PHP code: nothing else runs PHP 8.3 before the CI does. |
 | `make lint` | Checks the code style with Laravel Pint (`pint.json`, the `laravel` preset). |
 | `make lint-fix` | Fixes the style. |
 | `make shell` | Opens a shell in the container. |
@@ -41,4 +42,4 @@ php artisan migrate
 
 ## Sending a change
 
-Work on a branch of your own. Write the test first and see it fail for the reason you expect, then make the change that passes it. Before you send it, run `make test` and `make lint`, and run `make ui-check` when the dashboard changed, as it fails when the committed `dist/` is not the build of `src/`. Update the documentation a change touches: the page of `docs/` that says what the change alters, and `CHANGELOG.md`. Keep one change to a commit.
+Work on a branch of your own. Write the test first and see it fail for the reason you expect, then make the change that passes it. Before you send it, run `make test` and `make lint`, run `make test-php83` when the PHP code changed, and run `make ui-check` when the dashboard changed, as it fails when the committed `dist/` is not the build of `src/`. Update the documentation a change touches: the page of `docs/` that says what the change alters, and `CHANGELOG.md`. Keep one change to a commit.

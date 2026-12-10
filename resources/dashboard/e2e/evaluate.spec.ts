@@ -1545,6 +1545,151 @@ test("answered: a read of the stop's own that takes the ability away says the st
   expect(await stop.said()).toEqual(['It was stopped.'])
 })
 
+const NO_ANSWER = 'No answer came: the evaluation may have been stopped. This page reads it again.'
+
+/** The page's clock run on by `seconds`, 5 at a time, a request of the page awaited before each: no read of the page is ended at its own limit meanwhile. */
+async function clockRun(page: Page, seconds: number): Promise<void> {
+  for (let done = 0; done < seconds; done += 5) {
+    await applied(page)
+    await page.clock.runFor(Math.min(5, seconds - done) * 1_000)
+  }
+}
+
+test("answered: a stop that gets no answer is given up after 30 seconds: the dialog says so as an alert with the focus on it, Cancel closes it, and the end a poll's read found is said once, after it", async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the limit of the stop's request in components/StopEvaluation.vue (STOP_LIMIT_MS; the dialog stays busy for good, and the end is never said).
+  // The stop's POST is held for good; the poll's read, made while it is out, finds the end and the page keeps it quiet.
+  const stop = await stopInFlight(page, (route) => route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } }))
+  const dialog = dialogOf(page, `Stop evaluation ${limited}?`)
+
+  await expect(lineOf(page)).toHaveText('')
+  // The helper has run 10 of the 30 seconds.
+  await clockRun(page, 25)
+
+  await expect(dialog.getByRole('alert')).toHaveText(NO_ANSWER)
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(dialog.getByRole('button', { name: 'Stop the evaluation', exact: true })).not.toHaveAttribute('aria-disabled', 'true')
+  // The page read again and is no longer quiet: the end the poll found is said, once.
+  await expect(lineOf(page)).toHaveText(ENDED())
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await applied(page)
+  expect(await stop.said()).toEqual([ENDED()])
+})
+
+test('answered: a stop answered inside the limit, 20 seconds after it was sent, says its reason and nothing of a missing answer', async ({ page }) => {
+  test.setTimeout(60_000)
+  // A pin: it passes before the limit exists; it holds that an answer inside the 30 seconds is taken as before.
+  const stop = await stopInFlight(page, (route) => route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } }))
+
+  // The helper has run 10 seconds; the clock keeps flowing, so the margin to the limit is ten seconds less what the test's own time takes.
+  await clockRun(page, 10)
+  await expect(page.getByText('No answer came', { exact: false })).toHaveCount(0)
+  stop.release()
+  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await applied(page)
+  expect(await stop.said()).toEqual(['It was stopped.'])
+  await expect(page.getByText('No answer came', { exact: false })).toHaveCount(0)
+})
+
+test("answered: a replay started while a refused stop's read is still out says one sentence: it is being played again, and never the end the poll found", async ({ page }) => {
+  test.setTimeout(60_000)
+  // A pin: it passes before any change, and with the two nulls of wasReplayed's finally removed as well. The replay's read aborts and supersedes the refusal's
+  // (a superseded read answers what the newest answers), so `stopUnsent` goes on only after `wasReplayed`; and the replay's read finds the evaluation
+  // running, so the end the poll found no longer holds (`stillSaid`) and `liftQuiet` has nothing to say. The twin below, a settle, is what the nulls guard.
+  let release: () => void = () => {}
+  const read = new Promise<void>((resolve) => (release = resolve))
+  let gated = false
+  const stop = await stopInFlight(
+    page,
+    (route) => route.fulfill({ status: 409, json: { message: 'It has ended already.' } }),
+    // The read of the replay, after the refusal's, finds the evaluation being played.
+    (evaluation, nth) => {
+      if (nth >= 3) {
+        playing(evaluation)
+      }
+    },
+    // The poll's read goes through; the read after the refusal is held.
+    (nth) => {
+      if (nth === 2) {
+        gated = true
+
+        return read
+      }
+    },
+  )
+  await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'running' } } })
+  })
+
+  stop.release()
+  await expect.poll(() => gated).toBe(true)
+  const stopDialog = dialogOf(page, `Stop evaluation ${limited}?`)
+  await expect(stopDialog.getByRole('alert')).toHaveText('It has ended already.')
+  await stopDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(stopDialog).toHaveCount(0)
+
+  // The refusal's read is still out: the person presses Replay and starts it.
+  await page.getByRole('button', { name: 'Replay what is missing', exact: true }).click()
+  const dialog = dialogOf(page, `Replay evaluation ${limited}?`)
+  await fieldOf(dialog).fill('1.00')
+  await dialog.getByRole('button', { name: /^Replay \d+ plays?$/ }).click()
+  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being played again.`)
+
+  // The refusal's request was aborted when the replay's read superseded it: this only lets the held route go.
+  release()
+  await applied(page)
+  expect(await stop.said()).toEqual([`Evaluation ${limited} is being played again.`])
+})
+
+test("answered: a settle started while a refused stop's read is still out, whose own read finds it passed, says that and not the end the poll found after it", async ({ page }) => {
+  test.setTimeout(60_000)
+  // Fails without: the two nulls of wasReplayed's finally in pages/Evaluation.vue (`ownReadOf` and `swallowed`; the end the poll found, held, is said after the settle's).
+  let release: () => void = () => {}
+  const read = new Promise<void>((resolve) => (release = resolve))
+  let gated = false
+  const stop = await stopInFlight(
+    page,
+    (route) => route.fulfill({ status: 409, json: { message: 'It has ended already.' } }),
+    // Every play is stored, so the page offers to settle; the settle's own read, the third, finds the evaluation passed.
+    (evaluation, nth) => {
+      lastPlay(evaluation)
+
+      if (nth >= 3) {
+        Object.assign(evaluation, { status: 'passed', abandoned: false })
+      }
+    },
+    (nth) => {
+      if (nth === 2) {
+        gated = true
+
+        return read
+      }
+    },
+  )
+  await nothingToReplay(page, limited)
+  await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
+    await route.fulfill({ json: { evaluation: { id: limited, status: 'running' } } })
+  })
+
+  stop.release()
+  await expect.poll(() => gated).toBe(true)
+  const stopDialog = dialogOf(page, `Stop evaluation ${limited}?`)
+  await expect(stopDialog.getByRole('alert')).toHaveText('It has ended already.')
+  await stopDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(stopDialog).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
+  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
+  await fieldOf(dialog).fill('1.00')
+  await dialog.getByRole('button', { name: /^Settle the evaluation$/ }).click()
+  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} ended: it passed.`)
+
+  release()
+  await applied(page)
+  expect(await stop.said()).toEqual([`Evaluation ${limited} ended: it passed.`])
+})
+
 test('answered: a replay whose estimate says no play is missing is a settle in the dialog and in the sentence after it, whatever the page offered', async ({ page }) => {
   // Fails without: the heading and the page's sentence following the estimate, in components/EvaluateVersion.vue and pages/Evaluation.vue (the heading would say "Replay evaluation N?" over the button "Settle the evaluation", then "is being played again.").
   // The page shows the error with plays missing, and offers "Replay what is missing"; the estimate it then reads says there are none.

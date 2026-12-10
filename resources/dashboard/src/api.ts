@@ -47,9 +47,12 @@ export function put<T>(path: string, body: unknown): Promise<T> {
   return send<T>('PUT', path, body)
 }
 
-/** Sends JSON as `put` does, for a route that takes a POST; a 200 and a 201 both resolve. */
-export function post<T>(path: string, body: unknown): Promise<T> {
-  return send<T>('POST', path, body)
+/**
+ * Sends JSON as `put` does, for a route that takes a POST; a 200 and a 201 both resolve. A signal, when given, goes to
+ * `fetch`, so the request can be aborted: it has no time limit of its own.
+ */
+export function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return send<T>('POST', path, body, signal)
 }
 
 /** Sends JSON as `put` does, for a route that changes part of a thing with a PATCH. */
@@ -92,11 +95,11 @@ export function remove<T>(path: string, body?: unknown): Promise<T> {
   return body === undefined ? sendBody<T>('DELETE', path, null) : send<T>('DELETE', path, body)
 }
 
-function send<T>(method: string, path: string, body: unknown): Promise<T> {
-  return sendBody<T>(method, path, JSON.stringify(body))
+function send<T>(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return sendBody<T>(method, path, JSON.stringify(body), signal)
 }
 
-function sendBody<T>(method: string, path: string, body: Blob | string | null): Promise<T> {
+function sendBody<T>(method: string, path: string, body: Blob | string | null, signal?: AbortSignal): Promise<T> {
   const token = cookie('XSRF-TOKEN')
 
   return request<T>(path, {
@@ -107,6 +110,7 @@ function sendBody<T>(method: string, path: string, body: Blob | string | null): 
       ...(token === null ? {} : { 'X-XSRF-TOKEN': token }),
     },
     ...(body === null ? {} : { body }),
+    ...(signal === undefined ? {} : { signal }),
   })
 }
 

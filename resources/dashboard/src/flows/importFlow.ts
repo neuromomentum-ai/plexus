@@ -13,7 +13,7 @@ const isCount = (value: unknown): boolean => typeof value === 'number' || (typeo
 /**
  * Whether a body of success is the report of an imported flow: exactly what the dialog and `importedWords` read. Any
  * other JSON (`{}` from a proxy, for one) is no report, and is said as an answer that could not be read. A version's
- * id and number pass as a string of digits too, though the type says a number: nothing here reads them as numbers.
+ * id and number pass as a string of digits too, as `ImportedFlow` says.
  */
 export function isImportedFlow(value: unknown): value is ImportedFlow {
   if (!isObject(value) || !isObject(value.flow) || !isObject(value.version)) {

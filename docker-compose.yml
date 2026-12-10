@@ -85,7 +85,7 @@ services:
     # Healthy while the server answers and, when .docker/demo.sh started a queue worker, while that worker runs: a
     # process that has ended leaves an empty command line, even before it is reaped. The first 60 seconds
     # (`start_period`) count no failure, and the first success ends them, so a demo that starts at once is waited for
-    # no longer than it takes: the start migrates and seeds a database, which eleven demos on a runner of two
+    # no longer than it takes: the start migrates and seeds a database, which eleven demos on a runner of a few
     # processors take much longer to do than one on a machine of twelve. While it starts it is asked every second
     # (`start_interval`), and once it is healthy every five: each asking starts a PHP process, and eleven demos asked
     # every second took half a processor from the tests for nothing.

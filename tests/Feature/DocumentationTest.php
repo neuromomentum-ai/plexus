@@ -4053,7 +4053,7 @@ class DocumentationTest extends TestCase
         $text = $this->page('CONTRIBUTING.md');
         $this->assertStringNotContainsString('private repository', $text);
         $this->assertStringNotContainsString('not published on Packagist yet', $text);
-        $this->assertStringContainsString('because a run takes about 25 minutes. To run them, open Actions', $text);
+        $this->assertStringContainsString('because a run takes about a quarter of an hour. To run them, open Actions', $text);
         $this->assertStringContainsString("\n\nTo try a checkout in an application, install it through a path repository (here one beside your application):\n", $this->between('## Installing from a checkout', "\n## ", 'CONTRIBUTING.md'));
     }
 

@@ -181,7 +181,8 @@ export interface MadeFlow {
 /** What `POST flows/import` answers (201 for a version made, 200 for one the flow already held). `created` is about the version, `flow.created` about the flow; `evaluation` is the API's sentence when the file's evaluation was not taken. */
 export interface ImportedFlow {
   flow: { slug: string; name: string; created: boolean }
-  version: { id: number; number: number; state: string; hash: string }
+  // A number or a string of digits: a driver that gives numbers as strings answers the latter, and the guard lets both through.
+  version: { id: number | string; number: number | string; state: string; hash: string }
   created: boolean
   notes: string[]
   evaluation: string | null

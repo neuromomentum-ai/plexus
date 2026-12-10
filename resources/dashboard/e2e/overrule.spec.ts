@@ -1331,8 +1331,12 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(statusOf(page)).toHaveText('Overruled.')
 
     const readsBefore = reads.length
+    // The held press's answer is waited for, not a round trip that may come first: the page has been given it when this is back.
+    const delivered = page.waitForResponse((response) => response.request().method() === 'POST' && /\/plexus\/api\/evaluations\/1\/results\/\d+\/overrule$/.test(response.url()))
     release()
-    await expect.poll(() => world.posts).toBe(1)
+    await delivered
+    expect(world.posts).toBe(1)
+    // The page handles the answer in the turns after it arrives: a request made after it is answered when they are done.
     await page.evaluate(async () => {
       await fetch('/plexus/api/flows')
     })

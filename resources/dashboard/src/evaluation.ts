@@ -364,6 +364,9 @@ export function readsOn(last: Figures, previous: Figures | null, more: number): 
 /** What a banner and a dialog say of an evaluation that lacks no play: it is settled, not replayed. */
 export const STORED = 'Every play is stored: nothing is played and nothing is spent.'
 
+/** How long the stop dialog waits for the answer of its request: a server that gives none is given up on after it. */
+export const STOP_LIMIT_MS = 30_000
+
 /**
  * Whether the evaluation lacks no play but did not end as its plays would: an error stopped during its very last play,
  * or one abandoned. A replay of it plays nothing and settles it by its gate. `missing` of null is not known, not none.

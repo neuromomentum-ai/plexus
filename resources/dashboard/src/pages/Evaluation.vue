@@ -213,9 +213,10 @@ watch(() => props.id, () => say('', null))
  * through the resource's `latest`, that is, with the page's own read's answer, so keeping it quiet is right: the one
  * answer that is shown is the page's own.
  *
- * A stop that comes to nothing (refused, not sent, or its dialog gone) has no sentence of its own, so the end a read
- * found while it was out is kept in `swallowed` and said when the quiet is lifted (`liftQuiet`); a stop that is answered
- * says its reason in its place, and a replay says its own, so they let it go.
+ * A stop that comes to nothing (refused, not sent, given up on for want of an answer, or its dialog gone) has no
+ * sentence of its own, so the end a read found while it was out is kept in `swallowed` and said when the quiet is
+ * lifted (`liftQuiet`); a stop that is answered says its reason in its place, and a replay says its own, so they let
+ * it go.
  */
 let ownReadOf: number | null = null
 let swallowed: { words: string; of: 'ended' | 'abandoned' } | null = null
@@ -305,7 +306,10 @@ function stopSending(sending: number): void {
   ownReadOf = sending
 }
 
-/** A stop that was refused, or never reached the server: the page reads again, and says an end that any read found meanwhile. */
+/**
+ * A stop that was refused, never reached the server or got no answer in time: the page reads again, and says an end
+ * that any read found meanwhile.
+ */
 async function stopUnsent(): Promise<void> {
   const mine = stopsSent
 

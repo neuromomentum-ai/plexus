@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { nextTick, ref, useId } from 'vue'
 import { ApiError, post } from '../api'
+import { STOP_LIMIT_MS } from '../evaluation'
+
+const NO_ANSWER = 'No answer came: the evaluation may have been stopped. This page reads it again.'
 
 /**
  * The dialog that stops an evaluation being played, for the evaluation's page. `open()` takes the evaluation's id.
  * It emits `sending` with the evaluation's id as the request is sent, and every way out of it is told to the page: while
- * the request is in flight Cancel and Escape do nothing, so a stop is never lost to a dismissed dialog. On a stop the
- * dialog closes and emits `stopped` with the reason the server gives and the id of the evaluation stopped; a refusal, or a
- * request that got no answer, is said inside, as an alert, the dialog stays, and `refused` lets the page read again what
- * it shows behind. Closed after that, when the page has taken away the button that opened it, it emits `gone`, for the
- * page to put the focus somewhere.
+ * the request is in flight Cancel and Escape do nothing, so a stop is never lost to a dismissed dialog. The request is
+ * given up after `STOP_LIMIT_MS`: a server that never answers does not hold the dialog and the page for good. On a stop
+ * the dialog closes and emits `stopped` with the reason the server gives and the id of the evaluation stopped; a
+ * refusal, or a request that got no answer, is said inside, as an alert, the dialog stays, and `refused` lets the page
+ * read again what it shows behind (a request given up on may have been made, and that read finds it). Closed after that,
+ * when the page has taken away the button that opened it, it emits `gone`, for the page to put the focus somewhere.
  */
 const emit = defineEmits<{ sending: [evaluation: number]; stopped: [reason: string | null, evaluation: number]; refused: []; gone: [] }>()
 
@@ -102,8 +106,12 @@ async function submit(): Promise<void> {
   // The page keeps quiet of the evaluation's end from here: the stop's reason, or what the page reads after a refusal, says it.
   emit('sending', id.value)
 
+  // A timer and a controller of its own, not `AbortSignal.timeout`: the timer is the page's, so a test's clock runs it.
+  const controller = new AbortController()
+  const limit = setTimeout(() => controller.abort(), STOP_LIMIT_MS)
+
   try {
-    const answer = await post<{ evaluation: { id: number; status: string; ended_because: string | null } }>(`evaluations/${id.value}/stop`, {})
+    const answer = await post<{ evaluation: { id: number; status: string; ended_because: string | null } }>(`evaluations/${id.value}/stop`, {}, controller.signal)
 
     busy.value = false
     // The page moves focus to its heading once it has read again; the button that opened the dialog is gone by then.
@@ -112,10 +120,12 @@ async function submit(): Promise<void> {
     emit('stopped', answer.evaluation.ended_because ?? null, id.value)
   } catch (error) {
     busy.value = false
-    refusal.value = refusalOf(error)
+    refusal.value = controller.signal.aborted ? NO_ANSWER : refusalOf(error)
     emit('refused')
     await nextTick()
     alertBox.value?.focus()
+  } finally {
+    clearTimeout(limit)
   }
 }
 

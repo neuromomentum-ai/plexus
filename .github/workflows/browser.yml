@@ -1,7 +1,7 @@
 name: browser
 
 # On demand only: a press of "Run workflow" in GitHub. Never on a push, a pull request or a schedule, so that no push
-# waits on it (the run was about 25 minutes with one demo; it has not been measured again with eleven demos on a runner).
+# waits on it: a run takes about a quarter of an hour on a hosted runner (once, 13 minutes of tests, 16 the job).
 on:
   workflow_dispatch:
 

@@ -112,6 +112,43 @@ describe('get: the signal', () => {
   })
 })
 
+describe('post: the signal', () => {
+  it('hands the signal it is given to fetch', async () => {
+    // Fails without: the signal given to fetch in post() (api.ts)
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const signal = new AbortController().signal
+
+    await post('evaluations/3/stop', {}, signal)
+    expect(fetchMock).toHaveBeenCalledWith('/plexus/api/evaluations/3/stop', expect.objectContaining({ method: 'POST', signal }))
+  })
+
+  it('sends no signal key when it is given none', async () => {
+    // A guard: it holds the claim that a post given no signal writes no `signal` key into what it hands to fetch. No mutation of the code as built was seen to turn it red.
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await post('evaluations/3/stop', {})
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty('signal')
+  })
+
+  it('rejects when the signal is aborted before the answer comes', async () => {
+    // Fails without: the signal given to fetch in post() (api.ts)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))),
+      ),
+    )
+    const controller = new AbortController()
+    const sent = post('evaluations/3/stop', {}, controller.signal)
+
+    controller.abort()
+    await expect(sent).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
 describe('put', () => {
   const answering = (status: number, body: string) => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }))

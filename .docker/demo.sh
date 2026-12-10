@@ -6,7 +6,8 @@
 #
 # A new database is played on the `database` queue (its `jobs` table is migrated with it): a queue worker runs in the
 # background beside the server, which stays the foreground process, and writes to the container's output. The worker
-# looks for a job at every moment, or once every PLEXUS_DEMO_QUEUE_SLEEP seconds when that is set (docker-compose.yml
+# looks for a job ten times a second, so that a play starts at once to the eye (one that looks at every moment takes
+# most of a processor while it waits), or once every PLEXUS_DEMO_QUEUE_SLEEP seconds when that is set (docker-compose.yml
 # sets it for the demos whose tests start no play). Should the worker stop, it says so there, and the container's
 # health check (docker-compose.yml), which looks for it by the process id written to /tmp/demo/worker.pid, fails from
 # then on: the container is marked unhealthy, not stopped. A database handed over has no `jobs` table and is never
@@ -41,7 +42,7 @@ if [ -z "$PLEXUS_DEMO_DB" ]; then
     export QUEUE_CONNECTION=database
     (
         status=0
-        vendor/bin/testbench queue:work database --tries=1 --sleep="${PLEXUS_DEMO_QUEUE_SLEEP:-0}" || status=$?
+        vendor/bin/testbench queue:work database --tries=1 --sleep="${PLEXUS_DEMO_QUEUE_SLEEP:-0.1}" || status=$?
         echo "The queue worker stopped (exit $status): no evaluation started in the browser will be played." >&2
     ) &
     echo $! > /tmp/demo/worker.pid

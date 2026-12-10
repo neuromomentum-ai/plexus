@@ -86,10 +86,13 @@ services:
     # process that has ended leaves an empty command line, even before it is reaped. The first 60 seconds
     # (`start_period`) count no failure, and the first success ends them, so a demo that starts at once is waited for
     # no longer than it takes: the start migrates and seeds a database, which eleven demos on a runner of two
-    # processors take much longer to do than one on a machine of twelve.
+    # processors take much longer to do than one on a machine of twelve. While it starts it is asked every second
+    # (`start_interval`), and once it is healthy every five: each asking starts a PHP process, and eleven demos asked
+    # every second took half a processor from the tests for nothing.
     healthcheck:
       test: ["CMD", "php", "-r", "$$pid = @file_get_contents('/tmp/demo/worker.pid'); exit(@fsockopen('127.0.0.1', 8000) && ($$pid === false || @file_get_contents('/proc/'.trim($$pid).'/cmdline') != '') ? 0 : 1);"]
-      interval: 1s
+      interval: 5s
+      start_interval: 1s
       timeout: 3s
       retries: 30
       start_period: 60s
@@ -100,9 +103,9 @@ services:
     profiles: ["browser-suite"]
   demo-journey: *demo-of-its-own
 
-  # The eight whose files start no play: their queue worker has nothing to wait for, and one that polls every moment
-  # (the demo's default, so that a play starts at once) takes most of a processor of the machine, which eleven of them
-  # would take from the tests. Each polls once a second here (PLEXUS_DEMO_QUEUE_SLEEP, read by .docker/demo.sh).
+  # The eight whose files start no play: their queue worker has nothing to wait for, and one that polls ten times a
+  # second (the demo's default, so that a play starts at once) still wakes more often than they need.
+  # Each polls once a second here (PLEXUS_DEMO_QUEUE_SLEEP, read by .docker/demo.sh).
   demo-overruling: &demo-without-plays
     <<: *demo-of-its-own
     environment:

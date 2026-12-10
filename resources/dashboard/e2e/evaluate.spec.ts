@@ -140,6 +140,15 @@ function centsOf(usd: string): string {
 const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 /** The evaluation page's own status line, the one a screen reader hears (the page's first: others, a play's or a gate's, come after it). */
+/**
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
+ * is back the page has applied any read made before it, and the clock may be run without ending that read at its limit.
+ */
+const applied = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    await fetch('/plexus/api/flows')
+  })
+
 const lineOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()
 
 /** The box under the verdict row: what is said of the evaluation, and Stop or Replay. */
@@ -369,6 +378,8 @@ test('answered: with something held for evaluations being played, the ceiling\'s
 
 test('evaluable is played: two fast presses start it once, its page shows it being played, the dialog of its version refuses meanwhile, and the gate is drawn without a reload', async ({ page, context }) => {
   test.setTimeout(90_000)
+  // The page's clock is the test's: the ten seconds to its read are run, not waited for.
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
   const sent = startsOf(page)
   const before = (await evaluationsOf(page, 'evaluable')).map((one) => one.id)
   const dialog = await dialogOpened(page, 'evaluable')
@@ -398,8 +409,12 @@ test('evaluable is played: two fast presses start it once, its page shows it bei
   await expect(other).toHaveURL(new RegExp(`/plexus/evaluations/${id}$`))
   await other.close()
 
-  // The page reads a running evaluation again every 10 seconds, and draws the gate once every play is in.
-  await expect(page.getByRole('region', { name: 'The gate' })).toBeVisible({ timeout: 40_000 })
+  // The page reads a running evaluation again every 10 seconds, and draws the gate once every play is in: the demo's
+  // worker plays for real, and the clock is run only once the API says it ended.
+  await expect.poll(async () => (await evaluationOf(page, id)).status, { timeout: 40_000 }).toBe('passed')
+  await applied(page)
+  await page.clock.runFor(10_000)
+  await expect(page.getByRole('region', { name: 'The gate' })).toBeVisible()
   await expect(page.getByText('Passed', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Every group is at or above its threshold.', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0)
@@ -482,6 +497,8 @@ test('the list of evaluations says why the stopped one ended, under its result',
 
 test('Replay what is missing opens the dialog as a replay, and the replay plays what is missing to the end', async ({ page }) => {
   test.setTimeout(120_000)
+  // The page's clock is the test's: the ten seconds to its read are run, not waited for.
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
   const before = await evaluationOf(page, stopped)
   const replay = (await (await page.request.get(`/plexus/api/evaluations/${stopped}/replay-estimate`)).json()) as Estimate
   await page.goto(`/plexus/evaluations/${stopped}`)
@@ -502,7 +519,9 @@ test('Replay what is missing opens the dialog as a replay, and the replay plays 
   await expect(page.getByRole('button', { name: `Stop evaluation ${stopped}`, exact: true })).toBeVisible()
 
   await expect.poll(async () => (await evaluationOf(page, stopped)).status, { timeout: 90_000 }).toBe('passed')
-  await expect(page.getByRole('region', { name: 'The gate' })).toBeVisible({ timeout: 15_000 })
+  await applied(page)
+  await page.clock.runFor(10_000)
+  await expect(page.getByRole('region', { name: 'The gate' })).toBeVisible()
   await expect(page.getByText('Passed', { exact: true }).first()).toBeVisible()
   expect((await evaluationOf(page, stopped)).results).toBe(40)
 })
@@ -894,7 +913,8 @@ test("answered: a version's card and the flow's band say an abandoned evaluation
 })
 
 test('answered: a replay found abandoned is no longer said to be played again, and is said to be abandoned', async ({ page }) => {
-  test.setTimeout(60_000)
+  // The page's clock is the test's: the ten seconds to the next read are run, not waited for.
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
   // The evaluation as it really is (an error) until the replay is answered; then being played, then abandoned.
   let state: 'real' | 'playing' | 'abandoned' = 'real'
   await evaluationAnswered(page, limited, (evaluation) => {
@@ -918,15 +938,17 @@ test('answered: a replay found abandoned is no longer said to be played again, a
   const status = page.getByRole('status').filter({ hasText: `Evaluation ${limited} is being played again.` })
   await expect(status).toHaveCount(1)
 
-  // The next read, at most 10 seconds on, finds it abandoned: the line that said it is being played is emptied.
-  await expect(bannerOf(page).getByText(ABANDONED, { exact: true })).toBeVisible({ timeout: 12_000 })
+  // The next read, 10 seconds on, finds it abandoned: the line that said it is being played is emptied.
+  await page.clock.runFor(10_000)
+  await expect(bannerOf(page).getByText(ABANDONED, { exact: true })).toBeVisible()
   await expect(status).toHaveCount(0)
   // In its place the line says that it is abandoned, as the read that found it so says it.
   await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is abandoned: no result has been stored for some time.`)
 })
 
 test('answered: stopped while a play is in flight, the page reads on three times and until its figures agree twice, comes to show the play stored after the stop, then reads no more', async ({ page }) => {
-  test.setTimeout(120_000)
+  // The page's clock is the test's: each ten seconds to a read are run, not waited for.
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
   const path = new RegExp(`/plexus/api/evaluations/${limited}$`)
   // Each read of the evaluation from the moment Stop is answered: the first finds it ended with 12 plays stored, every
   // later one with the play that was in flight stored too, and its cost.
@@ -967,8 +989,9 @@ test('answered: stopped while a play is in flight, the page reads on three times
   await expect(bannerOf(page).getByText('28 plays are missing.', { exact: true })).toBeVisible()
   await expect(bannerOf(page).getByText('Spent 0.01 of 1.00 USD.', { exact: true })).toBeVisible()
 
-  // Without a reload: the next read, at most 10 seconds on, brings the play stored after the stop.
-  await expect(bannerOf(page).getByText('27 plays are missing.', { exact: true })).toBeVisible({ timeout: 12_000 })
+  // Without a reload: the next read, 10 seconds on, brings the play stored after the stop.
+  await page.clock.runFor(10_000)
+  await expect(bannerOf(page).getByText('27 plays are missing.', { exact: true })).toBeVisible()
   await expect(bannerOf(page).getByText('Spent 0.02 of 1.00 USD.', { exact: true })).toBeVisible()
   await expect(page.getByText('13 plays', { exact: false }).first()).toBeVisible()
   // Nothing new is said to a screen reader: the status line still says the stop, once.
@@ -976,10 +999,17 @@ test('answered: stopped while a play is in flight, the page reads on three times
 
   // Three reads are made after the one that saw the end, though the second and third already agree; the third agrees
   // with the one before it, and then the page reads it no more: never more than five after the first.
-  await expect.poll(() => afterStop, { timeout: 25_000 }).toBe(4)
-  const settled = reads.length
-  await page.waitForTimeout(25_000)
-  expect(reads.length).toBe(settled)
+  await page.clock.runFor(10_000)
+  await expect.poll(() => afterStop).toBe(3)
+  await applied(page)
+  await page.clock.runFor(10_000)
+  await expect.poll(() => afterStop).toBe(4)
+  await applied(page)
+  const readsSoFar = reads.length
+  await page.clock.runFor(30_000)
+  // Any read the clock made has reached the listener before the answer of this one.
+  await applied(page)
+  expect(reads.length).toBe(readsSoFar)
   expect(afterStop).toBe(4)
 })
 
@@ -1025,15 +1055,29 @@ test('answered: a page opened on an ended evaluation says nothing', async ({ pag
 })
 
 test('answered: a stop from the page says its reason and never the end\'s sentence', async ({ page }) => {
-  test.setTimeout(60_000)
   // Fails without: the flag around the read of wasStopped (the end's sentence would be said before the reason).
+  // The page's clock is the test's: the ten seconds to the next read are run, not waited for.
+  await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
   let stopped = false
+  // The reads answered after the stop: the later ones find a play stored, which the page then shows.
+  let afterStop = 0
   await evaluationAnswered(page, limited, (evaluation) => {
     if (!stopped) {
       playing(evaluation)
       Object.assign(evaluation, { results: 12, due: 40, limit_usd: '1.00', cost_usd: '0.012000', cost_partial: false })
     } else {
-      Object.assign(evaluation, { status: 'error', abandoned: false, ended_because: 'It was stopped.', gate: null })
+      const late = afterStop++ > 0
+      Object.assign(evaluation, {
+        status: 'error',
+        abandoned: false,
+        ended_because: 'It was stopped.',
+        gate: null,
+        limit_usd: '1.00',
+        cost_partial: false,
+        results: late ? 13 : 12,
+        missing: late ? 27 : 28,
+        cost_usd: late ? '0.023000' : '0.012000',
+      })
     }
   })
   await page.route(`**/plexus/api/evaluations/${limited}/stop`, async (route) => {
@@ -1060,7 +1104,10 @@ test('answered: a stop from the page says its reason and never the end\'s senten
   await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
   await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
   await expect(lineOf(page)).toHaveText('It was stopped.')
-  await page.waitForTimeout(11_000)
+  await page.clock.runFor(10_000)
+  await expect(bannerOf(page).getByText('27 plays are missing.', { exact: true })).toBeVisible()
+  // `held` records only texts that are not empty: a later read that emptied the line would not show in it.
+  await expect(lineOf(page)).toHaveText('It was stopped.')
   expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual(['It was stopped.'])
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

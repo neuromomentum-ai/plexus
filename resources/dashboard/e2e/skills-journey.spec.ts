@@ -301,7 +301,9 @@ test.describe('a version given demo-agent, played', () => {
       expect(answer.status(), await answer.text()).toBe(200)
     }
 
-    // Played from Versions with a limit, and waited for: the gate is drawn once every play is in.
+    // Played from Versions with a limit, and waited for: the gate is drawn once every play is in. From here the page's
+    // clock is the test's: the ten seconds to the page's read are run, not waited for.
+    await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
     await page.goto(CANVAS)
     await page.getByRole('button', { name: `Evaluate version ${number}`, exact: true }).click()
     const dialog = page.getByRole('dialog', { name: `Evaluate version ${number}?`, exact: true })
@@ -312,7 +314,16 @@ test.describe('a version given demo-agent, played', () => {
     await expect(page).toHaveURL(/\/plexus\/evaluations\/\d+$/)
     played.evaluation = Number(new URL(page.url()).pathname.split('/').pop())
     played.version = number
-    await expect(page.getByRole('region', { name: 'The gate' })).toBeVisible({ timeout: 90_000 })
+    // The demo's worker plays for real: the clock is run only once the API says the evaluation is no longer being played,
+    // and after a request of the page that no route matches is answered, so that a read the page's own tick started is applied.
+    await expect
+      .poll(async () => ((await (await page.request.get(`/plexus/api/evaluations/${played.evaluation}`)).json()) as { evaluation: { status: string } }).evaluation.status, { timeout: 90_000 })
+      .not.toBe('running')
+    await page.evaluate(async () => {
+      await fetch('/plexus/api/flows')
+    })
+    await page.clock.runFor(10_000)
+    await expect(page.getByRole('region', { name: 'The gate' })).toBeVisible()
 
     // The one play's two runs, the first turn's first.
     const runs = ((await (await page.request.get(`/plexus/api/runs?evaluation=${played.evaluation}`)).json()) as { runs: { id: number }[] }).runs.map((run) => run.id).sort((a, b) => a - b)

@@ -118,50 +118,8 @@ test('a port set to another node says where it now leads and where it led, and U
   await expect(saidOf(page)).toHaveText('Undone: connect else to declined.')
 })
 
-test('a port that led nowhere, set to a node, says it now leads there', async ({ page }) => {
-  await layoutsOf(page)
-  await opened(page)
-  await choose(page, 'route')
-  await leadsTo(page, 'else').selectOption({ label: 'nowhere' })
-  await checkAnswered(page)
-
-  await leadsTo(page, 'else').selectOption({ label: 'declined' })
-
-  // Fails without: the empty `was` of connect() in canvasEdits.ts for a port that led nowhere (reasoned, not tried by hand).
-  await expect(saidOf(page)).toHaveText('else now leads to declined.')
-  await undoSays(page, 'Undo: connect else to declined')
-  await scan(page)
-})
-
-test('a port set to the node it already leads to says so and records nothing', async ({ page }) => {
-  await layoutsOf(page)
-  await opened(page)
-  await choose(page, 'route')
-
-  await expect(leadsTo(page, 'declined')).toHaveValue('declined')
-  await leadsTo(page, 'declined').selectOption({ label: 'declined' })
-
-  // Fails without: alreadyWords(port, to) said by connect() in canvasEdits.ts when the graph did not change (tried by hand).
-  // A person cannot reach this by the keyboard: a select fires no `change` for the option already chosen, while Playwright's
-  // selectOption() dispatches one regardless. So the command's own Vitest test is the proof, and this one a pin.
-  await expect(saidOf(page)).toHaveText('declined already leads to declined.')
-  await expect(undoOf(page)).toHaveAttribute('aria-disabled', 'true')
-  await scan(page)
-})
-
 /** The options of a port's choice, as the panel shows them. */
 const optionsOf = (page: Page, port: string) => leadsTo(page, port).locator('option').allTextContents()
-
-// Fails without: the filter of `triggers` in portTargets() of panelWords.ts (tried by hand).
-test('the choice of where a port leads offers no trigger', async ({ page }) => {
-  await layoutsOf(page)
-  await opened(page)
-  await choose(page, 'route')
-
-  expect(await optionsOf(page, 'else')).toEqual(['nowhere', 'answer', 'route', 'declined', 'answered'])
-  expect(await optionsOf(page, 'declined')).toEqual(['nowhere', 'answer', 'route', 'declined', 'answered'])
-  await scan(page)
-})
 
 // Fails without: the exception for the node the port leads to in portTargets() of panelWords.ts (tried by hand).
 test('a stored connection to a trigger is drawn, listed and chosen, until another node is chosen; Undo brings it back', async ({ page }) => {
@@ -201,34 +159,32 @@ test('a stored connection to a trigger is drawn, listed and chosen, until anothe
 
 const CHOOSING = 'Choosing here connects a port without dragging.'
 
-// Fails without: the hint under the rows of choices in NodePanel.vue (tried by hand).
-test('under the choices the panel says that choosing connects a port without dragging, once', async ({ page }) => {
+test('the panel says under the choices that choosing connects a port without dragging, once, and each port\'s choice is described by that sentence', async ({ page }) => {
   await layoutsOf(page)
   await opened(page)
   await choose(page, 'route')
 
-  const hint = panelOf(page).getByText(CHOOSING, { exact: true })
-  await expect(hint).toHaveCount(1)
-  await expect(hint).toBeVisible()
-  // It stands under the last choice, and reads as the panel's other small muted lines do.
-  const last = (await leadsTo(page, 'else').boundingBox())!
-  expect((await hint.boundingBox())!.y).toBeGreaterThan(last.y + last.height - 1)
-  await scan(page)
+  // Fails without: `:described-by` on PortChoice in NodePanel.vue (watched failing before it was written: a screen reader
+  // tabbing from choice to choice never hears the sentence).
+  await test.step('each port\'s choice is described by the sentence under the choices', async () => {
+    await expect(leadsTo(page, 'declined')).toHaveAccessibleDescription(CHOOSING)
+    await expect(leadsTo(page, 'else')).toHaveAccessibleDescription(CHOOSING)
+    // The scan of this page in this state is the next step's.
+  })
 
-  await choose(page, 'declined')
-  await expect(panelOf(page).getByText(CHOOSING, { exact: true })).toHaveCount(0)
-})
+  // Fails without: the hint under the rows of choices in NodePanel.vue (tried by hand).
+  await test.step('under the choices the panel says that choosing connects a port without dragging, once', async () => {
+    const hint = panelOf(page).getByText(CHOOSING, { exact: true })
+    await expect(hint).toHaveCount(1)
+    await expect(hint).toBeVisible()
+    // It stands under the last choice, and reads as the panel's other small muted lines do.
+    const last = (await leadsTo(page, 'else').boundingBox())!
+    expect((await hint.boundingBox())!.y).toBeGreaterThan(last.y + last.height - 1)
+    await scan(page)
 
-// Fails without: `:described-by` on PortChoice in NodePanel.vue (watched failing before it was written: a screen reader
-// tabbing from choice to choice never hears the sentence).
-test('each port\'s choice is described by the sentence under the choices', async ({ page }) => {
-  await layoutsOf(page)
-  await opened(page)
-  await choose(page, 'route')
-
-  await expect(leadsTo(page, 'declined')).toHaveAccessibleDescription(CHOOSING)
-  await expect(leadsTo(page, 'else')).toHaveAccessibleDescription(CHOOSING)
-  await scan(page)
+    await choose(page, 'declined')
+    await expect(panelOf(page).getByText(CHOOSING, { exact: true })).toHaveCount(0)
+  })
 })
 
 for (const [who, headers] of [
@@ -367,26 +323,7 @@ test('@drag a port dragged onto another card says the hint while held, then wher
   await expect(listSays(page, 'else', 'declined')).toBeVisible()
 })
 
-// Its keyboard twin: "a port set to the node it already leads to says so and records nothing".
-// Fails without: `@connect-start` saying CONNECTING.hint in Canvas.vue (the sentence after the drop is the connect command's own).
-test('@drag a port let go on the card it already leads to says the hint while held, then that it already leads there, and records nothing', async ({ page }) => {
-  await layoutsOf(page)
-  await opened(page)
-  await shownWhole(page)
-
-  await press(page, handleOfPort(page, 'route', 'p1'))
-  await moveTo(page, await middleOf(cardOf(page, 'answered')))
-  await expect(saidOf(page)).toHaveText(HINT)
-  await letGo(page)
-
-  await expect(saidOf(page)).toHaveText('else already leads to answered.')
-  await checkAnswered(page)
-  await expect(undoOf(page)).toHaveAttribute('aria-disabled', 'true')
-  await expect(undoOf(page)).toHaveAccessibleDescription('Nothing to undo.')
-  await scan(page)
-})
-
-// Its keyboard twin: "the choice of where a port leads offers no trigger".
+// Its keyboard twin: the panel's choice of where a port leads offers no trigger (panelWords.test.ts, and "a stored connection to a trigger is drawn, listed and chosen, until another node is chosen; Undo brings it back").
 // Fails without: `dropOn(connection.source, target) === 'valid'` as the source handle's rule in NodeCard.vue (the trigger's
 // handle would be valid and the port connected to it).
 test('@drag a port let go on a trigger connects nothing and says so', async ({ page }) => {
@@ -565,9 +502,11 @@ test('@drag a port held over a card that takes it says at the line\'s end what l
   await expect(wordsOf(page)).toHaveCount(0)
 })
 
-// Its keyboard twin: "a port set to the node it already leads to says so and records nothing".
+// Its keyboard twin is the connect command's own Vitest test, "says a port already leads there and records nothing" (canvasEdits.test.ts).
 // Fails without: `:already` on ConnectNote in GraphCanvas.vue (watched failing before it was written: "Connect else to
-// answered" over the card the port already leads to).
+// answered" over the card the port already leads to); `@connect-start` saying CONNECTING.hint in Canvas.vue (tried by hand with the
+// saying taken out: the status line stays "start chosen" while the port is held); the sentence after the release is the connect
+// command's own, which canvasEdits.test.ts holds.
 test('@drag a port held over the card it already leads to says so at the line\'s end, and over another card what letting go would connect', async ({ page }) => {
   await layoutsOf(page)
   await opened(page)
@@ -625,7 +564,7 @@ test('@drag a port held over a card and then over bare ground says nothing at th
   await expect(noteOf(page)).toHaveCount(0)
 })
 
-// The keyboard twins: over the trigger, "the choice of where a port leads offers no trigger"; over the port's own card, the
+// The keyboard twins: over the trigger, the panel's choice that offers no trigger (panelWords.test.ts); over the port's own card, the
 // panel's choice left as it was.
 for (const [id, why] of [
   ['start', 'start is a trigger and takes no input. Letting go here connects nothing.'],

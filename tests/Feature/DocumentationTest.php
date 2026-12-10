@@ -656,6 +656,19 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('resources/dashboard/test-results/demo.log', $development);
         $this->assertStringContainsString('demo.log', $makefile);
 
+        // `make ui-e2e` starts eleven demos: `demo` and a `demo-<project>` for each of the ten files that write rows others read. No file waits for another; one of the ten alone is run with its own demo and `--no-deps`, which keeps `demo` from starting.
+        // Fails without: the row naming the ten demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
+        $byHand = 'export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>';
+        $this->assertStringContainsString('a `demo-<project>` for each of the ten files that write rows others read', $development);
+        $this->assertStringContainsString($byHand, $development);
+        $this->assertStringContainsString($byHand, $playwright);
+        // `make docs-shots` starts `demo` alone, as the row says, and not "as `make ui-e2e` does", which starts eleven.
+        $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the `demo` service alone and removes it again, as `make ui-e2e` does with its eleven, ', $development);
+        $this->assertStringNotContainsString('Starts the `demo` service as `make ui-e2e` does', $development);
+        $this->assertStringNotContainsString('runs once every other file has run', $development);
+        $this->assertStringNotContainsString('evaluate.spec.ts --no-deps', $development);
+        $this->assertStringContainsString('demo-journey', $makefile);
+
         // The browser workflow: on demand only, named as CONTRIBUTING.md names it, keeping what it says for 7 days.
         $this->assertFileExists($root.'/.github/workflows/browser.yml');
         $this->assertStringContainsString('gh workflow run browser.yml --ref <branch>', $development);

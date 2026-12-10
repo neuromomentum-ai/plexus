@@ -1,7 +1,7 @@
 name: browser
 
 # On demand only: a press of "Run workflow" in GitHub. Never on a push, a pull request or a schedule, so that no push
-# waits on it (the run is about 25 minutes).
+# waits on it (the run was about 25 minutes with one demo; it has not been measured again with eleven demos on a runner).
 on:
   workflow_dispatch:
 
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  # The browser tests: the demo and Playwright in the containers of docker-compose.yml, as `make ui-e2e` runs them
+  # The browser tests: the eleven demos and Playwright in the containers of docker-compose.yml, as `make ui-e2e` runs them
   # on the owner's machine, against the committed dist/, which the step `make ui-check` first proves is the build of
   # src/ (the run fails there, before the browser minutes are spent, when it is not). GitHub sets CI, which
   # playwright.config.ts reads: no focused test passes, two workers, the HTML report, a bound on the run. No retry: a
@@ -42,15 +42,15 @@ jobs:
       - name: Browser tests
         timeout-minutes: 50
         run: make ui-e2e
-      # `make ui-e2e` writes the demo's log only after the tests return; a step ended by its own bound never gets there,
-      # and the demo's container is still up, so its log is written here, as the Makefile writes it. A log the Makefile
-      # already wrote is left alone (its container is gone by then, and writing again would empty it).
-      - name: The demo's log, when the browser step failed or hung
+      # `make ui-e2e` writes the demos' logs only after the tests return; a step ended by its own bound never gets there,
+      # and the demos' containers are still up, so their logs are written here, in one file as the Makefile writes them. A
+      # log the Makefile already wrote is left alone (its containers are gone by then, and writing again would empty it).
+      - name: The demos' logs, when the browser step failed or hung
         if: failure()
         run: |
           mkdir -p resources/dashboard/test-results
-          [ -s resources/dashboard/test-results/demo.log ] || docker compose logs --no-color demo > resources/dashboard/test-results/demo.log 2>&1 || true
-      - name: Keep the report, the traces and the demo's log
+          [ -s resources/dashboard/test-results/demo.log ] || docker compose --profile browser-suite logs --no-color > resources/dashboard/test-results/demo.log 2>&1 || true
+      - name: Keep the report, the traces and the demos' logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:

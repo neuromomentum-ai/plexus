@@ -98,26 +98,38 @@ test.afterEach(async ({ page }) => {
 })
 
 test.describe('the head', () => {
-  test('at 1280 px the seven sections share one row with the brand, and Knowledge is marked on its pages', async ({ page }) => {
+  test('at 1280 px the seven sections share one row with the brand, Knowledge is marked on its pages, and the library leads to a base with focus on its heading', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await library(page)
 
-    const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-    await expect(sections).toHaveText(['Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
-    await expect(sections.filter({ hasText: 'Knowledge' })).toHaveAttribute('aria-current', 'page')
-    await expect(sections.and(page.locator('[aria-current]'))).toHaveCount(1)
-    const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus' }).boundingBox())!
-    for (const link of await sections.all()) {
-      const at = (await link.boundingBox())!
-      expect(at.y).toBeLessThanOrEqual(brand.y + brand.height)
-      expect(at.y + at.height).toBeGreaterThanOrEqual(brand.y)
-    }
+    await test.step('at 1280 px the seven sections share one row with the brand, and Knowledge is marked on its pages', async () => {
+      const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
+      await expect(sections).toHaveText(['Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+      await expect(sections.filter({ hasText: 'Knowledge' })).toHaveAttribute('aria-current', 'page')
+      await expect(sections.and(page.locator('[aria-current]'))).toHaveCount(1)
+      const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus' }).boundingBox())!
+      for (const link of await sections.all()) {
+        const at = (await link.boundingBox())!
+        expect(at.y).toBeLessThanOrEqual(brand.y + brand.height)
+        expect(at.y + at.height).toBeGreaterThanOrEqual(brand.y)
+      }
 
-    await cardOf(page, 'harbour-office').getByRole('link', { name: 'Open harbour-office' }).click()
-    await expect(page.getByRole('heading', { name: 'harbour-office', level: 1 })).toBeVisible()
-    await expect(sections.filter({ hasText: 'Knowledge' })).toHaveAttribute('aria-current', 'true')
-    await expect(sections.and(page.locator('[aria-current]'))).toHaveCount(1)
-    await expect(page).toHaveTitle('harbour-office · Plexus')
+      await cardOf(page, 'harbour-office').getByRole('link', { name: 'Open harbour-office' }).click()
+      await expect(page.getByRole('heading', { name: 'harbour-office', level: 1 })).toBeVisible()
+      await expect(sections.filter({ hasText: 'Knowledge' })).toHaveAttribute('aria-current', 'true')
+      await expect(sections.and(page.locator('[aria-current]'))).toHaveCount(1)
+      await expect(page).toHaveTitle('harbour-office · Plexus')
+    })
+
+    await test.step('leads to a base with focus on its heading', async () => {
+      // Back to the library, which the page has just left by a click: the history, not a new load.
+      await page.goBack()
+      await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
+      await cardOf(page, 'prices').getByRole('link', { name: 'Open prices' }).click()
+
+      await expect(page).toHaveURL(/\/plexus\/knowledge\/prices$/)
+      await expect(page.getByRole('heading', { name: 'prices', level: 1 })).toBeFocused()
+    })
   })
 
   test('at 375 px the seven sections wrap in two rows under the brand, as J4 draws them, each at least 44 px high', async ({ page }) => {
@@ -473,14 +485,6 @@ test.describe('the library', () => {
     await expect(page.getByText(NO_DOCUMENT, { exact: true })).toBeVisible()
     expect(asked).toEqual(['/plexus/api/knowledge/a%20b%25%23'])
   })
-
-  test('leads to a base with focus on its heading', async ({ page }) => {
-    await library(page)
-    await cardOf(page, 'prices').getByRole('link', { name: 'Open prices' }).click()
-
-    await expect(page).toHaveURL(/\/plexus\/knowledge\/prices$/)
-    await expect(page.getByRole('heading', { name: 'prices', level: 1 })).toBeFocused()
-  })
 })
 
 test.describe('one base', () => {
@@ -651,15 +655,17 @@ test.describe('one base', () => {
     await expect(page.getByText(former, { exact: true })).toHaveCount(0)
   })
 
-  for (const name of ['no-such-base', 'Not_A_Name', 'a--b', '12']) {
-    test(`${name}: the library has none of that name, and the page says so under its heading`, async ({ page }) => {
-      await page.goto(`/plexus/knowledge/${name}`)
+  test('a name the library has none of: the page says so under its heading', async ({ page }) => {
+    for (const name of ['no-such-base', 'Not_A_Name', 'a--b', '12']) {
+      await test.step(`${name}: the library has none of that name, and the page says so under its heading`, async () => {
+        await page.goto(`/plexus/knowledge/${name}`)
 
-      await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
-      await expect(page.getByRole('main').getByRole('status')).toHaveText(UNKNOWN)
-      await expect(page.getByRole('region')).toHaveCount(0)
-    })
-  }
+        await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
+        await expect(page.getByRole('main').getByRole('status')).toHaveText(UNKNOWN)
+        await expect(page.getByRole('region')).toHaveCount(0)
+      })
+    }
+  })
 
   for (const [what, address, api] of [
     ['the library', '/plexus/knowledge', '**/plexus/api/knowledge'],

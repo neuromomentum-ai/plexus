@@ -42,34 +42,36 @@ for (const width of [375, 1280]) {
       expect(await sideways(page)).toBeLessThanOrEqual(0)
     })
 
-    test('the runs list says the node a run ended at on one line', async ({ page }) => {
+    test('the runs list says the node a run ended at and names each run on one line, and so does a flow\'s latest runs', async ({ page }) => {
       await page.goto('/plexus/runs')
-      const region = page.getByRole('region', { name: 'The runs' })
-      const ended = region.locator('td.font-mono').filter({ hasText: /\w/ })
-      await expect(ended.first()).toBeVisible()
 
-      for (const cell of (await ended.all()).slice(0, 10)) {
-        expect(await lines(cell), await cell.innerText()).toBe(1)
-      }
-      expect(await sideways(page)).toBeLessThanOrEqual(0)
-    })
+      await test.step('the runs list says the node a run ended at on one line', async () => {
+        const region = page.getByRole('region', { name: 'The runs' })
+        const ended = region.locator('td.font-mono').filter({ hasText: /\w/ })
+        await expect(ended.first()).toBeVisible()
 
-    test('the runs list and a flow\'s latest runs name each run on one line', async ({ page }) => {
-      await page.goto('/plexus/runs')
-      const listed = page.getByRole('region', { name: 'The runs' }).getByRole('link', { name: /^Run \d+$/ })
-      await expect(listed.first()).toBeVisible()
+        for (const cell of (await ended.all()).slice(0, 10)) {
+          expect(await lines(cell), await cell.innerText()).toBe(1)
+        }
+        expect(await sideways(page)).toBeLessThanOrEqual(0)
+      })
 
-      for (const link of (await listed.all()).slice(0, 10)) {
-        expect(await lines(link), await link.innerText()).toBe(1)
-      }
+      await test.step('the runs list and a flow\'s latest runs name each run on one line', async () => {
+        const listed = page.getByRole('region', { name: 'The runs' }).getByRole('link', { name: /^Run \d+$/ })
+        await expect(listed.first()).toBeVisible()
 
-      await page.goto('/plexus/flows/decide/versions')
-      const latest = page.getByRole('link', { name: /^Run \d+$/ })
-      await expect(latest.first()).toBeVisible()
+        for (const link of (await listed.all()).slice(0, 10)) {
+          expect(await lines(link), await link.innerText()).toBe(1)
+        }
 
-      for (const link of await latest.all()) {
-        expect(await lines(link), await link.innerText()).toBe(1)
-      }
+        await page.goto('/plexus/flows/decide/versions')
+        const latest = page.getByRole('link', { name: /^Run \d+$/ })
+        await expect(latest.first()).toBeVisible()
+
+        for (const link of await latest.all()) {
+          expect(await lines(link), await link.innerText()).toBe(1)
+        }
+      })
     })
 
     test("an evaluation's cases name each case on one line", async ({ page }) => {

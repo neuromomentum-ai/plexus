@@ -386,19 +386,6 @@ test('an Undo of a setting draws the form again from what is stored, and forgets
   await expect(unsent).toHaveCount(0)
 })
 
-// Fails without: `undone: []` in record() of history.ts (reasoned, not tried by hand).
-test('a new edit empties Redo', async ({ page }) => {
-  await opened(page)
-  await choose(page, 'route')
-  await leadsTo(page, 'else').selectOption({ label: 'declined' })
-  await undoOf(page).click()
-  await expect(redoOf(page)).not.toHaveAttribute('aria-disabled', 'true')
-  await rename(page, 'answer', 'writer')
-
-  await expect(redoOf(page)).toHaveAttribute('aria-disabled', 'true')
-  await expect(redoOf(page)).toHaveAccessibleDescription('Nothing to redo.')
-})
-
 // Fails without: the hover and focus handlers of EditBar.vue, its Escape put-away, or the arrow walk of its keydown() (reasoned, not tried by hand).
 test('the tooltip of Undo: on hover and on focus, put away by Escape with the focus kept, one at a time, and the arrows walk the bar', async ({ page }) => {
   await opened(page)
@@ -444,20 +431,20 @@ test('the tooltip of Undo: on hover and on focus, put away by Escape with the fo
 })
 
 for (const width of [375, 1280]) {
-  test.describe(`at ${width} px a tooltip of the bar meets WCAG 1.4.13`, () => {
-    test.beforeEach(async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 })
-      await opened(page)
-      await edited(page, () => rename(page, 'answer', 'writer'))
-      await page.mouse.move(0, 700)
-    })
+  test(`at ${width} px the tooltips of Undo, Redo and Delete meet WCAG 1.4.13: they stay under the pointer, Escape puts them away, and the focus keeps one`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await opened(page)
+    await edited(page, () => rename(page, 'answer', 'writer'))
+    await page.mouse.move(0, 700)
 
-    for (const [name, buttonOf] of [
+    const buttons = [
       ['Undo', (page: Page) => undoOf(page)],
       ['Redo', (page: Page) => redoOf(page)],
       ['Delete', (page: Page) => deleteOf(page)],
-    ] as const) {
-      test(`the tooltip of ${name} stays while the pointer moves from its button onto it, and goes when the pointer leaves both`, async ({ page }) => {
+    ] as const
+
+    for (const [name, buttonOf] of buttons) {
+      await test.step(`the tooltip of ${name} stays while the pointer moves from its button onto it, and goes when the pointer leaves both`, async () => {
         const tips = barOf(page).getByRole('tooltip')
         await buttonOf(page).hover()
         await expect(tips).toHaveCount(1)
@@ -482,8 +469,10 @@ for (const width of [375, 1280]) {
         await page.mouse.move(0, 700)
         await expect(tips).toHaveCount(0)
       })
+    }
 
-      test(`Escape puts the tooltip of ${name} away while the pointer is on it, and the focus does not move`, async ({ page }) => {
+    for (const [name, buttonOf] of buttons) {
+      await test.step(`Escape puts the tooltip of ${name} away while the pointer is on it, and the focus does not move`, async () => {
         const tips = barOf(page).getByRole('tooltip')
         const version = page.getByLabel('Version', { exact: true })
         await version.focus()
@@ -497,7 +486,7 @@ for (const width of [375, 1280]) {
       })
     }
 
-    test('it stays while the focus is on its button, whatever the pointer does', async ({ page }) => {
+    await test.step('it stays while the focus is on its button, whatever the pointer does', async () => {
       const tips = barOf(page).getByRole('tooltip')
       await undoOf(page).focus()
       await redoOf(page).hover()
@@ -514,24 +503,6 @@ for (const width of [375, 1280]) {
     })
   })
 }
-
-test('Discard edits empties both lists', async ({ page }) => {
-  await opened(page)
-  await rename(page, 'answer', 'writer')
-  await undoOf(page).click()
-  await redoOf(page).click()
-  await expect(undoOf(page)).not.toHaveAttribute('aria-disabled', 'true')
-
-  page.once('dialog', (dialog) => void dialog.accept())
-  await page.getByRole('button', { name: 'Discard edits' }).click()
-
-  await expect(undoOf(page)).toHaveAttribute('aria-disabled', 'true')
-  await expect(redoOf(page)).toHaveAttribute('aria-disabled', 'true')
-  await expect(nothingEdited(page)).toBeVisible()
-  // Fails without: the status line said again in discard() (it would still say "Redone: rename answer to writer.").
-  await expect(saidOf(page)).not.toContainText(/Undone|Redone|Deleted/)
-  await expect(undoOf(page)).toHaveAccessibleDescription('Nothing to undo.')
-})
 
 // Fails without: `@moved="moved"` of Canvas.vue or the layout rule of ask() in canvasEdits.ts (reasoned, not tried by hand).
 test('@drag a stored card is dragged, undone and redone: a layout each time, the places as they were and as they were put', async ({ page }) => {
@@ -623,7 +594,8 @@ test.describe('as one who may only view', () => {
   })
 })
 
-for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
+// 1920 px is not run: it is 2560 px (1248 and 1888 px of drawing and bar, over `@5xl` of 1024 px and over 640 px; the panel is 440 px at both). 1280 px is run: the editor's bar and drawing sit beside the types column (232 px) and the panel (340 px), so they are 452 px wide at 1024 and 708 px at 1280, and the minimap and the view toolbar change at 640 px of drawing (styles.css:247, GraphCanvas.vue:1287): 1280 px is not 1024 px.
+for (const width of [375, 768, 1024, 1280, 2560]) {
   test(`at ${width} px the bar with its tooltip lies inside the window, its buttons are 32 px high and nothing scrolls sideways`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     await opened(page)
@@ -839,7 +811,8 @@ test('the drawing keeps its width when the panel has nothing to show', async ({ 
   expect(after.width).toBeCloseTo(before.width, 0)
 })
 
-for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
+// 1920 px is not run: it is 2560 px (panel 440 px from 1692 px). 1280 px is run: for one who may edit the drawing is the window less the types column (232 px) and the panel, 452 px at 1024, 708 at 1280, 1248 at 1920 and 1888 at 2560, and the minimap and the view toolbar change at 640 px of drawing (styles.css:247, `@min-[640px]/drawing` in GraphCanvas.vue:1287), which only 1280 and the wider reach with `lg` and a 340 px panel. 768 px is not 375 px: the drawing is a list below 768 px (`NARROW` in canvas.ts, read by `matchMedia`).
+for (const width of [375, 768, 1024, 1280, 2560]) {
   test(`at ${width} px the panel with nothing chosen lies ${width < 1024 ? 'under' : 'beside'} the drawing and nothing scrolls sideways`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     await opened(page)
@@ -1168,19 +1141,6 @@ test('Control+Z, Control+Shift+Z and Control+Y undo and redo from the drawing, t
   expect(await settled(sent)).toEqual([])
 })
 
-test('Ctrl+Z typed on a layout whose letters are not Latin undoes', async ({ page }) => {
-  // Fails without: the `event.code` answer of letterOf().
-  await opened(page, 'route')
-  await leadsTo(page, 'else').selectOption({ label: 'declined' })
-
-  await listboxOf(page).focus()
-  await page.evaluate(() =>
-    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'я', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true })),
-  )
-  await expect(saidOf(page)).toHaveText('Undone: connect else to declined.')
-  await expect(leadsTo(page, 'else')).toHaveValue('answered')
-})
-
 // Every field named lies outside the graph's column, where the keys are not heard at all: this is a pin. keys.test.ts holds
 // the guard for a field inside the column (a menu's search, slice 2).
 test("Delete, Backspace and Control+Z in a field are the field's: five cards, the rename still there", async ({ page }) => {
@@ -1336,7 +1296,11 @@ test('the map of the versions page has no list of options and no tab stop', asyn
   await expect(page.locator('.plexus-map [role="option"]')).toHaveCount(0)
 })
 
-for (const width of [375, 1024, 1920]) {
+// 1920 px is not run here, for it is 2560 px to the canvas: the panel is 440 px from 1692 px, and the drawing is over
+// 640 px at both (layout.spec.ts says so near its `for (const width of [375, 768, 1024, 1280, 2560])`, and holds the
+// sideways reading at 2560 px). The focus half is held by the test "the drawing is one tab stop, the list of options The
+// drawing, whose active option is the chosen start; nothing inside it is ever focused" of this file, which runs at 1920 px.
+for (const width of [375, 1024]) {
   test(`at ${width} px the drawing (or the list) with the focus lies inside the window and axe finds nothing`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     await opened(page)

@@ -160,53 +160,137 @@ async function insideViewport(page: Page, element: Locator): Promise<void> {
 const shownChoice = (select: Locator) => select.evaluate((element) => (element as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? '')
 
 test.describe('a right-click on route', () => {
-  // Fails without: `@node-context-menu` of GraphCanvas.vue, its preventDefault, or the ContextMenu of Canvas.vue (tried: with the
-  // emit taken out of the handler, the menu is not found).
-  test('opens the menu Node route: its items in order, the focus on Open settings, route chosen, inside the viewport, the browser\'s menu not shown', async ({ page }) => {
+  test('opens the menu Node route and it works as a menu does: its items, its focus, its keys, what it opens and what closes it', async ({ page }) => {
     await opened(page)
-    const prevented = await watchContextMenu(page)
 
-    await rightClick(page, 'route')
-    const menu = menuOf(page, 'Node route')
-    await expect(menu).toBeVisible()
-    await expect(menu).toHaveAttribute('aria-orientation', 'vertical')
-    const parts = await menu.locator('[role="menuitem"], [role="separator"]').evaluateAll((all) =>
-      all.map((one) => (one.getAttribute('role') === 'separator' ? '—' : (one.querySelector('[data-words]')?.textContent ?? '').trim())),
-    )
-    expect(parts).toEqual(['Open settings', 'Rename', '—', 'Copy', 'Paste', 'Duplicate', '—', 'Disconnect all', 'Delete'])
-    await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
-    await expect(saidOf(page)).toHaveText('route chosen')
-    await expect(headingOf(page, 'route')).toBeVisible()
-    await insideViewport(page, menu)
-    expect(await prevented()).toBe(true)
+    // Fails without: `@node-context-menu` of GraphCanvas.vue, its preventDefault, or the ContextMenu of Canvas.vue (tried: with the
+    // emit taken out of the handler, the menu is not found).
+    await test.step('opens the menu Node route: its items in order, the focus on Open settings, route chosen, inside the viewport, the browser\'s menu not shown', async () => {
+      const prevented = await watchContextMenu(page)
 
-    // The key beside an item is for the eye, said by aria-keyshortcuts and not in its name.
-    await expect(itemOf(page, 'Node route', 'Rename')).toHaveAttribute('aria-keyshortcuts', 'F2')
-    await expect(itemOf(page, 'Node route', 'Duplicate')).toHaveAttribute('aria-keyshortcuts', 'Control+D')
-    await expect(itemOf(page, 'Node route', 'Delete')).toHaveAttribute('aria-keyshortcuts', 'Delete')
-    await scan(page)
-  })
+      await rightClick(page, 'route')
+      const menu = menuOf(page, 'Node route')
+      await expect(menu).toBeVisible()
+      await expect(menu).toHaveAttribute('aria-orientation', 'vertical')
+      const parts = await menu.locator('[role="menuitem"], [role="separator"]').evaluateAll((all) =>
+        all.map((one) => (one.getAttribute('role') === 'separator' ? '—' : (one.querySelector('[data-words]')?.textContent ?? '').trim())),
+      )
+      expect(parts).toEqual(['Open settings', 'Rename', '—', 'Copy', 'Paste', 'Duplicate', '—', 'Disconnect all', 'Delete'])
+      await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
+      await expect(saidOf(page)).toHaveText('route chosen')
+      await expect(headingOf(page, 'route')).toBeVisible()
+      await insideViewport(page, menu)
+      expect(await prevented()).toBe(true)
 
-  // Fails without: `choose(id)` for the action `open` in Canvas.vue (reasoned, not tried by hand).
-  test('Open settings puts the focus on the panel\'s heading', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    await itemOf(page, 'Node route', 'Open settings').click()
+      // The key beside an item is for the eye, said by aria-keyshortcuts and not in its name.
+      await expect(itemOf(page, 'Node route', 'Rename')).toHaveAttribute('aria-keyshortcuts', 'F2')
+      await expect(itemOf(page, 'Node route', 'Duplicate')).toHaveAttribute('aria-keyshortcuts', 'Control+D')
+      await expect(itemOf(page, 'Node route', 'Delete')).toHaveAttribute('aria-keyshortcuts', 'Delete')
+      await scan(page)
+    })
 
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(headingOf(page, 'route')).toBeFocused()
-  })
+    // Fails without: the item's `focus:outline-2` in ContextMenu.vue (the item focused after a right-click is not :focus-visible, so it
+    // was drawn by its tint alone, the hovered item's look).
+    await test.step('the focused item is ringed, and an item under the pointer only tinted', async () => {
+      await rightClick(page, 'route')
+      const focused = itemOf(page, 'Node route', 'Open settings')
+      const hovered = itemOf(page, 'Node route', 'Rename')
+      await expect(focused).toBeFocused()
 
-  // Fails without: the `select()` of the id field after `panel.focusId()` in Canvas.vue (tried: the field is focused with nothing selected).
-  test('Rename puts the focus in the field Id with its whole text selected', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    await itemOf(page, 'Node route', 'Rename').click()
+      await hovered.hover()
+      const look = (item: Locator) => item.evaluate((element) => ({ outline: getComputedStyle(element).outlineStyle, tint: getComputedStyle(element).backgroundColor }))
+      const [ringed, tinted] = [await look(focused), await look(hovered)]
 
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(idField(page)).toBeFocused()
-    await expect(idField(page)).toHaveValue('route')
-    expect(await idField(page).evaluate((field) => [(field as HTMLInputElement).selectionStart, (field as HTMLInputElement).selectionEnd])).toEqual([0, 'route'.length])
+      expect(ringed.outline).toBe('solid')
+      expect(tinted.outline).toBe('none')
+      expect(tinted.tint).not.toBe(ringed.tint)
+      await expect(focused).toBeFocused()
+    })
+
+    // Fails without: keepFocus() on the box's mousedown in ContextMenu.vue (the press drops the focus to the body, and the menu then
+    // hears no key).
+    await test.step('a press on a separator or on the menu\'s padding keeps the focus in the menu, which still hears its keys', async () => {
+      await rightClick(page, 'route')
+      const menu = menuOf(page, 'Node route')
+      await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
+
+      await menu.getByRole('separator').first().click()
+      await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
+      const box = (await menu.locator('xpath=..').boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + 2)
+      await expect(menu).toBeVisible()
+      await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
+
+      await page.keyboard.press('ArrowDown')
+      await expect(itemOf(page, 'Node route', 'Rename')).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(listboxOf(page)).toBeFocused()
+    })
+
+    // A pin of where the menu stands: it is teleported to the body, outside the graph's column, whose keys are never heard there
+    // (the menu does not take Delete itself, and `keyTargetOf`'s `[role="menu"]` is a second fence).
+    await test.step('Delete pressed inside the menu deletes nothing', async () => {
+      await rightClick(page, 'route')
+      await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
+
+      await page.keyboard.press('Delete')
+      await expect(cards(page)).toHaveCount(5)
+      await expect(saidOf(page)).toHaveText('route chosen')
+    })
+
+    // Fails without: `choose(id)` for the action `open` in Canvas.vue (reasoned, not tried by hand).
+    await test.step('Open settings puts the focus on the panel\'s heading', async () => {
+      await rightClick(page, 'route')
+      await itemOf(page, 'Node route', 'Open settings').click()
+
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(headingOf(page, 'route')).toBeFocused()
+    })
+
+    // Fails without: the `select()` of the id field after `panel.focusId()` in Canvas.vue (tried: the field is focused with nothing selected).
+    await test.step('Rename puts the focus in the field Id with its whole text selected', async () => {
+      await rightClick(page, 'route')
+      await itemOf(page, 'Node route', 'Rename').click()
+
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(idField(page)).toBeFocused()
+      await expect(idField(page)).toHaveValue('route')
+      expect(await idField(page).evaluate((field) => [(field as HTMLInputElement).selectionStart, (field as HTMLInputElement).selectionEnd])).toEqual([0, 'route'.length])
+    })
+
+    // Fails without: the `wheel` listener of ContextMenu.vue (the menu stays where it was placed while the cards zoom away from it).
+    await test.step('a wheel over the drawing, which zooms it, closes the menu and gives the focus back to the drawing with route active', async () => {
+      await rightClick(page, 'route')
+      await expect(menuOf(page, 'Node route')).toBeVisible()
+      const point = await emptyPoint(page, 16)
+
+      await page.mouse.move(point.x, point.y)
+      await page.mouse.wheel(0, -200)
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(listboxOf(page)).toBeFocused()
+      await activeIs(page, 'route')
+    })
+
+    // Fails without: the `pointerdown` outside listener of ContextMenu.vue (reasoned, not tried by hand).
+    await test.step('a press outside closes it and leaves the focus where the press put it', async () => {
+      await rightClick(page, 'route')
+      await expect(menuOf(page, 'Node route')).toBeVisible()
+
+      await page.getByLabel('Version', { exact: true }).click()
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(page.getByLabel('Version', { exact: true })).toBeFocused()
+    })
+
+    // Fails without: the `resize` listener of ContextMenu.vue.
+    await test.step('a resize of the window closes the menu and gives the focus back to the drawing', async () => {
+      await rightClick(page, 'route')
+      await expect(menuOf(page, 'Node route')).toBeVisible()
+
+      await page.setViewportSize({ width: 1600, height: 900 })
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(listboxOf(page)).toBeFocused()
+    })
   })
 
   // Fails without: `focusDrawing()` after a duplicate from the menu in duplicateNode() of Canvas.vue (tried by hand: the listbox is not
@@ -264,21 +348,10 @@ test.describe('a right-click on route', () => {
 
     await expect(anyMenu(page)).toHaveCount(0)
     await expect(cardOf(page, 'route')).toHaveCount(0)
-    await expect(saidOf(page)).toHaveText(/^Deleted route and its 3 connections\./)
+    // Fails without: the no-readers clause of deletedWords() in editWords.ts (tried by hand with a clause said for no readers: the sentence has a part more).
+    await expect(saidOf(page)).toHaveText('Deleted route and its 3 connections. Ctrl+Z brings it back.')
     await expect(listboxOf(page)).toBeFocused()
     await activeIs(page, 'declined')
-  })
-
-  // A pin of where the menu stands: it is teleported to the body, outside the graph's column, whose keys are never heard there
-  // (the menu does not take Delete itself, and `keyTargetOf`'s `[role="menu"]` is a second fence).
-  test('Delete pressed inside the menu deletes nothing', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
-
-    await page.keyboard.press('Delete')
-    await expect(cards(page)).toHaveCount(5)
-    await expect(saidOf(page)).toHaveText('route chosen')
   })
 
   // Fails without: the watch of the version's id in Canvas.vue that closes the menu (the page stays the same Canvas.vue, and a node
@@ -305,83 +378,6 @@ test.describe('a right-click on route', () => {
     await expect(heading).toContainText('version 2')
     await expect(cardOf(page, shared!)).toBeVisible()
     await expect(anyMenu(page)).toHaveCount(0)
-  })
-
-  // Fails without: the item's `focus:outline-2` in ContextMenu.vue (the item focused after a right-click is not :focus-visible, so it
-  // was drawn by its tint alone, the hovered item's look).
-  test('the focused item is ringed, and an item under the pointer only tinted', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    const focused = itemOf(page, 'Node route', 'Open settings')
-    const hovered = itemOf(page, 'Node route', 'Rename')
-    await expect(focused).toBeFocused()
-
-    await hovered.hover()
-    const look = (item: Locator) => item.evaluate((element) => ({ outline: getComputedStyle(element).outlineStyle, tint: getComputedStyle(element).backgroundColor }))
-    const [ringed, tinted] = [await look(focused), await look(hovered)]
-
-    expect(ringed.outline).toBe('solid')
-    expect(tinted.outline).toBe('none')
-    expect(tinted.tint).not.toBe(ringed.tint)
-    await expect(focused).toBeFocused()
-  })
-
-  // Fails without: keepFocus() on the box's mousedown in ContextMenu.vue (the press drops the focus to the body, and the menu then
-  // hears no key).
-  test('a press on a separator or on the menu\'s padding keeps the focus in the menu, which still hears its keys', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    const menu = menuOf(page, 'Node route')
-    await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
-
-    await menu.getByRole('separator').first().click()
-    await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
-    const box = (await menu.locator('xpath=..').boundingBox())!
-    await page.mouse.click(box.x + box.width / 2, box.y + 2)
-    await expect(menu).toBeVisible()
-    await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
-
-    await page.keyboard.press('ArrowDown')
-    await expect(itemOf(page, 'Node route', 'Rename')).toBeFocused()
-    await page.keyboard.press('Escape')
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(listboxOf(page)).toBeFocused()
-  })
-
-  // Fails without: the `wheel` listener of ContextMenu.vue (the menu stays where it was placed while the cards zoom away from it).
-  test('a wheel over the drawing, which zooms it, closes the menu and gives the focus back to the drawing with route active', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    await expect(menuOf(page, 'Node route')).toBeVisible()
-    const point = await emptyPoint(page, 16)
-
-    await page.mouse.move(point.x, point.y)
-    await page.mouse.wheel(0, -200)
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(listboxOf(page)).toBeFocused()
-    await activeIs(page, 'route')
-  })
-
-  // Fails without: the `resize` listener of ContextMenu.vue.
-  test('a resize of the window closes the menu and gives the focus back to the drawing', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    await expect(menuOf(page, 'Node route')).toBeVisible()
-
-    await page.setViewportSize({ width: 1600, height: 900 })
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(listboxOf(page)).toBeFocused()
-  })
-
-  // Fails without: the `pointerdown` outside listener of ContextMenu.vue (reasoned, not tried by hand).
-  test('a press outside closes it and leaves the focus where the press put it', async ({ page }) => {
-    await opened(page)
-    await rightClick(page, 'route')
-    await expect(menuOf(page, 'Node route')).toBeVisible()
-
-    await page.getByLabel('Version', { exact: true }).click()
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(page.getByLabel('Version', { exact: true })).toBeFocused()
   })
 })
 
@@ -1002,29 +998,163 @@ async function groundMenu(page: Page, near?: number): Promise<{ x: number; y: nu
 }
 
 test.describe('the canvas\'s menu', () => {
-  // Fails without: the `kind === 'canvas'` branch of openMenu() in Canvas.vue, or its CanvasMenu (tried: no menu Canvas is found).
-  test('a right-click on bare ground opens it: the field Add a node here focused, the types found, Fit to view and Tidy up, and axe passes', async ({ page }) => {
+  test('a right-click on bare ground opens the canvas\'s menu and it works as a menu does: its search, its keys, its wheel and its way out', async ({ page }) => {
     await opened(page)
-    const prevented = await watchContextMenu(page)
-    await groundMenu(page)
-    expect(await prevented()).toBe(true)
 
-    const search = searchOf(page)
-    await expect(search).toBeFocused()
-    await expect(search).toHaveAttribute('type', 'search')
-    await expect(search).toHaveAttribute('placeholder', 'Search node types')
-    await expect(search).toHaveAttribute('aria-expanded', 'true')
-    await expect(search).toHaveAttribute('aria-autocomplete', 'list')
-    await expect(search).toHaveAttribute('aria-controls', (await foundOf(page).getAttribute('id'))!)
-    await expect(foundOf(page).getByRole('option').first()).toBeVisible()
-    // The first type found is the active one.
-    await expect(search).toHaveAttribute('aria-activedescendant', (await foundOf(page).getByRole('option').first().getAttribute('id'))!)
-    await expect(foundOf(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+    // Fails without: the `kind === 'canvas'` branch of openMenu() in Canvas.vue, or its CanvasMenu (tried: no menu Canvas is found).
+    await test.step('a right-click on bare ground opens it: the field Add a node here focused, the types found, Fit to view and Tidy up, and axe passes', async () => {
+      const prevented = await watchContextMenu(page)
+      await groundMenu(page)
+      expect(await prevented()).toBe(true)
 
-    // Paste stands first since slice 4, inert with nothing copied (canvas-clipboard.spec.ts tests it).
-    await expect(menuOf(page, 'Canvas').getByRole('menuitem')).toHaveText([/^Paste\s*Nothing is copied yet\.\s*Ctrl\+V$/, 'Fit to view', 'Tidy up'])
-    await insideViewport(page, menuOf(page, 'Canvas'))
-    await scan(page)
+      const search = searchOf(page)
+      await expect(search).toBeFocused()
+      await expect(search).toHaveAttribute('type', 'search')
+      await expect(search).toHaveAttribute('placeholder', 'Search node types')
+      await expect(search).toHaveAttribute('aria-expanded', 'true')
+      await expect(search).toHaveAttribute('aria-autocomplete', 'list')
+      await expect(search).toHaveAttribute('aria-controls', (await foundOf(page).getAttribute('id'))!)
+      await expect(foundOf(page).getByRole('option').first()).toBeVisible()
+      // The first type found is the active one.
+      await expect(search).toHaveAttribute('aria-activedescendant', (await foundOf(page).getByRole('option').first().getAttribute('id'))!)
+      await expect(foundOf(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+
+      // Paste stands first since slice 4, inert with nothing copied (canvas-clipboard.spec.ts tests it).
+      await expect(menuOf(page, 'Canvas').getByRole('menuitem')).toHaveText([/^Paste\s*Nothing is copied yet\.\s*Ctrl\+V$/, 'Fit to view', 'Tidy up'])
+      await insideViewport(page, menuOf(page, 'Canvas'))
+      await scan(page)
+    })
+
+    // Fails without: the active option's ring (`outline-2 … outline-ink` while `searching`) in CanvasMenu.vue (the active type was drawn
+    // by its tint alone, as the type under the pointer is); and `searching` (then Fit to view and the active type are both ringed).
+    await test.step('the active type is ringed while the search has the focus, a type under the pointer only tinted; on Fit to view only it is ringed', async () => {
+      await groundMenu(page)
+      const options = foundOf(page).getByRole('option')
+      const look = (element: Locator) => element.evaluate((one) => ({ outline: getComputedStyle(one).outlineStyle, tint: getComputedStyle(one).backgroundColor }))
+      await expect(options.first()).toHaveAttribute('aria-selected', 'true')
+
+      await options.nth(1).hover()
+      const [active, under] = [await look(options.first()), await look(options.nth(1))]
+      expect(active.outline).toBe('solid')
+      expect(under.outline).toBe('none')
+      expect(under.tint).not.toBe(active.tint)
+      await expect(searchOf(page)).toBeFocused()
+
+      await page.keyboard.press('Tab')
+      await expect(itemOf(page, 'Canvas', 'Fit to view')).toBeFocused()
+      expect((await look(itemOf(page, 'Canvas', 'Fit to view'))).outline).toBe('solid')
+      expect((await look(options.first())).outline).toBe('none')
+    })
+
+    // Fails without: the field's exception in browserMenu() of ContextMenu.vue (then the search's right-click is default-prevented and
+    // Paste is not offered). The menu's own right-click is still prevented.
+    await test.step('a right-click on the search keeps the browser\'s menu, with Paste; on an item it is not shown', async () => {
+      await groundMenu(page)
+      const prevented = await watchContextMenu(page)
+
+      await searchOf(page).click({ button: 'right' })
+      expect(await prevented()).toBe(false)
+      await expect(menuOf(page, 'Canvas')).toBeVisible()
+
+      await itemOf(page, 'Canvas', 'Fit to view').click({ button: 'right' })
+      expect(await prevented()).toBe(true)
+      await expect(menuOf(page, 'Canvas')).toBeVisible()
+    })
+
+    // Fails without: the walk of the field's keydown in CanvasMenu.vue (tried: ArrowDown leaves the first type active); the Tab of a field
+    // before the menu in ContextMenu.vue (tried: Fit to view is not focused); the Shift+Tab of its first item (tried: the menu closes).
+    // The Escape is a pin of the `canvas` branch of giveBack() in Canvas.vue (tried: it still passes, since the right-click's press has
+    // already put the focus on the drawing, which is the opener given back).
+    await test.step('the arrows walk the types and wrap; Tab reaches Fit to view, Shift+Tab comes back; Escape gives the focus to the drawing', async () => {
+      await groundMenu(page)
+      const search = searchOf(page)
+      const options = foundOf(page).getByRole('option')
+      const count = await options.count()
+      const idOf = async (index: number) => (await options.nth(index).getAttribute('id'))!
+
+      expect(count).toBeGreaterThan(1)
+      await expect(search).toHaveAttribute('aria-activedescendant', await idOf(0))
+      await page.keyboard.press('ArrowDown')
+      await expect(search).toHaveAttribute('aria-activedescendant', await idOf(1))
+      await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true')
+      await expect(options.nth(0)).toHaveAttribute('aria-selected', 'false')
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('ArrowUp')
+      await expect(search).toHaveAttribute('aria-activedescendant', await idOf(count - 1))
+      await page.keyboard.press('ArrowDown')
+      await expect(search).toHaveAttribute('aria-activedescendant', await idOf(0))
+      await expect(search).toBeFocused()
+      // The options are not in the Tab order.
+      for (const tabindex of await options.evaluateAll((all) => all.map((one) => one.getAttribute('tabindex')))) {
+        expect(tabindex === null || Number(tabindex) < 0).toBe(true)
+      }
+
+      await page.keyboard.press('Tab')
+      await expect(itemOf(page, 'Canvas', 'Fit to view')).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(search).toBeFocused()
+
+      await page.keyboard.press('Escape')
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(listboxOf(page)).toBeFocused()
+      await expect(cards(page)).toHaveCount(5)
+    })
+
+    // A pin: the menu is teleported to the body, outside the graph's column, where its keys are not heard at all.
+    await test.step('Delete, F2, Ctrl+D and Ctrl+Z typed in the search change nothing of the graph', async () => {
+      await groundMenu(page)
+      await expect(saidOf(page)).toHaveText('start chosen')
+
+      for (const key of ['Delete', 'F2', 'Control+d', 'Control+z']) {
+        await searchOf(page).focus()
+        await page.keyboard.press(key)
+        await expect(cards(page)).toHaveCount(5)
+        await expect(saidOf(page)).toHaveText('start chosen')
+        await expect(undoOf(page)).toHaveAttribute('aria-disabled', 'true')
+      }
+    })
+
+    // Fails without: the status of CanvasMenu.vue (tried: no status says so).
+    // The scan is a pin (it passed at once): an empty listbox under an expanded combobox, where axe judges `aria-required-children`.
+    await test.step('with nothing found the list is empty and a status says No type is named so., and axe passes', async () => {
+      await groundMenu(page)
+
+      await searchOf(page).fill('nothing-is-named-so')
+      await expect(foundOf(page).getByRole('option')).toHaveCount(0)
+      await expect(menuOf(page, 'Canvas').locator('xpath=..').getByRole('status')).toHaveText('No type is named so.')
+      await expect(searchOf(page)).not.toHaveAttribute('aria-activedescendant')
+      await scan(page)
+      await page.keyboard.press('Enter')
+      await expect(cards(page)).toHaveCount(5)
+      await expect(menuOf(page, 'Canvas')).toBeVisible()
+    })
+
+    // Fails without: the `beyond()` of moved() in ContextMenu.vue (then a wheel over the types' own list closes the menu too).
+    await test.step('a wheel over the types found scrolls them and leaves the menu open; a wheel over the drawing closes it', async () => {
+      const point = await groundMenu(page)
+      const found = (await foundOf(page).boundingBox())!
+
+      await page.mouse.move(found.x + found.width / 2, found.y + found.height / 2)
+      await page.mouse.wheel(0, 120)
+      await expect.poll(() => foundOf(page).evaluate((list) => list.scrollTop)).toBeGreaterThan(0)
+      await expect(menuOf(page, 'Canvas')).toBeVisible()
+      await expect(searchOf(page)).toBeFocused()
+
+      await page.mouse.move(point.x, point.y)
+      await page.mouse.wheel(0, -200)
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(listboxOf(page)).toBeFocused()
+    })
+
+    // Fails without: the Shift+Tab of a field before the menu in ContextMenu.vue, which closes it (tried: the menu stays open).
+    await test.step('Shift+Tab from the search closes the menu, as Tab from an item does, and the drawing has the focus', async () => {
+      await groundMenu(page)
+      await expect(searchOf(page)).toBeFocused()
+
+      await page.keyboard.press('Shift+Tab')
+      await expect(anyMenu(page)).toHaveCount(0)
+      await expect(listboxOf(page)).toBeFocused()
+    })
   })
 
   // Fails without: `edits.add(type, placeAdded(…, point))` of addAt() in Canvas.vue (tried: with the drawing's middle given for the
@@ -1070,144 +1200,6 @@ test.describe('the canvas\'s menu', () => {
     await foundOf(page).getByRole('option', { name: 'Agent', exact: true }).click()
     await expect(anyMenu(page)).toHaveCount(0)
     await expect(saidOf(page)).toHaveText(/^agent\S* chosen$/)
-  })
-
-  // Fails without: the walk of the field's keydown in CanvasMenu.vue (tried: ArrowDown leaves the first type active); the Tab of a field
-  // before the menu in ContextMenu.vue (tried: Fit to view is not focused); the Shift+Tab of its first item (tried: the menu closes).
-  // The Escape is a pin of the `canvas` branch of giveBack() in Canvas.vue (tried: it still passes, since the right-click's press has
-  // already put the focus on the drawing, which is the opener given back).
-  test('the arrows walk the types and wrap; Tab reaches Fit to view, Shift+Tab comes back; Escape gives the focus to the drawing', async ({ page }) => {
-    await opened(page)
-    await groundMenu(page)
-    const search = searchOf(page)
-    const options = foundOf(page).getByRole('option')
-    const count = await options.count()
-    const idOf = async (index: number) => (await options.nth(index).getAttribute('id'))!
-
-    expect(count).toBeGreaterThan(1)
-    await expect(search).toHaveAttribute('aria-activedescendant', await idOf(0))
-    await page.keyboard.press('ArrowDown')
-    await expect(search).toHaveAttribute('aria-activedescendant', await idOf(1))
-    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true')
-    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'false')
-    await page.keyboard.press('ArrowUp')
-    await page.keyboard.press('ArrowUp')
-    await expect(search).toHaveAttribute('aria-activedescendant', await idOf(count - 1))
-    await page.keyboard.press('ArrowDown')
-    await expect(search).toHaveAttribute('aria-activedescendant', await idOf(0))
-    await expect(search).toBeFocused()
-    // The options are not in the Tab order.
-    for (const tabindex of await options.evaluateAll((all) => all.map((one) => one.getAttribute('tabindex')))) {
-      expect(tabindex === null || Number(tabindex) < 0).toBe(true)
-    }
-
-    await page.keyboard.press('Tab')
-    await expect(itemOf(page, 'Canvas', 'Fit to view')).toBeFocused()
-    await page.keyboard.press('Shift+Tab')
-    await expect(search).toBeFocused()
-
-    await page.keyboard.press('Escape')
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(listboxOf(page)).toBeFocused()
-    await expect(cards(page)).toHaveCount(5)
-  })
-
-  // Fails without: the active option's ring (`outline-2 … outline-ink` while `searching`) in CanvasMenu.vue (the active type was drawn
-  // by its tint alone, as the type under the pointer is); and `searching` (then Fit to view and the active type are both ringed).
-  test('the active type is ringed while the search has the focus, a type under the pointer only tinted; on Fit to view only it is ringed', async ({ page }) => {
-    await opened(page)
-    await groundMenu(page)
-    const options = foundOf(page).getByRole('option')
-    const look = (element: Locator) => element.evaluate((one) => ({ outline: getComputedStyle(one).outlineStyle, tint: getComputedStyle(one).backgroundColor }))
-    await expect(options.first()).toHaveAttribute('aria-selected', 'true')
-
-    await options.nth(1).hover()
-    const [active, under] = [await look(options.first()), await look(options.nth(1))]
-    expect(active.outline).toBe('solid')
-    expect(under.outline).toBe('none')
-    expect(under.tint).not.toBe(active.tint)
-    await expect(searchOf(page)).toBeFocused()
-
-    await page.keyboard.press('Tab')
-    await expect(itemOf(page, 'Canvas', 'Fit to view')).toBeFocused()
-    expect((await look(itemOf(page, 'Canvas', 'Fit to view'))).outline).toBe('solid')
-    expect((await look(options.first())).outline).toBe('none')
-  })
-
-  // Fails without: the field's exception in browserMenu() of ContextMenu.vue (then the search's right-click is default-prevented and
-  // Paste is not offered). The menu's own right-click is still prevented.
-  test('a right-click on the search keeps the browser\'s menu, with Paste; on an item it is not shown', async ({ page }) => {
-    await opened(page)
-    await groundMenu(page)
-    const prevented = await watchContextMenu(page)
-
-    await searchOf(page).click({ button: 'right' })
-    expect(await prevented()).toBe(false)
-    await expect(menuOf(page, 'Canvas')).toBeVisible()
-
-    await itemOf(page, 'Canvas', 'Fit to view').click({ button: 'right' })
-    expect(await prevented()).toBe(true)
-    await expect(menuOf(page, 'Canvas')).toBeVisible()
-  })
-
-  // Fails without: the `beyond()` of moved() in ContextMenu.vue (then a wheel over the types' own list closes the menu too).
-  test('a wheel over the types found scrolls them and leaves the menu open; a wheel over the drawing closes it', async ({ page }) => {
-    await opened(page)
-    const point = await groundMenu(page)
-    const found = (await foundOf(page).boundingBox())!
-
-    await page.mouse.move(found.x + found.width / 2, found.y + found.height / 2)
-    await page.mouse.wheel(0, 120)
-    await expect.poll(() => foundOf(page).evaluate((list) => list.scrollTop)).toBeGreaterThan(0)
-    await expect(menuOf(page, 'Canvas')).toBeVisible()
-    await expect(searchOf(page)).toBeFocused()
-
-    await page.mouse.move(point.x, point.y)
-    await page.mouse.wheel(0, -200)
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(listboxOf(page)).toBeFocused()
-  })
-
-  // Fails without: the Shift+Tab of a field before the menu in ContextMenu.vue, which closes it (tried: the menu stays open).
-  test('Shift+Tab from the search closes the menu, as Tab from an item does, and the drawing has the focus', async ({ page }) => {
-    await opened(page)
-    await groundMenu(page)
-    await expect(searchOf(page)).toBeFocused()
-
-    await page.keyboard.press('Shift+Tab')
-    await expect(anyMenu(page)).toHaveCount(0)
-    await expect(listboxOf(page)).toBeFocused()
-  })
-
-  // Fails without: the status of CanvasMenu.vue (tried: no status says so).
-  // The scan is a pin (it passed at once): an empty listbox under an expanded combobox, where axe judges `aria-required-children`.
-  test('with nothing found the list is empty and a status says No type is named so., and axe passes', async ({ page }) => {
-    await opened(page)
-    await groundMenu(page)
-
-    await searchOf(page).fill('nothing-is-named-so')
-    await expect(foundOf(page).getByRole('option')).toHaveCount(0)
-    await expect(menuOf(page, 'Canvas').locator('xpath=..').getByRole('status')).toHaveText('No type is named so.')
-    await expect(searchOf(page)).not.toHaveAttribute('aria-activedescendant')
-    await scan(page)
-    await page.keyboard.press('Enter')
-    await expect(cards(page)).toHaveCount(5)
-    await expect(menuOf(page, 'Canvas')).toBeVisible()
-  })
-
-  // A pin: the menu is teleported to the body, outside the graph's column, where its keys are not heard at all.
-  test('Delete, F2, Ctrl+D and Ctrl+Z typed in the search change nothing of the graph', async ({ page }) => {
-    await opened(page)
-    await groundMenu(page)
-    await expect(saidOf(page)).toHaveText('start chosen')
-
-    for (const key of ['Delete', 'F2', 'Control+d', 'Control+z']) {
-      await searchOf(page).focus()
-      await page.keyboard.press(key)
-      await expect(cards(page)).toHaveCount(5)
-      await expect(saidOf(page)).toHaveText('start chosen')
-      await expect(undoOf(page)).toHaveAttribute('aria-disabled', 'true')
-    }
   })
 
   for (const height of [560, 480]) {
@@ -1315,32 +1307,30 @@ test.describe('the canvas\'s menu', () => {
   }
 })
 
-// The panel with nothing chosen (E2): one who may edit is told how a node is added; the viewer and the arranger are not.
+// The panel with nothing chosen (E2): one who may edit is told how a node is added; the viewer and the arranger are not, which
+// canvas-history.spec.ts holds ("one who may only arrange sees the panel with nothing chosen", and "…only view…": their lines and
+// their count of lines; seen failing with that paragraph drawn for every reader).
 const ADD = 'To add a node, drag it in from Add a node, or right-click the canvas where it should go.'
 const CHOOSE = 'Choose a node to see its id, its ports and its settings.'
 
-for (const [who, headers, lines] of [
-  ['edit', {}, [CHOOSE, ADD, 'Undo and Redo reach every edit since the last save: adding, deleting, renaming, connecting, settings and moves. Saving starts the list again.']],
-  ['arrange', ARRANGER, [CHOOSE, 'Undo and Redo reach the moves and tidying since this version was opened.']],
-  ['view', VIEWER, [CHOOSE]],
-] as const) {
-  // Fails without, for `edit`: the paragraph of `EMPTY_PANEL.add` in NothingChosen.vue (tried: the editor's panel has two lines). For
-  // `arrange` and `view`: that paragraph's `reach === 'edit'` guard (then they are told how to add a node too).
-  test(`the panel with nothing chosen, for one who may ${who}, says ${lines.length === 3 ? 'how a node is added' : 'nothing of adding'}`, async ({ page }) => {
-    await page.route(/\/plexus\/api\/versions\/\d+$/, async (route) => {
-      const response = await route.fetch()
-      const body = await response.json()
-      body.version.graph.nodes = []
-      body.version.graph.edges = []
-      await route.fulfill({ response, json: body })
-    })
-    await page.context().setExtraHTTPHeaders(headers)
-    await page.goto(PATH)
-    const panel = panelOf(page)
-    await expect(panel.getByRole('heading', { name: 'Nothing chosen', level: 2 })).toBeVisible()
-    await expect(panel.locator('p')).toHaveText([...lines])
+// Fails without: the paragraph of `EMPTY_PANEL.add` in NothingChosen.vue (tried: the editor's panel has two lines).
+test('the panel with nothing chosen, for one who may edit, says how a node is added', async ({ page }) => {
+  await page.route(/\/plexus\/api\/versions\/\d+$/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.version.graph.nodes = []
+    body.version.graph.edges = []
+    await route.fulfill({ response, json: body })
   })
-}
+  await page.goto(PATH)
+  const panel = panelOf(page)
+  await expect(panel.getByRole('heading', { name: 'Nothing chosen', level: 2 })).toBeVisible()
+  await expect(panel.locator('p')).toHaveText([
+    CHOOSE,
+    ADD,
+    'Undo and Redo reach every edit since the last save: adding, deleting, renaming, connecting, settings and moves. Saving starts the list again.',
+  ])
+})
 
 // A type of Add a node dragged onto the drawing (6.6). `editable` already holds an `agent`, so the node added is told by the status
 // line (`… chosen`), never assumed. The drag is made with `page.mouse` in steps from boxes measured after the drawing opened, and

@@ -13,8 +13,8 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 // version it saves is read from the button that saves it (`Save as version N`), so it holds whatever versions `skilled`
 // has by then. The skill is deleted through the API once the file has run, also when a test fails, so the library is left
 // as it was seeded; the version it saved stays (no route deletes a version), and holds its copy. The file runs in a
-// project of its own, after every other (playwright.config.ts): saving adds a version to a flow, and a skill to the
-// library, which the lists and counts other files read.
+// project of its own, on a demo and a database of its own, `demo-journey` (playwright.config.ts): saving adds a version
+// to a flow, and a skill to the library, which the lists and counts other files read.
 test.describe.configure({ mode: 'serial' })
 
 const CANVAS = '/plexus/flows/skilled/versions'
@@ -211,7 +211,8 @@ for (const width of [375, 2560]) {
 // part gives it to a version that holds a skill the library has, plays a case of two turns on that version, and reads the
 // two runs' steps: nothing is routed, so every word is the page's own over what the demo played (the tests of
 // skills-reading.spec.ts that routed a load, the turns and a kept skill moved here, where a run can be played; that file
-// reads, in a project that runs before any play, so that no run is added to what its other files list). It has a skill of
+// reads `demo`, on which no play of this file is made (this file's plays are on `demo-journey`), so that no run is added
+// to what its other files list). It has a skill of
 // its own, `e2e-played-<time in base 36>`, and does not depend on the one the journey above deletes. A skill and a case
 // are written for it, a version of `skilled` is saved holding both, and the evaluation of that version is played with a
 // limit, as a person plays it. The skill is deleted through the API once the part has run; the case is deleted unless it

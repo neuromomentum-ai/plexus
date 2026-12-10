@@ -300,23 +300,6 @@ test('in the list at 375 px Shift+Enter on a row adds its node, and the focus st
 })
 
 test.describe('a right-click', () => {
-  // Fails without (each tried by hand): the kept choice in openMenu() of Canvas.vue (the card's id alone as `ids`: no menu
-  // `3 nodes`); `menuName({ nodes: menu.ids.length })` for a menu of several (named `Node route`: no menu `3 nodes`).
-  test('on a chosen card of three keeps the choice and opens the menu 3 nodes', async ({ page }) => {
-    await layoutsOf(page)
-    await opened(page)
-    await clickCard(page, 'start')
-    await clickCard(page, 'route', ['Shift'])
-    await clickCard(page, 'answer', ['Shift'])
-    await expect(saidOf(page)).toHaveText('3 nodes chosen')
-
-    await rightClick(page, 'route')
-    await expect(menuOf(page, '3 nodes')).toBeVisible()
-    await expect(saidOf(page)).toHaveText('3 nodes chosen')
-    await chosenAre(page, ['start', 'route', 'answer'])
-    await scan(page)
-  })
-
   // Fails without: `edits.choose(ids)` for a card outside the choice in openMenu() of Canvas.vue (tried by hand: `3 nodes chosen`
   // stays).
   test('on a card outside the choice chooses that card alone and opens its own menu', async ({ page }) => {
@@ -1308,7 +1291,8 @@ test.describe('with three chosen', () => {
   })
 
   // Fails without: `edits.disconnectAll(was.ids)` in nodeAction() of Canvas.vue (tried by hand with `[was.id]`: `Disconnected
-  // declined: 1 connection.`).
+  // declined: 1 connection.`); the kept choice in menuIds() of Canvas.vue (the card's id alone as `ids`: no menu `3 nodes`);
+  // `menuName({ nodes: menu.ids.length })` for a menu of several (named `Node declined`: no menu `3 nodes`).
   test('a right-click on one opens 3 nodes with its five items, axe passes, and Disconnect all takes their connections as one edit', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)

@@ -38,66 +38,67 @@ async function openedDraft(page: Page): Promise<void> {
   await expect(panelOf(page).getByRole('heading', { name: /drafting-1, play 1/ })).toBeVisible()
 }
 
-test('a draft is read with its subject, and a case of three turns with each turn\'s run and its other input', async ({ page }) => {
+test('a draft is read with its subject, and a case of three turns with each turn\'s run and its other input, and a run of a thread says its place in it and reaches the runs before and after', async ({ page }) => {
   await openedDraft(page)
 
-  const panel = panelOf(page)
-  await expect(panel.getByRole('heading', { name: "The case's turns", exact: true })).toBeVisible()
-  const turns = panel.getByRole('list').first().getByRole('listitem')
-  await expect(turns).toHaveCount(3)
-  await expect(turns.nth(0).getByText('Hello, I would like to talk about a project.')).toBeVisible()
-  await expect(turns.nth(1).getByText('It is for a school.')).toBeVisible()
-  // The turn's other input is a list of labelled values, not raw JSON.
-  await expect(turns.nth(1).getByRole('term')).toHaveText(['channel', 'page'])
-  await expect(turns.nth(1).getByRole('definition').first()).toHaveText('web')
-  await expect(turns.nth(1).getByText('"path": "/contact"')).toBeVisible()
-  await expect(turns.nth(2).getByText('Please send me a draft of your answer.')).toBeVisible()
-  for (const turn of [0, 1, 2]) {
-    await expect(turns.nth(turn).getByRole('link', { name: /^Run \d+, ended at drafted$/ })).toBeVisible()
-  }
-  await expect(panel.getByText('No run is kept for this turn.')).toHaveCount(0)
+  await test.step('a draft is read with its subject, and a case of three turns with each turn\'s run and its other input', async () => {
+    const panel = panelOf(page)
+    await expect(panel.getByRole('heading', { name: "The case's turns", exact: true })).toBeVisible()
+    const turns = panel.getByRole('list').first().getByRole('listitem')
+    await expect(turns).toHaveCount(3)
+    await expect(turns.nth(0).getByText('Hello, I would like to talk about a project.')).toBeVisible()
+    await expect(turns.nth(1).getByText('It is for a school.')).toBeVisible()
+    // The turn's other input is a list of labelled values, not raw JSON.
+    await expect(turns.nth(1).getByRole('term')).toHaveText(['channel', 'page'])
+    await expect(turns.nth(1).getByRole('definition').first()).toHaveText('web')
+    await expect(turns.nth(1).getByText('"path": "/contact"')).toBeVisible()
+    await expect(turns.nth(2).getByText('Please send me a draft of your answer.')).toBeVisible()
+    for (const turn of [0, 1, 2]) {
+      await expect(turns.nth(turn).getByRole('link', { name: /^Run \d+, ended at drafted$/ })).toBeVisible()
+    }
+    await expect(panel.getByText('No run is kept for this turn.')).toHaveCount(0)
 
-  // The reply: the text, whose words they are, and the output's other fields, the subject among them.
-  await expect(panel.getByRole('heading', { name: 'The reply', exact: true })).toBeVisible()
-  await expect(panel.getByText("Some of this is the model's own words.")).toBeVisible()
-  await expect(panel.getByText(/^Dear visitor,/)).toBeVisible()
-  await expect(panel.getByRole('heading', { name: 'The rest of the output' })).toBeVisible()
-  await expect(panel.getByRole('term')).toHaveText(['channel', 'page', 'kind', 'subject'])
-  await expect(panel.getByRole('definition').filter({ hasText: /^draft$/ })).toBeVisible()
-  await expect(panel.getByRole('definition').filter({ hasText: /^Your project, a draft$/ })).toBeVisible()
-})
+    // The reply: the text, whose words they are, and the output's other fields, the subject among them.
+    await expect(panel.getByRole('heading', { name: 'The reply', exact: true })).toBeVisible()
+    await expect(panel.getByText("Some of this is the model's own words.")).toBeVisible()
+    await expect(panel.getByText(/^Dear visitor,/)).toBeVisible()
+    await expect(panel.getByRole('heading', { name: 'The rest of the output' })).toBeVisible()
+    await expect(panel.getByRole('term')).toHaveText(['channel', 'page', 'kind', 'subject'])
+    await expect(panel.getByRole('definition').filter({ hasText: /^draft$/ })).toBeVisible()
+    await expect(panel.getByRole('definition').filter({ hasText: /^Your project, a draft$/ })).toBeVisible()
+  })
 
-test('a run of a thread says its place in it and reaches the runs before and after', async ({ page }) => {
-  await openedDraft(page)
-  await panelOf(page).getByRole('link', { name: /^Run \d+, ended at drafted$/ }).nth(1).click()
-  await expect(page).toHaveURL(/\/plexus\/runs\/\d+$/)
+  await test.step('a run of a thread says its place in it and reaches the runs before and after', async () => {
+    await panelOf(page).getByRole('link', { name: /^Run \d+, ended at drafted$/ }).nth(1).click()
+    await expect(page).toHaveURL(/\/plexus\/runs\/\d+$/)
 
-  const thread = page.getByRole('navigation', { name: 'Its thread' })
-  await expect(thread.getByText(/^Run 2 of 3 in the conversation [0-9a-f]{8}$/)).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Answered at drafted' })).toBeVisible()
+    const thread = page.getByRole('navigation', { name: 'Its thread' })
+    await expect(thread.getByText(/^Run 2 of 3 in the conversation [0-9a-f]{8}$/)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Answered at drafted' })).toBeVisible()
 
-  // What the run was asked, with its other input, and what it answered, with the output's other fields.
-  const told = page.getByRole('region', { name: 'What was asked and what was answered' })
-  await expect(told.getByText('It is for a school.')).toBeVisible()
-  await expect(told.getByRole('term')).toHaveText(['channel', 'page', 'kind', 'subject'])
-  await expect(told.getByRole('definition').filter({ hasText: /^Your project$/ })).toBeVisible()
+    // What the run was asked, with its other input, and what it answered, with the output's other fields.
+    const told = page.getByRole('region', { name: 'What was asked and what was answered' })
+    await expect(told.getByText('It is for a school.')).toBeVisible()
+    await expect(told.getByRole('term')).toHaveText(['channel', 'page', 'kind', 'subject'])
+    await expect(told.getByRole('definition').filter({ hasText: /^Your project$/ })).toBeVisible()
 
-  await thread.getByRole('link', { name: 'Run after' }).click()
-  await expect(page.getByRole('navigation', { name: 'Its thread' }).getByText(/^Run 3 of 3 in the conversation [0-9a-f]{8}$/)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Run after' })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'What was asked and what was answered' }).getByRole('definition').filter({ hasText: /^Your project, a draft$/ })).toBeVisible()
+    await thread.getByRole('link', { name: 'Run after' }).click()
+    await expect(page.getByRole('navigation', { name: 'Its thread' }).getByText(/^Run 3 of 3 in the conversation [0-9a-f]{8}$/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Run after' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'What was asked and what was answered' }).getByRole('definition').filter({ hasText: /^Your project, a draft$/ })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Run before' }).click()
-  await page.getByRole('link', { name: 'Run before' }).click()
-  await expect(page.getByRole('navigation', { name: 'Its thread' }).getByText(/^Run 1 of 3 in the conversation [0-9a-f]{8}$/)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Run before' })).toHaveCount(0)
+    await page.getByRole('link', { name: 'Run before' }).click()
+    await page.getByRole('link', { name: 'Run before' }).click()
+    await expect(page.getByRole('navigation', { name: 'Its thread' }).getByText(/^Run 1 of 3 in the conversation [0-9a-f]{8}$/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Run before' })).toHaveCount(0)
 
-  // The thread's runs, listed by the thread's id: the three of this play.
-  await page.getByRole('navigation', { name: 'Its thread' }).getByRole('link', { name: 'The runs of this thread' }).click()
-  await expect(page).toHaveURL(/\/plexus\/runs\?thread=[0-9a-f-]{36}$/)
-  const id = new URL(page.url()).searchParams.get('thread')
-  await expect(page.getByText(`Runs of thread ${id}.`, { exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'The runs' }).getByRole('row')).toHaveCount(4)
+    // The thread's runs, listed by the thread's id: the three of this play.
+    await page.getByRole('navigation', { name: 'Its thread' }).getByRole('link', { name: 'The runs of this thread' }).click()
+    await expect(page).toHaveURL(/\/plexus\/runs\?thread=[0-9a-f-]{36}$/)
+    const id = new URL(page.url()).searchParams.get('thread')
+    await expect(page.getByText(`Runs of thread ${id}.`, { exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'The runs' }).getByRole('row')).toHaveCount(4)
+  })
 })
 
 test('the runs of an evaluation are listed from its page, with where each ended', async ({ page }) => {
@@ -118,23 +119,39 @@ test('the runs of an evaluation are listed from its page, with where each ended'
   await expect(table.getByRole('cell', { name: 'drafted', exact: true })).toHaveCount(6)
 })
 
-test('the second evaluation of a version opens against the first, naming the case that got better and the one that got worse', async ({ page }) => {
+test('the second evaluation of a version opens against the first, naming the case that got better and the one that got worse, and "Compare" always answers', async ({ page }) => {
   await page.goto('/plexus/evaluations/3')
-
   const panel = againstOf(page)
-  // The second may have begun in the very second the first finished: the first is still the one before.
-  await expect(panel.getByRole('status')).toHaveText('Against evaluation 1, the same version played before')
-  await expect(panel.getByText('Each line reads: evaluation 1, then this one.', { exact: true })).toBeVisible()
-  await expect(panel.getByText(/a different case set/)).toHaveCount(0)
-  await expect(panel.getByRole('heading', { name: 'Better', level: 3 })).toBeVisible()
-  await expect(panel.getByRole('listitem').filter({ hasText: 'declining-2' })).toHaveText('declining-2: 2/3 → 3/3')
-  await expect(panel.getByRole('heading', { name: 'Worse', level: 3 })).toBeVisible()
-  await expect(panel.getByRole('listitem').filter({ hasText: 'answering-2' })).toHaveText('answering-2: 3/3 → 2/3')
-  const chooser = panel.getByRole('combobox', { name: 'Compare with' })
-  await expect(chooser).toHaveValue('1')
-  await expect(chooser.getByRole('option')).toHaveText(['Evaluation 1, version 1, not passed'])
-  // What the engine stored is still there, saying what it said.
-  await expect(page.getByRole('heading', { name: 'Against the active version' })).toBeVisible()
+
+  await test.step('the second evaluation of a version opens against the first, naming the case that got better and the one that got worse', async () => {
+    // The second may have begun in the very second the first finished: the first is still the one before.
+    await expect(panel.getByRole('status')).toHaveText('Against evaluation 1, the same version played before')
+    await expect(panel.getByText('Each line reads: evaluation 1, then this one.', { exact: true })).toBeVisible()
+    await expect(panel.getByText(/a different case set/)).toHaveCount(0)
+    await expect(panel.getByRole('heading', { name: 'Better', level: 3 })).toBeVisible()
+    await expect(panel.getByRole('listitem').filter({ hasText: 'declining-2' })).toHaveText('declining-2: 2/3 → 3/3')
+    await expect(panel.getByRole('heading', { name: 'Worse', level: 3 })).toBeVisible()
+    await expect(panel.getByRole('listitem').filter({ hasText: 'answering-2' })).toHaveText('answering-2: 3/3 → 2/3')
+    const chooser = panel.getByRole('combobox', { name: 'Compare with' })
+    await expect(chooser).toHaveValue('1')
+    await expect(chooser.getByRole('option')).toHaveText(['Evaluation 1, version 1, not passed'])
+    // What the engine stored is still there, saying what it said.
+    await expect(page.getByRole('heading', { name: 'Against the active version' })).toBeVisible()
+  })
+
+  await test.step('"Compare" always answers: with no choice, and with the choice already shown', async () => {
+    await expect(panel.getByRole('status')).toHaveText('Against evaluation 1, the same version played before')
+    await panel.getByRole('button', { name: 'Compare' }).click()
+    await expect(panel.getByRole('status')).toHaveText('That is the evaluation shown.')
+    await expect(page).toHaveURL(/\/plexus\/evaluations\/3$/)
+    await expect(panel.getByRole('listitem').filter({ hasText: 'declining-2' })).toHaveText('declining-2: 2/3 → 3/3')
+
+    await page.goto('/plexus/evaluations/3?with=99')
+    await expect(panel.getByRole('status')).toHaveText('There is no evaluation 99 to compare with.')
+    await panel.getByRole('button', { name: 'Compare' }).click()
+    await expect(panel.getByRole('status')).toHaveText('Choose an evaluation to compare with.')
+    await expect(page).toHaveURL(/\/plexus\/evaluations\/3\?with=99$/)
+  })
 })
 
 test('choosing the other evaluation and pressing "Compare" keeps the reader\'s place', async ({ page }) => {
@@ -160,22 +177,6 @@ test('choosing the other evaluation and pressing "Compare" keeps the reader\'s p
   await expect(panel.getByRole('listitem').filter({ hasText: 'declining-2' })).toHaveText('declining-2: 3/3 → 2/3')
   await expect(compare).toBeFocused()
   expect(await page.evaluate(() => window.scrollY)).toBe(before)
-})
-
-test('"Compare" always answers: with no choice, and with the choice already shown', async ({ page }) => {
-  await page.goto('/plexus/evaluations/3?with=99')
-  const panel = againstOf(page)
-  await expect(panel.getByRole('status')).toHaveText('There is no evaluation 99 to compare with.')
-  await panel.getByRole('button', { name: 'Compare' }).click()
-  await expect(panel.getByRole('status')).toHaveText('Choose an evaluation to compare with.')
-  await expect(page).toHaveURL(/\/plexus\/evaluations\/3\?with=99$/)
-
-  await page.goto('/plexus/evaluations/3')
-  await expect(panel.getByRole('status')).toHaveText('Against evaluation 1, the same version played before')
-  await panel.getByRole('button', { name: 'Compare' }).click()
-  await expect(panel.getByRole('status')).toHaveText('That is the evaluation shown.')
-  await expect(page).toHaveURL(/\/plexus\/evaluations\/3$/)
-  await expect(panel.getByRole('listitem').filter({ hasText: 'declining-2' })).toHaveText('declining-2: 2/3 → 3/3')
 })
 
 test('a version\'s card says how often it was evaluated, and one who may only view reads it the same, without the export', async ({ page, browser }) => {

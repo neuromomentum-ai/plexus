@@ -85,8 +85,8 @@ async function pressed(page: Page, kind = 'by a schedule'): Promise<void> {
   await expect(dialogOf(page)).toBeVisible()
 }
 
-/** Every request to ask for a run, as it is sent; answered `answer` after `wait` milliseconds, or when the promise `wait` is kept, no request reaching the demo. */
-function asked(page: Page, answer: { status: number; body: unknown }, wait: number | Promise<unknown> = 0): Request[] {
+/** Every request to ask for a run, as it is sent; answered `answer` at once, or when the promise `wait` is kept, no request reaching the demo. */
+function asked(page: Page, answer: { status: number; body: unknown }, wait: Promise<unknown> | null = null): Request[] {
   const sent: Request[] = []
 
   void page.route(RUNS, async (route) => {
@@ -96,10 +96,8 @@ function asked(page: Page, answer: { status: number; body: unknown }, wait: numb
 
     sent.push(route.request())
 
-    if (typeof wait !== 'number') {
+    if (wait !== null) {
       await wait
-    } else if (wait > 0) {
-      await new Promise((done) => setTimeout(done, wait))
     }
 
     return route.fulfill({ status: answer.status, json: answer.body })
@@ -371,7 +369,8 @@ test('a 200 says the run was already asked for, with a link to it, and asks for 
   expect(sent).toHaveLength(1)
 })
 
-for (const held of ['failed', 'expired']) {
+// A held run that is `expired` is told by the same predicate (notStarted() of runNow.ts, whose test holds both statuses): the page's reading is the same.
+for (const held of ['failed']) {
   test(`a 200 for a held run that is ${held} says it did not start, and how to ask anew`, async ({ page }) => {
     await opened(page)
     const sent = asked(page, { status: 200, body: { run: 9002, status: held } })
@@ -478,18 +477,15 @@ test.describe('one who may only view', () => {
   })
 })
 
-test('the box with its button, the box with its refusal and the dialog in its three states are scanned', async ({ page }) => {
+// The box with its button, and the dialog as it opens, are scanned here. The dialog while it asks ("Asking…") is scanned in
+// "one press at a time", where the answer is held for it; the box with its refusal is read by the tests of a refusal.
+test('the box with its button and the dialog as it opens are scanned', async ({ page }) => {
   await opened(page)
-  asked(page, QUEUED, 1500)
 
   await expect(runButton(box(page))).toBeVisible()
   await scan(page)
 
   await pressed(page)
-  await scan(page)
-
-  await runButton(dialogOf(page)).click()
-  await expect(dialogOf(page).getByRole('button', { name: 'Asking…' })).toBeVisible()
   await scan(page)
 })
 

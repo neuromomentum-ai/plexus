@@ -522,24 +522,55 @@ test.describe('as one who may only view', () => {
 
   // Fails without: Open settings and Copy of nodeMenu() for one who may only view (menus.test.ts holds the line); `copies` given
   // `reader !== 'view'` in Canvas.vue (reasoned: given `true`, a toolbar with Copy alone is drawn).
-  test('there is no bar, the status line stays, the menu holds Open settings and Copy, and Ctrl+C copies', async ({ page }) => {
+  test('there is no bar, the status line stays, the menu holds Open settings and Copy, Ctrl+C copies, and no menu holds Paste and Ctrl+V says You may not edit this version.', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
-    await expect(barOf(page)).toHaveCount(0)
-    await expect(saidOf(page)).toBeVisible()
 
-    await rightClick(page, 'route')
-    expect(await itemsOf(page, 'Node route')).toEqual(['Open settings', '—', 'Copy'])
-    await scan(page)
-    await itemOf(page, 'Node route', 'Copy').click()
-    await expect(saidOf(page)).toHaveText('route copied.')
-    expect(await clipped(page)).toEqual(['route'])
+    await test.step('there is no bar, the status line stays, the menu holds Open settings and Copy, and Ctrl+C copies', async () => {
+      await expect(barOf(page)).toHaveCount(0)
+      await expect(saidOf(page)).toBeVisible()
 
-    await clickCard(page, 'answer')
-    await expect(saidOf(page)).toHaveText('answer chosen')
-    await page.keyboard.press('Control+c')
-    await expect(saidOf(page)).toHaveText('answer copied.')
-    expect(await clipped(page)).toEqual(['answer'])
+      await rightClick(page, 'route')
+      expect(await itemsOf(page, 'Node route')).toEqual(['Open settings', '—', 'Copy'])
+      await scan(page)
+      await itemOf(page, 'Node route', 'Copy').click()
+      await expect(saidOf(page)).toHaveText('route copied.')
+      expect(await clipped(page)).toEqual(['route'])
+
+      await clickCard(page, 'answer')
+      await expect(saidOf(page)).toHaveText('answer chosen')
+      await page.keyboard.press('Control+c')
+      await expect(saidOf(page)).toHaveText('answer copied.')
+      expect(await clipped(page)).toEqual(['answer'])
+    })
+
+    // Fails without: the `reader === 'edit'` of canvasMenu()'s Paste and nodeMenu()'s (menus.test.ts holds the lines); the
+    // `refuse: 'paste'` of keyCommand() (keys.test.ts; reasoned here: the line would stay `answer chosen`). That no Paste stands
+    // on a bar is a pin: one who may only view has no bar (reasoned: `v-if` of the EditBar in Canvas.vue, which the first step
+    // of this test holds).
+    await test.step('no bar and no menu holds Paste with something copied, and Ctrl+V says You may not edit this version.', async () => {
+      await clickCard(page, 'route')
+      await page.keyboard.press('Control+c')
+      await expect(saidOf(page)).toHaveText('route copied.')
+      await expect(barOf(page)).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /Paste/ })).toHaveCount(0)
+
+      await rightClick(page, 'route')
+      expect(await itemsOf(page, 'Node route')).toEqual(['Open settings', '—', 'Copy'])
+      await scan(page)
+      await page.keyboard.press('Escape')
+      const point = await bareGround(page)
+      await page.mouse.click(point.x, point.y, { button: 'right' })
+      await expect(menuOf(page, 'Canvas').getByRole('menuitem')).toHaveText(['Fit to view'])
+      await scan(page)
+      await page.keyboard.press('Escape')
+
+      await clickCard(page, 'answer')
+      await expect(saidOf(page)).toHaveText('answer chosen')
+      await page.keyboard.press('Control+v')
+      await expect(saidOf(page)).toHaveText('You may not edit this version.')
+      await expect(cards(page)).toHaveCount(5)
+    })
   })
 
   // Fails without: Copy 3 nodes of nodeMenu() for one who may only view (tried by hand in menus.ts: no menu `3 nodes`, the card
@@ -566,21 +597,48 @@ test.describe('as one who may only view', () => {
 test.describe('as one who may only arrange', () => {
   test.use({ extraHTTPHeaders: ARRANGER })
 
-  // Fails without: `copies` given `reader !== 'view'` by Canvas.vue (tried by hand with `editing`: Undo and Redo alone).
-  test('the bar holds Undo, Redo and Copy, and no Paste; Copy copies the chosen node', async ({ page }) => {
+  test('the bar holds Undo, Redo and Copy, and no Paste; Copy copies the chosen node; with something copied the bar and the menus hold no Paste, and Ctrl+V says You may not edit this version.', async ({ page }) => {
     const layouts = await layoutsOf(page)
     await opened(page)
-    await expect(barOf(page).getByRole('button')).toHaveText(['Undo', 'Redo', 'Copy'])
-    await expect(barOf(page).getByRole('button', { name: /Paste/ })).toHaveCount(0)
-    await checkAnswered(page)
-    await barButton(page, 'Copy').hover()
-    await expect(barOf(page).getByRole('tooltip')).toHaveText(/^Copy start\s*Ctrl\+C$/)
-    await scan(page)
 
-    await barButton(page, 'Copy').click()
-    await expect(saidOf(page)).toHaveText('start copied.')
-    expect(await clipped(page)).toEqual(['start'])
-    expect(await settled(layouts)).toEqual([])
+    // Fails without: `copies` given `reader !== 'view'` by Canvas.vue (tried by hand with `editing`: Undo and Redo alone).
+    await test.step('the bar holds Undo, Redo and Copy, and no Paste; Copy copies the chosen node', async () => {
+      await expect(barOf(page).getByRole('button')).toHaveText(['Undo', 'Redo', 'Copy'])
+      await expect(barOf(page).getByRole('button', { name: /Paste/ })).toHaveCount(0)
+      await checkAnswered(page)
+      await barButton(page, 'Copy').hover()
+      await expect(barOf(page).getByRole('tooltip')).toHaveText(/^Copy start\s*Ctrl\+C$/)
+      await scan(page)
+
+      await barButton(page, 'Copy').click()
+      await expect(saidOf(page)).toHaveText('start copied.')
+      expect(await clipped(page)).toEqual(['start'])
+      expect(await settled(layouts)).toEqual([])
+    })
+
+    // Fails without: `pastes` given `editing` by Canvas.vue (tried by hand with `true`: Paste on the arranger's bar).
+    await test.step('the bar and the menus hold no Paste with something copied, and Ctrl+V says You may not edit this version.', async () => {
+      await clickCard(page, 'route')
+      await page.keyboard.press('Control+c')
+      await expect(saidOf(page)).toHaveText('route copied.')
+      await expect(barOf(page).getByRole('button')).toHaveText(['Undo', 'Redo', 'Copy'])
+
+      await rightClick(page, 'route')
+      expect(await itemsOf(page, 'Node route')).toEqual(['Open settings', '—', 'Copy'])
+      await scan(page)
+      await page.keyboard.press('Escape')
+      const point = await bareGround(page)
+      await page.mouse.click(point.x, point.y, { button: 'right' })
+      await expect(menuOf(page, 'Canvas').getByRole('menuitem')).toHaveText(['Fit to view', 'Tidy up'])
+      await scan(page)
+      await page.keyboard.press('Escape')
+
+      await clickCard(page, 'answer')
+      await page.keyboard.press('Control+v')
+      await expect(saidOf(page)).toHaveText('You may not edit this version.')
+      await expect(cards(page)).toHaveCount(5)
+      expect(await settled(layouts)).toEqual([])
+    })
   })
 })
 
@@ -1321,70 +1379,6 @@ test.describe('Paste in the menus', () => {
   })
 })
 
-test.describe('Paste, as one who may only view', () => {
-  test.use({ extraHTTPHeaders: VIEWER })
-
-  // Fails without: the `reader === 'edit'` of canvasMenu()'s Paste and nodeMenu()'s (menus.test.ts holds the lines); the
-  // `refuse: 'paste'` of keyCommand() (keys.test.ts; reasoned here: the line would stay `answer chosen`). That no Paste stands
-  // on a bar is a pin: one who may only view has no bar (reasoned: `v-if` of the EditBar in Canvas.vue, which the first test of
-  // `as one who may only view` holds).
-  test('no bar and no menu holds Paste with something copied, and Ctrl+V says You may not edit this version.', async ({ page }) => {
-    await layoutsOf(page)
-    await opened(page)
-    await clickCard(page, 'route')
-    await page.keyboard.press('Control+c')
-    await expect(saidOf(page)).toHaveText('route copied.')
-    await expect(barOf(page)).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /Paste/ })).toHaveCount(0)
-
-    await rightClick(page, 'route')
-    expect(await itemsOf(page, 'Node route')).toEqual(['Open settings', '—', 'Copy'])
-    await scan(page)
-    await page.keyboard.press('Escape')
-    const point = await bareGround(page)
-    await page.mouse.click(point.x, point.y, { button: 'right' })
-    await expect(menuOf(page, 'Canvas').getByRole('menuitem')).toHaveText(['Fit to view'])
-    await scan(page)
-    await page.keyboard.press('Escape')
-
-    await clickCard(page, 'answer')
-    await expect(saidOf(page)).toHaveText('answer chosen')
-    await page.keyboard.press('Control+v')
-    await expect(saidOf(page)).toHaveText('You may not edit this version.')
-    await expect(cards(page)).toHaveCount(5)
-  })
-})
-
-test.describe('Paste, as one who may only arrange', () => {
-  test.use({ extraHTTPHeaders: ARRANGER })
-
-  // Fails without: `pastes` given `editing` by Canvas.vue (tried by hand with `true`: Paste on the arranger's bar).
-  test('the bar and the menus hold no Paste with something copied, and Ctrl+V says You may not edit this version.', async ({ page }) => {
-    const layouts = await layoutsOf(page)
-    await opened(page)
-    await clickCard(page, 'route')
-    await page.keyboard.press('Control+c')
-    await expect(saidOf(page)).toHaveText('route copied.')
-    await expect(barOf(page).getByRole('button')).toHaveText(['Undo', 'Redo', 'Copy'])
-
-    await rightClick(page, 'route')
-    expect(await itemsOf(page, 'Node route')).toEqual(['Open settings', '—', 'Copy'])
-    await scan(page)
-    await page.keyboard.press('Escape')
-    const point = await bareGround(page)
-    await page.mouse.click(point.x, point.y, { button: 'right' })
-    await expect(menuOf(page, 'Canvas').getByRole('menuitem')).toHaveText(['Fit to view', 'Tidy up'])
-    await scan(page)
-    await page.keyboard.press('Escape')
-
-    await clickCard(page, 'answer')
-    await page.keyboard.press('Control+v')
-    await expect(saidOf(page)).toHaveText('You may not edit this version.')
-    await expect(cards(page)).toHaveCount(5)
-    expect(await settled(layouts)).toEqual([])
-  })
-})
-
 const problemsOf = (page: Page) => page.getByRole('list', { name: 'Problems of the graph' })
 
 /** Chooses check and shout in sketch's version 2 and copies them by Ctrl+C. */
@@ -1607,22 +1601,12 @@ test.describe('a storage that cannot be trusted', () => {
 
   const BAD: { what: string; text: string; without: string }[] = [
     { what: 'not JSON', text: '{"plexus":"nodes",', without: 'the `try` around JSON.parse() in stored()' },
-    { what: 'without the mark', text: JSON.stringify({ ...GOOD, plexus: undefined }), without: "`value.plexus !== 'nodes'` of clipFrom()" },
-    {
-      what: 'with an id a.b',
-      text: JSON.stringify({ ...GOOD, nodes: [{ ...GOOD.nodes[0], id: 'a.b' }, GOOD.nodes[1]], edges: [{ from: 'a.b', port: 'else', to: 'note' }] }),
-      without: '`!isId(id)` of nodeFrom()',
-    },
-    { what: 'with a config that is a list', text: JSON.stringify({ ...GOOD, nodes: [GOOD.nodes[0], { ...GOOD.nodes[1], config: ['Hello.'] }] }), without: '`!isRecord(config)` of nodeFrom()' },
-    {
-      what: 'with a connection to a node outside',
-      text: JSON.stringify({ ...GOOD, edges: [...GOOD.edges, { from: 'gate', port: 'yes', to: 'route' }] }),
-      without: '`!ids.has(one.from) || !ids.has(one.to)` of clipFrom()',
-    },
   ]
 
-  // Pins, one for each value: each Fails without its `without`, a line of clipboard.ts (each tried by hand: Paste is not inert;
-  // not JSON, the page draws no card), kept as the test's annotation.
+  // A pin for the one value that is not JSON: it Fails without its `without`, a line of clipboard.ts (tried by hand: the page draws
+  // no card), kept as the test's annotation. The four values that are JSON and no clip (no mark, an id a.b, a config that is a list,
+  // a connection to a node outside) are refused by clipFrom(), whose own tests (src/graph/clipboard.test.ts, "is null for …") fail
+  // without each of its checks; the browser's one stored value that is read and refused, here, is all the page adds.
   for (const bad of BAD) {
     test(`a stored value ${bad.what} is nothing copied: Paste is inert, saying Nothing is copied yet., and Ctrl+V says how to copy`, async ({ page }) => {
       test.info().annotations.push({ type: 'Fails without', description: bad.without })

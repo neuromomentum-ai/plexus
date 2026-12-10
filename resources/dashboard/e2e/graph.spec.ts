@@ -71,6 +71,17 @@ async function quiet(page: Page, ms = 600): Promise<void> {
   await page.waitForTimeout(ms)
 }
 
+/**
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
+ * is back any request the page made before it has been sent (and the page has had its answer). For a test that waits twice
+ * to see nothing sent: it is the proof of the first window, the `quiet` of the second stays; no timer of the page sits
+ * in either window (a layout is sent at once, a check only for an edit).
+ */
+const applied = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    await fetch('/plexus/api/flows')
+  })
+
 /** Whether the card lies whole inside the drawing's box. */
 async function shown(page: Page, id: string): Promise<boolean> {
   const frame = (await page.locator('.vue-flow').boundingBox())!
@@ -199,19 +210,6 @@ test.describe('as one who may change', () => {
     await expect(page.getByText('The graph is valid: 5 nodes, 4 connections, 1 node calls a model.')).toBeVisible()
     // The trigger is chosen when the page opens; the panel holds what the version stores for it.
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
-  })
-
-  test('a reload sends no save and the cards are where they were', async ({ page }) => {
-    const puts: Request[] = []
-    page.on('request', (request) => request.method() !== 'GET' && puts.push(request))
-
-    await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
-    await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
-    await quiet(page)
-
-    expect(puts).toEqual([])
-    expectSame(await placed(page), first)
   })
 
   test('a plain click on a card selects it, shows its settings in a form and saves nothing', async ({ page }) => {
@@ -523,7 +521,7 @@ test.describe('as one who may only view', () => {
     await expect(panelOf(page).getByRole('heading', { name: 'route', level: 2 })).toBeVisible()
     expectSame(await placed(page), first)
     await expect(statusOf(page)).toHaveText('')
-    await quiet(page)
+    await applied(page)
 
     await page.reload()
     await drawn(page, 5, 4)
@@ -707,7 +705,7 @@ test.describe('the versions\' page', () => {
     await expect(two.getByRole('button', { name: 'Show its graph' })).toHaveAttribute('aria-expanded', 'false')
     await expect(one.getByRole('button', { name: 'Show its graph' })).toHaveAttribute('aria-expanded', 'false')
     await expect(list.locator('.vue-flow__node')).toHaveCount(0)
-    await quiet(page)
+    await applied(page)
     // The newest is read once, for the map of what changed.
     expect(requests.filter((url) => url.endsWith(`/versions/${newest.id}`))).toHaveLength(1)
     expect(requests.filter((url) => url.endsWith(`/versions/${older.id}`))).toHaveLength(0)

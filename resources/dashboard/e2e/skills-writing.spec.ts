@@ -6,10 +6,10 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
 // demo registers); a `draft-message` written here that the file hides; `office-hours`, written here; and the file
 // `price-list`, which cannot be used.
 //
-// It writes the library, which other files read and count: it runs in a project of its own, after every other
-// (playwright.config.ts). Every skill it makes is named `e2e-…`, which no other file reads, and every one is deleted
-// through the API after each test, also when the test fails, so the demo's library is left as it was seeded. The seeded
-// skills are never written: the delete of the row a file hides is answered by a routed JSON answer.
+// It writes the library, which other files read and count: it runs in a project of its own, on a demo and a database of
+// its own, `demo-writing` (playwright.config.ts). Every skill it makes is named `e2e-…`, which no other file reads, and
+// every one is deleted through the API after each test, also when the test fails, so the demo's library is left as it
+// was seeded. The seeded skills are never written: the delete of the row a file hides is answered by a routed JSON answer.
 
 const NAME = { 'X-Plexus-Demo-Name': 'ada@example.com' }
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
@@ -333,27 +333,6 @@ test.describe('an edit', () => {
     await expect(note).toHaveText(`Saving changes no version. 1 version holds it as it was, and keeps it. ${REACHES}`)
   })
 
-  test('a save after another saved meanwhile is refused, and what was typed is kept', async ({ page, request }) => {
-    const first = await made(request, 'e2e-stale')
-    await editForm(page, 'e2e-stale')
-    await field(page, 'Instructions').fill('My text, typed here.')
-
-    // Another saves it a second later: the stored time moves past the one the page read.
-    await page.waitForTimeout(1100)
-    const other = await request.put('/plexus/api/skills/e2e-stale', {
-      data: { description: 'Saved by another.', instructions: 'Theirs.', tools: [], saved_at: first.saved_at },
-      headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) },
-    })
-    expect(other.status()).toBe(200)
-
-    await save(page).click()
-    await expect(page.getByRole('alert')).toHaveText(
-      'This skill has been saved since you opened it: your text is kept here; read the skill again before you save.',
-    )
-    await expect(field(page, 'Instructions')).toHaveValue('My text, typed here.')
-    await expect(page).toHaveURL(/\/plexus\/skills\/e2e-stale\/edit$/)
-  })
-
   test('a tool unregistered between the read and the save is said under the tools; unticking it saves', async ({ page, request }) => {
     await made(request, 'e2e-tools')
     // Routed: the registry's list only, as in the test of the tools' problem below; the 422 is the server's own.
@@ -587,14 +566,30 @@ test.describe('a delete', () => {
     await expect(page.getByRole('button', { name: 'Delete draft-message, the one written here' })).toHaveCount(0)
   })
 
-  test('the dialog at 375 px scrolls nothing sideways, and axe finds nothing', async ({ page }) => {
+  test('the dialog at 375 px scrolls nothing sideways, axe finds nothing, and it is described by its paragraph', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto('/plexus/skills/office-hours')
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Delete office-hours?' })).toBeVisible()
-    expect(await sideways(page)).toBeLessThanOrEqual(0)
-    await scan(page)
-    await page.keyboard.press('Escape')
+
+    await test.step('the dialog at 375 px scrolls nothing sideways, and axe finds nothing', async () => {
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+      await scan(page)
+    })
+
+    await test.step('the dialog is described by its paragraph', async () => {
+      const dialog = page.getByRole('dialog', { name: 'Delete office-hours?' })
+      // What the paragraph says of the versions comes from the seed and from what this file's own earlier tests saved
+      // (none saves a version of this skill), so the test reads the paragraph the dialog names and holds the
+      // description to it, whatever it says of them.
+      const id = await dialog.getAttribute('aria-describedby')
+      expect(id).toBeTruthy()
+      const paragraph = ((await page.locator(`[id="${id}"]`).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+      await expect(dialog).toHaveAccessibleDescription(paragraph)
+      expect(paragraph).toMatch(/No agent can be given it afterwards\. This cannot be undone\.$/)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+    })
   })
 })
 
@@ -720,21 +715,6 @@ test.describe('after the review of the form and the dialog', () => {
     await expect(dialog).toBeVisible()
   })
 
-  test('the dialog is described by its paragraph', async ({ page }) => {
-    await page.goto('/plexus/skills/office-hours')
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Delete office-hours?' })
-    // What the paragraph says of the versions depends on what earlier files saved, so the test reads the paragraph the
-    // dialog names and holds the description to it, whatever it says of them.
-    const id = await dialog.getAttribute('aria-describedby')
-    expect(id).toBeTruthy()
-    const paragraph = ((await page.locator(`[id="${id}"]`).textContent()) ?? '').replace(/\s+/g, ' ').trim()
-    await expect(dialog).toHaveAccessibleDescription(paragraph)
-    expect(paragraph).toMatch(/No agent can be given it afterwards\. This cannot be undone\.$/)
-    await page.keyboard.press('Escape')
-    await expect(dialog).toBeHidden()
-  })
-
   test('before deleting the row a file hides, the dialog counts nothing: the versions of the name keep their copies, whichever they hold', async ({ page }) => {
     await page.goto('/plexus/skills')
     await page.getByRole('button', { name: 'Delete draft-message, the one written here', exact: true }).click()
@@ -808,31 +788,33 @@ test.describe('after the review of the form and the dialog', () => {
     await expect(page).toHaveURL(/\/plexus\/skills\/new$/)
   })
 
-  test('a description of 1025 characters is refused under its field, with the focus on it', async ({ page }) => {
-    await newForm(page)
-    await field(page, 'Name').fill('e2e-long-line')
-    await field(page, 'What it is for, and when to load it').fill('x'.repeat(1025))
-    await field(page, 'Instructions').fill('Text.')
-    await save(page).click()
-    const line = field(page, 'What it is for, and when to load it')
-    await expect(line).toBeFocused()
-    await expect(line).toHaveAttribute('aria-invalid', 'true')
-    await expect(line).toHaveAccessibleDescription(/description must be at most 1024 characters/)
-  })
-
-  test('instructions over 256 KiB are refused under their field, with the focus on it', async ({ page }) => {
+  test('a description of 1025 characters and instructions over 256 KiB are each refused under their field, with the focus on it', async ({ page }) => {
     test.setTimeout(60_000)
     await newForm(page)
-    await field(page, 'Name').fill('e2e-too-long')
-    await field(page, 'What it is for, and when to load it').fill('Too long.')
-    await field(page, 'Instructions').evaluate((area, value) => {
-      ;(area as HTMLTextAreaElement).value = value
-      area.dispatchEvent(new Event('input', { bubbles: true }))
-    }, 'x'.repeat(256 * 1024 + 1))
-    await save(page).click()
-    const text = field(page, 'Instructions')
-    await expect(text).toBeFocused()
-    await expect(text).toHaveAccessibleDescription(/instructions must be at most 256 KiB/)
+
+    await test.step('a description of 1025 characters is refused under its field, with the focus on it', async () => {
+      await field(page, 'Name').fill('e2e-long-line')
+      await field(page, 'What it is for, and when to load it').fill('x'.repeat(1025))
+      await field(page, 'Instructions').fill('Text.')
+      await save(page).click()
+      const line = field(page, 'What it is for, and when to load it')
+      await expect(line).toBeFocused()
+      await expect(line).toHaveAttribute('aria-invalid', 'true')
+      await expect(line).toHaveAccessibleDescription(/description must be at most 1024 characters/)
+    })
+
+    await test.step('instructions over 256 KiB are refused under their field, with the focus on it', async () => {
+      await field(page, 'Name').fill('e2e-too-long')
+      await field(page, 'What it is for, and when to load it').fill('Too long.')
+      await field(page, 'Instructions').evaluate((area, value) => {
+        ;(area as HTMLTextAreaElement).value = value
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      }, 'x'.repeat(256 * 1024 + 1))
+      await save(page).click()
+      const text = field(page, 'Instructions')
+      await expect(text).toBeFocused()
+      await expect(text).toHaveAccessibleDescription(/instructions must be at most 256 KiB/)
+    })
   })
 
   test("an edit whose saved_at comes back with a problem says it in the alert", async ({ page, request }) => {
@@ -891,8 +873,8 @@ test.describe('after the review of the whole slice', () => {
     await editForm(page, 'e2e-over')
     await field(page, 'Instructions').fill('My text, saved over theirs.')
 
-    // Two saves from one reading: another's first, a second later, so the stored time moves past the page's.
-    await page.waitForTimeout(1100)
+    // Two saves from one reading: another's first. No wait is needed for the stored time to move past the page's: a skill's
+    // save stores the clock's time or the stored one plus a second (`after()` in SkillsController), so it differs from it.
     const other = await request.put('/plexus/api/skills/e2e-over', {
       data: { description: 'Saved by another.', instructions: 'Theirs.', tools: [], saved_at: first.saved_at },
       headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) },
@@ -904,6 +886,10 @@ test.describe('after the review of the whole slice', () => {
     await save(page).click()
     const alert = page.getByRole('alert')
     await expect(alert).toHaveText('This skill has been saved since you opened it: your text is kept here; read the skill again before you save.')
+    // Fails without: the draft left as typed by submit() in SkillForm.vue (tried by hand with the instructions emptied: the field is empty).
+    await expect(field(page, 'Instructions')).toHaveValue('My text, saved over theirs.')
+    // Fails without: the form kept at its own address by submit() in SkillForm.vue (tried by hand with a query put on the address).
+    await expect(page).toHaveURL(/\/plexus\/skills\/e2e-over\/edit$/)
     // Beside the alert, not in it.
     const now = page.getByRole('link', { name: 'Read it as it is now (opens in a new tab)', exact: true })
     await expect(now).toHaveAttribute('href', '/plexus/skills/e2e-over')
@@ -939,7 +925,7 @@ test.describe('after the review of the whole slice', () => {
     const first = await made(request, 'e2e-stale-then')
     await editForm(page, 'e2e-stale-then')
     await field(page, 'Instructions').fill('Mine.')
-    await page.waitForTimeout(1100)
+    // No wait: the other's save stores a time after the page's (`after()` in SkillsController), as in the test above.
     const other = await request.put('/plexus/api/skills/e2e-stale-then', {
       data: { description: 'Saved by another.', instructions: 'Theirs.', tools: [], saved_at: first.saved_at },
       headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) },
@@ -961,9 +947,9 @@ test.describe('after the review of the whole slice', () => {
 
     // Stale again, then a 409 of another kind from "Save the skill".
     await field(page, 'Instructions').fill('Mine again.')
-    await page.waitForTimeout(1100)
+    const otherAt = ((await other.json()) as { skill: { saved_at: string } }).skill.saved_at
     const again = await request.put('/plexus/api/skills/e2e-stale-then', {
-      data: { description: 'Saved by another, again.', instructions: 'Theirs.', tools: [], saved_at: ((await other.json()) as { skill: { saved_at: string } }).skill.saved_at },
+      data: { description: 'Saved by another, again.', instructions: 'Theirs.', tools: [], saved_at: otherAt },
       headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) },
     })
     expect(again.status()).toBe(200)

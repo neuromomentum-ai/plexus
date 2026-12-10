@@ -10,6 +10,16 @@ const PANEL = 'Against another evaluation'
 const panelOf = (page: Page) => page.getByRole('region', { name: PANEL })
 const isCompare = (url: string) => /\/api\/evaluations\/\d+\/compare\//.test(url)
 
+/**
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
+ * is back any request the page made before it has been sent and answered, and the page has had it. It is no comparison,
+ * so it is never one of `asked`.
+ */
+const applied = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    await fetch('/plexus/api/flows')
+  })
+
 /** Answers a request with the real answer, changed. */
 async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
   const real = await route.fetch()
@@ -113,7 +123,7 @@ test('arrives against the evaluation before, asks nothing more, and a choice is 
   await expect(chooser.getByRole('option')).toHaveText(['Evaluation 8, version 2, passed', 'Evaluation 7, version 1, not passed'])
 
   await chooser.selectOption({ label: 'Evaluation 8, version 2, passed' })
-  await page.waitForTimeout(400)
+  await applied(page)
   expect(asked).toEqual([])
   await expect(page).toHaveURL(/\/evaluations\/1$/)
 
@@ -215,7 +225,7 @@ for (const { status, said } of [
     await expect(panel.getByText(said)).toBeVisible()
     await expect(panel.getByRole('combobox')).toHaveCount(0)
     await expect(panel.getByRole('status')).toHaveCount(0)
-    await page.waitForTimeout(400)
+    await applied(page)
     expect(asked).toEqual([])
   })
 }

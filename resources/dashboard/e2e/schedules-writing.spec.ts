@@ -93,8 +93,8 @@ interface Answer {
   body: unknown
   /** The stamp the flow's answer carries after this one. */
   stamp?: string
-  /** Milliseconds before it is answered. */
-  wait?: number
+  /** Kept back until this settles: the test lets the answer go, not a timer. */
+  held?: Promise<void>
   /** The times the flow's answer holds after this one. */
   list?: Stored[]
 }
@@ -122,14 +122,34 @@ function saved(page: Page, now: Say, ...answers: Answer[]): Request[] {
       now.list = answer.list
     }
 
-    if (answer.wait !== undefined) {
-      await new Promise((done) => setTimeout(done, answer.wait))
+    if (answer.held !== undefined) {
+      await answer.held
     }
 
     return route.fulfill({ status: answer.status, json: answer.body })
   })
 
   return sent
+}
+
+/**
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
+ * is back any request the page made before it has been sent (and routed, so counted), and the page has had any answer.
+ */
+const applied = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    await fetch('/plexus/api/flows')
+  })
+
+/**
+ * Runs the page's clock 700 ms (more than twice the form's pause before it asks, which a test that installed the clock
+ * before its navigation has run, not waited for), between two requests of the page awaited to their answers: a check the
+ * form would send after its pause has been sent, and routed, by the time the second is back.
+ */
+async function pastTheCheck(page: Page): Promise<void> {
+  await applied(page)
+  await page.clock.runFor(700)
+  await applied(page)
 }
 
 /** How many times the check of a typed time was asked. */
@@ -278,6 +298,9 @@ test('Edit: a time opens as its pickers say it, one the pickers cannot say opens
 })
 
 test('a typed expression that is wrong says so under its field, and a week with no day says so and sends nothing', async ({ page }) => {
+  // The page's clock is the test's: the form asks after 300 ms of pause (CHECK_WAIT), so each window of 700 ms is run on
+  // the page's clock, past that, and then a request of the page awaited, so that a check it sent has been counted.
+  await page.clock.install()
   const now = await opened(page)
   const sent = saved(page, now)
   const asked = checks(page)
@@ -301,14 +324,14 @@ test('a typed expression that is wrong says so under its field, and a week with 
   await expect(dialog.getByText('Choose at least one day.')).toBeVisible()
 
   // Nothing is asked of the server for it, however long the dialog waits, and a press of Save sends nothing.
-  await page.waitForTimeout(700)
+  await pastTheCheck(page)
   const before = asked.count()
-  await page.waitForTimeout(700)
+  await pastTheCheck(page)
   expect(asked.count()).toBe(before)
   await nameOf(dialog).fill('empty')
   await saveOf(dialog).click()
   await expect(dialog.getByText('Choose at least one day.')).toBeVisible()
-  await page.waitForTimeout(700)
+  await pastTheCheck(page)
   expect(asked.count()).toBe(before)
   expect(sent).toHaveLength(0)
 })
@@ -398,7 +421,9 @@ test("a time the application refuses: its sentences stand above the fields, unde
 
 test('while a save is in flight a second press sends nothing, and Cancel and Escape close nothing', async ({ page }) => {
   const now = await opened(page)
-  const sent = saved(page, now, { ...SAVED, wait: 1500 })
+  // The save is answered when the test lets it go, after the presses made while it is in flight.
+  let release: () => void = () => {}
+  const sent = saved(page, now, { ...SAVED, held: new Promise<void>((resolve) => (release = resolve)) })
   const asked: string[] = []
 
   // Cancel and Escape with edits ask a question when they act; while a save is in flight they act on nothing, and ask nothing.
@@ -419,6 +444,7 @@ test('while a save is in flight a second press sends nothing, and Cancel and Esc
   await expect(dialog).toBeVisible()
   expect(asked).toEqual([])
 
+  release()
   await expect(dialog).toBeHidden()
   expect(sent).toHaveLength(1)
 })
@@ -474,19 +500,27 @@ test('closing or leaving the form with edits asks first, and with none asks noth
   expect(asked[4]).toBe('Leave without saving? Your edits to this time are not stored.')
 })
 
-test('one who may not set the times is shown neither Add a time nor any Edit', async ({ page }) => {
+test('one who may not set the times is shown neither Add a time nor any Edit, no switch, no delete, and the words of the console', async ({ page }) => {
   await opened(page, { viewer: true })
 
-  await expect(box(page)).toBeVisible()
-  await expect(box(page).getByRole('heading', { name: 'monday-morning' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Add a time|Edit/ })).toHaveCount(0)
-  await expect(page.getByText('Add a time')).toHaveCount(0)
-  await scan(page)
+  await test.step('one who may not set the times is shown neither Add a time nor any Edit', async () => {
+    await expect(box(page)).toBeVisible()
+    await expect(box(page).getByRole('heading', { name: 'monday-morning' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Add a time|Edit/ })).toHaveCount(0)
+    await expect(page.getByText('Add a time')).toHaveCount(0)
+    await scan(page)
+  })
+
+  await test.step('one who may not set is shown no switch, no delete, and the words of the console', async () => {
+    await expect(box(page)).toBeVisible()
+    await expect(page.getByRole('button', { name: /Switch off|Switch on|Delete/ })).toHaveCount(0)
+    await expect(box(page).getByText('by php artisan plexus:settings', { exact: false })).toBeVisible()
+  })
 })
 
 test('the box with its buttons and the form in each state hold under axe, and nothing scrolls sideways from 375 to 2560 px', async ({ page }) => {
-  // Its own work is long: scans under axe, then each of four states of the form at each of five widths. On a machine held
-  // to one CPU it takes 16 seconds alone and up to 38 in the whole suite at a runner's size (measured 38.1, 35.7 and 34.3),
+  // Its own work is long: scans under axe, then each of four states of the form at each of four widths. On a machine held
+  // to one CPU it takes 16 seconds alone and up to 38 in the whole suite at a runner's size (measured 38.1, 35.7 and 34.3, with five widths),
   // which is past the 30 of a test; the trace of a test that ran out showed the steps going on, each a scan or a width,
   // and none stuck.
   test.setTimeout(90_000)
@@ -526,7 +560,8 @@ test('the box with its buttons and the form in each state hold under axe, and no
   await expect(dialog).toBeHidden()
 
   // The page, and each state of the form, at each width: the seven days wrap and the long names of zones stay in their select.
-  for (const width of [375, 768, 1280, 1920, 2560]) {
+  // 1920 px is not run: it is 2560 px (the frame of a page stops at 1760 px, so both are one box).
+  for (const width of [375, 768, 1280, 2560]) {
     await page.setViewportSize({ width, height: width === 375 ? 800 : 1000 })
     expect(await sideways(page), `${width}px, the page`).toBeLessThanOrEqual(0)
 
@@ -653,7 +688,9 @@ test('a switch answered as stale says so in the box, reads the flow again and sa
 
 test('while a write is in flight a second press of a switch, and the delete, send nothing', async ({ page }) => {
   const now = await opened(page)
-  const sent = saved(page, now, { ...SAVED, wait: 1000 })
+  // The write is answered when the test lets it go, after the presses made while it is in flight.
+  let release: () => void = () => {}
+  const sent = saved(page, now, { ...SAVED, held: new Promise<void>((resolve) => (release = resolve)) })
 
   await flipOf(page, 'monday-morning').click()
   await expect(flipOf(page, 'monday-morning')).toHaveAttribute('aria-disabled', 'true')
@@ -662,6 +699,7 @@ test('while a write is in flight a second press of a switch, and the delete, sen
   await deleteOf(page, 'month-end').click({ force: true })
   await expect(questionOf(page, 'month-end')).toBeHidden()
 
+  release()
   await expect(page.getByText('monday-morning is off.', { exact: true })).toBeVisible()
   expect(sent).toHaveLength(1)
 })
@@ -676,14 +714,6 @@ test('the box says its lead in the words of one who may set, with Run now named 
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await opened(page)
   await expect(box(page).getByText(`${lead} The application's own code and the console can start it too.`, { exact: true })).toBeVisible()
-})
-
-test('one who may not set is shown no switch, no delete, and the words of the console', async ({ page }) => {
-  await opened(page, { viewer: true })
-
-  await expect(box(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: /Switch off|Switch on|Delete/ })).toHaveCount(0)
-  await expect(box(page).getByText('by php artisan plexus:settings', { exact: false })).toBeVisible()
 })
 
 const SKETCH = /\/plexus\/api\/flows\/sketch$/
@@ -748,7 +778,8 @@ test('the box with its buttons, the question and the stale alert hold under axe,
   await expect(box(page).getByRole('alert')).toHaveText(STALE_BOX)
   await scan(page)
 
-  for (const width of [375, 768, 1280, 1920, 2560]) {
+  // 1920 px is not run: it is 2560 px (the frame of a page stops at 1760 px, so both are one box).
+  for (const width of [375, 768, 1280, 2560]) {
     await page.setViewportSize({ width, height: width === 375 ? 800 : 1000 })
     expect(await sideways(page), `${width}px, the page`).toBeLessThanOrEqual(0)
     await deleteOf(page, 'odd').click()

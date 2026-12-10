@@ -8,11 +8,10 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 // flagged by the judge in its second play (which decides nothing) and answering-2 missing its own checks in its first.
 // Version 2 is active: its evaluation passed with that same play of declining-2 overruled by ada@example.com.
 //
-// The tests of the first block share one database with the rest of the run and run in the order written: the play is
-// overruled, version 1 is activated on that pass, then the overrule is withdrawn. The file runs in a project of its own
-// after every other file but evaluate.spec.ts (playwright.config.ts), so that what it changes is read by nobody else, and
-// it needs a demo that is fresh: `make ui-e2e` starts one. The second block writes nothing: what it sends is answered by
-// the test, or refused.
+// The tests of the first block run in the order written: the play is overruled, version 1 is activated on that pass, then
+// the overrule is withdrawn. The file runs in a project of its own on a demo and a database of its own, `demo-overruling`
+// (playwright.config.ts), so that what it changes is read by nobody else, and it needs a demo that is fresh: `make ui-e2e`
+// starts one. The second block writes nothing: what it sends is answered by the test, or refused.
 
 const NAMED = 'X-Plexus-Demo-Name'
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
@@ -143,9 +142,9 @@ const pastTheEdge = (page: Page): Promise<string[]> =>
 /** The text of an element as it is laid out: its line breaks kept. */
 const shown = (element: Locator): Promise<string> => element.evaluate((node) => (node as HTMLElement).innerText)
 
-/** WCAG 2.1 A and AA at the three widths, and nothing scrolling sideways; `ready` is waited for at each. */
+/** WCAG 2.1 A and AA at two widths, 375 and 1920 px (1280 px is 1920 px: the page's `lg` and its containers `@min-[980px]` and `@min-[1040px]` are passed at both), and nothing scrolling sideways; `ready` is waited for at each. */
 async function scanAt(page: Page, ready: Locator): Promise<void> {
-  for (const width of [375, 1280, 1920]) {
+  for (const width of [375, 1920]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(ready).toBeVisible()
     expect(await sideways(page), `at ${width} px, past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
@@ -262,14 +261,6 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     expect(versions[2].state).toBe('active')
 
     await scanAt(page, withdrawOf(page))
-  })
-
-  test('the overruled play scrolls nothing sideways at the width of a phone, with a long name', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 900 })
-    await page.goto(playAt(await evaluationOf(page, 1), 'declining-2', 3))
-    await expect(withdrawOf(page)).toBeVisible()
-
-    expect(await sideways(page), `past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
   })
 
   test('the list of evaluations, the version\'s card and the canvas say the pass with its overrule', async ({ page }) => {

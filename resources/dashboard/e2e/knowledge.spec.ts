@@ -10,8 +10,8 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 //
 // The tests of this file share one database and run in the order written, because two of them make versions: the file
 // runs only whole, on a freshly seeded database (make ui-e2e starts the demo afresh each time). It runs in a project of
-// its own, after every other file (playwright.config.ts): saving adds a version to a flow, which the lists of flows and
-// versions show beside every other.
+// its own, on a demo and a database of its own, `demo-knowledge` (playwright.config.ts): saving adds a version to a
+// flow, which the lists of flows and versions show beside every other.
 test.describe.configure({ mode: 'serial' })
 
 const CANVAS = '/plexus/flows/informed/versions'

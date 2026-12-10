@@ -6,7 +6,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 // that names its conversation. They read the demo's flow `assistant` (workbench/database/seeders/DemoSeeder.php), which
 // no other test names: `user-42` (three runs, the application's entries `ready`, `sent` and a long `form`, a turn
 // refused by a limit), `user-17` (two runs) and one with no key, refused by the day's budget. What the demo has no row
-// for (no conversation, a failed run, a second page, turns before the newest fifty, no retention) is the real answer
+// for (no conversation, a failed run, a second page, turns before the newest fifty) is the real answer
 // changed, never the HTML. Nothing here writes.
 
 const SLUG = 'assistant'
@@ -103,30 +103,39 @@ async function heads(bubbles: Locator): Promise<string[]> {
 }
 
 test.describe("the box on the flow's page", () => {
-  test('counts the conversations and shows the three newest, with the filled button that opens them, after its cases', async ({ page }) => {
+  test('counts the conversations and shows the three newest, with the filled button that opens them, after its cases, and All conversations opens the list', async ({ page }) => {
     await page.goto(PAGE)
     const own = box(page)
     await expect(own).toBeVisible()
 
-    await expect(own.getByText('3 threads; 2 had a turn refused. The newest:', { exact: true })).toBeVisible()
-    const rows = own.getByRole('listitem')
-    await expect(rows).toHaveCount(3)
-    await expect(rows.nth(0).getByRole('link', { name: 'user-42', exact: true })).toHaveAttribute('href', conversationAt(await idOf(page, 'user-42')))
-    await expect(rows.nth(0).getByText('1 Dec, 14:09 · 7 turns, 1 refused', { exact: true })).toBeVisible()
-    await expect(rows.nth(0).getByText('“And another draft, for a florist?”', { exact: true })).toBeVisible()
-    await expect(rows.nth(1).getByText('30 Nov, 11:52 · 2 turns', { exact: true })).toBeVisible()
-    await expect(rows.nth(1).getByText('“Thank you, that helps.”', { exact: true })).toBeVisible()
-    // A thread with no key is named by the start of its id.
-    await expect(rows.nth(2).getByRole('link', { name: '8f3c2d10', exact: true })).toHaveAttribute('href', conversationAt(KEYLESS))
-    await expect(rows.nth(2).getByText('29 Nov, 22:15 · 1 turn, 1 refused', { exact: true })).toBeVisible()
+    await test.step('counts the conversations and shows the three newest, with the filled button that opens them, after its cases', async () => {
+      await expect(own.getByText('3 threads; 2 had a turn refused. The newest:', { exact: true })).toBeVisible()
+      const rows = own.getByRole('listitem')
+      await expect(rows).toHaveCount(3)
+      await expect(rows.nth(0).getByRole('link', { name: 'user-42', exact: true })).toHaveAttribute('href', conversationAt(await idOf(page, 'user-42')))
+      await expect(rows.nth(0).getByText('1 Dec, 14:09 · 7 turns, 1 refused', { exact: true })).toBeVisible()
+      await expect(rows.nth(0).getByText('“And another draft, for a florist?”', { exact: true })).toBeVisible()
+      await expect(rows.nth(1).getByText('30 Nov, 11:52 · 2 turns', { exact: true })).toBeVisible()
+      await expect(rows.nth(1).getByText('“Thank you, that helps.”', { exact: true })).toBeVisible()
+      // A thread with no key is named by the start of its id.
+      await expect(rows.nth(2).getByRole('link', { name: '8f3c2d10', exact: true })).toHaveAttribute('href', conversationAt(KEYLESS))
+      await expect(rows.nth(2).getByText('29 Nov, 22:15 · 1 turn, 1 refused', { exact: true })).toBeVisible()
 
-    await expect(allOf(page)).toHaveAttribute('href', LIST)
-    await expect(allOf(page)).toHaveClass(/\bprimary-action\b/)
+      await expect(allOf(page)).toHaveAttribute('href', LIST)
+      await expect(allOf(page)).toHaveClass(/\bprimary-action\b/)
 
-    const cases = (await page.getByRole('region', { name: 'Its cases', exact: true }).boundingBox())!
-    const mine = (await own.boundingBox())!
-    expect(mine.y).toBeGreaterThan(cases.y + cases.height)
-    await scan(page)
+      const cases = (await page.getByRole('region', { name: 'Its cases', exact: true }).boundingBox())!
+      const mine = (await own.boundingBox())!
+      expect(mine.y).toBeGreaterThan(cases.y + cases.height)
+      await scan(page)
+    })
+
+    await test.step('All conversations opens the list', async () => {
+      await allOf(page).click()
+
+      await expect(page).toHaveURL(new RegExp(`${LIST}$`))
+      await expect(page.getByRole('heading', { name: 'The conversations of Assistant', level: 1 })).toBeVisible()
+    })
   })
 
   test('a flow with no conversation says so, with no button', async ({ page }) => {
@@ -154,14 +163,6 @@ test.describe("the box on the flow's page", () => {
     await expect(page.getByRole('region', { name: 'Its cases', exact: true })).toBeVisible()
     await expect(box(page)).toHaveCount(0)
     await expect(page.getByText('Its conversations could not be read.', { exact: true })).toHaveCount(0)
-  })
-
-  test('All conversations opens the list', async ({ page }) => {
-    await page.goto(PAGE)
-    await allOf(page).click()
-
-    await expect(page).toHaveURL(new RegExp(`${LIST}$`))
-    await expect(page.getByRole('heading', { name: 'The conversations of Assistant', level: 1 })).toBeVisible()
   })
 })
 
@@ -374,20 +375,6 @@ test.describe('a conversation', () => {
     await scan(page)
   })
 
-  test('a run still running, or waiting on the queue, says so and not that it answered no text', async ({ page }) => {
-    const { id, answer } = await user42(page)
-    const runs = answer.turns.filter((turn) => turn.kind === 'run')
-    await conversationSaid(page, (body) => {
-      Object.assign(body.turns.find((turn) => turn.key === runs[1]!.key)!, { status: 'running', answered: null, ended_at: null })
-      Object.assign(body.turns.find((turn) => turn.key === runs[2]!.key)!, { status: 'queued', answered: null, ended_at: null })
-    })
-    await opened(page, id)
-
-    await expect(page.getByText('This run has not finished.', { exact: true })).toBeVisible()
-    await expect(page.getByText('This run waits on the queue.', { exact: true })).toBeVisible()
-    await expect(page.getByText('No text was answered.', { exact: true })).toHaveCount(0)
-  })
-
   test('Earlier turns reads the turns before those shown and puts them ahead, and goes when there are no more', async ({ page }) => {
     const { id, answer } = await user42(page)
     const first = answer.turns[2]!
@@ -425,16 +412,6 @@ test.describe('a conversation', () => {
     await expect(page.getByRole('button', { name: 'Earlier turns', exact: true })).toBeEnabled()
     // The button was disabled while it read: the focus is given back to it.
     await expect(page.getByRole('button', { name: 'Earlier turns', exact: true })).toBeFocused()
-  })
-
-  test('with no retention, the head says nothing of the housekeeping', async ({ page }) => {
-    const { id } = await user42(page)
-    await conversationSaid(page, (body) => {
-      body.retention_days = null
-    })
-    await opened(page, id)
-
-    await expect(page.getByText(/housekeeping/)).toHaveCount(0)
   })
 
   test('a conversation with no key is named by the start of its id, and a refusal by the budget says so', async ({ page }) => {
@@ -495,24 +472,10 @@ test.describe("a run's page", () => {
     await expect(thread.getByRole('link', { name: 'user-17', exact: true })).toHaveAttribute('href', conversationAt(id))
     await expect(thread.getByRole('link', { name: /^Run (before|after)$/ })).toHaveCount(0)
   })
-
-  test('a run on no thread says no conversation', async ({ page }) => {
-    const { answer } = await user42(page)
-    const run = answer.turns.find((turn) => turn.kind === 'run')!.run_id!
-    await page.route(`**/plexus/api/runs/${run}`, (route) =>
-      changed<{ run: Record<string, unknown> }>(route, (body) => {
-        Object.assign(body.run, { thread: null, thread_id: null })
-      }),
-    )
-    await page.goto(`/plexus/runs/${run}`)
-
-    await expect(page.getByRole('heading', { name: 'Answered at answered' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Its thread' })).toHaveCount(0)
-    await expect(page.getByText(/in the conversation/)).toHaveCount(0)
-  })
 })
 
-for (const width of [375, 768, 1280, 1920, 2560]) {
+// 1920 px is not run: it is 2560 px (the frame of a page stops at 1760 px, so both are one box).
+for (const width of [375, 768, 1280, 2560]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
 

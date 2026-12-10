@@ -96,20 +96,26 @@ ui-check: ui-build
 	git status --short -- dist
 	test -z "$$(git status --porcelain -- dist)"
 
-# The browser test (Playwright, in the browser service) against the demo service, which it reaches by name inside the
-# Compose network (the demo installs the dashboard's files into itself as it starts). Always the seeded database,
-# whatever PLEXUS_DEMO_DB the caller's environment holds. The demo is stopped and removed after the run, whatever the
-# result, and the target fails if the test failed. A failed run keeps the demo's log (the server's and the queue worker's
-# output) beside the traces, in resources/dashboard/test-results/demo.log.
+# The demos of the browser test: `demo` for the `dashboard` project and the ten that each have a demo of their own, one
+# per file that writes rows others read (docker-compose.yml; resources/dashboard/playwright.config.ts says which file).
+BROWSER_DEMOS = demo demo-overruling demo-evaluating demo-documents demo-skills demo-writing demo-knowledge demo-knowledge-writing demo-triggers-writing demo-settings demo-journey
+
+# The browser test (Playwright, in the browser service) against the eleven demo services, which it reaches by name inside
+# the Compose network (each demo installs the dashboard's files into itself as it starts). Always the seeded databases,
+# whatever PLEXUS_DEMO_DB the caller's environment holds. All eleven are started and waited for together; each has a
+# database of its own, so the files that write run side by side. The demos are stopped and removed after the run,
+# whatever the result, and the target fails if the test failed. A failed run keeps the demos' logs (each server's and
+# queue worker's output) beside the traces, in one file, resources/dashboard/test-results/demo.log, where each line begins
+# with the name of its demo.
 ui-e2e:
-	export PLEXUS_DEMO_DB=; docker compose up -d --wait demo \
+	export PLEXUS_DEMO_DB=; docker compose up -d --wait $(BROWSER_DEMOS) \
 		&& docker compose run --rm browser npx playwright test; \
 		status=$$?; \
 		if [ $$status -ne 0 ]; then \
 			mkdir -p resources/dashboard/test-results; \
-			docker compose logs --no-color demo > resources/dashboard/test-results/demo.log 2>&1; \
+			docker compose logs --no-color $(BROWSER_DEMOS) > resources/dashboard/test-results/demo.log 2>&1; \
 		fi; \
-		docker compose rm --stop --force demo; \
+		docker compose rm --stop --force $(BROWSER_DEMOS); \
 		exit $$status
 
 # The pictures of the documentation (docs/images/), taken from the seeded demo by e2e/docs-shots.spec.ts, which `make

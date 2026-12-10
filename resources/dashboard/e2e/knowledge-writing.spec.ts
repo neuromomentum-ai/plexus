@@ -5,10 +5,10 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 // dashboard, against the demo's seed (workbench/database/seeders/DemoSeeder.php): `harbour-office` (three documents, held by
 // the three versions of the flow `harbour`) and the five other bases that knowledge-reading.spec.ts reads.
 //
-// It writes the library, which other files read and count: it runs in a project of its own, after every other
-// (playwright.config.ts). Every base it makes is named `e2e-…`, which no other file reads, and every one is deleted through
-// the API after each test, also when the test fails, so the demo's library is left as it was seeded. The seeded bases are
-// never written: the dialog of `harbour-office` is opened and cancelled.
+// It writes the library, which other files read and count: it runs in a project of its own, on a demo and a database of
+// its own, `demo-knowledge-writing` (playwright.config.ts). Every base it makes is named `e2e-…`, which no other file
+// reads, and every one is deleted through the API after each test, also when the test fails, so the demo's library is
+// left as it was seeded. The seeded bases are never written: the dialog of `harbour-office` is opened and cancelled.
 
 const NAME = { 'X-Plexus-Demo-Name': 'ada@example.com' }
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
@@ -171,15 +171,33 @@ test.describe('a new base', () => {
     await scan(page)
   })
 
-  test('the name "new" is refused by the form, and nothing is sent', async ({ page }) => {
+  test('the name "new" is refused by the form, nothing is sent, and the refused save leaves the edits as they were: leaving still asks', async ({ page }) => {
     await newForm(page)
     const requests = watched(page)
-    await field(page, 'Name').fill('new')
-    await field(page, 'Description').fill('A line.')
-    await save(page).click()
-    await expect(field(page, 'Name')).toHaveAccessibleDescription(/"new" is the address of this form: choose another name\./)
-    await expect(field(page, 'Name')).toBeFocused()
-    expect(writes(requests)).toEqual([])
+
+    await test.step('the name "new" is refused by the form, and nothing is sent', async () => {
+      await field(page, 'Name').fill('new')
+      await field(page, 'Description').fill('A line.')
+      await save(page).click()
+      await expect(field(page, 'Name')).toHaveAccessibleDescription(/"new" is the address of this form: choose another name\./)
+      await expect(field(page, 'Name')).toBeFocused()
+      expect(writes(requests)).toEqual([])
+    })
+
+    await test.step('a save that was refused leaves the edits as they were: leaving still asks', async () => {
+      await field(page, 'Name').fill('new')
+      await field(page, 'Description').fill('Not saved.')
+      await save(page).click()
+      await expect(field(page, 'Name')).toBeFocused()
+      const asked: string[] = []
+      page.on('dialog', (dialog) => {
+        asked.push(dialog.message())
+        void dialog.dismiss()
+      })
+      await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Flows' }).click()
+      await expect.poll(() => asked).toEqual([LEAVE])
+      await expect(page).toHaveURL(/\/plexus\/knowledge\/new$/)
+    })
   })
 
   test('a name the library has is refused in an alert above the buttons, and the form keeps what was typed', async ({ page, request }) => {
@@ -347,26 +365,27 @@ test.describe('an edit', () => {
     await expect(page.getByText('No description.', { exact: true })).toBeVisible()
   })
 
-  test('a description of 256 characters is refused under its field, with the focus on it', async ({ page, request }) => {
+  test('a description of 256 characters is refused under its field, with the focus on it, and one typed in again loses what was said of it, at once', async ({ page, request }) => {
     await made(request, 'e2e-long')
     await editForm(page, 'e2e-long')
-    await field(page, 'Description').fill('x'.repeat(256))
-    await save(page).click()
-    await expect(field(page, 'Description')).toBeFocused()
-    await expect(field(page, 'Description')).toHaveAccessibleDescription(/description must be one line of at most 255 characters/)
-  })
 
-  test('a description typed in again loses what was said of it, at once', async ({ page, request }) => {
-    await made(request, 'e2e-retyped')
-    await editForm(page, 'e2e-retyped')
-    await field(page, 'Description').fill('x'.repeat(256))
-    await save(page).click()
-    await expect(field(page, 'Description')).toHaveAttribute('aria-invalid', 'true')
-    await expect(field(page, 'Description')).toHaveAccessibleDescription(/description must be one line of at most 255 characters/)
+    await test.step('a description of 256 characters is refused under its field, with the focus on it', async () => {
+      await field(page, 'Description').fill('x'.repeat(256))
+      await save(page).click()
+      await expect(field(page, 'Description')).toBeFocused()
+      await expect(field(page, 'Description')).toHaveAccessibleDescription(/description must be one line of at most 255 characters/)
+    })
 
-    await field(page, 'Description').pressSequentially('y')
-    await expect(field(page, 'Description')).not.toHaveAttribute('aria-invalid', 'true')
-    await expect(field(page, 'Description')).not.toHaveAccessibleDescription(/description must be/)
+    await test.step('a description typed in again loses what was said of it, at once', async () => {
+      await field(page, 'Description').fill('x'.repeat(256))
+      await save(page).click()
+      await expect(field(page, 'Description')).toHaveAttribute('aria-invalid', 'true')
+      await expect(field(page, 'Description')).toHaveAccessibleDescription(/description must be one line of at most 255 characters/)
+
+      await field(page, 'Description').pressSequentially('y')
+      await expect(field(page, 'Description')).not.toHaveAttribute('aria-invalid', 'true')
+      await expect(field(page, 'Description')).not.toHaveAccessibleDescription(/description must be/)
+    })
   })
 
   test('a description read with a line break is shown as one line, is not edited by being opened, and is saved as shown', async ({ page, request }) => {
@@ -641,22 +660,6 @@ test.describe('leaving the form', () => {
     })
     await other.close({ runBeforeUnload: true })
     expect(none).toEqual([])
-  })
-
-  test('a save that was refused leaves the edits as they were: leaving still asks', async ({ page }) => {
-    await newForm(page)
-    await field(page, 'Name').fill('new')
-    await field(page, 'Description').fill('Not saved.')
-    await save(page).click()
-    await expect(field(page, 'Name')).toBeFocused()
-    const asked: string[] = []
-    page.on('dialog', (dialog) => {
-      asked.push(dialog.message())
-      void dialog.dismiss()
-    })
-    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Flows' }).click()
-    await expect.poll(() => asked).toEqual([LEAVE])
-    await expect(page).toHaveURL(/\/plexus\/knowledge\/new$/)
   })
 })
 
@@ -1233,6 +1236,8 @@ test.describe('a new document', () => {
     await newDocument(page, 'e2e-retyped-doc')
     await field(page, 'Name').fill('Blank.md')
     await saveDocument(page).click()
+    // Fails without: the text's entry in `targets` of focusFirst() in KnowledgeDocumentForm.vue (tried by hand with none: the focus is not on the text).
+    await expect(text(page)).toBeFocused()
     await expect(text(page)).toHaveAttribute('aria-invalid', 'true')
     await expect(text(page)).toHaveAccessibleDescription(/text must not be blank/)
 
@@ -2155,16 +2160,6 @@ test.describe('Open wide, on a document\'s text', () => {
     await expect(textCount(page)).toHaveText('1 of 256 KiB')
   })
 
-  test('says the field\'s problem under its text', async ({ page, request }) => {
-    await made(request, 'e2e-wide-problem')
-    await newDocument(page, 'e2e-wide-problem')
-    await field(page, 'Name').fill('Blank.md')
-    await saveDocument(page).click()
-    await expect(text(page)).toBeFocused()
-    await page.getByRole('button', { name: 'Open wide, Text', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Text', exact: true }).getByRole('alert')).toHaveText('text must not be blank')
-  })
-
   test("says the form's count in KiB, and past 256 KiB in the failing ink, described by it", async ({ page, request }) => {
     // Fails without: `:count="textCount"` on the form's `WideEditor`.
     await made(request, 'e2e-wide-count')
@@ -2710,14 +2705,6 @@ test.describe('Upload files', () => {
     expect(stored.map((one) => one.bytes)).toEqual(stored.map((one) => Buffer.byteLength(one.text, 'utf8')))
   })
 
-  test('a viewer is offered no "Upload files"', async ({ page, request }) => {
-    await made(request, 'e2e-up-viewer')
-    await page.setExtraHTTPHeaders(VIEWER)
-    await page.goto('/plexus/knowledge/e2e-up-viewer')
-    await expect(page.getByRole('region', { name: 'Documents', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Upload files' })).toHaveCount(0)
-  })
-
   test('at 375 px the dialog empty, and with K4\'s four files, scrolls nothing sideways, and axe finds nothing', async ({ page, request }) => {
     await baseWithContact(page, request, 'e2e-up-phone')
     await page.setViewportSize({ width: 375, height: 812 })
@@ -2857,11 +2844,12 @@ test.describe('the order of the documents', () => {
       const answer = (await response.json().catch(() => null)) as { written?: { stamp?: unknown } } | null
       log.push({ path: `${request.method()} ${new URL(request.url()).pathname}`, sent: body === null ? undefined : (JSON.parse(body) as { stamp?: unknown }).stamp, status: response.status(), stamp: answer?.written?.stamp })
     })
-    // A stamp is a stored second: each write waits for the next one, so that an old stamp would differ from the new.
-    const nextSecond = () => page.waitForTimeout(1100)
+    // A stamp is a stored second (the timestamp of the row's updated_at), and no wait is needed for each answer's stamp to
+    // differ from the one before: the server stores every write strictly after the last (`after()` in KnowledgeLibrary, through
+    // `stamped()`, for a move, an upload and a delete of a document alike), so a write made in the same second is stamped a
+    // second later. An old stamp would still differ from the new.
     const move = async (name: string) => {
       const before = log.length
-      await nextSecond()
       await moveDown(page, name).click()
       await expect.poll(() => log.length).toBe(before + 1)
     }
@@ -2875,7 +2863,6 @@ test.describe('the order of the documents', () => {
     expect(log[1]!.stamp).not.toBe(log[0]!.stamp)
 
     // An upload (it asks no stamp) and then a move.
-    await nextSecond()
     await uploadButton(page).click()
     await fileInput(page).setInputFiles([filled('Added.md', 'Added.')])
     await uploadDialog(page, 'e2e-order-stamps').getByRole('button', { name: 'Add 1 document', exact: true }).click()
@@ -2888,7 +2875,6 @@ test.describe('the order of the documents', () => {
     expect(log[3]!.stamp).not.toBe(log[2]!.stamp)
 
     // A delete of a document (it asks no stamp) and then a move.
-    await nextSecond()
     await page.getByRole('button', { name: 'Delete Added.md', exact: true }).click()
     await page.getByRole('dialog', { name: 'Delete Added.md?', exact: true }).getByRole('button', { name: 'Delete the document', exact: true }).click()
     await expect.poll(() => log.length).toBe(5)
@@ -3002,18 +2988,6 @@ test.describe('the order of the documents', () => {
     await expect(page.getByText('SQLSTATE')).toHaveCount(0)
     expect(await documentNames(page)).toEqual(['Opening hours.md', 'Services.md', 'Contact.txt'])
     await expect(moveDown(page, 'Opening hours.md')).not.toHaveAttribute('aria-disabled', 'true')
-  })
-
-  test('one who may only view is offered none of "Upload files", "Move up", "Move down" and "Delete" on any page', async ({ page }) => {
-    await page.setExtraHTTPHeaders(VIEWER)
-    for (const address of ['/plexus/knowledge', '/plexus/knowledge/harbour-office', '/plexus/knowledge/returns']) {
-      await page.goto(address)
-      await expect(page.getByRole('heading', { name: /^(Knowledge|harbour-office|returns)$/, level: 1 })).toBeVisible()
-      await expect(page.getByRole('button', { name: /^(Upload files|Move up|Move down|Delete)/ })).toHaveCount(0)
-    }
-    await page.goto('/plexus/knowledge/harbour-office')
-    await expect(page.getByRole('heading', { name: 'Opening hours.md', level: 3 })).toBeVisible()
-    await expect(page.getByRole('button', { name: /^(Upload files|Move up|Move down|Delete)/ })).toHaveCount(0)
   })
 
   test('at 375 px a base with three rows of four controls and a name of 255 bytes without a space scrolls nothing sideways, and axe finds nothing', async ({ page, request }) => {

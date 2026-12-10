@@ -11,8 +11,9 @@ import { expect, test, type Locator, type Page, type Request, type Route } from 
 //
 // The tests share one database and one queue, and they start, stop and replay evaluations: they run in the order
 // written, and the file needs a demo that is fresh (`make ui-e2e` starts one). Nothing outside this file names these
-// three flows. Each play is a run, and the runs list shows 50, so this file runs after every other one (the project
-// `evaluating` of playwright.config.ts): the runs it adds would push the seeded manual run off the list others read.
+// three flows. Each play is a run, and the runs list shows 50, so this file has a demo and a database of its own,
+// `demo-evaluating` (the project `evaluating` of playwright.config.ts): the runs it adds would push the seeded manual
+// run off the list others read.
 // Where a test says "answered", the API's answer is changed in the browser; everything else is the demo's own.
 test.describe.configure({ mode: 'serial' })
 
@@ -148,6 +149,15 @@ const applied = (page: Page): Promise<void> =>
   page.evaluate(async () => {
     await fetch('/plexus/api/flows')
   })
+
+/**
+ * What `applied` is, and two frames after it, for a test whose page runs no clock of the test's: the answer of the last
+ * request is back, so any read made before it has been given to the page, and the page has drawn what it made of it.
+ */
+const drawn = async (page: Page): Promise<void> => {
+  await applied(page)
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+}
 
 const lineOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()
 
@@ -676,7 +686,7 @@ for (const [name, button, dialogTitle, answer, start, ended] of [
 
     await expect(lineOf(page)).toHaveText(ended[1].replace('%d', String(limited)))
     await expect(headingOf(page, limited)).toBeFocused()
-    await page.waitForTimeout(500)
+    await drawn(page)
     expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual([ended[1].replace('%d', String(limited))])
     await expect(page.getByRole('status').filter({ hasText: ended[2] })).toHaveCount(0)
   })
@@ -1169,10 +1179,12 @@ test('answered: a stop whose own read fails says its reason, and the later read 
   await expect(lineOf(page)).toHaveText('It was stopped.')
   expect(failed).toBe(true)
 
+  await applied(page)
   await page.clock.runFor(10_000)
   await expect.poll(() => later).toBe(1)
   await expect(page.getByText('13 plays', { exact: false }).first()).toBeVisible()
-  await page.waitForTimeout(500)
+  // The answer of a request made after the read that found the end is back: the page has applied that read and said what it says.
+  await applied(page)
   await expect(lineOf(page)).toHaveText('It was stopped.')
   expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual(['It was stopped.'])
   await expect(page.getByRole('status').filter({ hasText: 'ended in an error.' })).toHaveCount(0)
@@ -1185,6 +1197,8 @@ test("answered: a settle whose own read is still in flight when the page moves t
   let sent = false
   let release: () => void = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
+  // Set once the answer that was held has been given to the page.
+  let delivered = false
   await page.route(`**/plexus/api/evaluations/${limited}`, async (route) => {
     const answer = await route.fetch()
     const body = (await answer.json()) as { evaluation: Record<string, unknown> }
@@ -1197,6 +1211,10 @@ test("answered: a settle whose own read is still in flight when the page moves t
     }
 
     await route.fulfill({ response: answer, json: body }).catch(() => undefined)
+
+    if (sent) {
+      delivered = true
+    }
   })
   await nothingToReplay(page, limited)
   await page.route(`**/plexus/api/evaluations/${limited}/replay`, async (route) => {
@@ -1234,7 +1252,9 @@ test("answered: a settle whose own read is still in flight when the page moves t
   await expect(headingOf(page, other)).toBeVisible()
   await expect(page.getByText(`Evaluation ${other}`, { exact: false }).first()).toBeVisible()
   release()
-  await page.waitForTimeout(1_000)
+  // The held answer is given to the page, and a request made after it is answered: the page has had it and said what it says of it.
+  await expect.poll(() => delivered).toBe(true)
+  await drawn(page)
 
   await expect(lineOf(page)).toHaveText('')
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([])
@@ -1267,7 +1287,8 @@ test('answered: a replay whose estimate says no play is missing is a settle in t
   await expect(headingOf(page, limited)).toBeFocused()
 })
 
-for (const width of [375, 1280, 1920]) {
+// 1280 px is not run: the evaluation's page and its dialogs have no rule between 1280 and 1920 px (`lg` and the page's containers `@min-[980px]` and `@min-[1040px]` are passed at both, the dialogs are `min(100vw - 2rem, 520px)`), so 1280 px is 1920 px.
+for (const width of [375, 1920]) {
   test(`at ${width} px, the dialog as a form, as a refusal and with no worker, and the page being played, stopped, abandoned and with the settle's banner and dialog, pass axe and do not scroll sideways`, async ({ page }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width, height: 900 })

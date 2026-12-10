@@ -157,75 +157,12 @@ const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule or a webhook did
 const answered = (page: Page) => page.getByRole('heading', { name: /^Answered/ })
 const refusal = { status: 'refused', failure: 'budget', output: { text: 'Closed for today.' }, answered: 'Closed for today.' }
 
-test('the runs list says Queued, Refused and why, and who triggered the run', async ({ page }) => {
-  await listed(page)
-  await page.goto('/plexus/runs')
-
-  const rows = page.getByRole('region', { name: 'The runs' }).getByRole('row')
-  const queued = rows.nth(1)
-  await expect(queued.getByText('Queued', { exact: true })).toBeVisible()
-  await expect(queued.getByText('not known yet')).toBeAttached()
-  const refused = rows.nth(2)
-  await expect(refused.getByText('Refused', { exact: true })).toBeVisible()
-  await expect(refused.getByText('the budget', { exact: true })).toBeVisible()
-  await expect(refused.getByRole('cell', { name: 'schedule', exact: true })).toBeVisible()
-  await expect(rows.nth(3).getByText(/^(Queued|Refused)$/)).toHaveCount(0)
-})
-
-test('a run that waits on the queue says so, and was answered nothing', async ({ page }) => {
-  await opened(page, {})
-
-  await expect(page.getByText('Queued', { exact: true }).first()).toBeVisible()
-  await expect(page.getByText('This run waits on the queue.')).toBeVisible()
-  await expect(page.getByText('No step was recorded.')).toBeVisible()
-  await expect(answered(page)).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'The route on the graph' }).locator('.vue-flow__node').first()).toBeVisible()
-})
-
-test('a stored refusal says why, and what was said to the one who asked', async ({ page }) => {
-  await opened(page, refusal)
-
-  const heading = page.getByRole('heading', { name: 'Refused: the budget (budget)' })
-  await expect(heading).toBeVisible()
-  await expect(page.getByText('Closed for today.').last()).toBeVisible()
-  await expect(answered(page)).toHaveCount(0)
-  // Nothing of the block is in the failing ink: a refusal is not a failure. The colours are the computed ones, which
-  // no class name stands in for: the heading's and the words' are neither of the page's failing colours, and the words
-  // are in the page's own ink.
-  const words = page.getByText('Closed for today.').last()
-  const colour = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).color)
-  const failing = await page.evaluate(() =>
-    ['--color-fail', '--color-fail-ink'].map((name) => {
-      const probe = document.createElement('span')
-      probe.style.color = `var(${name})`
-      document.body.append(probe)
-      const resolved = getComputedStyle(probe).color
-      probe.remove()
-
-      return resolved
-    }),
-  )
-  const ink = await page.evaluate(() => getComputedStyle(document.body).color)
-  expect(failing[0]).not.toBe(failing[1])
-  for (const found of [await colour(heading), await colour(words)]) {
-    expect(failing).not.toContain(found)
-  }
-  expect(await colour(words)).toBe(ink)
-})
-
 test('a stored refusal with no words says that none were given', async ({ page }) => {
   await opened(page, { ...refusal, output: null, answered: null })
 
   await expect(page.getByRole('heading', { name: 'Refused: the budget (budget)' })).toBeVisible()
   await expect(page.getByText('No words were given for this refusal.')).toBeVisible()
   await expect(answered(page)).toHaveCount(0)
-})
-
-test("a flow's card counts a waiting run and a refusal among its runs, none of them failed", async ({ page }) => {
-  await flowsListed(page)
-  await page.goto('/plexus/flows')
-
-  await expect(page.getByText('2 runs, none failed')).toBeVisible()
 })
 
 test('the runs list says Refused and overlap of a run a schedule asked for, and schedule as who triggered it', async ({ page }) => {
@@ -266,64 +203,7 @@ test('the runs list says Queued of a run a webhook asked for, and webhook as who
 
 const hooked = { status: 'done', triggered_by: 'webhook', caller: 'hook:github', input: { event: 'order.paid', order: { id: 1042 } }, asked: null }
 
-test("a run a webhook asked for shows what was sent whole, and says nothing of a token", async ({ page }) => {
-  await opened(page, hooked)
-
-  await expect(page.getByText('No text was asked.')).toBeVisible()
-  const body = page.locator('body')
-  await expect(body).toContainText('event')
-  await expect(body).toContainText('order.paid')
-  await expect(body).toContainText('order')
-  await expect(body).toContainText('1042')
-  await expect(body).not.toContainText(/Bearer|token|Authorization/i)
-})
-
 const overlap = { status: 'refused', failure: 'overlap', triggered_by: 'schedule', output: { text: '' }, answered: '' }
-
-test("a run refused as an overlap says that the run before it of the schedule had not ended", async ({ page }) => {
-  await opened(page, overlap)
-
-  const heading = page.getByRole('heading', { name: 'Refused: the run before it had not ended (overlap)' })
-  await expect(heading).toBeVisible()
-  // The heading says it in words with the code, so the sentence under it that said the same is not shown.
-  await expect(page.getByText('The run before it of the same schedule had not ended.')).toHaveCount(0)
-  const code = heading.getByText('overlap', { exact: true })
-  await expect(code).toBeVisible()
-  await expect(page.getByText('No words were given for this refusal.')).toHaveCount(0)
-  await expect(answered(page)).toHaveCount(0)
-  // Nothing of the block is in the failing ink: a refusal is not a failure.
-  const colour = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).color)
-  const failing = await page.evaluate(() =>
-    ['--color-fail', '--color-fail-ink'].map((name) => {
-      const probe = document.createElement('span')
-      probe.style.color = `var(${name})`
-      document.body.append(probe)
-      const resolved = getComputedStyle(probe).color
-      probe.remove()
-
-      return resolved
-    }),
-  )
-  const ink = await page.evaluate(() => getComputedStyle(document.body).color)
-  const muted = await page.evaluate(() => {
-    const probe = document.createElement('span')
-    probe.style.color = 'var(--color-muted)'
-    document.body.append(probe)
-    const resolved = getComputedStyle(probe).color
-    probe.remove()
-
-    return resolved
-  })
-  expect(failing[0]).not.toBe(failing[1])
-  for (const found of [await colour(heading), await colour(code)]) {
-    expect(failing).not.toContain(found)
-  }
-  // The page sets the heading and the code of this refusal in its muted ink: the muted ink is not the body's, and
-  // both are in it.
-  expect(muted).not.toBe(ink)
-  expect(await colour(heading)).toBe(muted)
-  expect(await colour(code)).toBe(muted)
-})
 
 const lapsed = {
   status: 'queued', expired: true, queued_at: '2026-11-30T08:00:00+00:00', expires_at: '2026-11-30T08:15:00+00:00',
@@ -333,20 +213,6 @@ const waits = { status: 'queued', expired: false, queued_at: '2026-12-07T08:00:0
 const waitingWords =
   'Asked for on 7 Dec 2026, 08:00 UTC by the schedule monday-morning. If no worker takes it by 7 Dec 2026, 08:15 UTC, it is not played. This page reads itself again every 10 seconds.'
 const startedAt = new Date('2026-12-07T08:05:00Z')
-
-test('the runs list says Expired of a run past its minutes and of one closed as expired, and Queued of one that waits', async ({ page }) => {
-  await listedWithExpired(page)
-  await page.goto('/plexus/runs')
-
-  const rows = page.getByRole('region', { name: 'The runs' }).getByRole('row')
-  for (const row of [rows.nth(1), rows.nth(2)]) {
-    await expect(row.getByText('Expired', { exact: true })).toBeVisible()
-    await expect(row.getByText('expired', { exact: true })).toHaveCount(0)
-    await expect(row.getByText('none', { exact: true })).toBeVisible()
-  }
-  await expect(rows.nth(3).getByText('Queued', { exact: true })).toBeVisible()
-  await expect(rows.nth(3).getByText('Expired', { exact: true })).toHaveCount(0)
-})
 
 test('the status filter offers every status, and asking for each new one is answered', async ({ page }) => {
   await page.goto('/plexus/runs')
@@ -488,13 +354,30 @@ for (const width of [375, 2560]) {
   })
 }
 
-const pages: [string, (page: Page) => Promise<void>][] = [
+/** A page, how it is opened, and the words of its own that it says, each under the title of the test that held them. */
+type Said = { title: string; says: (page: Page) => Promise<void> }
+
+const pages: [string, (page: Page) => Promise<void>, Said?][] = [
   [
     'the runs list',
     async (page) => {
       await listed(page)
       await page.goto('/plexus/runs')
       await expect(page.getByRole('region', { name: 'The runs' }).getByText('Refused', { exact: true })).toBeVisible()
+    },
+    {
+      title: 'the runs list says Queued, Refused and why, and who triggered the run',
+      says: async (page) => {
+        const rows = page.getByRole('region', { name: 'The runs' }).getByRole('row')
+        const queued = rows.nth(1)
+        await expect(queued.getByText('Queued', { exact: true })).toBeVisible()
+        await expect(queued.getByText('not known yet')).toBeAttached()
+        const refused = rows.nth(2)
+        await expect(refused.getByText('Refused', { exact: true })).toBeVisible()
+        await expect(refused.getByText('the budget', { exact: true })).toBeVisible()
+        await expect(refused.getByRole('cell', { name: 'schedule', exact: true })).toBeVisible()
+        await expect(rows.nth(3).getByText(/^(Queued|Refused)$/)).toHaveCount(0)
+      },
     },
   ],
   [
@@ -503,12 +386,53 @@ const pages: [string, (page: Page) => Promise<void>][] = [
       await opened(page, {})
       await expect(page.getByText('This run waits on the queue.')).toBeVisible()
     },
+    {
+      title: 'a run that waits on the queue says so, and was answered nothing',
+      says: async (page) => {
+        await expect(page.getByText('Queued', { exact: true }).first()).toBeVisible()
+        await expect(page.getByText('This run waits on the queue.')).toBeVisible()
+        await expect(page.getByText('No step was recorded.')).toBeVisible()
+        await expect(answered(page)).toHaveCount(0)
+        await expect(page.getByRole('region', { name: 'The route on the graph' }).locator('.vue-flow__node').first()).toBeVisible()
+      },
+    },
   ],
   [
     'the page of a refused run',
     async (page) => {
       await opened(page, refusal)
       await expect(page.getByRole('heading', { name: 'Refused: the budget (budget)' })).toBeVisible()
+    },
+    {
+      title: 'a stored refusal says why, and what was said to the one who asked',
+      says: async (page) => {
+        const heading = page.getByRole('heading', { name: 'Refused: the budget (budget)' })
+        await expect(heading).toBeVisible()
+        await expect(page.getByText('Closed for today.').last()).toBeVisible()
+        await expect(answered(page)).toHaveCount(0)
+        // Nothing of the block is in the failing ink: a refusal is not a failure. The colours are the computed ones, which
+        // no class name stands in for: the heading's and the words' are neither of the page's failing colours, and the words
+        // are in the page's own ink.
+        const words = page.getByText('Closed for today.').last()
+        const colour = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).color)
+        const failing = await page.evaluate(() =>
+          ['--color-fail', '--color-fail-ink'].map((name) => {
+            const probe = document.createElement('span')
+            probe.style.color = `var(${name})`
+            document.body.append(probe)
+            const resolved = getComputedStyle(probe).color
+            probe.remove()
+
+            return resolved
+          }),
+        )
+        const ink = await page.evaluate(() => getComputedStyle(document.body).color)
+        expect(failing[0]).not.toBe(failing[1])
+        for (const found of [await colour(heading), await colour(words)]) {
+          expect(failing).not.toContain(found)
+        }
+        expect(await colour(words)).toBe(ink)
+      },
     },
   ],
   [
@@ -517,12 +441,69 @@ const pages: [string, (page: Page) => Promise<void>][] = [
       await opened(page, overlap)
       await expect(page.getByRole('heading', { name: 'Refused: the run before it had not ended (overlap)' })).toBeVisible()
     },
+    {
+      title: 'a run refused as an overlap says that the run before it of the schedule had not ended',
+      says: async (page) => {
+        const heading = page.getByRole('heading', { name: 'Refused: the run before it had not ended (overlap)' })
+        await expect(heading).toBeVisible()
+        // The heading says it in words with the code, so the sentence under it that said the same is not shown.
+        await expect(page.getByText('The run before it of the same schedule had not ended.')).toHaveCount(0)
+        const code = heading.getByText('overlap', { exact: true })
+        await expect(code).toBeVisible()
+        await expect(page.getByText('No words were given for this refusal.')).toHaveCount(0)
+        await expect(answered(page)).toHaveCount(0)
+        // Nothing of the block is in the failing ink: a refusal is not a failure.
+        const colour = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).color)
+        const failing = await page.evaluate(() =>
+          ['--color-fail', '--color-fail-ink'].map((name) => {
+            const probe = document.createElement('span')
+            probe.style.color = `var(${name})`
+            document.body.append(probe)
+            const resolved = getComputedStyle(probe).color
+            probe.remove()
+
+            return resolved
+          }),
+        )
+        const ink = await page.evaluate(() => getComputedStyle(document.body).color)
+        const muted = await page.evaluate(() => {
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--color-muted)'
+          document.body.append(probe)
+          const resolved = getComputedStyle(probe).color
+          probe.remove()
+
+          return resolved
+        })
+        expect(failing[0]).not.toBe(failing[1])
+        for (const found of [await colour(heading), await colour(code)]) {
+          expect(failing).not.toContain(found)
+        }
+        // The page sets the heading and the code of this refusal in its muted ink: the muted ink is not the body's, and
+        // both are in it.
+        expect(muted).not.toBe(ink)
+        expect(await colour(heading)).toBe(muted)
+        expect(await colour(code)).toBe(muted)
+      },
+    },
   ],
   [
     'the page of a run a webhook asked for',
     async (page) => {
       await opened(page, hooked)
       await expect(page.getByText('No text was asked.')).toBeVisible()
+    },
+    {
+      title: 'a run a webhook asked for shows what was sent whole, and says nothing of a token',
+      says: async (page) => {
+        await expect(page.getByText('No text was asked.')).toBeVisible()
+        const body = page.locator('body')
+        await expect(body).toContainText('event')
+        await expect(body).toContainText('order.paid')
+        await expect(body).toContainText('order')
+        await expect(body).toContainText('1042')
+        await expect(body).not.toContainText(/Bearer|token|Authorization/i)
+      },
     },
   ],
   [
@@ -546,6 +527,19 @@ const pages: [string, (page: Page) => Promise<void>][] = [
       await page.goto('/plexus/runs')
       await expect(page.getByRole('region', { name: 'The runs' }).getByText('Expired', { exact: true }).first()).toBeVisible()
     },
+    {
+      title: 'the runs list says Expired of a run past its minutes and of one closed as expired, and Queued of one that waits',
+      says: async (page) => {
+        const rows = page.getByRole('region', { name: 'The runs' }).getByRole('row')
+        for (const row of [rows.nth(1), rows.nth(2)]) {
+          await expect(row.getByText('Expired', { exact: true })).toBeVisible()
+          await expect(row.getByText('expired', { exact: true })).toHaveCount(0)
+          await expect(row.getByText('none', { exact: true })).toBeVisible()
+        }
+        await expect(rows.nth(3).getByText('Queued', { exact: true })).toBeVisible()
+        await expect(rows.nth(3).getByText('Expired', { exact: true })).toHaveCount(0)
+      },
+    },
   ],
   [
     "a flow's card",
@@ -554,19 +548,38 @@ const pages: [string, (page: Page) => Promise<void>][] = [
       await page.goto('/plexus/flows')
       await expect(page.getByText('2 runs, none failed')).toBeVisible()
     },
+    {
+      title: "a flow's card counts a waiting run and a refusal among its runs, none of them failed",
+      says: async (page) => {
+        await expect(page.getByText('2 runs, none failed')).toBeVisible()
+      },
+    },
   ],
 ]
 
-for (const [name, open] of pages) {
-  test(`${name} passes the accessibility scan`, async ({ page }) => {
-    await open(page)
-    await scan(page)
-  })
+// One test a page: opened at 375 px first, so that no check runs on a page resized down from a wide load; then at the wide
+// size, what the page says, and the scan.
+for (const [name, open, said] of pages) {
+  test(`${name} does not scroll sideways at 375 px, ${said ? 'says its words ' : ''}and passes the accessibility scan`, async ({ page }) => {
+    const wide = page.viewportSize()!
 
-  test(`${name} does not scroll sideways at 375 px`, async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 812 })
-    await open(page)
-    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await test.step(`${name} does not scroll sideways at 375 px`, async () => {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await open(page)
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+    })
+
+    await page.setViewportSize(wide)
+
+    if (said) {
+      await test.step(said.title, async () => {
+        await said.says(page)
+      })
+    }
+
+    await test.step(`${name} passes the accessibility scan`, async () => {
+      await scan(page)
+    })
   })
 }
 
@@ -609,7 +622,8 @@ test('"Show these runs" opens the runs list narrowed to them, and the form shows
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
+// 768 and 1024 px are not run: Flows has only `max-sm` rules (the sign's link, 640 px) and Runs none, so 768 and 1024 px are 1280 px: the cards are one to a row below 1460 px of frame and their three terms stand in a row from about 730 px.
+for (const width of [375, 1280, 1920, 2560]) {
   test(`the sign stays inside its card, passes the accessibility scan and does not scroll sideways at ${width} px`, async ({ page }) => {
     // Fails without: the sign's paragraph in Flows.vue (:192-197); below sm, `max-sm:min-h-11` on its link (:199; the link is 20 px tall without it).
     // A pin for wrapping: the sign's words break at spaces at every width tried, so `[overflow-wrap:anywhere]` and `min-w-0` are not what holds it.

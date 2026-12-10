@@ -9,9 +9,9 @@ import { expect, test, type Page } from '@playwright/test'
 // or nothing it can read (`unreadable`).
 //
 // The tests run in the order written, and one of them presses "Draft with the current documents", which makes version
-// 3 of `documented`: those before it find two versions. The file runs in a project of its own, after every other file
-// (playwright.config.ts), since the version it makes changes the lists of flows and versions others read; it needs a
-// demo that is fresh: `make ui-e2e` starts one.
+// 3 of `documented`: those before it find two versions. The file runs in a project of its own, on a demo and a database
+// of its own, `demo-documents` (playwright.config.ts), since the version it makes changes the lists of flows and versions
+// others read; it needs a demo that is fresh: `make ui-e2e` starts one.
 test.describe.configure({ mode: 'serial' })
 
 const HEADER = 'X-Plexus-Demo-Documents'

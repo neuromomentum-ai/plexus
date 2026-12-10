@@ -265,7 +265,8 @@ test('the document scrolls again after the dialog is closed', async ({ page }) =
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
 })
 
-for (const width of [375, 768, 1280, 2560]) {
+// 768 and 1280 px are not run: the dialog is `min(100vw - 2rem, 480px)` (NewFlow.vue), 480 px from 512 px up, so it is the same box at 768, 1280 and 2560 px, and the page behind is read only for scrolling sideways.
+for (const width of [375, 2560]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 700 } })
 

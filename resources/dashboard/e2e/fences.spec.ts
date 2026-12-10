@@ -230,47 +230,48 @@ test.describe('the box on the flow\'s page', () => {
 })
 
 test.describe('the form', () => {
-  test('Edit the fences opens it as F2 draws it, with the fences as stored', async ({ page }) => {
+  test("Edit the fences opens it as F2 draws it, with the fences as stored, titled by the flow's name, with its save in the accent", async ({ page }) => {
     const spend = await spent(page)
     await page.goto(PAGE)
-    await editOf(page).click()
-    await expect(page).toHaveURL(new RegExp(`${FORM}$`))
-    await expect(page.getByRole('heading', { name: 'The fences of Fenced', level: 1 })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Fenced', exact: true })).toHaveAttribute('href', PAGE)
 
-    await expect(page.getByRole('group', { name: /^Limit \d$/ })).toHaveCount(3)
-    const second = limitOf(page, 2)
-    await expect(second.getByRole('textbox', { name: 'Name' })).toHaveValue('drafts per conversation')
-    await expect(second.getByRole('combobox', { name: 'Counts by' })).toHaveValue('thread')
-    await expect(second.getByRole('textbox', { name: 'Of runs tagged' })).toHaveValue('draft')
-    await expect(second.getByRole('textbox', { name: 'At most' })).toHaveValue('3')
-    await expect(second.getByRole('textbox', { name: 'In hours' })).toHaveValue('24')
-    await expect(page.getByRole('button', { name: 'Remove the limit drafts per conversation' })).toBeVisible()
+    await test.step('Edit the fences opens it as F2 draws it, with the fences as stored', async () => {
+      await editOf(page).click()
+      await expect(page).toHaveURL(new RegExp(`${FORM}$`))
+      await expect(page.getByRole('heading', { name: 'The fences of Fenced', level: 1 })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Fenced', exact: true })).toHaveAttribute('href', PAGE)
 
-    await expect(page.getByRole('checkbox', { name: /^This flow has a budget/ })).toBeChecked()
-    await expect(fieldOf(page, 'A day')).toHaveValue('1')
-    await expect(fieldOf(page, 'A month')).toHaveValue('10')
-    await expect(fieldOf(page, 'In the currency')).toHaveValue('EUR')
-    await expect(fieldOf(page, 'One dollar buys')).toHaveValue('0.92')
-    await expect(page.getByText(`Spent so far: ${spend.day} EUR today, ${spend.month} EUR this month.`, { exact: false })).toBeVisible()
+      await expect(page.getByRole('group', { name: /^Limit \d$/ })).toHaveCount(3)
+      const second = limitOf(page, 2)
+      await expect(second.getByRole('textbox', { name: 'Name' })).toHaveValue('drafts per conversation')
+      await expect(second.getByRole('combobox', { name: 'Counts by' })).toHaveValue('thread')
+      await expect(second.getByRole('textbox', { name: 'Of runs tagged' })).toHaveValue('draft')
+      await expect(second.getByRole('textbox', { name: 'At most' })).toHaveValue('3')
+      await expect(second.getByRole('textbox', { name: 'In hours' })).toHaveValue('24')
+      await expect(page.getByRole('button', { name: 'Remove the limit drafts per conversation' })).toBeVisible()
 
-    await expect(page.getByRole('checkbox', { name: 'Rest the flow when its provider keeps failing' })).toBeChecked()
-    await expect(fieldOf(page, 'Failures')).toHaveValue('5')
-    await expect(fieldOf(page, 'Within minutes')).toHaveValue('5')
-    await expect(fieldOf(page, 'Rest for minutes')).toHaveValue('10')
-    await expect(fieldOf(page, 'A run may take, seconds')).toHaveValue('30')
+      await expect(page.getByRole('checkbox', { name: /^This flow has a budget/ })).toBeChecked()
+      await expect(fieldOf(page, 'A day')).toHaveValue('1')
+      await expect(fieldOf(page, 'A month')).toHaveValue('10')
+      await expect(fieldOf(page, 'In the currency')).toHaveValue('EUR')
+      await expect(fieldOf(page, 'One dollar buys')).toHaveValue('0.92')
+      await expect(page.getByText(`Spent so far: ${spend.day} EUR today, ${spend.month} EUR this month.`, { exact: false })).toBeVisible()
 
-    await expect(fieldOf(page, 'When a limit is reached')).toHaveValue('You have asked a lot today. Please try again tomorrow.')
-    await expect(fieldOf(page, 'When a model has no price')).toHaveValue('')
-    await expect(page.getByText('Leaving with changes unsaved asks first.', { exact: true })).toBeVisible()
-    await scan(page)
-  })
+      await expect(page.getByRole('checkbox', { name: 'Rest the flow when its provider keeps failing' })).toBeChecked()
+      await expect(fieldOf(page, 'Failures')).toHaveValue('5')
+      await expect(fieldOf(page, 'Within minutes')).toHaveValue('5')
+      await expect(fieldOf(page, 'Rest for minutes')).toHaveValue('10')
+      await expect(fieldOf(page, 'A run may take, seconds')).toHaveValue('30')
 
-  test("is titled by the flow's name, as its heading, and its save is in the accent, as F2 draws it", async ({ page }) => {
-    await form(page)
+      await expect(fieldOf(page, 'When a limit is reached')).toHaveValue('You have asked a lot today. Please try again tomorrow.')
+      await expect(fieldOf(page, 'When a model has no price')).toHaveValue('')
+      await expect(page.getByText('Leaving with changes unsaved asks first.', { exact: true })).toBeVisible()
+      await scan(page)
+    })
 
-    await expect(page).toHaveTitle('The fences of Fenced · Plexus')
-    await expect(saveOf(page)).toHaveClass(/\bbg-accent\b/)
+    await test.step("is titled by the flow's name, as its heading, and its save is in the accent, as F2 draws it", async () => {
+      await expect(page).toHaveTitle('The fences of Fenced · Plexus')
+      await expect(saveOf(page)).toHaveClass(/\bbg-accent\b/)
+    })
   })
 
   test('a save sends the fences as the form says them with the stamp read: Remove and Add a limit change only the rows', async ({ page }) => {
@@ -544,7 +545,8 @@ test.describe('the changes of its settings', () => {
   })
 })
 
-for (const width of [375, 768, 1280, 1920, 2560]) {
+// 1920 px is not run: it is 2560 px (the frame of a page stops at 1760 px, so both are one box).
+for (const width of [375, 768, 1280, 2560]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
 

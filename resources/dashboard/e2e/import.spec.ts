@@ -320,10 +320,16 @@ for (const [slug, type, words] of [
   ['imported-hooked', 'trigger.webhook', 'Webhook trigger'],
 ] as const) {
   test(`a file that starts at a ${words.toLowerCase()} is imported, and its canvas draws the card whole and takes the node's panel`, async ({ page }) => {
-    await opened(page)
-    await choose(page, startingAt(slug, slug, type))
-    await importOf(page).click()
-    await expect(dialogOf(page).getByRole('link', { name: 'Open version 1', exact: true })).toBeFocused()
+    // The flow is made through the API, as the test of a viewer's refusal above calls it: the dialog's own import of a file
+    // is held by the tests of this file that choose one, and this test is about the canvas of what it made.
+    await page.goto('/plexus/flows')
+    const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+    const made = await page.request.post('/plexus/api/flows/import', {
+      data: startingAt(slug, slug, type),
+      headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token },
+    })
+    expect(made.status()).toBe(201)
+    expect(((await made.json()) as { version: { number: number; state: string } }).version).toMatchObject({ number: 1, state: 'draft' })
 
     await page.goto(`/plexus/flows/${slug}/versions/1`)
     const card = page.locator('.vue-flow__node[data-id="start"]')

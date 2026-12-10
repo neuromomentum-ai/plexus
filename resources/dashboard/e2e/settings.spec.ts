@@ -13,7 +13,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 // removes it. A refused remove and a stale save are made answers, never the demo's. Every test begins from the demo as
 // seeded and puts back what it changed afterwards, also when it fails (`restore`), so the tests stand alone; what stays
 // is the history of changes, which only this file reads. A model added is offered in every node's Model list, so this
-// file runs in a project of its own, once every other file has run (playwright.config.ts); run alone, it needs --no-deps.
+// file runs in a project of its own, on a demo and a database of its own, `demo-settings` (playwright.config.ts).
 
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 const NAME = { 'X-Plexus-Demo-Name': 'e2e@example.com' }
@@ -402,7 +402,8 @@ test.describe('the changes', () => {
   })
 })
 
-for (const width of [375, 768, 1280, 1920, 2560]) {
+// 1280 and 1920 px are not run: the page is held to 1120 px (`max-w-[1120px]` in Settings.vue) and its rules are at 640, 768 and 1024 px, so from about 1180 px it is one box and 1280 and 1920 px are 2560 px.
+for (const width of [375, 768, 2560]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
 

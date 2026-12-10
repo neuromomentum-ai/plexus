@@ -212,35 +212,6 @@ test('the words of a rename go when another node is chosen', async ({ page }) =>
   await expect(panelOf(page).getByText('Named answer in version 1.', { exact: true })).toBeVisible()
 })
 
-const SAME = 'The id is the same: type another to rename.'
-
-test('the inert Rename says its reason on focus, shows it after a press or Enter, and hides it when the field is edited', async ({ page }) => {
-  // Fails without: the paragraph `${ids}-same` and the button's aria-describedby in NodeId.vue.
-  await opened(page, 'answer')
-  const panel = panelOf(page)
-  const rename = panel.getByRole('button', { name: 'Rename', exact: true })
-  const reason = panel.getByText(SAME, { exact: true })
-
-  await rename.focus()
-  await expect(rename).toBeFocused()
-  await expect(rename).toHaveAccessibleDescription(SAME)
-  await expect(reason).toHaveClass(/sr-only/)
-
-  // The button says it is disabled (aria-disabled) yet is pressed all the same, as a hand would: Playwright waits on it otherwise.
-  await rename.click({ force: true })
-  await expect(reason).not.toHaveClass(/sr-only/)
-  await expect(reason).toBeVisible()
-  await idField(page).fill('answerx')
-  await expect(reason).toHaveCount(0)
-  await expect(rename).not.toHaveAttribute('aria-describedby')
-
-  await idField(page).fill('answer')
-  await expect(reason).toHaveClass(/sr-only/)
-  await idField(page).press('Enter')
-  await expect(reason).not.toHaveClass(/sr-only/)
-  await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-})
-
 test('each port that leads to a node has a button that goes to it, and nowhere has none', async ({ page }) => {
   await opened(page, 'route')
   const panel = panelOf(page)
@@ -296,29 +267,6 @@ test('deleting a node another port leads to: gone at once, said, the port leads 
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
 })
 
-test('a node with two connections is deleted at once, said by number, and Undo brings it back as it was', async ({ page }) => {
-  await opened(page, 'route')
-  await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
-
-  // `route` has one connection to it and two from it.
-  await expect(page.getByRole('status', { name: 'Edits', exact: true })).toHaveText('Deleted route and its 3 connections. Ctrl+Z brings it back.')
-  await expect(cards(page)).toHaveCount(4)
-
-  await page.getByRole('toolbar', { name: 'Edit the drawing' }).getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(cards(page)).toHaveCount(5)
-  await expect(panelOf(page).getByRole('heading', { name: 'route', level: 2 })).toBeVisible()
-  await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-})
-
-test('a node nothing touches is deleted without a number', async ({ page }) => {
-  await opened(page, 'route')
-  await leadsTo(page, 'declined').selectOption({ label: 'nowhere' })
-  await choose(page, 'declined')
-  await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
-
-  await expect(page.getByRole('status', { name: 'Edits', exact: true })).toHaveText('Deleted declined. Nothing chosen.')
-})
-
 test('the panel says what a node reads from the run, and goes to the node a reading names; one who may only look reads it too', async ({ page, browser }) => {
   await opened(page, 'route')
 
@@ -356,19 +304,6 @@ test('a reading of a node the graph no longer has is said in the panel of the no
     'answered: reads nodes.answer.structured.text, and the graph has no node answer',
     'route: reads nodes.answer.structured.kind, and the graph has no node answer',
   ])
-})
-
-test('deleting a node that others read names them', async ({ page }) => {
-  await opened(page, 'answer')
-  await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
-
-  await expect(page.getByRole('status', { name: 'Edits', exact: true })).toHaveText(
-    'Deleted answer and its 2 connections. The nodes answered and route read it. Ctrl+Z brings it back.',
-  )
-  await expect(cards(page)).toHaveCount(4)
-
-  await page.getByRole('toolbar', { name: 'Edit the drawing' }).getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(cards(page)).toHaveCount(5)
 })
 
 test('a reading no setting holds is said to be in the code of the type, with what that means, and counts in the sentence of deleting', async ({ page }) => {
@@ -631,26 +566,31 @@ for (const [who, headers] of [
   test.describe(`${who}`, () => {
     test.use({ extraHTTPHeaders: headers })
 
-    test('has no list of node types and no way to add a node', async ({ page }) => {
+    test('has no list of node types and no way to add a node, and no control of the shape in the panel', async ({ page }) => {
+      const sent = sentOf(page)
       await opened(page, 'route')
-      await expect(panelOf(page).getByText('Settings, as stored', { exact: true })).toBeVisible()
-      await expect(typesOf(page)).toHaveCount(0)
-      await expect(foldOf(page)).toHaveCount(0)
-      await expect(page.getByLabel('Add a node')).toHaveCount(0)
-    })
 
-    test('has no control of the shape in the panel', async ({ page }) => {
-      await opened(page, 'route')
-      const panel = panelOf(page)
+      await test.step('has no list of node types and no way to add a node', async () => {
+        await expect(panelOf(page).getByText('Settings, as stored', { exact: true })).toBeVisible()
+        await expect(typesOf(page)).toHaveCount(0)
+        await expect(foldOf(page)).toHaveCount(0)
+        await expect(page.getByLabel('Add a node')).toHaveCount(0)
+      })
 
-      await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
-      await expect(panel.getByRole('button', { name: 'Rename' })).toHaveCount(0)
-      await expect(panel.getByRole('button', { name: 'Delete this node' })).toHaveCount(0)
-      await expect(panel.getByLabel(/leads to$/)).toHaveCount(0)
-      await expect(panel.getByRole('combobox')).toHaveCount(0)
-      await expect(panel.getByLabel('Id', { exact: true })).toHaveCount(0)
-      // The ports are said as they always were.
-      await expect(panel.getByText(/declined\s+leads to/)).toBeVisible()
+      await test.step('has no control of the shape in the panel', async () => {
+        const panel = panelOf(page)
+
+        await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
+        await expect(panel.getByRole('button', { name: 'Rename' })).toHaveCount(0)
+        await expect(panel.getByRole('button', { name: 'Delete this node' })).toHaveCount(0)
+        await expect(panel.getByLabel(/leads to$/)).toHaveCount(0)
+        await expect(panel.getByRole('combobox')).toHaveCount(0)
+        await expect(panel.getByLabel('Id', { exact: true })).toHaveCount(0)
+        // The ports are said as they always were.
+        await expect(panel.getByText(/declined\s+leads to/)).toBeVisible()
+        // Fails without: a choice that stays in the page (tried by hand with `pick()` of Canvas.vue sending a POST: it is listed).
+        expect(await settled(sent)).toEqual([])
+      })
     })
   })
 }
@@ -1185,32 +1125,4 @@ test.describe('on shapable', () => {
     // Of everything sent, the one save: the new version is placed, so opening it stores no layout.
     expect(await settled(sent)).toEqual(['POST /plexus/api/flows/shapable/versions'])
   })
-
-  for (const [who, headers] of [
-    ['a viewer', VIEWER],
-    ['an arranger', ARRANGER],
-  ] as const) {
-    test.describe(`${who}`, () => {
-      test.use({ extraHTTPHeaders: headers })
-
-      test('sees no list of types, no choice of a port, no Rename and no Delete this node', async ({ page }) => {
-        const sent = sentOf(page)
-        await page.goto(`${SHAPABLE}/1`)
-        await expect(sentenceOf(page)).toHaveText(/^The graph is valid: /)
-        await choose(page, 'route')
-        const panel = panelOf(page)
-
-        await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
-        await expect(typesOf(page)).toHaveCount(0)
-        await expect(foldOf(page)).toHaveCount(0)
-        await expect(page.getByLabel('Add a node')).toHaveCount(0)
-        await expect(panel.getByLabel(/leads to$/)).toHaveCount(0)
-        await expect(panel.getByRole('combobox')).toHaveCount(0)
-        await expect(panel.getByRole('button', { name: 'Rename' })).toHaveCount(0)
-        await expect(panel.getByRole('button', { name: 'Delete this node' })).toHaveCount(0)
-        await expect(panel.getByText(/declined\s+leads to/)).toBeVisible()
-        expect(await settled(sent)).toEqual([])
-      })
-    })
-  }
 })

@@ -70,6 +70,26 @@ function writesOf(page: Page): Request[] {
   return sent
 }
 
+/**
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
+ * is back any request the page made before it has been sent, and any read has been given to the page.
+ */
+const applied = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    await fetch('/plexus/api/flows')
+  })
+
+/**
+ * Runs the page's own clock past the check's 400 ms debounce (a test that installed it before its navigation), then
+ * awaits a request of the page: a check that the page would send after its delay has been sent by then, and `sent`
+ * holds it. For a page that is not edited, which sends none.
+ */
+async function pastTheCheck(page: Page): Promise<void> {
+  await applied(page)
+  await page.clock.runFor(1_000)
+  await applied(page)
+}
+
 /** Waits, for real, to prove that nothing more is sent: a request that is debounced still has this long to show itself. */
 async function quiet(page: Page, ms = 700): Promise<void> {
   await page.waitForTimeout(ms)
@@ -110,6 +130,8 @@ function savesAnswered(page: Page, status: number, json: unknown): Promise<{ not
 }
 
 test('the form of the agent shows its fields, what a save would make, and that nothing is edited', async ({ page }) => {
+  // The page's clock is the test's: the check's debounce is run past, not waited for (check.test.ts holds that a page that is not edited asks nothing; this holds that the page is wired so).
+  await page.clock.install()
   const sent = writesOf(page)
   await opened(page)
   const panel = panelOf(page)
@@ -137,7 +159,7 @@ test('the form of the agent shows its fields, what a save would make, and that n
   await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
   await expect(sentenceOf(page)).toHaveText(VALID)
 
-  await quiet(page)
+  await pastTheCheck(page)
   expect(sent).toEqual([])
 })
 
@@ -826,6 +848,8 @@ test.describe('one who may only view', () => {
   test.use({ extraHTTPHeaders: VIEWER })
 
   test('sees the settings as stored, no way to edit or save, and sends nothing but GET', async ({ page }) => {
+    // The page's clock is the test's: the check's debounce is run past, not waited for.
+    await page.clock.install()
     const sent = writesOf(page)
     const requests: string[] = []
     page.on('request', (request) => requests.push(`${request.method()} ${new URL(request.url()).pathname}`))
@@ -844,7 +868,7 @@ test.describe('one who may only view', () => {
     await expect(page.getByText('Saving makes version')).toHaveCount(0)
     await expect(sentenceOf(page)).toHaveText(VALID)
 
-    await quiet(page)
+    await pastTheCheck(page)
     expect(sent).toEqual([])
     expect(requests.filter((one) => !one.startsWith('GET '))).toEqual([])
     expect(requests.filter((one) => one.includes('/registry'))).toEqual([])

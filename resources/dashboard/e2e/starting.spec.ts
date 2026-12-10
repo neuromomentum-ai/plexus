@@ -720,11 +720,21 @@ test('a schedule trigger: its first time, its zone, the others counted, and the 
   await scan(page)
 })
 
-test('the line stands where it covers nothing on the first version too, with a card above and connections near', async ({ page }) => {
+test('the line stands where it covers nothing on the first version too, with a card above and connections near, and the same line stands beside every version of the flow', async ({ page }) => {
   await canvas(page, 'trigger.schedule', scheduled, 1)
 
-  await expect(page.locator(LINE)).toBeVisible()
-  expect(await covers(page)).toEqual([])
+  await test.step('the line stands where it covers nothing on the first version too, with a card above and connections near', async () => {
+    await expect(page.locator(LINE)).toBeVisible()
+    expect(await covers(page)).toEqual([])
+  })
+
+  await test.step('the same line stands beside every version of the flow', async () => {
+    const first = await page.locator(LINE).innerText()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+
+    await canvas(page, 'trigger.schedule', scheduled, 2)
+    expect(await page.locator(LINE).innerText()).toBe(first)
+  })
 })
 
 test('the way to the flow\'s page leads to the Versions page', async ({ page }) => {
@@ -904,17 +914,27 @@ test('a card with no connection close above the trigger keeps the line off it: t
   expect(await covers(page)).toEqual([])
 })
 
-test('a click on the line chooses nothing: the panel stays with the node it had', async ({ page }) => {
+test('the small map of the whole draws a shape for each card and none for the line, and a click on the line chooses nothing: the panel stays with the node it had', async ({ page }) => {
   await canvas(page, 'trigger.schedule', scheduled)
 
-  const panel = page.getByRole('complementary')
-  await expect(panel.getByRole('heading', { name: 'start', exact: true })).toBeVisible()
-  await page.locator(LINE).getByText('Every Monday at 08:00', { exact: true }).click()
+  await test.step('the small map of the whole draws a shape for each card and none for the line', async () => {
+    await expect(page.locator(LINE)).toBeVisible()
+    await expect(page.locator('.vue-flow__minimap')).toBeVisible()
+    const cards = await page.locator('.vue-flow__node-card').count()
+    expect(cards).toBe(4)
+    await expect(page.locator('.vue-flow__minimap-node:visible')).toHaveCount(cards)
+  })
 
-  await expect(panel.getByRole('heading', { name: 'start', exact: true })).toBeVisible()
-  // A click on a card still chooses it.
-  await page.locator('.vue-flow__node-card[data-id="check"]').click({ position: { x: 20, y: 14 } })
-  await expect(panel.getByRole('heading', { name: 'check', exact: true })).toBeVisible()
+  await test.step('a click on the line chooses nothing: the panel stays with the node it had', async () => {
+    const panel = page.getByRole('complementary')
+    await expect(panel.getByRole('heading', { name: 'start', exact: true })).toBeVisible()
+    await page.locator(LINE).getByText('Every Monday at 08:00', { exact: true }).click()
+
+    await expect(panel.getByRole('heading', { name: 'start', exact: true })).toBeVisible()
+    // A click on a card still chooses it.
+    await page.locator('.vue-flow__node-card[data-id="check"]').click({ position: { x: 20, y: 14 } })
+    await expect(panel.getByRole('heading', { name: 'check', exact: true })).toBeVisible()
+  })
 })
 
 test('the canvas opens fitted when its cards fit, though they and the line together would not', async ({ page }) => {
@@ -937,16 +957,6 @@ test('the canvas opens fitted when its cards fit, though they and the line toget
   // Fitted, the cards stand in the middle; opened at 100% from the start, the start would stand 48 px from the left.
   const at = (await page.locator('.vue-flow__node-card[data-id="start"]').boundingBox())!
   expect(at.x - view.x).toBeGreaterThan(100)
-})
-
-test('the small map of the whole draws a shape for each card and none for the line', async ({ page }) => {
-  await canvas(page, 'trigger.schedule', scheduled)
-
-  await expect(page.locator(LINE)).toBeVisible()
-  await expect(page.locator('.vue-flow__minimap')).toBeVisible()
-  const cards = await page.locator('.vue-flow__node-card').count()
-  expect(cards).toBe(4)
-  await expect(page.locator('.vue-flow__minimap-node:visible')).toHaveCount(cards)
 })
 
 test('a connection that runs back past the trigger keeps the line off its path', async ({ page }) => {
@@ -981,15 +991,6 @@ test('a flow whose answer cannot be read draws no line, and the canvas is drawn 
   await page.waitForLoadState('networkidle')
   await expect(page.locator(LINE)).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'How the flow is started' })).toHaveCount(0)
-})
-
-test('the same line stands beside every version of the flow', async ({ page }) => {
-  await canvas(page, 'trigger.schedule', scheduled, 1)
-  const first = await page.locator(LINE).innerText()
-  await page.unrouteAll({ behavior: 'ignoreErrors' })
-
-  await canvas(page, 'trigger.schedule', scheduled, 2)
-  expect(await page.locator(LINE).innerText()).toBe(first)
 })
 
 test('the trigger\'s panel says it, with a link a keyboard reaches', async ({ page }) => {

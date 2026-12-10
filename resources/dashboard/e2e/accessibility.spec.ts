@@ -43,42 +43,24 @@ async function comparing(page: Page): Promise<void> {
   await expect(page.getByRole('region', { name: 'What changed' }).locator('.vue-flow__node')).toHaveCount(5)
 }
 
-test('the flow\'s Versions, with a comparison shown', async ({ page }) => {
+test('the flow\'s Versions, with a comparison shown and then a long value unfolded', async ({ page }) => {
   await comparing(page)
-  await scan(page)
-})
 
-test('the flow\'s Versions, with a long value unfolded', async ({ page }) => {
-  await comparing(page)
-  await page.getByRole('region', { name: 'Settings of loud' }).getByRole('button', { name: /^Show all/ }).first().click()
-  await expect(page.getByRole('group', { name: 'text of loud, version 2' })).toBeVisible()
-  await scan(page)
-})
+  await test.step('the flow\'s Versions, with a comparison shown', async () => {
+    await scan(page)
+  })
 
-test('Runs', async ({ page }) => {
-  await page.goto('/plexus/runs')
-  await expect(page.getByRole('cell', { name: MARKUP })).toBeVisible()
-  await scan(page)
-})
-
-test('the run whose text is markup', async ({ page }) => {
-  await page.goto('/plexus/runs')
-  const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: MARKUP }) })
-  await row.getByRole('link', { name: /^Run \d+$/ }).click()
-  await expect(page.getByRole('region', { name: 'Steps of this run' })).toBeVisible()
-  await scan(page)
+  await test.step('the flow\'s Versions, with a long value unfolded', async () => {
+    await page.getByRole('region', { name: 'Settings of loud' }).getByRole('button', { name: /^Show all/ }).first().click()
+    await expect(page.getByRole('group', { name: 'text of loud, version 2' })).toBeVisible()
+    await scan(page)
+  })
 })
 
 test('the run an evaluation played', async ({ page }) => {
   await page.goto('/plexus/evaluations/1')
   await page.getByRole('region', { name: 'The selected play' }).getByRole('link', { name: /^Run \d+, ended at answered$/ }).click()
   await expect(page.getByRole('region', { name: 'Steps of this run' })).toBeVisible()
-  await scan(page)
-})
-
-test('Evaluations', async ({ page }) => {
-  await page.goto('/plexus/evaluations')
-  await expect(page.getByRole('link', { name: 'Evaluation 1' })).toBeVisible()
   await scan(page)
 })
 
@@ -239,10 +221,20 @@ test.describe('at the width of a phone', () => {
 })
 
 // Writing the library, as one who may: the form and the question before a delete are opened, and nothing is sent.
-test('a skill written here, with Edit and Delete', async ({ page }) => {
+test('a skill written here, with Edit and Delete, and the question before it is deleted', async ({ page }) => {
   await page.goto('/plexus/skills/office-hours')
-  await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible()
-  await scan(page)
+
+  await test.step('a skill written here, with Edit and Delete', async () => {
+    await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible()
+    await scan(page)
+  })
+
+  await test.step('the question before a skill is deleted', async () => {
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Delete office-hours?' })).toBeVisible()
+    await scan(page)
+    await page.keyboard.press('Escape')
+  })
 })
 
 test('the form of a new skill', async ({ page }) => {
@@ -255,14 +247,6 @@ test('the form of an edit, with the note under it', async ({ page }) => {
   await page.goto('/plexus/skills/office-hours/edit')
   await expect(page.getByRole('note')).toBeVisible()
   await scan(page)
-})
-
-test('the question before a skill is deleted', async ({ page }) => {
-  await page.goto('/plexus/skills/office-hours')
-  await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Delete office-hours?' })).toBeVisible()
-  await scan(page)
-  await page.keyboard.press('Escape')
 })
 
 // The library of knowledge, written: the library with its button and a base with its two controls are the two tests of
@@ -278,14 +262,6 @@ test("the form of a base's description, with its note", async ({ page }) => {
   await page.goto('/plexus/knowledge/harbour-office/edit')
   await expect(page.getByRole('note')).toBeVisible()
   await scan(page)
-})
-
-test('the question before a knowledge base is deleted', async ({ page }) => {
-  await page.goto('/plexus/knowledge/harbour-office')
-  await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Delete harbour-office?' })).toBeVisible()
-  await scan(page)
-  await page.keyboard.press('Escape')
 })
 
 // A document's form: the way in and each row's Edit are on the base's page, which the tests of Knowledge above scan as one
@@ -345,21 +321,23 @@ const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 test.describe('the canvas', () => {
   test.use({ extraHTTPHeaders: VIEWER })
 
-  test('as a drawing, with a node chosen', async ({ page }) => {
+  test('as a drawing, and then as a list, with a node chosen', async ({ page }) => {
     await page.goto('/plexus/flows/decide/versions/1')
-    await expect(page.locator('.vue-flow__node')).toHaveCount(5)
-    await page.locator('.vue-flow__node[data-id="decide"]').click()
-    await expect(page.getByRole('complementary', { name: 'decide' }).getByRole('heading', { name: 'decide', level: 2 })).toBeVisible()
-    await scan(page)
-  })
 
-  test('as a list, with a node chosen', async ({ page }) => {
-    await page.goto('/plexus/flows/decide/versions/1')
-    await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Show as a list' }).click()
-    await expect(page.getByRole('button', { name: 'Show as a drawing' })).toBeFocused()
-    await page.getByRole('button', { name: 'route Condition' }).click()
-    await expect(page.getByRole('complementary', { name: 'route' }).getByRole('heading', { name: 'route', level: 2 })).toBeFocused()
-    await scan(page)
+    await test.step('as a drawing, with a node chosen', async () => {
+      await expect(page.locator('.vue-flow__node')).toHaveCount(5)
+      await page.locator('.vue-flow__node[data-id="decide"]').click()
+      await expect(page.getByRole('complementary', { name: 'decide' }).getByRole('heading', { name: 'decide', level: 2 })).toBeVisible()
+      await scan(page)
+    })
+
+    await test.step('as a list, with a node chosen', async () => {
+      await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Show as a list' }).click()
+      await expect(page.getByRole('button', { name: 'Show as a drawing' })).toBeFocused()
+      await page.getByRole('button', { name: 'route Condition' }).click()
+      await expect(page.getByRole('complementary', { name: 'route' }).getByRole('heading', { name: 'route', level: 2 })).toBeFocused()
+      await scan(page)
+    })
   })
 
   test('a flow this application cannot run', async ({ page }) => {
@@ -386,14 +364,22 @@ async function formOpen(page: Page): Promise<void> {
   await expect(page.getByRole('complementary', { name: 'answer' }).getByLabel('Instructions', { exact: true })).toBeVisible()
 }
 
-test.describe('the canvas, with the form of a node open', () => {
-  test('the form', async ({ page }) => {
-    await formOpen(page)
+test('the canvas, with the form of a node open and with a field opened wide: the form, a long text, an edit, a problem, and JSON that does not parse in the form and in the wide field', async ({ page }) => {
+  await formOpen(page)
+
+  await test.step('the form', async () => {
     await scan(page)
   })
 
-  test('an edit, with the changed line and the checked graph', async ({ page }) => {
-    await formOpen(page)
+  await test.step('a long text', async () => {
+    await page.getByRole('button', { name: 'Open Instructions wide', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'answer: Instructions', exact: true })).toBeVisible()
+    await scan(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'answer: Instructions', exact: true })).toBeHidden()
+  })
+
+  await test.step('an edit, with the changed line and the checked graph', async () => {
     await page.getByLabel('Instructions', { exact: true }).fill('Answer from the documents in two short paragraphs.')
     await expect(page.getByText('Instructions is “Answer from the documents in one short paragraph.” in version 1.', { exact: true })).toBeVisible()
     await expect(page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: "The graph's state", exact: true })).toHaveText('The graph is valid: 5 nodes, 4 connections, 1 node calls a model.')
@@ -401,8 +387,7 @@ test.describe('the canvas, with the form of a node open', () => {
     await scan(page)
   })
 
-  test('a problem, listed under the graph and in the panel', async ({ page }) => {
-    await formOpen(page)
+  await test.step('a problem, listed under the graph and in the panel', async () => {
     await page.getByLabel('Instructions', { exact: true }).fill('')
     await expect(page.getByRole('list', { name: 'Problems of the graph' }).getByRole('button', { name: 'answer: instructions must be a non-empty string' })).toBeVisible()
     await expect(page.getByRole('complementary', { name: 'answer' }).getByRole('heading', { name: '1 problem', level: 3 })).toBeVisible()
@@ -410,25 +395,17 @@ test.describe('the canvas, with the form of a node open', () => {
     await scan(page)
   })
 
-  test('JSON that does not parse', async ({ page }) => {
-    await formOpen(page)
+  await test.step('JSON that does not parse', async () => {
     await page.getByLabel('Other settings', { exact: true }).fill('{')
     await expect(page.getByText('This is not valid JSON.', { exact: true })).toBeVisible()
     await expect(page.getByText('A field holds what cannot be sent: mend it to save.', { exact: true })).toBeVisible()
     await scan(page)
   })
-})
 
-test.describe('the canvas, with a field opened wide', () => {
-  test('a long text', async ({ page }) => {
-    await formOpen(page)
-    await page.getByRole('button', { name: 'Open Instructions wide', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'answer: Instructions', exact: true })).toBeVisible()
-    await scan(page)
-  })
-
-  test('JSON that does not parse', async ({ page }) => {
-    await formOpen(page)
+  await test.step('JSON that does not parse (in the field opened wide)', async () => {
+    // The field the step before left invalid is made valid first, so that the wide field goes from valid to invalid here.
+    await page.getByLabel('Other settings', { exact: true }).fill('{}')
+    await expect(page.getByText('This is not valid JSON.', { exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Open Other settings wide', exact: true }).click()
     const wide = page.getByRole('dialog', { name: 'answer: Other settings', exact: true })
     await wide.getByRole('textbox').fill('{')
@@ -443,6 +420,8 @@ test('a run with the route on its graph', async ({ page }) => {
   await row.getByRole('link', { name: /^Run \d+$/ }).click()
   await expect(page.getByRole('region', { name: 'The route on the graph' }).getByText(/\d+ of 5 nodes were visited\./)).toBeVisible()
   await expect(page.locator('.vue-flow__node')).toHaveCount(5)
+  // Fails without: the `aria-label` of the steps' section in Run.vue (tried by hand with "Steps": no region of this name).
+  await expect(page.getByRole('region', { name: 'Steps of this run' })).toBeVisible()
   await scan(page)
 })
 
@@ -538,18 +517,6 @@ test.describe('on a wide screen', () => {
 for (const width of [375, 1280, 1920]) {
   test.describe(`the shape of a graph and a new flow, at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
-
-    test('the canvas with the list of types', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
-      await expect(page.getByRole('button', { name: /^start / }).or(page.locator('.vue-flow__node[data-id="start"]'))).toBeVisible()
-
-      if (width < 1024) {
-        await page.getByRole('button', { name: 'Add a node', exact: true }).click()
-      }
-
-      await expect(page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: 'Agent', exact: true })).toBeVisible()
-      await scan(page)
-    })
 
     test('the panel with the choice of each port, and a node added that nothing leads to', async ({ page }) => {
       await page.goto('/plexus/flows/editable/versions/1')

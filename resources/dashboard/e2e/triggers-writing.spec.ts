@@ -4,9 +4,10 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 // The tokens of a flow's webhook, on the flow's page: "Make a token", the dialog that asks a name and shows the token once,
 // each token's "Delete" and its question, and "Copy the address". They are made and deleted for real on the demo's flow
 // `decide`, each token named `e2e-…` and deleted through the API after each test, also when a test fails, so this file runs
-// in a project of its own after every other one. What the demo has no row for (an active version started at a webhook, an
-// address) is the real answer changed, never the HTML; the tokens the box lists are the real ones. The demo is not a secure
-// context, so its clipboard is given a stand-in that keeps what it was given in `window.__copied`.
+// in a project of its own, on a demo and a database of its own, `demo-triggers-writing`. What the demo has no row for
+// (an active version started at a webhook, an address) is the real answer changed, never the HTML; the tokens the box
+// lists are the real ones. The demo is not a secure context, so its clipboard is given a stand-in that keeps what it
+// was given in `window.__copied`.
 
 declare global {
   interface Window {
@@ -200,18 +201,36 @@ test('a token is made, shown once with a way to copy it, and kept nowhere after 
   }
 })
 
-test('the token is emptied when the page is hidden, and Escape past the first does not close the dialog either', async ({ page }) => {
+test('leaving the page while the token is shown asks first, and a dismissed question keeps the dialog; the token is emptied when the page is hidden, and Escape past the first does not close the dialog either', async ({ page }) => {
   await opened(page)
-  const { dialog, token } = await making(page, 'e2e-hide')
+  const { dialog, token } = await making(page, 'e2e-x')
 
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeVisible()
-  await expect(dialog.locator('code')).toHaveText(token)
+  await test.step('leaving the page while the token is shown asks first, and a dismissed question keeps the dialog', async () => {
+    const asked: string[] = []
 
-  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
-  await expect(dialog.locator('code')).toHaveText('')
-  expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(token)
+    page.on('dialog', (question) => {
+      asked.push(question.message())
+      void question.dismiss()
+    })
+
+    const head = page.locator('nav[aria-label="Breadcrumb"] a[href$="/plexus/flows"]')
+    await head.dispatchEvent('click')
+    await expect.poll(() => asked.length).toBe(1)
+    expect(asked[0]).toBe('Leave? The token e2e-x is not shown again.')
+    await expect(dialog).toBeVisible()
+    await expect(page).toHaveURL(/\/plexus\/flows\/decide\/versions$/)
+  })
+
+  await test.step('the token is emptied when the page is hidden, and Escape past the first does not close the dialog either', async () => {
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('code')).toHaveText(token)
+
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await expect(dialog.locator('code')).toHaveText('')
+    expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(token)
+  })
 })
 
 test('a name that is not one, or is taken, is said under Name, focused, and nothing is made', async ({ page, request }) => {
@@ -301,24 +320,6 @@ test('a 403 whose re-read says the reader no longer may set keeps the dialog, it
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.locator('dialog.make-token')).toHaveCount(0)
   expect((await listed(request)).filter((one) => one.name.startsWith('e2e-'))).toEqual([])
-})
-
-test('leaving the page while the token is shown asks first, and a dismissed question keeps the dialog', async ({ page }) => {
-  await opened(page)
-  const { dialog } = await making(page, 'e2e-x')
-  const asked: string[] = []
-
-  page.on('dialog', (question) => {
-    asked.push(question.message())
-    void question.dismiss()
-  })
-
-  const head = page.locator('nav[aria-label="Breadcrumb"] a[href$="/plexus/flows"]')
-  await head.dispatchEvent('click')
-  await expect.poll(() => asked.length).toBe(1)
-  expect(asked[0]).toBe('Leave? The token e2e-x is not shown again.')
-  await expect(dialog).toBeVisible()
-  await expect(page).toHaveURL(/\/plexus\/flows\/decide\/versions$/)
 })
 
 test('a token is deleted after a question: keeping it sends nothing, deleting it does, and the list no longer holds it', async ({ page, request }) => {

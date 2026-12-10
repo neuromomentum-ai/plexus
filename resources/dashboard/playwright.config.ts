@@ -1,38 +1,50 @@
 import { defineConfig } from '@playwright/test'
 
 // BASE_URL is the demo service as the browser service reaches it inside the Compose network (see docker-compose.yml).
-// evaluate.spec.ts plays evaluations on the demo's queue, and every play is a run: it runs once every other file has
-// run, so the runs it adds never change what another file reads of the list of runs, and its plays are not slowed by
-// the others' pages. Run alone, it needs --no-deps (`npx playwright test evaluate.spec.ts --no-deps`), or every other
-// file runs first. overrule.spec.ts overrules, activates and withdraws on the demo's flow `overrulable`, which lists of
-// flows, versions and evaluations show beside every other: it runs once every other file but evaluate.spec.ts has run,
-// and before that one, so that no file reads a list while it changes them. Run alone, it needs --no-deps too.
-// documents.spec.ts drafts a version of the demo's flow `documented` with the documents its source gives, which lists of
-// flows and versions show beside every other: it runs last, once every other file has run, so that no file reads a list
-// while it changes it; and after evaluate.spec.ts, whose plays are slow, so that nothing of it runs while they are
-// played. Run alone, it needs --no-deps too. skills.spec.ts saves a version of the demo's flow `skilled`, which lists of
-// flows and versions show beside every other, as documents.spec.ts does: it runs after that one, last, so that no file
-// reads a list while it changes it. Run alone, it needs --no-deps too. skills-writing.spec.ts makes, edits and deletes
-// skills of the library, which the library's page counts and other files read: it runs after skills.spec.ts, last, and
-// deletes every skill it made (`e2e-…`), also when a test fails. Run alone, it needs --no-deps too. knowledge.spec.ts
-// saves a version of the demo's flow `informed` and drafts another with the library's documents, which lists of flows
-// and versions show beside every other: it runs after skills-writing.spec.ts, last, so that no file reads a list while
-// it changes it. Run alone, it needs --no-deps too. knowledge-writing.spec.ts makes, edits and deletes bases of the library
-// of knowledge and their documents, which the library's page counts and other files read: it runs after knowledge.spec.ts,
-// last, so that no file reads a list while it changes it, and deletes every base it made (`e2e-…`), also when a test fails.
-// Run alone, it needs --no-deps too. triggers-writing.spec.ts makes and deletes tokens of the demo's flow `decide`, which
-// the box of that flow lists: it runs after knowledge-writing.spec.ts, last, and deletes every token it made (`e2e-…`), also
-// when a test fails. Run alone, it needs --no-deps too. settings.spec.ts sets the application's settings and adds a
-// model to the catalog, which every node's Model list offers: it runs after triggers-writing.spec.ts, last, and puts back
-// every value and model it changed, also when a test fails. Run alone, it needs --no-deps too. skills-journey.spec.ts
-// writes a skill, gives it to the agent of the demo's flow `skilled`, saves versions of it, edits and deletes the skill,
-// and reads what the version says at each step. It also leaves a case set (`played-journey`) on `skilled` and plays an
-// evaluation of it, which adds two runs. It runs after settings.spec.ts, last, so that no file reads a list while it
-// changes it, and deletes the skill it made (`e2e-journey-…`), also when a test fails; the versions, the case set, the
-// evaluation itself and its two runs stay. Run alone, it needs --no-deps too. docs-shots.spec.ts takes the pictures of the
-// documentation (docs/images/) from the demo and writes no row of it (the canvas's layout save apart): the `dashboard`
-// project ignores it, and its own project, `docs-shots`, exists only when DOCS_SHOTS is set, as `make docs-shots` sets it.
+// The `dashboard` project, which is most of the suite, and `docs-shots` run on that demo. Ten files write rows that
+// lists of flows, versions, runs, skills, bases, models or tokens show beside every other, so each has a demo of its
+// own (`demo-<project>`: its own server, its own queue worker and its own freshly seeded database) and a project of
+// its own, whose `baseURL` is BASE_URL with the host `demo` changed to `demo-<project>`. No file reads a list while
+// another changes it, so the projects have no `dependencies` and the order does not matter; each file needs nothing
+// that another left. What each writes:
+// overrule.spec.ts (overruling) overrules, activates and withdraws on the flow `overrulable`.
+// evaluate.spec.ts (evaluating) plays evaluations on the demo's queue, and every play is a run; it has a demo of its own
+// also so that its plays, which are slow, are not slowed by the pages of other files.
+// documents.spec.ts (documents) drafts a version of the flow `documented` with the documents its source gives.
+// skills.spec.ts (skills) saves a version of the flow `skilled`.
+// skills-writing.spec.ts (writing) makes, edits and deletes skills of the library, which the library's page counts, and
+// deletes every skill it made (`e2e-…`), also when a test fails.
+// knowledge.spec.ts (knowledge) saves a version of the flow `informed` and drafts another with the library's documents.
+// knowledge-writing.spec.ts (knowledge-writing) makes, edits and deletes bases of the library of knowledge and their
+// documents, which the library's page counts, and deletes every base it made (`e2e-…`), also when a test fails.
+// triggers-writing.spec.ts (triggers-writing) makes and deletes tokens of the flow `decide`, which the box of that flow
+// lists, and deletes every token it made (`e2e-…`), also when a test fails.
+// settings.spec.ts (settings) sets the application's settings and adds a model to the catalog, which every node's Model
+// list offers, and puts back every value and model it changed, also when a test fails.
+// skills-journey.spec.ts (journey) writes a skill, gives it to the agent of the flow `skilled`, saves versions of it,
+// edits and deletes the skill, and reads what the version says at each step. It also leaves a case set
+// (`played-journey`) on `skilled` and plays an evaluation of it, which adds two runs. It deletes the skill it made
+// (`e2e-journey-…`), also when a test fails; the versions, the case set, the evaluation itself and its two runs stay.
+// It reads `test.info().project.use.baseURL` for its own requests, so it follows its demo.
+// docs-shots.spec.ts takes the pictures of the documentation (docs/images/) from the demo and writes no row of it (the
+// canvas's layout save apart): the `dashboard` project ignores it, and its own project, `docs-shots`, exists only when
+// DOCS_SHOTS is set, as `make docs-shots` sets it.
+//
+// `make ui-e2e` starts the eleven demos and runs everything. One of these files by hand needs only its own demo:
+//   export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>
+// (the `export` clears a database handed over by an earlier `make demo DB=…`, as `make ui-e2e` does, which a
+// `demo-<project>` would else serve with no `jobs` table; `--no-deps` keeps `demo`, which the browser service would otherwise start beside it, from starting: it publishes
+// 127.0.0.1:8010, which a running `make demo` holds. It no longer orders anything: no project waits for another.) A
+// `dashboard` file is run the same way, with `demo` in place of `demo-<project>`, no `--no-deps` and `--project=dashboard`.
 const ci = !!process.env.CI
+
+// The address of the demo that is a project's own: BASE_URL with the host `demo` made `demo-<project>`. A BASE_URL with
+// no `//demo:` in it is left as it is, so every project gets that one address.
+const demoOf = (project: string) => process.env.BASE_URL?.replace('//demo:', `//demo-${project}:`)
+if (process.env.BASE_URL && !process.env.BASE_URL.includes('//demo:')) {
+  console.warn(`BASE_URL (${process.env.BASE_URL}) holds no //demo:, so the ten files that write rows share that one address and its database: run them one file at a time.`)
+}
+const ownDemo = (project: string, testMatch: string) => ({ name: project, testMatch, use: { baseURL: demoOf(project) } })
 
 export default defineConfig({
   testDir: 'e2e',
@@ -41,8 +53,9 @@ export default defineConfig({
   forbidOnly: ci,
   // No retry, in CI or here: a test that fails once is a fault to mend, not a test to run again.
   retries: 0,
-  // Two on a runner, whose two CPUs would otherwise give one: the demo serves one request at a time, so more would
-  // only wait.
+  // Two on a runner, whose two CPUs would otherwise give one: the `dashboard` project's demo serves one request at
+  // a time, so more would only wait. Eight here, in place of the default, was measured and gave nothing (523 s against
+  // 488 to 528).
   workers: ci ? 2 : undefined,
   globalTimeout: ci ? 45 * 60_000 : undefined,
   // A failure keeps its trace under test-results/ (ignored by git), to read what the page did around it.
@@ -52,16 +65,16 @@ export default defineConfig({
   reporter: ci ? [['list'], ['html', { open: 'never' }]] : [['list']],
   projects: [
     { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'docs-shots.spec.ts'] },
-    { name: 'overruling', testMatch: 'overrule.spec.ts', dependencies: ['dashboard'] },
-    { name: 'evaluating', testMatch: 'evaluate.spec.ts', dependencies: ['overruling'] },
-    { name: 'documents', testMatch: 'documents.spec.ts', dependencies: ['evaluating'] },
-    { name: 'skills', testMatch: 'skills.spec.ts', dependencies: ['documents'] },
-    { name: 'writing', testMatch: 'skills-writing.spec.ts', dependencies: ['skills'] },
-    { name: 'knowledge', testMatch: 'knowledge.spec.ts', dependencies: ['writing'] },
-    { name: 'knowledge-writing', testMatch: 'knowledge-writing.spec.ts', dependencies: ['knowledge'] },
-    { name: 'triggers-writing', testMatch: 'triggers-writing.spec.ts', dependencies: ['knowledge-writing'] },
-    { name: 'settings', testMatch: 'settings.spec.ts', dependencies: ['triggers-writing'] },
-    { name: 'journey', testMatch: 'skills-journey.spec.ts', dependencies: ['settings'] },
+    ownDemo('overruling', 'overrule.spec.ts'),
+    ownDemo('evaluating', 'evaluate.spec.ts'),
+    ownDemo('documents', 'documents.spec.ts'),
+    ownDemo('skills', 'skills.spec.ts'),
+    ownDemo('writing', 'skills-writing.spec.ts'),
+    ownDemo('knowledge', 'knowledge.spec.ts'),
+    ownDemo('knowledge-writing', 'knowledge-writing.spec.ts'),
+    ownDemo('triggers-writing', 'triggers-writing.spec.ts'),
+    ownDemo('settings', 'settings.spec.ts'),
+    ownDemo('journey', 'skills-journey.spec.ts'),
     ...(process.env.DOCS_SHOTS ? [{ name: 'docs-shots', testMatch: 'docs-shots.spec.ts' }] : []),
   ],
 })

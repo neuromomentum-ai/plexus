@@ -60,11 +60,14 @@ async function openAgent(page: Page): Promise<void> {
 interface Shown {
   name: string
   open: (page: Page) => Promise<void>
+  /** The page has no rule of its own between 768 and 2560 px: it is drawn at 1280 px as at 768 or as at 2560, and is run at WIDTHS_OF_A_PAGE_WITHOUT_A_RULE. */
+  plain?: true
 }
 
 const PAGES: Shown[] = [
   {
     name: 'Flows',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/flows')
       await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
@@ -127,6 +130,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Runs',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/runs')
       await expect(page.getByRole('cell', { name: MARKUP })).toBeVisible()
@@ -134,6 +138,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Runs played by an evaluation',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/runs?evaluation=1')
       await expect(page.getByText('Runs played by evaluation 1.')).toBeVisible()
@@ -150,6 +155,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Evaluations',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/evaluations')
       await expect(page.getByRole('link', { name: 'Evaluation 1' })).toBeVisible()
@@ -226,6 +232,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Components',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/components')
       await expect(page.getByRole('heading', { name: 'Node types' })).toBeVisible()
@@ -233,6 +240,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Skills',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/skills')
       await expect(page.getByRole('heading', { name: 'price-list', level: 2 })).toBeVisible()
@@ -240,6 +248,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'a skill',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/skills/draft-message')
       await expect(page.getByRole('link', { name: 'Held skills, version 1' })).toBeVisible()
@@ -247,6 +256,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Knowledge',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/knowledge')
       await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
@@ -254,6 +264,7 @@ const PAGES: Shown[] = [
   },
   {
     name: 'a knowledge base',
+    plain: true,
     open: async (page) => {
       await page.goto('/plexus/knowledge/harbour-office')
       await expect(page.getByRole('link', { name: 'Harbour assistant, version 3' })).toBeVisible()
@@ -413,11 +424,19 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-for (const width of [375, 768, 1280, 1920, 2560]) {
+// 1920 px is not run: it is 2560 px for every page here. The frame stops growing at 1760 px (`--container-frame` in
+// styles.css), so a page that is not the canvas is one box from 1760 px up, and the canvas's panel stops at 440 px from 1692 px
+// (`clamp(340px,26vw,440px)` in Canvas.vue), the bar's rules (`@5xl`, 1024 px of bar) being passed at both.
+const SIDEWAYS_WIDTHS = [375, 768, 1280, 2560]
+// A page marked `plain` has no rule of its own above 768 px, and is the same box at 1280 as at 768 (the flows' cards, one to a
+// row below 1460 px of frame) or at 2560 (the lists and pages of the library, held to 1120 px), so 1280 is not run for it.
+const WIDTHS_OF_A_PAGE_WITHOUT_A_RULE = [375, 768, 2560]
+
+for (const width of SIDEWAYS_WIDTHS) {
   test.describe(`${width} px wide`, () => {
     test.use({ viewport: { width, height: 900 } })
 
-    for (const shown of PAGES) {
+    for (const shown of PAGES.filter((one) => one.plain !== true || WIDTHS_OF_A_PAGE_WITHOUT_A_RULE.includes(width))) {
       test(`${shown.name} does not scroll sideways`, async ({ page }) => {
         await shown.open(page)
         expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
@@ -436,8 +455,8 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
         expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
       })
 
-      // Writing the library: its ways in, the form and the question before a delete, opened and left as they are.
-      for (const writing of WRITING) {
+      // Writing the library: its ways in, the form and the question before a delete, opened and left as they are. Its pages are all `plain`.
+      for (const writing of WIDTHS_OF_A_PAGE_WITHOUT_A_RULE.includes(width) ? WRITING : []) {
         test(`${writing.name} does not scroll sideways`, async ({ page }) => {
           await writing.open(page)
           expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
@@ -461,29 +480,31 @@ test.describe('on a wide screen, 1920 by 1080', () => {
     expect(second.x).toBeGreaterThan(card.x + card.width)
   })
 
-  test('the canvas fills the window, with the node\'s panel docked at its right, and the page does not scroll', async ({ page }) => {
+  test('the canvas fills the window, with the node\'s panel docked at its right, and choosing a node shows it in the panel, the page not scrolling', async ({ page }) => {
     await opened('the canvas')(page)
-    const drawing = await box(drawingOf(page))
-    expect(drawing.width).toBeGreaterThan(1300)
-    expect(drawing.height).toBeGreaterThan(700)
-    expect((await overflow(page)).down).toBeLessThanOrEqual(0)
 
-    const panel = await box(panelOf(page))
-    expect(panel.x).toBeGreaterThanOrEqual(drawing.x + drawing.width)
-    expect(panel.x + panel.width).toBeLessThanOrEqual(1920)
-    expect(panel.y).toBeGreaterThanOrEqual(0)
-    expect(panel.y + panel.height).toBeLessThanOrEqual(1080)
-  })
+    await test.step('the canvas fills the window, with the node\'s panel docked at its right, and the page does not scroll', async () => {
+      const drawing = await box(drawingOf(page))
+      expect(drawing.width).toBeGreaterThan(1300)
+      expect(drawing.height).toBeGreaterThan(700)
+      expect((await overflow(page)).down).toBeLessThanOrEqual(0)
 
-  test('choosing a node on the drawing shows it in the panel without the page scrolling', async ({ page }) => {
-    await opened('the canvas')(page)
-    await page.locator('.vue-flow__node[data-id="decide"]').click()
-    const listbox = page.getByRole('listbox', { name: 'The drawing' })
-    await expect(listbox).toBeFocused()
-    await expect(listbox).toHaveAttribute('aria-activedescendant', (await page.locator('.vue-flow__node[data-id="decide"]').getAttribute('id'))!)
-    await expect(panelOf(page).getByRole('heading', { name: 'decide', level: 2 })).toBeInViewport()
-    expect(await page.evaluate(() => window.scrollY)).toBe(0)
-    expect((await overflow(page)).down).toBeLessThanOrEqual(0)
+      const panel = await box(panelOf(page))
+      expect(panel.x).toBeGreaterThanOrEqual(drawing.x + drawing.width)
+      expect(panel.x + panel.width).toBeLessThanOrEqual(1920)
+      expect(panel.y).toBeGreaterThanOrEqual(0)
+      expect(panel.y + panel.height).toBeLessThanOrEqual(1080)
+    })
+
+    await test.step('choosing a node on the drawing shows it in the panel without the page scrolling', async () => {
+      await page.locator('.vue-flow__node[data-id="decide"]').click()
+      const listbox = page.getByRole('listbox', { name: 'The drawing' })
+      await expect(listbox).toBeFocused()
+      await expect(listbox).toHaveAttribute('aria-activedescendant', (await page.locator('.vue-flow__node[data-id="decide"]').getAttribute('id'))!)
+      await expect(panelOf(page).getByRole('heading', { name: 'decide', level: 2 })).toBeInViewport()
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      expect((await overflow(page)).down).toBeLessThanOrEqual(0)
+    })
   })
 })
 
@@ -514,7 +535,8 @@ test.describe('on a very wide screen, 2560 by 1300', () => {
   })
 })
 
-for (const width of [1920, 2560]) {
+// 1920 px is not run: it is the same box as 2560 px (the frame stops at 1760 px, the cards at 1120 px).
+for (const width of [2560]) {
   test.describe(`the library of skills at ${width} px`, () => {
     test.use({ viewport: { width, height: 1000 } })
 
@@ -599,7 +621,8 @@ for (const width of [1920, 2560]) {
   })
 }
 
-for (const width of [1920, 2560]) {
+// 1920 px is not run: it is the same box as 2560 px (the frame stops at 1760 px, the cards at 1120 px).
+for (const width of [2560]) {
   test.describe(`the library of knowledge and a base at ${width} px`, () => {
     test.use({ viewport: { width, height: 1000 } })
 
@@ -951,7 +974,8 @@ async function inDrawing(page: Page, id: string): Promise<boolean> {
 // The form of a node, for one who may change (every other test of this file is a viewer's): the agent of `editable`
 // with its instructions emptied, so that the changed line, the problem, the reason and both buttons are all shown.
 // Nothing is saved: editing.spec.ts owns what is.
-for (const width of [375, 768, 1280, 1920, 2560]) {
+// 1920 px is not run: it is 2560 px (the panel is 440 px from 1692 px and the bar of one who may edit passes `@5xl` of 1024 px of bar at both).
+for (const width of [375, 768, 1280, 2560]) {
   test.describe(`the form of an edited node at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
@@ -1019,7 +1043,8 @@ async function scan(page: Page): Promise<void> {
 }
 
 // The note's row and the node form's new lines (M3, M4, M5), for one who may edit; nothing is saved.
-for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
+// 1920 px is not run: it is 2560 px (the panel is 440 px from 1692 px; the editor's drawing and bar are 1248 and 1888 px wide, over `@5xl` of 1024 px and over 640 px). 1280 px is run: the editor's drawing sits beside the types column (232 px) and the panel (340 px), 452 px wide at 1024 and 708 px at 1280, and the minimap and the view toolbar change at 640 px of drawing (styles.css:247, GraphCanvas.vue:1287).
+for (const width of [375, 768, 1024, 1280, 2560]) {
   test.describe(`the note's row and the node form's new lines at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
@@ -1052,7 +1077,7 @@ for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
     })
 
     test('M5: Effort under Model, the refusal in Other settings, a trigger\'s sentence and the Rename reason shown, under axe', async ({ page }) => {
-      // Fails without: the EffortField under Model in NodeForm.vue (seen red at all six widths). A pin: `[overflow-wrap:anywhere]` on Effort's help and the refusal, taken out, left it green at all six widths (the paths break at their separators).
+      // Fails without: the EffortField under Model in NodeForm.vue (seen red at every width). A pin: `[overflow-wrap:anywhere]` on Effort's help and the refusal, taken out, left it green at every width (the paths break at their separators).
       await withEfforts(page)
       await page.goto('/plexus/flows/editable/versions/1')
       const list = page.getByRole('button', { name: 'answer Agent' })
@@ -1115,7 +1140,8 @@ async function withBroken(page: Page): Promise<void> {
 /** The card of the broken base, by the heading it has. */
 const brokenCard = (page: Page) => page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Pricing & FAQ', level: 2, exact: true }) })
 
-for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
+// 1024, 1280 and 1920 px are not run: a knowledge base and its dialogs have no rule above 768 px (the dialogs are `min(100vw - 2rem, 480px)`, 480 px from 512 px up), and from 1760 px the frame is one box, so 1024 and 1280 px are 768 px and 1920 px is 2560 px.
+for (const width of [375, 768, 2560]) {
   test.describe(`a base whose name breaks the rule, and a base's rows, at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
@@ -1146,7 +1172,7 @@ for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
     })
 
     test('M6 (b): the rename dialog with a name typed, inside the window, under axe', async ({ page }) => {
-      // A pin: taking `w-[min(calc(100vw-2rem),480px)]` out of RenameKnowledge's dialog leaves it green at all six widths (a dialog with `m-auto` and `max-w-none` is as wide as its words, and no wider than the window). Tried by hand: `w-[600px]` in its place is seen red at 375 px only, where the box ends outside the window.
+      // A pin: taking `w-[min(calc(100vw-2rem),480px)]` out of RenameKnowledge's dialog leaves it green at every width (a dialog with `m-auto` and `max-w-none` is as wide as its words, and no wider than the window). Tried by hand: `w-[600px]` in its place is seen red at 375 px only, where the box ends outside the window.
       await withBroken(page)
       await page.goto('/plexus/knowledge')
       await brokenCard(page).getByRole('button', { name: 'Rename Pricing & FAQ', exact: true }).click()
@@ -1158,7 +1184,7 @@ for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
     })
 
     test("M6 (b2): the rename dialog refused: a problem of the name under the field, then a fixed name with the alert and \"Read it again\", each inside the window, under axe", async ({ page }) => {
-      // A pin: it draws the two refused states at the six widths and holds no line of the dialog's layout. Tried by hand: the first answer as a 500 in place of the 422 is seen red at 375 px (the field's problem is not said).
+      // A pin: it draws the two refused states at the three widths and holds no line of the dialog's layout. Tried by hand: the first answer as a 500 in place of the 422 is seen red at 375 px (the field's problem is not said).
       await withBroken(page)
       let asked = 0
       await page.route('**/plexus/api/knowledge-rows/990001/name', (route) => {
@@ -1210,7 +1236,7 @@ for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
     })
 
     test("the four controls of a document's row stand in one line, under axe", async ({ page }) => {
-      // Fails without: `max-sm:px-2` on the four controls in KnowledgeBase.vue (seen red at 375 px only; green at the other five widths, where `max-sm` does not apply), and `max-sm:px-4` on the row's `li` (taken out alone, seen red at 375 px only). `max-sm:basis-full` on the controls' wrapper is held by no test: taken out alone, this test stays green at all six widths.
+      // Fails without: `max-sm:px-2` on the four controls in KnowledgeBase.vue (seen red at 375 px only; green at the other widths, where `max-sm` does not apply), and `max-sm:px-4` on the row's `li` (taken out alone, seen red at 375 px only). `max-sm:basis-full` on the controls' wrapper is held by no test: taken out alone, this test stays green at every width.
       await page.goto('/plexus/knowledge/harbour-office')
       const row = page.getByRole('region', { name: 'Documents', exact: true }).getByRole('listitem').first()
       const ys = await Promise.all(
@@ -1304,7 +1330,8 @@ test.describe('a flow\'s name', () => {
 
 // A long text opened wide (editing.spec.ts owns what it edits): the dialog lies inside the window, the textarea has
 // most of its height, and the page behind does not scroll sideways. Nothing is saved.
-for (const width of [375, 768, 1280, 1920, 2560]) {
+// 1280 px and 1920 px are not run: the dialog is `min(100vw - 2rem, 1100px)` (`.wide-editor` in styles.css), 1100 px from 1132 px up and as high as the window, so it is the same box at 1280, 1920 and 2560 px, and the page behind is read only for scrolling sideways.
+for (const width of [375, 768, 2560]) {
   test.describe(`a long text opened wide at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
@@ -1369,8 +1396,9 @@ async function canvasOpened(page: Page, path: string): Promise<void> {
   await expect(page.locator('.vue-flow__node[data-id="start"]')).toBeVisible()
 }
 
-for (const width of [375, 768, 1024, 1280, 1920, 2560]) {
-  for (const person of PEOPLE) {
+// 1920 px is not run: it is 2560 px (the panel is 440 px from 1692 px, and every drawing is over 640 px and every bar over its `@5xl` or `@3xl`). 1280 px is run for one who may edit only: beside the types column (232 px) and the panel (340 px) their drawing is 452 px at 1024 and 708 px at 1280 (the minimap and the view toolbar change at 640 px, styles.css:247), so 1280 is neither 1024 nor 2560. An arranger and a viewer have no types column, their drawing is the window less the panel (684, 940 and 2120 px at 1024, 1280 and 2560, all over 640 px), and the arranger's bar passes `@3xl` of 768 px at 940 and 2120 but not at 684, so their 1280 is 2560 and is not run.
+for (const width of [375, 768, 1024, 1280, 2560]) {
+  for (const person of PEOPLE.filter((one) => width !== 1280 || one.edits)) {
     test.describe(`the canvas's frame at ${width} px, for ${person.who}`, () => {
       test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: person.headers })
 

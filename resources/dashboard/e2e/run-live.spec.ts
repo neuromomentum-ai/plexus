@@ -15,6 +15,15 @@ test.afterEach(async ({ page }) => {
 
 type Step = Record<string, unknown>
 
+/**
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
+ * is back the answer of any read made before it is back too, and a moment later the page has applied it.
+ */
+const applied = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    await fetch('/plexus/api/flows')
+  })
+
 const step = (sequence: number, node: string, type: string, port: string | null, duration: number | null, calls: boolean, running: number | null = null): Step => ({
   sequence, node_id: node, type, port, duration_ms: duration, cost_usd: calls ? '0.000100' : null, provider: calls ? 'demo' : null,
   model: calls ? 'demo-model' : null, input_tokens: calls ? 400 : 0, output_tokens: calls ? 60 : 0, cache_read_tokens: 0, cache_write_tokens: 0,
@@ -23,15 +32,23 @@ const step = (sequence: number, node: string, type: string, port: string | null,
 
 /**
  * Opens the first run listed, answered as a run of `checked` with what `change` makes of each read (given how many
- * milliseconds have passed since the first), and gives its id and how many times the page read it.
+ * milliseconds have passed since the first), and gives its id and how many times the page read it. A test that runs the
+ * page's clock runs it by `runFor`, so that what the server says of the time goes on with the page's own (the clock is
+ * run without the real time passing); `settled` waits until every read the page made has been answered and applied.
  */
-async function asRun(page: Page, change: (since: number) => Record<string, unknown>): Promise<{ id: number; reads: () => number }> {
+async function asRun(
+  page: Page,
+  change: (since: number) => Record<string, unknown>,
+): Promise<{ id: number; reads: () => number; runFor: (ms: number) => Promise<void>; settled: () => Promise<void> }> {
   const listed = (await (await page.request.get('/plexus/api/runs')).json()) as { runs: { id: number }[] }
   const id = listed.runs[0]!.id
   const versions = (await (await page.request.get('/plexus/api/flows/checked/versions')).json()) as { versions: { id: number; number: number; hash: string }[] }
   const version = versions.versions[0]!
   let reads = 0
+  let fulfilled = 0
   let first: number | null = null
+  // The milliseconds the page's clock has been run, which no real time has passed for.
+  let skipped = 0
 
   await page.route(`**/plexus/api/runs/${id}`, async (route) => {
     reads += 1
@@ -42,13 +59,28 @@ async function asRun(page: Page, change: (since: number) => Record<string, unkno
       flow: { slug: 'checked', name: 'Checked' }, version: { id: version.id, number: version.number, hash: version.hash },
       input: { text: 'Can I change my booking?' }, asked: 'Can I change my booking?', thread: null, thread_id: null, evaluation: null,
       expired: false, expired_error: null, error: null, failure: null, fixed: null, abandoned: false, called_model: true,
-      ...change(Date.now() - first),
+      ...change(Date.now() - first + skipped),
     })
     await route.fulfill({ response, json: body })
+    fulfilled += 1
   })
   await page.goto(`/plexus/runs/${id}`)
 
-  return { id, reads: () => reads }
+  return {
+    id,
+    reads: () => reads,
+    // The time is added before the clock is run, so that a read made by a tick of that run is answered with it.
+    runFor: async (ms) => {
+      skipped += ms
+      await page.clock.runFor(ms)
+    },
+    // Every read that reached this route has been given to the page, and a request of the page, sent after them and
+    // answered after them, is back: the page has applied them, and the clock may be run without ending one at its limit.
+    settled: async () => {
+      await expect.poll(() => fulfilled === reads).toBe(true)
+      await applied(page)
+    },
+  }
 }
 
 /** A run being played: its check has been at work for 12 seconds when it is first read, and the time goes on. */
@@ -98,6 +130,9 @@ function seconds(words: string): number {
 }
 
 test('a run being played names its step at work, counts its time and reads itself again every 2 seconds', async ({ page }) => {
+  // Fails without: RUNNING_POLL_MS in runs.ts (the page's clock is run past 2 seconds and no read comes).
+  // The page's clock is the test's: the two seconds to its next read are run, not waited for.
+  await page.clock.install()
   const run = await asRun(page, playing)
 
   await expect(page.getByText('This run has not finished. This page reads itself again every 2 seconds while it runs.')).toBeVisible()
@@ -116,11 +151,13 @@ test('a run being played names its step at work, counts its time and reads itsel
   await expect(node(page, 'check')).toContainText(/running \d+ s/)
   await expect(map(page).locator('.vue-flow__edge.is-flowing')).toHaveCount(1)
 
-  // The page reads the run again within 2 seconds and a little, and the time counts on.
+  // The page reads the run again when 2 seconds of its clock have passed, and the time counts on.
   const before = seconds((await sentence.textContent()) ?? '')
+  await run.settled()
   const reads = run.reads()
-  await expect.poll(() => run.reads(), { timeout: 3_000 }).toBeGreaterThan(reads)
-  await expect.poll(async () => seconds((await sentence.textContent()) ?? ''), { timeout: 4_000 }).toBeGreaterThan(before)
+  await run.runFor(2_000)
+  await expect.poll(() => run.reads()).toBeGreaterThan(reads)
+  await expect.poll(async () => seconds((await sentence.textContent()) ?? '')).toBeGreaterThan(before)
 })
 
 // A made 500 and a made 401 (a session that ended) are both an answer with a status that is no read of the run.
@@ -129,7 +166,10 @@ for (const status of [500, 401]) {
     // Fails without: <StaleLine> in Run.vue.
     // Fails without: the ticker's "&& quietFailedAt.value === null" in Run.vue.
     // Modelled on the first test of this file; the `failing` flag in a route is as starting.spec.ts has it. A route made after
-    // asRun's is asked first and lets the read through to it when nothing fails.
+    // asRun's is asked first and lets the read through to it when nothing fails. The page's clock is the test's, as in the test
+    // after this loop: the 2 seconds to each read and the 3 seconds the time stands are run, not waited for, each once the
+    // reads made before have been applied.
+    await page.clock.install()
     const run = await asRun(page, playing)
     let failing = false
     await page.route(`**/plexus/api/runs/${run.id}`, (route) => (failing ? route.fulfill({ status, json: { message: 'no' } }) : route.fallback()))
@@ -140,19 +180,27 @@ for (const status of [500, 401]) {
     await expect(sentence).toHaveCount(0)
 
     failing = true
-    await expect(sentence).toBeVisible({ timeout: 4_000 })
+    await run.settled()
+    await run.runFor(2_000)
+    await expect(sentence).toBeVisible()
     // It is still a run being played, and the time of its step stands for three seconds (the clock ticks once a second).
     await expect(now).toBeVisible()
     const stood = (await now.textContent()) ?? ''
-    await page.waitForTimeout(3_000)
+    await applied(page)
+    await run.runFor(3_000)
     expect(await now.textContent()).toBe(stood)
     await expect(sentence).toBeVisible()
     await scan(page)
 
     // The reads went on meanwhile: the first that answers takes the sentence away, and the time moves again.
     failing = false
-    await expect(sentence).toHaveCount(0, { timeout: 4_000 })
-    await expect.poll(async () => seconds((await now.textContent()) ?? ''), { timeout: 4_000 }).toBeGreaterThan(seconds(stood))
+    await applied(page)
+    await run.runFor(2_000)
+    await expect(sentence).toHaveCount(0)
+    const moving = seconds((await now.textContent()) ?? '')
+    await run.settled()
+    await run.runFor(3_000)
+    await expect.poll(async () => seconds((await now.textContent()) ?? '')).toBeGreaterThan(moving)
   })
 }
 
@@ -208,8 +256,11 @@ test('a run being played whose reads get no answer says so after ten seconds and
 })
 
 test('the panel keeps to the step it followed when the run ends', async ({ page }) => {
+  // Fails without: readsAgain in runs.ts (the run is never read again, and "Done" never comes).
+  // The page's clock is the test's: the 2 seconds to the read that finds the end are run, not waited for.
+  await page.clock.install()
   let ended = false
-  await asRun(page, (since) =>
+  const run = await asRun(page, (since) =>
     ended
       ? { ...wentBack(), steps: [...playing(since).steps.slice(0, 2), step(3, 'check', 'judge', 'pass', 12_500, true), step(4, 'sent', 'output', null, 0, false)] }
       : playing(since),
@@ -217,7 +268,9 @@ test('the panel keeps to the step it followed when the run ends', async ({ page 
   await expect(page.getByRole('heading', { name: 'Step 3, check', level: 2 })).toBeVisible()
 
   ended = true
-  await expect(page.getByText(/^Done/)).toBeVisible({ timeout: 4_000 })
+  await run.settled()
+  await run.runFor(2_000)
+  await expect(page.getByText(/^Done/)).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Step 3, check', level: 2 })).toBeVisible()
   await expect(page.getByText('Now running')).toHaveCount(0)
 })

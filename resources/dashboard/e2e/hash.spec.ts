@@ -50,33 +50,34 @@ test('Flows: the card of decide shows the active version\'s hash beside "Version
   await scan(page)
 })
 
-test('Versions: each card keeps the name Version N and shows its own hash beside it', async ({ page }) => {
+test('Versions: each card keeps the name Version N and shows its own hash beside it, and What changed says the hashes in both column heads and in the From and To options', async ({ page }) => {
   const held = await hashes(page, 'revised')
   await page.goto('/plexus/flows/revised/versions')
   await expect(page.getByRole('heading', { name: 'Version 3', level: 2, exact: true })).toBeVisible()
 
-  for (const number of [1, 2, 3]) {
-    const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${number}`, level: 2, exact: true }) })
-    await said(card, held[number]!)
-  }
-  await scan(page)
-})
+  await test.step('Versions: each card keeps the name Version N and shows its own hash beside it', async () => {
+    for (const number of [1, 2, 3]) {
+      const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${number}`, level: 2, exact: true }) })
+      await said(card, held[number]!)
+    }
+  })
 
-test('What changed: both column heads and the From and To options say the hashes', async ({ page }) => {
-  const held = await hashes(page, 'revised')
-  await page.goto('/plexus/flows/revised/versions')
-  const panel = page.getByRole('region', { name: 'What changed' })
-  await expect(panel.getByRole('columnheader', { name: /^Version 2/ }).first()).toBeVisible()
+  await test.step('What changed: both column heads and the From and To options say the hashes', async () => {
+    const panel = page.getByRole('region', { name: 'What changed' })
+    await expect(panel.getByRole('columnheader', { name: /^Version 2/ }).first()).toBeVisible()
 
-  await expect(panel.getByRole('columnheader', { name: new RegExp(`^Version 2 hash ${held[2]!.slice(0, 8)}$`) }).first()).toBeVisible()
-  await expect(panel.getByRole('columnheader', { name: new RegExp(`^Version 3 hash ${held[3]!.slice(0, 8)}$`) }).first()).toBeVisible()
-  await said(panel.getByRole('columnheader').filter({ hasText: 'Version 2' }).first(), held[2]!)
-  await said(panel.getByRole('columnheader').filter({ hasText: 'Version 3' }).first(), held[3]!)
-  for (const select of ['From', 'To']) {
-    await expect(panel.getByRole('combobox', { name: select, exact: true }).locator('option')).toHaveText(
-      [3, 2, 1].map((number) => `Version ${number} (${held[number]!.slice(0, 8)})`),
-    )
-  }
+    await expect(panel.getByRole('columnheader', { name: new RegExp(`^Version 2 hash ${held[2]!.slice(0, 8)}$`) }).first()).toBeVisible()
+    await expect(panel.getByRole('columnheader', { name: new RegExp(`^Version 3 hash ${held[3]!.slice(0, 8)}$`) }).first()).toBeVisible()
+    await said(panel.getByRole('columnheader').filter({ hasText: 'Version 2' }).first(), held[2]!)
+    await said(panel.getByRole('columnheader').filter({ hasText: 'Version 3' }).first(), held[3]!)
+    for (const select of ['From', 'To']) {
+      await expect(panel.getByRole('combobox', { name: select, exact: true }).locator('option')).toHaveText(
+        [3, 2, 1].map((number) => `Version ${number} (${held[number]!.slice(0, 8)})`),
+      )
+    }
+  })
+
+  // One scan for the two former tests: they opened the same page and scanned it in the same state.
   await scan(page)
 })
 
@@ -109,33 +110,32 @@ test('a run: its page and the runs list say the hash of its version', async ({ p
   await scan(page)
 })
 
-test('an evaluation: its page and the evaluations list say the hash of its version', async ({ page }) => {
-  const read = (await (await page.request.get('/plexus/api/evaluations')).json()) as { evaluations: { id: number; version: { hash: string } }[] }
-  const evaluation = read.evaluations[0]!
-  await page.goto(`/plexus/evaluations/${evaluation.id}`)
-  await expect(page.getByRole('link', { name: /^version \d+$/ })).toBeVisible()
-  await said(page, evaluation.version.hash)
-  await scan(page)
-
-  await page.goto('/plexus/evaluations')
-  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: `Evaluation ${evaluation.id}`, exact: true }) })
-  await said(row, evaluation.version.hash)
-  await scan(page)
-})
-
-// Fails without: the space before <VersionHash> in Evaluation.vue. The link and the hash are two elements on two lines,
-// between which Vue leaves no space, so the page read "version 183bcc214" for version 1 with the hash 83bcc214….
-test('an evaluation\'s page: a space stands between "version N" and the hash, in the words and on the screen', async ({ page }) => {
+test('an evaluation: its page says the hash of its version, with a space between "version N" and the hash, and the evaluations list says it too', async ({ page }) => {
   const read = (await (await page.request.get('/plexus/api/evaluations')).json()) as { evaluations: { id: number; version: { number: number; hash: string } }[] }
   const evaluation = read.evaluations[0]!
   await page.goto(`/plexus/evaluations/${evaluation.id}`)
   const link = page.getByRole('link', { name: `version ${evaluation.version.number}`, exact: true })
   await expect(link).toBeVisible()
 
-  await expect(link.locator('xpath=..')).toHaveText(new RegExp(`,\\s+version ${evaluation.version.number}\\s+hash ${evaluation.version.hash.slice(0, 8)}\\s*$`))
-  const number = (await link.boundingBox())!
-  const hash = (await hashIn(page, evaluation.version.hash).boundingBox())!
-  expect(hash.x - (number.x + number.width), 'the gap between the number and the hash, in px').toBeGreaterThan(2)
+  // Fails without: the space before <VersionHash> in Evaluation.vue. The link and the hash are two elements on two lines,
+  // between which Vue leaves no space, so the page read "version 183bcc214" for version 1 with the hash 83bcc214….
+  await test.step('an evaluation\'s page: a space stands between "version N" and the hash, in the words and on the screen', async () => {
+    await expect(link.locator('xpath=..')).toHaveText(new RegExp(`,\\s+version ${evaluation.version.number}\\s+hash ${evaluation.version.hash.slice(0, 8)}\\s*$`))
+    const number = (await link.boundingBox())!
+    const hash = (await hashIn(page, evaluation.version.hash).boundingBox())!
+    expect(hash.x - (number.x + number.width), 'the gap between the number and the hash, in px').toBeGreaterThan(2)
+  })
+
+  await test.step('an evaluation: its page and the evaluations list say the hash of its version', async () => {
+    await expect(page.getByRole('link', { name: /^version \d+$/ })).toBeVisible()
+    await said(page, evaluation.version.hash)
+    await scan(page)
+
+    await page.goto('/plexus/evaluations')
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: `Evaluation ${evaluation.id}`, exact: true }) })
+    await said(row, evaluation.version.hash)
+    await scan(page)
+  })
 })
 
 test('a skill\'s page and a base\'s page say the hash of each version that holds it, beside the link', async ({ page }) => {

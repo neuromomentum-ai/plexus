@@ -46,7 +46,14 @@ services:
   # starts beside the server, so an evaluation started in the browser is played (by the demo's own caller, which calls
   # no model and plays a skill load and a tool call for `demo-agent` only: workbench/app/DemoCaller.php); a database
   # handed over stays on `sync`, where the dialog shows the command.
-  demo:
+  #
+  # The server takes one request at a time and the database is one SQLite file inside the container, so a file of the
+  # browser test that writes rows others read must not share it. Each such file has a demo of its own, `demo-<project>`
+  # (named for its project in resources/dashboard/playwright.config.ts): the same service in everything but that it
+  # publishes no port and starts only when named (`profiles`), so `docker compose up demo` and `make demo` start one
+  # demo and nothing else. Each is a separate container, so a separate, freshly seeded database, server and queue
+  # worker. The definition is written once, here: `demo` is its anchor and the others repeat it without the port.
+  demo: &demo
     build:
       context: .docker/php
     working_dir: /package
@@ -59,7 +66,7 @@ services:
         bind:
           create_host_path: false
     user: "${UID:-1000}:${GID:-1000}"
-    environment:
+    environment: &demo-environment
       COMPOSER_HOME: /tmp/composer
       APP_ENV: local
       APP_BASE_PATH: /tmp/demo
@@ -76,16 +83,44 @@ services:
       # Bound to this machine only: in `local` with no gates the dashboard is open to whoever can reach it.
       - "127.0.0.1:8010:8000"
     # Healthy while the server answers and, when .docker/demo.sh started a queue worker, while that worker runs: a
-    # process that has ended leaves an empty command line, even before it is reaped.
+    # process that has ended leaves an empty command line, even before it is reaped. The first 60 seconds
+    # (`start_period`) count no failure, and the first success ends them, so a demo that starts at once is waited for
+    # no longer than it takes: the start migrates and seeds a database, which eleven demos on a runner of two
+    # processors take much longer to do than one on a machine of twelve.
     healthcheck:
       test: ["CMD", "php", "-r", "$$pid = @file_get_contents('/tmp/demo/worker.pid'); exit(@fsockopen('127.0.0.1', 8000) && ($$pid === false || @file_get_contents('/proc/'.trim($$pid).'/cmdline') != '') ? 0 : 1);"]
       interval: 1s
       timeout: 3s
       retries: 30
+      start_period: 60s
+
+  demo-evaluating: &demo-of-its-own
+    <<: *demo
+    ports: []
+    profiles: ["browser-suite"]
+  demo-journey: *demo-of-its-own
+
+  # The eight whose files start no play: their queue worker has nothing to wait for, and one that polls every moment
+  # (the demo's default, so that a play starts at once) takes most of a processor of the machine, which eleven of them
+  # would take from the tests. Each polls once a second here (PLEXUS_DEMO_QUEUE_SLEEP, read by .docker/demo.sh).
+  demo-overruling: &demo-without-plays
+    <<: *demo-of-its-own
+    environment:
+      <<: *demo-environment
+      PLEXUS_DEMO_QUEUE_SLEEP: 1
+  demo-documents: *demo-without-plays
+  demo-skills: *demo-without-plays
+  demo-writing: *demo-without-plays
+  demo-knowledge: *demo-without-plays
+  demo-knowledge-writing: *demo-without-plays
+  demo-triggers-writing: *demo-without-plays
+  demo-settings: *demo-without-plays
 
   # The browser test (`make ui-e2e`). The image's tag and the @playwright/test version in
   # resources/dashboard/package.json are the same version, pinned exactly: change them together. It reaches the
-  # demo service by its name inside the Compose network, so it needs no published port.
+  # demo services by their names inside the Compose network, so it needs no published port. BASE_URL and `depends_on`
+  # name `demo` only; the ten `demo-<project>` it reaches (playwright.config.ts derives their addresses from BASE_URL)
+  # are started by `make ui-e2e`, or by hand for one file (see the head of playwright.config.ts).
   browser:
     image: mcr.microsoft.com/playwright:v1.65.1-noble
     working_dir: /package/resources/dashboard

@@ -40,9 +40,11 @@ class FlowsController
         $since = FlowResource::unattendedSince();
         // One grouped count for the whole list, bounded as the runs list bounds `from`.
         $unwell = $resource->unattended($flows->modelKeys(), $since);
+        // And one grouped count of every flow's runs.
+        $runs = $resource->runs($flows->modelKeys());
 
         return response()->json([
-            'flows' => $flows->map(fn (Flow $flow) => $resource->summary($flow) + ['unattended_unwell' => $unwell[$flow->getKey()] ?? 0])->all(),
+            'flows' => $flows->map(fn (Flow $flow) => $resource->summary($flow, $runs[$flow->getKey()]) + ['unattended_unwell' => $unwell[$flow->getKey()] ?? 0])->all(),
             'can' => ['edit' => Abilities::allows($request, 'editPlexus')],
             'unattended_since' => $since->format('Y-m-d'),
         ]);

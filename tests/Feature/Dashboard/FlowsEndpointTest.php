@@ -133,7 +133,7 @@ class FlowsEndpointTest extends TestCase
             $connection->flushQueryLog();
             $connection->enableQueryLog();
             $this->getJson('/plexus/api/flows')->assertOk();
-            // Only the new count names triggered_by with a bound on started_at; FlowResource::runs() names triggered_by alone.
+            // Only the unattended count names triggered_by with a bound on started_at; FlowResource::runs() names triggered_by with no such bound.
             $counts[] = count(array_filter($connection->getQueryLog(), fn (array $query) => str_contains($query['query'], 'triggered_by') && str_contains($query['query'], 'started_at')));
         }
 
@@ -244,6 +244,74 @@ class FlowsEndpointTest extends TestCase
         $runs = $this->getJson('/plexus/api/flows/decide')->assertOk()->json('flow.runs');
 
         $this->assertSame(['total' => 1, 'failed' => 0, 'by_trigger' => ['webhook' => 1]], $runs);
+    }
+
+    /** The queries that count a flow's runs: a count that names the failed status or triggered_by, and no bound on started_at (the unattended count has one). */
+    private function countingQueries(Connection $connection, string $path): int
+    {
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+        $this->getJson($path)->assertOk();
+
+        return count(array_filter($connection->getQueryLog(), fn (array $query) => str_contains($query['query'], 'count(*)')
+            && (str_contains($query['query'], "'failed'") || str_contains($query['query'], 'triggered_by'))
+            && ! str_contains($query['query'], 'started_at')));
+    }
+
+    public function test_the_runs_are_counted_in_one_query_for_the_whole_list_and_in_none_for_no_flow(): void
+    {
+        // Fails without: FlowResource::runs() read once for the list (two queries a flow give [0, 2, 6]), and its answer of [] with no query for no flow.
+        $connection = (new Run)->getConnection();
+        $counts = [];
+
+        foreach ([0, 1, 3] as $total) {
+            while (Flow::count() < $total) {
+                Flow::create(['slug' => 'f'.Flow::count(), 'name' => 'F'.Flow::count()]);
+            }
+            $counts[] = $this->countingQueries($connection, '/plexus/api/flows');
+        }
+
+        $this->assertSame([0, 1, 1], $counts);
+    }
+
+    public function test_one_flows_runs_are_counted_in_one_query(): void
+    {
+        // Fails without: the totals and the count by trigger folded from one grouped read (they were two queries).
+        $version = $this->decide();
+        $this->addRun(Flow::where('slug', 'decide')->first(), $version, 'chat', 'failed');
+
+        $this->assertSame(1, $this->countingQueries($version->getConnection(), '/plexus/api/flows/decide'));
+    }
+
+    public function test_each_flow_of_the_list_counts_its_own_runs_and_its_page_says_the_same(): void
+    {
+        // Fails without: the rows of the one read given to the flow they are of, `failed` summed over a flow's
+        // triggers, and a flow with no run answered as one that has none.
+        $version = $this->decide();
+        $decide = Flow::where('slug', 'decide')->first();
+        $other = Flow::create(['slug' => 'other', 'name' => 'Other']);
+        Flow::create(['slug' => 'quiet', 'name' => 'Quiet']);
+        foreach ([['chat', 'passed'], ['chat', 'failed'], ['api', 'failed'], ['schedule', 'refused']] as [$trigger, $status]) {
+            $this->addRun($decide, $version, $trigger, $status);
+        }
+        foreach ([['chat', 'failed'], ['webhook', 'queued']] as [$trigger, $status]) {
+            $this->addRun($other, $version, $trigger, $status);
+        }
+
+        $expected = [
+            'decide' => ['total' => 4, 'failed' => 2, 'by_trigger' => ['api' => 1, 'chat' => 2, 'schedule' => 1]],
+            'other' => ['total' => 2, 'failed' => 1, 'by_trigger' => ['chat' => 1, 'webhook' => 1]],
+            'quiet' => ['total' => 0, 'failed' => 0, 'by_trigger' => []],
+        ];
+        $response = $this->getJson('/plexus/api/flows')->assertOk();
+        $listed = collect($response->json('flows'))->keyBy('slug');
+
+        foreach ($expected as $slug => $runs) {
+            $this->assertSame($runs, $listed[$slug]['runs'], $slug);
+            $this->assertSame($runs, $this->getJson('/plexus/api/flows/'.$slug)->assertOk()->json('flow.runs'), $slug);
+        }
+        $this->assertSame(1, substr_count($response->getContent(), '"by_trigger":{}'));
+        $this->assertStringContainsString('"by_trigger":{}', $this->getJson('/plexus/api/flows/quiet')->assertOk()->getContent());
     }
 
     public function test_one_flow_is_found_by_its_slug_exactly(): void
@@ -521,10 +589,10 @@ class FlowsEndpointTest extends TestCase
             $counts[] = $this->listQueries($connection);
         }
 
-        // Ten queries a flow whose newest version was not evaluated (the rule of activation reads the active version
+        // Eight queries a flow whose newest version was not evaluated (the rule of activation reads the active version
         // from the flow already read), two of them the last evaluation's (its version, then its latest evaluation); a
         // flow whose newest version was evaluated makes none of the two.
-        $this->assertSame(10 * 2, $counts[1] - $counts[0]);
+        $this->assertSame(8 * 2, $counts[1] - $counts[0]);
     }
 
     public function test_an_evaluation_gone_between_the_two_reads_leaves_the_last_evaluated_unsaid(): void
@@ -881,11 +949,11 @@ class FlowsEndpointTest extends TestCase
             $counts[] = $this->listQueries($connection);
         }
 
-        // Fifteen a flow whose active version is not its newest (the rule of activation reads the active version from
+        // Thirteen a flow whose active version is not its newest (the rule of activation reads the active version from
         // the flow already read): two of them look for that version's evaluation (its flow, then, its cases being none,
         // the latest that ended; where they can be read, the rule of the latest that counts asks one or two more). A
         // flow whose active version is its newest asks none of them.
-        $this->assertSame(15 * 2, $counts[1] - $counts[0]);
+        $this->assertSame(13 * 2, $counts[1] - $counts[0]);
     }
 
     public function test_the_flows_band_says_how_many_plays_its_latest_versions_evaluation_overruled_and_reads_no_note(): void

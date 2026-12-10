@@ -4222,6 +4222,13 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- Deleting a skill (`DELETE api/skills/{name}`) refuses a body that cannot be read as JSON (text cut short, for one) with 422 `The body could not be read as JSON: nothing was deleted.` and deletes nothing, where it read such a body as one without an `id` and deleted the row without its check for a stale page. No body, a body of only whitespace, an object, and JSON that is no object (a list, as a PHP client sends an empty array) delete as before.', $unreleased);
     }
 
+    public function test_the_changelog_says_the_flows_runs_are_counted_in_one_query(): void
+    {
+        // Fails without: the changelog's line of the runs of the flows counted in one query
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString("- The dashboard's list of flows (`GET api/flows`) counts the runs of all its flows in one query, and a flow's page (`GET api/flows/{slug}`) counts its runs in one, where each flow cost two queries. The numbers answered are the same.", $unreleased);
+    }
+
     public function test_getting_started_says_where_its_run_picture_comes_from()
     {
         // Fails without: the sentence under the picture saying it comes from the package's demo data (a reader has no "demo"), and naming the two steps of the reader's own run, which the picture's table of steps does not show (docs/getting-started.md)

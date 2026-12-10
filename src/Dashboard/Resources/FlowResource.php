@@ -50,8 +50,11 @@ final class FlowResource
             ->map(fn ($count) => (int) $count)->all();
     }
 
-    /** @return array<string, mixed> */
-    public function summary(Flow $flow): array
+    /**
+     * @param  array{total: int, failed: int, by_trigger: object}|null  $runs  this flow's entry of runs(); read for this flow alone when null
+     * @return array<string, mixed>
+     */
+    public function summary(Flow $flow, ?array $runs = null): array
     {
         $active = $flow->active_version_id === null ? null : $flow->activeVersion;
         $latest = $flow->versions()->orderByDesc('number')->first();
@@ -64,7 +67,7 @@ final class FlowResource
             'active_version' => $this->versions->active($active, $latest, $summary),
             'latest_version' => $summary,
             'versions' => $flow->versions()->count(),
-            'runs' => $this->runs($flow),
+            'runs' => $runs ?? $this->runs([$flow->getKey()])[$flow->getKey()],
             'time_limit' => $flow->setting('time_limit'),
             'budget' => $flow->setting('budget'),
             'cases' => $this->cases($flow),
@@ -104,28 +107,42 @@ final class FlowResource
     }
 
     /**
-     * Two queries: the totals, and the count by trigger. An empty object when there is no run, so it serialises
-     * as one.
+     * The runs of each flow: one grouped query for the whole list, none for no flow. It reads every run row those
+     * flows keep (no index holds `status` or `triggered_by`), so its cost follows the runs that are kept. A flow with
+     * no run is still answered, with `by_trigger` an empty object so it serialises as one.
      *
-     * @return array{total: int, failed: int, by_trigger: object|array<string, int>}
+     * @param  list<int>  $flowIds
+     * @return array<int, array{total: int, failed: int, by_trigger: object}>
      */
-    private function runs(Flow $flow): array
+    public function runs(array $flowIds): array
     {
-        $totals = $flow->runs()
-            ->selectRaw("count(*) as total, coalesce(sum(case when status = 'failed' then 1 else 0 end), 0) as failed")
-            ->toBase()->first();
+        if ($flowIds === []) {
+            return [];
+        }
 
-        $byTrigger = $flow->runs()
-            ->selectRaw('triggered_by, count(*) as total')
-            ->groupBy('triggered_by')->orderBy('triggered_by')
-            ->toBase()->pluck('total', 'triggered_by')
-            ->map(fn ($count) => (int) $count)->all();
+        $rows = Run::query()
+            ->whereIn('flow_id', $flowIds)
+            ->selectRaw("flow_id, triggered_by, count(*) as total, coalesce(sum(case when status = 'failed' then 1 else 0 end), 0) as failed")
+            ->groupBy('flow_id', 'triggered_by')->orderBy('flow_id')->orderBy('triggered_by')
+            ->toBase()->get();
 
-        return [
-            'total' => (int) $totals->total,
-            'failed' => (int) $totals->failed,
-            'by_trigger' => (object) $byTrigger,
-        ];
+        $runs = [];
+        foreach ($flowIds as $id) {
+            $runs[$id] = ['total' => 0, 'failed' => 0, 'by_trigger' => []];
+        }
+
+        foreach ($rows as $row) {
+            $id = (int) $row->flow_id;
+            $runs[$id]['total'] += (int) $row->total;
+            $runs[$id]['failed'] += (int) $row->failed;
+            $runs[$id]['by_trigger'][$row->triggered_by] = (int) $row->total;
+        }
+
+        foreach ($runs as $id => $entry) {
+            $runs[$id]['by_trigger'] = (object) $entry['by_trigger'];
+        }
+
+        return $runs;
     }
 
     /**

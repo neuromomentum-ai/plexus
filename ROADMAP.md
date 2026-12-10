@@ -8,6 +8,10 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
+### v0.3.2: A run's names in one place
+
+This release is planned to change nothing you see. A run's statuses, the codes a failed run ends with and its kinds of start, which the code writes by hand in many places, will be named once in PHP and once in the dashboard; the rule for when a run that no longer answers is read as abandoned will be written once, with its default; and the dashboard's built-in node types will be one table. It comes first so that v0.4.0 can add its new status and its two node types in one place each.
+
 ### v0.4.0: A run can wait
 
 - **Approval node.** A run stops and waits for a person. The dashboard and an API show what waits. A yes or a no, with a note and the person's name, resumes the run on the queue. A time limit sends the run down a branch for "no answer". An event tells your application that a run has started to wait, so that it can tell the person. It is planned for flows with a manual, a schedule or a webhook trigger, not for a flow with a chat trigger (`trigger.chat`).
@@ -15,7 +19,7 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 Both need one new ability, planned for this version: a run that stops at a node, keeps what its steps have produced, and goes on later.
 
-Still open, to be decided when v0.4.0 is designed: how a run that your application plays inside its own call waits, and whether a delay is allowed in a flow with a chat trigger.
+Its design plans this: a run your application starts and waits for in the same call (`Plexus::run()`) will come back with the status `waiting` and go on later on the queue; neither node will be allowed in a flow with a chat trigger; a "no" may send the run back to be done again, a set number of times; it will be possible to stop a run that waits; and answering or stopping will need a gate of its own, `approvePlexus`. A run that waits will need a queue that plays a job later and `php artisan plexus:schedule` running every minute.
 
 ## Next
 

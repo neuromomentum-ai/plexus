@@ -79,7 +79,7 @@ Step 1 can wait while you try Plexus on your own machine: in the `local` environ
 
 The last command prints `Hello from Plexus.`. Open `/plexus` in your browser: the flow `hello` is under Flows, and its run under Runs, with its two steps and what each returned. [Getting started](docs/getting-started.md) takes the same steps one at a time, runs the flow from the dashboard and from code, and adds a model.
 
-![A run's page in the Plexus dashboard: what was asked and answered, the route on the graph from start through reply to answered, the table of its two steps, and what the reply step was given and returned.](docs/images/run.png)
+![A run's page in the Plexus dashboard: what was asked and answered, the route on the graph from start through reply to answered, the table of its three steps, and what the reply step was given and returned.](docs/images/run.png)
 
 The picture is a run from the repository's demo data, of a flow whose step `reply` is an agent. A run of `hello` has two steps, `start` and `end`, and calls no model.
 

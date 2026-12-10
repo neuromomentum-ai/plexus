@@ -285,7 +285,7 @@ class DemoSeeder extends Seeder
                 ['id' => 'start', 'type' => 'trigger.manual', 'position' => ['x' => 0, 'y' => 80]],
                 ['id' => 'draft', 'type' => 'agent', 'position' => ['x' => 320, 'y' => 80], 'config' => ['model' => 'demo-model', 'instructions' => 'Draft a short reply.']],
                 ['id' => 'check', 'type' => 'judge', 'position' => ['x' => 640, 'y' => 80], 'config' => ['model' => 'demo-model', 'rubric' => 'The reply is short and polite.']],
-                ['id' => 'sent', 'type' => 'output', 'position' => ['x' => 960, 'y' => 0], 'config' => ['text' => '{{ draft.text }}']],
+                ['id' => 'sent', 'type' => 'output', 'position' => ['x' => 960, 'y' => 0], 'config' => ['text' => '{{ nodes.draft.text }}']],
                 ['id' => 'held', 'type' => 'output', 'position' => ['x' => 960, 'y' => 200], 'config' => ['text' => 'The reply was held.']],
             ], 'edges' => [
                 ['from' => 'start', 'port' => 'out', 'to' => 'draft'],
@@ -308,6 +308,12 @@ class DemoSeeder extends Seeder
      *   turn refused by the limit of drafts;
      * - `user-17`, on 30 Nov 2026: two runs;
      * - one with no key (KEYLESS_THREAD), on 29 Nov 2026: a turn refused by the day's budget, and nothing else.
+     * Each run holds the steps, the output and the two messages (the question, then the answer) that the engine records
+     * for the version, the trigger's step first; a test plays the same version through the engine and compares the shapes.
+     * The costs and the times are the demo's own, chosen so that the conversations' pages have different sums to show,
+     * and are what no engine would write: the cost of each agent step and of each run (0.001 to 0.011 USD) where the
+     * engine, with the demo's prices, would store 0.000520 USD for 120 tokens in and 80 out, and each agent step given the
+     * whole of its run's time, where a real one is a little shorter.
      * No run failed and none was refused, so that no count of failed runs changes: a failed run is the real answer changed
      * in the browser tests.
      */
@@ -318,7 +324,7 @@ class DemoSeeder extends Seeder
             'graph' => ['schema' => 1, 'nodes' => [
                 ['id' => 'start', 'type' => 'trigger.chat', 'position' => ['x' => 0, 'y' => 80]],
                 ['id' => 'reply', 'type' => 'agent', 'position' => ['x' => 320, 'y' => 80], 'config' => ['model' => 'demo-model', 'instructions' => 'Answer what the user asks about building a flow.']],
-                ['id' => 'answered', 'type' => 'output', 'position' => ['x' => 640, 'y' => 80], 'config' => ['text' => '{{ reply.text }}']],
+                ['id' => 'answered', 'type' => 'output', 'position' => ['x' => 640, 'y' => 80], 'config' => ['text' => '{{ nodes.reply.text }}']],
             ], 'edges' => [
                 ['from' => 'start', 'port' => 'out', 'to' => 'reply'],
                 ['from' => 'reply', 'port' => 'out', 'to' => 'answered'],
@@ -331,22 +337,35 @@ class DemoSeeder extends Seeder
 
             return $id;
         };
-        $run = function (string $thread, string $caller, ?string $tag, string $at, int $ms, string $cost, string $asked, string $answered) use ($db, $flow, $version): int {
+        // What each thread has said so far, as the engine reads it back (History::thread()) to give an agent its turn.
+        $said = [];
+        $run = function (string $thread, string $caller, ?string $tag, string $at, int $ms, string $cost, string $asked, string $answered) use ($db, $flow, $version, &$said): int {
             $ended = Carbon::parse($at, 'UTC')->addMilliseconds($ms)->toDateTimeString();
+            $route = [['node' => 'start', 'port' => 'out'], ['node' => 'reply', 'port' => 'out'], ['node' => 'answered', 'port' => '']];
             $id = $db->table('plexus_runs')->insertGetId([
                 'flow_id' => $flow, 'version_id' => $version->getKey(), 'thread_id' => $thread, 'triggered_by' => 'chat',
                 'caller' => $caller, 'tag' => $tag, 'status' => 'done',
-                'input' => json_encode(['text' => $asked]), 'output' => json_encode(['text' => $answered, 'ended_at' => 'answered']),
+                'input' => json_encode(['text' => $asked]), 'output' => json_encode(['text' => $answered, 'fixed' => false, 'ended_at' => 'answered', 'route' => $route]),
                 'cost_usd' => $cost, 'started_at' => $at, 'finished_at' => $ended, 'duration_ms' => $ms,
             ]);
             $db->table('plexus_steps')->insert([
-                ['run_id' => $id, 'sequence' => 1, 'node_id' => 'reply', 'type' => 'agent', 'port' => 'out', 'provider' => 'anthropic', 'model' => 'demo-model',
-                    'input' => json_encode(['text' => $asked]), 'output' => json_encode(['text' => $answered]), 'input_tokens' => 120, 'output_tokens' => 80,
+                ['run_id' => $id, 'sequence' => 1, 'node_id' => 'start', 'type' => 'trigger.chat', 'port' => 'out', 'provider' => null, 'model' => null,
+                    'input' => null, 'output' => json_encode(['text' => $asked]), 'input_tokens' => 0, 'output_tokens' => 0,
+                    'cost_usd' => null, 'started_at' => $at, 'finished_at' => $at, 'duration_ms' => 0],
+                ['run_id' => $id, 'sequence' => 2, 'node_id' => 'reply', 'type' => 'agent', 'port' => 'out', 'provider' => 'anthropic', 'model' => 'demo-model',
+                    'input' => json_encode(['prompt' => $asked, 'messages' => $said[$thread] ?? []]),
+                    'output' => json_encode(['text' => $answered, 'structured' => null, 'tool_calls' => [], 'finish' => 'stop']), 'input_tokens' => 120, 'output_tokens' => 80,
                     'cost_usd' => $cost, 'started_at' => $at, 'finished_at' => $ended, 'duration_ms' => $ms],
-                ['run_id' => $id, 'sequence' => 2, 'node_id' => 'answered', 'type' => 'output', 'port' => 'out', 'provider' => null, 'model' => null,
-                    'input' => json_encode(['text' => $answered]), 'output' => json_encode(['text' => $answered]), 'input_tokens' => 0, 'output_tokens' => 0,
+                ['run_id' => $id, 'sequence' => 3, 'node_id' => 'answered', 'type' => 'output', 'port' => '', 'provider' => null, 'model' => null,
+                    'input' => null, 'output' => json_encode(['text' => $answered, 'fixed' => false]), 'input_tokens' => 0, 'output_tokens' => 0,
                     'cost_usd' => null, 'started_at' => $ended, 'finished_at' => $ended, 'duration_ms' => 0],
             ]);
+            // The two messages the run leaves on its thread, the question and then the answer, written when it ended.
+            $db->table('plexus_messages')->insert([
+                ['thread_id' => $thread, 'run_id' => $id, 'role' => 'user', 'text' => $asked, 'tool_calls' => null, 'created_at' => $ended, 'updated_at' => $ended],
+                ['thread_id' => $thread, 'run_id' => $id, 'role' => 'assistant', 'text' => $answered, 'tool_calls' => null, 'created_at' => $ended, 'updated_at' => $ended],
+            ]);
+            $said[$thread] = [...($said[$thread] ?? []), ['role' => 'user', 'text' => $asked], ['role' => 'assistant', 'text' => $answered]];
 
             return $id;
         };
@@ -386,7 +405,9 @@ class DemoSeeder extends Seeder
      * the tables, as the dashboard and the console left them on three days, so that the history holds those three and
      * no row of this seeding. One run of its chat, with no thread, so that no list of manual runs or of threads counts
      * it, started now: it spent 0.50 USD, which at 0.92 EUR to the dollar is 0.46 EUR of the day's 1.00 and of the
-     * month's 10.00.
+     * month's 10.00. Its steps (the trigger's first) and its output are those the engine records for the version, but
+     * for the cost: the 0.50 USD, on the run and on the `reply` step, is what no engine would write for a flow that
+     * calls no model.
      */
     private function fenced(Plexus $plexus, Connection $db): void
     {
@@ -435,13 +456,17 @@ class DemoSeeder extends Seeder
         $started = now()->toDateTimeString();
         $run = $db->table('plexus_runs')->insertGetId([
             'flow_id' => $flow, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done',
-            'input' => json_encode(['text' => 'Hello?']), 'output' => json_encode(['text' => 'Hello.']),
+            'input' => json_encode(['text' => 'Hello?']),
+            'output' => json_encode(['text' => 'Hello.', 'fixed' => true, 'ended_at' => 'reply', 'route' => [['node' => 'start', 'port' => 'out'], ['node' => 'reply', 'port' => '']]]),
             'cost_usd' => '0.500000', 'started_at' => $started, 'finished_at' => $started, 'duration_ms' => 0,
         ]);
         $db->table('plexus_steps')->insert([
-            'run_id' => $run, 'sequence' => 1, 'node_id' => 'reply', 'type' => 'output', 'port' => 'out',
-            'input' => json_encode(['text' => 'Hello?']), 'output' => json_encode(['text' => 'Hello.']),
-            'cost_usd' => '0.500000', 'started_at' => $started, 'finished_at' => $started, 'duration_ms' => 0,
+            ['run_id' => $run, 'sequence' => 1, 'node_id' => 'start', 'type' => 'trigger.chat', 'port' => 'out',
+                'input' => null, 'output' => json_encode(['text' => 'Hello?']),
+                'cost_usd' => null, 'started_at' => $started, 'finished_at' => $started, 'duration_ms' => 0],
+            ['run_id' => $run, 'sequence' => 2, 'node_id' => 'reply', 'type' => 'output', 'port' => '',
+                'input' => null, 'output' => json_encode(['text' => 'Hello.', 'fixed' => true]),
+                'cost_usd' => '0.500000', 'started_at' => $started, 'finished_at' => $started, 'duration_ms' => 0],
         ]);
     }
 

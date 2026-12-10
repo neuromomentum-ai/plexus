@@ -41,14 +41,14 @@ test.describe('the canvas, at two pixels to one', () => {
   })
 })
 
-// A run of the flow `assistant` that no evaluation played: a chat that was answered normally, in two steps. The whole page
+// A run of the flow `assistant` that no evaluation played: a chat that was answered normally, in three steps, the trigger's first. The whole page
 // is taken, so that the steps' table is in the picture.
 test('run.png', async ({ page }) => {
   await page.goto('/plexus/runs')
   const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: /^Can you show me an example\?/ }) }).first()
   await row.getByRole('link', { name: /^Run \d+$/ }).click()
   await expect(page).toHaveURL(/\/plexus\/runs\/\d+$/)
-  await expect(page.getByRole('heading', { name: 'Step 1, reply' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Step 2, reply' })).toBeVisible()
   await page.waitForLoadState('networkidle')
   await page.screenshot({ path: `${DIR}/run.png`, animations: 'disabled', caret: 'hide', fullPage: true })
 })

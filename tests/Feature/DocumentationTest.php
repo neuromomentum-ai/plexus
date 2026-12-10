@@ -4354,6 +4354,26 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- A new migration, `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs`, adds one index to `plexus_runs`, of `flow_id`, `triggered_by` and `status`, from which the dashboard counts the runs of the flows it lists without reading their rows. It alters no column and no row: run `php artisan migrate` after the update, at a quiet hour where the table holds many runs.', $unreleased);
     }
 
+    public function test_the_run_pictures_words_count_the_three_steps_the_demo_run_has()
+    {
+        // Fails without: the picture's alt text in the README and in getting started saying "three steps" (the demo's run of `assistant` has start, reply and answered), the spec waiting for the heading "Step 2, reply", and the seeder writing the trigger's step of that run
+        $this->assertStringContainsString('the table of its three steps, and what the reply step was given and returned.](docs/images/run.png)', $this->page('README.md'));
+        $this->assertStringContainsString('the table of its three steps, and what the reply step was given and returned.](images/run.png)', $this->page('docs/getting-started.md'));
+        $this->assertStringNotContainsString('the table of its two steps', $this->page('README.md'));
+        $this->assertStringNotContainsString('the table of its two steps', $this->page('docs/getting-started.md'));
+
+        // The Laravel 12 copy of the suite holds no browser specs, so the spec is read only where the directory is.
+        if (is_dir(__DIR__.'/../../resources/dashboard/e2e')) {
+            $this->assertFileExists(__DIR__.'/../../resources/dashboard/e2e/docs-shots.spec.ts');
+            $spec = file_get_contents(__DIR__.'/../../resources/dashboard/e2e/docs-shots.spec.ts');
+            $this->assertStringContainsString("name: 'Step 2, reply'", $spec);
+            $this->assertStringNotContainsString('Step 1, reply', $spec);
+        }
+
+        // The columns after the port are only in the trigger's row of `assistant`: `fenced`'s trigger row has none of them on that line.
+        $this->assertSame(1, substr_count(file_get_contents(__DIR__.'/../../workbench/database/seeders/DemoSeeder.php'), "'node_id' => 'start', 'type' => 'trigger.chat', 'port' => 'out', 'provider' => null, 'model' => null,"));
+    }
+
     public function test_getting_started_says_where_its_run_picture_comes_from()
     {
         // Fails without: the sentence under the picture saying it comes from the package's demo data (a reader has no "demo"), and naming the two steps of the reader's own run, which the picture's table of steps does not show (docs/getting-started.md)

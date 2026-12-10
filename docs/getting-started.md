@@ -90,7 +90,7 @@ $run->output['text'];  // 'Hello from Plexus.'
 
 Open "Runs" in the dashboard's head: every run of `hello` is there, newest first. A run's page says what was asked and what was answered, draws the route the run took on the graph, and lists its steps. Choose a step to read what its node was given and what it returned, and, for a step that called a model, its tokens and cost.
 
-![A run's page in the Plexus dashboard: what was asked and answered, the route on the graph from start through reply to answered, the table of its two steps, and what the reply step was given and returned.](images/run.png)
+![A run's page in the Plexus dashboard: what was asked and answered, the route on the graph from start through reply to answered, the table of its three steps, and what the reply step was given and returned.](images/run.png)
 
 The picture is a run from the repository's demo data, of a flow whose step `reply` is an agent. Your run of `hello` has two steps, `start` and `end`, and no tokens or cost; a trigger and an output record nothing as given, so each says "Nothing recorded." there and shows only what it returned. What a run stores is described in [What a run records](reference/run-records.md).
 

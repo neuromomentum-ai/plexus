@@ -6,6 +6,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\EvaluationComparison;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 
@@ -66,7 +68,7 @@ class EvaluationsController
         if ($evaluation->flow_id !== $base->flow_id) {
             return $this->refused('The two evaluations are of different flows.');
         }
-        if (! in_array($evaluation->status, ['passed', 'failed'], true) || ! in_array($base->status, ['passed', 'failed'], true)) {
+        if (! in_array($evaluation->status, EvaluationStatus::JUDGED, true) || ! in_array($base->status, EvaluationStatus::JUDGED, true)) {
             return $this->refused('An evaluation that has not ended as passed or failed cannot be compared.');
         }
 
@@ -101,7 +103,7 @@ class EvaluationsController
 
     private function isId(string $value): bool
     {
-        return ctype_digit($value) && strlen($value) <= 18;
+        return AddressId::reads($value);
     }
 
     private function refused(string $message): JsonResponse

@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Hooks;
 
 use NeuroMomentum\Plexus\Dashboard\Address;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
  * The only reader of `plexus.hooks`. Each sub-key is defaulted here by itself: a host's config is merged one level
@@ -118,7 +119,7 @@ final class Config
     {
         $prefix = Address::prefix();
 
-        return $prefix !== null && ($prefix !== '' || (bool) config('plexus.domain'));
+        return $prefix !== null && ($prefix !== '' || (bool) PlexusConfig::domain());
     }
 
     /**
@@ -128,7 +129,7 @@ final class Config
     private static function underTheDashboard(string $path): bool
     {
         // The dashboard's own keys are a host's to write too: what its reader cannot take as a path is a dashboard off.
-        $dashboardPath = config('plexus.path');
+        $dashboardPath = PlexusConfig::path();
         if (is_array($dashboardPath) || is_object($dashboardPath)) {
             return false;
         }
@@ -138,7 +139,7 @@ final class Config
         }
 
         $prefix = (string) Address::prefix();
-        $dashboardDomain = config('plexus.domain');
+        $dashboardDomain = PlexusConfig::domain();
         $dashboardDomain = is_string($dashboardDomain) && $dashboardDomain !== '' ? $dashboardDomain : null;
 
         $hooksDomain = self::domain();

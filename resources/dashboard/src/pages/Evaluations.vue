@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import EvaluationMark from '../components/EvaluationMark.vue'
 import PageState from '../components/PageState.vue'
 import VersionHash from '../components/VersionHash.vue'
-import { resultWords } from '../evaluation'
+import { resultWords, TONE_INK } from '../evaluation'
+import { EVALUATION_STATUS } from '../evaluations/names'
 import { date, money } from '../format'
 import { useResource } from '../resource'
 import type { EvaluationSummary, FlowSummary } from '../types'
@@ -50,13 +51,11 @@ function show(): void {
 }
 
 /** Under a row's result: why an evaluation ended in an error, when that was said. An abandoned one says so in its result. */
-const note = (evaluation: EvaluationSummary): string | null => (evaluation.status === 'error' ? evaluation.ended_because : null)
+const note = (evaluation: EvaluationSummary): string | null => (evaluation.status === EVALUATION_STATUS.error ? evaluation.ended_because : null)
 
 const rows = computed(() =>
   (data.value?.evaluations ?? []).map((evaluation) => ({ evaluation, result: resultWords(evaluation.status, evaluation.abandoned, evaluation.overruled), note: note(evaluation) })),
 )
-
-const inks = { passed: 'text-pass-ink', failed: 'text-fail-ink', error: 'text-ink', running: 'text-warn-ink', none: 'text-muted' }
 
 const control = 'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'
 const cell = 'px-2 py-[7px]'
@@ -110,7 +109,7 @@ const cell = 'px-2 py-[7px]'
             </td>
             <td :class="cell" class="whitespace-nowrap text-muted">{{ date(evaluation.started_at) }}</td>
             <td :class="cell">
-              <span class="inline-flex items-center gap-[7px] font-medium" :class="inks[result.tone]">
+              <span class="inline-flex items-center gap-[7px] font-medium" :class="TONE_INK[result.tone]">
                 <EvaluationMark :tone="result.tone" />
                 {{ result.words }}
               </span>

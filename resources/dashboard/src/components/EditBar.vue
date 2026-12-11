@@ -8,14 +8,10 @@ type Tip = { what: string; reach: string | null }
 const props = defineProps<{
   /** One who may edit or arrange: Undo and Redo are drawn. */
   history: boolean
-  /** One who may edit: Delete is drawn, after a separator. */
-  deletes: boolean
-  /** One who may edit: Duplicate is drawn right of Delete, in its group. */
-  duplicates: boolean
   /** One who may edit or arrange: Copy is drawn in a group of its own, after a separator (6.1). */
   copies: boolean
-  /** One who may edit: Paste is drawn right of Copy, in its group (6.1). */
-  pastes: boolean
+  /** One who may edit: Delete, Duplicate and Paste are drawn. */
+  edits: boolean
   undoTip: Tip
   redoTip: Tip
   deleteTip: string
@@ -190,7 +186,7 @@ const nodeButtons = computed(() => {
       word: 'Delete',
       name: nameOf('Delete'),
       counted: true,
-      offered: props.deletes,
+      offered: props.edits,
       group: 1,
       icon: { box: '0 0 14 14', stroke: 'stroke-[1.6]', rect: null, path: 'M2.5 4h9M5.5 4V2.5h3V4M4 4l.5 7.5h5L10 4' },
       tip: props.deleteTip,
@@ -203,7 +199,7 @@ const nodeButtons = computed(() => {
       word: 'Duplicate',
       name: nameOf('Duplicate'),
       counted: true,
-      offered: props.duplicates,
+      offered: props.edits,
       group: 1,
       icon: { box: '0 0 18 18', stroke: 'stroke-2', rect: { x: '2.5', y: '2.5', width: '9', height: '9', rx: '1.5' }, path: 'M14.5 9.5v6M11.5 12.5h6' },
       tip: props.duplicateTip,
@@ -229,7 +225,7 @@ const nodeButtons = computed(() => {
       word: 'Paste',
       name: undefined,
       counted: false,
-      offered: props.pastes,
+      offered: props.edits,
       group: 2,
       // A board with its clip at the top.
       icon: { box: '0 0 14 14', stroke: 'stroke-[1.6]', rect: { x: '2.5', y: '3', width: '9', height: '9.5', rx: '1.2' }, path: 'M5 3V1.8h4V3M5 6.5h4M5 9h2.5' },
@@ -295,7 +291,7 @@ const tooltip =
  * Where the status line goes up onto the buttons' row: from 64rem where Delete, Duplicate or Paste stands (one who may edit),
  * from 48rem where the toolbar holds Undo, Redo and Copy alone (one who may arrange). Each class is written whole for Tailwind.
  */
-const wide = computed(() => props.deletes || props.duplicates || props.pastes)
+const wide = computed(() => props.edits)
 const toolbarClass = computed(() => (wide.value ? '@5xl:flex-none' : '@3xl:flex-none'))
 const lineClass = computed(() =>
   wide.value ? 'min-h-[1lh] @5xl:flex-1 @5xl:basis-0 @5xl:text-right @5xl:leading-4' : 'min-h-[1lh] @3xl:flex-1 @3xl:basis-0 @3xl:text-right @3xl:leading-4',
@@ -317,7 +313,7 @@ const button =
        threshold follows the buttons: 64rem where Delete, Duplicate or Paste stands, 48rem where Undo, Redo and Copy stand
        alone (`wide`). With no buttons it is placed as it always was. -->
   <div ref="bar" class="@container flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2">
-    <div v-if="history || deletes || duplicates || copies" ref="toolbar" role="toolbar" aria-label="Edit the drawing" class="flex flex-wrap items-center gap-2 max-sm:basis-full" :class="toolbarClass" @keydown="keydown">
+    <div v-if="history || edits || copies" ref="toolbar" role="toolbar" aria-label="Edit the drawing" class="flex flex-wrap items-center gap-2 max-sm:basis-full" :class="toolbarClass" @keydown="keydown">
       <template v-if="history">
         <div v-for="way in (['undo', 'redo'] as const)" :key="way" class="relative" @pointerenter="enter(way)" @pointerleave="hovered = hovered === way ? null : hovered">
           <button
@@ -392,7 +388,7 @@ const button =
       role="status"
       aria-label="Edits"
       class="m-0 min-w-0 basis-full break-words text-[13px] text-muted"
-      :class="history || deletes || duplicates || copies ? lineClass : 'sm:ml-auto sm:basis-auto'"
+      :class="history || edits || copies ? lineClass : 'sm:ml-auto sm:basis-auto'"
     ><span :key="times">{{ said }}</span></p>
   </div>
 </template>

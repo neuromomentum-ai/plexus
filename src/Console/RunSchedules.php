@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 
 class RunSchedules extends Command
 {
@@ -73,7 +74,7 @@ class RunSchedules extends Command
                         $run = $schedules->fire($flow, $entry, $now);
                         $this->line(match (true) {
                             ! $run->wasRecentlyCreated => "Run {$run->getKey()} of {$flow->slug} already holds this minute of the schedule {$name}.",
-                            $run->status === 'refused' => "Stored run {$run->getKey()} of {$flow->slug} as refused ({$run->failure}) for the schedule {$name}.",
+                            $run->status === RunStatus::REFUSED => "Stored run {$run->getKey()} of {$flow->slug} as refused ({$run->failure}) for the schedule {$name}.",
                             default => "Asked for run {$run->getKey()} of {$flow->slug} for the schedule {$name}.",
                         });
                     } catch (\Throwable $error) {

@@ -133,7 +133,7 @@ class Spending
     private static function reservedMicros(): int
     {
         $held = 0;
-        $running = Evaluation::where('imported', false)->where('status', 'running')->whereNotNull('limit_usd')
+        $running = Evaluation::where('imported', false)->where('status', EvaluationStatus::RUNNING)->whereNotNull('limit_usd')
             ->whereNotIn('id', Evaluation::query()->abandoned()->select('id'))
             ->get(['limit_usd', 'cost_usd']);
         foreach ($running as $evaluation) {

@@ -44,6 +44,7 @@ use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 
 class PlexusServiceProvider extends ServiceProvider
@@ -151,8 +152,8 @@ class PlexusServiceProvider extends ServiceProvider
             // Only what is really absent is dropped: a prefix of '0' is a prefix, which a bare array_filter would lose.
             Route::group(array_filter([
                 'prefix' => $path,
-                'domain' => config('plexus.domain'),
-                'middleware' => config('plexus.middleware'),
+                'domain' => PlexusConfig::domain(),
+                'middleware' => PlexusConfig::middleware(),
             ], fn ($value) => ! in_array($value, [null, '', []], true)), __DIR__.'/../routes/dashboard.php');
         }
 

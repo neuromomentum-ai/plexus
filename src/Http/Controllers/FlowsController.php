@@ -5,7 +5,6 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Finite;
@@ -20,19 +19,20 @@ use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Graph\NodeProblems;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
+use NeuroMomentum\Plexus\Support\Lengths;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /** The flows and their versions, for the dashboard: a read, except {@see store()}, which drafts a version as an import does. */
 class FlowsController
 {
     use ReadsGraphBodies;
-
-    private const NOTE = 2000;
 
     public function index(Request $request, FlowResource $resource): JsonResponse
     {
@@ -155,8 +155,8 @@ class FlowsController
         }
 
         $note = $body->note ?? null;
-        if ($note !== null && (! is_string($note) || mb_strlen($note) > self::NOTE)) {
-            return $this->refuse('note must be text of at most '.number_format(self::NOTE).' characters.');
+        if ($note !== null && (! is_string($note) || mb_strlen($note) > Lengths::NOTE)) {
+            return $this->refuse('note must be text of at most '.number_format(Lengths::NOTE).' characters.');
         }
         // Blank by any Unicode space, a non-breaking one among them (PHP 8.3 has no mb_trim).
         $note = $note === null || preg_match('/^[\s\p{Z}]*$/u', $note) === 1 ? null : $note;
@@ -165,23 +165,14 @@ class FlowsController
         $knowledge = Version::knowledgeFor($nodes, new KnowledgeLibrary, $from);
 
         $check = Graph::check($graph, $registry);
-        $problems = [];
-        foreach ($check['nodes'] as $nodeId => $list) {
-            $problems[(string) $nodeId] = $list;
-        }
+        $problems = NodeProblems::merged([], $check['nodes']);
         $unread = $this->unread($graph, $registry, $from);
-        foreach ($unread['nodes'] as $nodeId => $list) {
-            $problems[(string) $nodeId] = [...($problems[(string) $nodeId] ?? []), ...$list];
-        }
-        foreach (Version::unknownKnowledge($nodes, array_keys($knowledge)) as $nodeId => $list) {
-            $problems[(string) $nodeId] = [...($problems[(string) $nodeId] ?? []), ...$list];
-        }
+        $problems = NodeProblems::merged($problems, $unread['nodes']);
+        $problems = NodeProblems::merged($problems, Version::unknownKnowledge($nodes, array_keys($knowledge)));
         // The library's current text of each skill the agents name, else the copy of the version edited from. A graph
         // that names none reads nothing: no query, no directory.
         $copies = Version::copiesFor($nodes, new Library, $from);
-        foreach ($copies['problems'] as $nodeId => $list) {
-            $problems[(string) $nodeId] = [...($problems[(string) $nodeId] ?? []), ...$list];
-        }
+        $problems = NodeProblems::merged($problems, $copies['problems']);
         $problems = array_filter($problems);
         $own = [...$check['graph'], ...$unread['graph']];
         if ($own !== [] || $problems !== []) {
@@ -301,7 +292,7 @@ class FlowsController
         }
 
         try {
-            $version = DB::connection(config('plexus.connection'))->transaction(function () use ($body, $registry, $request) {
+            $version = PlexusConfig::db()->transaction(function () use ($body, $registry, $request) {
                 $flow = Flow::create(['slug' => $body->slug, 'name' => $body->name]);
                 $graph = ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.chat']], 'edges' => []];
                 $version = Version::draft($flow, Graph::fromArray($graph, $registry), [], null, Actor::of($request));

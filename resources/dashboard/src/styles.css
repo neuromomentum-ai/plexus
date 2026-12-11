@@ -114,9 +114,8 @@
     }
   }
 
-  /* The page behind a modal dialog does not scroll. */
-  html:has(.wide-editor:modal),
-  html:has(.new-flow:modal) {
+  /* The page behind a modal dialog does not scroll; the dialog itself scrolls when it is taller than the window. */
+  html:has(dialog:modal) {
     overflow: hidden;
   }
 }

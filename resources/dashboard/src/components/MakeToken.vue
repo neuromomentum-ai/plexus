@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
-import { ApiError, post } from '../api'
+import { failureOf, post } from '../api'
 import { copyText } from '../clipboard'
 import { useLeaving } from '../leaving'
 import { madeOutcome, TOKEN } from '../tokens'
 import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
+import { DIALOG_CLASS, useModal } from './modal'
 
 /**
  * The dialog that makes a webhook token and shows it once, in one `<dialog>` of two steps, so the focus never leaves it
@@ -19,14 +20,25 @@ const emit = defineEmits<{ made: [name: string]; failed: [] }>()
 
 const ids = useId()
 const idOf = (part: string): string => `${ids}-${part}`
-const dialog = ref<HTMLDialogElement | null>(null)
+// Escape while the request is in flight, or while the token is shown: the one way out is the button. A closing a browser lets
+// through then is undone: held open until the answer, and while the token is shown.
+const holds = (): boolean => busy.value || shownToken.value
+const modal = useModal({
+  stays: holds,
+  reopens: holds,
+  held: () => {
+    if (shownToken.value) {
+      said.value = TOKEN.onlyNow
+    }
+  },
+  closing: forget,
+})
+// The contents exist only while the dialog is open, so each opening starts empty.
+const { dialog, shown, busy, dismiss } = modal
 const nameInput = ref<HTMLInputElement | null>(null)
 const copyButton = ref<HTMLButtonElement | null>(null)
 const codeBlock = ref<HTMLElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
-// The contents exist only while the dialog is open, so each opening starts empty.
-const shown = ref(false)
-const busy = ref(false)
 const name = ref('')
 const problems = ref<string[]>([])
 const alert = ref<string | null>(null)
@@ -34,9 +46,6 @@ const alert = ref<string | null>(null)
 const token = ref('')
 const madeName = ref('')
 const said = ref('')
-let opener: Element | null = null
-// A closing the dialog's own buttons make; any other, while the token is shown, is undone.
-let leaving = false
 
 const shownToken = computed(() => token.value !== '')
 
@@ -47,64 +56,13 @@ function forget(): void {
 }
 
 async function open(): Promise<void> {
-  opener = document.activeElement
   forget()
   name.value = ''
   madeName.value = ''
   said.value = ''
   problems.value = []
   alert.value = null
-  busy.value = false
-  leaving = false
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  nameInput.value?.focus()
-}
-
-function cancel(event: Event): void {
-  // Escape while the request is in flight, or while the token is shown: the one way out is the button.
-  if (busy.value || shownToken.value) {
-    event.preventDefault()
-
-    if (shownToken.value) {
-      said.value = TOKEN.onlyNow
-    }
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile is open now, and has nothing to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (!leaving && (busy.value || shownToken.value)) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer, and while the token is shown.
-    if (shownToken.value) {
-      said.value = TOKEN.onlyNow
-    }
-
-    dialog.value?.showModal()
-
-    return
-  }
-
-  forget()
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    leaving = true
-    dialog.value?.close()
-  }
+  await modal.show(() => nameInput.value)
 }
 
 async function submit(): Promise<void> {
@@ -121,7 +79,8 @@ async function submit(): Promise<void> {
   try {
     outcome = madeOutcome(201, await post<unknown>(`flows/${encodeURIComponent(props.slug)}/hook-tokens`, { name: asked }))
   } catch (error) {
-    outcome = error instanceof ApiError ? madeOutcome(error.status, error.body) : madeOutcome(0, null)
+    const fault = failureOf(error)
+    outcome = madeOutcome(fault.status, fault.body)
   }
 
   busy.value = false
@@ -156,8 +115,7 @@ function finish(): void {
   const name = madeName.value
 
   forget()
-  leaving = true
-  dialog.value?.close()
+  modal.close()
   emit('made', name)
 }
 
@@ -175,11 +133,12 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
 <template>
   <dialog
     ref="dialog"
-    class="make-token m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),496px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="make-token"
+    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),496px)]']"
     :aria-labelledby="idOf('heading')"
     :aria-describedby="shownToken ? idOf('text') : undefined"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <template v-if="shown">
       <form v-if="!shownToken && madeName === ''" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">

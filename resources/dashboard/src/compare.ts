@@ -1,3 +1,5 @@
+import { EVALUATION_STATUS } from './evaluations/names'
+
 export interface MovedCase {
   id: string
   before: string
@@ -68,7 +70,7 @@ export function compareWords(
   flowName: string,
   status: string,
 ): { empty: string | null; compared: Compared | null; differentSet: string | null } {
-  if (status === 'running') {
+  if (status === EVALUATION_STATUS.running) {
     return { empty: 'The comparison is made when the evaluation ends.', compared: null, differentSet: null }
   }
 
@@ -77,7 +79,7 @@ export function compareWords(
   if (compared === null) {
     return {
       empty:
-        status === 'error'
+        status === EVALUATION_STATUS.error
           ? 'No comparison was made: the evaluation was closed as an error.'
           : `Nothing to compare with: when this was played, ${flowName} had no active version with a finished evaluation of its own.`,
       compared: null,
@@ -100,5 +102,5 @@ export function judgeLine(model: string | null, results: number, status: string)
     return model
   }
 
-  return results === 0 && status === 'running' ? 'Not known yet' : 'No judge was asked'
+  return results === 0 && status === EVALUATION_STATUS.running ? 'Not known yet' : 'No judge was asked'
 }

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, post } from '../api'
+import { failureOf, post } from '../api'
 import { MAKING, outcomeOf, slugOf, statusLine, type Outcome } from '../flows/newFlow'
 import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
+import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
  * The dialog that makes a flow: a name and a slug, sent as typed. The slug follows the name until the person edits the
@@ -14,34 +15,27 @@ import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fie
  */
 const router = useRouter()
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal()
+// The dialog's contents exist only while it is open, so each opening starts from empty fields and no sentences.
+const { dialog, shown, busy, dismiss } = modal
 const nameInput = ref<HTMLInputElement | null>(null)
 const slugInput = ref<HTMLInputElement | null>(null)
-// The dialog's contents exist only while it is open, so each opening starts from empty fields and no sentences.
-const shown = ref(false)
 const name = ref('')
 const slug = ref('')
 const own = ref(false)
-const busy = ref(false)
 const problems = ref<Outcome['fields']>({ slug: null, name: null })
 const status = ref('')
 const line = computed(() => statusLine(busy.value, status.value))
-let opener: Element | null = null
 
 const describedSlug = computed(() => [`${ids}-help`, problems.value.slug === null ? '' : `${ids}-slug-error`].filter((part) => part !== '').join(' '))
 
 async function open(): Promise<void> {
-  opener = document.activeElement
   name.value = ''
   slug.value = ''
   own.value = false
-  busy.value = false
   problems.value = { slug: null, name: null }
   status.value = ''
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  nameInput.value?.focus()
+  await modal.show(() => nameInput.value)
 }
 
 function typedName(): void {
@@ -58,42 +52,6 @@ function typedSlug(): void {
   problems.value = { ...problems.value, slug: null }
 }
 
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (busy.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile (Escape, then Enter at once) is
-  // open now, and the closing before has nothing left to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer comes.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    dialog.value?.close()
-  }
-}
-
 async function submit(): Promise<void> {
   if (busy.value) {
     return
@@ -108,15 +66,15 @@ async function submit(): Promise<void> {
   try {
     outcome = outcomeOf(201, await post('flows', { slug: slug.value.trim(), name: name.value.trim() }))
   } catch (error) {
-    outcome = error instanceof ApiError ? outcomeOf(error.status, error.body) : outcomeOf(0, null)
+    const fault = failureOf(error)
+    outcome = outcomeOf(fault.status, fault.body)
   }
 
   busy.value = false
 
   if (outcome.go !== null) {
     // The page moves on, and focus goes where the page puts it.
-    opener = null
-    dialog.value?.close()
+    modal.leave()
     await router.push({ name: 'canvas', params: { slug: outcome.go.slug, number: String(outcome.go.number) } })
 
     return
@@ -139,10 +97,11 @@ defineExpose({ open })
 <template>
   <dialog
     ref="dialog"
-    class="new-flow m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),480px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="new-flow"
+    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
     :aria-labelledby="`${ids}-heading`"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">New flow</h2>

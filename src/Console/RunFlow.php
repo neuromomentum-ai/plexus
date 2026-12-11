@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 
 class RunFlow extends Command
 {
@@ -57,15 +58,15 @@ class RunFlow extends Command
 
         if ($this->option('json')) {
             $this->line(json_encode($this->describe($run), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-        } elseif ($run->status === 'done') {
+        } elseif ($run->status === RunStatus::DONE) {
             $this->line((string) ($run->output['text'] ?? json_encode($run->output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
         }
 
-        if ($run->status !== 'done') {
+        if ($run->status !== RunStatus::DONE) {
             if (! $this->option('json')) {
                 // A refused run carries no error, only its reason and the words the settings give it.
                 $text = (string) ($run->output['text'] ?? '');
-                $this->error($run->status === 'refused'
+                $this->error($run->status === RunStatus::REFUSED
                     ? "The run was refused ({$run->failure})".($text === '' ? '.' : ": {$text}")
                     : (string) $run->error);
             }

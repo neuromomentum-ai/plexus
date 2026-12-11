@@ -4,6 +4,7 @@ import { postRaw, UnreadAnswer } from '../api'
 import { importedWords, importRefusal, isImportedFlow } from '../flows/importFlow'
 import type { ImportedFlow } from '../types'
 import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
+import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
  * The dialog that imports a flow file, used by the list of flows and the list of versions. The file goes to the server
@@ -17,77 +18,33 @@ import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
 const emit = defineEmits<{ imported: [answer: ImportedFlow]; unread: [] }>()
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal()
+// The contents exist only while the dialog is open, so each opening starts with an empty form.
+const { dialog, shown, busy, dismiss } = modal
 const fileInput = ref<HTMLInputElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
 const openLink = ref<{ $el: HTMLElement } | null>(null)
-// The contents exist only while the dialog is open, so each opening starts with an empty form.
-const shown = ref(false)
-const busy = ref(false)
 const missing = ref(false)
 const refusal = ref<{ message: string; problems: string[] } | null>(null)
 const done = ref<ImportedFlow | null>(null)
-let opener: Element | null = null
 
 const words = computed(() => (done.value === null ? [] : importedWords(done.value)))
 const described = computed(() => [`${ids}-help`, missing.value ? `${ids}-missing` : ''].filter((part) => part !== '').join(' '))
 
 async function open(): Promise<void> {
-  opener = document.activeElement
-  busy.value = false
   missing.value = false
   refusal.value = null
   done.value = null
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  fileInput.value?.focus()
+  await modal.show(() => fileInput.value)
 }
 
 function chosen(): void {
   missing.value = false
 }
 
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (busy.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile (Escape, then Enter at once) is
-  // open now, and the closing before has nothing left to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer comes.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    dialog.value?.close()
-  }
-}
-
 /** Following "Open version": the page moves on, and focus goes where it puts it. */
 function followed(): void {
-  opener = null
-  dialog.value?.close()
+  modal.leave()
 }
 
 async function submit(): Promise<void> {
@@ -143,10 +100,11 @@ defineExpose({ open })
 <template>
   <dialog
     ref="dialog"
-    class="import-flow m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),480px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="import-flow"
+    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
     :aria-labelledby="`${ids}-heading`"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <div v-if="shown" class="flex min-w-0 flex-col gap-4 p-5">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">Import a flow file</h2>

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Agents\FlowAgent;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Exceptions\CannotBeDrafted;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
@@ -14,6 +15,7 @@ use NeuroMomentum\Plexus\Exceptions\ImmutableVersion;
 use NeuroMomentum\Plexus\Exceptions\SourceUnreadable;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Graph\NodeProblems;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
@@ -23,6 +25,7 @@ use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\VersionCopies;
+use NeuroMomentum\Plexus\Versions\VersionState;
 
 class Version extends Model
 {
@@ -97,13 +100,7 @@ class Version extends Model
         $held = array_map(fn ($name) => (string) $name, array_filter($names, fn ($name) => is_string($name) || is_int($name)));
 
         $unknown = [];
-        foreach ($nodes as $node) {
-            $id = is_array($node) ? ($node['id'] ?? null) : null;
-            $config = is_array($node) ? ($node['config'] ?? null) : null;
-            $asked = is_array($config) ? ($config['knowledge'] ?? null) : null;
-            if (! is_string($id) || ! is_array($asked)) {
-                continue;
-            }
+        foreach (self::knowledgeByNode($nodes) as $id => $asked) {
             foreach ($asked as $name) {
                 if (is_string($name) && ! in_array($name, $held, true)) {
                     $unknown[$id][] = "knowledge \"{$name}\" is not in this version.";
@@ -139,13 +136,7 @@ class Version extends Model
     public static function knowledgeNamed(array $nodes): array
     {
         $names = [];
-        foreach ($nodes as $node) {
-            $id = is_array($node) ? ($node['id'] ?? null) : null;
-            $config = is_array($node) ? ($node['config'] ?? null) : null;
-            $asked = is_array($config) ? ($config['knowledge'] ?? null) : null;
-            if (! is_string($id) || ! is_array($asked)) {
-                continue;
-            }
+        foreach (self::knowledgeByNode($nodes) as $asked) {
             foreach ($asked as $name) {
                 if (is_string($name)) {
                     $names[$name] = true;
@@ -158,6 +149,26 @@ class Version extends Model
         sort($names, SORT_STRING);
 
         return $names;
+    }
+
+    /**
+     * The knowledge each node names, node by node in the order given: its string id and its config's `knowledge` as
+     * written, when that is an array. A node that is not an array, has no string id or has a config that is not an
+     * array is passed over. Yielded, not keyed into an array, so that two nodes of one id are both read, in their
+     * places, as the raw nodes a check is given may hold them.
+     *
+     * @return iterable<string, array>
+     */
+    private static function knowledgeByNode(array $nodes): iterable
+    {
+        foreach ($nodes as $node) {
+            $id = is_array($node) ? ($node['id'] ?? null) : null;
+            $config = is_array($node) ? ($node['config'] ?? null) : null;
+            $asked = is_array($config) ? ($config['knowledge'] ?? null) : null;
+            if (is_string($id) && is_array($asked)) {
+                yield $id => $asked;
+            }
+        }
     }
 
     /**
@@ -253,12 +264,7 @@ class Version extends Model
      */
     public static function draft(Flow $flow, Graph $graph, array $knowledge = [], ?string $note = null, ?string $author = null, array $skills = []): self
     {
-        $missing = [];
-        foreach (self::unknownKnowledge($graph->nodes(), array_keys($knowledge)) as $id => $problems) {
-            foreach ($problems as $problem) {
-                $missing[] = "{$id}: {$problem}";
-            }
-        }
+        $missing = NodeProblems::lines(self::unknownKnowledge($graph->nodes(), array_keys($knowledge)));
         array_push($missing, ...self::skillProblems($graph->nodes(), $skills));
         // Asked here and not of a graph that is read: a stored version holding such a schema keeps running its other branches.
         array_push($missing, ...self::outputProblems($graph->nodes()));
@@ -274,7 +280,7 @@ class Version extends Model
             throw new InvalidGraph([self::SKILLS_UNMIGRATED]);
         }
 
-        $host = app(Registry::class)->versionsFor([...$graph->uses(), ...self::toolUses($skills)]);
+        $host = self::components($graph, $skills);
         $hash = hash('sha256', Canonical::json([
             'graph' => $graph->toArray(),
             'knowledge' => $knowledge,
@@ -304,7 +310,7 @@ class Version extends Model
                 'knowledge' => Canonical::sorted($knowledge),
                 'host' => $host,
                 'hash' => $hash,
-                'state' => 'draft',
+                'state' => VersionState::DRAFT,
                 'note' => $note,
                 'author' => $author,
                 // Written only when held: the column defaults to null, and a host that has not run the migration that
@@ -455,11 +461,7 @@ class Version extends Model
                 }
             }
         }
-        foreach (self::heldSkillProblems($nodes, $skills) as $id => $list) {
-            foreach ($list as $problem) {
-                $problems[$id][] = $problem;
-            }
-        }
+        $problems = NodeProblems::merged($problems, self::heldSkillProblems($nodes, $skills));
 
         return ['skills' => $skills, 'problems' => $problems];
     }
@@ -587,11 +589,7 @@ class Version extends Model
             return $problems;
         }
 
-        foreach (self::heldSkillProblems($nodes, $skills) as $id => $list) {
-            foreach ($list as $problem) {
-                $problems[] = "{$id}: {$problem}";
-            }
-        }
+        array_push($problems, ...NodeProblems::lines(self::heldSkillProblems($nodes, $skills)));
 
         return $problems;
     }
@@ -642,6 +640,17 @@ class Version extends Model
     }
 
     /**
+     * The host's components a version of this graph and these copies stands on, as its hash holds them: the graph's
+     * uses, then the tools the copies bring. Reads the copies tolerantly, as {@see toolUses()} does.
+     *
+     * @return array<string, string>
+     */
+    private static function components(Graph $graph, mixed $skills): array
+    {
+        return app(Registry::class)->versionsFor([...$graph->uses(), ...self::toolUses($skills)]);
+    }
+
+    /**
      * Where this version's nodes are drawn, by id, sorted by id: only what somebody placed. An entry counts when its
      * key is a node of the stored graph and its x and y are finite numbers (a numeric string is read as one). A
      * layout every entry of which is at 0, 0 is what versions stored before positions were optional hold, for nodes
@@ -670,8 +679,8 @@ class Version extends Model
             if (! isset($ids[$id]) || ! is_array($position)) {
                 continue;
             }
-            $x = self::coordinate($position['x'] ?? null);
-            $y = self::coordinate($position['y'] ?? null);
+            $x = Graph::coordinate($position['x'] ?? null);
+            $y = Graph::coordinate($position['y'] ?? null);
             if ($x === null || $y === null) {
                 continue;
             }
@@ -680,15 +689,6 @@ class Version extends Model
         }
 
         return $placed ? self::sortedById($positions) : [];
-    }
-
-    private static function coordinate(mixed $value): int|float|null
-    {
-        if (is_string($value) && is_numeric($value)) {
-            $value += 0;
-        }
-
-        return (is_int($value) || (is_float($value) && is_finite($value))) ? $value : null;
     }
 
     /** The layout given, whole, unless every entry of it is at 0, 0: then none. */
@@ -764,12 +764,7 @@ class Version extends Model
             return $graph;
         }
 
-        $gone = [];
-        foreach (self::unregisteredTools($graph->nodes(), is_array($this->skills) ? $this->skills : [], $registry) as $id => $problems) {
-            foreach ($problems as $problem) {
-                $gone[] = "{$id}: {$problem}";
-            }
-        }
+        $gone = NodeProblems::lines(self::unregisteredTools($graph->nodes(), is_array($this->skills) ? $this->skills : [], $registry));
         if ($gone !== []) {
             throw new InvalidGraph($gone);
         }
@@ -955,7 +950,7 @@ class Version extends Model
         $this->update([
             'evaluation' => $evaluation,
             'passed_at' => now(),
-        ] + ($this->state === 'draft' ? ['state' => 'passed'] : []));
+        ] + ($this->state === VersionState::DRAFT ? ['state' => VersionState::PASSED] : []));
     }
 
     /**
@@ -1062,7 +1057,7 @@ class Version extends Model
                 return $this->reconciled = $unreadable() ? self::CASES_UNREADABLE : null;
             }
 
-            if ($latest->status === 'passed') {
+            if ($latest->status === EvaluationStatus::PASSED) {
                 if ($this->passed_at === null || (int) ($this->evaluation['evaluation'] ?? 0) !== (int) $latest->getKey()) {
                     $this->markPassed([
                         'hash' => $latest->version_hash,
@@ -1082,8 +1077,8 @@ class Version extends Model
             }
 
             $active = (int) Flow::whereKey($this->flow_id)->value('active_version_id') === (int) $this->getKey();
-            $wasPassed = $this->state === 'passed';
-            $this->update(['evaluation' => null, 'passed_at' => null] + ($wasPassed ? ['state' => 'draft'] : []));
+            $wasPassed = $this->state === VersionState::PASSED;
+            $this->update(['evaluation' => null, 'passed_at' => null] + ($wasPassed ? ['state' => VersionState::DRAFT] : []));
 
             return $this->reconciled = match (true) {
                 $active => "The active version's latest evaluation failed; it stays active, and once retired it needs a new pass.",
@@ -1111,7 +1106,7 @@ class Version extends Model
      */
     public function componentsChangedWith(Graph $graph): bool
     {
-        return Canonical::json($this->host ?? []) !== Canonical::json(app(Registry::class)->versionsFor([...$graph->uses(), ...self::toolUses($this->skills)]));
+        return Canonical::json($this->host ?? []) !== Canonical::json(self::components($graph, $this->skills));
     }
 
     /**
@@ -1179,13 +1174,13 @@ class Version extends Model
                 static::query()
                     ->whereKey($flow->active_version_id)
                     ->whereKeyNot($this->getKey())
-                    ->update(['state' => 'retired']);
+                    ->update(['state' => VersionState::RETIRED]);
             }
 
             // Written by query, not by the model: a model read while this version was active still says so, and
             // would write nothing, leaving the flow pointing at a retired version.
-            static::query()->whereKey($this->getKey())->update(['state' => 'active']);
-            $this->setAttribute('state', 'active');
+            static::query()->whereKey($this->getKey())->update(['state' => VersionState::ACTIVE]);
+            $this->setAttribute('state', VersionState::ACTIVE);
             $this->syncOriginalAttribute('state');
             $flow->update(['active_version_id' => $this->getKey()]);
         });

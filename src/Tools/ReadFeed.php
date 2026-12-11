@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Tools\Feeds\BoundedBody;
 use NeuroMomentum\Plexus\Tools\Feeds\FeedParser;
 use NeuroMomentum\Plexus\Tools\Feeds\NotAFeed;
@@ -115,8 +116,7 @@ class ReadFeed implements Tool
      */
     private function fetch(array $names): array
     {
-        $configured = config('plexus.feeds', []);
-        $configured = is_array($configured) ? $configured : [];
+        $configured = PlexusConfig::feeds();
         $perFeed = [];
         $problems = [];
 

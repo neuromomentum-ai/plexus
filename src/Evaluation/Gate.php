@@ -34,17 +34,17 @@ final class Gate
             $counts[$group] ??= ['passed' => 0, 'total' => 0];
             $overruled = ($result['overruled'] ?? false) === true;
 
-            if ($result['result'] === 'error') {
+            if ($result['result'] === PlayResult::ERROR) {
                 $errors++;
 
                 continue;
             }
-            if ($result['result'] === 'fail' && ! $overruled) {
+            if ($result['result'] === PlayResult::FAIL && ! $overruled) {
                 $failed++;
             }
 
             $counts[$group]['total']++;
-            if ($result['result'] === 'pass' || $overruled) {
+            if ($result['result'] === PlayResult::PASS || $overruled) {
                 $counts[$group]['passed']++;
             }
         }

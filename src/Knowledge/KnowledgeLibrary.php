@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Models\KnowledgeBase;
 use NeuroMomentum\Plexus\Models\KnowledgeChange;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Skills\Library as Skills;
+use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use Throwable;
 
@@ -162,11 +163,11 @@ class KnowledgeLibrary
             return $problems;
         }
         if (! is_string($description) || preg_match('/[\r\n]/', $description) === 1) {
-            $problems[] = 'description must be one line of at most 255 characters';
+            $problems[] = 'description must be one line of at most '.Lengths::LINE.' characters';
         } elseif (! mb_check_encoding($description, 'UTF-8')) {
             $problems[] = 'description must be valid UTF-8';
-        } elseif (mb_strlen($description) > 255) {
-            $problems[] = 'description must be one line of at most 255 characters';
+        } elseif (mb_strlen($description) > Lengths::LINE) {
+            $problems[] = 'description must be one line of at most '.Lengths::LINE.' characters';
         }
 
         return $problems;
@@ -187,8 +188,8 @@ class KnowledgeLibrary
             $problems[] = 'name must be one line that is not blank';
         } elseif (! mb_check_encoding($name, 'UTF-8')) {
             $problems[] = 'name must be valid UTF-8';
-        } elseif (strlen(trim($name)) > 255) {
-            $problems[] = 'name must be at most 255 bytes';
+        } elseif (strlen(trim($name)) > Lengths::LINE) {
+            $problems[] = 'name must be at most '.Lengths::LINE.' bytes';
         }
 
         $text = $document['text'] ?? null;
@@ -280,10 +281,7 @@ class KnowledgeLibrary
             if (! self::sameBase($base, $id) || ($stamp !== false && $stamp !== $this->latestLocked($base))) {
                 throw new KnowledgeRefused('stale', [], self::STALE_BASE_DELETE);
             }
-            // By hand: a database may have no cascading foreign key.
-            KnowledgeDocument::query()->where('base_id', $base->getKey())->delete();
-            $base->delete();
-            $this->recorded(KnowledgeChange::DELETE_BASE, (string) $base->name, null);
+            $this->dropBase($base);
         });
     }
 
@@ -346,11 +344,20 @@ class KnowledgeLibrary
             if ($stamp !== false && $stamp !== $this->latestLocked($base)) {
                 throw new KnowledgeRefused('stale', [], self::STALE_BASE_DELETE);
             }
-            // By hand: a database may have no cascading foreign key.
-            KnowledgeDocument::query()->where('base_id', $base->getKey())->delete();
-            $base->delete();
-            $this->recorded(KnowledgeChange::DELETE_BASE, (string) $base->name, null);
+            $this->dropBase($base);
         });
+    }
+
+    /**
+     * Deletes the base's documents and the base, and records it: the body both deletions share, inside their write's
+     * transaction, the base already locked.
+     */
+    private function dropBase(KnowledgeBase $base): void
+    {
+        // By hand: a database may have no cascading foreign key.
+        KnowledgeDocument::query()->where('base_id', $base->getKey())->delete();
+        $base->delete();
+        $this->recorded(KnowledgeChange::DELETE_BASE, (string) $base->name, null);
     }
 
     /** @throws KnowledgeRefused fixed, when the row's stored name keeps the rule */
@@ -435,10 +442,7 @@ class KnowledgeLibrary
     public function saveDocument(int $id, string $name, string $text, ?int $stamp, ?string $author, ?string $base = null): KnowledgeDocument
     {
         return $this->write(function () use ($id, $name, $text, $stamp, $author, $base) {
-            [$document, $row] = $this->lockedDocument($id) ?? throw self::missing($base !== null && $this->lockedBase($base) === null ? 'base' : 'document');
-            if ($base !== null && $row->name !== $base) {
-                throw self::missing($this->lockedBase($base) === null ? 'base' : 'document');
-            }
+            [$document, $row] = $this->lockedDocumentOf($id, $base);
             $problems = self::byField(self::problemsOfDocument(['name' => $name, 'text' => $text]));
             if ($problems !== []) {
                 throw $this->unsound($problems);
@@ -474,10 +478,7 @@ class KnowledgeLibrary
     {
         $this->write(function () use ($id, $author, $base, $stamp) {
             // The base as locked: its stamp moves from the one a concurrent write has left, not from an older snapshot.
-            [$document, $row] = $this->lockedDocument($id) ?? throw self::missing($base !== null && $this->lockedBase($base) === null ? 'base' : 'document');
-            if ($base !== null && $row->name !== $base) {
-                throw self::missing($this->lockedBase($base) === null ? 'base' : 'document');
-            }
+            [$document, $row] = $this->lockedDocumentOf($id, $base);
             if ($stamp !== false && $stamp !== self::stamp($document)) {
                 throw new KnowledgeRefused('stale', [], self::STALE_DOCUMENT_DELETE);
             }
@@ -677,6 +678,25 @@ class KnowledgeLibrary
         $document = $base === null ? null : KnowledgeDocument::query()->lockForUpdate()->find($id);
 
         return $document === null || (string) $document->base_id !== (string) $base->getKey() ? null : [$document, $base];
+    }
+
+    /**
+     * The document and its base as locked, by {@see lockedDocument()}, missing when not there; with a base's name given,
+     * a document of another base is missing too, decided from the rows as locked. The missing names the base as gone
+     * when the named base is not there, else the document. What saveDocument() and deleteDocument() both read first.
+     *
+     * @return array{0: KnowledgeDocument, 1: KnowledgeBase}
+     *
+     * @throws KnowledgeRefused missing
+     */
+    private function lockedDocumentOf(int $id, ?string $base): array
+    {
+        [$document, $row] = $this->lockedDocument($id) ?? throw self::missing($base !== null && $this->lockedBase($base) === null ? 'base' : 'document');
+        if ($base !== null && $row->name !== $base) {
+            throw self::missing($this->lockedBase($base) === null ? 'base' : 'document');
+        }
+
+        return [$document, $row];
     }
 
     /** @param  ?string  $gone  what is not there: 'base' or 'document'; none says nothing of it */

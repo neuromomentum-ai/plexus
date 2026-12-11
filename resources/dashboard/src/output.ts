@@ -1,5 +1,8 @@
 /** What a run's output and a turn's input hold, read from the stored value of any shape. */
 
+import { PLAY_RESULT } from './evaluations/names'
+import { RUN_STATUS } from './runs/names'
+
 export interface Field {
   key: string
   value: unknown
@@ -93,7 +96,7 @@ export function entriesOf(value: unknown, without: string[] = []): { fields: Fie
  * both, so it is read as having stopped early, the far likelier of the two.
  */
 export function turnsWithRuns<T, R extends { status: string | null }>(turns: T[], runs: R[], result: string): { turn: T; run: R | null }[] {
-  const stopped = result === 'error' && runs.length > 0 && runs[runs.length - 1]!.status !== 'done'
+  const stopped = result === PLAY_RESULT.error && runs.length > 0 && runs[runs.length - 1]!.status !== RUN_STATUS.done
   const missing = runs.length < turns.length && !stopped ? turns.length - runs.length : 0
 
   return turns.map((turn, index) => ({ turn, run: index < missing ? null : (runs[index - missing] ?? null) }))
@@ -126,7 +129,7 @@ export function playTurns<T, R extends { status: string | null }>(
     const lone: LoneRun = { id: runId, status: null, ended_at: null }
     const none = "No run is linked to this turn: the play's run is on no thread."
 
-    if (result === 'error' || turns === null || turns.length === 0) {
+    if (result === PLAY_RESULT.error || turns === null || turns.length === 0) {
       return { pairs: (turns ?? []).map((turn) => ({ turn, run: null })), beyond: [lone], none }
     }
 

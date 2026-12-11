@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, refusalLines, unopenedWords, VERSIONS_UNREAD } from './activate'
-import type { Overrule, PassedBy } from '../types'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
+import type { ActivatedVersion, Overrule, PassedBy } from '../types'
 
 describe('overruleLines', () => {
   const ada: Overrule = { case_id: 'declining-2', run_index: 3, by: 'ada@example.com', at: '2026-12-01T14:02:00+00:00', note: 'The reply is the fixed text.' }
@@ -227,5 +227,218 @@ describe('documentsParagraph', () => {
     expect(documentsParagraph({ number: 4, documents: { behind: [], unreadable: [] } })).toBeNull()
     expect(documentsParagraph({ number: 4, documents: { behind: [], unreadable: ['c'] } })).toBeNull()
     expect(documentsParagraph({ number: 4 })).toBeNull()
+  })
+})
+
+describe('useActivate', () => {
+  type Read = NonNullable<ReturnType<Parameters<typeof useActivate>[0]['read']>>
+  const pressed = { id: 7, number: 4 }
+  const row = (state: string): NonNullable<Read['version']> => ({ id: 7, number: 4, state, passed_by: null })
+  const readOf = (over: Partial<Read> = {}): Read => ({ version: row('draft'), may: true, why: null, flow: 'Greeter', active: 3, ...over })
+
+  /** A page with a `main` holding its heading, and a button that holds the focus as the press leaves it. */
+  function page(): { heading: HTMLElement; button: HTMLButtonElement } {
+    document.body.innerHTML = '<main><h1>Greeter</h1><button>Activate</button></main>'
+    const button = document.querySelector('button')!
+    button.focus()
+
+    return { heading: document.querySelector('h1')!, button }
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  // Fails without: activate() saying VERSIONS_UNREAD on the card pressed, and opening nothing, when the read failed.
+  it('says the versions could not be read again on the card pressed, opens nothing and leaves the focus', async () => {
+    const { button } = page()
+    const open = vi.fn()
+    const read = vi.fn(() => readOf())
+    const activation = useActivate({ readAgain: async () => false, read, open })
+
+    await activation.activate(pressed, null)
+
+    expect(activation.activated.value).toBe(VERSIONS_UNREAD)
+    expect(activation.saidOn.value).toBe(4)
+    expect(read).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(button)
+  })
+
+  // Fails without: `reading` guarding activate(): a second press would read again and open a second dialog.
+  it('does nothing on a second press while the first reads', async () => {
+    page()
+    let came: (value: boolean) => void = () => {}
+    const readAgain = vi.fn(() => new Promise<boolean>((resolve) => (came = resolve)))
+    const open = vi.fn()
+    const activation = useActivate({ readAgain, read: () => readOf(), open })
+
+    const first = activation.activate(pressed, null)
+    expect(activation.reading.value).toBe(true)
+    await activation.activate(pressed, null)
+    came(true)
+    await first
+
+    expect(readAgain).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(activation.reading.value).toBe(false)
+  })
+
+  // Fails without: activate() guarding the reason it is given.
+  it('reads nothing and says nothing when the button has a reason', async () => {
+    page()
+    const readAgain = vi.fn(async () => true)
+    const open = vi.fn()
+    const activation = useActivate({ readAgain, read: () => readOf(), open })
+
+    await activation.activate(pressed, 'Save or discard your edits to activate.')
+
+    expect(readAgain).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(activation.activated.value).toBe('')
+    expect(activation.saidOn.value).toBeNull()
+  })
+
+  // Fails without: activate() saying why nothing opened on the card pressed, and taking the focus to the heading, when the read took the button away.
+  it('says a version by then active, or no longer to be activated, on the card pressed, and focuses the heading', async () => {
+    const { heading } = page()
+    const open = vi.fn()
+    const active = readOf({ version: row('active') })
+    const activation = useActivate({ readAgain: async () => true, read: () => active, open })
+
+    await activation.activate(pressed, null)
+
+    expect(activation.activated.value).toBe(unopenedWords(active.version, true, null))
+    expect(activation.activated.value).toBe('Version 4 is already active.')
+    expect(activation.saidOn.value).toBe(4)
+    expect(document.activeElement).toBe(heading)
+
+    const second = page()
+    const refused = readOf({ may: false })
+    const again = useActivate({ readAgain: async () => true, read: () => refused, open })
+
+    await again.activate(pressed, null)
+
+    expect(activateGone(refused.version, false)).toBe(true)
+    expect(again.activated.value).toBe('You may no longer activate a version.')
+    expect(again.saidOn.value).toBe(4)
+    expect(document.activeElement).toBe(second.heading)
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  // Fails without: saidOn null when the words are a reason that already stands beside the button, which stays with its focus.
+  it('says a reason read again on no card, and leaves the focus on the button that stays', async () => {
+    const { button } = page()
+    const open = vi.fn()
+    const activation = useActivate({ readAgain: async () => true, read: () => readOf({ why: 'A version must pass its evaluation first.' }), open })
+
+    await activation.activate(pressed, null)
+
+    expect(activation.activated.value).toBe('A version must pass its evaluation first.')
+    expect(activation.saidOn.value).toBeNull()
+    expect(document.activeElement).toBe(button)
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  // Fails without: activate() opening the dialog with the version, the flow and the active number as read again.
+  it('opens the dialog with what was read again, and says nothing', async () => {
+    const { button } = page()
+    const open = vi.fn()
+    const found = readOf()
+    const activation = useActivate({ readAgain: async () => true, read: () => found, open })
+
+    await activation.activate(pressed, null)
+
+    expect(open).toHaveBeenCalledWith(found.version, 'Greeter', 3)
+    expect(activation.activated.value).toBe('')
+    expect(activation.saidOn.value).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  // Fails without: read() given only after readAgain() came back, so nothing is taken of the page before.
+  it('asks the page what it shows only once the read came back', async () => {
+    page()
+    const order: string[] = []
+    const activation = useActivate({
+      readAgain: async () => {
+        order.push('readAgain')
+
+        return true
+      },
+      read: (one) => {
+        order.push(`read ${one.id}`)
+
+        return readOf()
+      },
+      open: () => order.push('open'),
+    })
+
+    await activation.activate(pressed, null)
+
+    expect(order).toEqual(['readAgain', 'read 7', 'open'])
+  })
+
+  // Fails without: activate() stopping when the page has nothing to show after a read that came.
+  it('says nothing and opens nothing when the page has nothing to show after a read that came', async () => {
+    const { button } = page()
+    const open = vi.fn()
+    const activation = useActivate({ readAgain: async () => true, read: () => null, open })
+
+    await activation.activate(pressed, null)
+
+    expect(open).not.toHaveBeenCalled()
+    expect(activation.activated.value).toBe('')
+    expect(activation.saidOn.value).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  // Fails without: wasActivated() reading again before the words, saying them on the card activated and focusing the heading; forget() taking them back.
+  it('reads again after an activation, then says it on its card and focuses the heading; forget() takes it back', async () => {
+    const { heading } = page()
+    const order: string[] = []
+    const activation = useActivate({
+      readAgain: async () => {
+        await Promise.resolve()
+        order.push(`read with "${activation.activated.value}"`)
+
+        return true
+      },
+      read: () => readOf(),
+      open: vi.fn(),
+    })
+    const answer: ActivatedVersion = {
+      version: { id: 9, number: 5, state: 'active', documents: { behind: [], unreadable: [] } },
+      flow: { slug: 'greeter', name: 'Greeter', active_version: null },
+      retired: null,
+      notes: ['The queue is not running.'],
+    }
+
+    await activation.wasActivated(answer)
+
+    expect(order).toEqual(['read with ""'])
+    expect(activation.activated.value).toBe(activatedWords(5, ['The queue is not running.']))
+    expect(activation.saidOn.value).toBe(5)
+    expect(document.activeElement).toBe(heading)
+
+    activation.forget()
+
+    expect(activation.activated.value).toBe('')
+    expect(activation.saidOn.value).toBeNull()
+  })
+
+  // Fails without: a press taking back what was said before it, so the same words said again are heard again.
+  it('takes back what was said as another press starts', async () => {
+    page()
+    let came: (value: boolean) => void = () => {}
+    const activation = useActivate({ readAgain: () => new Promise<boolean>((resolve) => (came = resolve)), read: () => readOf(), open: vi.fn() })
+    activation.activated.value = 'Version 3 is active.'
+    activation.saidOn.value = 3
+
+    const press = activation.activate(pressed, null)
+
+    expect(activation.activated.value).toBe('')
+    expect(activation.saidOn.value).toBeNull()
+    came(true)
+    await press
   })
 })

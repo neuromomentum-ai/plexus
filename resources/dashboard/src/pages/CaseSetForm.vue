@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, post, put } from '../api'
+import { failureOf, put } from '../api'
 import CaseFields from '../components/CaseFields.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import PageState from '../components/PageState.vue'
 import { borderOf } from '../components/fields/style'
 import { firstGroup, formFaults, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, type CaseForm, type SetForm } from '../cases/form'
-import { afterReadAgain, CASE_WORDS, saveOutcome, tryOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
+import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
 import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
+import { faultsTried, sendTry, triedAbove } from '../cases/try'
 import { NO_READ, savedWords, setLegend } from '../cases/words'
 import { edited } from '../fences/page'
 import { useLeaving } from '../leaving'
@@ -225,7 +226,8 @@ async function save(): Promise<void> {
   try {
     result = saveOutcome('set', 200, await put(`flows/${encodeURIComponent(props.slug)}/cases-set`, setBody(form.value.set, stamp.value, first ?? undefined)))
   } catch (error) {
-    result = error instanceof ApiError ? saveOutcome('set', error.status, error.body) : saveOutcome('set', 0, null)
+    const fault = failureOf(error)
+    result = saveOutcome('set', fault.status, fault.body)
   }
 
   busy.value = null
@@ -252,26 +254,20 @@ async function tryFirst(): Promise<void> {
   }
 
   outcome.value = null
-  const own_ = formFaults(first)
+  const own = faultsTried(formFaults(first))
 
-  if (Object.keys(own_).length > 0) {
-    tried.value = { ok: false, alert: CASE_WORDS.caseProblems, line: null, fields: own_, examples: {} }
+  if (own !== null) {
+    tried.value = own
     await toSummary()
 
     return
   }
 
   busy.value = 'try'
-
-  try {
-    tried.value = tryOutcome(200, await post(`flows/${encodeURIComponent(props.slug)}/cases/try`, tryBody(first, { groups: form.value.set.groups })))
-  } catch (error) {
-    tried.value = error instanceof ApiError ? tryOutcome(error.status, error.body) : tryOutcome(0, null)
-  }
-
+  tried.value = await sendTry(props.slug, tryBody(first, { groups: form.value.set.groups }))
   busy.value = null
 
-  if (tried.value.line === null && tried.value.alert !== null) {
+  if (triedAbove(tried.value)) {
     await toSummary()
   }
 }
@@ -285,10 +281,8 @@ async function readAgain(): Promise<void> {
     outcome.value = afterReadAgain(outcome.value, read)
   }
 
-  const main = document.querySelector('main')
-
-  if (read && main !== null) {
-    await focusHeading(main)
+  if (read) {
+    await focusHeading()
   }
 }
 

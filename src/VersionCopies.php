@@ -2,10 +2,10 @@
 
 namespace NeuroMomentum\Plexus;
 
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Support\Lengths;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
  * The table of the copies each version holds of a skill or of a base of the library, one row a copy, by name: what the
@@ -53,7 +53,7 @@ final class VersionCopies
             }
         }
 
-        return array_values(array_filter($rows, fn (array $row) => $row['name'] !== '' && strlen($row['name']) <= 255 && ! str_contains($row['name'], "\0")));
+        return array_values(array_filter($rows, fn (array $row) => $row['name'] !== '' && strlen($row['name']) <= Lengths::LINE && ! str_contains($row['name'], "\0")));
     }
 
     /**
@@ -85,7 +85,7 @@ final class VersionCopies
     /** Whether the table is there: a host that has the code and has not run the migration has none. */
     public static function here(): bool
     {
-        return Schema::connection(config('plexus.connection'))->hasTable(self::TABLE);
+        return PlexusConfig::schema()->hasTable(self::TABLE);
     }
 
     /**
@@ -124,7 +124,7 @@ final class VersionCopies
             throw new \RuntimeException(self::NO_TABLE);
         }
 
-        $db = DB::connection(config('plexus.connection'));
+        $db = PlexusConfig::db();
         $read = 0;
         $written = 0;
         $db->table('plexus_versions')

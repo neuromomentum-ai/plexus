@@ -3,21 +3,24 @@
 namespace NeuroMomentum\Plexus;
 
 use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Dashboard\NewFlow;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
+use NeuroMomentum\Plexus\Evaluation\PlayResult;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\HostRefusedSettings;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Graph\NodeProblems;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /** The flow file: what leaves one installation as JSON and enters another as a draft, never as an active version. */
 class Portable
@@ -221,7 +224,7 @@ class Portable
         $known = Flow::query()->where('slug', $slug)->value('id');
 
         try {
-            [$version, $line, $notes, $made, $settles] = DB::connection(config('plexus.connection'))->transaction(function () use ($known, $slug, $name, $settings, $graph, $knowledge, $skills, $note, $set, $evaluation, $notes, $holdsSettings, $carry, $author) {
+            [$version, $line, $notes, $made, $settles] = PlexusConfig::db()->transaction(function () use ($known, $slug, $name, $settings, $graph, $knowledge, $skills, $note, $set, $evaluation, $notes, $holdsSettings, $carry, $author) {
                 // The flow's row is held in share mode before any version's is written: an activation holds it for
                 // update before it writes the flow's versions, so the two never deadlock (a moved layout writes this
                 // version, and inserting a carried evaluation checks its foreign key against the flow's row). As the
@@ -337,7 +340,7 @@ class Portable
     private function carriedEvaluation(Version $version): ?array
     {
         $evaluation = Evaluation::latestCounting($version);
-        if ($evaluation === null || $evaluation->status !== 'passed') {
+        if ($evaluation === null || $evaluation->status !== EvaluationStatus::PASSED) {
             return null;
         }
 
@@ -414,7 +417,7 @@ class Portable
         }
         // A failure here of the same second or later is the latest word on the version, and a tie goes against the pass.
         // Each is judged under the set read above: read again, a check that throws only some of the time could skip it.
-        $failed = Evaluation::where('version_id', $version->getKey())->where('status', 'failed')
+        $failed = Evaluation::where('version_id', $version->getKey())->where('status', EvaluationStatus::FAILED)
             ->where('finished_at', '>=', $when->copy()->startOfSecond())
             ->orderByDesc('finished_at')->orderByDesc('id')->get()
             ->first(fn (Evaluation $evaluation) => $evaluation->countsUnder($version, $flow, $set));
@@ -427,7 +430,7 @@ class Portable
             'version_id' => $version->getKey(),
             'version_hash' => $carried['version_hash'],
             'cases_hash' => $carried['cases_hash'],
-            'status' => 'failed',
+            'status' => EvaluationStatus::FAILED,
             'runs' => $carried['runs'],
             'cost_usd' => (float) ($carried['cost_usd'] ?? 0),
             // A file from before the flag says nothing of prices: read as whole, as it was then.
@@ -458,7 +461,7 @@ class Portable
             return $no('its gate does not pass when recomputed from its results here');
         }
 
-        $evaluation->update(['status' => 'passed', 'gate' => $gate]);
+        $evaluation->update(['status' => EvaluationStatus::PASSED, 'gate' => $gate]);
         $why = $evaluation->whyNotCounted($version);
         if ($why !== null) {
             self::discard($evaluation);
@@ -509,7 +512,7 @@ class Portable
             if (! is_array($result)
                 || ! is_string($result['case_id'] ?? null) || ! is_string($result['group'] ?? null)
                 || ! is_int($result['run'] ?? null) || $result['run'] < 1
-                || ! in_array($result['result'] ?? null, ['pass', 'warn', 'fail', 'error'], true)
+                || ! in_array($result['result'] ?? null, PlayResult::ALL, true)
                 || ! is_bool($result['checks_passed'] ?? null)) {
                 return 'a result is malformed';
             }
@@ -521,7 +524,7 @@ class Portable
             if (isset($result['overruled'])) {
                 $over = $result['overruled'];
                 // As plexus:overrule requires: a miss by the judge's flag alone, with who, when and why.
-                if (! in_array($result['result'], ['warn', 'fail'], true) || $result['checks_passed'] !== true) {
+                if (! in_array($result['result'], PlayResult::MISSES, true) || $result['checks_passed'] !== true) {
                     return 'a result is overruled that plexus:overrule would refuse to overrule';
                 }
                 if (! is_array($over) || ! is_string($over['by'] ?? null) || trim($over['by']) === ''
@@ -749,17 +752,8 @@ class Portable
         $found = Version::copiesFor(self::naming($nodes, $missing), app(Library::class));
         $skills = $carried + $found['skills'];
 
-        $unknown = $found['problems'];
-        foreach (Version::heldSkillProblems($nodes, $carried) as $id => $list) {
-            foreach ($list as $problem) {
-                $unknown[$id][] = $problem;
-            }
-        }
-        foreach ($unknown as $id => $list) {
-            foreach ($list as $problem) {
-                $problems[] = "{$id}: {$problem}";
-            }
-        }
+        $unknown = NodeProblems::merged($found['problems'], Version::heldSkillProblems($nodes, $carried));
+        array_push($problems, ...NodeProblems::lines($unknown));
 
         return $skills;
     }

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref, useId } from 'vue'
-import { ApiError, post } from '../api'
+import { failureOf, post } from '../api'
 import { activateQuestion, documentsParagraph, overruleLines, refusalLines } from '../versions/activate'
 import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
+import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
  * The dialog that activates a version, used by the canvas and by the list of versions. `open()` takes the version (its
@@ -15,12 +16,11 @@ import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
 const emit = defineEmits<{ activated: [answer: ActivatedVersion]; refused: [] }>()
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal()
+// The contents exist only while the dialog is open, so each opening starts without sentences.
+const { dialog, shown, busy, dismiss } = modal
 const cancelButton = ref<HTMLButtonElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
-// The contents exist only while the dialog is open, so each opening starts without sentences.
-const shown = ref(false)
-const busy = ref(false)
 const lines = ref<string[]>([])
 const target = ref({ id: 0, number: 0, flow: '', active: null as number | null })
 // What the pass of the version stands on, when a person set aside a judge's flag on it: read with the version, from the
@@ -28,59 +28,17 @@ const target = ref({ id: 0, number: 0, flow: '', active: null as number | null }
 const overrules = ref<ReturnType<typeof overruleLines>>(null)
 // What the version would answer with when its documents are behind their source or the library: activating is refused nothing for it.
 const documents = ref<string | null>(null)
-let opener: Element | null = null
 
 async function open(
   version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst },
   flow: string,
   active: number | null,
 ): Promise<void> {
-  opener = document.activeElement
   target.value = { id: version.id, number: version.number, flow, active }
   overrules.value = overruleLines(version.passed_by)
   documents.value = documentsParagraph(version)
-  busy.value = false
   lines.value = []
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  cancelButton.value?.focus()
-}
-
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (busy.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile (Escape, then Enter at once) is
-  // open now, and the closing before has nothing left to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer comes.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    dialog.value?.close()
-  }
+  await modal.show(() => cancelButton.value)
 }
 
 async function submit(): Promise<void> {
@@ -96,12 +54,12 @@ async function submit(): Promise<void> {
 
     busy.value = false
     // The page moves focus to its heading once it has read again; the dialog gives none back.
-    opener = null
-    dialog.value?.close()
+    modal.leave()
     emit('activated', answer)
   } catch (error) {
     busy.value = false
-    lines.value = error instanceof ApiError ? refusalLines(error.status, error.body) : refusalLines(0, null)
+    const fault = failureOf(error)
+    lines.value = refusalLines(fault.status, fault.body)
     emit('refused')
     await nextTick()
     alertBox.value?.focus()
@@ -114,11 +72,12 @@ defineExpose({ open })
 <template>
   <dialog
     ref="dialog"
-    class="activate-version m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),480px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="activate-version"
+    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
     :aria-labelledby="`${ids}-heading`"
     :aria-describedby="shown && documents !== null ? `${ids}-documents` : undefined"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">Activate version {{ target.number }}?</h2>

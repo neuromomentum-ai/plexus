@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { readCompared } from '../compare'
 import { againstHeading, againstNotes, comparable, countedOverruled, legendOf, optionWords, withOf } from '../evaluations/against'
+import { EVALUATION_STATUS } from '../evaluations/names'
 import { useResource } from '../resource'
 import type { EvaluationComparison, EvaluationDetail } from '../types'
 
@@ -147,7 +148,7 @@ const tones = { heading: 'm-0 font-semibold break-words', muted: 'm-0 text-muted
   >
     <h2 :id="`${ids}-heading`" class="m-0 text-base font-semibold leading-6">Against another evaluation</h2>
 
-    <p v-if="evaluation.status === 'running'" class="m-0 text-muted">The comparison is made when the evaluation ends.</p>
+    <p v-if="evaluation.status === EVALUATION_STATUS.running" class="m-0 text-muted">The comparison is made when the evaluation ends.</p>
     <p v-else-if="!ended" class="m-0 text-muted">An evaluation that has not ended as passed or failed cannot be compared.</p>
     <p v-else-if="choices.length === 0 && before === null && asked === null" class="m-0 text-muted">
       This is the flow's first finished evaluation: there is none to compare it with.

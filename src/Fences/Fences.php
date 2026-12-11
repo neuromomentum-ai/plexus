@@ -9,9 +9,9 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Lock;
-use NeuroMomentum\Plexus\Support\Options;
-use NeuroMomentum\Plexus\Support\PositiveInt;
 
 /** What stands in front of a run: each fence may refuse it, before any model is called or any row written. */
 class Fences
@@ -24,9 +24,7 @@ class Fences
      */
     public function check(Flow $flow, Version $version, ?Thread $thread, ?string $caller, ?string $tag): ?Refusal
     {
-        return $this->unpriced($flow, $version)
-            ?? $this->resting($flow)
-            ?? $this->budget($flow)
+        return $this->ofTheFlow($flow, $version)
             ?? $this->rate($flow, $thread, $caller, $tag);
     }
 
@@ -63,6 +61,16 @@ class Fences
      * run counts toward it already.
      */
     public function again(Flow $flow, Version $version): ?Refusal
+    {
+        return $this->ofTheFlow($flow, $version);
+    }
+
+    /**
+     * The fences that speak of the flow alone: unpriced, resting, budget, in that order, the first to refuse ending
+     * them. check() asks them before the rate and again() alone; neither asks the other, so a host's own of one does
+     * not change the other.
+     */
+    private function ofTheFlow(Flow $flow, Version $version): ?Refusal
     {
         return $this->unpriced($flow, $version)
             ?? $this->resting($flow)
@@ -155,7 +163,7 @@ class Fences
             }
 
             // A run with no caller (or no thread) cannot be told apart from others, so that limit leaves it alone.
-            [$column, $who] = $limit['by'] === 'thread' ? ['thread_id', $thread?->getKey()] : ['caller', $caller];
+            [$column, $who] = $this->who($limit, $thread, $caller);
             if ($who === null) {
                 continue;
             }
@@ -182,7 +190,7 @@ class Fences
     {
         $limits = [];
         foreach ($flow->setting('limits', []) as $limit) {
-            [$column, $who] = $limit['by'] === 'thread' ? ['thread_id', $thread?->getKey()] : ['caller', $caller];
+            [$column, $who] = $this->who($limit, $thread, $caller);
 
             $used = $who === null ? null : $this->counted($flow, $limit, $column, (string) $who);
             $limits[] = [
@@ -200,6 +208,17 @@ class Fences
         return $limits;
     }
 
+    /**
+     * The column a limit counts by and whom it counts: [column, value], the thread's key or the caller; the value null
+     * when there is no one to count. What rate() and limits() both read a limit by.
+     *
+     * @return array{0: string, 1: mixed}
+     */
+    private function who(array $limit, ?Thread $thread, ?string $caller): array
+    {
+        return $limit['by'] === 'thread' ? ['thread_id', $thread?->getKey()] : ['caller', $caller];
+    }
+
     /** The runs a limit counts for one caller or thread: what rate() refuses by and limits() reports. */
     private function counted(Flow $flow, array $limit, string $column, string $who): int
     {
@@ -207,12 +226,10 @@ class Fences
             ->useWritePdo()
             ->where('flow_id', $flow->getKey())
             ->where($column, $who)
-            ->where(fn ($query) => $query->where('status', 'done')
-                ->orWhere(fn ($running) => $running
-                    ->where('status', 'running')
-                    ->where('started_at', '>', now()->subMinutes(PositiveInt::of(app(Options::class)->get('abandoned_minutes')) ?? 15)))
+            ->where(fn ($query) => $query->where('status', RunStatus::DONE)
+                ->orWhere(fn ($running) => $running->atWork())
                 ->orWhere(fn ($inQueue) => $inQueue->inQueue()))
-            ->where('triggered_by', '!=', 'evaluation')
+            ->where('triggered_by', '!=', StartedBy::EVALUATION)
             ->where('started_at', '>', now()->subHours($limit['per_hours']))
             ->when(isset($limit['tag']), fn ($query) => $query->where('tag', $limit['tag']))
             ->count();

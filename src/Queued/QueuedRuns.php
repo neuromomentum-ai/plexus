@@ -13,6 +13,10 @@ use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
  * The playing of queued runs. Not a singleton: Fences, Breaker and the interpreter are resolved at each call, as
@@ -49,9 +53,9 @@ class QueuedRuns
      *
      * @throws \InvalidArgumentException|NoActiveVersion
      */
-    public function ask(Flow $flow, array $input, string $by = 'manual', ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false): Run
+    public function ask(Flow $flow, array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false): Run
     {
-        if (! in_array($by, ['manual', 'schedule', 'webhook'], true)) {
+        if (! in_array($by, StartedBy::QUEUED, true)) {
             throw new \InvalidArgumentException('A queued run is manual, schedule or webhook.');
         }
         if ($key !== null && (mb_strlen($key) < 1 || mb_strlen($key) > 191)) {
@@ -72,7 +76,7 @@ class QueuedRuns
                 'triggered_by' => $by,
                 'caller' => $caller,
                 'tag' => $tag,
-                'status' => 'queued',
+                'status' => RunStatus::QUEUED,
                 'input' => $input,
                 'queued_at' => $now,
                 'started_at' => $now,
@@ -87,16 +91,7 @@ class QueuedRuns
                 return $this->refuse($flow, $version, $input, $by, $caller, $tag, $key, $admitted);
             }
 
-            return new Run([
-                'flow_id' => $flow->getKey(),
-                'version_id' => $version->getKey(),
-                'caller' => $caller,
-                'tag' => $tag,
-                'triggered_by' => $by,
-                'status' => 'refused',
-                'failure' => $admitted->reason,
-                'output' => ['text' => $admitted->text],
-            ]);
+            return Run::refusedUnsaved(Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $admitted));
         }
 
         $run = $admitted;
@@ -106,7 +101,7 @@ class QueuedRuns
 
         try {
             $job = (new RunQueued($run->getKey(), self::seconds($flow) + self::SLACK_SECONDS, time()))
-                ->onConnection(config('plexus.queue.connection'))
+                ->onConnection(PlexusConfig::queueConnection())
                 ->onQueue(Config::queue());
         } catch (\Throwable $error) {
             $this->notHanded($run);
@@ -145,7 +140,7 @@ class QueuedRuns
     private function notHanded(Run $run): void
     {
         // The row says only that it was not handed over.
-        if ($run->close(['status' => 'failed', 'failure' => 'queue', 'error' => Run::NOT_HANDED, 'finished_at' => now()], 'queued')) {
+        if ($run->close(['status' => RunStatus::FAILED, 'failure' => RunFailure::QUEUE, 'error' => Run::NOT_HANDED, 'finished_at' => now()], RunStatus::QUEUED)) {
             try {
                 $this->ended($run);
             } catch (\Throwable $listener) {
@@ -158,7 +153,7 @@ class QueuedRuns
     /** Whether the host's queue connection hands jobs over after the commit, read as the queue's connectors read it. */
     private static function afterCommit(): bool
     {
-        $name = config('plexus.queue.connection') ?: config('queue.default');
+        $name = PlexusConfig::queueConnectionUnlessEmpty();
 
         return is_string($name) && (bool) config("queue.connections.{$name}.after_commit");
     }
@@ -191,20 +186,7 @@ class QueuedRuns
     public function refuse(Flow $flow, Version $version, array $input, string $by, ?string $caller, ?string $tag, ?string $key, Refusal $refusal): Run
     {
         $now = now();
-        $attributes = [
-            'flow_id' => $flow->getKey(),
-            'version_id' => $version->getKey(),
-            'triggered_by' => $by,
-            'caller' => $caller,
-            'tag' => $tag,
-            'status' => 'refused',
-            'failure' => $refusal->reason,
-            'input' => $input,
-            'output' => ['text' => $refusal->text],
-            'queued_at' => $now,
-            'started_at' => $now,
-            'finished_at' => $now,
-        ];
+        $attributes = Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $refusal) + ['queued_at' => $now, 'started_at' => $now, 'finished_at' => $now];
         $run = $key === null
             ? Run::create($attributes)
             : Run::query()->createOrFirst(['flow_id' => $flow->getKey(), 'request_key' => $key], $attributes);
@@ -233,7 +215,7 @@ class QueuedRuns
         // A second guard that reads no wall clock: the row's own start is a wall-clock string, which a change of time
         // can make earlier than it was.
         if (time() - $asked >= Config::expireMinutes() * 60) {
-            if ($row->close(['status' => 'failed', 'failure' => 'expired', 'error' => Run::expiredSentence(), 'finished_at' => now()], 'queued')) {
+            if ($row->close(Run::expiredEnding(), RunStatus::QUEUED)) {
                 $this->ended($row);
             }
 
@@ -252,7 +234,7 @@ class QueuedRuns
         $flow = $row->flow;
         $version = $row->version;
         if ($flow === null || $version === null) {
-            if ($row->close(['status' => 'failed', 'failure' => 'node', 'error' => 'The flow or the version of the run no longer exists.', 'finished_at' => now()], 'running')) {
+            if ($row->close(['status' => RunStatus::FAILED, 'failure' => RunFailure::NODE, 'error' => 'The flow or the version of the run no longer exists.', 'finished_at' => now()], RunStatus::RUNNING)) {
                 $this->ended($row);
             }
 
@@ -261,7 +243,7 @@ class QueuedRuns
 
         $refusal = app(Fences::class)->again($flow, $version);
         if ($refusal !== null) {
-            if ($row->close(['status' => 'refused', 'failure' => $refusal->reason, 'output' => ['text' => $refusal->text], 'finished_at' => now()], 'running')) {
+            if ($row->close(Run::refusal($refusal) + ['finished_at' => now()], RunStatus::RUNNING)) {
                 $this->ended($row);
             }
 
@@ -285,7 +267,7 @@ class QueuedRuns
             return;
         }
 
-        if ($row->close(['status' => 'failed', 'failure' => 'limit', 'error' => Run::ABANDONED, 'finished_at' => now()], 'queued', 'running')) {
+        if ($row->close(Run::abandonedEnding(), RunStatus::QUEUED, RunStatus::RUNNING)) {
             $this->ended($row);
         }
     }

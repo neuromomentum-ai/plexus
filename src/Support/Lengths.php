@@ -1,0 +1,15 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Support;
+
+/**
+ * The two lengths the package limits text to in more than one place, each named once.
+ */
+final class Lengths
+{
+    /** The longest note a person writes (an overrule's, a version's): 2000 characters. */
+    public const int NOTE = 2000;
+
+    /** The longest line a varchar(255) column keeps: 255, in bytes or characters as each place counts. */
+    public const int LINE = 255;
+}

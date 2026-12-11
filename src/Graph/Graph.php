@@ -391,18 +391,24 @@ final class Graph
 
         $position = [];
         foreach (['x', 'y'] as $axis) {
-            $value = $raw[$axis] ?? null;
-            if (! is_int($value) && ! is_float($value) && ! (is_string($value) && is_numeric($value))) {
-                return null;
-            }
-            $number = is_string($value) ? $value + 0 : $value;
-            if (is_float($number) && ! is_finite($number)) {
+            $number = self::coordinate($raw[$axis] ?? null);
+            if ($number === null) {
                 return null;
             }
             $position[$axis] = $number;
         }
 
         return $position;
+    }
+
+    /** A coordinate as a position holds it: an int, a finite float, or a numeric string as its number; null for anything else. */
+    public static function coordinate(mixed $value): int|float|null
+    {
+        if (is_string($value) && is_numeric($value)) {
+            $value += 0;
+        }
+
+        return (is_int($value) || (is_float($value) && is_finite($value))) ? $value : null;
     }
 
     private static function list(mixed $value): array

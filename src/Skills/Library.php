@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Skills;
 
 use Illuminate\Database\QueryException;
 use NeuroMomentum\Plexus\Models\Skill;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
@@ -216,7 +217,7 @@ class Library
         $first = [];
         $read = [];
 
-        foreach ((array) config('plexus.skills.paths', []) as $path) {
+        foreach (PlexusConfig::skillPaths() as $path) {
             // A directory named twice (again, with a trailing slash, through a link) is read once.
             $real = is_string($path) ? realpath($path) : false;
             if ($real === false || isset($read[$real])) {

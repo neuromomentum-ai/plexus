@@ -17,11 +17,11 @@ final class Compare
         $rates = [];
         foreach ($results as $result) {
             $rates[$result['case_id']] ??= ['passed' => 0, 'total' => 0];
-            if ($result['result'] === 'error') {
+            if ($result['result'] === PlayResult::ERROR) {
                 continue;
             }
             $rates[$result['case_id']]['total']++;
-            if ($result['result'] === 'pass' || ($result['overruled'] ?? false) === true) {
+            if ($result['result'] === PlayResult::PASS || ($result['overruled'] ?? false) === true) {
                 $rates[$result['case_id']]['passed']++;
             }
         }

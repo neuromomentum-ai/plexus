@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
  * What Plexus knows of the queue it plays evaluations on: whether one will do the work, and how long a play may take.
@@ -30,7 +31,7 @@ final class Worker
      */
     public static function works(): bool
     {
-        $name = config('plexus.queue.connection') ?? config('queue.default');
+        $name = PlexusConfig::queueConnectionUnlessNull();
         $driver = config("queue.connections.{$name}.driver");
 
         return $driver !== null && ! in_array($driver, ['sync', 'null', 'deferred', 'background'], true);
@@ -98,7 +99,7 @@ final class Worker
         $set = $flow->caseSet(app(Registry::class), $naming) ?? throw new \RuntimeException("The flow {$flow->slug} has no cases to play.");
 
         PlayEvaluation::dispatch($evaluation->getKey(), $evaluation->turn, self::timeout($flow, $set))
-            ->onConnection(config('plexus.queue.connection'))
-            ->onQueue(config('plexus.queue.name'));
+            ->onConnection(PlexusConfig::queueConnection())
+            ->onQueue(PlexusConfig::queueName());
     }
 }

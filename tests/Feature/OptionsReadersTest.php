@@ -272,7 +272,7 @@ class OptionsReadersTest extends TestCase
     public function test_no_code_but_options_and_the_catalog_reads_a_value_the_page_sets_from_the_config()
     {
         $root = realpath(__DIR__.'/../../src');
-        $allowed = ['Support/Options.php' => Options::OVERRIDABLE, 'Engine/ModelCatalog.php' => ['prices']];
+        $allowed = ['Support/Options.php' => Options::OVERRIDABLE, 'Engine/ModelCatalog.php' => ['prices'], 'Support/PlexusConfig.php' => ['prices']];
         $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
         $read = [];
 
@@ -297,5 +297,47 @@ class OptionsReadersTest extends TestCase
         }
 
         $this->assertSame([], $read, 'A value the Settings page sets is read from the config itself: read it through Options (or the prices through ModelCatalog).');
+    }
+
+    // Fails without: PlexusConfig::configured() kept to Options and the settings page, and the two price readers to the catalog: any other caller would read past what the Settings page set; an alias of the class or a callable built from its name would hide such a call.
+    public function test_the_readers_of_a_value_the_page_sets_are_called_only_where_it_may_be_read_as_written()
+    {
+        $root = realpath(__DIR__.'/../../src');
+        $allowed = [
+            'configured' => ['Support/Options.php', 'Dashboard/Resources/SettingsResource.php'],
+            'prices' => ['Engine/ModelCatalog.php'],
+            'pricesAsWritten' => ['Engine/ModelCatalog.php'],
+        ];
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
+        $called = [];
+
+        foreach ($files as $file) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+            $name = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+            // The code alone: a comment may name a reader without calling it.
+            $code = implode('', array_map(
+                fn ($token) => is_array($token) ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]) : $token,
+                token_get_all(file_get_contents($file->getPathname())),
+            ));
+            // Inside PlexusConfig itself a call goes by self:: or static::, and none may be made there.
+            $callers = $name === 'Support/PlexusConfig.php' ? 'PlexusConfig|self|static' : 'PlexusConfig';
+            preg_match_all('/\b(?:'.$callers.')\s*::\s*(configured|prices|pricesAsWritten)\s*\(/', $code, $matches);
+            foreach ($matches[1] as $reader) {
+                if (! in_array($name, $allowed[$reader], true)) {
+                    $called[] = "{$name} calls PlexusConfig::{$reader}()";
+                }
+            }
+            // A call under another name, or through a callable, would not be seen above.
+            if (preg_match('/\bPlexusConfig\s+as\s+\w+/', $code)) {
+                $called[] = "{$name} imports PlexusConfig under another name";
+            }
+            if ($name !== 'Support/PlexusConfig.php' && preg_match('/\bPlexusConfig\s*::\s*class\b/', $code)) {
+                $called[] = "{$name} names PlexusConfig::class";
+            }
+        }
+
+        $this->assertSame([], $called, 'A value the Settings page sets is read through Options (or the prices through ModelCatalog), not past it.');
     }
 }

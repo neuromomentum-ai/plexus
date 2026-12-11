@@ -20,9 +20,10 @@ import VersionHash from '../components/VersionHash.vue'
 import Unreadable from '../components/Unreadable.vue'
 import WhatChanged from '../components/WhatChanged.vue'
 import AskFirst, { type AskSend } from '../components/AskFirst.vue'
-import { ApiError, apiUrl, put, remove } from '../api'
-import { changedSince, fileWithout, verdict, type Verdict } from '../evaluation'
+import { apiUrl, failureOf, put, remove } from '../api'
+import { changedSince, fileWithout, TONE_INK, verdict } from '../evaluation'
 import { history } from '../evaluations/against'
+import { VERSION_STATE } from '../evaluations/names'
 import { useSay } from '../knowledge/write'
 import { CASES } from '../cases/page'
 import { CONVERSATIONS } from '../conversations/page'
@@ -31,16 +32,15 @@ import { date } from '../format'
 import { graphButton } from '../graph/map'
 import { useResource } from '../resource'
 import { FLOW_UNREAD } from '../runNow'
-import { focusHeading } from '../navigation'
 import { type Entry, entriesOf, scheduleBody, TIME } from '../schedules/write'
 import { deleteOutcome, TOKEN } from '../tokens'
 import { deleteTimeWords, saidOf, switched, without, writeOutcome } from '../triggerWrite'
 import { heldSkillsLines } from '../skills/words'
-import { activatedWords, activateGone, unopenedWords, VERSIONS_UNREAD } from '../versions/activate'
-import { announceDrafted, behindLibraryWords, behindWords, DRAFT_BUTTON, goneWords, mayDraft as documentsBehind, unreadableWords } from '../versions/documents'
-import { draftWithCurrentDocuments } from '../versions/draft'
+import { useActivate } from '../versions/activate'
+import { behindLibraryWords, behindWords, DRAFT_BUTTON, goneWords, mayDraft as documentsBehind, unreadableWords } from '../versions/documents'
+import { useDraft } from '../versions/draft'
 import { useRefresh } from '../versions/refresh'
-import type { ActivatedVersion, FlowShown, ListedToken, ListedVersion, VersionSummary } from '../types'
+import type { FlowShown, ListedToken, ListedVersion, VersionSummary } from '../types'
 
 const props = defineProps<{ slug: string }>()
 
@@ -76,106 +76,43 @@ async function readAgain(): Promise<boolean> {
 const router = useRouter()
 
 // The version that answers now is the one whose state is `active`; Activate is for another, for one who may activate.
-const activeNumber = computed(() => data.value?.versions.find((version) => version.state === 'active')?.number ?? null)
+const activeNumber = computed(() => data.value?.versions.find((version) => version.state === VERSION_STATE.active)?.number ?? null)
 const dialog = ref<InstanceType<typeof ActivateVersion> | null>(null)
 const importFlow = ref<InstanceType<typeof ImportFlow> | null>(null)
 /**
- * What the page says of an activation: that a version was activated, or why the question was not asked. Heard by a
- * screen reader, since the region is there from the start; it is never drawn, for it stands under the page's heading,
- * which a list of versions has scrolled away. Another activation starting, or a file imported here, takes it back.
+ * What the page says of an activation is heard by a screen reader, since the region is there from the start; it is
+ * never drawn, for it stands under the page's heading, which a list of versions has scrolled away. To the eye, the card
+ * of `saidOn` shows it. A file imported here takes it back.
  */
-const activated = ref('')
-/**
- * The number of the version whose card shows those words to the eye, where its button was pressed; null when no card
- * does, as when the words are a reason that already stands beside the button.
- */
-const saidOn = ref<number | null>(null)
-
-/** Whether the list is being read for Activate: a second press meanwhile opens nothing more. */
-let reading = false
-
-/**
- * The list is read again first: the page may be hours old, and the dialog names the version that answers now. When the
- * version is by then the active one, or may no longer be activated, nothing opens and the page says why; where that
- * took the button away, the version's card says it in the button's place and the focus it held goes to the page's
- * heading. When the list could not be read again, nothing opens and the card says so; the button stays, with its focus.
- */
-async function activate(version: VersionSummary): Promise<void> {
-  if (reading || data.value === null || version.why_not_activatable !== null) {
-    return
-  }
-
-  // Taken back as another activation starts: a refusal must not stand under it, and the same words said again are heard again.
-  activated.value = ''
-  saidOn.value = null
-  reading = true
-
-  let came: boolean
-
-  try {
-    came = await readAgain()
-  } finally {
-    reading = false
-  }
-
-  if (!came) {
-    activated.value = VERSIONS_UNREAD
-    saidOn.value = version.number
-
-    return
-  }
-
-  if (data.value === null) {
-    return
-  }
-
-  const read = data.value.versions.find((one) => one.id === version.id) ?? null
-  const may = data.value.can.activate
-  const words = unopenedWords(read, may, read?.why_not_activatable ?? null)
-
-  if (read === null || words !== '') {
-    const gone = activateGone(read, may)
-    activated.value = words
-    saidOn.value = gone ? version.number : null
-
-    if (gone) {
-      await toHeading()
+const { activated, saidOn, activate: activateVersion, wasActivated, forget: forgetActivation } = useActivate({
+  readAgain,
+  read: (pressed) => {
+    if (data.value === null) {
+      return null
     }
 
-    return
-  }
+    const read = data.value.versions.find((one) => one.id === pressed.id) ?? null
 
-  void dialog.value?.open(read, data.value.flow.name, activeNumber.value)
-}
+    return { version: read, may: data.value.can.activate, why: read?.why_not_activatable ?? null, flow: data.value.flow.name, active: activeNumber.value }
+  },
+  open: (read, flow, active) => void dialog.value?.open(read, flow, active),
+})
 
-/** The focus goes to the page's heading: after an activation, and when the button that held it is gone. */
-async function toHeading(): Promise<void> {
-  const main = document.querySelector('main')
-
-  if (main !== null) {
-    await focusHeading(main)
-  }
+function activate(version: VersionSummary): Promise<void> {
+  return data.value === null ? Promise.resolve() : activateVersion(version, version.why_not_activatable)
 }
 
 /** A file imported from this page: the list is read again, and what was said of an activation before no longer stands. */
 function wasImported(): void {
-  activated.value = ''
-  saidOn.value = null
+  forgetActivation()
   void readAgain()
-}
-
-async function wasActivated(answer: ActivatedVersion): Promise<void> {
-  await readAgain()
-  activated.value = activatedWords(answer.version.number, answer.notes)
-  saidOn.value = answer.version.number
-  await toHeading()
 }
 
 // Evaluate is for one who may evaluate, on every version this application can run, the active one included; it opens
 // the dialog, which reads the estimate and says there anything that stands in the way.
 const evaluateDialog = ref<InstanceType<typeof EvaluateVersion> | null>(null)
 const mayEvaluate = (version: VersionSummary) => data.value?.can.evaluate === true && version.readable
-const mayActivate = (version: VersionSummary) => data.value?.can.activate === true && version.state !== 'active'
+const mayActivate = (version: VersionSummary) => data.value?.can.activate === true && version.state !== VERSION_STATE.active
 
 function evaluate(version: VersionSummary): void {
   void evaluateDialog.value?.open({ version: { id: version.id, number: version.number }, flow: props.slug })
@@ -185,48 +122,17 @@ function evaluate(version: VersionSummary): void {
 // differ from what their source gives now or from what the library holds now, and whose every source can be read (else
 // the press would only be refused).
 const mayDraft = (version: VersionSummary) => data.value?.can.edit === true && version.readable && documentsBehind(version.documents)
-/** The version whose press is in flight; a second press meanwhile does nothing. */
-const drafting = ref<number | null>(null)
-/** What a press that made nothing said, on the card where it was pressed: why, or the version that already holds them. */
-const draftSaid = ref<{ id: number; sentence: string; number: number | null; failed: boolean } | null>(null)
+const { drafting, draftSaid, draft } = useDraft({
+  slug: () => props.slug,
+  readAgain,
+  offered: (id) => {
+    const read = data.value?.versions.find((one) => one.id === id) ?? null
 
-async function draft(version: VersionSummary): Promise<void> {
-  if (drafting.value !== null) {
-    return
-  }
-
-  drafting.value = version.id
-  draftSaid.value = null
-
-  try {
-    const drafted = await draftWithCurrentDocuments(version.id)
-
-    if (drafted.made) {
-      // The page of the new version says what it is, as a save from the canvas is said there.
-      announceDrafted(props.slug, drafted.number, version.number, version.documents.behind.length, (version.documents.library?.behind.length ?? 0) > 0)
-      await router.push({ name: 'canvas', params: { slug: props.slug, number: String(drafted.number) } })
-
-      return
-    }
-
-    // Said first, in the card's status region, which is there while the card may show it; then the list is read again, as
-    // after a refused activation, so the card never says "behind" and offers the press beside what the press answered.
-    // The press stays in flight until the list has been read again: a second press meanwhile does nothing.
-    draftSaid.value = { id: version.id, sentence: drafted.sentence, number: drafted.number, failed: drafted.failed }
-
-    if (drafted.stale) {
-      await readAgain()
-      const read = data.value?.versions.find((one) => one.id === version.id) ?? null
-
-      // The button that was pressed is gone: the focus it held goes to the page's heading, as after an activation.
-      if (read === null || !mayDraft(read)) {
-        await toHeading()
-      }
-    }
-  } finally {
-    drafting.value = null
-  }
-}
+    return read !== null && mayDraft(read)
+  },
+  // The page of the new version says what it is, as a save from the canvas is said there.
+  go: (number) => router.push({ name: 'canvas', params: { slug: props.slug, number: String(number) } }),
+})
 
 // "Run now" is for one who may run: the dialog is mounted for no one else.
 const runDialog = ref<InstanceType<typeof RunNow> | null>(null)
@@ -324,7 +230,8 @@ async function writeTimes(list: Entry[], said: string): Promise<{ done: boolean;
   try {
     outcome = writeOutcome(200, await put<unknown>(`flows/${encodeURIComponent(props.slug)}/schedules`, scheduleBody(list, stamp)))
   } catch (error) {
-    outcome = error instanceof ApiError ? writeOutcome(error.status, error.body) : writeOutcome(0, null)
+    const fault = failureOf(error)
+    outcome = writeOutcome(fault.status, fault.body)
   }
 
   writing.value = false
@@ -406,7 +313,8 @@ function deleteToken(token: ListedToken): void {
     try {
       outcome = deleteOutcome(200, await remove<unknown>(`flows/${encodeURIComponent(props.slug)}/hook-tokens/${token.id}`))
     } catch (error) {
-      outcome = error instanceof ApiError ? deleteOutcome(error.status, error.body) : deleteOutcome(0, null)
+      const fault = failureOf(error)
+      outcome = deleteOutcome(fault.status, fault.body)
     }
 
     writing.value = false
@@ -465,14 +373,6 @@ const rows = computed(() =>
     bare: fileWithout(version),
   })),
 )
-
-const inks: Record<Verdict['tone'], string> = {
-  failed: 'text-fail-ink',
-  passed: 'text-pass-ink',
-  running: 'text-warn-ink',
-  error: 'text-ink',
-  none: 'text-muted',
-}
 </script>
 
 <template>
@@ -574,7 +474,7 @@ const inks: Record<Verdict['tone'], string> = {
             {{ line.text }}
           </p>
           <div class="flex flex-col gap-0.5">
-            <div class="flex items-center gap-2 font-semibold" :class="inks[line.tone]">
+            <div class="flex items-center gap-2 font-semibold" :class="TONE_INK[line.tone]">
               <EvaluationMark :tone="line.tone" />
               <span>{{ line.heading }}</span>
             </div>

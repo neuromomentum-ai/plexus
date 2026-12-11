@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /**
  * What "Run now" asks of the queue and what the flow's page reads of it. A press asks for one run of the flow's active
@@ -179,7 +180,7 @@ final class RunNow
         }
 
         try {
-            $run = app(QueuedRuns::class)->ask($flow, $input, 'manual', self::caller($actor), null, $key);
+            $run = app(QueuedRuns::class)->ask($flow, $input, StartedBy::MANUAL, self::caller($actor), null, $key);
         } catch (\Throwable $thrown) {
             // The queue's own words may name a host: the row says it was not handed over, and the answer says less.
             report($thrown);

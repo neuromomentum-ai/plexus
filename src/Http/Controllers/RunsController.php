@@ -7,9 +7,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /** The runs and a run's steps, for the dashboard: a read, which writes nothing. */
 class RunsController
@@ -47,7 +51,7 @@ class RunsController
 
     public function show(string $id, RunResource $resource): JsonResponse
     {
-        $run = ctype_digit($id) && strlen($id) <= 18
+        $run = AddressId::reads($id)
             ? Run::query()->with(['flow', 'version', 'steps'])->find((int) $id)
             : null;
 
@@ -93,13 +97,13 @@ class RunsController
 
                 return true;
             case 'status':
-                $allowed = in_array($value, ['queued', 'running', 'done', 'failed', 'refused', 'expired', 'unwell'], true);
+                $allowed = in_array($value, [...RunStatus::ALL, 'expired', 'unwell'], true);
                 if ($allowed) {
                     // A row closed as expired is `failed` too; `expired` finds it with the waiting ones past their minutes.
                     match ($value) {
-                        'queued' => $query->inQueue(),
+                        RunStatus::QUEUED => $query->inQueue(),
                         'expired' => $query->where(fn (Builder $expired) => $expired
-                            ->where(fn (Builder $closed) => $closed->where('status', 'failed')->where('failure', 'expired'))
+                            ->where(fn (Builder $closed) => $closed->where('status', RunStatus::FAILED)->where('failure', RunFailure::EXPIRED))
                             ->orWhere(fn (Builder $waited) => $waited->expired())),
                         'unwell' => $query->unwell(),
                         default => $query->where('status', $value),
@@ -108,7 +112,7 @@ class RunsController
 
                 return $allowed;
             case 'triggered_by':
-                $allowed = in_array($value, ['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'unattended'], true);
+                $allowed = in_array($value, [...StartedBy::ALL, 'unattended'], true);
                 $allowed && ($value === 'unattended' ? $query->unattended() : $query->where('triggered_by', $value));
 
                 return $allowed;

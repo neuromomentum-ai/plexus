@@ -8,6 +8,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 
 /**
  * Rests a flow after repeated provider failures, so a provider that is down is not called again and again.
@@ -66,7 +67,7 @@ class Breaker
     public function report(Flow $flow, Run $run): void
     {
         $settings = $flow->setting('breaker');
-        if (! is_array($settings) || $run->status !== 'failed' || $run->failure !== 'provider') {
+        if (! is_array($settings) || $run->status !== RunStatus::FAILED || $run->failure !== 'provider') {
             return;
         }
 

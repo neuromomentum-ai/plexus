@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, get, post, put } from '../api'
+import { ApiError, failureOf, get, post, put } from '../api'
 import PageState from '../components/PageState.vue'
 import WideEditor from '../components/fields/WideEditor.vue'
 import { borderOf, errorClass } from '../components/fields/style'
@@ -185,7 +185,8 @@ async function overwrite(): Promise<void> {
     if (error instanceof ApiError && error.status === 404) {
       stale.value = false
     }
-    await said(error instanceof ApiError ? saveOutcome(error.status, error.body, true) : saveOutcome(0, null, true))
+    const fault = failureOf(error)
+    await said(saveOutcome(fault.status, fault.body, true))
 
     return
   }
@@ -232,7 +233,8 @@ async function submit(over = false): Promise<void> {
     const saved = editing.value ? await put<SkillAnswer>(`skills/${encodeURIComponent(props.name ?? '')}`, body) : await post<SkillAnswer>('skills', body)
     outcome = saveOutcome(editing.value ? 200 : 201, saved, editing.value)
   } catch (error) {
-    outcome = error instanceof ApiError ? saveOutcome(error.status, error.body, editing.value) : saveOutcome(0, null, editing.value)
+    const fault = failureOf(error)
+    outcome = saveOutcome(fault.status, fault.body, editing.value)
     // The link and the button stand after the stale refusal and only it: any other answer takes them away.
     stale.value = error instanceof ApiError && isStale(error.status, error.body, editing.value)
   }

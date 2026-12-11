@@ -4,11 +4,10 @@
  * bytes. A file is read once, here, for "Fill from a file" and for the upload alike; the server asks all of it again.
  */
 
+import { LINE } from '../limits'
+
 /** The most a document may hold, as stored (the engine's `MAX_BYTES`). */
 export const MAX_BYTES = 256 * 1024
-
-/** The longest a document's name may be, in bytes, after PHP's trim. */
-const MAX_NAME_BYTES = 255
 
 const encoder = new TextEncoder()
 
@@ -98,7 +97,8 @@ export function refusalOfFile(file: { name: string; size: number }, text: string
     return 'empty'
   }
 
-  if (storedBytes(phpTrim(file.name)) > MAX_NAME_BYTES) {
+  // The longest a document's name may be, in bytes, after PHP's trim.
+  if (storedBytes(phpTrim(file.name)) > LINE) {
     return 'name'
   }
 

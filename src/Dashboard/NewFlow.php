@@ -2,6 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Dashboard;
 
+use NeuroMomentum\Plexus\Support\Lengths;
+
 /**
  * What makes a flow's slug and name fit to be stored: the one rule an import of a file and the making of a flow in
  * the dashboard share, so neither can accept what the other refuses.
@@ -24,9 +26,9 @@ final class NewFlow
         }
         if (! is_string($name) || $name === '') {
             $problems['name'] = 'name must be a non-empty string';
-        } elseif (mb_strlen($name) > 255) {
+        } elseif (mb_strlen($name) > Lengths::LINE) {
             // The column's length: named here, before any write, not left to the database.
-            $problems['name'] = 'name must be at most 255 characters';
+            $problems['name'] = 'name must be at most '.Lengths::LINE.' characters';
         }
 
         return $problems;

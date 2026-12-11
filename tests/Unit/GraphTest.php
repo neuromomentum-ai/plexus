@@ -358,6 +358,18 @@ class GraphTest extends TestCase
         $this->assertSame(['end' => ['x' => 3, 'y' => 4.5]], $layout(['x' => '3', 'y' => 4.5]));
     }
 
+    // Fails without: Graph::coordinate()
+    public function test_a_coordinate_is_a_number_or_a_numeric_string_and_finite()
+    {
+        $this->assertSame(3, Graph::coordinate(3));
+        $this->assertSame(2.5, Graph::coordinate(2.5));
+        $this->assertSame(4, Graph::coordinate('4'));
+        $this->assertSame(1.5, Graph::coordinate('1.5'));
+        foreach ([INF, NAN, '1e999', 'x', null, true, []] as $value) {
+            $this->assertNull(Graph::coordinate($value), var_export($value, true));
+        }
+    }
+
     public function test_a_graph_that_calls_a_model_says_so()
     {
         $registry = $this->registry();

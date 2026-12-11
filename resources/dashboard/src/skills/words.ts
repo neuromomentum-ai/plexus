@@ -1,3 +1,4 @@
+import { VERSION_STATE } from '../evaluations/names'
 import { date } from '../format'
 
 /**
@@ -350,7 +351,7 @@ export function holdsWords(version: { same: boolean; state: string }): { text: s
     return { text: 'Holds it as the library has it.', warn: false }
   }
 
-  return version.state === 'active'
+  return version.state === VERSION_STATE.active
     ? { text: "Holds another copy than the library's, and answers with it. A new version takes the library's when it is saved.", warn: true }
     : { text: "Holds another copy than the library's. A new version takes the library's when it is saved.", warn: false }
 }

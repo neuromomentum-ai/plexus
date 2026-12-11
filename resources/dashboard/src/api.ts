@@ -30,6 +30,11 @@ export class UnreadAnswer extends Error {
   }
 }
 
+/** What a request that failed answered: an `ApiError`'s status and body; anything else (no answer, an aborted fetch, an answer that could not be read) as status 0 and no body. */
+export function failureOf(error: unknown): { status: number; body: unknown } {
+  return error instanceof ApiError ? { status: error.status, body: error.body } : { status: 0, body: null }
+}
+
 export function apiUrl(path: string): string {
   return `${config().path.replace(/\/+$/, '')}/api/${path.replace(/^\/+/, '')}`
 }

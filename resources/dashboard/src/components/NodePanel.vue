@@ -53,7 +53,7 @@ const props = defineProps<{
   /** The edited graph could not be checked: the readings are as stored, or as the edited copy holds them, and may be out of date; the panel says so. */
   unchecked?: boolean
 }>()
-const emit = defineEmits<{ select: [id: string]; go: [id: string]; connect: [port: string, to: string]; disconnect: [port: string]; leave: [] }>()
+const emit = defineEmits<{ select: [id: string]; connect: [port: string, to: string]; disconnect: [port: string]; leave: [] }>()
 
 /** The focus went to an element outside the panel, or nowhere: what was typed in it is done. */
 function focusedOut(event: FocusEvent): void {
@@ -176,7 +176,7 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
               type="button"
               :aria-describedby="`${ids}-port-${i}`"
               class="mt-1 min-h-6 max-w-full py-0.5 cursor-pointer rounded-md border border-solid border-line-strong bg-surface px-2 text-left text-[12px] font-medium leading-4 text-ink [overflow-wrap:anywhere]"
-              @click="emit('go', row.to)"
+              @click="emit('select', row.to)"
             >
               {{ goToWords(row.to) }}
             </button>
@@ -217,7 +217,7 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
                 type="button"
                 :aria-describedby="`${ids}-read-${i}`"
                 class="min-h-6 max-w-full cursor-pointer rounded-md border border-solid border-line-strong bg-surface px-2 py-0.5 text-left text-[12px] font-medium leading-4 text-ink [overflow-wrap:anywhere]"
-                @click="emit('go', row.node)"
+                @click="emit('select', row.node)"
               >
                 {{ goToWords(row.node) }}
               </button>

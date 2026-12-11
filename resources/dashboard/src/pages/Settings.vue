@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { ApiError, patch, put, remove } from '../api'
+import { failureOf, patch, put, remove } from '../api'
 import AddModel from '../components/AddModel.vue'
 import PageState from '../components/PageState.vue'
 import { borderOf, errorClass } from '../components/fields/style'
@@ -169,7 +169,8 @@ async function save(): Promise<void> {
     await put('settings', { stamp: data.value.stamp, values: valuesToSend(data.value.values, form.value, back.value) })
     result = outcomeOf(200, null)
   } catch (error) {
-    result = error instanceof ApiError ? outcomeOf(error.status, error.body) : outcomeOf(0, null)
+    const fault = failureOf(error)
+    result = outcomeOf(fault.status, fault.body)
   }
 
   busy.value = false
@@ -206,11 +207,7 @@ async function readAgain(): Promise<void> {
   modelOutcome.value = null
   said.value = ''
   modelSaid.value = ''
-  const main = document.querySelector('main')
-
-  if (main !== null) {
-    await focusHeading(main)
-  }
+  await focusHeading()
 }
 
 // The catalog: each action is saved at once with the stamp the page read, then the page is read again.
@@ -248,7 +245,8 @@ async function act(model: CatalogEntry, action: 'on' | 'back' | 'remove'): Promi
     await (action === 'remove' ? remove(path, { stamp }) : patch(path, action === 'on' ? { off: false, stamp } : { back: true, stamp }))
     result = outcomeOf(200, null)
   } catch (error) {
-    result = error instanceof ApiError ? outcomeOf(error.status, error.body) : outcomeOf(0, null)
+    const fault = failureOf(error)
+    result = outcomeOf(fault.status, fault.body)
   }
 
   modelBusy.value = false

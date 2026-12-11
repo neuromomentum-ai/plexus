@@ -4,7 +4,6 @@ namespace NeuroMomentum\Plexus\Support;
 
 use Closure;
 use Illuminate\Database\Connection;
-use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Exceptions\LockNotTaken;
 use Throwable;
 
@@ -98,6 +97,6 @@ class Lock
 
     private static function connection(): Connection
     {
-        return DB::connection(config('plexus.connection'));
+        return PlexusConfig::db();
     }
 }

@@ -2,6 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Queued;
 
+use NeuroMomentum\Plexus\Support\PlexusConfig;
+
 /**
  * The only reader of `plexus.queued`. Each sub-key is defaulted here by itself: a host's config is merged one level
  * deep, so a host that sets one sub-key, or has no `queued` key at all, must still read the other defaults.
@@ -25,6 +27,6 @@ final class Config
     {
         $own = config('plexus.queued.queue');
 
-        return $own === null || $own === '' ? config('plexus.queue.name') : $own;
+        return $own === null || $own === '' ? PlexusConfig::queueName() : $own;
     }
 }

@@ -137,9 +137,14 @@ let waiting: { observer: MutationObserver; done: () => void } | null = null
 
 /**
  * Moves focus to the page's heading, now or as soon as it appears, so a reader of a screen starts at the new page.
- * It is a target for focus only, out of the tab order. A later call gives up on an earlier one.
+ * It is a target for focus only, out of the tab order. A later call gives up on an earlier one. By default the root is the
+ * page's `main`; a null root (a page with no `main`) resolves at once and leaves a waiting call as it is.
  */
-export function focusHeading(root: ParentNode & Node): Promise<void> {
+export function focusHeading(root: (ParentNode & Node) | null = document.querySelector('main')): Promise<void> {
+  if (root === null) {
+    return Promise.resolve()
+  }
+
   if (waiting !== null) {
     waiting.observer.disconnect()
     waiting.done()

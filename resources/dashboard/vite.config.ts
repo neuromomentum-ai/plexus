@@ -13,5 +13,6 @@ export default defineConfig({
     rollupOptions: { input: 'src/main.ts' },
   },
   // e2e/ holds the browser test, which Playwright runs, not Vitest.
-  test: { environment: 'jsdom', exclude: [...configDefaults.exclude, 'e2e/**'] },
+  // A stylesheet a test imports as text (?raw) is given whole; Vitest empties every other CSS import.
+  test: { environment: 'jsdom', exclude: [...configDefaults.exclude, 'e2e/**'], css: { include: /\.css\?raw$/ } },
 })

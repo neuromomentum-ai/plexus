@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import ActivateVersion from '../components/ActivateVersion.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
 import ChosenNodes from '../components/ChosenNodes.vue'
 import ContextMenu from '../components/ContextMenu.vue'
 import EditBar from '../components/EditBar.vue'
-import EvaluateVersion from '../components/EvaluateVersion.vue'
 import GraphCanvas from '../components/GraphCanvas.vue'
 import NodeForm from '../components/NodeForm.vue'
 import NodeList from '../components/NodeList.vue'
@@ -15,6 +13,7 @@ import NodePanel from '../components/NodePanel.vue'
 import NothingChosen from '../components/NothingChosen.vue'
 import PageState from '../components/PageState.vue'
 import StateBadge from '../components/StateBadge.vue'
+import VersionActions from '../components/VersionActions.vue'
 import VersionHash from '../components/VersionHash.vue'
 import Unreadable from '../components/Unreadable.vue'
 import {
@@ -71,14 +70,12 @@ import { readersOf } from '../graph/reads'
 import { announce, callsModel, savedWords, saveWords, takeAnnouncement, useVersionSave } from '../graph/saveVersion'
 import { CARD_BASE, CARD_PORT_ROW, CARD_WIDTH, cardSize, compare, drawable, type Positions } from '../graph/shape'
 import { labelClass, controlClass, borderOf, noteClass } from '../components/fields/style'
+import { NOTE } from '../limits'
 import { useResource, type ResourceState } from '../resource'
 import { canvasLine, type CanvasLine } from '../trigger'
-import { activatedWords, activateGone, activateReason, unopenedWords, VERSIONS_UNREAD } from '../versions/activate'
-import { announceDrafted, DRAFT_BUTTON, draftEditsReason, mayDraft as documentsBehind, takeDrafted } from '../versions/documents'
-import { draftWithCurrentDocuments } from '../versions/draft'
-import { editsReason } from '../evaluations/evaluate'
+import { takeDrafted } from '../versions/documents'
 import { fieldsOf, startingConfig } from '../registry'
-import type { ActivatedVersion, FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
+import type { FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
 
 const props = defineProps<{ slug: string; number: string }>()
 const router = useRouter()
@@ -246,100 +243,6 @@ const reason = computed(() =>
 )
 const reasonId = useId()
 
-// Evaluate is for one who may evaluate, on every version this application can run, the active one included. Like
-// Activate it is never `disabled`: while edits are not saved it is inert, since what would be evaluated is the stored
-// version. Every other reason is the server's, said in the dialog once it has read the estimate.
-const mayEvaluate = computed(() => version.value?.can.evaluate === true && version.value.readable)
-const evaluateDialog = ref<InstanceType<typeof EvaluateVersion> | null>(null)
-
-function evaluateNow(): void {
-  const shown = version.value
-
-  if (shown === null || isEdited.value) {
-    return
-  }
-
-  void evaluateDialog.value?.open({ version: { id: shown.id, number: shown.number }, flow: props.slug })
-}
-
-/** An evaluation started: its page is where it is watched. */
-function wasStarted(id: number): void {
-  void router.push({ name: 'evaluation', params: { id: String(id) } })
-}
-
-// Activate is for one who may activate, whether or not they may edit, and not on the version that answers now. The
-// button is never `disabled`, as "Save as version N" is not: its reason is its own line, which it is described by.
-const mayActivate = computed(() => version.value?.can.activate === true && version.value.state !== 'active')
-const activateWhy = computed(() => (version.value === null ? null : activateReason(version.value, isEdited.value)))
-const activateReasonId = useId()
-// Evaluate and Activate stand in one group. While edits are not saved the group says so once, before both buttons, and
-// both are described by it; else Activate's own reason (the version's) stands between the two, and only Activate is.
-const editsWhy = computed(() => editsReason(isEdited.value, mayEvaluate.value, mayActivate.value))
-const editsReasonId = useId()
-const ownWhy = computed(() => (mayActivate.value && !isEdited.value ? (version.value?.why_not_activatable ?? null) : null))
-const activateDialog = ref<InstanceType<typeof ActivateVersion> | null>(null)
-/** What the page says of an activation: that a version was activated, or why the question was not asked. The first edit, or another version, takes it back. */
-const activated = ref('')
-
-/** Whether the version and the list are being read for Activate: a second press meanwhile opens nothing more. */
-const reading = ref(false)
-
-/**
- * The version and the list are read again first: the page may be hours old, and the dialog names the version that
- * answers now. When the version is by then the active one, or may no longer be activated, nothing opens and the page
- * says why; where that took the button away, the focus it held goes to the page's heading. When either read got no
- * answer, nothing opens either: the page says the versions could not be read again, and the focus stays on the button.
- */
-async function activateNow(): Promise<void> {
-  if (reading.value || version.value === null || activateWhy.value !== null) {
-    return
-  }
-
-  // Taken back as another activation starts: the same words said again are heard again.
-  activated.value = ''
-  reading.value = true
-
-  let came = false
-
-  try {
-    came = await readAgain()
-  } finally {
-    reading.value = false
-  }
-
-  // Not the page as it was left: what it shows may be hours old, so no question is asked of it.
-  if (!came) {
-    activated.value = VERSIONS_UNREAD
-
-    return
-  }
-
-  const shown = version.value
-  const may = shown?.can.activate === true
-  const words = unopenedWords(shown, may, activateWhy.value)
-
-  if (shown === null || words !== '') {
-    activated.value = words
-
-    if (activateGone(shown, may)) {
-      await toHeading()
-    }
-
-    return
-  }
-
-  void activateDialog.value?.open(shown, flowName.value, shown.flow.active_version?.number ?? null)
-}
-
-/** The focus goes to the page's heading: after an activation, and when the button that held it is gone. */
-async function toHeading(): Promise<void> {
-  const main = document.querySelector('main')
-
-  if (main !== null) {
-    await focusHeading(main)
-  }
-}
-
 /**
  * The version and the list are read again on any answer: after an activation, and after a refusal, which says the page
  * was stale. Whether the list and the version both came back; the flow's read beside them may fail on its own.
@@ -350,76 +253,11 @@ async function readAgain(): Promise<boolean> {
   return listed && shown
 }
 
-async function wasActivated(answer: ActivatedVersion): Promise<void> {
-  await readAgain()
-  activated.value = activatedWords(answer.version.number, answer.notes)
-  await toHeading()
-}
+/** Reads the list again: before going to a version a draft made. */
+const readList = (): Promise<boolean> => list.reload(true)
 
-watch(
-  () => [props.slug, props.number, isEdited.value] as const,
-  () => {
-    activated.value = ''
-    draftSaid.value = null
-  },
-)
-
-// "Draft with the current documents" is for one who may edit a version this application can run whose documents differ
-// from what their source gives now or from what the library holds now, and whose every source can be read; like
-// Activate it is never `disabled`, and while edits are not saved it is inert with its own reason, since what would be
-// drafted is the stored version.
-const mayDraft = computed(() => mayEdit.value && version.value !== null && documentsBehind(version.value.documents))
-const draftWhy = computed(() => (mayDraft.value && isEdited.value ? draftEditsReason : null))
-const draftReasonId = useId()
-const drafting = ref(false)
-/** What a press that made nothing said here: why, or the version that already holds the documents. */
-const draftSaid = ref<{ sentence: string; number: number | null; failed: boolean } | null>(null)
 /** The words of the press that made the version this page shows, as a save's are said on arrival; the first edit takes them back. */
 const draftedArrival = ref<string | null>(null)
-
-async function draftNow(): Promise<void> {
-  const shown = version.value
-
-  if (drafting.value || shown === null || draftWhy.value !== null) {
-    return
-  }
-
-  drafting.value = true
-  draftSaid.value = null
-
-  try {
-    const drafted = await draftWithCurrentDocuments(shown.id)
-
-    if (drafted.made) {
-      // The new version's page says what it is; it is this component with other parameters, as after a save.
-      announceDrafted(props.slug, drafted.number, shown.number, shown.documents.behind.length, (shown.documents.library?.behind.length ?? 0) > 0)
-      await list.reload(true)
-      const failure = await router.push({ name: 'canvas', params: { slug: props.slug, number: String(drafted.number) } })
-
-      if (failure) {
-        takeDrafted('', '')
-      }
-
-      return
-    }
-
-    // Said first, in the status region that is there while the press is offered; then the version is read again, as after
-    // a refused activation, so the page never says "behind" and offers the press beside what the press answered.
-    // The press stays in flight until the version has been read again: a second press meanwhile does nothing.
-    draftSaid.value = { sentence: drafted.sentence, number: drafted.number, failed: drafted.failed }
-
-    if (drafted.stale) {
-      await readAgain()
-
-      // The button that was pressed is gone: the focus it held goes to the page's heading, as Activate's does.
-      if (!mayDraft.value) {
-        await toHeading()
-      }
-    }
-  } finally {
-    drafting.value = false
-  }
-}
 
 // What a save said, or what the page the last save led to says on arrival; the first edit after it takes it back.
 const arrival = ref<number | null>(null)
@@ -521,9 +359,7 @@ async function saveNow(): Promise<void> {
     if (next === 'go' && !known) {
       // The version is made and cannot be opened from here yet: what was edited is in it, so the copy and the record of
       // fields that held what could not be sent are given up, and the form is drawn again from the stored settings.
-      giveUp()
-      unsendable.value = new Map()
-      formEpoch.value++
+      forgetEdits()
 
       return
     }
@@ -553,15 +389,9 @@ function discard(): void {
     return
   }
 
-  giveUp()
-  unsendable.value = new Map()
-  formEpoch.value++
+  forgetEdits()
   save.clear()
-  const main = document.querySelector('main')
-
-  if (main !== null) {
-    void focusHeading(main)
-  }
+  void focusHeading()
 }
 
 // Leaving with edits asks: another page, another version in the picker (the same component, other parameters), and
@@ -579,9 +409,7 @@ onBeforeRouteUpdate(() => {
   // The reader agreed to give the edits up: they are gone now, not when the other version has loaded (the page keeps
   // this version's data until then, and would go on asking about edits nobody wants).
   if (leave) {
-    giveUp()
-    unsendable.value = new Map()
-    formEpoch.value++
+    forgetEdits()
   }
 
   return leave
@@ -608,6 +436,13 @@ function giveUp(): void {
   edits.discard()
   renamed.value = null
   closeNote()
+}
+
+/** The copy and the record of fields that held what could not be sent are given up, and the form is drawn again from the stored settings. */
+function forgetEdits(): void {
+  giveUp()
+  unsendable.value = new Map()
+  formEpoch.value++
 }
 
 // The stored positions, and the rest placed here. One who may change stores what was placed, so the next reader sees
@@ -1495,80 +1330,19 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
       <span class="min-w-0 break-words">{{ standing(version, isEdited) }}</span>
     </p>
 
-    <!-- Saving: for one who may edit a version this application can run. The button is never `disabled` (a disabled
-         button cannot be reached by keyboard and cannot say why): it says it cannot save, and the line beside it why.
-         Drawn for one who may activate even once the version is the active one: the status line that says it was
-         activated is in here, and one who may not edit would otherwise lose it with the button. Drawn as well for one
-         who may only evaluate. Drawn too while the page has words about an activation: one who lost every right
-         meanwhile is told so here, though nothing else in the group is left to draw. Kept through Activate's read too:
-         the read may take every right away before those words are set, and a status line drawn anew already holding
-         its words is not heard as one that was there when they came. -->
-    <div v-if="mayEdit || version?.can.activate || mayEvaluate || draftSaid !== null || activated !== '' || reading" class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-5 gap-y-2">
-      <p role="status" :class="activated === '' && saidOfSave === '' && otherAnswer === null ? 'sr-only' : ['m-0 min-w-0 break-words text-[13px]', activated === '' && saidFailing ? 'text-fail-ink' : 'text-muted']">
-        {{ activated === '' ? saidOfSave : activated }}
-        <RouterLink v-if="otherAnswer !== null" :to="{ name: 'canvas', params: { slug, number: String(otherAnswer) } }" class="font-medium text-ink underline">
-          Open version {{ otherAnswer }}
-        </RouterLink>
-      </p>
-      <!-- Each reason stands with its own button, in a group that wraps as one: the reason, then the button, so that
-           a narrow bar puts the reason directly above its button and never beside the other. The groups stand farther
-           apart than a reason from its button. Evaluate and Activate share one group: unsaved edits are said once,
-           before both. Activate's own reason stands between the two, in a group of its own with Activate that stands
-           farther from Evaluate than from its reason, so that it reads as Activate's and never as Evaluate's. -->
-      <div v-if="mayEvaluate || mayActivate" class="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-        <p v-if="editsWhy !== null" :id="editsReasonId" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ editsWhy }}</p>
-        <button
-          v-if="mayEvaluate"
-          type="button"
-          :aria-disabled="isEdited ? 'true' : undefined"
-          :aria-describedby="isEdited ? editsReasonId : undefined"
-          class="h-8 rounded-lg border border-solid px-3 font-medium"
-          :class="isEdited ? 'cursor-not-allowed border-line-strong bg-badge text-muted' : 'cursor-pointer border-line-strong bg-surface text-ink'"
-          @click="evaluateNow"
-        >
-          Evaluate
-        </button>
-        <div v-if="mayActivate" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-          <p v-if="ownWhy !== null" :id="activateReasonId" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ ownWhy }}</p>
-          <button
-            type="button"
-            :aria-disabled="activateWhy !== null ? 'true' : undefined"
-            :aria-describedby="editsWhy !== null ? editsReasonId : ownWhy !== null ? activateReasonId : undefined"
-            class="h-8 rounded-lg border border-solid px-3 font-medium"
-            :class="activateWhy === null ? 'cursor-pointer border-line-strong bg-surface text-ink' : 'cursor-not-allowed border-line-strong bg-badge text-muted'"
-            @click="activateNow"
-          >
-            Activate
-          </button>
-        </div>
-      </div>
-      <!-- "Draft with the current documents" beside Evaluate and Activate, in a group of its own with its reason, as
-           Activate has: inert while edits are not saved. What a press that made nothing says stands after it, a refusal
-           as an alert. -->
-      <!-- Kept while the page says what the press answered, even once the button is gone. -->
-      <div v-if="mayDraft || draftSaid !== null" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-        <p v-if="draftWhy !== null" :id="draftReasonId" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ draftWhy }}</p>
-        <button
-          v-if="mayDraft"
-          type="button"
-          :aria-disabled="draftWhy !== null || drafting ? 'true' : undefined"
-          :aria-describedby="draftWhy !== null ? draftReasonId : undefined"
-          class="h-8 rounded-lg border border-solid px-3 font-medium"
-          :class="draftWhy === null && !drafting ? 'cursor-pointer border-line-strong bg-surface text-ink' : 'cursor-not-allowed border-line-strong bg-badge text-muted'"
-          @click="draftNow"
-        >
-          {{ drafting ? 'Drafting…' : DRAFT_BUTTON }}
-        </button>
-        <p role="status" :class="draftSaid !== null && !draftSaid.failed ? 'm-0 min-w-0 break-words text-[13px] text-muted' : 'sr-only'">
-          <template v-if="draftSaid !== null && !draftSaid.failed">
-            {{ draftSaid.sentence }}
-            <RouterLink v-if="draftSaid.number !== null" :to="{ name: 'canvas', params: { slug, number: String(draftSaid.number) } }" class="font-medium text-ink underline">
-              Open version {{ draftSaid.number }}
-            </RouterLink>
-          </template>
-        </p>
-        <p v-if="draftSaid !== null && draftSaid.failed" role="alert" class="m-0 min-w-0 break-words text-[13px] text-fail-ink">{{ draftSaid.sentence }}</p>
-      </div>
+    <VersionActions
+      :slug
+      :number
+      :version
+      :flow-name="flowName"
+      :is-edited="isEdited"
+      :may-edit="mayEdit"
+      :said="saidOfSave"
+      :said-failing="saidFailing"
+      :other-answer="otherAnswer"
+      :read-again="readAgain"
+      :read-list="readList"
+    >
       <button
         v-if="isEdited"
         type="button"
@@ -1577,6 +1351,8 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
       >
         Discard edits
       </button>
+      <!-- Saving: for one who may edit a version this application can run. The button is never `disabled` (a disabled
+           button cannot be reached by keyboard and cannot say why): it says it cannot save, and the line beside it why. -->
       <div v-if="mayEdit" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
         <button v-if="isEdited && !noteOpen" type="button" class="h-8 cursor-pointer border-0 bg-transparent px-1 font-medium text-ink underline underline-offset-2" @click="openNote">
           Add a note
@@ -1593,21 +1369,15 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           Save as version {{ nextN }}
         </button>
       </div>
-    </div>
+    </VersionActions>
 
     <!-- The note of the save: a row of its own under the bar's buttons. It is drawn while edited, so an Undo back to the version shown hides it and its text stays. -->
     <div v-if="mayEdit && isEdited && noteOpen" class="flex min-w-0 basis-full flex-col gap-1">
       <label :for="noteId" :class="labelClass">Note for version {{ nextN }}</label>
-      <input :id="noteId" ref="noteInput" v-model="note" type="text" maxlength="2000" autocomplete="off" :aria-describedby="`${noteId}-help`" :class="[controlClass, borderOf(false)]" />
+      <input :id="noteId" ref="noteInput" v-model="note" type="text" :maxlength="NOTE" autocomplete="off" :aria-describedby="`${noteId}-help`" :class="[controlClass, borderOf(false)]" />
       <p :id="`${noteId}-help`" :class="[noteClass, 'text-muted']">Shown with the version on the versions' page (optional). At most 2,000 characters.</p>
     </div>
   </div>
-
-  <!-- Kept while the version may be activated by this reader, not only while it is not active: a refusal that says the
-       version was activated meanwhile is read again behind the dialog, and must not take the dialog away. -->
-  <ActivateVersion v-if="version?.can.activate" ref="activateDialog" @activated="wasActivated" @refused="readAgain" />
-
-  <EvaluateVersion v-if="version?.can.evaluate" ref="evaluateDialog" @started="wasStarted" />
 
   <!-- What the page says while it reads, or why it cannot show the version, stands in the bar's gutter. -->
   <div class="flex min-w-0 flex-col lg:min-h-0 lg:flex-1" :class="state === 'ready' ? '' : 'px-gutter py-5 lg:px-5'">
@@ -1654,10 +1424,8 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
 
           <EditBar
             :history="historyShown"
-            :deletes="editing"
-            :duplicates="editing"
             :copies="reader !== 'view'"
-            :pastes="editing"
+            :edits="editing"
             :undo-tip="edits.undoTip.value"
             :redo-tip="edits.redoTip.value"
             :delete-tip="deleteSaid"
@@ -1843,7 +1611,6 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           :rename="renameSelected"
           class="lg:w-[clamp(340px,26vw,440px)] lg:flex-none lg:overflow-y-auto lg:[contain:size]"
           @select="choose"
-          @go="choose"
           @leave="edits.seal()"
           @connect="connectSelected"
           @disconnect="disconnectSelected"

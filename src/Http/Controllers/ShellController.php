@@ -6,6 +6,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Address;
 use NeuroMomentum\Plexus\Dashboard\Assets;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /** The one page of the dashboard; the front-end draws everything else, whatever the address beneath the path. */
 class ShellController
@@ -18,7 +19,7 @@ class ShellController
         $path = rtrim($path, '/') ?: '/';
 
         // A data block, not a script: the flags keep the text from closing the block or the attribute it sits in.
-        $back = self::back(config('plexus.back'), $request->getBasePath());
+        $back = self::back(PlexusConfig::back(), $request->getBasePath());
         $page = $back === null ? ['path' => $path] : ['path' => $path, 'back' => $back];
         $config = json_encode($page, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
 

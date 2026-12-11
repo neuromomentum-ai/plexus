@@ -17,7 +17,8 @@ import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import { compareWords, judgeLine } from '../compare'
 import { countedOverruled } from '../evaluations/against'
-import { endedLine, endWords, missingLine, overruledLine, progressLine, readsOn, resultWords, settles, spentLine, stillSaid, STORED, type Figures } from '../evaluation'
+import { EVALUATION_STATUS, PLAY_MARK } from '../evaluations/names'
+import { endedLine, endWords, missingLine, overruledLine, progressLine, readsOn, resultWords, settles, spentLine, stillSaid, STORED, TONE_INK, type Figures } from '../evaluation'
 import { count, date, money } from '../format'
 import { gateSentence } from '../gate'
 import { focusHeading } from '../navigation'
@@ -46,9 +47,9 @@ const sinceEnd = ref<{ last: Figures; previous: Figures | null; more: number } |
 watch(evaluation, (one, before) => {
   const figures = (read: EvaluationDetail): Figures => ({ results: read.results, cost_usd: read.cost_usd })
 
-  if (one === null || before === null || one.id !== before.id || one.status !== 'error') {
+  if (one === null || before === null || one.id !== before.id || one.status !== EVALUATION_STATUS.error) {
     sinceEnd.value = null
-  } else if (before.status === 'running') {
+  } else if (before.status === EVALUATION_STATUS.running) {
     sinceEnd.value = { last: figures(one), previous: null, more: 0 }
   } else if (sinceEnd.value !== null) {
     sinceEnd.value = { last: figures(one), previous: sinceEnd.value.last, more: sinceEnd.value.more + 1 }
@@ -60,7 +61,7 @@ watch(evaluation, (one, before) => {
 // in flight at the end is still stored after it. The tick returns its read, so a read slower than the pace is waited
 // for, not read over: a newer read would make the resource drop the older answer, and none would ever be shown.
 usePoll(
-  () => evaluation.value?.status === 'running' || (sinceEnd.value !== null && readsOn(sinceEnd.value.last, sinceEnd.value.previous, sinceEnd.value.more)),
+  () => evaluation.value?.status === EVALUATION_STATUS.running || (sinceEnd.value !== null && readsOn(sinceEnd.value.last, sinceEnd.value.previous, sinceEnd.value.more)),
   () => reload(true),
   10_000,
 )
@@ -115,7 +116,6 @@ watch([play, playHeading], focusPlay, { flush: 'post' })
 const result = computed(() => (evaluation.value ? resultWords(evaluation.value.status, evaluation.value.abandoned) : null))
 const tone = computed(() => result.value?.tone ?? 'none')
 
-const inks = { passed: 'text-pass-ink', failed: 'text-fail-ink', error: 'text-ink', running: 'text-warn-ink', none: 'text-muted' }
 const banners = {
   passed: 'border-pass-line bg-pass-tint',
   failed: 'border-fail-line bg-fail-tint',
@@ -125,7 +125,7 @@ const banners = {
 }
 
 /** Whether the evaluation is still marked running though nothing has been stored for some time. */
-const abandoned = computed(() => evaluation.value?.status === 'running' && evaluation.value.abandoned)
+const abandoned = computed(() => evaluation.value?.status === EVALUATION_STATUS.running && evaluation.value.abandoned)
 
 /**
  * The banner's sentences, first what a person looks for first: the progress of one being played; why it ended, when
@@ -138,7 +138,7 @@ const banner = computed<string[]>(() => {
     return []
   }
 
-  if (one.status === 'running' && !one.abandoned) {
+  if (one.status === EVALUATION_STATUS.running && !one.abandoned) {
     return [progressLine(one)]
   }
 
@@ -153,14 +153,14 @@ const banner = computed<string[]>(() => {
     return [gate]
   }
 
-  return one.status === 'passed' ? ['This evaluation passed.'] : one.status === 'error' ? ['This evaluation ended in an error.'] : ['This evaluation did not pass.']
+  return one.status === EVALUATION_STATUS.passed ? ['This evaluation passed.'] : one.status === EVALUATION_STATUS.error ? ['This evaluation ended in an error.'] : ['This evaluation did not pass.']
 })
 
 /** What is missing: of an evaluation that ended in an error, or of an abandoned one. */
 const missing = computed(() => {
   const one = evaluation.value
 
-  return one !== null && (one.status === 'error' || abandoned.value) ? missingLine(one) : null
+  return one !== null && (one.status === EVALUATION_STATUS.error || abandoned.value) ? missingLine(one) : null
 })
 
 /**
@@ -174,15 +174,15 @@ const spending = computed(() => {
     return null
   }
 
-  return one.status === 'running' || (one.status === 'error' && (one.ended_because !== null || missing.value !== null || settling.value)) ? spentLine(one) : null
+  return one.status === EVALUATION_STATUS.running || (one.status === EVALUATION_STATUS.error && (one.ended_because !== null || missing.value !== null || settling.value)) ? spentLine(one) : null
 })
 
 /** Whether it lacks no play (an error stopped in its very last play, or abandoned): it is settled, not replayed. */
 const settling = computed(() => evaluation.value !== null && settles(evaluation.value))
 
-const mayStop = computed(() => evaluation.value?.can.evaluate === true && evaluation.value.status === 'running' && !evaluation.value.abandoned)
+const mayStop = computed(() => evaluation.value?.can.evaluate === true && evaluation.value.status === EVALUATION_STATUS.running && !evaluation.value.abandoned)
 const mayReplay = computed(
-  () => evaluation.value?.can.evaluate === true && (settling.value || abandoned.value || (evaluation.value.status === 'error' && missing.value !== null)),
+  () => evaluation.value?.can.evaluate === true && (settling.value || abandoned.value || (evaluation.value.status === EVALUATION_STATUS.error && missing.value !== null)),
 )
 
 /**
@@ -383,7 +383,7 @@ async function pressHeard(evaluation: number, left: Pick<PlayDetail, 'id' | 'cas
   }
 }
 
-const behind = { done: pressHeard, refused: pressHeard }
+const behind = pressHeard
 
 const evaluateDialog = ref<InstanceType<typeof EvaluateVersion> | null>(null)
 
@@ -424,7 +424,7 @@ async function wasReplayed(id: number, settled: boolean): Promise<void> {
   const one = evaluation.value
   // A read that brought an answer finding it no longer being played (a settle plays nothing, and a worker may end it
   // first) says what it came to; a read that failed leaves the old data, and what is known is that the replay started.
-  const end = read && one !== null && one.status !== 'running' ? endWords({ id: one.id, status: 'running', abandoned: false }, one) : null
+  const end = read && one !== null && one.status !== EVALUATION_STATUS.running ? endWords({ id: one.id, status: EVALUATION_STATUS.running, abandoned: false }, one) : null
 
   if (end !== null) {
     say(end.words, end.of)
@@ -548,7 +548,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
   <PageState :state="state" :message="message">
     <template v-if="evaluation && result">
       <div class="flex flex-wrap items-center gap-x-[18px] gap-y-2">
-        <span class="inline-flex items-center gap-[7px] font-semibold" :class="inks[result.tone]">
+        <span class="inline-flex items-center gap-[7px] font-semibold" :class="TONE_INK[result.tone]">
           <EvaluationMark :tone="result.tone" />
           {{ result.words }}
         </span>
@@ -585,7 +585,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
       <div class="@container/gate flex flex-wrap items-start gap-5">
         <GateTable v-if="evaluation.gate" :gate="evaluation.gate" />
         <p v-else class="m-0 min-w-0 flex-[2_1_620px] text-muted">
-          {{ evaluation.status === 'running' ? 'The gate is drawn when every play is in.' : 'No gate was stored for this evaluation.' }}
+          {{ evaluation.status === EVALUATION_STATUS.running ? 'The gate is drawn when every play is in.' : 'No gate was stored for this evaluation.' }}
         </p>
 
         <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-5 @min-[980px]/gate:max-w-[560px]">
@@ -733,7 +733,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
                 </span>
               </div>
 
-              <p v-if="play.mark === 'judge'" class="m-0 text-muted">{{ judgeSentence(play.result, kind) }}</p>
+              <p v-if="play.mark === PLAY_MARK.judge" class="m-0 text-muted">{{ judgeSentence(play.result, kind) }}</p>
 
               <div v-if="play.overruled" class="flex min-w-0 flex-col gap-1">
                 <p class="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">
@@ -775,12 +775,12 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
                 <OutputFields :fields="reply.fields" />
               </div>
 
-              <div v-if="play.mark === 'check' && text(play.why)" class="flex flex-col gap-1">
+              <div v-if="play.mark === PLAY_MARK.check && text(play.why)" class="flex flex-col gap-1">
                 <h3 :class="subhead">What a check found</h3>
                 <p class="m-0 whitespace-pre-wrap break-words">{{ play.why }}</p>
               </div>
 
-              <div v-if="play.mark === 'error' && text(play.why)" class="flex flex-col gap-1">
+              <div v-if="play.mark === PLAY_MARK.error && text(play.why)" class="flex flex-col gap-1">
                 <h3 :class="subhead">What went wrong</h3>
                 <p class="m-0 whitespace-pre-wrap break-words">{{ play.why }}</p>
               </div>

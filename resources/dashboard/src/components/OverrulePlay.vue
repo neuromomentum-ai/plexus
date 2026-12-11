@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { ApiError, get, post, remove } from '../api'
+import { failureOf, get, post, remove } from '../api'
+import { PLAY_MARK } from '../evaluations/names'
 import { ALREADY, CHANGED, CHANGED_BEHIND, foresightLines, historyLines, noteProblem, refusalWords, shownOf, type PressBehind } from '../evaluations/overrule'
 import type { OverruleAnswer, OverruleForesight, PlayDetail } from '../types'
 import { areaClass, errorClass, labelClass, noteClass } from './fields/style'
+import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
  * Setting the judge's flag aside on a play, and withdrawing it, for the play's panel of the evaluation's page; and the
@@ -37,7 +39,7 @@ const NO_NAME = { overrule: 'Your name could not be read, so the overrule cannot
 const UNREAD = 'What this would change could not be read.'
 
 /** A play only the judge's flag failed, not overruled: the one an overrule is offered for. */
-const overrulable = computed(() => props.play.mark === 'judge' && props.play.overruled === null)
+const overrulable = computed(() => props.play.mark === PLAY_MARK.judge && props.play.overruled === null)
 const overruled = computed(() => props.play.overruled !== null)
 const does = computed<'overrule' | 'withdraw' | null>(() => (!props.may ? null : overrulable.value ? 'overrule' : overruled.value ? 'withdraw' : null))
 
@@ -151,7 +153,7 @@ async function read(): Promise<void> {
     if (mine === readings) {
       foresight.value = null
       unread.value = true
-      failure = error instanceof ApiError ? { status: error.status, body: error.body } : { status: 0, body: null }
+      failure = failureOf(error)
     }
   } finally {
     if (mine === readings) {
@@ -194,7 +196,7 @@ async function wasDone(answer: OverruleAnswer, what: string): Promise<void> {
   const said = [what, ...answer.notes].join(' ')
 
   if (!present) {
-    props.behind?.done(props.evaluation, props.play, said)
+    props.behind?.(props.evaluation, props.play, said)
 
     return
   }
@@ -211,7 +213,7 @@ async function wasDone(answer: OverruleAnswer, what: string): Promise<void> {
 /** A refusal said where the press was, as an alert; the foresight is read again, since what the play may do has changed. */
 async function wasRefused(message: string): Promise<void> {
   if (!present) {
-    props.behind?.refused(props.evaluation, props.play, message)
+    props.behind?.(props.evaluation, props.play, message)
 
     return
   }
@@ -284,7 +286,7 @@ async function overrule(): Promise<void> {
 
     // A panel that has left the page draws nothing: the page says it.
     if (!present) {
-      props.behind?.refused(props.evaluation, props.play, UNREAD)
+      props.behind?.(props.evaluation, props.play, UNREAD)
 
       return
     }
@@ -301,7 +303,7 @@ async function overrule(): Promise<void> {
     busy.value = false
 
     if (!present) {
-      props.behind?.refused(props.evaluation, props.play, blocked.value)
+      props.behind?.(props.evaluation, props.play, blocked.value)
 
       return
     }
@@ -319,7 +321,7 @@ async function overrule(): Promise<void> {
     busy.value = false
 
     if (!present) {
-      props.behind?.refused(props.evaluation, props.play, CHANGED_BEHIND)
+      props.behind?.(props.evaluation, props.play, CHANGED_BEHIND)
 
       return
     }
@@ -341,8 +343,8 @@ async function overrule(): Promise<void> {
     await wasDone(answer, 'Overruled.')
   } catch (error) {
     busy.value = false
-    const status = error instanceof ApiError ? error.status : 0
-    const words = refusalWords(status, error instanceof ApiError ? error.body : null)
+    const { status, body } = failureOf(error)
+    const words = refusalWords(status, body)
 
     if (status === 422 && present) {
       fieldProblem.value = words
@@ -359,14 +361,16 @@ async function overrule(): Promise<void> {
 
 // The withdrawal's dialog
 
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal({
+  // The button that opened it went with a refusal: the focus goes to what took its place.
+  gone: () => (stateBox.value ?? heading.value)?.focus(),
+})
+const { dialog, shown, dismiss } = modal
+const withdrawing = modal.busy
 const cancelButton = ref<HTMLButtonElement | null>(null)
 const dialogAlert = ref<HTMLElement | null>(null)
 const asking = ref(false)
-const shown = ref(false)
-const withdrawing = ref(false)
 const dialogRefusal = ref<string | null>(null)
-let opener: Element | null = null
 
 /** Reads what a withdrawal would change again, then asks; a refusal or a failed read is said where the press was. */
 async function ask(): Promise<void> {
@@ -377,7 +381,7 @@ async function ask(): Promise<void> {
   done.value = null
   notice.value = null
   stateSaid.value = false
-  opener = document.activeElement
+  const from = document.activeElement
   asking.value = true
   await read()
   asking.value = false
@@ -385,7 +389,6 @@ async function ask(): Promise<void> {
   // The play changed while the foresight was read (the page read it again): there is no withdrawal left to ask about,
   // and the button that was pressed is gone with it.
   if (does.value !== 'withdraw') {
-    opener = null
     await nextTick()
     const placed = stateBox.value ?? heading.value
     placed?.focus()
@@ -395,7 +398,6 @@ async function ask(): Promise<void> {
 
   if (fits.value === null || blocked.value !== null) {
     // The button is gone: what took its place is said, and takes the focus.
-    opener = null
     stateSaid.value = true
     noticePresses.value++
     await nextTick()
@@ -405,49 +407,7 @@ async function ask(): Promise<void> {
   }
 
   dialogRefusal.value = null
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  cancelButton.value?.focus()
-}
-
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (withdrawing.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile is open now.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (withdrawing.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer comes.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  } else if (opener !== null) {
-    // The button that opened it went with a refusal: the focus goes to what took its place.
-    const placed = stateBox.value ?? heading.value
-    placed?.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!withdrawing.value) {
-    dialog.value?.close()
-  }
+  await modal.show(() => cancelButton.value, from)
 }
 
 /**
@@ -458,8 +418,7 @@ function dismiss(): void {
 async function leave(): Promise<void> {
   const refusal = dialogRefusal.value
 
-  opener = null
-  dialog.value?.close()
+  modal.leave()
   dialogRefusal.value = null
 
   if (refusal !== null) {
@@ -494,15 +453,15 @@ async function withdraw(): Promise<void> {
 
     withdrawing.value = false
     // The button that opened the dialog is gone once the page has read the play again: the focus goes to what was done.
-    opener = null
-    dialog.value?.close()
+    modal.leave()
     await wasDone(answer, 'The overrule is withdrawn.')
   } catch (error) {
     withdrawing.value = false
-    dialogRefusal.value = refusalWords(error instanceof ApiError ? error.status : 0, error instanceof ApiError ? error.body : null, 'withdraw')
+    const fault = failureOf(error)
+    dialogRefusal.value = refusalWords(fault.status, fault.body, 'withdraw')
 
     if (!present) {
-      props.behind?.refused(props.evaluation, props.play, dialogRefusal.value)
+      props.behind?.(props.evaluation, props.play, dialogRefusal.value)
 
       return
     }
@@ -627,10 +586,10 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
     <dialog
       v-if="does === 'withdraw' || shown"
       ref="dialog"
-      class="m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),480px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+      :class="[DIALOG_CLASS, DIALOG_WIDTH]"
       :aria-labelledby="`${ids}-question`"
-      @cancel="cancel"
-      @close="closed"
+      @cancel="modal.cancel"
+      @close="modal.closed"
     >
       <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="withdraw">
         <h2 :id="`${ids}-question`" class="m-0 min-w-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">

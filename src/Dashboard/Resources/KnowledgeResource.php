@@ -3,10 +3,10 @@
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Knowledge\LibraryBase;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\VersionCopies;
 
 /**
@@ -94,7 +94,7 @@ final class KnowledgeResource
     /** The query of the copies of bases, joined to their versions and (inner) to their flows. */
     private function joined(): Builder
     {
-        return DB::connection(config('plexus.connection'))->table(VersionCopies::TABLE)
+        return PlexusConfig::db()->table(VersionCopies::TABLE)
             ->join('plexus_versions', 'plexus_versions.id', '=', VersionCopies::TABLE.'.version_id')
             ->join('plexus_flows', 'plexus_flows.id', '=', 'plexus_versions.flow_id')
             ->where(VersionCopies::TABLE.'.kind', VersionCopies::KNOWLEDGE);

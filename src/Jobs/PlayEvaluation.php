@@ -6,6 +6,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Models\Evaluation;
@@ -70,7 +71,7 @@ class PlayEvaluation implements ShouldQueue
 
         // Read again: the play may have ended the evaluation, or someone may have stopped it or reopened it meanwhile.
         $row = Evaluation::find($this->evaluation);
-        if ($row === null || $row->status !== 'running' || $row->turn !== $this->turn + 1) {
+        if ($row === null || $row->status !== EvaluationStatus::RUNNING || $row->turn !== $this->turn + 1) {
             return;
         }
 

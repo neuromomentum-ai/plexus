@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /**
  * The webhook's one address: a caller holding a token of the flow asks for a queued run of it. The answers come in the
@@ -117,7 +118,7 @@ class HookController
 
             // The asking, with the very flow whose active version was just looked at. A run that is not stored is a fence's
             // refusal; one this call made is the 202; any other is a holder that came between the look and the asking.
-            $run = app(QueuedRuns::class)->ask($flow, $input, 'webhook', Tokens::caller($row->name), null, $key);
+            $run = app(QueuedRuns::class)->ask($flow, $input, StartedBy::WEBHOOK, Tokens::caller($row->name), null, $key);
             if (! $run->exists) {
                 return $this->refused($run);
             }

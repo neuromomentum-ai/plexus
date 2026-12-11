@@ -5,13 +5,13 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\PositiveInt;
 use NeuroMomentum\Plexus\Support\ThreadRecord;
 
@@ -32,7 +32,7 @@ final class ThreadResource
 
     private function entried(): bool
     {
-        return $this->entried ??= Schema::connection(config('plexus.connection'))->hasTable('plexus_thread_entries');
+        return $this->entried ??= PlexusConfig::schema()->hasTable('plexus_thread_entries');
     }
 
     /**

@@ -51,7 +51,7 @@ class Estimate
             ->where('imported', $imported)
             // A cost with unpriced calls left out would scale into an estimate too low.
             ->where('cost_partial', false)
-            ->whereIn('status', ['passed', 'failed'])
+            ->whereIn('status', EvaluationStatus::JUDGED)
             ->where('cost_usd', '>', 0)
             ->has('results')
             ->withCount('results')

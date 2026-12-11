@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Engine;
 
 use NeuroMomentum\Plexus\Models\CatalogModel;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\RememberedTables;
 use Throwable;
 
@@ -71,7 +72,7 @@ final class ModelCatalog
         foreach ($this->listed as $id => $entry) {
             $all[$id] = [...self::blank((string) $id, 'plexus'), 'provider' => $entry['provider'], 'prices' => $entry['prices']];
         }
-        foreach ((array) config('plexus.prices', []) as $id => $prices) {
+        foreach (PlexusConfig::prices() as $id => $prices) {
             $id = (string) $id;
             // An entry of null is no price, even for a model the catalog prices: the host's word.
             $all[$id] = [...($all[$id] ?? self::blank($id, 'config')), 'prices' => $prices, 'from' => 'config', 'under' => 'config'];
@@ -130,7 +131,7 @@ final class ModelCatalog
      */
     public function efforts(): array
     {
-        $config = (array) config('plexus.efforts', []);
+        $config = PlexusConfig::efforts();
 
         $efforts = [];
         foreach ($this->all() as $model) {
@@ -171,7 +172,7 @@ final class ModelCatalog
             }
         }
 
-        $prices = config('plexus.prices') ?? [];
+        $prices = PlexusConfig::pricesAsWritten();
         foreach ($ids as $id) {
             if (isset($prices[$id])) {
                 return $prices[$id];

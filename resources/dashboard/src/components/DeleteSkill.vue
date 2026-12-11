@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { nextTick, ref, useId } from 'vue'
-import { ApiError, remove } from '../api'
+import { failureOf, remove } from '../api'
 import { deleteBody, deleteOutcome, deleteQuestion, WRITE } from '../skills/write'
+import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
  * The question before a skill of the library is deleted, in the pattern ActivateVersion has: used by a skill's page and
@@ -13,63 +14,21 @@ import { deleteBody, deleteOutcome, deleteQuestion, WRITE } from '../skills/writ
 const emit = defineEmits<{ deleted: [name: string] }>()
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal()
+// The contents exist only while the dialog is open, so each opening starts without a refusal.
+const { dialog, shown, busy, dismiss } = modal
 const cancelButton = ref<HTMLButtonElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
-// The contents exist only while the dialog is open, so each opening starts without a refusal.
-const shown = ref(false)
-const busy = ref(false)
 const alert = ref<string | null>(null)
 const target = ref<{ name: string; versions: number | null; id: number | null }>({ name: '', versions: 0, id: null })
 const words = ref(deleteQuestion('', 0))
-let opener: Element | null = null
 
 /** `versions` is how many versions hold the skill; null for a row a file hides, of which nothing is counted. `id` is the row's id as the page read it, sent with the delete. */
 async function open(name: string, versions: number | null, id: number | null = null): Promise<void> {
-  opener = document.activeElement
   target.value = { name, versions, id }
   words.value = deleteQuestion(name, versions)
-  busy.value = false
   alert.value = null
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  cancelButton.value?.focus()
-}
-
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (busy.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile is open now, and has nothing to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer comes.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    dialog.value?.close()
-  }
+  await modal.show(() => cancelButton.value)
 }
 
 async function submit(): Promise<void> {
@@ -84,14 +43,14 @@ async function submit(): Promise<void> {
   try {
     outcome = deleteOutcome(200, await remove(`skills/${encodeURIComponent(target.value.name)}`, deleteBody(target.value.id)))
   } catch (error) {
-    outcome = error instanceof ApiError ? deleteOutcome(error.status, error.body) : deleteOutcome(0, null)
+    const fault = failureOf(error)
+    outcome = deleteOutcome(fault.status, fault.body)
   }
 
   busy.value = false
 
   if (outcome.deleted) {
-    opener = null
-    dialog.value?.close()
+    modal.leave()
     emit('deleted', target.value.name)
 
     return
@@ -108,11 +67,12 @@ defineExpose({ open })
 <template>
   <dialog
     ref="dialog"
-    class="delete-skill m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),480px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="delete-skill"
+    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
     :aria-labelledby="`${ids}-heading`"
     :aria-describedby="`${ids}-text`"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ words.heading }}</h2>

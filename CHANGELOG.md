@@ -6,6 +6,13 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+After updating, run `php artisan plexus:install`, which copies the dashboard's new built files to `public/vendor/plexus` and leaves an edited `config/plexus.php` as it is; no migration is added.
+
+- `plexus:prune` closes a run started exactly the abandoned minutes ago in that sweep; it used to leave it to the next, while the dashboard already read it as abandoned.
+- A refused run always carries `triggered_by` and `input`, where a run refused before it was stored lacked one or both; its `input` is null there when what was asked with cannot be written as JSON, and its `thread_id` is always there too, null where nothing was refused on a thread. The refused run a call returns now holds the input it was asked with, so a host that logs, queues or serializes the returned run carries the message too; Plexus itself sends it nowhere. Whether a refused run is stored does not change.
+- The page behind an open dialog of the dashboard no longer scrolls, behind every dialog; before, only the New flow dialog and the wide editor of a skill's or a document's text held it still. Where the scrollbar is drawn beside the page, as on most Windows and Linux desktops, a page long enough to scroll shifts sideways by the scrollbar's width while a dialog is open.
+- The backdrop behind the "Add a model" dialog is as dark as the other dialogs'.
+
 ## [0.3.1] - 2026-12-11
 
 After updating, run `php artisan plexus:install`, which copies the dashboard's new built files to `public/vendor/plexus` and leaves an edited `config/plexus.php` as it is, and `php artisan migrate`: one new migration adds an index to `plexus_runs` and changes no row.

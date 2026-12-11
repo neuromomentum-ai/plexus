@@ -1,6 +1,7 @@
 import { onScopeDispose, type Ref } from 'vue'
 import { ApiError, UnreadAnswer } from '../api'
 import type { ResourceState } from '../resource'
+import { LINE } from '../limits'
 import { characters, flattenLines } from '../skills/write'
 import type { BaseDetail } from '../types'
 import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, phpTrim, storedBytes, storedText } from './files'
@@ -82,8 +83,6 @@ export const NOT_HERE = {
   newName: '"new" is the address of the form for a new knowledge base: a base of that name is not written here.',
 } as const
 
-const LIMIT = 255
-
 /** Said of a write whose session has ended, wherever a page saves. */
 const SESSION_ENDED = 'Your session has ended: reload the page to save.'
 
@@ -113,7 +112,7 @@ export function baseBody(draft: { name: string; description: string }, edit: { s
 export function descriptionCount(text: string): { text: string; over: boolean } {
   const length = characters(text)
 
-  return { text: `${length} of ${LIMIT} characters.`, over: length > LIMIT }
+  return { text: `${length} of ${LINE} characters.`, over: length > LINE }
 }
 
 /** Whether the form holds anything but what it opened with. */

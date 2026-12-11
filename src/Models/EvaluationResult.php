@@ -2,8 +2,10 @@
 
 namespace NeuroMomentum\Plexus\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 
@@ -46,5 +48,33 @@ class EvaluationResult extends Model
     public function run(): BelongsTo
     {
         return $this->belongsTo(Run::class, 'plexus_run_id');
+    }
+
+    /**
+     * These results in the order case, run: the case ids compared here, not by the database's collation, which may not
+     * order them as stored on every driver. The keys stay as they were.
+     *
+     * @param  Collection<array-key, EvaluationResult>  $results
+     * @return Collection<array-key, EvaluationResult>
+     */
+    public static function inPlayOrder(Collection $results): Collection
+    {
+        return $results->sort(fn (EvaluationResult $a, EvaluationResult $b) => strcmp($a->case_id, $b->case_id) ?: $a->run_index <=> $b->run_index);
+    }
+
+    /**
+     * This play's overrule as {@see Evaluation::overrules()} gives it: who, when and why.
+     *
+     * @return array{case_id: string, run_index: int, by: ?string, at: ?CarbonInterface, note: ?string}
+     */
+    public function overrule(): array
+    {
+        return [
+            'case_id' => $this->case_id,
+            'run_index' => $this->run_index,
+            'by' => $this->overruled_by,
+            'at' => $this->overruled_at,
+            'note' => $this->overrule_note,
+        ];
     }
 }

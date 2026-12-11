@@ -22,6 +22,9 @@ final class Options
     /** The keys under config('plexus') that may be set here. */
     public const OVERRIDABLE = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd', 'retention_days', 'abandoned_minutes', 'digest.to'];
 
+    /** The minutes after which a run, or an evaluation, with no ending is abandoned when the setting is not a positive whole number. */
+    public const int ABANDONED_MINUTES = 15;
+
     private ?bool $migrated = null;
 
     private ?bool $optionsThere = null;
@@ -34,7 +37,16 @@ final class Options
     {
         $row = $this->row($key);
 
-        return $row === null || $row->value === null ? config("plexus.{$key}") : $row->value;
+        return $row === null || $row->value === null ? PlexusConfig::configured($key) : $row->value;
+    }
+
+    /**
+     * The abandoned minutes: abandoned_minutes, or 15 when it is not a positive whole number. A run with no ending is
+     * abandoned once it was started these minutes ago or more, an evaluation with no ending only once it is older than them.
+     */
+    public function abandonedMinutes(): int
+    {
+        return PositiveInt::of($this->get('abandoned_minutes')) ?? self::ABANDONED_MINUTES;
     }
 
     /**

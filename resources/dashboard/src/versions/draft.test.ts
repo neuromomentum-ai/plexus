@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetConfig } from '../config'
-import { draftWithCurrentDocuments } from './draft'
+import { draftedWords, takeDrafted } from './documents'
+import { draftWithCurrentDocuments, useDraft } from './draft'
 
 const REFUSED = 'The source of "documents" cannot be read here, so no draft was made.'
 
@@ -71,5 +72,143 @@ describe('draftWithCurrentDocuments', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
 
     expect(await draftWithCurrentDocuments(7)).toEqual({ made: false, sentence: 'No draft could be made.', number: null, failed: true, stale: true })
+  })
+})
+
+describe('useDraft', () => {
+  const pressed = { id: 7, number: 2, documents: { behind: ['documents'], unreadable: [] } }
+
+  /** A page with a `main` holding its heading, and the press's button holding the focus. */
+  function page(): { heading: HTMLElement; button: HTMLButtonElement } {
+    document.body.insertAdjacentHTML('beforeend', '<main><h1>Greeter</h1><button>Draft</button></main>')
+    const button = document.querySelector('main button') as HTMLButtonElement
+    button.focus()
+
+    return { heading: document.querySelector('h1')!, button }
+  }
+
+  afterEach(() => {
+    takeDrafted('', '')
+  })
+
+  // Fails without: draft() announcing the version made, awaiting beforeGo before go, and the press in flight until it went.
+  it('announces the version made, reads first when asked, then goes to it', async () => {
+    page()
+    answers(201, { version: { id: 9, number: 3, hash: 'h', state: 'draft' }, created: true })
+    const order: string[] = []
+    const drafting: (number | null)[] = []
+    const draft = useDraft({
+      slug: () => 'greeter',
+      readAgain: async () => true,
+      offered: () => true,
+      beforeGo: async () => {
+        await Promise.resolve()
+        order.push('beforeGo')
+      },
+      go: async (number) => {
+        order.push(`go ${number}`)
+        drafting.push(draft.drafting.value)
+      },
+    })
+
+    const press = draft.draft(pressed)
+    expect(draft.drafting.value).toBe(7)
+    await press
+
+    expect(order).toEqual(['beforeGo', 'go 3'])
+    expect(drafting).toEqual([7])
+    expect(draft.drafting.value).toBeNull()
+    expect(draft.draftSaid.value).toBeNull()
+    expect(takeDrafted('greeter', '3')).toBe(draftedWords(3, 2, 1, false))
+  })
+
+  // Fails without: a move that failed forgetting the words kept for the new version's page.
+  it('forgets the words kept for the version made when the move to it fails', async () => {
+    page()
+    answers(201, { version: { id: 9, number: 3, hash: 'h', state: 'draft' }, created: true })
+    const go = vi.fn(async () => ({ type: 'aborted' }))
+    const draft = useDraft({ slug: () => 'greeter', readAgain: async () => true, offered: () => true, go })
+
+    await draft.draft(pressed)
+
+    expect(go).toHaveBeenCalledWith(3)
+    expect(takeDrafted('greeter', '3')).toBeNull()
+    expect(draft.drafting.value).toBeNull()
+  })
+
+  // Fails without: draft() saying why nothing was made on the version pressed, reading again, and leaving the focus on a press still offered.
+  it('says why nothing was made, reads again, and leaves the focus where the press is still offered', async () => {
+    const { button } = page()
+    answers(200, { version: { id: 7, number: 2, hash: 'h', state: 'draft' }, created: false, notes: ['The sources give nothing new: no version was made.'] })
+    const said: unknown[] = []
+    const draft = useDraft({
+      slug: () => 'greeter',
+      readAgain: async () => {
+        said.push(draft.draftSaid.value)
+
+        return true
+      },
+      offered: (id) => id === 7,
+      go: vi.fn(),
+    })
+
+    await draft.draft(pressed)
+
+    const words = { id: 7, sentence: 'The sources give nothing new: no version was made.', number: null, failed: false }
+    expect(said).toEqual([words])
+    expect(draft.draftSaid.value).toEqual(words)
+    expect(document.activeElement).toBe(button)
+    expect(draft.drafting.value).toBeNull()
+
+    draft.forget()
+    expect(draft.draftSaid.value).toBeNull()
+  })
+
+  // Fails without: the focus going to the heading when the read took the press away.
+  it('focuses the heading when the press is no longer offered once read again', async () => {
+    const { heading } = page()
+    answers(409, { message: REFUSED })
+    const offered = vi.fn(() => false)
+    const draft = useDraft({ slug: () => 'greeter', readAgain: async () => true, offered, go: vi.fn() })
+
+    await draft.draft(pressed)
+
+    expect(draft.draftSaid.value).toEqual({ id: 7, sentence: REFUSED, number: null, failed: true })
+    expect(offered).toHaveBeenCalledWith(7)
+    expect(document.activeElement).toBe(heading)
+  })
+
+  // Fails without: an ended session not read again (nothing more can be read), and the focus left where it was.
+  it('reads nothing again after an ended session', async () => {
+    const { button } = page()
+    answers(401, { message: 'Unauthenticated.' })
+    const readAgain = vi.fn(async () => true)
+    const draft = useDraft({ slug: () => 'greeter', readAgain, offered: () => false, go: vi.fn() })
+
+    await draft.draft(pressed)
+
+    expect(readAgain).not.toHaveBeenCalled()
+    expect(draft.draftSaid.value?.failed).toBe(true)
+    expect(document.activeElement).toBe(button)
+  })
+
+  // Fails without: `drafting` guarding draft() until the page was read again: a second press would post a second draft.
+  it('does nothing on a second press while one is in flight, until the page was read again', async () => {
+    page()
+    answers(200, { version: { id: 7, number: 2, hash: 'h', state: 'draft' }, created: false, notes: ['Nothing new.'] })
+    let came: (value: boolean) => void = () => {}
+    const readAgain = vi.fn(() => new Promise<boolean>((resolve) => (came = resolve)))
+    const draft = useDraft({ slug: () => 'greeter', readAgain, offered: () => true, go: vi.fn() })
+
+    const first = draft.draft(pressed)
+    await vi.waitFor(() => expect(readAgain).toHaveBeenCalled())
+    await draft.draft({ ...pressed, id: 8 })
+    expect(draft.drafting.value).toBe(7)
+    came(true)
+    await first
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(readAgain).toHaveBeenCalledTimes(1)
+    expect(draft.drafting.value).toBeNull()
   })
 })

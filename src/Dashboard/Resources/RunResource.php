@@ -8,9 +8,9 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Queued\Config;
+use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Skills\Loads;
-use NeuroMomentum\Plexus\Support\Options;
-use NeuroMomentum\Plexus\Support\PositiveInt;
 
 /**
  * A run as the dashboard shows it. Read, never written; and what is stored is data, not a shape to trust: a run's
@@ -60,11 +60,11 @@ final class RunResource
      */
     public static function readsExpired(Run $run): bool
     {
-        if ($run->status === 'failed') {
-            return $run->failure === 'expired';
+        if ($run->status === RunStatus::FAILED) {
+            return $run->failure === RunFailure::EXPIRED;
         }
 
-        return $run->status === 'queued'
+        return $run->status === RunStatus::QUEUED
             && $run->started_at !== null
             && $run->started_at->lessThanOrEqualTo(now()->subMinutes(Config::expireMinutes()));
     }
@@ -80,7 +80,7 @@ final class RunResource
         $allowed = self::turnsAllowed($run->version->graph);
         $abandoned = self::abandoned($run);
         // Being played: running, and not for longer than a run is let run. An abandoned run says no time at work.
-        $played = $run->status === 'running' && ! $abandoned;
+        $played = $run->status === RunStatus::RUNNING && ! $abandoned;
 
         return $this->summary($run) + [
             'finished_at' => EvaluationResource::date($run->finished_at),
@@ -102,11 +102,11 @@ final class RunResource
             'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played))->all(),
             'queued_at' => EvaluationResource::date($run->queued_at),
             // Until when a waiting run may wait: the rule of `Run::inQueue()`, said as a time.
-            'expires_at' => $run->status === 'queued' && $run->started_at !== null
+            'expires_at' => $run->status === RunStatus::QUEUED && $run->started_at !== null
                 ? EvaluationResource::date($run->started_at->copy()->addMinutes(Config::expireMinutes()))
                 : null,
             // What closing it would store; a run already closed carries it in `error`.
-            'expired_error' => $run->status === 'queued' && self::readsExpired($run) ? Run::expiredSentence() : null,
+            'expired_error' => $run->status === RunStatus::QUEUED && self::readsExpired($run) ? Run::expiredSentence() : null,
             // How long a run being played has run so far, by the server's clock, so a page need not trust its own.
             'running_ms' => $played ? self::since($run->started_at) : null,
             'abandoned' => $abandoned,
@@ -209,13 +209,11 @@ final class RunResource
 
     /**
      * Whether a run reads as abandoned: still running, but started the abandoned minutes ago or more, by the rule of
-     * `Run::scopeInFlight()` and the server's clock. No worker plays it any more; nothing is written to its row.
+     * `Run::readsAbandoned()` and the server's clock. No worker plays it any more; nothing is written to its row.
      */
     private static function abandoned(Run $run): bool
     {
-        return $run->status === 'running'
-            && $run->started_at !== null
-            && $run->started_at->lessThanOrEqualTo(now()->subMinutes(PositiveInt::of(app(Options::class)->get('abandoned_minutes')) ?? 15));
+        return $run->readsAbandoned();
     }
 
     /** The milliseconds from a time to now, by the server's clock: never less than nothing, and null for no time. */

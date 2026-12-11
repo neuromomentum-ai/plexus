@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode } from '../types'
+import { BUILT_IN_TYPES } from './builtIn'
 
 export type { GraphEdge, GraphNode }
 
@@ -110,19 +111,7 @@ export function portOf(node: Pick<GraphNode, 'ports'>, id: string | null | undef
   return index < 0 ? null : (node.ports[index] ?? null)
 }
 
-const WORDS = new Map([
-  ['trigger.chat', 'Chat trigger'],
-  ['trigger.manual', 'Manual trigger'],
-  ['trigger.schedule', 'Schedule trigger'],
-  ['trigger.webhook', 'Webhook trigger'],
-  ['agent', 'Agent'],
-  ['classify', 'Classify'],
-  ['condition', 'Condition'],
-  ['guard', 'Guard'],
-  ['judge', 'Judge'],
-  ['tool', 'Tool'],
-  ['output', 'Output'],
-])
+const WORDS = new Map(BUILT_IN_TYPES.map((row) => [row.type, row.words]))
 
 /** A built-in type in words; any other as stored. */
 export function typeWords(type: string): string {

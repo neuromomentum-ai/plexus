@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\EvaluationComparison;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
+use NeuroMomentum\Plexus\Evaluation\PlayMark;
+use NeuroMomentum\Plexus\Evaluation\PlayResult;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Run;
@@ -54,7 +57,7 @@ final class EvaluationResource
             'limit_usd' => $evaluation->limit_usd === null ? null : self::cents($evaluation->limit_usd),
             'ended_because' => $evaluation->ended_because,
             // Read, never closed: a reading writes nothing, and the next start or replay closes it.
-            'abandoned' => $evaluation->status === 'running' && ($abandoned ?? $evaluation->isAbandoned()),
+            'abandoned' => $evaluation->status === EvaluationStatus::RUNNING && ($abandoned ?? $evaluation->isAbandoned()),
         ];
     }
 
@@ -84,20 +87,15 @@ final class EvaluationResource
             return $found;
         }
 
-        $rows = EvaluationResult::query()->whereIn('evaluation_id', $ids)->whereNotNull('overruled_at')
-            ->get(['evaluation_id', 'case_id', 'run_index', 'overruled_by', 'overruled_at', 'overrule_note'])
-            ->sort(fn (EvaluationResult $a, EvaluationResult $b) => strcmp($a->case_id, $b->case_id) ?: $a->run_index <=> $b->run_index);
+        $rows = EvaluationResult::inPlayOrder(EvaluationResult::query()->whereIn('evaluation_id', $ids)->whereNotNull('overruled_at')
+            ->get(['evaluation_id', 'case_id', 'run_index', 'overruled_by', 'overruled_at', 'overrule_note']));
 
         foreach ($rows->groupBy('evaluation_id') as $id => $overrules) {
             $found[(int) $id] = [
                 'overruled' => $overrules->count(),
-                'overrules' => $overrules->take(self::OVERRULES)->map(fn (EvaluationResult $result) => [
-                    'case_id' => $result->case_id,
-                    'run_index' => $result->run_index,
-                    'by' => $result->overruled_by,
-                    'at' => self::date($result->overruled_at),
-                    'note' => $result->overrule_note,
-                ])->values()->all(),
+                // The date written as the resources write dates, in its place among the keys.
+                'overrules' => $overrules->take(self::OVERRULES)
+                    ->map(fn (EvaluationResult $result) => [...$result->overrule(), 'at' => self::date($result->overruled_at)])->values()->all(),
             ];
         }
 
@@ -191,7 +189,7 @@ final class EvaluationResource
     {
         $running = [];
         foreach ($evaluations as $evaluation) {
-            if ($evaluation->status === 'running') {
+            if ($evaluation->status === EvaluationStatus::RUNNING) {
                 $running[] = $evaluation->getKey();
             }
         }
@@ -246,7 +244,7 @@ final class EvaluationResource
             'missing' => $due === null ? null : self::missing($evaluation, $results->all()),
             // Of a pass with overrules, whether it would have passed without them; null for any other, and while the
             // flow's cases do not read here (a check they use throwing among the reasons), as there is no set to weigh by.
-            'stands_without_overrules' => $evaluation->status === 'passed' && $summary['overruled'] > 0
+            'stands_without_overrules' => $evaluation->status === EvaluationStatus::PASSED && $summary['overruled'] > 0
                 && $evaluation->flow !== null && (new StoredCases(app(Registry::class)))->readable($evaluation->flow)
                 ? $evaluation->standsWithoutOverrules($evaluation->flow) : null,
             'against' => $before === null ? null : EvaluationComparison::between($before, $evaluation),
@@ -261,7 +259,7 @@ final class EvaluationResource
 
     private static function ended(Evaluation $evaluation): bool
     {
-        return in_array($evaluation->status, ['passed', 'failed'], true);
+        return in_array($evaluation->status, EvaluationStatus::JUDGED, true);
     }
 
     /**
@@ -291,7 +289,7 @@ final class EvaluationResource
     {
         $standing = [];
         foreach ($results as $result) {
-            if ($result->result !== 'error') {
+            if ($result->result !== PlayResult::ERROR) {
                 $standing[$result->case_id."\0".$result->run_index] = true;
             }
         }
@@ -330,7 +328,7 @@ final class EvaluationResource
             ->with('version:id,number')
             ->select(['id', 'version_id', 'status', 'finished_at'])
             ->where('flow_id', $evaluation->flow_id)
-            ->whereIn('status', ['passed', 'failed'])
+            ->whereIn('status', EvaluationStatus::JUDGED)
             ->whereNotNull('finished_at')
             ->where('id', '!=', $evaluation->getKey())
             ->orderByDesc('finished_at')->orderByDesc('id')
@@ -493,11 +491,11 @@ final class EvaluationResource
     private static function mark(EvaluationResult $result): string
     {
         return match (true) {
-            $result->overruled_at !== null => 'overruled',
-            $result->result === 'pass' => 'passed',
-            $result->result === 'error' => 'error',
-            (bool) $result->checks_passed => 'judge',
-            default => 'check',
+            $result->overruled_at !== null => PlayMark::OVERRULED,
+            $result->result === PlayResult::PASS => PlayMark::PASSED,
+            $result->result === PlayResult::ERROR => PlayMark::ERROR,
+            (bool) $result->checks_passed => PlayMark::JUDGE,
+            default => PlayMark::CHECK,
         };
     }
 
@@ -554,7 +552,7 @@ final class EvaluationResource
             $cases[] = [
                 'case_id' => (string) $id,
                 'group' => $plays[0]->group,
-                'passed' => count(array_filter($plays, fn (EvaluationResult $play) => $play->result === 'pass' || $play->overruled_at !== null)),
+                'passed' => count(array_filter($plays, fn (EvaluationResult $play) => $play->result === PlayResult::PASS || $play->overruled_at !== null)),
                 'plays' => array_map(fn (EvaluationResult $play) => [
                     'result_id' => $play->getKey(),
                     'run_index' => $play->run_index,

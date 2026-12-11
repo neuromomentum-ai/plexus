@@ -1,0 +1,22 @@
+/** A built-in node type: its name, its words, the group the palette puts it in and the one line that says what it does. */
+export interface BuiltInType {
+  type: string
+  words: string
+  group: string
+  line: string
+}
+
+/** The built-in node types, in the palette's order: its groups in order, and each group's types in order. */
+export const BUILT_IN_TYPES: readonly BuiltInType[] = [
+  { type: 'agent', words: 'Agent', group: 'A model decides', line: 'Answers a message' },
+  { type: 'classify', words: 'Classify', group: 'A model decides', line: 'Picks one label' },
+  { type: 'judge', words: 'Judge', group: 'A model decides', line: 'Checks a reply' },
+  { type: 'condition', words: 'Condition', group: 'Code decides', line: "Routes on the run's data" },
+  { type: 'guard', words: 'Guard', group: 'Code decides', line: 'Checks or rewrites text' },
+  { type: 'tool', words: 'Tool', group: 'Code decides', line: "Calls your app's tool" },
+  { type: 'trigger.chat', words: 'Chat trigger', group: 'Start and end', line: 'A message starts a run' },
+  { type: 'trigger.manual', words: 'Manual trigger', group: 'Start and end', line: 'A run started by hand' },
+  { type: 'trigger.schedule', words: 'Schedule trigger', group: 'Start and end', line: 'Times set on the flow start a run' },
+  { type: 'trigger.webhook', words: 'Webhook trigger', group: 'Start and end', line: 'A call from another service starts a run' },
+  { type: 'output', words: 'Output', group: 'Start and end', line: 'Ends with a reply' },
+]

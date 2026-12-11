@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Evaluating;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Evaluation;
 
 /**
@@ -96,7 +97,7 @@ class EvaluatingController
 
     private function evaluation(string $id): ?Evaluation
     {
-        return ctype_digit($id) && strlen($id) <= 18 ? Evaluation::query()->find((int) $id) : null;
+        return AddressId::reads($id) ? Evaluation::query()->find((int) $id) : null;
     }
 
     private function missing(): JsonResponse

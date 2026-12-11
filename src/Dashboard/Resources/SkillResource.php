@@ -4,10 +4,11 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Skills\LibrarySkill;
+use NeuroMomentum\Plexus\Support\Lengths;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\ToolDescriptions;
 use NeuroMomentum\Plexus\VersionCopies;
 
@@ -22,7 +23,7 @@ use NeuroMomentum\Plexus\VersionCopies;
 final class SkillResource
 {
     /** The most bytes of a name a skill's address carries: what one segment of a path holds on most filesystems. */
-    public const LONGEST = 255;
+    public const LONGEST = Lengths::LINE;
 
     /**
      * What each listed name's holders come to, once read: the versions, the flows (by id, with the flow's name) and
@@ -141,7 +142,7 @@ final class SkillResource
     private static function paths(): array
     {
         $named = [];
-        foreach (array_filter((array) config('plexus.skills.paths', []), 'is_string') as $path) {
+        foreach (array_filter(PlexusConfig::skillPaths(), 'is_string') as $path) {
             $shown = self::shown(Library::text(rtrim($path, '/') ?: $path));
             $real = realpath($path);
             $named[$real === false ? "shown:{$shown}" : "real:{$real}"] ??= $shown;
@@ -230,7 +231,7 @@ final class SkillResource
     /** The query of the copies of one kind, joined to their versions and (inner) to their flows. */
     private function joined(): Builder
     {
-        return DB::connection(config('plexus.connection'))->table(VersionCopies::TABLE)
+        return PlexusConfig::db()->table(VersionCopies::TABLE)
             ->join('plexus_versions', 'plexus_versions.id', '=', VersionCopies::TABLE.'.version_id')
             ->join('plexus_flows', 'plexus_flows.id', '=', 'plexus_versions.flow_id')
             ->where(VersionCopies::TABLE.'.kind', VersionCopies::SKILL);

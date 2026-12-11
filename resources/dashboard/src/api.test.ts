@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiUrl, get, patch, post, postKeyed, postRaw, put, remove, UnreadAnswer } from './api'
+import { ApiError, apiUrl, failureOf, get, patch, post, postKeyed, postRaw, put, remove, UnreadAnswer } from './api'
 import { resetConfig } from './config'
 
 function setPath(path: string): void {
@@ -393,4 +393,13 @@ describe('patch', () => {
     expect(init).toMatchObject({ method: 'PATCH', credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': 'a+b/c==' } })
     expect(JSON.parse(init!.body as string)).toEqual({ off: true })
   })
+})
+
+// Fails without: one reading of a failure, the 26 places of "error instanceof ApiError ? X(error.status, error.body) : X(0, null)".
+it('reads a refusal as its status and body, and anything else as no answer', () => {
+  expect(failureOf(new ApiError(422, 'The name is taken.', { message: 'm' }))).toEqual({ status: 422, body: { message: 'm' } })
+  expect(failureOf(new ApiError(500))).toEqual({ status: 500, body: null })
+  expect(failureOf(new UnreadAnswer(200))).toEqual({ status: 0, body: null })
+  expect(failureOf(new TypeError('Failed to fetch'))).toEqual({ status: 0, body: null })
+  expect(failureOf(new DOMException('The operation was aborted.', 'AbortError'))).toEqual({ status: 0, body: null })
 })

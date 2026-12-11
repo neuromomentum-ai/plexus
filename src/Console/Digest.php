@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Mail\Digest as DigestMail;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 class Digest extends Command
 {
@@ -27,8 +28,8 @@ class Digest extends Command
             return self::FAILURE;
         }
 
-        $perMail = (int) config('plexus.digest.per_mail');
-        $mails = (int) config('plexus.digest.mails');
+        $perMail = PlexusConfig::digestPerMail();
+        $mails = PlexusConfig::digestMails();
         if ($perMail < 1 || $mails < 1) {
             $this->line('The digest settings per_mail and mails must each be at least 1.');
 

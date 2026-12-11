@@ -1,7 +1,10 @@
+import { ref, type Ref } from 'vue'
 import { overruledWords, standsWords } from '../evaluation'
+import { VERSION_STATE } from '../evaluations/names'
 import { day } from '../format'
 import { pageWordsOf } from '../graph/words'
-import type { DocumentsAgainst, PassedBy } from '../types'
+import { focusHeading } from '../navigation'
+import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
 
 const FAILED = 'The version could not be activated.'
@@ -90,12 +93,12 @@ export function unopenedWords(version: { number: number; state: string } | null,
     return 'You may no longer activate a version.'
   }
 
-  return version.state === 'active' ? `Version ${version.number} is already active.` : (why ?? '')
+  return version.state === VERSION_STATE.active ? `Version ${version.number} is already active.` : (why ?? '')
 }
 
 /** Whether the read made before the question took the Activate button away, and a keyboard's focus with it. */
 export function activateGone(version: { state: string } | null, may: boolean): boolean {
-  return version === null || !may || version.state === 'active'
+  return version === null || !may || version.state === VERSION_STATE.active
 }
 
 const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
@@ -113,4 +116,118 @@ export function refusalLines(status: number, body: unknown): string[] {
   const message = typeof found.message === 'string' && found.message !== '' ? found.message : FAILED
 
   return [message, ...sentences(found.notes), ...pageWordsOf(sentences(found.problems))]
+}
+
+/** What the page read again says of the version pressed; null when the page has nothing to show (its list is gone). */
+export interface ActivateRead {
+  version: { id: number; number: number; state: string; passed_by: PassedBy | null; documents?: DocumentsAgainst } | null
+  may: boolean
+  why: string | null
+  flow: string
+  active: number | null
+}
+
+/**
+ * Activate, for the canvas and the list of versions: reads again before the dialog opens; a version by then active, or
+ * no longer to be activated, opens nothing and is said; a read that failed is said; the heading takes the focus where
+ * the pressed button went, and after an activation.
+ */
+export function useActivate(given: {
+  readAgain: () => Promise<boolean>
+  read: (pressed: { id: number; number: number }) => ActivateRead | null
+  open: (version: NonNullable<ActivateRead['version']>, flow: string, active: number | null) => void
+}): {
+  /** What the page says of an activation; '' when nothing. */
+  activated: Ref<string>
+  /** The number of the version whose card shows those words, or null. */
+  saidOn: Ref<number | null>
+  reading: Ref<boolean>
+  activate(pressed: { id: number; number: number }, why: string | null): Promise<void>
+  wasActivated(answer: ActivatedVersion): Promise<void>
+  /** Takes back what was said (another version, an edit, a file imported). */
+  forget(): void
+} {
+  /**
+   * What the page says of an activation: that a version was activated, or why the question was not asked. Another
+   * activation starting takes it back, as does what the page takes it back for.
+   */
+  const activated = ref('')
+  /**
+   * The number of the version whose card shows those words to the eye, where its button was pressed; null when no card
+   * does, as when the words are a reason that already stands beside the button.
+   */
+  const saidOn = ref<number | null>(null)
+  /** Whether the page is being read for Activate: a second press meanwhile opens nothing more. */
+  const reading = ref(false)
+
+  /**
+   * The page is read again first: it may be hours old, and the dialog names the version that answers now. When the
+   * version is by then the active one, or may no longer be activated, nothing opens and the page says why; where that
+   * took the button away, the version's card says it in the button's place and the focus it held goes to the page's
+   * heading. When the page could not be read again, nothing opens and the card says so; the button stays, with its focus.
+   */
+  async function activate(pressed: { id: number; number: number }, why: string | null): Promise<void> {
+    if (reading.value || why !== null) {
+      return
+    }
+
+    // Taken back as another activation starts: a refusal must not stand under it, and the same words said again are heard again.
+    activated.value = ''
+    saidOn.value = null
+    reading.value = true
+
+    let came: boolean
+
+    try {
+      came = await given.readAgain()
+    } finally {
+      reading.value = false
+    }
+
+    // Not the page as it was left: what it shows may be hours old, so no question is asked of it.
+    if (!came) {
+      activated.value = VERSIONS_UNREAD
+      saidOn.value = pressed.number
+
+      return
+    }
+
+    const read = given.read(pressed)
+
+    if (read === null) {
+      return
+    }
+
+    const words = unopenedWords(read.version, read.may, read.why)
+
+    if (read.version === null || words !== '') {
+      const gone = activateGone(read.version, read.may)
+      activated.value = words
+      saidOn.value = gone ? pressed.number : null
+
+      // The focus goes to the page's heading when the button that held it is gone.
+      if (gone) {
+        await focusHeading()
+      }
+
+      return
+    }
+
+    given.open(read.version, read.flow, read.active)
+  }
+
+  /** The page is read again, then the activation is said, and the focus goes to the page's heading. */
+  async function wasActivated(answer: ActivatedVersion): Promise<void> {
+    await given.readAgain()
+    activated.value = activatedWords(answer.version.number, answer.notes)
+    saidOn.value = answer.version.number
+    await focusHeading()
+  }
+
+  function forget(): void {
+    activated.value = ''
+    saidOn.value = null
+  }
+
+  return { activated, saidOn, reading, activate, wasActivated, forget }
 }

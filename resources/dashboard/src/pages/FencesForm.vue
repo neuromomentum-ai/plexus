@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, nextTick, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, put } from '../api'
+import { failureOf, put } from '../api'
 import PageState from '../components/PageState.vue'
 import { borderOf, errorClass } from '../components/fields/style'
 import { afterReadAgain, FENCE_WORDS, fencesOutcome, newLimit, REASONS, toForm, toSettings, type FencesForm, type FencesOutcome, type LimitForm } from '../fences/form'
@@ -195,7 +195,8 @@ async function submit(): Promise<void> {
   try {
     said = fencesOutcome(200, await put<unknown>(`flows/${encodeURIComponent(props.slug)}/fences`, { fences: toSettings(form.value, read.value), stamp: stamp.value }))
   } catch (error) {
-    said = error instanceof ApiError ? fencesOutcome(error.status, error.body) : fencesOutcome(0, null)
+    const fault = failureOf(error)
+    said = fencesOutcome(fault.status, fault.body)
   }
 
   busy.value = false
@@ -231,11 +232,7 @@ async function readAgain(): Promise<void> {
     return
   }
 
-  const main = document.querySelector('main')
-
-  if (main !== null) {
-    await focusHeading(main)
-  }
+  await focusHeading()
 }
 
 const labelClass = 'font-semibold'

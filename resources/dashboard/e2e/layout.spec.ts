@@ -8,8 +8,9 @@ declare const Buffer: { from(data: string, encoding: 'utf8'): Uint8Array }
 // How each page uses the width and height of its window, against the demo's seeded database
 // (workbench/database/seeders/DemoSeeder.php). The file's requests are those of one who may only view; the tests that
 // say otherwise (`extraHTTPHeaders: {}`, or the arranger's header) open `editable` as one who may edit or arrange and
-// change nothing that is stored, since its nodes are all placed and nothing is saved. So no test here stores an
-// arrangement of a graph or a version: graph.spec.ts and editing.spec.ts own what one who may change stores.
+// change nothing that is stored, since its nodes are all placed and nothing is saved, or a Versions page, which stores
+// nothing by being opened. So no test here stores an arrangement of a graph or a version: graph.spec.ts and
+// editing.spec.ts own what one who may change stores.
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
 
@@ -2161,3 +2162,40 @@ for (const width of [768, 1024, 1280, 1920, 2560]) {
     })
   })
 }
+
+// Fails without: `html:has(dialog:modal) { overflow: hidden }` in styles.css. Before it the rule named two dialogs by their
+// class, and behind every other a wheel over the backdrop scrolled the page (watched: scrollY 0 to 300 behind this one).
+test.describe('behind a modal dialog, in a window of 375 by 240 that neither the page nor the dialog fits', () => {
+  // One who may edit, for one who may only view is given no "Import a flow file". This is the Versions page, which has no
+  // canvas and so stores no arrangement by being opened; the dialog sends nothing until a file is chosen, and none is.
+  test.use({ extraHTTPHeaders: {}, viewport: { width: 375, height: 240 } })
+
+  test('the page does not scroll under a wheel over the backdrop, the dialog scrolls inside, and Cancel gives the page its scrolling back', async ({ page }) => {
+    await page.goto('/plexus/flows/decide/versions')
+    await page.getByRole('button', { name: 'Import a flow file', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Import a flow file' })
+    await expect(dialog).toBeVisible()
+
+    // There is something to scroll, behind the dialog and inside it.
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), 'the page is taller than the window').toBeGreaterThan(200)
+    expect(await dialog.evaluate((element) => element.scrollHeight - element.clientHeight), 'the dialog is taller than its box').toBeGreaterThan(20)
+    const before = await page.evaluate(() => window.scrollY)
+
+    // A wheel over the backdrop: (4, 4) is outside the dialog's box, which starts 16 px in. Without the rule it scrolls the
+    // page; with it, it scrolls nothing, the dialog neither (watched: its scrollTop stays 0).
+    await page.mouse.move(4, 4)
+    await page.mouse.wheel(0, 300)
+    // Then a wheel inside the dialog, which is the one that scrolls it: once it has, the first wheel has had its time too.
+    const inside = await box(dialog)
+    await page.mouse.move(inside.x + inside.width / 2, inside.y + inside.height / 2)
+    await page.mouse.wheel(0, 100)
+    await expect.poll(() => dialog.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => window.scrollY), 'the page behind stayed where it was').toBe(before)
+
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.mouse.move(4, 4)
+    await page.mouse.wheel(0, 300)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before)
+  })
+})

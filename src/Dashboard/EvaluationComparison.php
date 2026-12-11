@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Dashboard;
 use Carbon\CarbonInterface;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\Compare;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Models\Evaluation;
 
 /**
@@ -81,7 +82,7 @@ final class EvaluationComparison
         return Evaluation::query()
             ->with('version:id,number')
             ->where('flow_id', $evaluation->flow_id)
-            ->whereIn('status', ['passed', 'failed'])
+            ->whereIn('status', EvaluationStatus::JUDGED)
             ->whereNotNull('finished_at')
             ->where('finished_at', '<=', $started)
             ->where('id', '!=', $evaluation->getKey())

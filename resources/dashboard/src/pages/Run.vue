@@ -12,6 +12,7 @@ import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import { duration, elapsed, refusalWords, statusWord, unendedWords, usd } from '../format'
 import { failureWords } from '../runs/failures'
+import { RUN_STATUS } from '../runs/names'
 import { atWork, into, visits } from '../graph/live'
 import { firstStepOf, graphFor, visitedSentence } from '../graph/map'
 import { route } from '../graph/route'
@@ -60,7 +61,7 @@ const steps = computed(() => run.value?.steps ?? [])
 const unendedLine = computed(() => {
   const read = run.value
 
-  if (read === null || read.status !== 'running') {
+  if (read === null || read.status !== RUN_STATUS.running) {
     return read === null ? '' : (unendedWords(read.status) ?? '')
   }
 
@@ -89,7 +90,7 @@ function counted(ms: number | null | undefined): number | null {
 }
 
 const workingMs = computed(() => counted(working.value?.running_ms))
-const runSoFar = computed(() => (run.value?.status === 'running' ? counted(run.value.running_ms) : null))
+const runSoFar = computed(() => (run.value?.status === RUN_STATUS.running ? counted(run.value.running_ms) : null))
 
 /** The text of what was asked or answered, whole from the stored value; the summary's copy is cut. */
 function wordsOf(stored: unknown, fallback: string | null): string | null {
@@ -196,7 +197,7 @@ const leftBy = (step: RunStep) => (step === last.value && step.type === 'output'
 const stepCost = (step: RunStep) => (step.cost_usd === null && !calls(step) ? '' : usd(step.cost_usd))
 
 const stepsTitle = computed(
-  () => `The route, ${steps.value.length.toLocaleString('en-US')} ${steps.value.length === 1 ? 'step' : 'steps'}${run.value?.status === 'running' ? ' so far' : ''}`,
+  () => `The route, ${steps.value.length.toLocaleString('en-US')} ${steps.value.length === 1 ? 'step' : 'steps'}${run.value?.status === RUN_STATUS.running ? ' so far' : ''}`,
 )
 
 const kind = (step: RunStep) =>
@@ -271,10 +272,10 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 
         <div v-else-if="unendedWords(run.status) !== null" class="flex flex-col gap-1.5">
           <p class="m-0 text-muted">{{ unendedLine }}</p>
-          <p v-if="run.status === 'queued'" class="m-0 text-muted">{{ waitingWords(run) }}</p>
+          <p v-if="run.status === RUN_STATUS.queued" class="m-0 text-muted">{{ waitingWords(run) }}</p>
         </div>
 
-        <div v-else-if="run.status === 'failed'" class="flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">
+        <div v-else-if="run.status === RUN_STATUS.failed" class="flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">
           <h2 class="m-0 text-[13px] font-semibold leading-[18px]">
             Failed<template v-if="run.failure">: {{ failureWords(run.failure) }} (<span class="font-mono font-medium text-muted">{{ run.failure }}</span>)</template>
           </h2>
@@ -282,7 +283,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           <p v-else class="m-0">No error was recorded.</p>
         </div>
 
-        <div v-else-if="run.status === 'refused'" class="flex flex-col gap-1.5">
+        <div v-else-if="run.status === RUN_STATUS.refused" class="flex flex-col gap-1.5">
           <h2 :class="heading">
             Refused<template v-if="run.failure">: {{ failureWords(run.failure) }} (<span class="font-mono font-medium text-muted">{{ run.failure }}</span>)</template>
           </h2>

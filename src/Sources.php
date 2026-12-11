@@ -3,7 +3,7 @@
 namespace NeuroMomentum\Plexus;
 
 use Illuminate\Support\Facades\Cache;
-use NeuroMomentum\Plexus\Support\PositiveInt;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
  * What the host's registered sources give now, for the dashboard: each source is asked at most once for as long as
@@ -37,7 +37,7 @@ final class Sources
     /** What the cache holds for the source, or what it is asked and the cache then holds, for the seconds set. */
     private function kept(string $source): ?array
     {
-        $seconds = PositiveInt::of(config('plexus.source_cache_seconds'));
+        $seconds = PlexusConfig::sourceCacheSeconds();
         if ($seconds === null) {
             return $this->ask($source);
         }

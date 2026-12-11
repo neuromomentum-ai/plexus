@@ -24,6 +24,7 @@ use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Redaction\CallbackRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /** The package's one entry point; the facade is this class. */
 class Plexus
@@ -236,7 +237,7 @@ class Plexus
         // The time limit is for a run a thread triggers: someone is waiting on it.
         $limit = $thread === null ? null : $flow->setting('time_limit');
         $deadline = fn () => $limit === null ? null : microtime(true) + $limit;
-        $trigger = $thread === null ? 'manual' : 'chat';
+        $trigger = $thread === null ? StartedBy::MANUAL : StartedBy::CHAT;
         $attributes = ['caller' => $caller, 'tag' => $tag];
         $budgeted = $flow->setting('budget') !== null;
 
@@ -253,16 +254,7 @@ class Plexus
                 : fn () => $this->interpreter->run($version, $input, $thread, $trigger, $deadline(), $attributes, $budgeted),
         );
         if ($admitted instanceof Refusal) {
-            $refused = new Run([
-                'flow_id' => $flow->getKey(),
-                'version_id' => $version->getKey(),
-                'thread_id' => $thread?->getKey(),
-                'caller' => $caller,
-                'tag' => $tag,
-                'status' => 'refused',
-                'failure' => $admitted->reason,
-                'output' => ['text' => $admitted->text],
-            ]);
+            $refused = Run::refusedUnsaved(Run::refusedColumns($flow, $version, $thread, $trigger, $caller, $tag, $input, $admitted));
 
             // On a thread the refused turn is kept as an entry, so the conversation reads whole. The refusal is the
             // answer all the same: an entry that cannot be written is reported, never thrown.
@@ -411,6 +403,6 @@ class Plexus
      */
     public function queue(string $flow, array $input, ?string $caller = null, ?string $tag = null, ?string $key = null): Run
     {
-        return app(QueuedRuns::class)->ask($this->flow($flow), $input, 'manual', $caller, $tag, $key);
+        return app(QueuedRuns::class)->ask($this->flow($flow), $input, StartedBy::MANUAL, $caller, $tag, $key);
     }
 }

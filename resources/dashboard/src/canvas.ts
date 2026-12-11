@@ -1,5 +1,6 @@
 /** The canvas page's words and first choices, apart from the page so each is tested alone. */
 import { overruledWords, STILL_ACTIVE } from './evaluation'
+import { EVALUATION_STATUS } from './evaluations/names'
 import { count, shortHash, stateWord } from './format'
 import type { CheckState } from './graph/check'
 import { compare, drawable } from './graph/shape'
@@ -35,9 +36,9 @@ export function standing(
 ): string {
   const active = version.flow.active_version
   const line = active === null ? 'No version is active yet.' : active.id === version.id ? 'This is the active version.' : `Version ${active.number} is active.`
-  const answers = active !== null && active.evaluation?.status === 'failed' ? ` It ${STILL_ACTIVE}` : ''
+  const answers = active !== null && active.evaluation?.status === EVALUATION_STATUS.failed ? ` It ${STILL_ACTIVE}` : ''
   const evaluation = version.evaluation ?? null
-  const overruled = evaluation !== null && evaluation.status === 'passed' && evaluation.overruled > 0 ? ` This version's evaluation passed, with ${overruledWords(evaluation.overruled)}.` : ''
+  const overruled = evaluation !== null && evaluation.status === EVALUATION_STATUS.passed && evaluation.overruled > 0 ? ` This version's evaluation passed, with ${overruledWords(evaluation.overruled)}.` : ''
 
   const documents = documentsLines(version.documents).map((sentence) => ` ${sentence}`).join('')
   const skills = heldSkillsLines(version.held_skills).map((sentence) => ` ${sentence.text}`).join('')

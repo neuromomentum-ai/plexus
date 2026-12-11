@@ -2,9 +2,11 @@
 
 namespace NeuroMomentum\Plexus\Console;
 
+use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Database\Eloquent\Builder;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
@@ -16,7 +18,9 @@ use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\PositiveInt;
 
 class Prune extends Command
@@ -30,39 +34,66 @@ class Prune extends Command
     public function handle(Registry $registry): int
     {
         // Only a database that has run the queued migration can hold a run a queue made; one that has not is swept as it was.
-        $queued = Schema::connection(config('plexus.connection'))->hasColumn('plexus_runs', 'queued_at');
+        $queued = PlexusConfig::schema()->hasColumn('plexus_runs', 'queued_at');
 
-        // A value that is not a positive whole number is no setting: retention keeps everything, the quiet time is 15 minutes.
-        $quiet = PositiveInt::of(app(Options::class)->get('abandoned_minutes')) ?? 15;
+        $this->closeAbandonedRuns($queued);
+        $this->expireWaitingRuns($queued);
+        $this->closeAbandonedEvaluations();
 
+        $line = $this->retentionLine();
+        if ($line === null) {
+            return self::SUCCESS;
+        }
+
+        $messages = $this->deleteRuns($line);
+
+        // Each flow's stored cases are read once for the run, and the marks, the flows kept whole and the evaluations
+        // kept are all decided under that read: read again, a check that throws only some of the time could say a set
+        // reads for one decision and not for the next, and a failure kept by none of them would go.
+        $reads = $this->readCases($registry);
+
+        $this->settleMarks($line, $reads);
+        $this->deleteEvaluations($line, $reads);
+        $this->deleteMessages($line, $messages);
+        $entried = $this->deleteEntries($line);
+        $this->deleteThreads($line, $entried);
+
+        return self::SUCCESS;
+    }
+
+    /** Closes the runs left running, and says how many. */
+    private function closeAbandonedRuns(bool $queued): void
+    {
         // First, so that a run abandoned long ago is closed and then, if old enough, deleted in the same sweep.
         $abandoned = Run::query()
-            ->where('status', 'running')
-            ->where('started_at', '<', now()->subMinutes($quiet))
+            ->abandoned()
             ->when($queued, fn ($query) => $query->whereNull('queued_at'))
-            ->update([
-                'status' => 'failed',
-                'failure' => 'limit',
-                'error' => Run::ABANDONED,
-                'finished_at' => now(),
-            ]);
+            ->update(Run::abandonedEnding());
         if ($queued) {
             // What a queue made is closed one by one: whoever's write ends the row raises the event, and a job that
             // ends it first is left its ending.
             $abandoned += $this->sweep(
-                Run::query()->where('status', 'running')->where('started_at', '<', now()->subMinutes($quiet))->whereNotNull('queued_at'),
-                fn (Run $run) => $run->close(['status' => 'failed', 'failure' => 'limit', 'error' => Run::ABANDONED, 'finished_at' => now()], 'running'),
+                Run::query()->abandoned()->whereNotNull('queued_at'),
+                fn (Run $run) => $run->close(Run::abandonedEnding(), RunStatus::RUNNING),
             );
         }
         $this->line("Marked {$abandoned} abandoned run(s).");
+    }
 
+    /** Closes the queued runs no job came for, or says the sweep is left out until the migrations are run. */
+    private function expireWaitingRuns(bool $queued): void
+    {
         if ($queued) {
             $expired = $this->sweep(Run::query()->expired(), fn (Run $run) => $run->expire());
             $this->line("Marked {$expired} expired run(s).");
         } else {
             $this->line('Left out the sweep of queued runs until the migrations are run.');
         }
+    }
 
+    /** Closes the evaluations left running, and says how many. */
+    private function closeAbandonedEvaluations(): void
+    {
         // What makes an evaluation abandoned is the model's to say. Half played, it is an error.
         // Each is closed by its own line, the longer of the minutes and its worker's timeout, and says it.
         $evaluations = 0;
@@ -70,7 +101,12 @@ class Prune extends Command
             $evaluations += $evaluation->closeAbandoned() ? 1 : 0;
         }
         $this->line("Marked {$evaluations} abandoned evaluation(s).");
+    }
 
+    /** The line older than which rows go; null when retention keeps everything, after saying why when a value is set. */
+    private function retentionLine(): ?CarbonInterface
+    {
+        // A value that is not a positive whole number is no setting: retention keeps everything.
         $setting = app(Options::class)->get('retention_days');
         $days = PositiveInt::of($setting);
         if ($days === null) {
@@ -78,11 +114,15 @@ class Prune extends Command
                 $this->line('Kept everything: retention_days is not a positive whole number. Set it to null to keep everything on purpose.');
             }
 
-            return self::SUCCESS;
+            return null;
         }
 
-        $line = now()->subDays($days);
+        return now()->subDays($days);
+    }
 
+    /** Deletes the runs older than the line with their steps and messages; returns the messages deleted with them. */
+    private function deleteRuns(CarbonInterface $line): int
+    {
         // Steps and messages go first, a chunk of runs at a time, because a database may have no cascading foreign
         // key. A run's messages go by the run, not by their own time, so its question and its answer go together.
         $runs = 0;
@@ -98,23 +138,32 @@ class Prune extends Command
         $this->line("Deleted {$runs} run(s) with their steps.");
         $this->line("{$undigested} of them had not been digested.");
 
+        return $messages;
+    }
+
+    /** A fresh query of the evaluations older than the line. */
+    private function aged(CarbonInterface $line): Builder
+    {
         // An evaluation ages from when it last ended, the order the latest counting one is found by, so what decides
         // a version's mark is what is kept longest: by its start, a replayed failure would go before the pass it took.
-        $aged = fn () => Evaluation::query()->where(fn ($query) => $query
+        return Evaluation::query()->where(fn ($query) => $query
             ->where('finished_at', '<', $line)
             ->orWhere(fn ($query) => $query->whereNull('finished_at')->where('resumed_at', '<', $line))
             ->orWhere(fn ($query) => $query->whereNull('finished_at')->whereNull('resumed_at')->where('started_at', '<', $line)));
+    }
 
-        // Each flow's stored cases are read once for the run, and the marks, the flows kept whole and the evaluations
-        // kept are all decided under that read: read again, a check that throws only some of the time could say a set
-        // reads for one decision and not for the next, and a failure kept by none of them would go.
-        $reads = $this->readCases($registry);
-
+    /**
+     * Puts each version an aged evaluation belongs to in line with its evaluations, and says how many marks moved.
+     *
+     * @param  array<int, array{0: Flow, 1: array{0: ?CaseSet, 1: ?list<string>}}>  $reads
+     */
+    private function settleMarks(CarbonInterface $line, array $reads): void
+    {
         // Before any goes, each version one of them belongs to is put in line with its evaluations, so a mark left
         // stale by a failure never settled is taken while that failure is still here to take it.
         // The versions whose stored mark moved are counted: a mark given, taken, or moved to another evaluation.
         $changed = 0;
-        Version::query()->whereIn('id', $aged()->select('version_id'))->each(function (Version $version) use (&$changed, $reads) {
+        Version::query()->whereIn('id', $this->aged($line)->select('version_id'))->each(function (Version $version) use (&$changed, $reads) {
             $before = [$version->getRawOriginal('passed_at'), $version->getRawOriginal('evaluation')];
             $read = $reads[(int) $version->flow_id] ?? null;
             $read === null ? $version->reconcile() : $version->reconcileUnder(...$read);
@@ -123,7 +172,15 @@ class Prune extends Command
             }
         });
         $this->line("Changed the mark of {$changed} version(s).");
+    }
 
+    /**
+     * Deletes the aged evaluations no mark, overrule or active version keeps, with their results.
+     *
+     * @param  array<int, array{0: Flow, 1: array{0: ?CaseSet, 1: ?list<string>}}>  $reads
+     */
+    private function deleteEvaluations(CarbonInterface $line, array $reads): void
+    {
         // Results first, for the same reason as steps. The runs and threads an evaluation made are ordinary rows.
         // An evaluation a version's mark names is kept at any age: it is that version's pass, which the next
         // evaluation is compared with and an export carries. So is one a person overruled a play of, and the latest
@@ -145,22 +202,31 @@ class Prune extends Command
         ]));
         $evaluations = 0;
         do {
-            $ids = $aged()->whereNotIn('id', $marked)->whereNotIn('flow_id', $kept)->limit(self::CHUNK)->pluck('id');
+            $ids = $this->aged($line)->whereNotIn('id', $marked)->whereNotIn('flow_id', $kept)->limit(self::CHUNK)->pluck('id');
             EvaluationResult::query()->whereIn('evaluation_id', $ids)->delete();
             $evaluations += Evaluation::query()->whereIn('id', $ids)->delete();
         } while ($ids->isNotEmpty());
         $this->line("Deleted {$evaluations} evaluation(s) with their results.");
+    }
 
+    /** Deletes the messages older than the line that have no run, and says how many went with the runs' too. */
+    private function deleteMessages(CarbonInterface $line, int $withRuns): void
+    {
+        $messages = $withRuns;
         // A message that has lost its run (or never had one) goes by its own time. One whose run_id names no run is
         // such a message too: a database with no enforced foreign key can hold it.
         $messages += $this->deleteInChunks(Message::query()->where('created_at', '<', $line)->where(fn ($query) => $query
             ->whereNull('run_id')
             ->orWhereNotExists(fn ($runs) => $runs->from((new Run)->getTable())->whereColumn((new Run)->getTable().'.id', (new Message)->getTable().'.run_id'))));
         $this->line("Deleted {$messages} message(s).");
+    }
 
+    /** Deletes the thread entries older than the line; answers whether the table is there. */
+    private function deleteEntries(CarbonInterface $line): bool
+    {
         // An entry of a thread goes by its own time, before the thread is judged. A database that has not run the
         // entries' migration holds none, and a thread is judged by its runs and messages as it was.
-        $entried = Schema::connection(config('plexus.connection'))->hasTable('plexus_thread_entries');
+        $entried = PlexusConfig::schema()->hasTable('plexus_thread_entries');
         if ($entried) {
             $entries = $this->deleteInChunks(ThreadEntry::query()->where('created_at', '<', $line));
             $this->line("Deleted {$entries} entry(ies).");
@@ -168,14 +234,17 @@ class Prune extends Command
             $this->line('Left out the entries until the migrations are run.');
         }
 
+        return $entried;
+    }
+
+    /** Deletes the threads older than the line that hold nothing more. */
+    private function deleteThreads(CarbonInterface $line, bool $entried): void
+    {
         // A thread that still holds a run, a message or an entry is a conversation somebody may come back to, however old its row.
         $threads = $this->deleteInChunks(
             Thread::query()->where('created_at', '<', $line)->whereDoesntHave('runs')->whereDoesntHave('messages')->when($entried, fn ($query) => $query->whereDoesntHave('entries')),
-            'id',
         );
         $this->line("Deleted {$threads} thread(s).");
-
-        return self::SUCCESS;
     }
 
     /**
@@ -272,7 +341,7 @@ class Prune extends Command
             ->pluck('evaluation_id')->all();
         $ids = array_values(array_unique(array_map('intval', [...$standing, ...$withdrawn])));
 
-        $passed = Evaluation::query()->whereIn('id', $ids)->where('status', 'passed')->select('version_id');
+        $passed = Evaluation::query()->whereIn('id', $ids)->where('status', EvaluationStatus::PASSED)->select('version_id');
         $latest = Version::query()->whereIn('id', $passed)->get()
             ->map(fn (Version $version) => $this->latestCounting($version, $reads)?->getKey())
             ->filter()->all();
@@ -289,7 +358,7 @@ class Prune extends Command
      */
     private function endedLaterOnAReplacedSet(array $overruled): array
     {
-        $passes = Evaluation::query()->whereIn('id', $overruled)->where('status', 'passed')->whereNotNull('finished_at')
+        $passes = Evaluation::query()->whereIn('id', $overruled)->where('status', EvaluationStatus::PASSED)->whereNotNull('finished_at')
             ->get(['id', 'flow_id', 'version_id', 'version_hash', 'cases_hash', 'finished_at']);
         $current = Flow::query()->whereIn('id', $passes->pluck('flow_id')->unique()->values())->pluck('cases_hash', 'id');
 
@@ -300,7 +369,7 @@ class Prune extends Command
                 continue;
             }
             $later = Evaluation::query()->where('version_id', $pass->version_id)->where('version_hash', $pass->version_hash)
-                ->where('cases_hash', $pass->cases_hash)->whereIn('status', ['passed', 'failed'])
+                ->where('cases_hash', $pass->cases_hash)->whereIn('status', EvaluationStatus::JUDGED)
                 ->whereNotNull('finished_at')->where('finished_at', '>=', $pass->finished_at)->pluck('id');
             array_push($kept, ...$later->map(fn ($id) => (int) $id)->all());
         }
@@ -322,12 +391,12 @@ class Prune extends Command
             ->filter()->values()->all();
     }
 
-    private function deleteInChunks($query, string $key = 'id'): int
+    private function deleteInChunks($query): int
     {
         $total = 0;
         do {
-            $ids = (clone $query)->limit(self::CHUNK)->pluck($key);
-            $total += $ids->isEmpty() ? 0 : $query->getModel()->newQuery()->whereIn($key, $ids)->delete();
+            $ids = (clone $query)->limit(self::CHUNK)->pluck('id');
+            $total += $ids->isEmpty() ? 0 : $query->getModel()->newQuery()->whereIn('id', $ids)->delete();
         } while ($ids->isNotEmpty());
 
         return $total;

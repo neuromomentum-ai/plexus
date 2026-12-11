@@ -71,11 +71,7 @@ async function deleted(name: string): Promise<void> {
   await reload(true)
   await nextTick()
 
-  const main = document.querySelector('main')
-
-  if (main !== null) {
-    await focusHeading(main)
-  }
+  await focusHeading()
 }
 </script>
 

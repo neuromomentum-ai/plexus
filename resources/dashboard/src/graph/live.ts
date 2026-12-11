@@ -1,4 +1,5 @@
 import { edgeKey, type GraphEdge } from './shape'
+import { RUN_STATUS } from '../runs/names'
 
 /** What a page needs of a step to tell the one at work. */
 export type LiveStep = {
@@ -18,7 +19,7 @@ export type LiveStep = {
 export function atWork<S extends LiveStep>(status: string, steps: readonly S[]): S | null {
   const last = steps.at(-1)
 
-  if (status !== 'running' || last === undefined) {
+  if (status !== RUN_STATUS.running || last === undefined) {
     return null
   }
 

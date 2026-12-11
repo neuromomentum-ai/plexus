@@ -10,7 +10,11 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 class Interpreter
 {
@@ -27,7 +31,7 @@ class Interpreter
      *
      * @throws \InvalidArgumentException for an evaluation's run on a thread no evaluation made, before anything is stored
      */
-    public function run(Version $version, array $input, ?Thread $thread = null, string $trigger = 'manual', ?float $deadline = null, array $attributes = [], bool $budgeted = false): Run
+    public function run(Version $version, array $input, ?Thread $thread = null, string $trigger = StartedBy::MANUAL, ?float $deadline = null, array $attributes = [], bool $budgeted = false): Run
     {
         $started = hrtime(true);
         $run = $this->begin($version, $input, $thread, $trigger, $attributes);
@@ -42,10 +46,10 @@ class Interpreter
      *
      * @throws \InvalidArgumentException as run() does, before anything is stored
      */
-    public function begin(Version $version, array $input, ?Thread $thread = null, string $trigger = 'manual', array $attributes = []): Run
+    public function begin(Version $version, array $input, ?Thread $thread = null, string $trigger = StartedBy::MANUAL, array $attributes = []): Run
     {
         // The run writes its two messages to the thread: an evaluation's must never land in a user's conversation.
-        if ($trigger === 'evaluation' && $thread !== null && ! isset($thread->meta['evaluation'])) {
+        if ($trigger === StartedBy::EVALUATION && $thread !== null && ! isset($thread->meta['evaluation'])) {
             throw new \InvalidArgumentException('An evaluation plays only on a thread it made itself.');
         }
 
@@ -54,7 +58,7 @@ class Interpreter
             'version_id' => $version->getKey(),
             'thread_id' => $thread?->getKey(),
             'triggered_by' => $trigger,
-            'status' => 'running',
+            'status' => RunStatus::RUNNING,
             'input' => $input,
             'started_at' => now(),
         ]);
@@ -107,10 +111,10 @@ class Interpreter
 
             while ($current !== null) {
                 if ($sequence >= $max) {
-                    return $this->fail($run, "The run did not end within {$max} steps.", $costs, $started, 'limit', $stored);
+                    return $this->fail($run, "The run did not end within {$max} steps.", $costs, $started, RunFailure::LIMIT, $stored);
                 }
                 if ($deadline !== null && microtime(true) >= $deadline) {
-                    return $this->fail($run, 'The run did not end in time.', $costs, $started, 'limit', $stored);
+                    return $this->fail($run, 'The run did not end in time.', $costs, $started, RunFailure::LIMIT, $stored);
                 }
 
                 $node = $graph->node($current);
@@ -131,7 +135,7 @@ class Interpreter
                     $message = $error::class.': '.$error->getMessage();
                     // A model call that failed may still have been billed; budgets must see what it spent.
                     $usage = $error instanceof AgentFailed ? $error->usage : null;
-                    $failure = $error instanceof AgentFailed ? $error->kind : 'node';
+                    $failure = $error instanceof AgentFailed ? $error->kind : RunFailure::NODE;
                     $step->update($this->stored($context->taken(), $message) + ['failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
 
                     return $this->fail($run, $message, $costs, $started, $failure, $stored);
@@ -139,9 +143,9 @@ class Interpreter
 
                 if ($budgeted && $outcome->usage !== null && Prices::cost($outcome->usage) === null) {
                     $message = "A model call could not be priced: {$outcome->usage->model}.";
-                    $step->update($this->stored($context->taken(), $message) + ['failure' => 'node', 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($outcome->usage, $costs));
+                    $step->update($this->stored($context->taken(), $message) + ['failure' => RunFailure::NODE, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($outcome->usage, $costs));
 
-                    return $this->fail($run, $message, $costs, $started, 'node', $stored);
+                    return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored);
                 }
 
                 $step->update($this->stored($context->taken()) + [
@@ -168,7 +172,7 @@ class Interpreter
             try {
                 DB::connection($run->getConnectionName())->transaction(function () use ($run, $output, $costs, $started, $thread, $input, $stored, &$written) {
                     $written = $this->end($run, [
-                        'status' => 'done',
+                        'status' => RunStatus::DONE,
                         'output' => $output,
                         'cost_usd' => $costs === [] ? null : array_sum($costs),
                         'finished_at' => now(),
@@ -188,14 +192,14 @@ class Interpreter
 
             return $written;
         } catch (\Throwable $error) {
-            return $this->fail($run, $error::class.': '.$error->getMessage(), $costs, $started, 'node', $stored);
+            return $this->fail($run, $error::class.': '.$error->getMessage(), $costs, $started, RunFailure::NODE, $stored);
         }
     }
 
     private function fail(Run $run, string $error, array $costs, int $started, string $failure, bool $stored): bool
     {
         return $this->end($run, [
-            'status' => 'failed',
+            'status' => RunStatus::FAILED,
             'error' => $error,
             'failure' => $failure,
             'cost_usd' => $costs === [] ? null : array_sum($costs),
@@ -208,7 +212,7 @@ class Interpreter
     private function end(Run $run, array $ending, bool $stored): bool
     {
         if ($stored) {
-            return $run->close($ending, 'running');
+            return $run->close($ending, RunStatus::RUNNING);
         }
 
         $run->update($ending);
@@ -231,7 +235,7 @@ class Interpreter
         $input = $given === [] ? null : $given;
         $errorColumn = fn (?string $value) => $error === null ? [] : ['error' => $value];
 
-        if (! filter_var(config('plexus.redact_steps', false), FILTER_VALIDATE_BOOL)) {
+        if (! PlexusConfig::redactSteps()) {
             return ['input' => $input] + $errorColumn($error);
         }
 

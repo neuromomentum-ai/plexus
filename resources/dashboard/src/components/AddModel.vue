@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
-import { ApiError, patch, post } from '../api'
+import { failureOf, patch, post } from '../api'
 import { addBody, changeBody, modelForm, modelPath, outcomeOf, PRICE_KEYS, problemLines, SETTINGS, type ModelForm, type Outcome } from '../settings/page'
 import type { CatalogEntry, ProviderStatus } from '../types'
 import { borderOf } from './fields/style'
+import { DIALOG_CLASS, useModal } from './modal'
 
 /**
  * The dialog of a model of the catalog, J2: "Add a model" with its id, provider, four prices and whether it is the default
@@ -16,15 +17,13 @@ const props = defineProps<{ providers: ProviderStatus[]; stamp: string }>()
 const emit = defineEmits<{ saved: [words: string]; stale: [sentence: string] }>()
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const modal = useModal()
 // The dialog's contents exist only while it is open, so each opening starts from the model's fields and no sentences.
-const shown = ref(false)
+const { dialog, shown, busy, dismiss } = modal
+const alertBox = ref<HTMLElement | null>(null)
 const editing = ref<CatalogEntry | null>(null)
 const form = ref<ModelForm>(modelForm(null))
 const outcome = ref<Outcome | null>(null)
-const busy = ref(false)
-let opener: Element | null = null
 
 /** The providers to choose from, the one the model names kept when config/ai.php does not name it. */
 const choices = computed(() => {
@@ -40,17 +39,12 @@ const said = computed(() => (outcome.value === null ? [] : lines.value.length > 
 const invalid = (field: string) => (outcome.value?.fields[field] !== undefined ? 'true' : undefined)
 
 async function open(model: CatalogEntry | null = null): Promise<void> {
-  opener = document.activeElement
   editing.value = model
   const provider = props.providers.find((one) => one.default)?.name ?? props.providers[0]?.name ?? ''
   form.value = modelForm(model, provider)
   outcome.value = null
-  busy.value = false
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
   // The id when a model is added; its provider when one is edited, whose id is not changed.
-  document.getElementById(`${ids}-${model === null ? 'model' : 'provider'}`)?.focus()
+  await modal.show(() => document.getElementById(`${ids}-${model === null ? 'model' : 'provider'}`))
 }
 
 function typed(field: string): void {
@@ -58,39 +52,6 @@ function typed(field: string): void {
     const fields = { ...outcome.value.fields }
     delete fields[field]
     outcome.value = { ...outcome.value, fields }
-  }
-}
-
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (busy.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    dialog.value?.close()
   }
 }
 
@@ -109,13 +70,14 @@ async function submit(): Promise<void> {
       : patch(modelPath(model.model), { ...changeBody(model, form.value), stamp: props.stamp }))
     result = outcomeOf(200, null)
   } catch (error) {
-    result = error instanceof ApiError ? outcomeOf(error.status, error.body) : outcomeOf(0, null)
+    const fault = failureOf(error)
+    result = outcomeOf(fault.status, fault.body)
   }
 
   busy.value = false
 
   if (result.saved) {
-    dialog.value?.close()
+    modal.close()
     emit('saved', model === null ? SETTINGS.modelAdded(form.value.model.trim()) : SETTINGS.modelSaved(model.model))
 
     return
@@ -125,7 +87,7 @@ async function submit(): Promise<void> {
 
   if (result.stale) {
     // The page offers "Read them again"; the dialog's fields would be saved over what another saved.
-    dialog.value?.close()
+    modal.close()
     emit('stale', result.alert ?? SETTINGS.stale)
 
     return
@@ -146,10 +108,10 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
 <template>
   <dialog
     ref="dialog"
-    class="m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),512px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.45)]"
+    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),512px)]']"
     :aria-labelledby="`${ids}-heading`"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-6 max-sm:p-4" novalidate @submit.prevent="submit">
       <div class="flex flex-col gap-1">

@@ -1,0 +1,43 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Unit;
+
+use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
+use PHPUnit\Framework\TestCase;
+
+// Fails without: each name equal to the word a row in production already holds; a host reads these columns as strings.
+final class RunNamesTest extends TestCase
+{
+    public function test_a_runs_status_is_the_word_its_row_holds(): void
+    {
+        $this->assertSame('queued', RunStatus::QUEUED);
+        $this->assertSame('running', RunStatus::RUNNING);
+        $this->assertSame('done', RunStatus::DONE);
+        $this->assertSame('failed', RunStatus::FAILED);
+        $this->assertSame('refused', RunStatus::REFUSED);
+        $this->assertSame(['queued', 'running', 'done', 'failed', 'refused'], RunStatus::ALL);
+        $this->assertSame(['failed', 'refused'], RunStatus::UNWELL);
+    }
+
+    public function test_a_runs_failure_is_the_word_its_row_holds(): void
+    {
+        $this->assertSame('limit', RunFailure::LIMIT);
+        $this->assertSame('expired', RunFailure::EXPIRED);
+        $this->assertSame('node', RunFailure::NODE);
+        $this->assertSame('queue', RunFailure::QUEUE);
+    }
+
+    public function test_a_runs_kind_of_start_is_the_word_its_row_holds(): void
+    {
+        $this->assertSame('manual', StartedBy::MANUAL);
+        $this->assertSame('chat', StartedBy::CHAT);
+        $this->assertSame('schedule', StartedBy::SCHEDULE);
+        $this->assertSame('webhook', StartedBy::WEBHOOK);
+        $this->assertSame('evaluation', StartedBy::EVALUATION);
+        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook'], StartedBy::ALL);
+        $this->assertSame(['manual', 'schedule', 'webhook'], StartedBy::QUEUED);
+        $this->assertSame(['schedule', 'webhook'], StartedBy::UNATTENDED);
+    }
+}

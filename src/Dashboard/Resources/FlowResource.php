@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 
 /**
  * A flow as the dashboard shows it. A read never writes, and what this application cannot run is told, not
@@ -123,7 +124,7 @@ final class FlowResource
 
         $rows = Run::query()
             ->whereIn('flow_id', $flowIds)
-            ->selectRaw("flow_id, triggered_by, count(*) as total, coalesce(sum(case when status = 'failed' then 1 else 0 end), 0) as failed")
+            ->selectRaw("flow_id, triggered_by, count(*) as total, coalesce(sum(case when status = '".RunStatus::FAILED."' then 1 else 0 end), 0) as failed")
             ->groupBy('flow_id', 'triggered_by')->orderBy('flow_id')->orderBy('triggered_by')
             ->toBase()->get();
 

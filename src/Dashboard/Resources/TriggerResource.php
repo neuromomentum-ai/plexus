@@ -16,6 +16,7 @@ use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\NextTimes;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PositiveInt;
 
@@ -197,7 +198,7 @@ final class TriggerResource
         $callers = array_map(fn (array $entry) => Schedules::caller($entry['name']), $entries);
         $rows = Run::query()
             ->whereIn('id', Run::query()
-                ->where('flow_id', $flow->getKey())->where('triggered_by', 'schedule')->whereIn('caller', $callers)
+                ->where('flow_id', $flow->getKey())->where('triggered_by', StartedBy::SCHEDULE)->whereIn('caller', $callers)
                 ->groupBy('caller')->selectRaw('max(id)'))
             ->select(['id', 'status', 'failure', 'caller', 'queued_at', 'started_at', 'cost_usd'])
             ->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')])

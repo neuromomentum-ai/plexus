@@ -1,5 +1,6 @@
 import type { ResourceState } from '../resource'
 import type { ConversationAnswer, ConversationTurn, EntryTurn, RunTurn, ThreadHead } from '../types'
+import { RUN_STATUS } from '../runs/names'
 import {
   ADDED_BY_THE_APPLICATION,
   entryHead,
@@ -191,7 +192,7 @@ function asked(turn: ConversationTurn): Bubble[] {
 }
 
 function ofRun(turn: RunTurn): Bubble[] {
-  const failed = turn.status === 'failed'
+  const failed = turn.status === RUN_STATUS.failed
   const meta = runMeta(turn)
 
   return [

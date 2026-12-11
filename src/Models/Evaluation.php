@@ -8,13 +8,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Evaluation\Gate;
+use NeuroMomentum\Plexus\Evaluation\PlayResult;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Options;
-use NeuroMomentum\Plexus\Support\PositiveInt;
 
 /** One play of a flow's cases against one version: what was played, by hash, and how it ended. */
 class Evaluation extends Model
@@ -55,7 +56,7 @@ class Evaluation extends Model
     /** The minutes without a result after which an evaluation may be abandoned: abandoned_minutes, 15 when it is not a positive whole number. */
     public static function abandonedMinutes(): int
     {
-        return PositiveInt::of(app(Options::class)->get('abandoned_minutes')) ?? 15;
+        return app(Options::class)->abandonedMinutes();
     }
 
     /**
@@ -92,7 +93,7 @@ class Evaluation extends Model
 
         // A flow whose play may take longer than the minutes has a later line of its own.
         $longer = [];
-        $running = static::query()->where('status', 'running')->select('flow_id');
+        $running = static::query()->where('status', EvaluationStatus::RUNNING)->select('flow_id');
         foreach (Flow::query()->whereIn('id', $running)->get() as $flow) {
             $line = self::lineFor($flow);
             if ($line > $base) {
@@ -107,7 +108,7 @@ class Evaluation extends Model
                 ->whereDoesntHave('results', fn ($results) => $results->where('created_at', '>=', $line));
         };
 
-        $query->where('status', 'running')->where(function ($query) use ($longer, $quiet, $base) {
+        $query->where('status', EvaluationStatus::RUNNING)->where(function ($query) use ($longer, $quiet, $base) {
             $query->where(fn ($query) => $query->whereNotIn('flow_id', array_keys($longer))->where($quiet($base)));
             foreach ($longer as $flowId => $line) {
                 $query->orWhere(fn ($query) => $query->where('flow_id', $flowId)->where($quiet($line)));
@@ -128,7 +129,7 @@ class Evaluation extends Model
     public function closeAbandoned(): bool
     {
         $closed = static::query()->whereKey($this->getKey())->abandoned()->update([
-            'status' => 'error',
+            'status' => EvaluationStatus::ERROR,
             'finished_at' => now(),
             'ended_because' => self::abandonedSentence($this->abandonedAfterSeconds()),
         ]) > 0;
@@ -154,7 +155,7 @@ class Evaluation extends Model
      */
     public function takeTurn(int $turn): bool
     {
-        $taken = static::whereKey($this->getKey())->where('status', 'running')->where('turn', $turn)
+        $taken = static::whereKey($this->getKey())->where('status', EvaluationStatus::RUNNING)->where('turn', $turn)
             ->update(['turn' => $turn + 1]) === 1;
         if ($taken) {
             $this->turn = $turn + 1;
@@ -167,7 +168,7 @@ class Evaluation extends Model
     /** How many results stand: those that did not error, an errored one being a play still owed. */
     public function played(): int
     {
-        return $this->results()->where('result', '!=', 'error')->count();
+        return $this->results()->where('result', '!=', PlayResult::ERROR)->count();
     }
 
     /** How many results the case set asks of this evaluation: its runs of every case. */
@@ -215,7 +216,7 @@ class Evaluation extends Model
      */
     public function whyNotCounted(Version $version): ?string
     {
-        if ($this->status !== 'passed') {
+        if ($this->status !== EvaluationStatus::PASSED) {
             return 'it did not pass';
         }
 
@@ -280,7 +281,7 @@ class Evaluation extends Model
     /** Whether it ended passed or failed: an error, or a row not finished, never counts. */
     private function ended(): bool
     {
-        return in_array($this->status, ['passed', 'failed'], true) && $this->finished_at !== null;
+        return in_array($this->status, EvaluationStatus::JUDGED, true) && $this->finished_at !== null;
     }
 
     /**
@@ -319,7 +320,7 @@ class Evaluation extends Model
         // read once (the candidates are this version's, and a version's flow does not change): read again for each
         // candidate, a check that throws only some of the time could skip the latest one.
         $candidates = static::where('version_id', $version->getKey())
-            ->whereIn('status', ['passed', 'failed'])
+            ->whereIn('status', EvaluationStatus::JUDGED)
             ->whereNotNull('finished_at')
             ->where('version_hash', $version->hash)
             ->where('cases_hash', $flow->cases_hash)
@@ -346,13 +347,13 @@ class Evaluation extends Model
         if ($latest !== null && $latest->is($this)) {
             return $this->settled = $line;
         }
-        if ($this->status !== 'passed') {
+        if ($this->status !== EvaluationStatus::PASSED) {
             return $this->settled = null;
         }
 
         $why = $this->whyNotCounted($version) ?? match (true) {
             $latest === null => 'it has not finished',
-            $latest->status === 'failed' => "a later evaluation of it failed (#{$latest->getKey()})",
+            $latest->status === EvaluationStatus::FAILED => "a later evaluation of it failed (#{$latest->getKey()})",
             default => "a later evaluation of it stands (#{$latest->getKey()})",
         };
 
@@ -373,15 +374,8 @@ class Evaluation extends Model
      */
     public function overrules(): array
     {
-        return $this->results()->whereNotNull('overruled_at')->get(['case_id', 'run_index', 'overruled_by', 'overruled_at', 'overrule_note'])
-            ->sort(fn (EvaluationResult $a, EvaluationResult $b) => strcmp($a->case_id, $b->case_id) ?: $a->run_index <=> $b->run_index)
-            ->map(fn (EvaluationResult $result) => [
-                'case_id' => $result->case_id,
-                'run_index' => $result->run_index,
-                'by' => $result->overruled_by,
-                'at' => $result->overruled_at,
-                'note' => $result->overrule_note,
-            ])->values()->all();
+        return EvaluationResult::inPlayOrder($this->results()->whereNotNull('overruled_at')->get(['case_id', 'run_index', 'overruled_by', 'overruled_at', 'overrule_note']))
+            ->map(fn (EvaluationResult $result) => $result->overrule())->values()->all();
     }
 
     /**
@@ -392,7 +386,7 @@ class Evaluation extends Model
      */
     public function overruledLine(): ?string
     {
-        if ($this->status !== 'passed') {
+        if ($this->status !== EvaluationStatus::PASSED) {
             return null;
         }
 

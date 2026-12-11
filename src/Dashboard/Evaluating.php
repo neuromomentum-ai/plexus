@@ -2,10 +2,10 @@
 
 namespace NeuroMomentum\Plexus\Dashboard;
 
-use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Estimate;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Evaluation\Spending;
 use NeuroMomentum\Plexus\Evaluation\Worker;
@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Lock;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
  * What an evaluation started from the dashboard would play and cost, and why it may not be started: one reading for
@@ -182,10 +183,10 @@ final class Evaluating
      */
     private function alone(int $flowId, int $versionId, ?int $except, string $limit, string $spent, \Closure $then): Evaluation|int|array
     {
-        return DB::connection(config('plexus.connection'))->transaction(function () use ($flowId, $versionId, $except, $limit, $spent, $then) {
+        return PlexusConfig::db()->transaction(function () use ($flowId, $versionId, $except, $limit, $spent, $then) {
             Flow::query()->whereKey($flowId)->sharedLock()->first();
             Version::query()->whereKey($versionId)->lockForUpdate()->first();
-            $running = Evaluation::where('version_id', $versionId)->where('status', 'running');
+            $running = Evaluation::where('version_id', $versionId)->where('status', EvaluationStatus::RUNNING);
             foreach ((clone $running)->get() as $evaluation) {
                 $evaluation->closeAbandoned();
             }
@@ -387,7 +388,7 @@ final class Evaluating
      */
     private function playing(int $versionId, ?int $except = null): ?array
     {
-        $running = Evaluation::where('version_id', $versionId)->where('status', 'running')
+        $running = Evaluation::where('version_id', $versionId)->where('status', EvaluationStatus::RUNNING)
             ->when($except !== null, fn ($query) => $query->whereKeyNot($except))
             ->orderBy('id')->get();
         foreach ($running as $evaluation) {

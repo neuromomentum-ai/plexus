@@ -1,5 +1,7 @@
 /** How the dashboard words what it reads: one place, so a number reads the same on every page. */
 
+import { RUN_STATUS, unended } from './runs/names'
+
 export function money(usd: string | number | null): string {
   if (usd === null) {
     return 'no price'
@@ -132,11 +134,11 @@ export function statusWord(status: string, expired = false): string {
 
 /** What a run that has not ended says of itself: that it runs or that it waits on the queue; null of any other. */
 export function unendedWords(status: string): string | null {
-  if (status === 'running') {
+  if (status === RUN_STATUS.running) {
     return 'This run has not finished.'
   }
 
-  return status === 'queued' ? 'This run waits on the queue.' : null
+  return status === RUN_STATUS.queued ? 'This run waits on the queue.' : null
 }
 
 /** What a run's page says of a refusal that was given no words, the same for every reason; the reason itself is said in the page's heading, by the failure map. */
@@ -197,7 +199,7 @@ export function runCost(run: { status: string; cost_usd: string | null; called_m
     return { shown: 'none', hidden: 'no model was called' }
   }
 
-  if (run.status === 'running' || run.status === 'queued') {
+  if (unended(run.status)) {
     return { shown: '', hidden: 'not known yet' }
   }
 

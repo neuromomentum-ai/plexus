@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { ApiError, post, put } from '../api'
+import { ApiError, failureOf, post, put } from '../api'
 import { useLeaving } from '../leaving'
 import { inputOf, modeOf, type InputMode } from '../runInput'
 import { cronFor, cronOf, nextWords, pickedOf, type Picked, type Repeats } from '../schedules/cron'
 import { checkOutcome, type Entry, saveOutcome, scheduleBody, type ScheduleCheck, TIME, withEntry } from '../schedules/write'
 import RunInput from './RunInput.vue'
 import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
+import { DIALOG_CLASS, useModal } from './modal'
 
 /**
  * The form of a time of a flow's schedule, in the pattern of RunNow: a dialog opened by `open()` with the time to edit, or
@@ -45,7 +46,29 @@ const Problems = (given: { lines: string[]; id: string }) =>
 Problems.props = ['lines', 'id']
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal({
+  // Held open while a save is in flight, or while the question stands.
+  reopens: () => busy.value || (edited.value && !closingOk),
+  // Escape when no save is in flight: a question when there are edits.
+  escape: (event) => {
+    if (edited.value) {
+      const again = performance.now() - questionedAt < 250
+      const yes = again ? false : window.confirm(TIME.closeQuestion)
+      questionedAt = performance.now()
+
+      if (!yes) {
+        event.preventDefault()
+
+        return
+      }
+    }
+
+    closingOk = true
+  },
+  closing: stopAsking,
+})
+// The contents exist only while the dialog is open, so each opening starts from what the page read.
+const { dialog, shown, busy } = modal
 const nameInput = ref<HTMLInputElement | null>(null)
 const atInput = ref<HTMLInputElement | null>(null)
 const dayInput = ref<HTMLInputElement | null>(null)
@@ -56,9 +79,6 @@ const alertBox = ref<HTMLElement | null>(null)
 const applicationBox = ref<HTMLElement | null>(null)
 const runInput = ref<InstanceType<typeof RunInput> | null>(null)
 
-// The contents exist only while the dialog is open, so each opening starts from what the page read.
-const shown = ref(false)
-const busy = ref(false)
 const slug = ref('')
 const original = ref<string | null>(null)
 const stored = ref<string | null>(null)
@@ -78,9 +98,10 @@ const alert = ref<string | null>(null)
 /** The host's own sentences, when its check refused the save: said above the fields, under the alert that names them. */
 const application = ref<string[]>([])
 const inputProblem = ref<string | null>(null)
-let opener: Element | null = null
 // Closing the dialog is answered for: confirmed, saved, or nothing to lose.
 let closingOk = false
+/** When the reader last answered the question of closing: Escape in a time field is told to the dialog twice, and is asked once. */
+let questionedAt = Number.NEGATIVE_INFINITY
 
 const snapshot = (): string => JSON.stringify([name.value, picked.value, zone.value, typed.value, on.value])
 const edited = computed(() => shown.value && snapshot() !== openedAs.value)
@@ -270,7 +291,6 @@ const browserZone = (): string => {
 }
 
 async function open(what: { slug: string; entry: Entry | null }): Promise<void> {
-  opener = document.activeElement
   slug.value = what.slug
   original.value = what.entry?.name ?? null
   stored.value = what.entry?.cron ?? null
@@ -288,63 +308,10 @@ async function open(what: { slug: string; entry: Entry | null }): Promise<void> 
   inputProblem.value = null
   checked.value = null
   closingOk = false
-  busy.value = false
   openedAs.value = snapshot()
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  nameInput.value?.focus()
+  await modal.show(() => nameInput.value)
   stopAsking()
   void sendCheck()
-}
-
-/** When the reader last answered the question of closing: Escape in a time field is told to the dialog twice, and is asked once. */
-let questionedAt = Number.NEGATIVE_INFINITY
-
-/** Escape: nothing while a save is in flight, a question when there are edits. */
-function cancel(event: Event): void {
-  if (busy.value) {
-    event.preventDefault()
-
-    return
-  }
-
-  if (edited.value) {
-    const again = performance.now() - questionedAt < 250
-    const yes = again ? false : window.confirm(TIME.closeQuestion)
-    questionedAt = performance.now()
-
-    if (!yes) {
-      event.preventDefault()
-
-      return
-    }
-  }
-
-  closingOk = true
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile is open now, and has nothing to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  // A browser that lets a second Escape through while a save is in flight, or while the question stands: the dialog is held open.
-  if (busy.value || (edited.value && !closingOk)) {
-    dialog.value?.showModal()
-
-    return
-  }
-
-  stopAsking()
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
 }
 
 function dismiss(): void {
@@ -353,7 +320,7 @@ function dismiss(): void {
   }
 
   closingOk = true
-  dialog.value?.close()
+  modal.close()
 }
 
 function focusFirst(): void {
@@ -408,14 +375,15 @@ async function submit(): Promise<void> {
     await put<unknown>(`flows/${encodeURIComponent(slug.value)}/schedules`, scheduleBody(list, props.stamp))
     outcome = saveOutcome(200, { saved: true }, place)
   } catch (error) {
-    outcome = error instanceof ApiError ? saveOutcome(error.status, error.body, place) : saveOutcome(0, null, place)
+    const fault = failureOf(error)
+    outcome = saveOutcome(fault.status, fault.body, place)
   }
 
   busy.value = false
 
   if (outcome.saved) {
     closingOk = true
-    dialog.value?.close()
+    modal.close()
     emit('saved', entry.name)
 
     return
@@ -449,10 +417,11 @@ const helpClass = [noteClass, 'text-muted']
 <template>
   <dialog
     ref="dialog"
-    class="schedule-form m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),496px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="schedule-form"
+    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),496px)]']"
     :aria-labelledby="idOf('heading')"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
       <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ TIME.heading(slug) }}</h2>

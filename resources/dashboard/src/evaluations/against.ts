@@ -1,21 +1,22 @@
 /** The words of "Against another evaluation" and of a version's evaluations, apart from the pages so each is tested alone. */
 import type { EvaluationComparison } from '../types'
+import { EVALUATION_STATUS } from './names'
 
 const figure = (n: number) => n.toLocaleString('en-US')
 
 /** Only an evaluation that ended as passed or failed is compared, or offered to compare with. */
 export function comparable(status: string): boolean {
-  return status === 'passed' || status === 'failed'
+  return status === EVALUATION_STATUS.passed || status === EVALUATION_STATUS.failed
 }
 
 /** A status in words, inside a sentence. A status not known here reads as not passed. */
 export function statusWords(status: string): string {
   switch (status) {
-    case 'passed':
+    case EVALUATION_STATUS.passed:
       return 'passed'
-    case 'error':
+    case EVALUATION_STATUS.error:
       return 'ended in an error'
-    case 'running':
+    case EVALUATION_STATUS.running:
       return 'being played'
     default:
       return 'not passed'
@@ -74,7 +75,7 @@ export function history(evaluations: readonly { id: number; status: string }[], 
   }
 
   const words = evaluations
-    .map((one) => (one.id === abandoned && one.status === 'running' ? 'abandoned' : statusWords(one.status)))
+    .map((one) => (one.id === abandoned && one.status === EVALUATION_STATUS.running ? 'abandoned' : statusWords(one.status)))
     .join(', then ')
 
   return total > evaluations.length

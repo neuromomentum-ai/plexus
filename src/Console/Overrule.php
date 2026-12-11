@@ -62,16 +62,11 @@ class Overrule extends Command
             return self::FAILURE;
         }
 
-        $refusal = $withdraw ? $overruling->whyNotWithdrawn($evaluation, $result) : $overruling->whyNot($evaluation, $result);
-        if ($refusal !== null) {
-            return $this->refuse($refusal, $evaluation, $registry);
-        }
-
         try {
             $outcome = $withdraw ? $overruling->withdraw($evaluation, $result, $by) : $overruling->overrule($evaluation, $result, $by, $note);
         } catch (OverruleRefused $refused) {
-            // Something changed in between: the rules, asked again under the rows' locks, refused it. Any other error
-            // is not a rule's sentence, and is let out.
+            // The rules, asked once under the rows' locks, refused it, and nothing was written. Any other error is not
+            // a rule's sentence, and is let out.
             return $this->refuse($refused->getMessage(), $evaluation, $registry);
         }
 

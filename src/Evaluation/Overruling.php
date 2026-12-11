@@ -3,7 +3,6 @@
 namespace NeuroMomentum\Plexus\Evaluation;
 
 use Illuminate\Database\ConnectionInterface;
-use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\OverruleRefused;
@@ -11,6 +10,9 @@ use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\Lengths;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Versions\VersionState;
 
 /**
  * Setting a judge's flag aside on one play of an evaluation: the rules of it in one place, for plexus:overrule and
@@ -31,10 +33,9 @@ final class Overruling
 
     public const NO_NOTE = "Say why the judge's flag is set aside.";
 
-    public const NOTE_TOO_LONG = 'The note is too long: 2000 characters at most.';
+    public const NOTE_TOO_LONG = 'The note is too long: '.Lengths::NOTE.' characters at most.';
 
-    /** The longest note, in characters. */
-    private const NOTE = 2000;
+    private const STAYS_AN_ERROR = 'The evaluation ended in an error and stays one.';
 
     public function __construct(private readonly Registry $registry) {}
 
@@ -48,7 +49,7 @@ final class Overruling
 
         return match (true) {
             $note === '' => self::NO_NOTE,
-            mb_strlen($note) > self::NOTE => self::NOTE_TOO_LONG,
+            mb_strlen($note) > Lengths::NOTE => self::NOTE_TOO_LONG,
             default => null,
         };
     }
@@ -68,15 +69,15 @@ final class Overruling
     private function asked(Evaluation $evaluation, EvaluationResult $result): array
     {
         $refusal = match (true) {
-            $evaluation->status === 'running' => 'The evaluation is still running; wait until it has finished.',
+            $evaluation->status === EvaluationStatus::RUNNING => 'The evaluation is still running; wait until it has finished.',
             $result->overruled_at !== null => 'That result is already overruled.',
-            $result->result === 'error' => 'That result is an error, and an error is never overruled.',
-            $result->result === 'pass' => 'That result passed; there is nothing to overrule.',
+            $result->result === PlayResult::ERROR => 'That result is an error, and an error is never overruled.',
+            $result->result === PlayResult::PASS => 'That result passed; there is nothing to overrule.',
             ! $result->checks_passed => 'That result failed the case\'s own checks, and only a miss by the judge\'s flag alone may be overruled.',
             // What was imported is what the file said of the version; an overrule made here could never be withdrawn.
             $evaluation->imported => 'This evaluation was played elsewhere: it is not overruled here.',
             // A limit, a stop or an abandonment closed it with plays missing: a gate drawn now would be of half an evaluation.
-            $evaluation->status === 'error' && $evaluation->gate === null => self::NO_GATE,
+            $evaluation->status === EvaluationStatus::ERROR && $evaluation->gate === null => self::NO_GATE,
             default => null,
         };
 
@@ -85,8 +86,8 @@ final class Overruling
 
     /**
      * Overrules the result: it counts as a pass from now, the gate is drawn again and stored with it, and a failed
-     * evaluation that now passes is passed and settles its version. The rules are asked again inside the transaction,
-     * with the result's row locked, so of two overrules of one result at once one is made and the other refused.
+     * evaluation that now passes is passed and settles its version. The rules are asked inside the transaction, with
+     * the result's row locked, whoever asked before, so of two overrules of one result at once one is made and the other refused.
      * The name is shaped as {@see Actor} shapes one (trimmed and cut to the column) and the note is kept trimmed;
      * a name of blanks alone is refused before anything is read; a note {@see whyNotNoted()} refuses is refused after
      * the play's own rules, so a play that may not be overruled says its own sentence first, and before anything is written.
@@ -115,8 +116,8 @@ final class Overruling
             $after = $evaluation->regate($set);
 
             // Only a failed evaluation becomes passed here: an error stays an error, whatever is overruled.
-            $passes = $evaluation->status === 'failed' && $after['passed'];
-            $evaluation->update(['gate' => $after, 'compared' => $this->redrawn($evaluation)] + ($passes ? ['status' => 'passed'] : []));
+            $passes = self::becomes($evaluation->status, false, $after['passed']) !== $evaluation->status;
+            $evaluation->update(['gate' => $after, 'compared' => $this->redrawn($evaluation)] + ($passes ? ['status' => EvaluationStatus::PASSED] : []));
 
             return [$before, $after, $passes];
         });
@@ -139,7 +140,7 @@ final class Overruling
     {
         $refusal = match (true) {
             $result->overruled_at === null => 'That result is not overruled; there is nothing to withdraw.',
-            $evaluation->status === 'running' => 'The evaluation is still running; wait until it has finished.',
+            $evaluation->status === EvaluationStatus::RUNNING => 'The evaluation is still running; wait until it has finished.',
             // Its overrules are part of what was imported, and so of what the file said of the version.
             $evaluation->imported => 'This evaluation was played elsewhere: its overrules came with it and are not withdrawn here.',
             // Asked last, so a withdrawal another rule refuses asks nothing of the schema.
@@ -174,7 +175,7 @@ final class Overruling
      * Withdraws the result's overrule: the overrule goes into the play's history with who withdrew it and when, and the
      * three columns that say it stands are emptied, in one write; the gate is drawn again, a passed evaluation that no
      * longer passes is failed, and its version is settled by the one rule (a passed draft is a draft again; the active
-     * version stays active and needs a new pass once retired). Asked again inside the transaction as overrule() is.
+     * version stays active and needs a new pass once retired). Asked under the lock as overrule() is, whoever asked before.
      * Who withdraws is shaped as overrule() shapes who overrules, and refused in the same way.
      *
      * @return array{before: array, after: array, status: string, changed: bool, settled: ?string, said: string}
@@ -204,9 +205,9 @@ final class Overruling
 
             // Only a passed evaluation becomes failed here: an error stays an error. One closed before its gate was
             // drawn (reopened and stopped after an overrule) keeps no gate: one drawn now would be of half an evaluation.
-            $fails = $evaluation->status === 'passed' && ! $after['passed'];
+            $fails = self::becomes($evaluation->status, true, $after['passed']) !== $evaluation->status;
             $drawn = $evaluation->gate === null ? ['gate' => null] : ['gate' => $after, 'compared' => $this->redrawn($evaluation)];
-            $evaluation->update($drawn + ($fails ? ['status' => 'failed'] : []));
+            $evaluation->update($drawn + ($fails ? ['status' => EvaluationStatus::FAILED] : []));
 
             return [$before, $after, $fails];
         });
@@ -242,11 +243,7 @@ final class Overruling
 
         // As overrule() and withdraw() decide it: only failed and passed turn into each other; an error stays one.
         $status = $evaluation->status;
-        $would = match (true) {
-            ! $withdrawing && $status === 'failed' && $after['passed'] => 'passed',
-            $withdrawing && $status === 'passed' && ! $after['passed'] => 'failed',
-            default => $status,
-        };
+        $would = self::becomes($status, $withdrawing, $after['passed']);
 
         // An evaluation closed before its gate was drawn (reopened and stopped after an overrule) keeps none, as
         // withdraw() leaves it, and none is said: one drawn now would be of half an evaluation.
@@ -256,9 +253,9 @@ final class Overruling
             'before' => $drawn ? $before : null,
             'after' => $drawn ? $after : null,
             'evaluation' => match (true) {
-                $status === 'error' => 'The evaluation ended in an error and stays one.',
+                $status === EvaluationStatus::ERROR => self::STAYS_AN_ERROR,
                 $would !== $status => $withdrawing ? 'The evaluation would no longer pass.' : 'The evaluation would pass.',
-                $status === 'passed' => 'The evaluation would still pass.',
+                $status === EvaluationStatus::PASSED => 'The evaluation would still pass.',
                 default => 'The evaluation would still not pass.',
             },
             'version' => $would === $status ? null : $this->foreseenForVersion($evaluation, $withdrawing),
@@ -285,7 +282,7 @@ final class Overruling
         }
         // As markPassed() gives a mark: only a draft becomes passed; any other version holds the pass and keeps its state.
         if (! $withdrawing) {
-            return $version->state === 'draft'
+            return $version->state === VersionState::DRAFT
                 ? "Version {$version->number} would be marked passed."
                 : "Version {$version->number} would hold a pass, and stays {$version->state}.";
         }
@@ -294,15 +291,28 @@ final class Overruling
         // other (a retired one) keeps its state and loses its pass.
         return match (true) {
             (int) Flow::whereKey($version->flow_id)->value('active_version_id') === (int) $version->getKey() => "Version {$version->number} is the active one: it would stay active, and once retired it would need a new pass.",
-            $version->state === 'passed' => "Version {$version->number} would lose its pass and be a draft again.",
+            $version->state === VersionState::PASSED => "Version {$version->number} would lose its pass and be a draft again.",
             default => "Version {$version->number} would lose its pass.",
+        };
+    }
+
+    /**
+     * The status an evaluation becomes when a play is overruled, or its overrule withdrawn, with $passesAfter its gate
+     * after: only failed and passed turn into each other; an error, or one still running, stays what it is.
+     */
+    private static function becomes(string $status, bool $withdrawing, bool $passesAfter): string
+    {
+        return match (true) {
+            ! $withdrawing && $status === EvaluationStatus::FAILED && $passesAfter => EvaluationStatus::PASSED,
+            $withdrawing && $status === EvaluationStatus::PASSED && ! $passesAfter => EvaluationStatus::FAILED,
+            default => $status,
         };
     }
 
     /** The transaction's connection: the one Plexus's tables are on. */
     private function connection(): ConnectionInterface
     {
-        return DB::connection(config('plexus.connection'));
+        return PlexusConfig::db();
     }
 
     /** The evaluation's row and the result's, locked until the transaction ends and read again: what is decided is what is stored. */
@@ -373,8 +383,8 @@ final class Overruling
         }
 
         return match ($status) {
-            'passed' => 'The evaluation still passes.',
-            'error' => 'The evaluation ended in an error and stays one.',
+            EvaluationStatus::PASSED => 'The evaluation still passes.',
+            EvaluationStatus::ERROR => self::STAYS_AN_ERROR,
             default => 'The evaluation still does not pass.',
         };
     }

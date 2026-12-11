@@ -1,4 +1,5 @@
 import { date, elapsed } from './format'
+import { RUN_STATUS, STARTED_BY, unended } from './runs/names'
 
 /** How often a page of a run that waits or runs reads it again, quietly: as an evaluation's page does. */
 export const POLL_MS = 10_000
@@ -8,12 +9,12 @@ export const RUNNING_POLL_MS = 2_000
 
 /** How often a run's page reads it again: often while it is played, less while it waits or reads as abandoned. */
 export function pollMs(run: { status: string; abandoned?: boolean }): number {
-  return run.status === 'running' && run.abandoned !== true ? RUNNING_POLL_MS : POLL_MS
+  return run.status === RUN_STATUS.running && run.abandoned !== true ? RUNNING_POLL_MS : POLL_MS
 }
 
 /** A run is read again while it waits (and has not run past its minutes) or runs; any other has ended or will never be played. */
 export function readsAgain(run: { status: string; expired: boolean }): boolean {
-  return !run.expired && (run.status === 'queued' || run.status === 'running')
+  return !run.expired && unended(run.status)
 }
 
 /**
@@ -22,7 +23,7 @@ export function readsAgain(run: { status: string; expired: boolean }): boolean {
  * dashboard's own shape (`dashboard:{who}`, as "Run now" names it).
  */
 export function askedBy(triggeredBy: string, caller: string | null): string {
-  if (triggeredBy === 'manual') {
+  if (triggeredBy === STARTED_BY.manual) {
     if (caller === 'dashboard' || caller?.startsWith('dashboard:')) {
       const who = caller.slice('dashboard:'.length)
 
@@ -33,13 +34,13 @@ export function askedBy(triggeredBy: string, caller: string | null): string {
   }
 
   const name = caller === null ? '' : caller.slice(caller.indexOf(':') + 1)
-  const prefix = triggeredBy === 'schedule' ? 'schedule:' : triggeredBy === 'webhook' ? 'hook:' : null
+  const prefix = triggeredBy === STARTED_BY.schedule ? 'schedule:' : triggeredBy === STARTED_BY.webhook ? 'hook:' : null
 
   if (prefix === null || caller === null || !caller.startsWith(prefix) || name === '') {
     return ''
   }
 
-  return triggeredBy === 'schedule' ? `by the schedule ${name}` : `by a call with the token ${name}`
+  return triggeredBy === STARTED_BY.schedule ? `by the schedule ${name}` : `by a call with the token ${name}`
 }
 
 type Asked = { queued_at: string | null; triggered_by: string; caller: string | null }

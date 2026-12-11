@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Evaluation\Spending;
 use NeuroMomentum\Plexus\Hooks\Config as Hooks;
 use NeuroMomentum\Plexus\Models\OptionChange;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
  * The Settings page's reading: the stamp a save sends back, whether the tables are there, what the reader may do, each
@@ -85,7 +86,7 @@ final class SettingsResource
             $source = $this->options->source($key);
             $values[$key] = [
                 'value' => $this->options->get($key),
-                'config' => config("plexus.{$key}"),
+                'config' => PlexusConfig::configured($key),
                 'from' => $source['from'],
                 'at' => $source['at']?->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
                 'actor' => $source['actor'],
@@ -138,8 +139,8 @@ final class SettingsResource
         return [
             'path' => Address::prefix(),
             // The connection Plexus's tables are on: its own, else the application's default.
-            'connection' => config('plexus.connection') ?? config('database.default'),
-            'queue' => ['connection' => config('plexus.queue.connection'), 'name' => config('plexus.queue.name')],
+            'connection' => PlexusConfig::connection() ?? config('database.default'),
+            'queue' => ['connection' => PlexusConfig::queueConnection(), 'name' => PlexusConfig::queueName()],
             'hooks' => ['path' => Hooks::path(), 'max_bytes' => Hooks::maxBytes()],
         ];
     }

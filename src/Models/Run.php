@@ -6,11 +6,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Queued\Config;
+use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Options;
-use NeuroMomentum\Plexus\Support\PositiveInt;
 
 class Run extends Model
 {
@@ -57,8 +60,8 @@ class Run extends Model
      */
     public function scopeUndigested(Builder $query): void
     {
-        $query->where('status', 'done')
-            ->where('triggered_by', '!=', 'evaluation')
+        $query->where('status', RunStatus::DONE)
+            ->where('triggered_by', '!=', StartedBy::EVALUATION)
             ->whereNull('digested_at')
             // The steps table says a step called a model by the model it recorded; a step that did not has none.
             ->whereHas('steps', fn ($steps) => $steps->whereNotNull('model')->reorder());
@@ -67,13 +70,13 @@ class Run extends Model
     /** Runs that wait on the queue and have waited less than the minutes allow: a job may still take them. */
     public function scopeInQueue(Builder $query): void
     {
-        $query->where('status', 'queued')->where('started_at', '>', now()->subMinutes(Config::expireMinutes()));
+        $query->where('status', RunStatus::QUEUED)->where('started_at', '>', now()->subMinutes(Config::expireMinutes()));
     }
 
     /** Runs that wait on the queue and have waited the minutes or more, though nothing has closed them. */
     public function scopeExpired(Builder $query): void
     {
-        $query->where('status', 'queued')->where('started_at', '<=', now()->subMinutes(Config::expireMinutes()));
+        $query->where('status', RunStatus::QUEUED)->where('started_at', '<=', now()->subMinutes(Config::expireMinutes()));
     }
 
     /**
@@ -84,15 +87,35 @@ class Run extends Model
     {
         $query->where(fn (Builder $at) => $at
             ->where(fn (Builder $queued) => $queued->inQueue())
-            ->orWhere(fn (Builder $running) => $running
-                ->where('status', 'running')
-                ->where('started_at', '>', now()->subMinutes(PositiveInt::of(app(Options::class)->get('abandoned_minutes')) ?? 15))));
+            ->orWhere(fn (Builder $running) => $running->atWork()));
+    }
+
+    /** Runs that are playing: running, and started less than the abandoned minutes ago (one started exactly that long ago is not at work). */
+    public function scopeAtWork(Builder $query): void
+    {
+        $query->where('status', RunStatus::RUNNING)
+            ->where('started_at', '>', now()->subMinutes(app(Options::class)->abandonedMinutes()));
+    }
+
+    /** Runs no one is playing: running, and started the abandoned minutes ago or more; the exact complement of atWork() among running runs with a start. */
+    public function scopeAbandoned(Builder $query): void
+    {
+        $query->where('status', RunStatus::RUNNING)
+            ->where('started_at', '<=', now()->subMinutes(app(Options::class)->abandonedMinutes()));
+    }
+
+    /** Whether this run is stored running but was started the abandoned minutes ago or more: no one is playing it now. */
+    public function readsAbandoned(): bool
+    {
+        return $this->status === RunStatus::RUNNING
+            && $this->started_at !== null
+            && $this->started_at->lessThanOrEqualTo(now()->subMinutes(app(Options::class)->abandonedMinutes()));
     }
 
     /** Runs a schedule or a webhook asked for, that no one was watching. */
     public function scopeUnattended(Builder $query): void
     {
-        $query->whereIn('triggered_by', ['schedule', 'webhook']);
+        $query->whereIn('triggered_by', StartedBy::UNATTENDED);
     }
 
     /**
@@ -102,7 +125,7 @@ class Run extends Model
     public function scopeUnwell(Builder $query): void
     {
         $query->where(fn (Builder $at) => $at
-            ->whereIn('status', ['failed', 'refused'])
+            ->whereIn('status', RunStatus::UNWELL)
             ->orWhere(fn (Builder $waited) => $waited->expired()));
     }
 
@@ -114,9 +137,9 @@ class Run extends Model
     public function take(): bool
     {
         $now = now();
-        $taken = static::query()->whereKey($this->getKey())->inQueue()->update(['status' => 'running', 'started_at' => $now]) === 1;
+        $taken = static::query()->whereKey($this->getKey())->inQueue()->update(['status' => RunStatus::RUNNING, 'started_at' => $now]) === 1;
         if ($taken) {
-            $this->status = 'running';
+            $this->status = RunStatus::RUNNING;
             $this->started_at = $now;
             $this->syncOriginalAttributes(['status', 'started_at']);
         }
@@ -127,12 +150,7 @@ class Run extends Model
     /** Closes a run that waited too long, in one conditional update: true when this call closed it, the model then holding the row (as it was, if the row is gone by then). */
     public function expire(): bool
     {
-        $closed = static::query()->whereKey($this->getKey())->expired()->update([
-            'status' => 'failed',
-            'failure' => 'expired',
-            'error' => self::expiredSentence(),
-            'finished_at' => now(),
-        ]) === 1;
+        $closed = static::query()->whereKey($this->getKey())->expired()->update(self::expiredEnding()) === 1;
         // The row is read as close() reads it: one deleted right after the write is gone, and the write was made.
         if ($closed && ($stored = static::query()->useWritePdo()->find($this->getKey())) !== null) {
             $this->setRawAttributes($stored->getAttributes(), true);
@@ -167,6 +185,61 @@ class Run extends Model
         }
 
         return $written;
+    }
+
+    /** What a run closed as abandoned is written with: failed, limit, Run::ABANDONED, finished now. */
+    public static function abandonedEnding(): array
+    {
+        return ['status' => RunStatus::FAILED, 'failure' => RunFailure::LIMIT, 'error' => self::ABANDONED, 'finished_at' => now()];
+    }
+
+    /**
+     * The columns of a run that was asked for and refused, wherever it was refused: whose it is, who asked, how and with
+     * what, and the refusal. No time: a place that keeps one sets it beside these. An array, not a run: a run's own
+     * attributes would hand create() an input already encoded.
+     *
+     * @return array{flow_id: mixed, version_id: mixed, thread_id: mixed, triggered_by: string, caller: ?string, tag: ?string, input: array, status: string, failure: string, output: array{text: string}}
+     */
+    public static function refusedColumns(Flow $flow, Version $version, ?Thread $thread, string $by, ?string $caller, ?string $tag, array $input, Refusal $refusal): array
+    {
+        return [
+            'flow_id' => $flow->getKey(),
+            'version_id' => $version->getKey(),
+            'thread_id' => $thread?->getKey(),
+            'triggered_by' => $by,
+            'caller' => $caller,
+            'tag' => $tag,
+            'input' => $input,
+        ] + self::refusal($refusal);
+    }
+
+    /**
+     * A refused run that is not stored, from its columns. An input that cannot be written as JSON, for whatever reason
+     * its encoding fails, is left out (null), so the refusal is still the answer.
+     */
+    public static function refusedUnsaved(array $columns): self
+    {
+        $run = new self(array_replace($columns, ['input' => null]));
+
+        try {
+            $run->input = $columns['input'];
+        } catch (\Throwable) {
+            // Laravel encodes the input before it assigns it, so an encoding that throws leaves it null.
+        }
+
+        return $run;
+    }
+
+    /** The three columns a refusal writes: status refused, its reason as the failure, its words as the output. */
+    public static function refusal(Refusal $refusal): array
+    {
+        return ['status' => RunStatus::REFUSED, 'failure' => $refusal->reason, 'output' => ['text' => $refusal->text]];
+    }
+
+    /** What a run that waited on the queue too long is written with: failed, expired, its sentence, finished now. */
+    public static function expiredEnding(): array
+    {
+        return ['status' => RunStatus::FAILED, 'failure' => RunFailure::EXPIRED, 'error' => self::expiredSentence(), 'finished_at' => now()];
     }
 
     /** What a run says that waited on the queue for the configured minutes and was closed unplayed. */

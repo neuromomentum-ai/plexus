@@ -2,6 +2,7 @@
 import { nextTick, ref, useId } from 'vue'
 import { remove } from '../api'
 import { deleteBody, deleteFailure, deleteOutcome, deletePath, deleteQuestion, WRITE, type DeleteTarget } from '../knowledge/write'
+import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
  * The question before a base of the library, or one of its documents, is deleted, in the pattern DeleteSkill has. `open()`
@@ -16,71 +17,29 @@ import { deleteBody, deleteFailure, deleteOutcome, deletePath, deleteQuestion, W
 const emit = defineEmits<{ deleted: [target: DeleteTarget]; reread: [] }>()
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal()
+// The contents exist only while the dialog is open, so each opening starts without a refusal.
+const { dialog, shown, busy, dismiss } = modal
 const cancelButton = ref<HTMLButtonElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
-// The contents exist only while the dialog is open, so each opening starts without a refusal.
-const shown = ref(false)
-const busy = ref(false)
 const alert = ref<string | null>(null)
 const stale = ref(false)
 const target = ref<DeleteTarget>({ kind: 'base', name: '', documents: 0, versions: 0, stamp: null })
 const words = ref(deleteQuestion(target.value))
-let opener: Element | null = null
 
 async function open(what: DeleteTarget): Promise<void> {
-  opener = document.activeElement
   target.value = what
   words.value = deleteQuestion(what)
-  busy.value = false
   alert.value = null
   stale.value = false
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  cancelButton.value?.focus()
-}
-
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (busy.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile is open now, and has nothing to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer comes.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    dialog.value?.close()
-  }
+  await modal.show(() => cancelButton.value)
 }
 
 /** After a stale refusal: the dialog closes, giving the focus back, and the page reads what it shows again. */
 function readAgain(): void {
   if (!busy.value) {
     emit('reread')
-    dialog.value?.close()
+    modal.dismiss()
   }
 }
 
@@ -105,8 +64,7 @@ async function submit(): Promise<void> {
   busy.value = false
 
   if (outcome.deleted) {
-    opener = null
-    dialog.value?.close()
+    modal.leave()
     emit('deleted', target.value)
 
     return
@@ -124,11 +82,12 @@ defineExpose({ open })
 <template>
   <dialog
     ref="dialog"
-    class="delete-knowledge m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),480px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="delete-knowledge"
+    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
     :aria-labelledby="`${ids}-heading`"
     :aria-describedby="`${ids}-text`"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ words.heading }}</h2>

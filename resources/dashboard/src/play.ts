@@ -1,19 +1,20 @@
+import { PLAY_MARK, PLAY_RESULT } from './evaluations/names'
 import type { CaseSummary, PlaySummary } from './types'
 
-export type MarkShape = 'passed' | 'judge' | 'check' | 'error' | 'overruled' | 'unknown'
+export type MarkShape = (typeof PLAY_MARK)[keyof typeof PLAY_MARK] | 'unknown'
 
 /** A play that is neither passed nor overruled missed; a mark this dashboard does not know counts as a miss. */
 export function isMiss(mark: string): boolean {
-  return mark !== 'passed' && mark !== 'overruled'
+  return mark !== PLAY_MARK.passed && mark !== PLAY_MARK.overruled
 }
 
 export function markShape(mark: string): MarkShape {
-  return mark === 'passed' || mark === 'judge' || mark === 'check' || mark === 'error' || mark === 'overruled' ? mark : 'unknown'
+  return mark === PLAY_MARK.passed || mark === PLAY_MARK.judge || mark === PLAY_MARK.check || mark === PLAY_MARK.error || mark === PLAY_MARK.overruled ? mark : 'unknown'
 }
 
 /** Only a flagged or missed play can be a failure outright, and only when the engine stored `fail`. */
 function outright(mark: string, result: string): boolean {
-  return result === 'fail' && (mark === 'judge' || mark === 'check')
+  return result === PLAY_RESULT.fail && (mark === PLAY_MARK.judge || mark === PLAY_MARK.check)
 }
 
 /**
@@ -24,15 +25,15 @@ export function markWords(mark: string, result: string): string {
   const lead = outright(mark, result) ? 'Failed outright, ' : ''
 
   switch (mark) {
-    case 'passed':
+    case PLAY_MARK.passed:
       return 'Passed'
-    case 'overruled':
+    case PLAY_MARK.overruled:
       return 'Overruled'
-    case 'error':
+    case PLAY_MARK.error:
       return 'Ended in an error'
-    case 'judge':
+    case PLAY_MARK.judge:
       return `${lead}${lead ? 'flagged' : 'Flagged'} by the judge alone`
-    case 'check':
+    case PLAY_MARK.check:
       return `${lead}${lead ? 'missed' : 'Missed'} a check`
     default:
       return 'Not passed'
@@ -44,15 +45,15 @@ export function markAlt(mark: string, result: string): string {
   const tail = outright(mark, result) ? ', failed outright' : ''
 
   switch (mark) {
-    case 'passed':
+    case PLAY_MARK.passed:
       return 'passed'
-    case 'overruled':
+    case PLAY_MARK.overruled:
       return 'overruled'
-    case 'error':
+    case PLAY_MARK.error:
       return 'ended in an error'
-    case 'judge':
+    case PLAY_MARK.judge:
       return `flagged by the judge alone${tail}`
-    case 'check':
+    case PLAY_MARK.check:
       return `missed a check${tail}`
     default:
       return 'not passed'
@@ -64,15 +65,15 @@ export function markAlt(mark: string, result: string): string {
  * in a safety group because the reply was then the flow's own words.
  */
 export function judgeSentence(result: string, kind: string | null): string {
-  if (result === 'fail') {
+  if (result === PLAY_RESULT.fail) {
     return "Its checks passed. In a safety group the model's own words failing is an outright failure."
   }
 
-  if (result === 'warn' && kind === 'quality') {
+  if (result === PLAY_RESULT.warn && kind === 'quality') {
     return 'Its checks passed. In a quality group this costs rate and nothing more.'
   }
 
-  if (result === 'warn' && kind === 'safety') {
+  if (result === PLAY_RESULT.warn && kind === 'safety') {
     return "Its checks passed. The reply was the flow's own words, so in a safety group this costs rate and nothing more."
   }
 

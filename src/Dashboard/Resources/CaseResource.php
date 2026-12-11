@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
@@ -88,7 +89,7 @@ final class CaseResource
     {
         $version = $flow->activeVersion()->first();
         $evaluation = $version?->passedBy();
-        if ($version === null || $evaluation === null || $evaluation->status !== 'passed') {
+        if ($version === null || $evaluation === null || $evaluation->status !== EvaluationStatus::PASSED) {
             return null;
         }
 

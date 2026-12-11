@@ -14,6 +14,7 @@ import {
   settles,
   spentLine,
   STORED,
+  TONE_INK,
   standsWords,
   endWords,
   stillSaid,
@@ -683,5 +684,11 @@ describe('readsOn', () => {
     expect(readsOn(at(15, '0.150000'), at(14, '0.140000'), 4)).toBe(true)
     expect(readsOn(at(15, '0.150000'), at(14, '0.140000'), 5)).toBe(false)
     expect(readsOn(at(15, '0.150000'), null, 5)).toBe(false)
+  })
+})
+
+describe('TONE_INK', () => {
+  it('inks each tone of a verdict, in one place', () => {
+    expect(TONE_INK).toEqual({ failed: 'text-fail-ink', passed: 'text-pass-ink', running: 'text-warn-ink', error: 'text-ink', none: 'text-muted' })
   })
 })

@@ -1,4 +1,5 @@
 import type { Registry } from '../types'
+import { BUILT_IN_TYPES } from './builtIn'
 import { typeWords } from './shape'
 
 /** A type a node can be added of: its name, its words, and one line that says what it does (none for a host's type). */
@@ -22,37 +23,13 @@ export interface PaletteGroup {
   types: PaletteType[]
 }
 
-/** The eleven built-in types, each in its group, by name and in this order, with its line. */
-const BUILT_IN: { name: string; types: [string, string][] }[] = [
-  {
-    name: 'A model decides',
-    types: [
-      ['agent', 'Answers a message'],
-      ['classify', 'Picks one label'],
-      ['judge', 'Checks a reply'],
-    ],
-  },
-  {
-    name: 'Code decides',
-    types: [
-      ['condition', "Routes on the run's data"],
-      ['guard', 'Checks or rewrites text'],
-      ['tool', "Calls your app's tool"],
-    ],
-  },
-  {
-    name: 'Start and end',
-    types: [
-      ['trigger.chat', 'A message starts a run'],
-      ['trigger.manual', 'A run started by hand'],
-      ['trigger.schedule', 'Times set on the flow start a run'],
-      ['trigger.webhook', 'A call from another service starts a run'],
-      ['output', 'Ends with a reply'],
-    ],
-  },
-]
+/** The built-in types by group, in the table's order: each group's name once, in the order the table first names it. */
+const BUILT_IN: { name: string; types: [string, string][] }[] = [...new Set(BUILT_IN_TYPES.map((row) => row.group))].map((name) => ({
+  name,
+  types: BUILT_IN_TYPES.filter((row) => row.group === name).map((row): [string, string] => [row.type, row.line]),
+}))
 
-const KNOWN = new Set(BUILT_IN.flatMap((group) => group.types.map(([type]) => type)))
+const KNOWN = new Set(BUILT_IN_TYPES.map((row) => row.type))
 
 /**
  * The types the registry holds, in their groups: a built-in type is told by its name alone, and stands in its group in

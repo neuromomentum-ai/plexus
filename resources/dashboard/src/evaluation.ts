@@ -1,3 +1,4 @@
+import { EVALUATION_STATUS, VERSION_STATE } from './evaluations/names'
 import { count } from './format'
 import { gateSentence } from './gate'
 import { progress } from './output'
@@ -14,6 +15,15 @@ export interface Verdict {
   warning: string | null
   /** The evaluation "Read the evaluation" leads to; null when there is none. */
   link: number | null
+}
+
+/** The ink each tone of a verdict is said in. */
+export const TONE_INK: Readonly<Record<Verdict['tone'], string>> = {
+  failed: 'text-fail-ink',
+  passed: 'text-pass-ink',
+  running: 'text-warn-ink',
+  error: 'text-ink',
+  none: 'text-muted',
 }
 
 const UNCHECKED = '(not checked against the cases, which cannot be read here)'
@@ -37,15 +47,15 @@ export function verdict(version: Pick<VersionSummary, 'number' | 'state' | 'eval
   const caveat = evaluation !== null && !version.evaluation_checked ? UNCHECKED : null
   // The engine keeps a version active when the evaluation its state follows fails later (an overrule withdrawn, a new
   // play): it still answers, and only this line says that what it stands on no longer passes.
-  const warning = version.state === 'active' && evaluation?.status === 'failed' ? `Version ${version.number} ${STILL_ACTIVE}` : null
+  const warning = version.state === VERSION_STATE.active && evaluation?.status === EVALUATION_STATUS.failed ? `Version ${version.number} ${STILL_ACTIVE}` : null
 
-  if (latest !== null && latest.status === 'running' && latest.abandoned) {
+  if (latest !== null && latest.status === EVALUATION_STATUS.running && latest.abandoned) {
     const stands = evaluation !== null && evaluation.id !== latest.id ? ` Evaluation ${evaluation.id} stands.` : ''
 
     return { tone: 'error', heading: `Evaluation ${latest.id} is abandoned`, detail: `${ABANDONED}${stands}`, caveat, warning, link: latest.id }
   }
 
-  if (latest !== null && latest.status === 'running') {
+  if (latest !== null && latest.status === EVALUATION_STATUS.running) {
     const stands = evaluation !== null && evaluation.id !== latest.id ? `Until it ends, evaluation ${evaluation.id} stands.` : ''
 
     return { tone: 'running', heading: `Evaluation ${latest.id} is being played`, detail: stands, caveat, warning, link: latest.id }
@@ -103,15 +113,15 @@ export function overruledLine(evaluation: Pick<EvaluationDetail, 'status' | 'ove
 
   const counted = `${overruledWords(evaluation.overruled)}.`
 
-  return evaluation.status === 'passed' ? `${counted} ${standsWords(evaluation.overruled, evaluation.stands_without_overrules)}` : counted
+  return evaluation.status === EVALUATION_STATUS.passed ? `${counted} ${standsWords(evaluation.overruled, evaluation.stands_without_overrules)}` : counted
 }
 
 function base(evaluation: EvaluationSummary): Omit<Verdict, 'caveat' | 'warning' | 'link'> {
-  if (evaluation.status === 'running' && evaluation.abandoned) {
+  if (evaluation.status === EVALUATION_STATUS.running && evaluation.abandoned) {
     return { tone: 'error', heading: `Evaluation ${evaluation.id} is abandoned`, detail: ABANDONED }
   }
 
-  if (evaluation.status === 'running') {
+  if (evaluation.status === EVALUATION_STATUS.running) {
     return { tone: 'running', heading: `Evaluation ${evaluation.id} is being played`, detail: '' }
   }
 
@@ -121,13 +131,13 @@ function base(evaluation: EvaluationSummary): Omit<Verdict, 'caveat' | 'warning'
 
   // A pass that stands on overrules says so in its heading, wherever a pass is said. One that did not pass keeps its
   // heading, and says them after the gate.
-  if (evaluation.status === 'passed') {
+  if (evaluation.status === EVALUATION_STATUS.passed) {
     return { tone: 'passed', heading: overruled === null ? `${of} passed` : `${of} passed, with ${overruled}`, detail: gate }
   }
 
   const detail = overruled === null ? gate : [gate, `${overruled}.`].filter((part) => part !== '').join(' ')
 
-  if (evaluation.status === 'error') {
+  if (evaluation.status === EVALUATION_STATUS.error) {
     return { tone: 'error', heading: `${of} ended in an error`, detail }
   }
 
@@ -145,7 +155,7 @@ export function activeWarning(flow: {
 }): { sentence: string; link: number } | null {
   const active = flow.active_version
 
-  if (active === null || active.evaluation === null || active.evaluation.status !== 'failed' || flow.latest_version?.id === active.id) {
+  if (active === null || active.evaluation === null || active.evaluation.status !== EVALUATION_STATUS.failed || flow.latest_version?.id === active.id) {
     return null
   }
 
@@ -190,7 +200,7 @@ export function changedSince(version: Pick<VersionSummary, 'components_changed' 
  * export's own rule), which is known only when it was checked against the flow's cases.
  */
 export function fileWithout(version: Pick<VersionSummary, 'evaluation' | 'evaluation_checked'>): string | null {
-  return version.evaluation_checked && version.evaluation?.status === 'passed'
+  return version.evaluation_checked && version.evaluation?.status === EVALUATION_STATUS.passed
     ? null
     : 'The file carries no evaluation: only one that passed and still counts goes with it.'
 }
@@ -201,16 +211,16 @@ export function fileWithout(version: Pick<VersionSummary, 'evaluation' | 'evalua
  * it is no longer being played.
  */
 export function resultWords(status: string, abandoned = false, overruled = 0): { words: string; tone: Verdict['tone'] } {
-  if (status === 'running' && abandoned) {
+  if (status === EVALUATION_STATUS.running && abandoned) {
     return { words: 'Abandoned', tone: 'error' }
   }
 
   switch (status) {
-    case 'passed':
+    case EVALUATION_STATUS.passed:
       return { words: overruled > 0 ? `Passed, with ${overruled.toLocaleString('en-US')} overruled` : 'Passed', tone: 'passed' }
-    case 'error':
+    case EVALUATION_STATUS.error:
       return { words: 'Error', tone: 'error' }
-    case 'running':
+    case EVALUATION_STATUS.running:
       return { words: 'Being played', tone: 'running' }
     default:
       return { words: 'Not passed', tone: 'failed' }
@@ -281,7 +291,7 @@ export function endedLine(evaluation: Pick<EvaluationSummary, 'status' | 'ended_
     return evaluation.ended_because
   }
 
-  return evaluation.status === 'running' && evaluation.abandoned ? 'It is abandoned: no result has been stored for some time.' : null
+  return evaluation.status === EVALUATION_STATUS.running && evaluation.abandoned ? 'It is abandoned: no result has been stored for some time.' : null
 }
 
 /**
@@ -296,11 +306,11 @@ export function stillSaid(
 ): boolean {
   switch (spoke) {
     case 'replayed':
-      return evaluation.status === 'running' && !evaluation.abandoned
+      return evaluation.status === EVALUATION_STATUS.running && !evaluation.abandoned
     case 'abandoned':
-      return evaluation.status === 'running' && evaluation.abandoned
+      return evaluation.status === EVALUATION_STATUS.running && evaluation.abandoned
     default:
-      return evaluation.status !== 'running'
+      return evaluation.status !== EVALUATION_STATUS.running
   }
 }
 
@@ -313,18 +323,18 @@ export function endWords(
   before: Pick<EvaluationSummary, 'id' | 'status' | 'abandoned'> | null,
   now: Pick<EvaluationSummary, 'id' | 'status' | 'abandoned'> | null,
 ): { words: string; of: 'ended' | 'abandoned' } | null {
-  if (before === null || now === null || before.id !== now.id || before.status !== 'running') {
+  if (before === null || now === null || before.id !== now.id || before.status !== EVALUATION_STATUS.running) {
     return null
   }
 
   switch (now.status) {
-    case 'running':
+    case EVALUATION_STATUS.running:
       return now.abandoned && !before.abandoned
         ? { words: `Evaluation ${now.id} is abandoned: no result has been stored for some time.`, of: 'abandoned' }
         : null
-    case 'passed':
+    case EVALUATION_STATUS.passed:
       return { words: `Evaluation ${now.id} ended: it passed.`, of: 'ended' }
-    case 'error':
+    case EVALUATION_STATUS.error:
       return { words: `Evaluation ${now.id} ended in an error.`, of: 'ended' }
     default:
       return { words: `Evaluation ${now.id} ended: it did not pass.`, of: 'ended' }
@@ -372,7 +382,7 @@ export const STOP_LIMIT_MS = 30_000
  * or one abandoned. A replay of it plays nothing and settles it by its gate. `missing` of null is not known, not none.
  */
 export function settles(evaluation: Pick<EvaluationDetail, 'status' | 'abandoned' | 'missing'>): boolean {
-  return evaluation.missing === 0 && (evaluation.status === 'error' || (evaluation.status === 'running' && evaluation.abandoned))
+  return evaluation.missing === 0 && (evaluation.status === EVALUATION_STATUS.error || (evaluation.status === EVALUATION_STATUS.running && evaluation.abandoned))
 }
 
 /** The plays an evaluation lacks; null when it lacks none, or when that is not known. */

@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Dashboard;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\Lengths;
 
 /**
  * Who is acting on a request of the dashboard, as a name to credit: the host's resolver ({@see Plexus::actor()})
@@ -58,18 +59,16 @@ final class Actor
         return null;
     }
 
-    /** `plexus_versions.author` is a varchar(255): a longer name is cut, not refused. */
-    private const LENGTH = 255;
-
     /**
-     * A name as one is credited: trimmed of the blanks around it and cut to the column, so a name of blanks alone is
-     * nobody. The one shape of a name, for the dashboard's reader and for a name given on the console.
+     * A name as one is credited: trimmed of the blanks around it and cut to the column (`plexus_versions.author` is a
+     * varchar(255): a longer name is cut, not refused), so a name of blanks alone is nobody. The one shape of a name,
+     * for the dashboard's reader and for a name given on the console.
      */
     public static function named(mixed $answer): ?string
     {
         $name = is_string($answer) ? trim($answer) : '';
 
-        return $name !== '' ? mb_substr($name, 0, self::LENGTH) : null;
+        return $name !== '' ? mb_substr($name, 0, Lengths::LINE) : null;
     }
 
     /** A key is a number or a string; anything else is not a name. */

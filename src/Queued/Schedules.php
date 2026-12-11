@@ -6,6 +6,7 @@ use Cron\CronExpression;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /**
  * The firing of one schedule entry of a flow: whether it is due, the key of its minute, and the asking. Not a
@@ -78,7 +79,7 @@ class Schedules
     {
         return Run::query()
             ->where('flow_id', $flow->getKey())
-            ->where('triggered_by', 'schedule')
+            ->where('triggered_by', StartedBy::SCHEDULE)
             ->where('caller', self::caller($name))
             ->inFlight()
             ->exists();
@@ -102,9 +103,9 @@ class Schedules
         // The holder first, then the overlap, then the asking: a second tick of a minute is told of the first one's run
         // and never takes it for an earlier run of the entry. Overlap needs no fence, so no fence is asked for it.
         if (self::overlapping($flow, $name) && $flow->activeVersion !== null) {
-            return $runs->refuse($flow, $flow->activeVersion, $entry['input'], 'schedule', self::caller($name), null, $key, new Refusal('overlap', ''));
+            return $runs->refuse($flow, $flow->activeVersion, $entry['input'], StartedBy::SCHEDULE, self::caller($name), null, $key, new Refusal('overlap', ''));
         }
 
-        return $runs->ask($flow, $entry['input'], 'schedule', self::caller($name), null, $key, true);
+        return $runs->ask($flow, $entry['input'], StartedBy::SCHEDULE, self::caller($name), null, $key, true);
     }
 }

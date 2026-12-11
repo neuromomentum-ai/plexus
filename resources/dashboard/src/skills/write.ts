@@ -1,3 +1,4 @@
+import { VERSION_STATE } from '../evaluations/names'
 import type { ResourceState } from '../resource'
 import { toolDescription } from './words'
 
@@ -136,7 +137,7 @@ export function editNote(versions: readonly { number: number; state: string; flo
     versions.length === 1
       ? 'Saving changes no version. 1 version holds it as it was, and keeps it.'
       : `Saving changes no version. ${versions.length.toLocaleString('en-US')} versions hold it as it was, and keep it.`
-  const active = versions.filter((version) => version.state === 'active').map((version) => `Version ${version.number} of ${version.flow.name} is live with it as it was.`)
+  const active = versions.filter((version) => version.state === VERSION_STATE.active).map((version) => `Version ${version.number} of ${version.flow.name} is live with it as it was.`)
 
   return [held, ...active, WRITE.reaches]
 }

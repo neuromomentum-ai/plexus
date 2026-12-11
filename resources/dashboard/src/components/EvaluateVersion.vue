@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
-import { ApiError, get, post } from '../api'
+import { failureOf, get, post } from '../api'
 import {
   dialogHeading,
   elsewhereLine,
@@ -20,6 +20,7 @@ import { STORED } from '../evaluation'
 import { pageWordsOf } from '../graph/words'
 import type { EvaluationEstimate, StartedEvaluation } from '../types'
 import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
+import { DIALOG_CLASS, useModal } from './modal'
 
 /**
  * The dialog through which a version is evaluated, or an evaluation that ended in an error replayed: nothing is played
@@ -36,13 +37,20 @@ import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
 const emit = defineEmits<{ started: [id: number, settled: boolean] }>()
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal({
+  // Escape while the start is in flight, or once it started: the answer, or the page, decides what happens next.
+  stays: () => inert.value,
+  closing: () => {
+    // A reading still in flight is let go.
+    readings++
+  },
+})
+// The contents exist only while the dialog is open, so each opening starts from the estimate it reads.
+const { dialog, shown, busy, dismiss } = modal
 const cancelButton = ref<HTMLButtonElement | null>(null)
 const limitInput = ref<HTMLInputElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
 const stateBox = ref<HTMLElement | null>(null)
-// The contents exist only while the dialog is open, so each opening starts from the estimate it reads.
-const shown = ref(false)
 const target = ref<EvaluateTarget | null>(null)
 const reading = ref(false)
 /** Why the estimate could not be read, and whether reading it again could help; null when it was read or is being read. */
@@ -61,10 +69,8 @@ const problemPresses = ref(0)
 const notice = ref<{ message: string; open: number | null } | null>(null)
 /** Whether the refusal or the no-worker sentence shown came from a refused start: it is then said as an alert. */
 const stateSaid = ref(false)
-const busy = ref(false)
 /** Set once a start succeeded: nothing more is sent, and the page that opened the dialog moves on. */
 const started = ref(false)
-let opener: Element | null = null
 // Each reading counts, so that the answer of one made before the dialog was closed, or read again, is let go.
 let readings = 0
 
@@ -119,16 +125,11 @@ const described = computed(() => [fieldProblem.value !== null ? `${ids}-problem`
 const inert = computed(() => busy.value || started.value)
 
 async function open(at: EvaluateTarget): Promise<void> {
-  opener = document.activeElement
   target.value = at
-  busy.value = false
   started.value = false
   notice.value = null
   stateSaid.value = false
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-  cancelButton.value?.focus()
+  await modal.show(() => cancelButton.value)
   await read()
 }
 
@@ -164,7 +165,7 @@ async function read(): Promise<void> {
       return
     }
 
-    failure.value = estimateFailure(error instanceof ApiError ? error.status : 0)
+    failure.value = estimateFailure(failureOf(error).status)
   } finally {
     if (mine === readings) {
       reading.value = false
@@ -178,49 +179,10 @@ async function read(): Promise<void> {
   }
 }
 
-function cancel(event: Event): void {
-  // Escape while the start is in flight, or once it started: the answer, or the page, decides what happens next.
-  if (inert.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile (Escape, then Enter at once) is
-  // open now, and the closing before has nothing left to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer comes.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  // A reading still in flight is let go.
-  readings++
-  shown.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!inert.value) {
-    dialog.value?.close()
-  }
-}
-
 /** Closes the dialog whatever it is doing: for the page that opened it, once it has moved on from a start. */
 function close(): void {
   busy.value = false
-  opener = null
-  dialog.value?.close()
+  modal.leave()
 }
 
 /** Following a link to an evaluation: the page moves on, and focus goes where it puts it. */
@@ -229,8 +191,7 @@ function followed(): void {
     return
   }
 
-  opener = null
-  dialog.value?.close()
+  modal.leave()
 }
 
 /** "Read it again": its button goes with the failure, so the focus goes back to Cancel first. */
@@ -278,7 +239,8 @@ async function submit(): Promise<void> {
     emit('started', answer.evaluation.id, settled)
   } catch (error) {
     busy.value = false
-    await refused(error instanceof ApiError ? startRefusal(error.status, error.body) : startRefusal(0, null))
+    const fault = failureOf(error)
+    await refused(startRefusal(fault.status, fault.body))
   }
 }
 
@@ -324,10 +286,11 @@ defineExpose({ open, close })
 <template>
   <dialog
     ref="dialog"
-    class="evaluate-version m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),520px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="evaluate-version"
+    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),520px)]']"
     :aria-labelledby="`${ids}-heading`"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">{{ title }}</h2>

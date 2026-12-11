@@ -21,7 +21,7 @@ export interface Gate {
 
 export interface EvaluationSummary {
   id: number
-  /** 'running', 'passed', 'failed' or 'error'; read any other as not passed. */
+  /** 'running', 'passed', 'failed' or 'error'; read any other as not passed (named in `evaluations/names.ts`). */
   status: string
   flow: { slug: string; name: string }
   version: { id: number; number: number; hash: string }
@@ -76,7 +76,7 @@ export interface DocumentsAgainst {
 export interface VersionSummary {
   id: number
   number: number
-  /** 'draft', 'passed', 'active' or 'retired'; show any other as its own word. */
+  /** 'draft', 'passed', 'active' or 'retired'; show any other as its own word (named in `evaluations/names.ts`). */
   state: string
   note: string | null
   author: string | null
@@ -238,12 +238,12 @@ export interface StartedEvaluation {
 
 export interface RunSummary {
   id: number
-  /** 'running', 'queued', 'done', 'failed' or 'refused'; show any other as its own word. */
+  /** One of the words of `RUN_STATUS` (runs/names.ts); show any other as its own word. */
   status: string
   failure: string | null
   flow: { slug: string; name: string }
   version: { id: number; number: number; hash: string }
-  /** 'manual', 'chat', 'evaluation', 'schedule' or 'webhook'; show any other as it is stored. */
+  /** One of the words of `STARTED_BY` (runs/names.ts); show any other as it is stored. */
   triggered_by: string
   started_at: string | null
   duration_ms: number | null
@@ -333,9 +333,9 @@ export interface PlaySummary {
   result_id: number
   /** Starts at 1. */
   run_index: number
-  /** 'pass', 'warn', 'fail' or 'error'. */
+  /** 'pass', 'warn', 'fail' or 'error' (named in `evaluations/names.ts`). */
   result: string
-  /** 'passed', 'overruled', 'error', 'judge' or 'check'; read any other as not passed. */
+  /** 'passed', 'overruled', 'error', 'judge' or 'check'; read any other as not passed (named in `evaluations/names.ts`). */
   mark: string
   overruled: boolean
 }
@@ -746,9 +746,6 @@ export interface DraftedVersion {
   notes?: string[]
 }
 
-/** What the API answers when it refuses a graph to check or to save: a sentence, and the problems it found, if it names them. */
-export type SaveRefusal = { message: string; problems?: string[]; nodes?: Record<string, string[]> }
-
 /** A graph as the server reads it from the interface. */
 export interface GraphToSend {
   schema: 1
@@ -1033,13 +1030,6 @@ export interface CaseTried {
   index: number
   does: boolean
   why: string | null
-}
-
-/** What `POST flows/{slug}/cases/try` answers: the case's faults by place, and each example played. */
-export interface CaseTryAnswer {
-  ok: boolean
-  problems: Record<string, unknown>
-  examples: CaseTried[]
 }
 
 /** What `GET flows/{slug}/case-changes?change=<id>` answers: the set as it stood before the change, null when there was none or it cannot be read. */

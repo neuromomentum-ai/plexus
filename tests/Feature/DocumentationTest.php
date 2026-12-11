@@ -2023,10 +2023,12 @@ class DocumentationTest extends TestCase
 
     public function test_the_dashboard_guide_says_what_the_canvas_bar_says_when_the_version_or_the_list_could_not_be_read_again()
     {
-        // Fails without: the canvas's sentence in "Activating a version" of docs/guides/dashboard.md, and VERSIONS_UNREAD used by pages/Canvas.vue.
+        // Fails without: the canvas's sentence in "Activating a version" of docs/guides/dashboard.md, and VERSIONS_UNREAD reaching the canvas's bar: set in useActivate() of versions/activate.ts, which components/VersionActions.vue calls and pages/Canvas.vue draws.
         $versions = 'The versions could not be read again: try once more, or reload the page.';
-        $canvas = file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Canvas.vue');
-        $this->assertStringContainsString('activated.value = VERSIONS_UNREAD', $canvas);
+        $src = __DIR__.'/../../resources/dashboard/src/';
+        $this->assertStringContainsString('activated.value = VERSIONS_UNREAD', file_get_contents($src.'versions/activate.ts'));
+        $this->assertStringContainsString('useActivate(', file_get_contents($src.'components/VersionActions.vue'));
+        $this->assertStringContainsString('<VersionActions', file_get_contents($src.'pages/Canvas.vue'));
 
         $this->assertStringContainsString("On the canvas, when the version or the list cannot be read again, the bar says `{$versions}` in the line where it says a version was activated, nothing opens, and Activate keeps its focus.", $this->page('docs/guides/dashboard.md'));
     }
@@ -2312,7 +2314,8 @@ class DocumentationTest extends TestCase
         $bar = file_get_contents($src.'components/EditBar.vue');
         $this->assertMatchesRegularExpression("/way: 'delete',.*?way: 'duplicate',.*?way: 'copy',.*?group: 2,.*?way: 'paste',.*?group: 2,/s", $bar);
         $this->assertStringContainsString(':copies="reader !== \'view\'"', file_get_contents($src.'pages/Canvas.vue'));
-        $this->assertStringContainsString(':pastes="editing"', file_get_contents($src.'pages/Canvas.vue'));
+        $this->assertStringContainsString(':edits="editing"', file_get_contents($src.'pages/Canvas.vue'));
+        $this->assertMatchesRegularExpression("/way: 'paste',.*?offered: props\.edits,/s", $bar);
         $this->assertStringContainsString('then, after a separator, "Copy" for one who may edit or arrange and "Paste" for one who may edit', $canvas);
         $this->assertStringContainsString('"Delete 3 nodes", "Duplicate 3 nodes" and "Copy 3 nodes" (Paste brings what is copied, and is not counted)', $canvas);
         $chosen = file_get_contents($src.'components/ChosenNodes.vue');

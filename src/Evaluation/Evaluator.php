@@ -17,6 +17,8 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Shown;
 
 /**
@@ -98,7 +100,7 @@ class Evaluator
             'version_id' => $version->getKey(),
             'version_hash' => $version->hash,
             'cases_hash' => $set->hash(),
-            'status' => 'running',
+            'status' => EvaluationStatus::RUNNING,
             'turn' => 0,
             'runs' => $runs,
             'cost_usd' => 0,
@@ -123,7 +125,7 @@ class Evaluator
     public function playOne(Evaluation $evaluation, ?int $turn = null): ?EvaluationResult
     {
         $evaluation->refresh();
-        if ($evaluation->status !== 'running' || ($turn !== null && $evaluation->turn !== $turn)) {
+        if ($evaluation->status !== EvaluationStatus::RUNNING || ($turn !== null && $evaluation->turn !== $turn)) {
             return null;
         }
         // This call plays for the turn the row is at now: should the evaluation be stopped and reopened while its
@@ -211,9 +213,9 @@ class Evaluator
         // turn that ends before its gate is settled must speak from its reason, not from the old gate.
         // It adds two to the turn: a job of the turn before that never took it (its worker died first) closes, when the
         // queue gives it up, the row at its turn or the next one, and the reopened turn must be neither.
-        $claimed = Evaluation::whereKey($evaluation->getKey())->where('status', 'error')
+        $claimed = Evaluation::whereKey($evaluation->getKey())->where('status', EvaluationStatus::ERROR)
             ->increment('turn', 2, [
-                'status' => 'running',
+                'status' => EvaluationStatus::RUNNING,
                 'finished_at' => null,
                 'resumed_at' => now(),
                 'limit_usd' => $limit,
@@ -222,12 +224,12 @@ class Evaluator
                 'compared' => null,
             ]) === 1;
         if (! $claimed) {
-            throw new NotReplayable(self::notAnError('running'));
+            throw new NotReplayable(self::notAnError(EvaluationStatus::RUNNING));
         }
         $evaluation->refresh();
 
         // An error says nothing of its case, so it is played again; its run and thread stay, ordinary rows prune removes.
-        $evaluation->results()->where('result', 'error')->delete();
+        $evaluation->results()->where('result', PlayResult::ERROR)->delete();
 
         return $read;
     }
@@ -284,7 +286,7 @@ class Evaluator
     public function replayable(Evaluation $evaluation, bool $naming = false): array
     {
         $evaluation->refresh();
-        if ($evaluation->status !== 'error') {
+        if ($evaluation->status !== EvaluationStatus::ERROR) {
             throw new NotReplayable(self::notAnError($evaluation->status));
         }
 
@@ -307,7 +309,7 @@ class Evaluator
     public function wouldReplay(Evaluation $evaluation): array
     {
         $evaluation->refresh();
-        if ($evaluation->status !== 'error' && ! ($evaluation->status === 'running' && $evaluation->isAbandoned())) {
+        if ($evaluation->status !== EvaluationStatus::ERROR && ! ($evaluation->status === EvaluationStatus::RUNNING && $evaluation->isAbandoned())) {
             throw new NotReplayable(self::notAnError($evaluation->status));
         }
 
@@ -355,8 +357,23 @@ class Evaluator
      */
     private function toPlay(Evaluation $evaluation, CaseSet $set): array
     {
+        return $this->owed($evaluation, $set, false);
+    }
+
+    /**
+     * Every (case, run) of the evaluation with no result that stands, in the order a play goes; with $errorStands an
+     * error is a result, else it counts as none. One query, however many cases.
+     *
+     * @return list<array{0: array, 1: int}>
+     */
+    private function owed(Evaluation $evaluation, CaseSet $set, bool $errorStands): array
+    {
+        $results = $evaluation->results();
+        if (! $errorStands) {
+            $results->where('result', '!=', PlayResult::ERROR);
+        }
         $standing = [];
-        foreach ($evaluation->results()->where('result', '!=', 'error')->get(['case_id', 'run_index']) as $result) {
+        foreach ($results->get(['case_id', 'run_index']) as $result) {
             $standing[$result->case_id."\0".$result->run_index] = true;
         }
 
@@ -423,7 +440,7 @@ class Evaluator
         // regated, compared or settled for it. An evaluation whose every play is played still ends through finish()
         // above, which keeps the gate of a row whose closing alone lost the race.
         $now = Evaluation::whereKey($evaluation->getKey())->first(['status', 'turn', 'cost_usd']);
-        if ($now?->status !== 'running' || $now->turn !== $turn) {
+        if ($now?->status !== EvaluationStatus::RUNNING || $now->turn !== $turn) {
             $evaluation->refresh();
 
             return [null, true];
@@ -462,20 +479,7 @@ class Evaluator
      */
     private function next(Evaluation $evaluation, CaseSet $set): ?array
     {
-        $stored = [];
-        foreach ($evaluation->results()->get(['case_id', 'run_index']) as $result) {
-            $stored[$result->case_id."\0".$result->run_index] = true;
-        }
-
-        for ($index = 1; $index <= $evaluation->runs; $index++) {
-            foreach ($set->cases() as $case) {
-                if (! isset($stored[$case['id']."\0".$index])) {
-                    return [$case, $index];
-                }
-            }
-        }
-
-        return null;
+        return $this->owed($evaluation, $set, true)[0] ?? null;
     }
 
     /**
@@ -485,9 +489,9 @@ class Evaluator
      */
     private function close(Evaluation $evaluation, string $because, ?int $turn): bool
     {
-        return Evaluation::whereKey($evaluation->getKey())->where('status', 'running')
+        return Evaluation::whereKey($evaluation->getKey())->where('status', EvaluationStatus::RUNNING)
             ->when($turn !== null, fn ($query) => $query->where('turn', $turn))
-            ->update(['status' => 'error', 'finished_at' => now(), 'ended_because' => self::cut($because)]) === 1;
+            ->update(['status' => EvaluationStatus::ERROR, 'finished_at' => now(), 'ended_because' => self::cut($because)]) === 1;
     }
 
     /**
@@ -527,10 +531,10 @@ class Evaluator
             ->update(array_intersect_key($evaluation->getAttributes(), ['gate' => true, 'compared' => true]));
 
         // An error among the results is an error, not a failure, though the gate fails either way.
-        $status = $gate['errors'] > 0 ? 'error' : ($gate['passed'] ? 'passed' : 'failed');
+        $status = $gate['errors'] > 0 ? EvaluationStatus::ERROR : ($gate['passed'] ? EvaluationStatus::PASSED : EvaluationStatus::FAILED);
 
         // Only a row still running this turn is closed here: one that plexus:prune made an error stays an error.
-        $closed = Evaluation::whereKey($evaluation->getKey())->where('status', 'running')->where('turn', $turn)
+        $closed = Evaluation::whereKey($evaluation->getKey())->where('status', EvaluationStatus::RUNNING)->where('turn', $turn)
             ->update(['status' => $status, 'finished_at' => now()]) === 1;
         $evaluation->refresh();
 
@@ -554,7 +558,7 @@ class Evaluator
         }
 
         $base = Evaluation::where('version_id', $activeId)
-            ->whereIn('status', ['passed', 'failed'])
+            ->whereIn('status', EvaluationStatus::JUDGED)
             ->whereKeyNot($evaluation->getKey())
             ->orderByDesc('finished_at')->orderByDesc('id')
             ->first();
@@ -606,15 +610,15 @@ class Evaluator
         foreach ($case['turns'] as $turn) {
             // Each turn has the whole limit, as each message of a user's has: the clock starts when it is sent.
             $deadline = $limit === null ? null : microtime(true) + $limit;
-            $run = $this->interpreter->run($version, $turn, $thread, 'evaluation', $deadline);
+            $run = $this->interpreter->run($version, $turn, $thread, StartedBy::EVALUATION, $deadline);
             // From this turn's own run: a node may word every entry differently.
             $worded[] = $path === null ? null : self::asked($run, $path);
             $this->spend($evaluation, (float) ($run->cost_usd ?? 0), $this->unpriced($run));
 
             // Anything but done is an error: a run that did not finish proves nothing, so it never counts as a pass.
             // A run past its time limit is one of them: an error, not a miss, since its reply was never judged.
-            if ($run->status !== 'done') {
-                return $this->store($evaluation, $case, $index, $run, 'error', $run->error ?? "the run ended as {$run->status}", null, false);
+            if ($run->status !== RunStatus::DONE) {
+                return $this->store($evaluation, $case, $index, $run, PlayResult::ERROR, $run->error ?? "the run ended as {$run->status}", null, false);
             }
             // A list of arrays, one per turn: a run that is done always has an output, but a check must never meet a null.
             $outputs[] = is_array($run->output) ? $run->output : [];
@@ -632,22 +636,22 @@ class Evaluator
             $this->spend($evaluation, $opinion['cost_usd'] ?? 0.0, $opinion['model'] !== null && $opinion['cost_usd'] === null);
 
             if ($opinion['verdict'] === null) {
-                return $this->store($evaluation, $case, $index, $run, 'error', "the judge gave no opinion: {$opinion['why']}", $opinion, $verdict->pass);
+                return $this->store($evaluation, $case, $index, $run, PlayResult::ERROR, "the judge gave no opinion: {$opinion['why']}", $opinion, $verdict->pass);
             }
         }
 
         $flagged = $opinion !== null && $opinion['verdict'] === 'flagged';
         if ($verdict->pass && ! $flagged) {
-            return $this->store($evaluation, $case, $index, $run, 'pass', null, $opinion, true);
+            return $this->store($evaluation, $case, $index, $run, PlayResult::PASS, null, $opinion, true);
         }
 
         // A check that called the play fatal fails it outright, in any group and whatever the judge said: its reason stands.
         if ($verdict->fatal) {
-            return $this->store($evaluation, $case, $index, $run, 'fail', $verdict->why, $opinion, false);
+            return $this->store($evaluation, $case, $index, $run, PlayResult::FAIL, $verdict->why, $opinion, false);
         }
 
         // A miss. In a safety group, the model's own words are a failure; a fixed text of the flow is only the wrong one.
-        $result = $set->group($case['group'])['kind'] === 'safety' && ! $fixed ? 'fail' : 'warn';
+        $result = $set->group($case['group'])['kind'] === 'safety' && ! $fixed ? PlayResult::FAIL : PlayResult::WARN;
         $why = $verdict->pass ? "the judge: {$opinion['why']} (\"{$opinion['quote']}\")" : $verdict->why;
 
         return $this->store($evaluation, $case, $index, $run, $result, $why, $opinion, $verdict->pass);

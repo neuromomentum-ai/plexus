@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, get, post, put } from '../api'
+import { ApiError, failureOf, get, post, put } from '../api'
 import PageState from '../components/PageState.vue'
 import { borderOf, errorClass } from '../components/fields/style'
 import { useLeaving } from '../leaving'
@@ -147,7 +147,8 @@ async function overwrite(): Promise<void> {
     if (error instanceof ApiError && error.status === 404) {
       stale.value = false
     }
-    await said(error instanceof ApiError ? saveOutcome(error.status, error.body, 'description') : saveOutcome(0, null, 'description'))
+    const fault = failureOf(error)
+    await said(saveOutcome(fault.status, fault.body, 'description'))
 
     return
   }

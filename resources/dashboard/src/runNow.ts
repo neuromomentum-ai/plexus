@@ -1,3 +1,4 @@
+import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
 
 /** The words of "Run now": pure functions of what the flow's answer and the route's answers hold. */
@@ -29,7 +30,7 @@ export function alreadyAfter(stopped: boolean): string {
 export function notStarted(status: number, body: unknown): boolean {
   const held = (body as { status?: unknown } | null)?.status
 
-  return status === 200 && (held === 'failed' || held === 'expired')
+  return status === 200 && (held === RUN_STATUS.failed || held === 'expired')
 }
 
 /**

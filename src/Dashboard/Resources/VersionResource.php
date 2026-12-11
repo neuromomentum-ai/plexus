@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
@@ -263,7 +264,7 @@ final class VersionResource
         $versions = (new Version)->getTable();
         $query = Evaluation::query()
             ->whereIn("{$evaluations}.version_id", $ids)
-            ->whereIn("{$evaluations}.status", ['passed', 'failed'])
+            ->whereIn("{$evaluations}.status", EvaluationStatus::JUDGED)
             ->whereNotNull("{$evaluations}.finished_at");
         $column = fn (string $name) => $query->getQuery()->getGrammar()->wrap("{$evaluations}.{$name}");
 
@@ -341,7 +342,7 @@ final class VersionResource
      */
     private function passedBy(?Evaluation $evaluation, array $overrules, ?Flow $flow): ?array
     {
-        if ($evaluation === null || $evaluation->status !== 'passed') {
+        if ($evaluation === null || $evaluation->status !== EvaluationStatus::PASSED) {
             return null;
         }
         $read = $overrules[$evaluation->getKey()] ?? ['overruled' => 0, 'overrules' => []];
@@ -520,7 +521,7 @@ final class VersionResource
 
         return $summary + [
             // Who set a judge's flag aside on the pass the mark rests on, and why: what activating it stands on.
-            'passed_by' => $this->passedBy($passed, EvaluationResource::overrulesOf($passed?->status === 'passed' ? [$passed->getKey()] : []), $flow),
+            'passed_by' => $this->passedBy($passed, EvaluationResource::overrulesOf($passed?->status === EvaluationStatus::PASSED ? [$passed->getKey()] : []), $flow),
             'flow' => [
                 'slug' => $flow?->slug,
                 'name' => $flow?->name,
@@ -591,7 +592,7 @@ final class VersionResource
         }
 
         $latest = Evaluation::where('version_id', $version->getKey())
-            ->whereIn('status', ['passed', 'failed'])
+            ->whereIn('status', EvaluationStatus::JUDGED)
             ->whereNotNull('finished_at')
             ->orderByDesc('finished_at')->orderByDesc('id')
             ->first();

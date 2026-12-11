@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Console;
 
 use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Evaluation\Estimate;
+use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
@@ -121,7 +122,7 @@ class Evaluate extends Command
 
         $this->report($evaluation, $version);
 
-        return $evaluation->status === 'passed' ? self::SUCCESS : self::FAILURE;
+        return $evaluation->status === EvaluationStatus::PASSED ? self::SUCCESS : self::FAILURE;
     }
 
     /** Plays again what an evaluation of this flow that ended in an error lacks, asking first as a new one does. */
@@ -184,7 +185,7 @@ class Evaluate extends Command
 
         $this->report($evaluation, $version);
 
-        return $evaluation->status === 'passed' ? self::SUCCESS : self::FAILURE;
+        return $evaluation->status === EvaluationStatus::PASSED ? self::SUCCESS : self::FAILURE;
     }
 
     /**
@@ -220,7 +221,7 @@ class Evaluate extends Command
     private function statusLine(Evaluation $evaluation): void
     {
         $this->line("The evaluation {$evaluation->status}.");
-        if ($evaluation->status === 'running') {
+        if ($evaluation->status === EvaluationStatus::RUNNING) {
             $this->line('It was reopened elsewhere while this command played: this command played no more of it.');
         }
     }
@@ -267,7 +268,7 @@ class Evaluate extends Command
         if ($evaluation->settled !== null) {
             $this->line($evaluation->settled);
         }
-        if ($evaluation->status === 'passed') {
+        if ($evaluation->status === EvaluationStatus::PASSED) {
             return;
         }
 

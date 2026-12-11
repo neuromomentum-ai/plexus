@@ -194,4 +194,36 @@ describe('focusHeading', () => {
 
     expect(document.activeElement).toBe(document.querySelector('h1'))
   })
+
+  // Fails without: focusHeading() throws on a missing root, and the page's main is not the default.
+  it('focuses the heading of the page\'s main when it is given no root', async () => {
+    document.body.innerHTML = '<main><h1>Runs</h1></main>'
+
+    await focusHeading()
+
+    expect(document.activeElement).toBe(document.querySelector('h1'))
+  })
+
+  // Fails without: a page with no main throws, instead of resolving with focus where it was.
+  it('resolves at once and moves nothing when there is no main', async () => {
+    document.body.innerHTML = '<button id="b">b</button>'
+    document.getElementById('b')!.focus()
+
+    await focusHeading()
+
+    expect(document.activeElement).toBe(document.getElementById('b'))
+  })
+
+  // Fails without: a null root gives up on the heading another call waits for.
+  it('leaves a heading another call waits for waiting when the root is null', async () => {
+    document.body.innerHTML = '<div id="other"><p>Reading…</p></div>'
+    const other = document.getElementById('other')!
+
+    const done = focusHeading(other)
+    await focusHeading(null)
+    other.insertAdjacentHTML('beforeend', '<h1>Late</h1>')
+    await done
+
+    expect(document.activeElement).toBe(other.querySelector('h1'))
+  })
 })

@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Resources\GraphResource;
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Graph\NodeProblems;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
@@ -51,27 +52,18 @@ class GraphsController
     {
         $check = Graph::check($graph, $registry);
 
-        $problems = [];
-        foreach ($check['nodes'] as $id => $list) {
-            $problems[(string) $id] = $list;
-        }
+        $problems = NodeProblems::merged([], $check['nodes']);
         $unread = $this->unread($graph, $registry, $from);
-        foreach ($unread['nodes'] as $id => $list) {
-            $problems[(string) $id] = [...($problems[(string) $id] ?? []), ...$list];
-        }
+        $problems = NodeProblems::merged($problems, $unread['nodes']);
         $nodes = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
         if ($from !== null) {
             // The names a save would hold: the version's own, and each library base the nodes name; no text is read for it.
             $held = Version::knowledgeNamesFor($nodes, new KnowledgeLibrary, $from);
-            foreach (Version::unknownKnowledge($nodes, $held) as $id => $list) {
-                $problems[(string) $id] = [...($problems[(string) $id] ?? []), ...$list];
-            }
+            $problems = NodeProblems::merged($problems, Version::unknownKnowledge($nodes, $held));
         }
         // Whenever a node names a skill, with or without `from`: without it there is no copy to fall back on. A graph
         // that names none reads nothing of the library.
-        foreach (Version::copiesFor($nodes, new Library, $from)['problems'] as $id => $list) {
-            $problems[(string) $id] = [...($problems[(string) $id] ?? []), ...$list];
-        }
+        $problems = NodeProblems::merged($problems, Version::copiesFor($nodes, new Library, $from)['problems']);
 
         $drawn = GraphResource::of($graph, $registry);
         foreach ($drawn['nodes'] as &$node) {

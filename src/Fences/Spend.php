@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /** What a flow has spent, counted from its steps. */
 final class Spend
@@ -48,7 +49,7 @@ final class Spend
         return Step::query()
             ->join($runs, "{$runs}.id", '=', "{$steps}.run_id")
             ->where("{$runs}.flow_id", $flow->getKey())
-            ->where("{$runs}.triggered_by", '!=', 'evaluation')
+            ->where("{$runs}.triggered_by", '!=', StartedBy::EVALUATION)
             ->where("{$runs}.started_at", '>=', $from->copy()->setTimezone(config('app.timezone')));
     }
 }

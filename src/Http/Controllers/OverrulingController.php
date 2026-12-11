@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
 use NeuroMomentum\Plexus\Exceptions\OverruleRefused;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 
@@ -169,7 +170,7 @@ class OverrulingController
 
     private function isId(string $value): bool
     {
-        return ctype_digit($value) && strlen($value) <= 18;
+        return AddressId::reads($value);
     }
 
     private function refused(string $message): JsonResponse

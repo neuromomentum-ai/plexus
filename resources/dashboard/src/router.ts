@@ -95,10 +95,6 @@ router.afterEach((to, from, failure) => {
   }
 
   void nextTick(() => {
-    const main = document.querySelector('main')
-
-    if (main !== null) {
-      void focusHeading(main)
-    }
+    void focusHeading()
   })
 })

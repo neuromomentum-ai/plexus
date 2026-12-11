@@ -7,6 +7,7 @@ import RunStatus from '../components/RunStatus.vue'
 import VersionHash from '../components/VersionHash.vue'
 import { count, date, duration, runsSentence } from '../format'
 import { useResource } from '../resource'
+import { STARTED_BY, STATUS_OPTIONS } from '../runs/names'
 import type { FlowSummary, RunsPage } from '../types'
 
 /** What the address may carry. The page reads these and nothing else, so a reload or a shared link shows the same list. */
@@ -157,11 +158,7 @@ const cell = 'px-2 py-[7px]'
       Status
       <select v-model="status" :class="control" class="text-sm font-normal">
         <option value="">Any status</option>
-        <option value="done">Done</option>
-        <option value="failed">Failed</option>
-        <option value="running">Running</option>
-        <option value="queued">Queued</option>
-        <option value="refused">Refused</option>
+        <option v-for="one in STATUS_OPTIONS" :key="one.value" :value="one.value">{{ one.words }}</option>
         <option value="expired">Expired</option>
         <option value="unwell">Did not end well</option>
       </select>
@@ -170,11 +167,11 @@ const cell = 'px-2 py-[7px]'
       Triggered by
       <select v-model="triggeredBy" :class="control" class="text-sm font-normal">
         <option value="">Any</option>
-        <option value="manual">manual</option>
-        <option value="chat">chat</option>
-        <option value="evaluation">evaluation</option>
-        <option value="schedule">schedule</option>
-        <option value="webhook">webhook</option>
+        <option :value="STARTED_BY.manual">manual</option>
+        <option :value="STARTED_BY.chat">chat</option>
+        <option :value="STARTED_BY.evaluation">evaluation</option>
+        <option :value="STARTED_BY.schedule">schedule</option>
+        <option :value="STARTED_BY.webhook">webhook</option>
         <option value="unattended">schedule or webhook</option>
       </select>
     </label>

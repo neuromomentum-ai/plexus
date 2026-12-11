@@ -1,4 +1,5 @@
 import { day, needs, rate } from '../format'
+import { NOTE } from '../limits'
 import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '../types'
 
 /**
@@ -6,15 +7,10 @@ import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '..
  * play was chosen before the answer came): called, with the evaluation and the play the press was for, and what the
  * panel would have said: the sentence of what was done, or of the refusal.
  */
-export interface PressBehind {
-  done: (evaluation: number, play: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string) => void
-  refused: (evaluation: number, play: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string) => void
-}
+export type PressBehind = (evaluation: number, play: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string) => void
 
 const EMPTY = "Say why the judge's flag is set aside."
-const LONG = 'The note is too long: 2000 characters at most.'
-/** The longest note, in characters, as the server counts them. */
-const MOST = 2000
+const LONG = `The note is too long: ${NOTE} characters at most.`
 const FORBIDDEN = 'You may not overrule the judge.'
 const GONE = 'The play is no longer there: reload the page.'
 
@@ -89,7 +85,7 @@ export function noteProblem(text: string): string | null {
     return EMPTY
   }
 
-  return [...note].length > MOST ? LONG : null
+  return [...note].length > NOTE ? LONG : null
 }
 
 /**

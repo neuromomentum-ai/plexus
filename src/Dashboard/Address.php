@@ -2,6 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Dashboard;
 
+use NeuroMomentum\Plexus\Support\PlexusConfig;
+
 /** Reads `plexus.path` once for the routes and the page, so the two cannot disagree. */
 class Address
 {
@@ -11,7 +13,7 @@ class Address
      */
     public static function prefix(): ?string
     {
-        $path = config('plexus.path');
+        $path = PlexusConfig::path();
 
         if ($path === null || $path === false || trim((string) $path) === '') {
             return null;

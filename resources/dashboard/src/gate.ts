@@ -1,3 +1,4 @@
+import { EVALUATION_STATUS } from './evaluations/names'
 import { count, rate } from './format'
 import type { Gate } from './types'
 
@@ -9,21 +10,21 @@ const CLOSED = 'It was closed as an error before its gate was settled, so this e
  * the evaluation runs, without a gate, and when the gate did not pass but gives nothing to say.
  */
 export function gateSentence(gate: Gate | null, status: string): string {
-  if (status === 'running') {
+  if (status === EVALUATION_STATUS.running) {
     return ''
   }
 
   if (gate === null) {
-    return status === 'error' ? CLOSED : ''
+    return status === EVALUATION_STATUS.error ? CLOSED : ''
   }
 
   // plexus:prune can close a running evaluation as an error and its gate is still written: that gate says nothing of the error.
-  if (status === 'error' && gate.errors === 0) {
+  if (status === EVALUATION_STATUS.error && gate.errors === 0) {
     return CLOSED
   }
 
   // An evaluation closed as an error is never worded as passed, whatever its gate says.
-  if (gate.passed && status !== 'error') {
+  if (gate.passed && status !== EVALUATION_STATUS.error) {
     return 'Every group is at or above its threshold.'
   }
 

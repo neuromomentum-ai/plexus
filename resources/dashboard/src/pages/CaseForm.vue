@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, post, put, remove } from '../api'
+import { failureOf, post, put, remove } from '../api'
 import CaseFields from '../components/CaseFields.vue'
 import CaseRead from '../components/CaseRead.vue'
 import PageState from '../components/PageState.vue'
 import { caseBody, formFaults, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
-import { afterReadAgain, CASE_WORDS, saveOutcome, tryOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
+import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
 import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed } from '../cases/page'
+import { faultsTried, sendTry, triedAbove } from '../cases/try'
 import { confirmDelete, NO_READ, savedWords } from '../cases/words'
 import { edited } from '../fences/page'
 import { useLeaving } from '../leaving'
@@ -164,7 +165,8 @@ async function answer(send: () => Promise<unknown>): Promise<SaveOutcome> {
   try {
     return saveOutcome('case', 200, await send())
   } catch (error) {
-    return error instanceof ApiError ? saveOutcome('case', error.status, error.body) : saveOutcome('case', 0, null)
+    const fault = failureOf(error)
+    return saveOutcome('case', fault.status, fault.body)
   }
 }
 
@@ -211,27 +213,21 @@ async function tryChecks(): Promise<void> {
   }
 
   outcome.value = null
-  const own_ = ownFaults(false)
+  const own = faultsTried(ownFaults(false))
 
-  if (Object.keys(own_).length > 0) {
-    tried.value = { ok: false, alert: CASE_WORDS.caseProblems, line: null, fields: own_, examples: {} }
+  if (own !== null) {
+    tried.value = own
     await toSummary()
 
     return
   }
 
   busy.value = 'try'
-
-  try {
-    tried.value = tryOutcome(200, await post(`flows/${encodeURIComponent(props.slug)}/cases/try`, tryBody(form.value, { originalId: originalId.value })))
-  } catch (error) {
-    tried.value = error instanceof ApiError ? tryOutcome(error.status, error.body) : tryOutcome(0, null)
-  }
-
+  tried.value = await sendTry(props.slug, tryBody(form.value, { originalId: originalId.value }))
   busy.value = null
 
   // A try refused is said above the form; one played is said by its line and its marks.
-  if (tried.value.line === null && tried.value.alert !== null) {
+  if (triedAbove(tried.value)) {
     await toSummary()
   }
 }
@@ -272,10 +268,8 @@ async function readAgain(): Promise<void> {
     outcome.value = after === null ? null : { ...outcome.value, said: after }
   }
 
-  const main = document.querySelector('main')
-
-  if (read && main !== null) {
-    await focusHeading(main)
+  if (read) {
+    await focusHeading()
   }
 }
 

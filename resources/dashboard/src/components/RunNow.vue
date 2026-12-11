@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { ApiError, postKeyed } from '../api'
+import { failureOf, postKeyed } from '../api'
 import { inputOf, type InputMode } from '../runInput'
 import { alreadyAfter, creditedWords, introWords, newKey, notStarted, RUN_NOW, runOutcome, spentWords } from '../runNow'
 import type { RunNowRead } from '../types'
 import RunInput from './RunInput.vue'
+import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
  * The dialog through which a flow's active version is run once on the queue, in the pattern of EvaluateVersion and
@@ -24,14 +25,19 @@ const props = defineProps<{ slug: string }>()
 const emit = defineEmits<{ asked: [run: number]; failed: [] }>()
 
 const ids = useId()
-const dialog = ref<HTMLDialogElement | null>(null)
+const modal = useModal({
+  closing: () => {
+    key = null
+    earlier.value = null
+    said.value = false
+  },
+})
+// The contents exist only while the dialog is open, so each opening starts from what the page read.
+const { dialog, shown, busy, dismiss } = modal
 const cancelButton = ref<HTMLButtonElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
 const statusLine = ref<HTMLElement | null>(null)
 const input = ref<InstanceType<typeof RunInput> | null>(null)
-// The contents exist only while the dialog is open, so each opening starts from what the page read.
-const shown = ref(false)
-const busy = ref(false)
 const read = ref<RunNowRead | null>(null)
 const kind = ref<string | null>(null)
 const actor = ref<string | null>(null)
@@ -47,7 +53,6 @@ const earlier = ref<number | null>(null)
 const held = ref(false)
 // The live region of the line about the held run is rendered empty first, so that its text is announced when it is set.
 const said = ref(false)
-let opener: Element | null = null
 
 // A problem of the input is said until the input is changed.
 watch(typed, () => {
@@ -55,7 +60,6 @@ watch(typed, () => {
 })
 
 async function open(what: RunNowRead, flowKind: string | null, who: string | null): Promise<void> {
-  opener = document.activeElement
   read.value = what
   kind.value = flowKind
   actor.value = who
@@ -67,54 +71,7 @@ async function open(what: RunNowRead, flowKind: string | null, who: string | nul
   held.value = false
   said.value = false
   key = newKey()
-  busy.value = false
-  shown.value = true
-  await nextTick()
-  dialog.value?.showModal()
-
-  if (what.refusal === null) {
-    input.value?.focus()
-  } else {
-    cancelButton.value?.focus()
-  }
-}
-
-function cancel(event: Event): void {
-  // Escape while the request is in flight: the answer decides what happens next.
-  if (busy.value) {
-    event.preventDefault()
-  }
-}
-
-function closed(): void {
-  // The event of a closing comes a moment after it: a dialog opened again meanwhile is open now, and has nothing to do.
-  if (dialog.value?.open === true) {
-    return
-  }
-
-  if (busy.value) {
-    // A browser that lets a second Escape through: the dialog is held open until the answer.
-    dialog.value?.showModal()
-
-    return
-  }
-
-  shown.value = false
-  key = null
-  earlier.value = null
-  said.value = false
-
-  if (opener instanceof HTMLElement && opener.isConnected) {
-    opener.focus()
-  }
-
-  opener = null
-}
-
-function dismiss(): void {
-  if (!busy.value) {
-    dialog.value?.close()
-  }
+  await modal.show(() => (what.refusal === null ? input.value : cancelButton.value))
 }
 
 async function submit(): Promise<void> {
@@ -141,7 +98,8 @@ async function submit(): Promise<void> {
     outcome = runOutcome(answer.status, answer.body)
     stopped = notStarted(answer.status, answer.body)
   } catch (error) {
-    outcome = error instanceof ApiError ? runOutcome(error.status, error.body) : runOutcome(0, null)
+    const fault = failureOf(error)
+    outcome = runOutcome(fault.status, fault.body)
   }
 
   busy.value = false
@@ -159,8 +117,7 @@ async function submit(): Promise<void> {
   }
 
   if (outcome.run !== null) {
-    opener = null
-    dialog.value?.close()
+    modal.leave()
     emit('asked', outcome.run)
 
     return
@@ -185,11 +142,12 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
 <template>
   <dialog
     ref="dialog"
-    class="run-now m-auto box-border max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),480px)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]"
+    class="run-now"
+    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
     :aria-labelledby="`${ids}-heading`"
     :aria-describedby="`${ids}-intro`"
-    @cancel="cancel"
-    @close="closed"
+    @cancel="modal.cancel"
+    @close="modal.closed"
   >
     <form v-if="shown && read" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ RUN_NOW.heading(slug) }}</h2>

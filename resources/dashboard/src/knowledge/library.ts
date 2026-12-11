@@ -1,3 +1,4 @@
+import { VERSION_STATE } from '../evaluations/names'
 import { count } from '../format'
 import { keepsNameRule } from '../skills/write'
 import type { BaseHeld } from '../types'
@@ -59,7 +60,7 @@ export function sentWords(documents: number, bytes: number): string {
  * library's, so only its sentence is in the warning ink; a word this does not know is read as behind.
  */
 export function holderWords(holder: { state: string; library: string }): { text: string; warn: boolean } {
-  const active = holder.state === 'active'
+  const active = holder.state === VERSION_STATE.active
 
   if (holder.library === 'same') {
     return { text: 'Holds the documents as the library has them.', warn: false }

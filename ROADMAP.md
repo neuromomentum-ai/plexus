@@ -8,14 +8,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.3.2: A run's names in one place
-
-This release is planned to gather what the code writes by hand in many places, so that v0.4.0 can add its new status, its new failure and its two node types in one place each. A run's statuses, the codes a failed run ends with and its kinds of start will be named once in PHP and once in the dashboard, and so will an evaluation's statuses, the results of its cases and a version's states. The rule for when a run that no longer answers is read as abandoned will be written once, with its default. Every `plexus.*` setting will be read in one place each, at the moment of the call, so a setting changed at run time still takes. The limit of a person's note (2000 characters) and of a line the database keeps (255) will each be written once, and the dashboard's built-in node types will be one table.
-
-It is planned to change only two small things your application can see. A run exactly as old as the limit after which a run is read as abandoned will be closed by that call of `php artisan plexus:prune`, where it was left to the next; the dashboard already showed it as abandoned. And a run that is refused will always carry `triggered_by` and `input`, where some refusals lacked them, and a `thread_id`, null where the refusal was not on a thread. `$run->status`, `$run->failure` and the like will give the same words, so a comparison with `'done'` keeps working; no setting will be renamed, and there will be no migration.
-
-The dashboard's own code is planned to be gathered in the same way: its dialogs will share one piece of code, the canvas page's version bar will become a part of its own, and the page will no longer scroll behind an open dialog. These parts are planned for this release if they are ready with it, and for the next one otherwise.
-
 ### v0.4.0: A run can wait
 
 - **Approval node.** A run stops and waits for a person. The dashboard and an API show what waits. A yes or a no, with a note and the person's name, resumes the run on the queue. A time limit sends the run down a branch for "no answer". An event tells your application that a run has started to wait, so that it can tell the person. It is planned for flows with a manual, a schedule or a webhook trigger, not for a flow with a chat trigger (`trigger.chat`).

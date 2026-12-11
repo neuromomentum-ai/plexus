@@ -4101,9 +4101,18 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.1...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.2...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.3.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.2\n", $text);
         $this->assertStringContainsString("\n[0.3.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.1\n", $text);
         $this->assertStringContainsString("\n[0.3.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.0\n", $text);
+    }
+
+    public function test_the_changelog_says_what_to_run_after_updating_to_0_3_2_and_the_roadmap_no_longer_plans_it()
+    {
+        // Fails without: the note under 0.3.2's own heading, where it stood under Unreleased, and the roadmap's section
+        // of v0.3.2 taken away once it is released: the page says what comes next.
+        $this->assertStringContainsString("## [Unreleased]\n\n## [0.3.2] - 2026-12-11\n\nAfter updating, run `php artisan plexus:install`", $this->page('CHANGELOG.md'));
+        $this->assertStringNotContainsString('### v0.3.2: ', $this->page('ROADMAP.md'));
     }
 
     public function test_the_changelog_says_what_to_run_after_updating_to_0_3_1()

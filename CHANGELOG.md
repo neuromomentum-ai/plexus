@@ -6,6 +6,10 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-11
+
+After updating, run `php artisan plexus:install`, which copies the dashboard's new built files to `public/vendor/plexus` and leaves an edited `config/plexus.php` as it is, and `php artisan migrate`: one new migration adds an index to `plexus_runs` and changes no row.
+
 - In the evaluate dialog a check that throws at a reading of the stored cases after the dialog's first one is answered as one that throws at the first: a start, a replay and a replay's estimate answer the refusal of cases that no longer validate here with the check's sentence (409, 409 and 200) and report the exception, where a start answered 500 and a replay could say the exception's own message; a check that throws as the evaluation is handed to the queue closes it as an error and is answered 503 with the check's sentence, not the exception's message. `plexus:eval --replay` lets such an exception out at the replay's start, as the start of a new evaluation does, where it printed a `\RuntimeException`'s message as a refusal.
 - A replay the evaluator refuses in its own words (the evaluation did not end in an error, or the flow's cases changed since it played) is thrown as `NeuroMomentum\Plexus\Exceptions\NotReplayable`, a `RuntimeException` with the same sentence. The evaluate dialog's replay and its estimate, and `plexus:eval --replay` at the replay's start, no longer say another exception's message as a refusal (a host node type that throws after the dialog's first reading, a database's error at the estimate or in the console): they let it out, a 500 in the dialog.
 - `plexus:prune` no longer deletes by age the later failure of an overruled pass once the flow's cases have been replaced or removed: beside such a pass it keeps every evaluation of the same version and cases that passed or failed at or after it. Before, only the latest evaluation counting under the new cases was kept, so the failure went while the pass stayed, and when the old cases were stored again the pass counted again and could mark the version passed.
@@ -52,5 +56,6 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 - The library's pages read which versions hold a skill or a knowledge base from a new table, `plexus_version_copies`, which its migration fills from the versions there and `php artisan plexus:copies` writes again; what a source gives is kept for `source_cache_seconds` (60), and the versions list costs the same number of queries whatever its length, and one more only for a version whose pass stands on overrules.
 - A check that throws while a write reads the stored cases of a flow, or while an imported file's own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console's overrule and import and the evaluate dialog say the check's sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation's start, an evaluation's play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.
 
-[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.1
 [0.3.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.0

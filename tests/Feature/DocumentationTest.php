@@ -4094,11 +4094,21 @@ class DocumentationTest extends TestCase
 
     public function test_the_changelog_says_whom_its_changes_are_for_and_links_its_headings()
     {
-        // Fails without: the sentence under the changelog's first lines, and its two link definitions
+        // Fails without: the sentence under the changelog's first lines, and its link definitions: Unreleased compares
+        // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.0...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.1...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.3.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.1\n", $text);
         $this->assertStringContainsString("\n[0.3.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.0\n", $text);
+    }
+
+    public function test_the_changelog_says_what_to_run_after_updating_to_0_3_1()
+    {
+        // Fails without: the note under 0.3.1's heading. The dashboard's built files changed and a migration was added,
+        // so a host that runs migrate alone keeps the old dashboard; install leaves an edited config as it is.
+        $this->assertStringContainsString("## [0.3.1] - 2026-12-11\n\nAfter updating, run `php artisan plexus:install`, which copies the dashboard's new built files to `public/vendor/plexus` and leaves an edited `config/plexus.php` as it is, and `php artisan migrate`: one new migration adds an index to `plexus_runs` and changes no row.\n", $this->page('CHANGELOG.md'));
+        $this->assertStringContainsString('// Without force: a config file the host has edited stays as it is.', file_get_contents(__DIR__.'/../../src/Console/Install.php'));
     }
 
     public function test_the_guide_says_activation_goes_on_under_the_stored_mark_when_a_check_throws()

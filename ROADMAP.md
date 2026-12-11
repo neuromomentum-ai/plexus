@@ -14,7 +14,7 @@ This release is planned to gather what the code writes by hand in many places, s
 
 It is planned to change only two small things your application can see. A run exactly as old as the limit after which a run is read as abandoned will be closed by that call of `php artisan plexus:prune`, where it was left to the next; the dashboard already showed it as abandoned. And a run that is refused will always carry `triggered_by` and `input`, where some refusals lacked them, and a `thread_id`, null where the refusal was not on a thread. `$run->status`, `$run->failure` and the like will give the same words, so a comparison with `'done'` keeps working; no setting will be renamed, and there will be no migration.
 
-The dashboard's own code is planned to be gathered in the same way: its dialogs will share one piece of code, the canvas page's version bar will become a part of its own, and the page will no longer scroll, or shift sideways, behind an open dialog. These parts are planned for this release if they are ready with it, and for the next one otherwise.
+The dashboard's own code is planned to be gathered in the same way: its dialogs will share one piece of code, the canvas page's version bar will become a part of its own, and the page will no longer scroll behind an open dialog. These parts are planned for this release if they are ready with it, and for the next one otherwise.
 
 ### v0.4.0: A run can wait
 
@@ -25,7 +25,7 @@ Both need one new ability, planned for this version: a run that stops at a node,
 
 Its design plans this: a run your application starts and waits for in the same call (`Plexus::run()`) will come back with the status `waiting` and go on later on the queue; neither node will be allowed in a flow with a chat trigger; a "no" may send the run back to be done again, a set number of times; it will be possible to stop a run that waits; and answering or stopping will need a gate of its own, `approvePlexus`. A run that waits will need a queue that plays a job later and `php artisan plexus:schedule` running every minute.
 
-One change in this version is to be read before you update. Where `PLEXUS_QUEUE_CONNECTION` is set but empty, it will name your application's default queue connection, as it already does for a queued run. An evaluation, a schedule, a webhook or "Run now" that was refused because no queue worker could play it will then start, if the default connection is one a worker plays, and a flow that calls a model will spend money where it was refused before.
+**Before you update to v0.4.0:** where `PLEXUS_QUEUE_CONNECTION` is set but empty, it will name your application's default queue connection (`queue.default`), as it already does for a queued run. An evaluation, a schedule, a webhook or "Run now" that was refused because no queue worker could play it will then start, if the default connection is one a worker plays, and a flow that calls a model will spend money where it was refused before.
 
 ## Next
 

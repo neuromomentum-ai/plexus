@@ -827,6 +827,34 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("Shown with the version on the versions' page (optional). At most 2,000 characters.", $canvas);
     }
 
+    public function test_contributing_names_every_test_of_the_live_group_by_its_file_and_counts_them()
+    {
+        $files = array_map('basename', glob(__DIR__.'/../Live/*.php'));
+        $page = $this->page('CONTRIBUTING.md');
+
+        // Fails without: the sentence of CONTRIBUTING.md that names each file of tests/Live (three when it was written).
+        $this->assertCount(3, $files);
+        foreach ($files as $file) {
+            $this->assertStringContainsString("`{$file}`", $page, "CONTRIBUTING.md does not name {$file}.");
+        }
+        $this->assertStringContainsString('Three test classes, in `tests/Live` under the group `live`, make a real call', $page);
+        $this->assertStringContainsString('`ThroughTheBoxLiveTest.php` plays six journeys through the package on Gemini and expects 8 answers, 11 at most', $page);
+    }
+
+    public function test_the_skills_guide_says_its_counts_of_steps_are_the_least_and_that_a_real_model_may_spend_a_turn_on_a_load_of_nothing()
+    {
+        // Fails without: the last sentence of the paragraph "A load takes a model turn of its own" in docs/guides/skills.md.
+        $this->assertStringContainsString(
+            'Neither rule counts a skill the agent is given at once (see "A skill given at once"). These counts are the least that can work, not a margin: a model may spend a turn on a call of the loader that loads nothing. Gemini (gemini-3.5-flash-lite) did so once, on 2026-12-11, in a run of the package\'s own tests: its agent answers in text and had `max_steps` 2, its first call asked for a file the skill does not bundle and its second, by the skill\'s name, never ran, so the run ended `done` with an empty answer. Give an agent with skills a step more than these counts.',
+            $this->page('docs/guides/skills.md'),
+        );
+        // Fails without: the clause of "What a step records" in docs/guides/skills.md on a call that asked for a file.
+        $this->assertStringContainsString(
+            "A call of the loader that named a skill the model was not given keeps the loader's own answer (`Skill [ghost] does not exist.`), and so does one that asked for a file (`path`), which loads no instructions (`File [instructions.md] is not bundled with skill [draft-message].`, for any file, since a version's skills bundle none); one that failed or never ran has a null result, as any call.",
+            $this->page('docs/guides/skills.md'),
+        );
+    }
+
     public function test_the_skills_guide_names_the_providers_whose_replayed_load_the_suite_reads_and_that_only_anthropic_is_brought()
     {
         // Fails without: the paragraph "**Which providers this is tested with.**" of docs/guides/skills.md.

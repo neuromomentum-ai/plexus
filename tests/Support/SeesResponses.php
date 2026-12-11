@@ -22,6 +22,18 @@ trait SeesResponses
         });
     }
 
+    /** How many responses have been received since seeResponses(), a refusal that laravel/ai may retry among them. */
+    protected function responsesCount(): int
+    {
+        return count($this->responses);
+    }
+
+    /** How many of them were answers: a status below 400. A busy provider's refusal, retried once by laravel/ai, is not one. */
+    protected function answersCount(): int
+    {
+        return count(array_filter($this->responses, fn (array $response) => $response[0] < 400));
+    }
+
     protected function responsesSeen(): string
     {
         if ($this->responses === []) {

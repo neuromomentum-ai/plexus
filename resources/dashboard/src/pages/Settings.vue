@@ -8,6 +8,7 @@ import { useLeaving } from '../leaving'
 import { focusHeading } from '../navigation'
 import { useResource } from '../resource'
 import {
+  ADDRESS_KEYS,
   backLabel,
   bytesWords,
   CEILING,
@@ -48,7 +49,7 @@ const { data, state, reload } = useResource<PlexusSettings>(() => 'settings')
 
 const editable = computed(() => data.value !== null && data.value.can.configure && data.value.migrated)
 
-const blank: ValuesForm = { max_prompt_bytes: '', max_steps: '', 'evaluations.monthly_limit_usd': '', retention_days: '', abandoned_minutes: '', 'digest.to': '' }
+const blank: ValuesForm = { max_prompt_bytes: '', max_steps: '', 'evaluations.monthly_limit_usd': '', retention_days: '', abandoned_minutes: '', 'digest.to': '', 'waits.to': '' }
 const opened = ref<ValuesForm>({ ...blank })
 const form = ref<ValuesForm>({ ...blank })
 const back = ref<Partial<Record<SettingKey, boolean>>>({})
@@ -109,8 +110,8 @@ const helpOf = (key: SettingKey): string => {
         ? [shown.spent === undefined ? '' : spentWords(shown.spent), SETTINGS.ceilingHelp]
         : key === 'retention_days'
           ? [SETTINGS.retentionHelp]
-          : key === 'digest.to'
-            ? [SETTINGS.digestHelp]
+          : ADDRESS_KEYS.includes(key)
+            ? [key === 'digest.to' ? SETTINGS.digestHelp : SETTINGS.waitsHelp]
             : []
 
   return [back.value[key] === true ? SETTINGS.backOnSave : '', ...help].filter((part) => part !== '').join(' ')
@@ -449,12 +450,12 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                     v-model="form[key]"
                     type="text"
                     :readonly="!editable"
-                    :inputmode="key === 'digest.to' ? 'email' : key === CEILING ? 'decimal' : 'numeric'"
-                    :spellcheck="key === 'digest.to' ? 'false' : undefined"
+                    :inputmode="ADDRESS_KEYS.includes(key) ? 'email' : key === CEILING ? 'decimal' : 'numeric'"
+                    :spellcheck="ADDRESS_KEYS.includes(key) ? 'false' : undefined"
                     autocomplete="off"
                     :aria-invalid="errorsOf(key).length > 0 ? 'true' : undefined"
                     :aria-describedby="described(key)"
-                    :class="[inputClass, borderOf(errorsOf(key).length > 0), key === 'digest.to' ? 'sm:w-[260px]' : 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
+                    :class="[inputClass, borderOf(errorsOf(key).length > 0), ADDRESS_KEYS.includes(key) ? 'sm:w-[320px]' : 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
                     @input="typed(key)"
                   />
                   <span class="flex flex-wrap items-center gap-2">

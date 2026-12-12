@@ -48,6 +48,12 @@ return [
         'mails' => 5,
     ],
 
+    // Who is mailed when a run starts to wait for a person's answer: `to` is one address or a comma-separated list, null
+    // mails nobody. The mail names the question and the time limit and links to the run's page when the dashboard is on.
+    'waits' => [
+        'to' => env('PLEXUS_WAITS_TO'),
+    ],
+
     // The URL prefix of the dashboard; null turns the dashboard off.
     'path' => env('PLEXUS_PATH', 'plexus'),
 
@@ -71,8 +77,8 @@ return [
         'monthly_limit_usd' => env('PLEXUS_EVALUATIONS_MONTHLY_LIMIT_USD'),
     ],
 
-    // The queue that runs the work the dashboard starts, such as an evaluation; null uses the application's default
-    // connection and that connection's default queue.
+    // The queue that runs the work the dashboard starts, such as an evaluation; null or empty uses the application's
+    // default connection and that connection's default queue.
     'queue' => [
         'connection' => env('PLEXUS_QUEUE_CONNECTION'),
         'name' => env('PLEXUS_QUEUE'),

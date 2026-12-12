@@ -19,6 +19,7 @@ import {
   shownVersion,
   standing,
   versionOption,
+  waitsHint,
   withProblems,
 } from './canvas'
 import type { GraphEdge, GraphNode } from './types'
@@ -601,5 +602,20 @@ describe('standing, of the skills the version holds', () => {
   it('adds nothing for a version that holds none, or an answer without the key', () => {
     expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [] })).toBe('This is the active version.')
     expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } } })).toBe('This is the active version.')
+  })
+})
+
+describe('waitsHint', () => {
+  // Fails without: the hint that a node that waits cannot stand beside a chat trigger.
+  it('says that a flow with a chat trigger may hold no node that waits, when a node of the graph waits', () => {
+    expect(waitsHint([{ type: 'trigger.manual' }, { type: 'delay' }])).toBe('A flow with a chat trigger may hold no node that waits.')
+    expect(waitsHint([{ type: 'approval' }])).toBe('A flow with a chat trigger may hold no node that waits.')
+  })
+
+  // Fails without: the hint left to the graphs that hold a node that waits.
+  it('says nothing of a graph without one, nor of a host\'s type that is named alike', () => {
+    expect(waitsHint([{ type: 'trigger.chat' }, { type: 'agent' }])).toBeNull()
+    expect(waitsHint([{ type: 'acme.approval' }])).toBeNull()
+    expect(waitsHint([])).toBeNull()
   })
 })

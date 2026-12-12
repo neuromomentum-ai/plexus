@@ -34,6 +34,15 @@ defineProps<{ type: string }>()
     </template>
     <path v-else-if="type === 'trigger.webhook'" d="M2.3 9h9M7.9 5.6l3.4 3.4l-3.4 3.4M14.6 3.4v11.2" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
     <rect v-else-if="type === 'output'" x="2" y="5" width="14" height="8" rx="4" class="stroke-ink" />
+    <template v-else-if="type === 'approval'">
+      <circle cx="9" cy="6" r="3" class="stroke-ink [stroke-linecap:round]" />
+      <path d="M3.2 15.5c0.6 -3.2 3 -5 5.8 -5s5.2 1.8 5.8 5" class="stroke-ink [stroke-linecap:round]" />
+    </template>
+    <path
+      v-else-if="type === 'delay'"
+      d="M4.5 2.5h9M4.5 15.5h9M5.5 2.5c0 4 7 4.5 7 6.5s-7 2.5-7 6.5M12.5 2.5c0 4 -7 4.5 -7 6.5s7 2.5 7 6.5"
+      class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]"
+    />
     <path v-else d="M6.5 3.5L2 9l4.5 5.5M11.5 3.5L16 9l-4.5 5.5" class="stroke-ink" />
   </svg>
 </template>

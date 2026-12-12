@@ -151,7 +151,7 @@ export interface FlowSummary {
   active_version: ActiveVersion | null
   latest_version: VersionSummary | null
   versions: number
-  runs: { total: number; failed: number; by_trigger: Record<string, number> }
+  runs: { total: number; failed: number; by_trigger: Record<string, number>; waiting?: number }
   time_limit: number | null
   /** As stored: the engine writes {day, month, usd_rate, currency}, but any shape may come. */
   budget: unknown
@@ -236,6 +236,61 @@ export interface StartedEvaluation {
   evaluation: { id: number; status: string }
 }
 
+/** What a listed run that waits says of its wait. */
+export interface RunListWait {
+  kind: string
+  round: number
+  rounds: number | null
+  due_at: string | null
+  late_minutes: number | null
+}
+
+/** One wait of a run, as the API sends it: the wait's own words and the step it holds. */
+export interface RunWait {
+  id: number
+  node_id: string
+  /** `person` or `time`. */
+  kind: string
+  round: number
+  /** The rounds an approval node allows after the first; null of any other node. */
+  rounds: number | null
+  question: string | null
+  shown: string | null
+  due_at: string | null
+  /** `yes`, `no`, `none`, `passed` or `stopped`; null while it is open. */
+  answer: string | null
+  note: string | null
+  answered_by: string | null
+  answered_at: string | null
+  resumed_at: string | null
+  /** The sequence of the step that holds the wait. */
+  step: number
+  /** When that step began. */
+  waiting_since: string | null
+}
+
+/** A wait in the list of what waits: its run and flow beside it, with `shown` cut. */
+export interface WaitListed extends RunWait {
+  run_id: number
+  flow: { slug: string; name: string } | null
+}
+
+/** A page of `GET api/waits`: the open waits, and the newest of them. */
+export interface WaitsPage {
+  waits: WaitListed[]
+  newest: WaitListed | null
+  page: number
+  pages: number
+  total: number
+  can: { approve: boolean }
+}
+
+/** The answer to an answer or a stop: the run as it is now. */
+export interface RunAnswer {
+  run: RunDetail
+  can?: { approve: boolean }
+}
+
 export interface RunSummary {
   id: number
   /** One of the words of `RUN_STATUS` (runs/names.ts); show any other as its own word. */
@@ -257,6 +312,8 @@ export interface RunSummary {
   called_model: boolean
   /** True of a run closed as expired and of one still queued past its minutes (the server's clock decides): it reads Expired. */
   expired: boolean
+  /** What a run that waits waits for; null of any other. Absent from an older application's reply. */
+  wait?: RunListWait | null
 }
 
 export interface RunsPage {
@@ -327,6 +384,10 @@ export interface RunDetail extends RunSummary {
   running_ms?: number | null
   /** Still running, but started longer ago than a run is let run: no worker plays it. Absent from an older application's reply. */
   abandoned?: boolean
+  /** The run's waits, oldest first. Absent from an older application's reply. */
+  waits?: RunWait[]
+  /** The sentence that says a wait's limit passed and the worker has not gone on; null when it is not late. */
+  late?: string | null
 }
 
 export interface PlaySummary {
@@ -1040,7 +1101,7 @@ export interface CaseBefore {
 }
 
 /** The keys of the application's settings the Settings page may set, in the order it shows them. */
-export type SettingKey = 'max_prompt_bytes' | 'max_steps' | 'evaluations.monthly_limit_usd' | 'retention_days' | 'abandoned_minutes' | 'digest.to'
+export type SettingKey = 'max_prompt_bytes' | 'max_steps' | 'evaluations.monthly_limit_usd' | 'retention_days' | 'abandoned_minutes' | 'digest.to' | 'waits.to'
 
 /** One value of the Settings page: the one used, the config's beside it, where it comes from, and when and by whom it was set here. */
 export interface SettingShown {

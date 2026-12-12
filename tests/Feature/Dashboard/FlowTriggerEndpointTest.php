@@ -290,6 +290,18 @@ class FlowTriggerEndpointTest extends TestCase
         $this->assertNull($this->trigger()['queue']);
     }
 
+    // Fails without: an empty PLEXUS_QUEUE_CONNECTION read as the default connection, where the trigger warned that nothing could start.
+    public function test_an_empty_queue_connection_on_a_default_a_worker_plays_is_no_warning(): void
+    {
+        $this->scheduled([$this->entry('one')]);
+        config(['plexus.queue.connection' => '', 'queue.default' => 'database']);
+        $this->assertNull($this->trigger()['queue']);
+
+        $this->scheduled([], trigger: 'trigger.webhook');
+        config(['plexus.queue.connection' => '', 'queue.default' => 'database']);
+        $this->assertNull($this->trigger()['queue']);
+    }
+
     public function test_an_entry_stored_past_the_check_is_told_not_thrown(): void
     {
         $this->scheduled([]);

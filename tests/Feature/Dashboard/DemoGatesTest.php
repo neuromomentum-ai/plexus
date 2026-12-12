@@ -27,7 +27,7 @@ class DemoGatesTest extends TestCase
         $this->app->instance('request', $request);
 
         $allowed = [];
-        foreach (['viewPlexus', 'changePlexus', 'editPlexus', 'exportPlexus', 'overrulePlexusJudge', 'activatePlexus', 'evaluatePlexus', 'runPlexus', 'triggerPlexus', 'fencePlexus', 'casePlexus'] as $ability) {
+        foreach (['viewPlexus', 'changePlexus', 'editPlexus', 'exportPlexus', 'overrulePlexusJudge', 'activatePlexus', 'evaluatePlexus', 'runPlexus', 'triggerPlexus', 'fencePlexus', 'casePlexus', 'approvePlexus'] as $ability) {
             $allowed[$ability] = Gate::forUser(null)->allows($ability);
         }
 
@@ -36,12 +36,12 @@ class DemoGatesTest extends TestCase
 
     public function test_everyone_may_do_everything_unless_the_request_says_otherwise(): void
     {
-        $this->assertSame(['viewPlexus' => true, 'changePlexus' => true, 'editPlexus' => true, 'exportPlexus' => true, 'overrulePlexusJudge' => true, 'activatePlexus' => true, 'evaluatePlexus' => true, 'runPlexus' => true, 'triggerPlexus' => true, 'fencePlexus' => true, 'casePlexus' => true], $this->allowed([]));
+        $this->assertSame(['viewPlexus' => true, 'changePlexus' => true, 'editPlexus' => true, 'exportPlexus' => true, 'overrulePlexusJudge' => true, 'activatePlexus' => true, 'evaluatePlexus' => true, 'runPlexus' => true, 'triggerPlexus' => true, 'fencePlexus' => true, 'casePlexus' => true, 'approvePlexus' => true], $this->allowed([]));
     }
 
     public function test_a_viewer_may_only_look(): void
     {
-        $this->assertSame(['viewPlexus' => true, 'changePlexus' => false, 'editPlexus' => false, 'exportPlexus' => false, 'overrulePlexusJudge' => false, 'activatePlexus' => false, 'evaluatePlexus' => false, 'runPlexus' => false, 'triggerPlexus' => false, 'fencePlexus' => false, 'casePlexus' => false], $this->allowed([DemoServiceProvider::VIEWER]));
+        $this->assertSame(['viewPlexus' => true, 'changePlexus' => false, 'editPlexus' => false, 'exportPlexus' => false, 'overrulePlexusJudge' => false, 'activatePlexus' => false, 'evaluatePlexus' => false, 'runPlexus' => false, 'triggerPlexus' => false, 'fencePlexus' => false, 'casePlexus' => false, 'approvePlexus' => false], $this->allowed([DemoServiceProvider::VIEWER]));
     }
 
     public function test_the_demo_names_who_acts_by_its_header_and_nobody_without_it(): void
@@ -59,6 +59,6 @@ class DemoGatesTest extends TestCase
 
     public function test_an_arranger_may_not_edit_activate_or_evaluate(): void
     {
-        $this->assertSame(['viewPlexus' => true, 'changePlexus' => true, 'editPlexus' => false, 'exportPlexus' => true, 'overrulePlexusJudge' => true, 'activatePlexus' => false, 'evaluatePlexus' => false, 'runPlexus' => true, 'triggerPlexus' => true, 'fencePlexus' => true, 'casePlexus' => true], $this->allowed([DemoServiceProvider::ARRANGER]));
+        $this->assertSame(['viewPlexus' => true, 'changePlexus' => true, 'editPlexus' => false, 'exportPlexus' => true, 'overrulePlexusJudge' => true, 'activatePlexus' => false, 'evaluatePlexus' => false, 'runPlexus' => true, 'triggerPlexus' => true, 'fencePlexus' => true, 'casePlexus' => true, 'approvePlexus' => true], $this->allowed([DemoServiceProvider::ARRANGER]));
     }
 }

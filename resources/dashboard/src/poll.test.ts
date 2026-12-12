@@ -2,8 +2,14 @@ import { effectScope, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePoll, useTicker } from './poll'
 
+function setVisible(state: 'visible' | 'hidden'): void {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
+  setVisible('visible')
 })
 
 afterEach(() => {
@@ -160,6 +166,70 @@ describe('usePoll', () => {
     await Promise.resolve()
     vi.advanceTimersByTime(10_000)
     expect(tick).toHaveBeenCalledTimes(2)
+    scope.stop()
+  })
+
+  // Fails without: the tab asked about before a tick of a page that reads only while it is seen, and the read at once when it is shown.
+  it('reads nothing in a hidden tab while only a seen one reads, and at once when it is shown again', async () => {
+    const tick = vi.fn(() => Promise.resolve())
+    const scope = effectScope()
+    scope.run(() => usePoll(() => true, tick, 10_000, () => true))
+
+    vi.advanceTimersByTime(10_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    setVisible('hidden')
+    await nextTick()
+    vi.advanceTimersByTime(60_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+
+    setVisible('visible')
+    expect(tick).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(tick).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(tick).toHaveBeenCalledTimes(3)
+
+    scope.stop()
+    setVisible('hidden')
+    setVisible('visible')
+    expect(tick).toHaveBeenCalledTimes(3)
+  })
+
+  // Fails without: the read at once sent also while an older one has not come back, whose answer may be from before the tab was hidden.
+  it('does not wait for a read sent before the tab was hidden', () => {
+    const tick = vi.fn(() => new Promise<void>(() => undefined))
+    const scope = effectScope()
+    scope.run(() => usePoll(() => true, tick, 10_000, () => true))
+
+    vi.advanceTimersByTime(10_000)
+    setVisible('hidden')
+    setVisible('visible')
+    expect(tick).toHaveBeenCalledTimes(2)
+    scope.stop()
+  })
+
+  // Fails without: the two questions kept apart: a hidden tab stops a page only while it may, and a page that reads nothing more is not read when shown.
+  it('keeps its pace in a hidden tab otherwise, and reads nothing when shown once it is not active', async () => {
+    const tick = vi.fn(() => Promise.resolve())
+    const active = ref(true)
+    const onlySeen = ref(false)
+    const scope = effectScope()
+    scope.run(() => usePoll(() => active.value, tick, 10_000, () => onlySeen.value))
+
+    setVisible('hidden')
+    await nextTick()
+    vi.advanceTimersByTime(10_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    setVisible('visible')
+    expect(tick).toHaveBeenCalledTimes(1)
+
+    active.value = false
+    onlySeen.value = true
+    setVisible('hidden')
+    await nextTick()
+    setVisible('visible')
+    vi.advanceTimersByTime(60_000)
+    expect(tick).toHaveBeenCalledTimes(1)
     scope.stop()
   })
 })

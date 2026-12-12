@@ -11,7 +11,7 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\SeesResponses;
-use NeuroMomentum\Plexus\Tests\Support\ThroughTheBox;
+use NeuroMomentum\Plexus\Tests\Support\ThroughTheBoxOnGemini;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
@@ -23,7 +23,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 class ThroughTheBoxTest extends TestCase
 {
     use SeesResponses;
-    use ThroughTheBox;
+    use ThroughTheBoxOnGemini;
 
     private ?ResponseSequence $replies = null;
 

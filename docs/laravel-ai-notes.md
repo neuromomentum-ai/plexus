@@ -273,8 +273,9 @@ names its source in `vendor/laravel/ai/src`.
 
 ## The real call
 
-The suite makes none. `tests/Live` holds two tests that do (group `live`, excluded from the default
-suite, each skipped without its provider's key), run only on the owner's word. `LaravelAiLiveTest.php`
-calls Anthropic: it builds its agent (the decide schema of
+The suite makes none. The tests in `tests/Live` do (group `live`, excluded from the default suite, each
+skipped without its provider's key), run only on the owner's word. `LaravelAiLiveTest.php` calls
+Anthropic: it builds its agent (the decide schema of
 `AgentNodeTest::test_decide_then_act_runs_end_to_end`) inline and does not read the `decide.json`
-fixture. `GeminiReplayTest.php` calls Gemini with a replayed skill load.
+fixture. `GeminiReplayTest.php` calls Gemini with a replayed skill load. `ThroughTheBoxLiveTest.php` and
+`ThroughTheBoxClaudeLiveTest.php` play the same journeys through the package on Gemini and on Claude.

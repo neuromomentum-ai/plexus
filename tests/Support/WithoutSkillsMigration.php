@@ -19,7 +19,7 @@ trait WithoutSkillsMigration
     /** The package's tables, each before those it refers to. */
     private const PLEXUS_TABLES = [
         'plexus_options', 'plexus_catalog_models', 'plexus_option_changes', 'plexus_hook_tokens', 'plexus_knowledge_changes', 'plexus_knowledge_documents', 'plexus_knowledge_bases',
-        'plexus_thread_entries', 'plexus_messages', 'plexus_steps', 'plexus_evaluation_results', 'plexus_evaluations', 'plexus_runs',
+        'plexus_thread_entries', 'plexus_messages', 'plexus_steps', 'plexus_waits', 'plexus_evaluation_results', 'plexus_evaluations', 'plexus_runs',
         'plexus_threads', 'plexus_settings_changes', 'plexus_case_changes', 'plexus_version_copies', 'plexus_versions', 'plexus_flows', 'plexus_skills',
     ];
 

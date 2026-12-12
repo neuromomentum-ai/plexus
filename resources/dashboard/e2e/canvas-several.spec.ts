@@ -876,6 +876,37 @@ test.describe('a group dragged', () => {
     expect(layouts[0]!.start).toEqual(SEEDED.start)
   })
 
+  // Fails without: the end of a drag read from Vue Flow's changes, dragChanged() of GraphCanvas.vue (watched failing before it
+  // was written: the card pressed has left the graph and says no `node-drag-stop`, so no layout is sent, and "Tidy up" no
+  // longer moves the other card on the drawing).
+  test('@drag two dragged by a card that an undo takes away meanwhile: the other lands where it is let go, and is drawn where the page has it from then on', async ({ page }) => {
+    const layouts = await layoutsOf(page)
+    const drawn = () =>
+      cardOf(page, 'answered').evaluate((card) => {
+        const { e: x, f: y } = new DOMMatrix(getComputedStyle(card).transform)
+
+        return { x, y }
+      })
+    await opened(page)
+    await page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: 'Output', exact: true }).click()
+    await expect(stateOf(page)).toHaveText('1 problem')
+    await clickCard(page, 'answered', ['Shift'])
+    await expect(saidOf(page)).toHaveText('2 nodes chosen')
+
+    await dragCard(page, 'output', { x: -40, y: -60 }, { hold: true })
+    const held = await drawn()
+    await page.keyboard.press('Control+z')
+    await expect(cardOf(page, 'output')).toHaveCount(0)
+    await page.mouse.up()
+    await expect.poll(() => layouts.length).toBe(1)
+    expect(layouts[0]!.answered).toEqual({ x: Math.round(held.x), y: Math.round(held.y) })
+    expect(layouts[0]!.answered).not.toEqual(SEEDED.answered)
+
+    await page.getByRole('button', { name: 'Tidy up', exact: true }).click()
+    await expect.poll(() => layouts.length).toBe(2)
+    expect(await drawn()).toEqual(layouts[1]!.answered)
+  })
+
   // Fails without: the feedBack() that selectionChanged() of GraphCanvas.vue calls (tried by hand: Vue Flow's pane click clears
   // every card's `selected`, and the second drag carries the card under the pointer alone, `Undo: move declined`).
   test('@drag after a group drag a click on bare ground leaves the choice, the next drag still moves all three, and a click on a card chooses it alone', async ({ page }) => {

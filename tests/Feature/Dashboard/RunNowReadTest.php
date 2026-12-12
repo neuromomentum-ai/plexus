@@ -95,6 +95,18 @@ class RunNowReadTest extends TestCase
         $this->assertSame(['amount' => '0.50', 'currency' => 'USD', 'day' => '5.00', 'partial' => true], $this->read()['spent']);
     }
 
+    // Fails without: the steps' started_at in Spend, which Run now's spent reads, as the day a step's cost counts to
+    public function test_the_days_spend_counts_each_step_to_the_day_it_started(): void
+    {
+        $this->freezeSecond();
+        $this->scheduled([]);
+        $this->flow->update(['settings' => ['budget' => ['day' => 5, 'month' => 50, 'usd_rate' => 1, 'currency' => 'USD']]]);
+        $run = $this->spent('0.40', '2026-12-06 23:59:00');
+        $run->steps()->create(['sequence' => 2, 'node_id' => 'decide', 'type' => 'agent', 'cost_usd' => '0.60', 'started_at' => now('UTC')->setTime(0, 0, 30)]);
+
+        $this->assertSame(['amount' => '0.60', 'currency' => 'USD', 'day' => '5.00', 'partial' => false], $this->read()['spent']);
+    }
+
     public function test_with_no_budget_the_spend_is_in_dollars_and_a_graph_with_no_model_calls_none(): void
     {
         $this->scheduled([], [], 'trigger.chat');

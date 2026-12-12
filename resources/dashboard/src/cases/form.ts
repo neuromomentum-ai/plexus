@@ -1,4 +1,5 @@
 import type { CaseData, CaseSetData } from '../types'
+import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
 
 /**
  * What the dashboard holds while one who may change a flow's cases edits them: the form of a case and of the set's own
@@ -257,6 +258,7 @@ export interface CaseForm {
   id: string
   group: string
   turns: TurnForm[]
+  approvals: ApprovalsForm
   checks: CheckForm[]
   good: ExampleForm[]
   bad: ExampleForm[]
@@ -264,16 +266,17 @@ export interface CaseForm {
   rest: Rest
 }
 
-const CASE_KEYS = ['id', 'group', 'turns', 'checks', 'good', 'bad']
+const CASE_KEYS = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad']
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
-/** The form of a case as read; `registry` is each registered check's name with the options it requires. */
-export function toForm(read: CaseData, registry: Record<string, string[]> = {}): CaseForm {
+/** The form of a case as read; `registry` is each registered check's name with the options it requires, `nodes` the version's approval nodes. */
+export function toForm(read: CaseData, registry: Record<string, string[]> = {}, nodes: readonly string[] = []): CaseForm {
   return {
     id: shownText(read.id),
     group: shownText(read.group),
     turns: list(read.turns).map(turnForm),
+    approvals: approvalsForm(read.approvals, nodes),
     checks: list(read.checks).map((check) => checkForm(check, registry)),
     good: list(read.good).map(exampleForm),
     bad: list(read.bad).map(exampleForm),
@@ -281,8 +284,17 @@ export function toForm(read: CaseData, registry: Record<string, string[]> = {}):
   }
 }
 
-/** A case to make: one turn, one good and one bad example, no check, the first group. */
-export const newCase = (groups: string[]): CaseForm => ({ id: '', group: groups[0] ?? '', turns: [newTurn()], checks: [], good: [newExample()], bad: [newExample()], rest: {} })
+/** A case to make: one turn, one good and one bad example, no check, the first group, and no answer yet at the approval `nodes`. */
+export const newCase = (groups: string[], nodes: readonly string[] = []): CaseForm => ({
+  id: '',
+  group: groups[0] ?? '',
+  turns: [newTurn()],
+  approvals: approvalsForm(undefined, nodes),
+  checks: [],
+  good: [newExample()],
+  bad: [newExample()],
+  rest: {},
+})
 
 /**
  * The group of a set's first case as the set's first named group changes from `was` to `now`: it follows while the case
@@ -292,8 +304,11 @@ export const firstGroup = (group: string, was: string, now: string): string => (
 
 /** The case the form says, as the body of a try or a save holds it. */
 export function toCase(form: CaseForm): CaseData {
+  const approvals = writeApprovals(form.approvals)
+
   return {
     ...form.rest,
+    ...(approvals === undefined ? {} : { approvals }),
     id: form.id,
     group: form.group,
     turns: form.turns.map(writeTurn),

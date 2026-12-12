@@ -2,7 +2,7 @@
 import { ConnectionMode, Handle, Position, useVueFlow, VueFlow, type Connection, type Edge, type Node, type NodeChange, type NodeDragEvent } from '@vue-flow/core'
 import { MiniMap } from '@vue-flow/minimap'
 import type { RouteLocationRaw } from 'vue-router'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, useId, watch } from 'vue'
 import { follow, inside } from '../graph/choice'
 import { afterLosses, landing, stepFocus } from '../graph/drawingFocus'
 import type { MenuRequest } from '../graph/menus'
@@ -20,6 +20,7 @@ import ChoiceBox from './ChoiceBox.vue'
 import ConnectNote from './ConnectNote.vue'
 import NodeCard from './NodeCard.vue'
 import StartedLine from './StartedLine.vue'
+import WaitMark from './WaitMark.vue'
 
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }
@@ -34,8 +35,8 @@ const props = defineProps<{
    */
   chosen: readonly string[]
   lit: { nodes: Set<string>; edges: Set<string> } | null
-  /** On the map, the node at work in a run being played and the words of its chip ("running 12 s"). */
-  running?: { node: string; words: string } | null
+  /** On the map, the node at work in a run being played, or the one a run waits at (`waiting`), and the words of its chip ("running 12 s"). */
+  running?: { node: string; words: string; waiting?: true } | null
   /** On the map, the connection the run took into the node at work: it flows. */
   flowing?: string | null
   /** On the map, the nodes a run visited more than once, with how many times. */
@@ -72,8 +73,9 @@ const emit = defineEmits<{
 
 /** A node on the map: a card's width, so the map keeps the canvas's arrangement, and a fixed height. */
 const MAP_HEIGHT = 56
-/** The chip under the node at work on the map: how far under the node it stands, and how tall it is (the template's mt-4 and leading). */
+/** The chip under the node at work or waiting on the map: how far under the node it stands, clear of the whole halo where a run waits, and how tall it is (the template's leading). */
 const CHIP_TOP = 16
+const CHIP_TOP_WAITING = 34
 const CHIP_HEIGHT = 34
 const CHIP_SPARE = 80
 /** Low enough that "Fit to view" shows a graph of fifty-odd nodes whole. A canvas does not open so: see open(). */
@@ -215,7 +217,7 @@ const cardNodes = computed<Node[]>(() =>
 
 /** The id of the node of the drawing's own that stands beside a card: an id holds no colon, so no graph's node has it. */
 const STARTED = 'started:'
-/** The id of a node of the map's own that keeps room for a connection back, and how far under its run back it stands. */
+/** The id of a node of the map's own that keeps room for a connection back or a chip, and how far under a run back it stands. */
 const ROOM = 'room:'
 const ROOM_BELOW = 28
 
@@ -267,7 +269,29 @@ const startedNodes = computed<Node[]>(() => {
   return found
 })
 
-const nodes = computed<Node[]>(() => [...cardNodes.value, ...startedNodes.value, ...roomNodes.value])
+/**
+ * Where a drag has the cards it carries, by id, until its end (dragChanged()). A move changes the map in place, which Vue
+ * does not track, so it hands Vue Flow no card anew; the end is another map, and hands it every card where the page has it.
+ */
+const carried = shallowRef(new Map<string, { x: number; y: number }>())
+
+/** The card a finger drags, else null: once it leaves the graph or may not be moved, Vue Flow hears no more of the finger, and says no end. */
+let finger: string | null = null
+
+watch([byId, () => props.movable], ([now, movable]) => {
+  if (finger !== null && !(movable && now.has(finger))) {
+    carried.value = new Map()
+  }
+})
+
+/** Vue Flow puts a card where it is handed, and drops it where it then stands: one that a drag carries is handed where the drag has it. */
+function handed(card: Node): Node {
+  const position = carried.value.get(card.id)
+
+  return position === undefined ? card : { ...card, position }
+}
+
+const nodes = computed<Node[]>(() => [...cardNodes.value.map(handed), ...startedNodes.value, ...roomNodes.value])
 
 /** Where each card stands and how big it is as drawn: a card on the canvas, a node of the map's own height on the map. */
 const boxes = computed(
@@ -282,15 +306,17 @@ const boxes = computed(
     ),
 )
 
-/** The node at work on the map, as a string, so that the drawing changes when it changes and not with its chip's words. */
+/** The node at work or waiting on the map, as a string, so that the drawing changes when it changes and not with its chip's words. */
 const atWorkNode = computed(() => (canvas.value ? null : (props.running?.node ?? null)))
+const waitsAt = (id: string) => props.running?.waiting === true && props.running.node === id
+const chipTop = computed(() => (props.running?.waiting === true ? CHIP_TOP_WAITING : CHIP_TOP))
 
-/** On the map, the chip under the node at work, as a box a connection back keeps clear of. */
+/** On the map, the chip under that node, as a box a connection back keeps clear of. */
 const chips = computed<Box[]>(() => {
   const box = atWorkNode.value === null ? undefined : boxes.value.get(atWorkNode.value)
 
-  // Centred under the node, and wider than it, for the longest words a chip says ("running 59 min 59 s").
-  return box === undefined ? [] : [{ x: box.x - CHIP_SPARE / 2, y: box.y + box.height + CHIP_TOP, width: CARD_WIDTH + CHIP_SPARE, height: CHIP_HEIGHT }]
+  // Centred under the node, and wider than it, for the longest words a chip says ("waiting for a person").
+  return box === undefined ? [] : [{ x: box.x - CHIP_SPARE / 2, y: box.y + box.height + chipTop.value, width: CARD_WIDTH + CHIP_SPARE, height: CHIP_HEIGHT }]
 })
 
 /**
@@ -321,16 +347,18 @@ const backs = computed(() => {
 })
 
 /**
- * On the map, a node of no size under each connection back's port name, so that fitting the view to the nodes shows
- * every line whole; the canvas opens its view by its own rule and is panned.
+ * On the map, a node of no size under each connection back's port name and at the foot of the chip, so that fitting the
+ * view to the nodes shows them whole; the canvas opens its view by its own rule and is panned.
  */
 const roomNodes = computed<Node[]>(() =>
   canvas.value
     ? []
-    : [...backs.value.values()].map(({ below, labelX }, i) => ({
-        id: `${ROOM}${i}`,
+    : [
+        ...[...backs.value.values()].map(({ below, labelX }, i) => ({ id: `${ROOM}${i}`, position: { x: labelX, y: below + ROOM_BELOW } })),
+        ...chips.value.map((chip) => ({ id: `${ROOM}chip`, position: { x: chip.x + chip.width / 2, y: chip.y + chip.height } })),
+      ].map((room) => ({
+        ...room,
         type: 'room',
-        position: { x: labelX, y: below + ROOM_BELOW },
         width: 1,
         height: 1,
         draggable: false,
@@ -823,6 +851,8 @@ function cardPress(event: PointerEvent): void {
  * drag of a chosen card moves every chosen card (6.3).
  */
 function dragStarted({ node, event }: NodeDragEvent): void {
+  finger = 'touches' in event ? node.id : null
+
   if (byId.value.has(node.id) && !chosenSet.value.has(node.id)) {
     emit('select', node.id, event.shiftKey || event.ctrlKey || event.metaKey)
   }
@@ -854,9 +884,44 @@ function feedBack(): void {
 watch([fed, cardNodes], feedBack, { flush: 'post' })
 onMounted(feedBack)
 
+/**
+ * A drag as Vue Flow's changes tell it. `node-drag-stop` is said by the card pressed, so not once that card has left the
+ * graph (an undo during the drag), while a mouse drags the others on.
+ */
+function dragChanged(changes: NodeChange[]): void {
+  const moves = changes.filter((change) => change.type === 'position')
+
+  for (const { id, position, dragging } of moves) {
+    if (dragging === true) {
+      carried.value.set(id, position)
+    }
+  }
+
+  if (moves.some((move) => move.dragging === false)) {
+    setDown(moves.map((move) => move.id))
+  }
+}
+
+/** The card pressed is let go. Its drag ends here after a press made during it, which makes Vue Flow forget that a card has moved. */
+function dragStopped(): void {
+  pressedAlone.value = null
+
+  if (carried.value.size > 0) {
+    setDown([...carried.value.keys()])
+  }
+}
+
+/** The cards of a drag at its end. Of cards that have all left the graph no move is said, so the page's line keeps the words of what took them. */
+function setDown(ids: string[]): void {
+  carried.value = new Map()
+
+  if (ids.some((id) => byId.value.has(id))) {
+    dropped()
+  }
+}
+
 /** After a drag, every position as a whole number: one move, of one card or of every chosen card. */
 function dropped(): void {
-  pressedAlone.value = null
   emit('moved', cardPlaces(getNodes.value))
 }
 
@@ -1050,7 +1115,7 @@ function measured(): void {
   }
 }
 
-// On the map, a connection back that moves (another node at work, its chip with it) is fitted into the view again.
+// On the map, a connection back that moves and a chip that comes, moves or goes are fitted into the view again.
 watch(
   () => roomNodes.value.map((room) => `${room.position.x},${room.position.y}`).join(' '),
   () => {
@@ -1201,8 +1266,11 @@ function arrows(event: KeyboardEvent): void {
         @node-context-menu="nodeMenu"
         @pane-context-menu="groundMenu"
         @node-drag-start="dragStarted"
-        @node-drag-stop="dropped"
-        @nodes-change="selectionChanged"
+        @node-drag-stop="dragStopped"
+        @nodes-change="
+          selectionChanged($event);
+          dragChanged($event)
+        "
         @connect-start="connectStarted"
         @connect-end="connectEnded"
         @connect="connected"
@@ -1237,26 +1305,30 @@ function arrows(event: KeyboardEvent): void {
           <div
             class="relative box-border flex cursor-pointer items-center gap-2 rounded-[14px] border-solid px-4 font-mono"
             :class="[
-              lit === null ? 'border-card-line text-ink' : lit.nodes.has(id) ? 'border-accent text-ink' : 'border-line-strong text-muted',
-              running?.node === id ? 'bg-fail-tint' : 'bg-surface',
-              chosenNow.has(id) ? 'shadow-[0_0_0_6px_var(--color-accent),0_0_0_18px_var(--color-ring-tint)]' : '',
+              waitsAt(id) ? 'border-warn-ink text-ink' : lit === null ? 'border-card-line text-ink' : lit.nodes.has(id) ? 'border-accent text-ink' : 'border-line-strong text-muted',
+              running?.node === id && !waitsAt(id) ? 'bg-fail-tint' : 'bg-surface',
+              chosenNow.has(id) && !waitsAt(id) ? 'shadow-[0_0_0_6px_var(--color-accent),0_0_0_18px_var(--color-ring-tint)]' : '',
             ]"
             :style="{
               width: `${CARD_WIDTH}px`,
               height: `${MAP_HEIGHT}px`,
-              borderWidth: lit !== null && lit.nodes.has(id) ? '6px' : '3px',
+              borderWidth: waitsAt(id) || (lit !== null && lit.nodes.has(id)) ? '6px' : '3px',
               fontSize: '24px',
             }"
           >
-            <!-- The node at work: a halo that pulses (still, with reduced motion) and a chip under it that counts its time. -->
-            <span v-if="running?.node === id" class="plexus-at-work pointer-events-none absolute -inset-[22px] -z-10 rounded-[30px] bg-ring-tint"></span>
+            <!-- The node at work: a halo that pulses (still, with reduced motion) and a chip under it that counts its time. The
+                 node a run waits at: a halo that stands still, which a ring of the chosen would cover, and a chip that says for what. -->
+            <span v-if="running?.node === id" class="pointer-events-none absolute -z-10 rounded-[30px]" :class="waitsAt(id) ? '-inset-6 bg-wait-tint' : 'plexus-at-work -inset-[22px] bg-ring-tint'"></span>
             <Handle type="target" :position="Position.Left" :connectable="false" />
-            <span class="min-w-0 truncate whitespace-nowrap">{{ id }}</span>
-            <span v-if="(visits?.get(id) ?? 0) > 1" class="ml-auto flex-none rounded-md bg-accent px-1.5 text-[20px] leading-[30px] text-surface">{{ visits?.get(id) }}×</span>
+            <span class="min-w-0 truncate whitespace-nowrap leading-[32px]">{{ id }}</span>
+            <WaitMark v-if="waitsAt(id)" :size="26" class="ml-auto" />
+            <span v-if="(visits?.get(id) ?? 0) > 1" :class="waitsAt(id) ? '' : 'ml-auto'" class="flex-none rounded-md bg-accent px-1.5 text-[20px] leading-[30px] text-surface">{{ visits?.get(id) }}×</span>
             <Handle type="source" :position="Position.Right" :connectable="false" />
             <span
               v-if="running?.node === id"
-              class="pointer-events-none absolute left-1/2 top-full mt-4 -translate-x-1/2 whitespace-nowrap rounded-full bg-accent px-4 text-[20px] leading-[34px] text-surface"
+              class="pointer-events-none absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap rounded-full px-4 text-[20px] leading-[34px] text-surface"
+              :class="waitsAt(id) ? 'bg-warn-ink' : 'bg-accent'"
+              :style="{ marginTop: `${chipTop}px` }"
               >{{ running.words }}</span
             >
           </div>

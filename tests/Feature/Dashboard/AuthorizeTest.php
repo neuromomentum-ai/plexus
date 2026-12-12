@@ -103,7 +103,7 @@ class AuthorizeTest extends TestCase
         $this->get('/_plexus_overrule')->assertForbidden();
     }
 
-    private const WRITING = ['plexus.can:changePlexus', 'plexus.can:editPlexus', 'plexus.can:overrulePlexusJudge', 'plexus.can:activatePlexus', 'plexus.can:evaluatePlexus', 'plexus.can:runPlexus', 'plexus.can:triggerPlexus', 'plexus.can:fencePlexus', 'plexus.can:casePlexus', 'plexus.can:configurePlexus'];
+    private const WRITING = ['plexus.can:changePlexus', 'plexus.can:editPlexus', 'plexus.can:overrulePlexusJudge', 'plexus.can:activatePlexus', 'plexus.can:evaluatePlexus', 'plexus.can:runPlexus', 'plexus.can:triggerPlexus', 'plexus.can:fencePlexus', 'plexus.can:casePlexus', 'plexus.can:configurePlexus', 'plexus.can:approvePlexus'];
 
     /**
      * The routes sent a body that write nothing and are read under one ability or another, which their controller asks,
@@ -114,6 +114,15 @@ class AuthorizeTest extends TestCase
     /** @return list<string> what is wrong with the dashboard's routes that write, one sentence each */
     private function writingRoutesThatBreakTheRule(): array
     {
+        // The walk below takes the routes behind viewPlexus, so a route of the dashboard's API outside that group would
+        // pass unseen: none is.
+        $api = collect(Route::getRoutes()->getRoutes())->filter(fn ($route) => str_starts_with($route->uri(), 'plexus/api/'));
+        $this->assertNotEmpty($api, 'the dashboard has an API');
+        $outside = $api
+            ->reject(fn ($route) => in_array('plexus.can:viewPlexus', $route->gatherMiddleware(), true))
+            ->map(fn ($route) => $route->uri());
+        $this->assertSame([], $outside->values()->all(), 'every route of the dashboard\'s API is behind viewPlexus');
+
         $writing = collect(Route::getRoutes()->getRoutes())
             ->filter(fn ($route) => in_array('plexus.can:viewPlexus', $route->gatherMiddleware(), true))
             ->filter(fn ($route) => array_diff($route->methods(), ['GET', 'HEAD']) !== [])
@@ -133,7 +142,7 @@ class AuthorizeTest extends TestCase
             }
             if (count($abilities) !== 1) {
                 $wrong[] = "{$label} writes, so it must carry exactly one of ".implode(', ', self::WRITING);
-            } elseif ($view > $abilities[0]) {
+            } elseif ($view === false || $view > $abilities[0]) {
                 $wrong[] = "{$label} must ask viewPlexus before it asks an ability to write";
             }
         }
@@ -173,6 +182,28 @@ class AuthorizeTest extends TestCase
                 array_values(array_filter($route->gatherMiddleware(), fn ($one) => is_string($one) && str_starts_with($one, 'plexus.can:'))),
                 "{$name} is behind viewPlexus, then {$ability} alone.",
             );
+        }
+    }
+
+    // Fails without: both routes inside the viewPlexus group and behind approvePlexus alone, and no parameter a host binds to 404.
+    public function test_the_answer_and_the_stop_carry_the_ability_to_approve_after_viewplexus_and_no_other(): void
+    {
+        foreach (['plexus.api.waits.answer' => 'plexus/api/waits/{id}/answer', 'plexus.api.runs.stop' => 'plexus/api/runs/{id}/stop'] as $name => $uri) {
+            $route = Route::getRoutes()->getByName($name);
+            $this->assertNotNull($route, $name);
+            $this->assertSame(['POST'], $route->methods(), $name);
+            $this->assertSame($uri, $route->uri(), $name);
+            $this->assertSame(
+                ['plexus.can:viewPlexus', 'plexus.can:approvePlexus'],
+                array_values(array_filter($route->gatherMiddleware(), fn ($one) => is_string($one) && str_starts_with($one, 'plexus.can:'))),
+                $name,
+            );
+        }
+
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            if (str_starts_with($route->uri(), 'plexus/')) {
+                $this->assertSame([], array_intersect($route->parameterNames(), ['export', 'import']), $route->uri());
+            }
         }
     }
 
@@ -317,7 +348,9 @@ class AuthorizeTest extends TestCase
             $export = array_search('plexus.can:exportPlexus', $middleware, true);
 
             $this->assertNotFalse($export, "{$route->uri()} carries plexus.can:exportPlexus");
-            $this->assertLessThan($export, array_search('plexus.can:viewPlexus', $middleware, true), "{$route->uri()} asks viewPlexus first");
+            $view = array_search('plexus.can:viewPlexus', $middleware, true);
+            $this->assertNotFalse($view, "{$route->uri()} carries plexus.can:viewPlexus");
+            $this->assertLessThan($export, $view, "{$route->uri()} asks viewPlexus first");
         }
     }
 

@@ -362,8 +362,7 @@ test.describe('as one who may change', () => {
 
     const stops: { list: boolean; inside: boolean; name: string }[] = []
 
-    // Forty-two: Show as a list is the forty-first stop since Copy and Paste stand on the bar.
-    for (let i = 0; i < 42; i++) {
+    const tab = async () => {
       await page.keyboard.press('Tab')
       stops.push(
         await page.evaluate(() => {
@@ -375,6 +374,12 @@ test.describe('as one who may change', () => {
         }),
       )
     }
+
+    // On to Show as a list, whatever the number of stops before it, and to the stop after it; a limit keeps a lost stop from running on.
+    for (let i = 0; i < 80 && stops.at(-1)?.name !== 'Show as a list'; i++) {
+      await tab()
+    }
+    await tab()
 
     expect(stops.filter((stop) => stop.inside)).toEqual([])
     expect(stops.filter((stop) => stop.list)).toHaveLength(1)
@@ -401,9 +406,9 @@ test.describe('as one who may change', () => {
     await expect(page.getByRole('heading', { name: 'Sketch, version 2', level: 1 })).toBeVisible()
     await drawn(page, 4, 3)
 
-    // Open on the version already shown does nothing: no navigation, no request.
+    // Open on the version already shown does nothing: no navigation, no request but the head's own for its count.
     const requests: string[] = []
-    page.on('request', (request) => requests.push(request.url()))
+    page.on('request', (request) => !request.url().includes('/api/waits') && requests.push(request.url()))
     await page.getByRole('button', { name: 'Open', exact: true }).click()
     await quiet(page)
     await expect(page).toHaveURL(/\/flows\/sketch\/versions\/2$/)

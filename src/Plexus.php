@@ -3,6 +3,8 @@
 namespace NeuroMomentum\Plexus;
 
 use Closure;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
@@ -20,8 +22,10 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
+use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Redaction\CallbackRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -404,5 +408,66 @@ class Plexus
     public function queue(string $flow, array $input, ?string $caller = null, ?string $tag = null, ?string $key = null): Run
     {
         return app(QueuedRuns::class)->ask($this->flow($flow), $input, StartedBy::MANUAL, $caller, $tag, $key);
+    }
+
+    /**
+     * The waits still open, of the flow named or of all, each with its run, in the order they were stored: what a
+     * host lists for someone to answer. A wait closed by an answer, a stop, the limit or the time is not among them.
+     * Each has a `kind`: `person` (until its `due_at`) or `time` (the time it waits for); only a person's wait can be
+     * answered, and a run waiting for a time can be stopped. On a database the waits' migration has not reached, none.
+     *
+     * @return Collection<int, Wait>
+     *
+     * @throws UnknownFlow
+     */
+    public function waiting(?string $flow = null): Collection
+    {
+        return app(WaitingRuns::class)->waiting($flow === null ? null : $this->flow($flow));
+    }
+
+    /**
+     * Answers a wait for a person, yes or no, as $by (a name, trimmed; blanks alone are refused), with a note of at
+     * most 2000 characters once trimmed, which a no must have. The first answer wins: it is stored, and the job that
+     * takes the run on goes to the application's queue (the one `plexus.queue.connection` names) once the transaction
+     * the call is made in has committed, so the run never goes on inside this call; the run is returned as it stands,
+     * still `waiting`. The same answer given again returns the run and queues nothing; another answer, or one given
+     * after a stop, the limit or the time closed the wait, throws WaitAnswered, which says what closed it, who and
+     * when. The limit is applied by `plexus:schedule`: until a tick closes the wait, an answer is still taken. Where no
+     * queue plays jobs later (the sync driver) the answer is stored and nothing is queued; a job that cannot be handed
+     * to the queue is reported, and the answer kept.
+     *
+     * @throws \InvalidArgumentException for a wait that is not a person's, no name, a note too long, or a no
+     *                                   without a note, before anything is stored; WaitAnswered when another answer
+     *                                   came first; ModelNotFoundException for an id that names no wait
+     */
+    public function answer(Wait|int $wait, bool $yes, string $by, ?string $note = null): Run
+    {
+        // On a database the waits' migration has not reached no wait is there: not found, as for an id that names none.
+        $wait = $wait instanceof Wait ? $wait : (Wait::migrated() ? Wait::query()->useWritePdo()->findOrFail($wait) : throw (new ModelNotFoundException)->setModel(Wait::class, [$wait]));
+
+        return app(WaitingRuns::class)->answer($wait, $yes, $by, $note);
+    }
+
+    /**
+     * Stops a run that waits, as $by (a name, trimmed; blanks alone are refused), with a note of at most 2000
+     * characters once trimmed: the run fails with the failure `stopped` and the error "The run was stopped by
+     * {name}.", its open wait is closed `stopped`, and RunEnded is raised once the transaction the call is made in has
+     * committed. A run whose wait was answered, or closed by its limit or its time, and not yet taken on by a job (no
+     * queue has played the job yet, or none plays it) is stopped too: its wait keeps that answer, and the note is not
+     * kept. A stop and an answer given at one moment take effect once: the one that comes second to the open wait
+     * throws WaitAnswered; and of a stop and the job that takes the run on, the second finds the run no longer waiting:
+     * a job after the stop takes nothing, and a stop after the job is refused. Nothing is queued. The run is returned
+     * as it was ended.
+     *
+     * @throws \InvalidArgumentException for a run that does not wait, no name, or a note too long, before anything
+     *                                   is stored; WaitAnswered when its wait was stopped or taken on by a job
+     *                                   first, or answered between the stop's read and its write;
+     *                                   ModelNotFoundException for an id that names no run
+     */
+    public function stop(Run|int $run, string $by, ?string $note = null): Run
+    {
+        $run = $run instanceof Run ? $run : Run::query()->useWritePdo()->findOrFail($run);
+
+        return app(WaitingRuns::class)->stop($run, $by, $note);
     }
 }

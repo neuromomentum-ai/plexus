@@ -20,6 +20,7 @@ use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\VersionCopies;
 use Workbench\Database\Seeders\DemoSeeder;
@@ -27,6 +28,7 @@ use Workbench\Database\Seeders\DemoSeeder;
 /** Looking is not changing: no GET of the dashboard writes a row, not even to put a stale mark right. */
 class NothingIsWrittenTest extends TestCase
 {
+    use ApprovalFlow;
     use RefreshDatabase;
 
     protected function defineEnvironment($app)
@@ -120,6 +122,15 @@ class NothingIsWrittenTest extends TestCase
         ThreadEntry::create(['thread_id' => $thread->getKey(), 'kind' => 'refused', 'asked' => 'Again?', 'answered' => 'Closed.', 'data' => ['reason' => 'budget']]);
         ThreadEntry::create(['thread_id' => $thread->getKey(), 'kind' => 'note', 'data' => ['by' => 'host']]);
 
+        // A run of news that waits at its review, with its wait, which the list of what waits and the run's page read.
+        // The flow sets its own prices and queue; the demo's are put back, so the other reads read what they did.
+        $kept = ['plexus.prices' => config('plexus.prices'), 'plexus.queue.connection' => config('plexus.queue.connection')];
+        $this->news();
+        $this->fake($this->drafted('Draft one.'));
+        $waiting = $this->app->make(Plexus::class)->run('news', ['text' => 'Hi']);
+        $this->assertSame('waiting', $waiting->status);
+        config($kept);
+
         $addresses = [
             'plexus.api.registry' => ['api/registry'],
             'plexus.api.flows' => ['api/flows'],
@@ -135,7 +146,8 @@ class NothingIsWrittenTest extends TestCase
             'plexus.api.flows.threads' => ['api/flows/decide/threads', 'api/flows/decide/threads?refused=1&key=user-42&from=2000-01-01&to=2999-01-01&page=1'],
             'plexus.api.threads.show' => ["api/threads/{$thread->getKey()}", "api/threads/{$thread->getKey()}?before=run:{$run->getKey()}"],
             'plexus.api.runs' => ['api/runs', 'api/runs?flow=decide&status=done&page=1'],
-            'plexus.api.runs.show' => ["api/runs/{$run->getKey()}", "api/runs/{$played->plexus_run_id}"],
+            'plexus.api.runs.show' => ["api/runs/{$run->getKey()}", "api/runs/{$played->plexus_run_id}", "api/runs/{$waiting->getKey()}"],
+            'plexus.api.waits' => ['api/waits', 'api/waits?flow=news&kind=person&page=1'],
             'plexus.api.evaluations' => ['api/evaluations', 'api/evaluations?flow=decide'],
             'plexus.api.evaluations.show' => ["api/evaluations/{$evaluation->getKey()}", "api/evaluations/{$abandoned->getKey()}"],
             'plexus.api.evaluations.estimate' => ["api/evaluations/{$evaluation->getKey()}/replay-estimate", "api/evaluations/{$abandoned->getKey()}/replay-estimate", "api/evaluations/{$errored->getKey()}/replay-estimate"],

@@ -64,6 +64,14 @@ describe('fieldFor', () => {
     expect(fieldFor('turns.1')).toBe('turns.1')
   })
 
+  // Fails without: the server's faults of the answers reaching the row, or the part, they are of.
+  it("leads a fault of an answer to its row, and the answers' own to their part", () => {
+    expect(fieldFor('approvals')).toBe('approvals')
+    expect(fieldFor('approvals.*')).toBe('approvals')
+    expect(fieldFor('approvals.review.0')).toBe('approvals.review.0')
+    expect(fieldFor('approvals.review.0.note')).toBe('approvals.review.0')
+  })
+
   it('leads a check as a whole to its choice, an option it asks for to its field, and any other to its other options', () => {
     expect(fieldFor('checks.1', requires)).toBe('checks.1.use')
     expect(fieldFor('checks.1.use', requires)).toBe('checks.1.use')

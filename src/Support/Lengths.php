@@ -7,7 +7,7 @@ namespace NeuroMomentum\Plexus\Support;
  */
 final class Lengths
 {
-    /** The longest note a person writes (an overrule's, a version's): 2000 characters. */
+    /** The longest note a person writes (an overrule's, a version's, a wait's): 2000 characters. */
     public const int NOTE = 2000;
 
     /** The longest line a varchar(255) column keeps: 255, in bytes or characters as each place counts. */

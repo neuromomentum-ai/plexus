@@ -40,6 +40,7 @@ export const SETTINGS = {
   ceilingHelp: 'The ceiling is changed here, never taken away.',
   retentionHelp: 'plexus:prune removes older runs, their steps and what they were given.',
   digestHelp: 'Addresses parted by commas. To send none, set it in config/plexus.php.',
+  waitsHelp: 'Addresses parted by commas. The mail holds the text the person is asked about. To send none, set it in config/plexus.php.',
   backOnSave: 'Goes back to config when the settings are saved.',
   save: 'Save the settings',
   saving: 'Saving…',
@@ -92,7 +93,10 @@ export const SETTINGS = {
 
 /** The keys of each section, in the order the page shows them. */
 export const LIMITS: SettingKey[] = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd']
-export const KEEPING: SettingKey[] = ['retention_days', 'abandoned_minutes', 'digest.to']
+export const KEEPING: SettingKey[] = ['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to']
+
+/** The settings that hold addresses, as text. */
+export const ADDRESS_KEYS: SettingKey[] = ['digest.to', 'waits.to']
 const KEYS: SettingKey[] = [...LIMITS, ...KEEPING]
 
 /** Each value's label, as the server names it in its sentences. */
@@ -103,6 +107,7 @@ export const LABELS: Record<SettingKey, string> = {
   retention_days: 'Runs are kept, days',
   abandoned_minutes: 'A run is abandoned after, minutes',
   'digest.to': 'The weekly digest goes to',
+  'waits.to': 'A wait for a person is mailed to',
 }
 
 export const CEILING: SettingKey = 'evaluations.monthly_limit_usd'
@@ -312,7 +317,7 @@ export function valuesToSend(values: Record<SettingKey, SettingShown>, form: Val
     if (back[key] === true) {
       sent[key] = null
     } else if (form[key] !== opened[key]) {
-      sent[key] = key === 'digest.to' ? form[key] : numberOf(form[key])
+      sent[key] = ADDRESS_KEYS.includes(key) ? form[key] : numberOf(form[key])
     }
   }
 

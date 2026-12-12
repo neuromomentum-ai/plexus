@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { failureWords } from './failures'
+import { bracketedCode, failureWords } from './failures'
 
 describe('failureWords', () => {
   it.each([
@@ -28,5 +28,15 @@ describe('failureWords', () => {
     expect(failureWords(null)).toBe('')
     expect(failureWords(undefined)).toBe('')
     expect(failureWords('')).toBe('')
+  })
+})
+
+describe('a stopped run', () => {
+  // Fails without: bracketedCode is not there.
+  it('says stopped, and brackets a code only when its words are another', () => {
+    expect(failureWords('stopped')).toBe('stopped')
+    expect(bracketedCode('stopped')).toBeNull()
+    expect(bracketedCode('budget')).toBe('budget')
+    expect(bracketedCode(null)).toBeNull()
   })
 })

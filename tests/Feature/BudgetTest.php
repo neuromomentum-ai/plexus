@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -266,12 +267,14 @@ class BudgetTest extends TestCase
         // One hour before UTC midnight: yesterday in UTC, though already today in Vilnius.
         $before = $this->spent($version, 5.0);
         $before->update(['started_at' => $midnight->copy()->subHour()->setTimezone('Europe/Vilnius')]);
+        $before->steps()->update(['started_at' => $midnight->copy()->subHour()->setTimezone('Europe/Vilnius')]);
         $this->assertNull($this->check($version));
         $this->assertSame(0.0, Spend::of($version->flow, $midnight));
 
         // One hour after UTC midnight: today in UTC.
         $after = $this->spent($version, 5.0);
         $after->update(['started_at' => $midnight->copy()->addHour()->setTimezone('Europe/Vilnius')]);
+        $after->steps()->update(['started_at' => $midnight->copy()->addHour()->setTimezone('Europe/Vilnius')]);
         $this->assertSame('budget', $this->check($version)->reason);
         $this->assertSame(5.0, Spend::of($version->flow, $midnight));
     }
@@ -341,14 +344,58 @@ class BudgetTest extends TestCase
         $this->assertFalse(Spend::partial($version->flow, now('UTC')->startOfMonth()));
     }
 
-    // Fails without: `->where("{$runs}.started_at", '>=', $from->copy()->setTimezone(config('app.timezone')))` in Spend::steps
+    // Fails without: `->where("{$steps}.started_at", '>=', $from->copy()->setTimezone(config('app.timezone')))` in Spend::steps
     public function test_an_unpriced_step_before_the_period_does_not_make_it_partial()
     {
         $this->travelTo(now('UTC')->startOfDay()->addHours(12));
         $version = $this->imported($this->budget());
-        $this->called($version, null, 'unpriced-model')->update(['started_at' => now('UTC')->subDay()]);
+        $run = $this->called($version, null, 'unpriced-model');
+        $run->update(['started_at' => now('UTC')->subDay()]);
+        $run->steps()->update(['started_at' => now('UTC')->subDay()]);
 
         $this->assertFalse(Spend::partial($version->flow, now('UTC')->startOfDay()));
         $this->assertTrue(Spend::partial($version->flow, now('UTC')->subDays(2)));
+    }
+
+    // Fails without: the steps' started_at, not the run's, as the day a step's cost counts to
+    public function test_a_steps_cost_counts_to_the_day_the_step_started()
+    {
+        $this->travelTo('2026-12-15 12:00:00');
+        $this->freezeSecond();
+        $version = $this->imported($this->budget());
+        $today = now('UTC')->startOfDay();
+        $run = $this->spent($version, 0.4);
+        $run->update(['started_at' => $today->copy()->subMinute()]);
+        $run->steps()->update(['started_at' => $today->copy()->subMinute()]);
+        $run->steps()->create(['sequence' => 2, 'node_id' => 'decide', 'type' => 'agent', 'cost_usd' => 0.6, 'started_at' => $today->copy()->addSeconds(30)]);
+
+        $this->assertSame(0.6, round(Spend::of($version->flow, $today), 6));
+        $this->assertSame(1.0, round(Spend::of($version->flow, $today->copy()->subDay()), 6));
+    }
+
+    // Fails without: decision 7, a step's cost to the day the step started.
+    public function test_what_a_run_spends_after_a_wait_counts_to_the_day_it_is_spent()
+    {
+        $this->travelTo('2026-12-15 12:00:00');
+        $this->freezeSecond();
+        $version = $this->imported($this->budget());
+        $today = now('UTC')->startOfDay();
+        $run = $this->spent($version, 0.5);
+        $run->update(['started_at' => now('UTC')->subDays(3)]);
+        $run->steps()->update(['started_at' => now('UTC')->subDays(3)]);
+        Wait::create([
+            'run_id' => $run->getKey(), 'flow_id' => $version->flow_id, 'node_id' => 'decide', 'step' => 1, 'kind' => 'person',
+            'round' => 1, 'due_at' => $today->copy()->addDay(), 'answer' => 'yes', 'answered_by' => 'ada',
+            'answered_at' => $today->copy()->addHours(8), 'resumed_at' => $today->copy()->addHours(8),
+        ]);
+        $run->steps()->create(['sequence' => 2, 'node_id' => 'decide', 'type' => 'agent', 'cost_usd' => 0.7, 'started_at' => $today->copy()->addHours(8)]);
+
+        $this->assertSame(0.7, round(Spend::of($version->flow, $today), 6));
+        $this->assertSame(1.2, round(Spend::of($version->flow, now('UTC')->startOfMonth()), 6));
+        $this->assertFalse(Spend::partial($version->flow, $today));
+
+        $run->steps()->create(['sequence' => 3, 'node_id' => 'decide', 'type' => 'agent', 'model' => 'unpriced-model', 'cost_usd' => null, 'started_at' => $today->copy()->addHours(8)]);
+
+        $this->assertTrue(Spend::partial($version->flow, $today));
     }
 }

@@ -10,6 +10,8 @@ import Unreadable from '../components/Unreadable.vue'
 import { activeWarning, lastEvaluated, verdict, type Verdict } from '../evaluation'
 import { budgetWords, count, date, unattendedWords } from '../format'
 import { useResource } from '../resource'
+import { RUN_STATUS } from '../runs/names'
+import { WAIT } from '../runs/waits'
 import { activeBehind } from '../versions/documents'
 import type { FlowsAnswer, ListedFlow } from '../types'
 
@@ -34,6 +36,8 @@ const unwellRuns = (slug: string) => ({
   path: '/runs',
   query: { flow: slug, triggered_by: 'unattended', status: 'unwell', from: since.value },
 })
+
+const waitingRuns = (slug: string) => ({ path: '/runs', query: { flow: slug, status: RUN_STATUS.waiting } })
 
 const versionsPath = (flow: ListedFlow) => `/flows/${encodeURIComponent(flow.slug)}/versions`
 const canvasOf = (slug: string, number: number) => ({ name: 'canvas', params: { slug, number: String(number) } })
@@ -186,7 +190,7 @@ const bands: Record<Verdict['tone'], string> = {
           <section class="flex flex-col gap-1.5 px-6 py-4">
             <h3 class="m-0 text-[13px] font-semibold leading-[18px] text-muted">Runs</h3>
             <div class="text-base font-semibold leading-6">
-              {{ flow.runs.total === 0 ? 'No runs yet.' : runsLine(flow) }}
+              {{ flow.runs.total === 0 ? 'No runs yet.' : runsLine(flow) }}<template v-if="flow.runs.waiting">, <RouterLink :to="waitingRuns(flow.slug)" class="whitespace-nowrap text-ink underline">{{ WAIT.flowWaiting(flow.runs.waiting) }}</RouterLink></template>
             </div>
             <template v-if="flow.unattended_unwell > 0">
               <p class="m-0 flex min-w-0 items-start gap-2 text-warn-ink [overflow-wrap:anywhere]">

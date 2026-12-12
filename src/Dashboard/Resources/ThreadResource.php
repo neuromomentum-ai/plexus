@@ -73,13 +73,14 @@ final class ThreadResource
      */
     public function timed(Builder $query): Builder
     {
-        $newest = fn (string $model, string $column) => $model::query()->selectRaw("max({$column})")->whereColumn('thread_id', 'plexus_threads.id');
+        $lastRun = fn () => Run::query()->selectRaw('max(started_at)')->whereColumn('thread_id', 'plexus_threads.id');
+        $lastEntry = fn () => ThreadEntry::query()->selectRaw('max(created_at)')->whereColumn('thread_id', 'plexus_threads.id');
 
         return Thread::query()->fromSub(
             (clone $query)
                 ->select('plexus_threads.*')
-                ->selectSub($newest(Run::class, 'started_at'), 'last_run')
-                ->when($this->entried(), fn (Builder $timed) => $timed->selectSub($newest(ThreadEntry::class, 'created_at'), 'last_entry')),
+                ->selectSub($lastRun(), 'last_run')
+                ->when($this->entried(), fn (Builder $timed) => $timed->selectSub($lastEntry(), 'last_entry')),
             'plexus_threads',
         );
     }

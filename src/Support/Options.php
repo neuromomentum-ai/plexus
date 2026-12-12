@@ -20,7 +20,7 @@ use Throwable;
 final class Options
 {
     /** The keys under config('plexus') that may be set here. */
-    public const OVERRIDABLE = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd', 'retention_days', 'abandoned_minutes', 'digest.to'];
+    public const OVERRIDABLE = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd', 'retention_days', 'abandoned_minutes', 'digest.to', 'waits.to'];
 
     /** The minutes after which a run, or an evaluation, with no ending is abandoned when the setting is not a positive whole number. */
     public const int ABANDONED_MINUTES = 15;
@@ -41,8 +41,27 @@ final class Options
     }
 
     /**
+     * The addresses of an address setting (digest.to, waits.to) as get() reads it: a string parted by commas or a list of
+     * strings, each trimmed, the empty dropped. Any other value is none.
+     *
+     * @return list<string>
+     */
+    public function addresses(string $key): array
+    {
+        $value = $this->get($key);
+        $parts = match (true) {
+            is_string($value) => explode(',', $value),
+            is_array($value) => array_filter($value, is_string(...)),
+            default => [],
+        };
+
+        return array_values(array_filter(array_map('trim', $parts), fn (string $address) => $address !== ''));
+    }
+
+    /**
      * The abandoned minutes: abandoned_minutes, or 15 when it is not a positive whole number. A run with no ending is
-     * abandoned once it was started these minutes ago or more, an evaluation with no ending only once it is older than them.
+     * abandoned once the later of its start and its taking on after a wait was these minutes ago or more, an evaluation
+     * with no ending only once it is older than them.
      */
     public function abandonedMinutes(): int
     {

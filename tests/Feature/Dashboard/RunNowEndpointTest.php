@@ -107,6 +107,19 @@ class RunNowEndpointTest extends TestCase
         $this->assertSame(2, Run::query()->count(), 'The spent run, and the last asking alone.');
     }
 
+    // Fails without: an empty PLEXUS_QUEUE_CONNECTION read as the default connection, where "Run now" answered 503.
+    public function test_an_empty_queue_connection_asks_for_the_run_on_the_default_connection(): void
+    {
+        $this->scheduled([$this->entry()]);
+        config(['plexus.queue.connection' => '', 'queue.default' => 'database']);
+
+        $answer = $this->send('{"input":{"text":"Hello"}}');
+
+        $this->assertSame(202, $answer->getStatusCode(), (string) $answer->getContent());
+        $this->assertSame(['run' => Run::query()->sole()->getKey(), 'status' => 'queued'], $answer->json());
+        Queue::assertPushed(RunQueued::class, 1);
+    }
+
     public function test_a_run_is_asked_for_as_manual_credited_to_who_pressed(): void
     {
         $this->scheduled([$this->entry()]);

@@ -1,9 +1,10 @@
-/** A built-in node type: its name, its words, the group the palette puts it in and the one line that says what it does. */
+/** A built-in node type: its name, its words, the group the palette puts it in and the one line that says what it does; `waits` marks a type that makes a run wait. */
 export interface BuiltInType {
   type: string
   words: string
   group: string
   line: string
+  waits?: true
 }
 
 /** The built-in node types, in the palette's order: its groups in order, and each group's types in order. */
@@ -19,4 +20,6 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'trigger.schedule', words: 'Schedule trigger', group: 'Start and end', line: 'Times set on the flow start a run' },
   { type: 'trigger.webhook', words: 'Webhook trigger', group: 'Start and end', line: 'A call from another service starts a run' },
   { type: 'output', words: 'Output', group: 'Start and end', line: 'Ends with a reply' },
+  { type: 'approval', words: 'Approval', group: 'People and time', line: "Waits for a person's yes or no", waits: true },
+  { type: 'delay', words: 'Delay', group: 'People and time', line: 'Waits a set time', waits: true },
 ]

@@ -37,9 +37,10 @@
         "illuminate/console": "^12.62|^13.15"
     },
     "require-dev": {
+        "laravel/boost": "^2.11",
+        "laravel/pint": "^1.18",
         "orchestra/testbench": "^10.0|^11.0",
-        "phpunit/phpunit": "^11.5",
-        "laravel/pint": "^1.18"
+        "phpunit/phpunit": "^11.5"
     },
     "autoload": {
         "psr-4": {

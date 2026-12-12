@@ -11,6 +11,8 @@ final class RunStatus
 
     public const string RUNNING = 'running';
 
+    public const string WAITING = 'waiting';
+
     public const string DONE = 'done';
 
     public const string FAILED = 'failed';
@@ -18,7 +20,7 @@ final class RunStatus
     public const string REFUSED = 'refused';
 
     /** Every status a run's row can hold. */
-    public const array ALL = [self::QUEUED, self::RUNNING, self::DONE, self::FAILED, self::REFUSED];
+    public const array ALL = [self::QUEUED, self::RUNNING, self::WAITING, self::DONE, self::FAILED, self::REFUSED];
 
     /** The statuses of a run that did not end well. */
     public const array UNWELL = [self::FAILED, self::REFUSED];

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { RUN_STATUS, STARTED_BY, STATUS_OPTIONS, unended } from './names'
+import { RUN_STATUS, STARTED_BY, STATUS_FILTERS, STATUS_OPTIONS, unended } from './names'
 
 describe('the names of a run', () => {
   it('names each status and kind of start by the word the API sends', () => {
-    expect(RUN_STATUS).toEqual({ queued: 'queued', running: 'running', done: 'done', failed: 'failed', refused: 'refused' })
+    expect(RUN_STATUS).toEqual({ queued: 'queued', running: 'running', waiting: 'waiting', done: 'done', failed: 'failed', refused: 'refused' })
     expect(STARTED_BY).toEqual({ manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation' })
   })
 
@@ -13,11 +13,13 @@ describe('the names of a run', () => {
       { value: 'failed', words: 'Failed' },
       { value: 'running', words: 'Running' },
       { value: 'queued', words: 'Queued' },
+      { value: 'waiting', words: 'Waiting' },
       { value: 'refused', words: 'Refused' },
     ])
+    expect(STATUS_FILTERS).toEqual([...STATUS_OPTIONS, { value: 'expired', words: 'Expired' }, { value: 'unwell', words: 'Did not end well' }])
   })
 
   it('reads a run that waits or is played as not ended, and any other word as ended', () => {
-    expect(['queued', 'running', 'done', 'failed', 'refused', 'held'].map(unended)).toEqual([true, true, false, false, false, false])
+    expect(['queued', 'running', 'waiting', 'done', 'failed', 'refused', 'held'].map(unended)).toEqual([true, true, true, false, false, false, false])
   })
 })

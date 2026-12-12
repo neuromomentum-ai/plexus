@@ -99,6 +99,36 @@ A case set has `runs` (how many times each case is played, 1 to 20, default 5), 
 }
 ```
 
+**What the person answers.** An evaluation has nobody to ask, so a case of a flow with an [`approval`](../reference/node-types.md#approval) says what the person answers, in its key `approvals`: the node's id, and the answers in order.
+
+<!-- case: answered -->
+```json
+{
+    "id": "published-at-the-second-draft",
+    "group": "publishing",
+    "turns": ["The library opens on Sundays from May."],
+    "approvals": {
+        "review": [
+            {"answer": "no", "note": "Shorter."},
+            {"answer": "yes"}
+        ]
+    },
+    "checks": [{"use": "ends_at", "node": "published"}],
+    "good": [{"text": "Open on Sundays from May.", "ended_at": "published"}],
+    "bad": [{"text": "Dropped.", "ended_at": "dropped"}]
+}
+```
+
+An answer is `yes`, `no` or `none` (nobody answered in time). A `no` needs a `note`; any other answer may have one, and a note is at most 2000 characters. When the run reaches the node, the next answer is taken and the run goes on in the same call. Nothing is stored in `plexus_waits`, no `RunWaiting` is raised and nobody is mailed. The rules:
+
+- A case with several turns has one list of answers for each node, taken in order across the turns.
+- When no answer is left for a node, the result of that play is an error, as for any run that does not end `done`: `The case gives no answer left for the node <node>, which waits for a person.`
+- Answers left over are no error, and neither is the id of a node the played version does not have, since one case set serves many versions.
+- A [`delay`](../reference/node-types.md#delay) passes at once and needs nothing in the case.
+
+The gate proves only the routes your cases take, so write a case for the no and one for `none` as well as one for the yes. `approvals` is stored only in a case that has it, so the hash of a set without it does not change.
+
+In the dashboard, the form of a case has a part "What the person answers" when the flow's active version has an `approval`. For each of these nodes it lists the answers in order, each "Yes", "No" or "No answer" with a field for a note. "Add an answer" adds one and "Remove" takes one away. A reader who may not change the cases sees the answers as text. The form shows the active version's `approval` nodes alone. Answers for any other node, such as a type of your own that waits for a person, are not drawn in the form and are kept as they are when the case is saved. The same holds when the flow has no active version. The API of the cases takes `approvals` as `plexus:cases` does.
 
 **What is stored.** A set is stored as JSON that keeps what was written: a number in a case saved from a file, the console or code is stored as it was written (`2.0` stays `2.0`; the [dashboard's forms](dashboard.md) send what they edit back as the browser read it, so a whole float there is stored without its fraction), and a group's `threshold` is always stored as a float (`1.0`, `0.95`). An empty `judge.options` and an empty output in an example's `earlier` list are stored `{}`, and an empty object anywhere else in a turn, a check or an example is stored `[]`. PHP reads them as it always did, and no hash moves, so an evaluation that passed keeps counting. A stored set changes only at its next save that changes it, with no migration and no command: storing a file equal to the stored set writes nothing, except that a whole float an earlier release stored as an integer (a group threshold of exactly 1 is always one) is written once with its fraction, with no change of the cases recorded for it. On MySQL's own JSON type the stored number keeps its old type when the set is given in the second of the row's last write (see [Requirements and install](../reference/installation.md#requirements-and-install)). The hash decides what a change is, so a rewrite that changes only a number's type records no change of the cases, where a flow's settings record one. The history of the changes shows a threshold of exactly 1 of a set saved now as `1.0`, where a row an earlier release wrote shows `1`. A turn's `2.0` reaches a run as a float, and a condition's [`equals`](../reference/node-types.md#condition) is identical only to the same type, so `2.0` does not equal `2`.
 

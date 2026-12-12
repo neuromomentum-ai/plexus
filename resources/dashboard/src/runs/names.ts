@@ -1,5 +1,5 @@
 /** A run's statuses, as its row holds them and the API sends them. */
-export const RUN_STATUS = { queued: 'queued', running: 'running', done: 'done', failed: 'failed', refused: 'refused' } as const
+export const RUN_STATUS = { queued: 'queued', running: 'running', waiting: 'waiting', done: 'done', failed: 'failed', refused: 'refused' } as const
 
 /** The kinds of start, as a run's row holds them. */
 export const STARTED_BY = { manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation' } as const
@@ -10,10 +10,14 @@ export const STATUS_OPTIONS: readonly { value: string; words: string }[] = [
   { value: RUN_STATUS.failed, words: 'Failed' },
   { value: RUN_STATUS.running, words: 'Running' },
   { value: RUN_STATUS.queued, words: 'Queued' },
+  { value: RUN_STATUS.waiting, words: 'Waiting' },
   { value: RUN_STATUS.refused, words: 'Refused' },
 ]
 
-/** Whether a run of this status has not ended: it waits on the queue or is being played. */
+/** What the runs' filter offers: the statuses, then two more readings of a run that the API filters by. */
+export const STATUS_FILTERS: readonly { value: string; words: string }[] = [...STATUS_OPTIONS, { value: 'expired', words: 'Expired' }, { value: 'unwell', words: 'Did not end well' }]
+
+/** Whether a run of this status has not ended: it waits on the queue, waits for an answer or a time, or is being played. */
 export function unended(status: string): boolean {
-  return status === RUN_STATUS.queued || status === RUN_STATUS.running
+  return status === RUN_STATUS.queued || status === RUN_STATUS.running || status === RUN_STATUS.waiting
 }

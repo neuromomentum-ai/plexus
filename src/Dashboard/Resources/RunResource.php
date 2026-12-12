@@ -3,10 +3,12 @@
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Queued\Config;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
@@ -18,16 +20,19 @@ use NeuroMomentum\Plexus\Skills\Loads;
  */
 final class RunResource
 {
-    private const CUT = 200;
+    /** The characters of a text a list shows before it is cut. */
+    public const CUT = 200;
+
+    public function __construct(private readonly WaitResource $waits) {}
 
     /**
      * The list's row. It needs the run's flow and version loaded, and of the run only the columns it shows and its
      * input and output; it never reads a step. Whether a step called a model comes as `called_model` from the list's
-     * own query, or from the steps when they are loaded.
+     * own query, or from the steps when they are loaded. `$latest` is the run's latest wait, read by the caller.
      *
      * @return array<string, mixed>
      */
-    public function summary(Run $run): array
+    public function summary(Run $run, ?Wait $latest = null): array
     {
         $input = $run->input;
         $output = $run->output;
@@ -50,6 +55,14 @@ final class RunResource
                 ? $run->steps->contains(fn (Step $step) => $step->model !== null)
                 : (bool) $run->getAttribute('called_model'),
             'expired' => self::readsExpired($run),
+            // What a waiting run waits for, under the word of the list; the version's graph says the rounds.
+            'wait' => $run->status === RunStatus::WAITING && $latest !== null ? [
+                'kind' => $latest->kind,
+                'round' => $latest->round,
+                'rounds' => WaitResource::rounds($latest, $run->version->graph),
+                'due_at' => EvaluationResource::date($latest->due_at),
+                'late_minutes' => WaitResource::minutesLate($run, $latest),
+            ] : null,
         ];
     }
 
@@ -70,19 +83,22 @@ final class RunResource
     }
 
     /**
-     * The summary and what the page of one run shows. Its steps are one query and the evaluation link at most two.
+     * The summary and what the page of one run shows. Its steps are one query, its waits one and the evaluation link
+     * at most two; a database the waits' migration has not reached is not asked for waits.
      *
      * @return array<string, mixed>
      */
     public function detail(Run $run): array
     {
+        $waits = Wait::migrated() ? $run->waits()->get(WaitResource::COLUMNS) : new EloquentCollection;
+        $latest = $waits->last();
         $output = $run->output;
         $allowed = self::turnsAllowed($run->version->graph);
         $abandoned = self::abandoned($run);
         // Being played: running, and not for longer than a run is let run. An abandoned run says no time at work.
         $played = $run->status === RunStatus::RUNNING && ! $abandoned;
 
-        return $this->summary($run) + [
+        return $this->summary($run, $latest) + [
             'finished_at' => EvaluationResource::date($run->finished_at),
             'input' => $run->input,
             'output' => $output,
@@ -110,6 +126,8 @@ final class RunResource
             // How long a run being played has run so far, by the server's clock, so a page need not trust its own.
             'running_ms' => $played ? self::since($run->started_at) : null,
             'abandoned' => $abandoned,
+            'waits' => $waits->map(fn (Wait $wait) => $this->waits->row($wait, $run->version->graph, $run->steps))->all(),
+            'late' => WaitResource::lateness($run, $latest),
         ];
     }
 
@@ -208,8 +226,8 @@ final class RunResource
     }
 
     /**
-     * Whether a run reads as abandoned: still running, but started the abandoned minutes ago or more, by the rule of
-     * `Run::readsAbandoned()` and the server's clock. No worker plays it any more; nothing is written to its row.
+     * Whether a run reads as abandoned: still running, but started, or taken on after a wait, the abandoned minutes ago
+     * or more, whichever is later, by the rule of `Run::readsAbandoned()` and the server's clock. No worker plays it any more; nothing is written to its row.
      */
     private static function abandoned(Run $run): bool
     {

@@ -607,10 +607,12 @@ class Evaluator
 
         $run = null;
         $outputs = [];
+        // One for the whole play: the case's answers are taken in order across its turns.
+        $answers = new CaseAnswers($case['approvals'] ?? []);
         foreach ($case['turns'] as $turn) {
             // Each turn has the whole limit, as each message of a user's has: the clock starts when it is sent.
             $deadline = $limit === null ? null : microtime(true) + $limit;
-            $run = $this->interpreter->run($version, $turn, $thread, StartedBy::EVALUATION, $deadline);
+            $run = $this->interpreter->run($version, $turn, $thread, StartedBy::EVALUATION, $deadline, answers: $answers);
             // From this turn's own run: a node may word every entry differently.
             $worded[] = $path === null ? null : self::asked($run, $path);
             $this->spend($evaluation, (float) ($run->cost_usd ?? 0), $this->unpriced($run));

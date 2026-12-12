@@ -58,6 +58,9 @@ export function elapsed(ms: number): string {
   return minutes % 60 === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
+/** A number as two digits, for a time of day. */
+const two = (n: number) => String(n).padStart(2, '0')
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** An instant in UTC whatever the browser's zone, so two readers see the same words. */
@@ -72,9 +75,39 @@ export function date(iso: string | null): string {
     return ''
   }
 
-  const two = (n: number) => String(n).padStart(2, '0')
-
   return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${two(at.getUTCHours())}:${two(at.getUTCMinutes())} UTC`
+}
+
+/** An instant in UTC, short, as a box and a list's line say it: "13 Dec, 14:20"; with `comma` false, after a name and its comma, "11 Dec 09:12". Empty for no instant. */
+export function shortDate(iso: string | null, comma = true): string {
+  const at = iso === null ? new Date(Number.NaN) : new Date(iso)
+
+  if (Number.isNaN(at.getTime())) {
+    return ''
+  }
+
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}${comma ? ',' : ''} ${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`
+}
+
+/** How long until `iso` from `now` (milliseconds), in the largest whole unit, rounded down; null once it has passed, and for no instant. */
+export function timeLeft(iso: string | null, now: number): string | null {
+  const left = iso === null ? Number.NaN : Date.parse(iso) - now
+
+  if (Number.isNaN(left) || left <= 0) {
+    return null
+  }
+
+  const unit = (size: number, name: string) => `${Math.floor(left / size)} ${name}${Math.floor(left / size) === 1 ? '' : 's'}`
+
+  if (left >= 86_400_000) {
+    return unit(86_400_000, 'day')
+  }
+
+  if (left >= 3_600_000) {
+    return unit(3_600_000, 'hour')
+  }
+
+  return left >= 60_000 ? unit(60_000, 'minute') : 'less than a minute'
 }
 
 /** The day of an instant in UTC, as `date` writes it without the time: where the day is all a sentence needs. */
@@ -227,15 +260,11 @@ export function wallClock(iso: string | null): string {
     return ''
   }
 
-  const two = (n: number) => String(n).padStart(2, '0')
-
   return `${dayOfMonth} ${MONTHS[month - 1]} ${year}, ${two(hour)}:${two(minute)}`
 }
 
 /** The time of day of an instant on the browser's own clock, as two digits and two: where the page says when it read something. */
 export function clock(at: Date): string {
-  const two = (n: number) => String(n).padStart(2, '0')
-
   return `${two(at.getHours())}:${two(at.getMinutes())}`
 }
 

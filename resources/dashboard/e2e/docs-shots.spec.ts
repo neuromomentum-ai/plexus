@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 
 // The pictures of the documentation (docs/images/), taken from the seeded demo (workbench/database/seeders/DemoSeeder.php).
-// The viewport is 1440 x 900; run.png is the whole page, taller than that, and schedules.png is the clip of one box.
+// The viewport is 1440 x 900; run.png is the whole page, taller than that, waiting.png ends under the box it shows, and
+// schedules.png is the clip of one box.
 // It is not part of `make ui-e2e`: the project `docs-shots` of playwright.config.ts exists only when DOCS_SHOTS is set,
 // which `make docs-shots` does. It writes no row of the demo: the pages are only read, but the canvas sends a layout save
 // of its own when it is opened ("Layout saved."), which is the one write a picture can make. Two pictures, flows.png and
-// evaluation.png, print the time the demo was seeded, so they differ from one demo to the next: take all seven in one run,
+// evaluation.png, print the time the demo was seeded, so they differ from one demo to the next: take all eight in one run,
 // so that their times agree. Animations are disabled, and every picture waits for a heading of its page, then for the
 // network to be idle, before it is taken. The pictures are re-taken by hand when the dashboard changes.
 // Relative on purpose: tsconfig has no node types, so no node:path here. Playwright resolves a relative `path` against the
@@ -100,4 +101,64 @@ test('schedules.png', async ({ page }) => {
 
 test('settings.png', async ({ page }) => {
   await shoot(page, '/plexus/settings', 'Settings', 'settings.png')
+})
+
+// The demo has no run that waits, so the first run listed is answered as one of `reviewed` whose first draft was sent back
+// and whose second waits for a person, and the head as counting that one; nothing is written.
+test('waiting.png', async ({ page }) => {
+  const shown =
+    'Runs can now wait for a person. Plexus 0.4.0 adds an approval node: a flow stops, shows what it drafted, and goes on when someone answers yes or no. A no sends the draft back with a note that says what should change.'
+  const step = (sequence: number, node: string, type: string, port: string | null, duration: number | null, cost: string | null) => ({
+    sequence, node_id: node, type, port, duration_ms: duration, cost_usd: cost, provider: null, model: null, input_tokens: 0, output_tokens: 0,
+    cache_read_tokens: 0, cache_write_tokens: 0, input: null, output: null, error: null, failure: null, loaded_skills: [], turns: null, kept_skills: [], running_ms: null,
+  })
+  const asked = { node_id: 'review', kind: 'person', rounds: 3, question: 'Publish this?', shown }
+  const open = {
+    ...asked, id: 2, round: 2, step: 5, waiting_since: '2026-12-10T14:20:00Z', due_at: '2026-12-13T14:20:00Z',
+    answer: null, note: null, answered_by: null, answered_at: null, resumed_at: null,
+  }
+  const sentBack = {
+    ...asked, id: 1, round: 1, step: 3, waiting_since: '2026-12-10T07:00:41Z', due_at: '2026-12-13T07:00:41Z', answer: 'no',
+    note: 'Shorter, and lead with what changed.', answered_by: 'editor@example.com', answered_at: '2026-12-10T14:19:41Z', resumed_at: '2026-12-10T14:19:42Z',
+  }
+
+  await page.clock.install({ time: new Date('2026-12-11T10:00:00Z') })
+  const { id } = ((await (await page.request.get('/plexus/api/runs')).json()) as { runs: { id: number }[] }).runs[0]!
+  const { flow } = (await (await page.request.get('/plexus/api/flows/reviewed')).json()) as { flow: { active_version: { id: number; number: number; hash: string } } }
+  const { id: version, number, hash } = flow.active_version
+  const ofFlow = { slug: 'reviewed', name: 'Waiting news' }
+
+  await page.route(`**/plexus/api/runs/${id}`, async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { run: object; can: object }
+    Object.assign(body.run, {
+      status: 'waiting', failure: null, flow: ofFlow, version: { id: version, number, hash }, triggered_by: 'manual', caller: 'dashboard',
+      input: { text: 'Write the news of the release.' }, asked: 'Write the news of the release.', output: null, answered: null, error: null, ended_at: null,
+      finished_at: null, duration_ms: 41_200, cost_usd: '0.09', called_model: true, expired: false, expired_error: null, fixed: null, running_ms: null,
+      abandoned: false, thread: null, thread_id: null, evaluation: null, late: null, waits: [sentBack, open],
+      steps: [
+        step(1, 'start', 'trigger.manual', 'out', 0, null),
+        step(2, 'draft', 'tool', 'out', 19_720, '0.04'),
+        step(3, 'review', 'approval', 'no', 2, null),
+        step(4, 'draft', 'tool', 'out', 21_478, '0.05'),
+        step(5, 'review', 'approval', null, null, null),
+      ],
+    })
+    body.can = { approve: true }
+    await route.fulfill({ response: answer, json: body })
+  })
+  const listed = { ...open, run_id: id, flow: ofFlow }
+  await page.route('**/plexus/api/waits?kind=person', (route) =>
+    route.fulfill({ json: { waits: [listed], newest: listed, page: 1, pages: 1, total: 1, can: { approve: true } } }),
+  )
+
+  await page.goto(`/plexus/runs/${id}`)
+  const section = page.getByRole('region', { name: 'What was asked and what is waited for' })
+  // The buttons rest for a second once they are drawn, and are grey until then.
+  await expect(section.getByRole('button', { name: 'Yes', exact: true })).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('link', { name: '1 run waits for a person' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  const box = (await section.boundingBox())!
+  await page.screenshot({ path: `${DIR}/waiting.png`, animations: 'disabled', caret: 'hide', clip: { x: 0, y: 0, width: 1440, height: Math.ceil(box.y + box.height) + 20 } })
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

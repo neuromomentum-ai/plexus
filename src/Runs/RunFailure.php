@@ -14,4 +14,6 @@ final class RunFailure
     public const string NODE = 'node';
 
     public const string QUEUE = 'queue';
+
+    public const string STOPPED = 'stopped';
 }

@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
@@ -59,7 +60,7 @@ final class RunNow
             return ['message' => 'The flow has no active version.', 'reason' => 'inactive', 'status' => 409];
         }
 
-        if (! Worker::works()) {
+        if (! Worker::works(RunQueued::class)) {
             return ['message' => "Nothing can be run from here: this host's queue would play the run inside the request.", 'reason' => 'queue', 'status' => 503];
         }
 

@@ -13,9 +13,11 @@ use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -23,6 +25,7 @@ class ScheduleCommandTest extends TestCase
 {
     use RefreshDatabase;
     use ScheduledFlow;
+    use WithoutWaitsMigration;
 
     /** The stored graph's trigger node, `start`, made another type, written past the model. */
     private function startAt(string $trigger): void
@@ -80,7 +83,8 @@ class ScheduleCommandTest extends TestCase
         Queue::assertPushed(RunQueued::class, 1);
     }
 
-    public function test_a_flow_that_holds_no_schedules_is_untouched_whatever_its_trigger_and_an_idle_tick_asks_the_database_once()
+    // Fails without: the sweep's one narrow statement on the waits, and Wait::migrated() before it, its yes read from the cache
+    public function test_a_flow_that_holds_no_schedules_is_untouched_whatever_its_trigger_and_an_idle_tick_asks_the_flows_once_and_the_waits_once()
     {
         Queue::fake();
         Event::fake([RunEnded::class]);
@@ -93,26 +97,56 @@ class ScheduleCommandTest extends TestCase
         $this->scheduled([], [], 'trigger.schedule', 'empty');
         $this->scheduled([$this->entry('yearly', '0 0 1 1 *')], [], 'trigger.schedule', 'yearly');
         $before = Flow::query()->orderBy('id')->get()->map->getAttributes()->all();
+        // A host that has seen the waits' table: the cache remembers it. Each tick is a process of its own, so what
+        // Wait::migrated() answered is forgotten before each, and the cache is read again (with the `database` cache
+        // store, one select on `cache` a tick more; the suite's `array` store asks no statement).
+        Wait::migrated();
         $statements = [];
         DB::listen(function (QueryExecuted $query) use (&$statements) {
             $statements[] = strtolower($query->sql);
         });
 
         foreach (['2026-12-07 06:00:00', '2026-12-07 06:01:00', '2026-03-29 01:30:00'] as $instant) {
+            $this->app->forgetInstance(Wait::MIGRATED);
             $this->assertSame([0, ['No schedule was due.']], $this->tick($instant));
         }
 
-        $this->assertCount(3, $statements, 'One statement a tick.');
-        foreach ($statements as $sql) {
+        $flows = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_flows'));
+        $waits = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_waits'));
+        $this->assertCount(6, $statements, 'Two statements a tick.');
+        $this->assertCount(3, $flows, 'One statement of the flows a tick.');
+        $this->assertCount(3, $waits, 'One statement of the waits a tick.');
+        foreach ($flows as $sql) {
             $this->assertStringStartsWith('select', $sql);
-            $this->assertStringContainsString('plexus_flows', $sql);
             $this->assertStringNotContainsString('cases', $sql);
+            $this->assertStringNotContainsString('*', $sql);
+        }
+        foreach ($waits as $sql) {
+            $this->assertStringStartsWith('select', $sql);
+            // The snapshot is not read: the answered half asks only whether a wait still holds one.
+            $this->assertStringNotContainsString('context', strstr($sql, ' from ', true));
             $this->assertStringNotContainsString('*', $sql);
         }
         $this->assertSame($before, Flow::query()->orderBy('id')->get()->map->getAttributes()->all());
         $this->assertSame(0, Run::count());
         Queue::assertNothingPushed();
         Event::assertNotDispatched(RunEnded::class);
+
+        // On a host that has not run the waits' migration: the flows' one statement, and the schema asked whether the
+        // waits' table is there, in each tick, since a no is never remembered.
+        $unmigrated = $this->withoutWaitsMigration(function () use (&$statements) {
+            $statements = [];
+            foreach (['2026-12-07 06:02:00', '2026-12-07 06:03:00'] as $instant) {
+                $this->app->forgetInstance(Wait::MIGRATED);
+                $this->assertSame([0, ['No schedule was due.']], $this->tick($instant));
+            }
+
+            return $statements;
+        });
+        $this->assertCount(4, $unmigrated, 'Two statements a tick.');
+        $this->assertCount(2, array_filter($unmigrated, fn (string $sql) => str_contains($sql, 'plexus_flows')), 'One statement of the flows a tick.');
+        // The schema's question names the table as a quoted string, on each engine.
+        $this->assertCount(2, array_filter($unmigrated, fn (string $sql) => str_contains($sql, "'plexus_waits'")), 'The schema asked a tick.');
     }
 
     public function test_a_second_scheduler_that_stores_the_minute_between_the_looking_and_the_asking_leaves_one_run()

@@ -34,6 +34,7 @@ import {
   shownVersion,
   standing,
   versionOption,
+  waitsHint,
   WIDE,
   withProblems,
 } from '../canvas'
@@ -1293,6 +1294,8 @@ const failing = computed(() => ['ended', 'refused', 'failed'].includes(lineState
 const sentenceValid = computed(() =>
   version.value !== null && version.value.readable && (!isEdited.value || lineState.value === 'idle' || (lineState.value === 'checked' && problemList.value.length === 0 && lineValid.value)),
 )
+/** What is said beside the graph's state when a node of the drawn graph waits. */
+const waitsNote = computed(() => waitsHint(shownGraph.value.nodes))
 const troubled = computed(() => ['refused', 'ended', 'failed'].includes(layout.state.value))
 
 const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line bg-surface px-2.5 text-[13px] text-ink'
@@ -1559,8 +1562,9 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
                 <!-- Its own status region, so a screen reader hears the check's answer as it changes. -->
                 <span role="status" aria-label="The graph's state" class="min-w-0 break-words" :class="failing ? 'text-fail-ink' : ''">{{ sentence }}</span>
               </div>
+              <p v-if="waitsNote !== null" class="m-0 min-w-0 break-words text-muted sm:ml-auto">{{ waitsNote }}</p>
               <!-- One element for the life of the drawing, so a screen reader hears each change of the layout's state. -->
-              <p role="status" aria-label="Layout" class="m-0 ml-auto" :class="troubled ? 'text-fail-ink' : 'text-muted'">{{ layoutWords[layout.state.value] }}</p>
+              <p role="status" aria-label="Layout" class="m-0" :class="[waitsNote === null ? 'ml-auto' : 'ml-4', troubled ? 'text-fail-ink' : 'text-muted']">{{ layoutWords[layout.state.value] }}</p>
             </div>
             <!-- Five whole lines (5 x 20 px and 4 gaps of 2 px = 6.75rem), then the problems scroll on their own, so the
                  drawing keeps its place; a long one wraps. -->

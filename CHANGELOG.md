@@ -6,6 +6,54 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A flow can now stop to wait for a person's yes or no, or for a time, and go on later.
+
+### Before you update
+
+1. This update can start runs that cost money. If `PLEXUS_QUEUE_CONNECTION` is set but empty, `false` or `0`, or you route Plexus's jobs with Laravel 13's queue routes, take away the schedules and the webhook tokens you do not want started: ones that were refused until now may start.
+2. After updating, run `php artisan plexus:install` and `php artisan migrate`, at a quiet hour. The migration changes `plexus_runs`, the table every run writes to.
+3. Define the gate `approvePlexus` if people are to answer or stop waiting runs from the dashboard. Until you do, nobody can outside the `local` environment.
+4. Let the new status `waiting` through where your code reads a run's status. Code that retries every run that is not `done` would otherwise start, and pay for, a second run while the first still waits.
+
+[Updating to 0.4.0](docs/reference/installation.md#updating-to-040) has the details, what the migration locks on each database, and how to roll it back.
+
+### Added
+
+- A run can wait at a node and go on later, on the queue. `Plexus::run()` returns such a run with the status `waiting`, before it has ended. This needs `plexus:schedule` every minute and a queue that a worker plays. See [Waiting for a person or a time](docs/guides/waiting.md).
+- Two nodes wait. `approval` shows a person a text and waits up to 30 days for a yes or a no; a no needs a note, and can send the run back to be done again. `delay` waits a set time, from 1 minute to 30 days.
+- A flow with a chat trigger cannot hold a node that waits: saving, importing or activating it is refused.
+- `Plexus::waiting()` lists the open waits, `Plexus::answer()` answers one and `Plexus::stop()` stops a waiting run. The first answer or stop wins. A different answer after it throws `NeuroMomentum\Plexus\Exceptions\WaitAnswered`; a late stop throws either that or `InvalidArgumentException`, so catch both. See [Background runs](docs/guides/background-runs.md#running-a-flow-in-the-background).
+- Plexus can mail a wait to the people who should answer. Nobody is mailed until you fill `waits.to` (`PLEXUS_WAITS_TO`, or the Settings page). The mail carries the text shown to the person, so read [Telling someone](docs/guides/waiting.md#telling-someone) first.
+- The event `NeuroMomentum\Plexus\Events\RunWaiting` is raised each time a run starts to wait.
+- A case of an evaluation can say what the person answers at each approval, in its key `approvals`. The evaluation takes the answers from there and never waits. See [The case set](docs/guides/evaluating.md#the-case-set).
+- A node type of your own can wait: implement `NeuroMomentum\Plexus\Nodes\Waits` and its `resume()`. See [Extending](docs/reference/extending.md#extending).
+
+### Changed
+
+- A run's `status` can be `waiting`, and a failed run's `failure` can be `stopped`. After a wait the fences are asked again, and a run they refuse ends `failed`, with `unpriced`, `resting` or `budget`.
+- `RunEnded` is now also raised for a run that ends after a wait, even one played by `Plexus::run()`, and for a run that is stopped.
+- `plexus:schedule` also wakes the runs whose wait has ended, and exits 1 when it cannot. If your flows wait, run it every minute even without a schedule. See [Housekeeping](docs/reference/housekeeping.md).
+- `plexus:run` says when a run waits, and succeeds.
+- `plexus:prune` never closes or deletes a run that waits. A run stopped after a wait is kept until `retention_days` after its stop.
+- A flow's budget now counts each step's cost to the day and the month the step started in. It used to count a run's whole cost to the day the run started, so a run that crosses midnight is now split between the two days. See [Budget](docs/guides/fences.md#budget).
+- An empty `PLEXUS_QUEUE_CONNECTION`, or one set to `false` or `0`, now means your application's default queue connection everywhere. It used to mean that for a queued run alone, and the rest were refused.
+- Where `PLEXUS_QUEUE_CONNECTION` is null and a Laravel 13 queue route names a connection for a job of Plexus, Plexus now asks that connection whether a worker plays the job. It used to ask the default one. A route to `sync` is now refused; the job used to play inside the request or the scheduler.
+- A node type of your own named `approval` or `delay`, registered without a version, now gets version 1. The versions of your flows that use it then say "A component this version uses has changed since it was made." The active version goes on running. See [what to do](docs/reference/installation.md#a-node-type-of-your-own-named-approval-or-delay).
+
+### Dashboard
+
+- The page of a run that waits shows what it waits for, and a person whom `approvePlexus` allows answers or stops it there. See [In the dashboard](docs/guides/waiting.md#in-the-dashboard).
+- The top of every page says how many runs wait for a person. A card in the corner tells those who may answer when a new one starts to wait.
+- Each visible tab reads that count about every 30 seconds, whether or not a flow waits. The reads show in your access logs and keep a session with a sliding lifetime alive. If you rely on an idle sign-out, set an absolute limit too.
+- The runs list can be filtered by Waiting, and a flow's card counts its waiting runs.
+- The canvas has both nodes under "People and time", the form of a case asks "What the person answers", and the Settings page has the field "A wait for a person is mailed to".
+- Fixed: a node you were dragging on the canvas could jump back, and lose its move, when the check of the graph answered before you let it go.
+- The API lists what waits (`GET api/waits`), answers a wait (`POST api/waits/{id}/answer`) and stops a waiting run (`POST api/runs/{id}/stop`). `GET api/runs` takes `status=waiting`, and the answers about runs and flows have new fields. See [What waits](docs/guides/dashboard.md#what-waits).
+
+### Documentation
+
+- A new guide, [Waiting for a person or a time](docs/guides/waiting.md).
+
 ## [0.3.3] - 2026-12-12
 
 This release adds an example flow and rewrites the documentation. The package runs as before, and there is nothing to run after updating.

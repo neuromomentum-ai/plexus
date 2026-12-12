@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
+use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
@@ -132,7 +133,7 @@ class FencesTest extends TestCase
                 parent::__construct($registry);
             }
 
-            public function run(Version $version, array $input, ?Thread $thread = null, string $trigger = 'manual', ?float $deadline = null, array $attributes = [], bool $budgeted = false): Run
+            public function run(Version $version, array $input, ?Thread $thread = null, string $trigger = 'manual', ?float $deadline = null, array $attributes = [], bool $budgeted = false, ?CaseAnswers $answers = null): Run
             {
                 $this->seen[] = $deadline;
 

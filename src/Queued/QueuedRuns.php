@@ -153,7 +153,7 @@ class QueuedRuns
     /** Whether the host's queue connection hands jobs over after the commit, read as the queue's connectors read it. */
     private static function afterCommit(): bool
     {
-        $name = PlexusConfig::queueConnectionUnlessEmpty();
+        $name = PlexusConfig::queueConnectionOrDefault();
 
         return is_string($name) && (bool) config("queue.connections.{$name}.after_commit");
     }
@@ -234,7 +234,7 @@ class QueuedRuns
         $flow = $row->flow;
         $version = $row->version;
         if ($flow === null || $version === null) {
-            if ($row->close(['status' => RunStatus::FAILED, 'failure' => RunFailure::NODE, 'error' => 'The flow or the version of the run no longer exists.', 'finished_at' => now()], RunStatus::RUNNING)) {
+            if ($row->close(Run::goneEnding(), RunStatus::RUNNING)) {
                 $this->ended($row);
             }
 
@@ -259,15 +259,19 @@ class QueuedRuns
         }
     }
 
-    /** Closes a run the queue gave up, taken or not, and raises the event when that write closed it. */
+    /**
+     * Closes a run the queue gave up, taken or not, and raises the event when that write closed it. A run taken on
+     * after a wait is left as it is.
+     */
     public function abandon(int $run): void
     {
         $row = Run::query()->useWritePdo()->find($run);
         if ($row === null) {
             return;
         }
-
-        if ($row->close(Run::abandonedEnding(), RunStatus::QUEUED, RunStatus::RUNNING)) {
+        // A run taken on after a wait is its ResumeRun's to abandon (WaitingRuns::abandon()): the close is written only
+        // over a row whose resumed_at is null, in the close's own statement.
+        if ($row->closeUnlessResumed(Run::abandonedEnding(), RunStatus::QUEUED, RunStatus::RUNNING)) {
             $this->ended($row);
         }
     }

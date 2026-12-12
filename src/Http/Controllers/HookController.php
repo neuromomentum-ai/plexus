@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Http\IdempotencyKey;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
@@ -112,7 +113,7 @@ class HookController
             }
 
             // Inside the request.
-            if (! Worker::works()) {
+            if (! Worker::works(RunQueued::class)) {
                 return $this->answer(['message' => "Nothing was started: this host's queue would play the run inside the request."], 503);
             }
 

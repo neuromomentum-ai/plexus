@@ -30,6 +30,15 @@ final class RunContext
         $this->data = ['input' => $input, 'nodes' => [], 'last' => []];
     }
 
+    /** A run's data as all() gave it, taken up again: a run going on from its wait's snapshot. */
+    public static function restore(array $data): self
+    {
+        $context = new self([]);
+        $context->data = $data;
+
+        return $context;
+    }
+
     /** Reads a dot path such as 'input.text' or 'nodes.decide.structured.kind'. */
     public function get(string $path, mixed $default = null): mixed
     {
@@ -45,7 +54,10 @@ final class RunContext
         return $value;
     }
 
-    /** Writes a dot path, making the levels on the way; a node keeps its own state under `visits`, `feedback`, `asked` and `loaded`. */
+    /**
+     * Writes a dot path, making the levels on the way; a node keeps its own state under `visits`, `feedback`, `asked`,
+     * `loaded` and `noes`, and the interpreter counts the waits of each node under `waits`.
+     */
     public function set(string $path, mixed $value): void
     {
         $target = &$this->data;

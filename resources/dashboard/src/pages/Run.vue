@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import GraphMap from '../components/GraphMap.vue'
 import JsonBlock from '../components/JsonBlock.vue'
 import OutputFields from '../components/OutputFields.vue'
@@ -10,9 +10,13 @@ import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
 import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
-import { duration, elapsed, refusalWords, statusWord, unendedWords, usd } from '../format'
-import { failureWords } from '../runs/failures'
-import { RUN_STATUS } from '../runs/names'
+import WaitBox from '../components/WaitBox.vue'
+import WaitMark from '../components/WaitMark.vue'
+import { duration, elapsed, money, refusalWords, shortDate, statusWord, unendedWords, usd } from '../format'
+import { bracketedCode, failureWords } from '../runs/failures'
+import { RUN_STATUS, unended } from '../runs/names'
+import { useWaitCount } from '../runs/waitCount'
+import { chipWords, closedWords, earlierRounds, latestWait, nowWaitingWords, stoppedLine, WAIT, waitedMs, waitOfStep, type Refusal } from '../runs/waits'
 import { atWork, into, visits } from '../graph/live'
 import { firstStepOf, graphFor, visitedSentence } from '../graph/map'
 import { route } from '../graph/route'
@@ -23,22 +27,30 @@ import { useResource } from '../resource'
 import { abandonedWords, atWorkWords, expiredWords, playingWords, pollMs, readsAgain, refusedAskedWords, waitingWords } from '../runs'
 import { keptWords, loadedWords } from '../skills/words'
 import { turnsWords } from '../turns'
-import type { RunDetail, RunStep, VersionDetail } from '../types'
+import type { RunAnswer, RunStep, RunWait, VersionDetail } from '../types'
 
 const props = defineProps<{ id: string }>()
 
-const { data, state, quietFailedAt, readAt: readOn, reload } = useResource<{ run: RunDetail }>(() => `runs/${encodeURIComponent(props.id)}`)
+const { data, state, quietFailedAt, readAt: readOn, reload } = useResource<RunAnswer>(() => `runs/${encodeURIComponent(props.id)}`)
 
 const run = computed(() => data.value?.run ?? null)
 
 // A run that waits or runs is read again, quietly, as an evaluation's page is: every 2 seconds while it is played, every 10
-// while it waits. The page stays as it is while it reads, and a tick is skipped while the last read has not come back. It
-// stops when the run ends or expires (the answer says so) and when the page is left.
-usePoll(() => run.value !== null && readsAgain(run.value), () => reload(true), () => (run.value === null ? 0 : pollMs(run.value)))
+// while it waits. A wait at a node can last for days, so it is read in a visible tab alone. The page stays as it is while it
+// reads, and a tick is skipped while the last read has not come back. It stops when the run ends or expires (the answer
+// says so) and when the page is left.
+usePoll(
+  () => run.value !== null && readsAgain(run.value),
+  () => reload(true),
+  () => (run.value === null ? 0 : pollMs(run.value)),
+  () => run.value?.status === RUN_STATUS.waiting,
+)
 
-// What a screen reader is told when a read finds the run in another status than the one shown; nothing on arrival.
+// What a screen reader is told when a read finds the run in another status than the one shown, at another wait, or its wait
+// answered; nothing on arrival.
 const told = ref('')
-let shown: { id: number; word: string } | null = null
+let shown: { id: number; word: string; wait: RunWait | null } | null = null
+const { refresh: countWaits } = useWaitCount()
 
 watch(run, (read) => {
   if (read === null) {
@@ -46,15 +58,70 @@ watch(run, (read) => {
   }
 
   const word = statusWord(read.status, read.expired)
+  const latest = latestWait(read)
 
   if (shown === null || shown.id !== read.id) {
     told.value = ''
   } else if (shown.word !== word) {
     told.value = `Run ${read.id} is now ${word}.`
+    void countWaits(true)
+  } else if (latest !== null && (shown.wait?.id !== latest.id || shown.wait.answer !== latest.answer)) {
+    void countWaits(true)
+    told.value = latest.answer === null ? nowWaitingWords(latest, { sequence: latest.step, node_id: latest.node_id }) : closedWords(latest)
   }
 
-  shown = { id: read.id, word }
+  shown = { id: read.id, word, wait: latest }
 })
+
+const waiting = computed(() => run.value?.status === RUN_STATUS.waiting)
+const wait = computed(() => (run.value === null ? null : latestWait(run.value)))
+const rounds = computed(() => earlierRounds(run.value?.waits ?? [], wait.value))
+const stopped = computed(() => (run.value?.failure === 'stopped' ? stoppedLine(run.value.waits ?? [], run.value.finished_at) : null))
+
+/** A refused press on the box, or one whose note was not kept, said here until the next press or another run: the run may have gone on and taken the box with it. */
+const refused = shallowRef<{ sentence: string; readAgain: boolean } | null>(null)
+const refusedAlert = ref<HTMLElement | null>(null)
+const waitBox = ref<InstanceType<typeof WaitBox> | null>(null)
+const pageHeading = ref<HTMLElement | null>(null)
+
+watch(
+  () => props.id,
+  () => {
+    refused.value = null
+  },
+)
+
+/** What a press on the box came to, also one whose answer came after the page showed another run, of which nothing is said. */
+async function settled(runId: number, refusal: Refusal | null): Promise<void> {
+  void countWaits(true)
+
+  if (String(runId) !== props.id) {
+    return
+  }
+
+  const said = refusal === null ? null : { sentence: refusal.sentence, readAgain: false }
+  refused.value = said
+
+  if (said !== null) {
+    void nextTick(() => refusedAlert.value?.focus())
+  }
+
+  if ((refusal === null || refusal.readAgain) && (await reload(true)) && said !== null && refusal?.kept === true && refused.value === said) {
+    refused.value = { ...said, readAgain: true }
+  }
+}
+
+/** A read took the box with the focus in it: to the next round's box if there is one, else to the page's heading, with no scroll. */
+async function refocus(): Promise<void> {
+  await nextTick()
+
+  if (waitBox.value !== null) {
+    waitBox.value.focus()
+  } else {
+    pageHeading.value?.focus({ preventScroll: true })
+  }
+}
+
 const steps = computed(() => run.value?.steps ?? [])
 
 /** What a run that has not ended says: that it has not, and how its page reads it, or that it was most likely abandoned. */
@@ -70,6 +137,16 @@ const unendedLine = computed(() => {
 
 /** The step at work in a run being played, if one is. */
 const working = computed(() => (run.value === null ? null : atWork(run.value.status, steps.value)))
+
+/** The step a run waits at, whose port its answer will write. */
+const waitingStep = computed(() => {
+  const step = steps.value.at(-1)
+
+  return waiting.value && step?.port === null ? step : null
+})
+
+/** The wait while nobody has answered it; an answered one still holds its run until a worker takes the run on. */
+const openWait = computed(() => (wait.value?.answer === null ? wait.value : null))
 
 // The times the server gave count on between reads, by this page's own clock from when the read came: once a second, and
 // only while a step is at work, and not while the last read failed: the times are then those of a read that may be out of
@@ -89,7 +166,8 @@ function counted(ms: number | null | undefined): number | null {
   return ms === null || ms === undefined ? null : ms + Math.max(0, now.value - readAt.value)
 }
 
-const workingMs = computed(() => counted(working.value?.running_ms))
+// The server counts a step's time from its start, a wait included: of a step that waited no time is said while it is at work.
+const workingMs = computed(() => (working.value === null || waitOfStep(run.value?.waits ?? [], working.value.sequence) !== null ? null : counted(working.value.running_ms)))
 const runSoFar = computed(() => (run.value?.status === RUN_STATUS.running ? counted(run.value.running_ms) : null))
 
 /** The text of what was asked or answered, whole from the stored value; the summary's copy is cut. */
@@ -145,10 +223,11 @@ function choose(sequence: number): void {
   void nextTick(() => stepHeading.value?.focus())
 }
 
-// The step the panel followed while it was at work: kept when that step ends, between two steps, and when the run ends,
-// so the panel does not jump back to another step; the next step at work is followed in its turn.
+// The step the panel followed while it was at work or waited: kept when that step ends, between two steps, and when the run
+// ends, so the panel does not jump back to another step; the next such step is followed in its turn.
+const unendedStep = computed(() => working.value ?? waitingStep.value)
 const followed = ref<number | null>(null)
-watch(working, (step) => {
+watch(unendedStep, (step) => {
   if (step !== null) {
     followed.value = step.sequence
   }
@@ -156,14 +235,14 @@ watch(working, (step) => {
 watch(
   () => run.value?.id,
   () => {
-    followed.value = working.value?.sequence ?? null
+    followed.value = unendedStep.value?.sequence ?? null
   },
 )
 
 const selected = computed<RunStep | null>(
   () =>
     steps.value.find((step) => step.sequence === picked.value) ??
-    working.value ??
+    unendedStep.value ??
     steps.value.find((step) => step.sequence === followed.value) ??
     steps.value.find(calls) ??
     steps.value[0] ??
@@ -175,11 +254,29 @@ const held = ref<{ versionId: number; graph: VersionDetail['graph'] | null } | n
 const graph = computed(() => (run.value === null ? null : graphFor(held.value, run.value.version.id)))
 const lit = computed(() => (graph.value === null ? null : route(steps.value, graph.value.edges, graph.value.nodes)))
 const visited = computed(() => (graph.value === null ? null : visitedSentence(steps.value, graph.value.nodes)))
-/** On the map: the node at work and its chip, the connection into it, and the nodes visited more than once. */
-const running = computed(() => (working.value === null ? null : { node: working.value.node_id, words: workingMs.value === null ? 'running' : `running ${elapsed(workingMs.value)}` }))
+/** On the map: the node at work or waiting and its chip, the connection into the one at work, and the nodes visited more than once. */
+const running = computed(() => {
+  if (waitingStep.value !== null) {
+    return { node: waitingStep.value.node_id, words: openWait.value === null ? WAIT.waitingMark : chipWords(openWait.value), waiting: true as const }
+  }
+
+  return working.value === null ? null : { node: working.value.node_id, words: workingMs.value === null ? 'running' : `running ${elapsed(workingMs.value)}` }
+})
 const flowing = computed(() => (graph.value === null ? null : into(steps.value, graph.value.edges, graph.value.nodes, working.value)))
 /** How much of the graph the run visited, and, while it is played, its step at work. */
 const routeWords = computed(() => [visited.value, working.value === null ? null : atWorkWords(working.value, workingMs.value)].filter((part) => part !== null).join(' '))
+/** The line of what waits, in three parts: its node's id is drawn as an id. */
+const nowWaiting = computed(() => {
+  if (waitingStep.value === null || openWait.value === null) {
+    return null
+  }
+
+  const id = waitingStep.value.node_id
+  const words = nowWaitingWords(openWait.value, waitingStep.value)
+  const at = words.indexOf(`, ${id}, `) + 2
+
+  return { before: words.slice(0, at), id, after: words.slice(at + id.length) }
+})
 const visitCounts = computed(() => (graph.value === null ? new Map<string, number>() : visits(steps.value, graph.value.nodes)))
 
 /** A node chosen on the map is its first step chosen in the table; a node no step visited does nothing. */
@@ -191,13 +288,34 @@ function chooseNode(nodeId: string): void {
   }
 }
 
+/** A step's time in words: how long it waited when it did, since its own time is then only the time played. */
+function timeWords(step: RunStep): string {
+  if (step === waitingStep.value) {
+    return ''
+  }
+
+  const its = waitOfStep(run.value?.waits ?? [], step.sequence)
+  const waited = its === null ? null : waitedMs(its)
+
+  return waited === null ? duration(step.duration_ms) : WAIT.waited(waited)
+}
+
+/** What stands for the output of a step that has none. */
+function returnedWords(step: RunStep): string {
+  if (step !== waitingStep.value || openWait.value === null) {
+    return step === unendedStep.value ? 'Nothing yet.' : 'Nothing recorded.'
+  }
+
+  return openWait.value.kind === 'time' ? WAIT.nothingYetUntil(shortDate(openWait.value.due_at)) : WAIT.nothingYet
+}
+
 const last = computed(() => steps.value[steps.value.length - 1])
 const leftBy = (step: RunStep) => (step === last.value && step.type === 'output' ? 'ends the run' : (step.port ?? ''))
 
 const stepCost = (step: RunStep) => (step.cost_usd === null && !calls(step) ? '' : usd(step.cost_usd))
 
 const stepsTitle = computed(
-  () => `The route, ${steps.value.length.toLocaleString('en-US')} ${steps.value.length === 1 ? 'step' : 'steps'}${run.value?.status === RUN_STATUS.running ? ' so far' : ''}`,
+  () => `The route, ${steps.value.length.toLocaleString('en-US')} ${steps.value.length === 1 ? 'step' : 'steps'}${waiting.value || run.value?.status === RUN_STATUS.running ? ' so far' : ''}`,
 )
 
 const kind = (step: RunStep) =>
@@ -220,7 +338,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
   <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
     <RouterLink to="/runs" class="text-muted no-underline">Runs</RouterLink>
     <span aria-hidden="true" class="text-line-strong">/</span>
-    <h1 class="m-0 text-base font-semibold leading-6 text-ink">Run {{ id }}</h1>
+    <h1 ref="pageHeading" tabindex="-1" class="m-0 text-base font-semibold leading-6 text-ink">Run {{ id }}</h1>
   </nav>
   <p role="status" aria-label="The run's status" class="sr-only">{{ told }}</p>
 
@@ -243,9 +361,10 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           }}<template v-if="run.evaluation.case_id !== null">, case {{ run.evaluation.case_id }}</template
           ><template v-if="run.evaluation.run_index !== null">, play {{ run.evaluation.run_index }}</template></RouterLink
         >
-        <span v-if="run.duration_ms !== null" class="font-mono text-[13px]">{{ duration(run.duration_ms) }}</span>
-        <span v-else-if="runSoFar !== null" class="font-mono text-[13px]">{{ elapsed(runSoFar) }} so far</span>
-        <span class="font-mono text-[13px]"><RunCost :run="run" /></span>
+        <span v-if="run.duration_ms !== null" class="font-mono text-[13px]">{{ unended(run.status) ? WAIT.played(elapsed(run.duration_ms)) : duration(run.duration_ms) }}</span>
+        <span v-else-if="runSoFar !== null" class="font-mono text-[13px]">{{ WAIT.soFar(elapsed(runSoFar)) }}</span>
+        <span v-if="!waiting" class="font-mono text-[13px]"><RunCost :run="run" /></span>
+        <span v-else-if="run.cost_usd !== null" class="font-mono text-[13px]">{{ WAIT.soFar(money(run.cost_usd)) }}</span>
       </div>
 
       <nav v-if="placed" aria-label="Its thread" class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -258,10 +377,22 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
         <RouterLink v-if="run.thread" :to="{ name: 'runs', query: { thread: run.thread.id } }" class="font-medium text-ink underline">The runs of this thread</RouterLink>
       </nav>
 
-      <section aria-label="What was asked and what was answered" class="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
+      <section
+        :aria-label="waiting ? WAIT.sectionLabel : 'What was asked and what was answered'"
+        class="flex flex-col rounded-xl border border-line bg-surface"
+        :class="(run.waits ?? []).length > 0 ? 'gap-3.5 px-[18px] pb-[18px] pt-4 max-sm:gap-3 max-sm:px-3 max-sm:pb-3.5 max-sm:pt-3' : 'gap-2.5 px-[18px] py-4'"
+      >
         <div class="flex flex-col gap-0.5">
           <h2 :class="heading">Asked</h2>
           <TurnInput :turn="askedTurn" empty="No text was asked." class="text-[15px] leading-[22px]" />
+        </div>
+
+        <div v-if="refused !== null" ref="refusedAlert" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5 text-fail-ink">
+          <p class="m-0 flex items-start gap-1.5 font-semibold">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-[3px] flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]"><path d="M7 2.5v5M7 10.5v.5" /></svg>
+            <span class="min-w-0 [overflow-wrap:anywhere]">{{ refused.sentence }}</span>
+          </p>
+          <p v-if="refused.readAgain" class="m-0 ml-5">{{ WAIT.readAgain }}</p>
         </div>
 
         <div v-if="run.expired" class="flex flex-col gap-1.5">
@@ -275,13 +406,39 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           <p v-if="run.status === RUN_STATUS.queued" class="m-0 text-muted">{{ waitingWords(run) }}</p>
         </div>
 
-        <div v-else-if="run.status === RUN_STATUS.failed" class="flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">
-          <h2 class="m-0 text-[13px] font-semibold leading-[18px]">
-            Failed<template v-if="run.failure">: {{ failureWords(run.failure) }} (<span class="font-mono font-medium text-muted">{{ run.failure }}</span>)</template>
-          </h2>
-          <p v-if="run.error" class="m-0 max-w-[80ch] whitespace-pre-wrap break-words">{{ run.error }}</p>
-          <p v-else class="m-0">No error was recorded.</p>
-        </div>
+        <template v-else-if="waiting">
+          <WaitBox
+            v-if="wait !== null"
+            ref="waitBox"
+            :key="wait.id"
+            :run-id="run.id"
+            :wait="wait"
+            :approve="data?.can?.approve === true"
+            :late="run.late ?? null"
+            :now="now"
+            :settled="settled"
+            @pressed="refused = null"
+            @gone="refocus"
+          />
+        </template>
+
+        <template v-else-if="run.status === RUN_STATUS.failed">
+          <div class="flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">
+            <h2 class="m-0 text-[13px] font-semibold leading-[18px]">
+              Failed<template v-if="run.failure">: {{ failureWords(run.failure) }}</template
+              ><template v-if="bracketedCode(run.failure) !== null"> (<span class="font-mono font-medium text-muted">{{ bracketedCode(run.failure) }}</span>)</template>
+            </h2>
+            <p v-if="run.error" class="m-0 max-w-[80ch] whitespace-pre-wrap break-words">{{ run.error }}</p>
+            <p v-else class="m-0">No error was recorded.</p>
+          </div>
+          <div v-if="stopped !== null" class="flex min-w-0 flex-col gap-1">
+            <p class="m-0 flex items-center gap-2 font-semibold">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="flex-none fill-none stroke-ink stroke-[1.6]"><rect x="2.5" y="2.5" width="9" height="9" rx="1.5" /></svg>
+              <span class="min-w-0 [overflow-wrap:anywhere]">{{ stopped.said }}</span>
+            </p>
+            <p v-if="stopped.note !== null" class="m-0 max-w-[80ch] whitespace-pre-wrap [overflow-wrap:anywhere]">"{{ stopped.note }}"</p>
+          </div>
+        </template>
 
         <div v-else-if="run.status === RUN_STATUS.refused" class="flex flex-col gap-1.5">
           <h2 :class="heading">
@@ -304,9 +461,23 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           <JsonBlock v-if="reply.whole !== null" :value="reply.whole" />
           <OutputFields :fields="reply.fields" />
         </div>
+
+        <section v-if="rounds.length > 0" aria-labelledby="rounds-heading" class="flex min-w-0 flex-col gap-1.5">
+          <h2 id="rounds-heading" :class="heading">{{ WAIT.earlier }}</h2>
+          <ol class="m-0 flex list-none flex-col gap-2 p-0">
+            <li v-for="(round, at) in rounds" :key="at" class="flex min-w-0 flex-col gap-0.5 border-t border-line pt-2 [overflow-wrap:anywhere]">
+              <span>{{ round.said }}</span>
+              <span v-if="round.note !== null" class="max-w-[80ch] whitespace-pre-wrap text-muted">"{{ round.note }}"</span>
+            </li>
+          </ol>
+        </section>
       </section>
 
-      <section aria-labelledby="route-heading" class="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5">
+      <section
+        aria-labelledby="route-heading"
+        class="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5"
+        :class="(run.waits ?? []).length > 0 ? 'max-sm:px-3.5 max-sm:pb-3.5 max-sm:pt-3' : ''"
+      >
         <h2 id="route-heading" class="m-0 text-base font-semibold leading-6">The route on the graph</h2>
         <GraphMap
           :key="run.version.id"
@@ -319,11 +490,24 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           @select="chooseNode"
           @read="(versionId, read) => (held = { versionId, graph: read })"
         />
-        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <p v-if="routeWords !== ''" class="m-0 text-muted">{{ routeWords }}</p>
+        <!-- What waits is a sentence of the line; on a phone, where the map's names are too small to read, it stands apart, first. -->
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1" :class="nowWaiting !== null ? 'max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5' : ''">
+          <p v-if="nowWaiting !== null" class="m-0 min-w-0 text-muted max-sm:flex max-sm:flex-col-reverse max-sm:gap-2.5">
+            <span v-if="routeWords !== ''">{{ routeWords }}</span>
+            {{ ' ' }}
+            <span class="max-sm:flex max-sm:items-center max-sm:gap-2.5 max-sm:rounded-lg max-sm:bg-wait-tint max-sm:px-3 max-sm:py-2.5 max-sm:text-warn-ink">
+              <WaitMark :size="14" class="sm:hidden" />
+              <span class="min-w-0 [overflow-wrap:anywhere]"
+                >{{ nowWaiting.before }}<span class="font-mono text-[13px] max-sm:font-medium sm:text-ink">{{ nowWaiting.id }}</span
+                >{{ nowWaiting.after }}</span
+              >
+            </span>
+          </p>
+          <p v-else-if="routeWords !== ''" class="m-0 text-muted">{{ routeWords }}</p>
           <RouterLink
             :to="{ name: 'canvas', params: { slug: run.flow.slug, number: String(run.version.number) } }"
             class="font-medium text-ink underline"
+            :class="nowWaiting !== null ? 'max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:self-start' : ''"
           >
             Open the canvas
           </RouterLink>
@@ -348,8 +532,17 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
               </tr>
             </thead>
             <tbody v-for="step in steps" :key="step.sequence" class="border-t border-line">
-              <tr :class="step === selected ? 'bg-fail-tint shadow-[inset_0_0_0_2px_var(--color-accent)]' : ''">
-                <td :class="cell" class="pl-[18px] text-muted">{{ step.sequence }}</td>
+              <tr
+                :aria-current="step === waitingStep ? 'step' : undefined"
+                :class="
+                  step !== selected
+                    ? ''
+                    : step === waitingStep
+                      ? 'bg-wait-tint shadow-[inset_0_0_0_2px_var(--color-warn-ink)]'
+                      : 'bg-fail-tint shadow-[inset_0_0_0_2px_var(--color-accent)]'
+                "
+              >
+                <td :class="[cell, step === waitingStep ? 'text-ink' : 'text-muted']" class="pl-[18px]">{{ step.sequence }}</td>
                 <td :class="cell">
                   <button
                     type="button"
@@ -370,10 +563,11 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
                     <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="plexus-at-work flex-none"><circle cx="5" cy="5" r="4" class="fill-accent" /></svg>
                     Running
                   </span>
+                  <span v-else-if="step === waitingStep" class="inline-flex items-center gap-1.5 font-semibold text-warn-ink"><WaitMark :size="12" />{{ WAIT.waitingMark }}</span>
                   <span v-else :class="leftBy(step) === 'ends the run' ? 'text-muted' : ''">{{ leftBy(step) }}</span>
                 </td>
                 <td v-if="step === working" :class="cell" class="whitespace-nowrap text-right font-mono text-[13px]">{{ workingMs === null ? '' : elapsed(workingMs) }}</td>
-                <td v-else :class="cell" class="whitespace-nowrap text-right text-muted">{{ duration(step.duration_ms) }}</td>
+                <td v-else :class="cell" class="whitespace-nowrap text-right text-muted">{{ timeWords(step) }}</td>
                 <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px]">{{ stepCost(step) }}</td>
               </tr>
               <tr v-if="step.failure" :class="step === selected ? 'bg-fail-tint' : ''">
@@ -387,7 +581,8 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           v-if="selected"
           aria-labelledby="step-heading"
           tabindex="0"
-          class="flex min-w-0 flex-[1_1_420px] flex-col gap-3 rounded-xl border-2 border-accent bg-surface px-[18px] pb-[18px] pt-3.5 @min-[1000px]/steps:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto"
+          class="flex min-w-0 flex-[1_1_420px] flex-col gap-3 rounded-xl border-2 bg-surface px-[18px] pb-[18px] pt-3.5 @min-[1000px]/steps:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto"
+          :class="selected === waitingStep ? 'border-warn-ink' : 'border-accent'"
         >
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 id="step-heading" ref="stepHeading" tabindex="-1" class="m-0 text-base font-semibold leading-6">
@@ -430,7 +625,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           <div class="flex flex-col gap-1">
             <h3 :class="heading">What it returned</h3>
             <JsonBlock v-if="selected.output != null" :key="`${selected.sequence}-output`" :value="selected.output" />
-            <p v-else class="m-0 text-muted">{{ selected === working ? 'Nothing yet.' : 'Nothing recorded.' }}</p>
+            <p v-else class="m-0 text-muted">{{ returnedWords(selected) }}</p>
           </div>
         </section>
       </div>

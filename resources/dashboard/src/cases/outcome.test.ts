@@ -180,6 +180,25 @@ describe('refusalList', () => {
       { path: 'set', label: 'The set', text: 'b: the id is used twice' },
     ])
   })
+
+  // Fails without: the answers' faults named as the form names them, after what is said and before the checks.
+  it('lists the faults of what the person answers between the turns and the checks, each by its answer', () => {
+    const fields = {
+      'checks.0.use': ['a: check 1 uses old_check, which is not registered'],
+      'approvals.review.1': ['a: answer 2 for review must be yes, no or none, with a note at most'],
+      'approvals.review.0': ['a: answer 1 for review is a no, which needs a note'],
+      'approvals.*': ['a: approvals must name at least one node, each with its answers'],
+      'turns.0': ['a: turn 1 must be a non-empty string or an object with a text'],
+    }
+
+    expect(refusalList(fields).map((item) => [item.label, item.text])).toEqual([
+      ['Turn 1', 'turn 1 must be a non-empty string or an object with a text'],
+      ['What the person answers', 'approvals must name at least one node, each with its answers'],
+      ['Answer 1 for review', 'answer 1 for review is a no, which needs a note'],
+      ['Answer 2 for review', 'answer 2 for review must be yes, no or none, with a note at most'],
+      ['Check 1', 'check 1 uses old_check, which is not registered'],
+    ])
+  })
 })
 
 describe('afterReadAgain', () => {

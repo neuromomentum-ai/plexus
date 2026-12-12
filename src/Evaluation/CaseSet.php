@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Nodes\ModelFields;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\Json;
+use NeuroMomentum\Plexus\Support\Lengths;
 
 /** A flow's cases, validated and normalised: the one shape an evaluation reads and a hash is taken of. */
 final class CaseSet
@@ -100,7 +101,8 @@ final class CaseSet
 
     /**
      * Faults grouped by where they point, for a page that writes one case or the set's own fields: the case at $case
-     * by its fields (`id`, `group`, `turns` by index, `checks` by index and option, `good` and `bad` by index), the
+     * by its fields (`id`, `group`, `turns` by index, `checks` by index and option, `approvals` by `*` for the whole and by node and index,
+     * `good` and `bad` by index), the
      * set by `runs`, `groups` by name and field, and `judge` by key; anything else, another case's fault among it,
      * under `set`. Each sentence is whole, and every list is an object keyed by index, never a JSON array.
      *
@@ -118,6 +120,8 @@ final class CaseSet
                 $own && count($at) === 3 && in_array($at[2], ['id', 'group'], true) => [$at[2]],
                 $own && count($at) === 4 && in_array($at[2], ['turns', 'good', 'bad'], true) => [$at[2], $at[3]],
                 $own && count($at) === 5 && $at[2] === 'checks' => [$at[2], $at[3], $at[4]],
+                $own && count($at) === 3 && $at[2] === 'approvals' => ['approvals', '*'],
+                $own && count($at) === 5 && $at[2] === 'approvals' => ['approvals', $at[3], $at[4]],
                 default => ['set'],
             };
 
@@ -135,6 +139,13 @@ final class CaseSet
                     ? array_map(fn (array $fields) => (object) $fields, $grouped[$key])
                     : $grouped[$key]);
             }
+        }
+
+        if (isset($grouped['approvals'])) {
+            foreach ($grouped['approvals'] as $key => $under) {
+                $grouped['approvals'][$key] = $key === '*' ? $under : (object) $under;
+            }
+            $grouped['approvals'] = (object) $grouped['approvals'];
         }
 
         return (object) $grouped;
@@ -471,14 +482,67 @@ final class CaseSet
         $good = self::examples($case['good'] ?? null, 'good', $name, [...$at, 'good'], $own);
         $bad = self::examples($case['bad'] ?? null, 'bad', $name, [...$at, 'bad'], $own);
 
-        return [[
+        $normal = [
             'id' => $case['id'] ?? $name,
             'group' => $group,
             'turns' => $turns,
             'checks' => $checks,
             'good' => $good,
             'bad' => $bad,
-        ], $own];
+        ];
+        if (array_key_exists('approvals', $case)) {
+            $normal['approvals'] = self::approvals($case['approvals'], $name, [...$at, 'approvals'], $own);
+        }
+
+        return [$normal, $own];
+    }
+
+    /**
+     * What the person answers at each approval node, as the case gives it: the node's id to its answers in turn,
+     * each `yes`, `no` or `none`, with a note that a `no` must carry.
+     *
+     * @param  list<int|string>  $at  where the case's approvals stand in the set
+     * @param  list<array{0: list<int|string>, 1: string}>  $faults
+     * @return array<string, list<array{answer: string, note?: string}>>
+     */
+    private static function approvals(mixed $approvals, string $name, array $at, array &$faults): array
+    {
+        if (! is_array($approvals) || $approvals === [] || array_is_list($approvals)) {
+            $faults[] = [$at, "{$name}: approvals must name at least one node, each with its answers"];
+
+            return [];
+        }
+
+        $normal = [];
+        foreach ($approvals as $node => $answers) {
+            $node = (string) $node;
+            if (preg_match('/^[A-Za-z0-9_-]+$/', $node) !== 1) {
+                $faults[] = [$at, "{$name}: approvals names {$node}, which is not a node id"];
+
+                continue;
+            }
+            if (! is_array($answers) || $answers === [] || ! array_is_list($answers)) {
+                $faults[] = [$at, "{$name}: the answers for {$node} must be a non-empty list"];
+
+                continue;
+            }
+
+            foreach ($answers as $index => $answer) {
+                $said = "{$name}: answer ".($index + 1)." for {$node}";
+                $place = [...$at, $node, $index];
+                $answered = is_array($answer) ? ($answer['answer'] ?? null) : null;
+                if (! in_array($answered, ['yes', 'no', 'none'], true) || array_diff_key($answer, ['answer' => 1, 'note' => 1]) !== []) {
+                    $faults[] = [$place, "{$said} must be yes, no or none, with a note at most"];
+                } elseif (array_key_exists('note', $answer) && (! is_string($answer['note']) || mb_strlen($answer['note']) > Lengths::NOTE)) {
+                    $faults[] = [$place, "{$name}: the note of answer ".($index + 1)." for {$node} must be text of at most ".Lengths::NOTE.' characters'];
+                } elseif ($answered === 'no' && trim((string) ($answer['note'] ?? '')) === '') {
+                    $faults[] = [$place, "{$said} is a no, which needs a note"];
+                }
+            }
+            $normal[$node] = $answers;
+        }
+
+        return $normal;
     }
 
     /**

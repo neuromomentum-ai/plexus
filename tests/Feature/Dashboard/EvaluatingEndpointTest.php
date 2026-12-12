@@ -580,6 +580,19 @@ class EvaluatingEndpointTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    // Fails without: an empty PLEXUS_QUEUE_CONNECTION read as the default connection, where the start answered that no worker plays.
+    public function test_an_empty_queue_connection_takes_the_start_on_the_default_connection(): void
+    {
+        $this->open();
+        $version = $this->version();
+        config(['plexus.queue.connection' => '']);
+
+        $this->start($version, ['limit' => '2.50'])->assertCreated();
+
+        $this->assertSame('running', Evaluation::sole()->status);
+        Queue::assertPushed(PlayEvaluation::class, 1);
+    }
+
     public function test_what_a_running_evaluation_may_still_spend_under_its_limit_is_held_back_from_the_month(): void
     {
         $this->open();

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
+import { answersRead, APPROVALS } from '../cases/approvals'
 import { CASES } from '../cases/page'
 import type { CaseData } from '../types'
 
 /**
  * A case read-only, for one who may read the set but not change it, and for a case of a set that no longer reads here:
- * its id and group, its turns, its checks with their options, and its good and bad examples with what else their output
- * holds. The same parts the form shows, in the same order, as text.
+ * its id and group, its turns, what the person answers when it says so, its checks with their options, and its good and
+ * bad examples with what else their output holds. The same parts the form shows, in the same order, as text.
  */
 const props = defineProps<{ read: CaseData }>()
 
@@ -30,6 +31,8 @@ const turns = computed(() =>
     return { text: shown(turn.text ?? ''), more: Object.keys(rest).length === 0 ? '' : json(rest) }
   }),
 )
+
+const approvals = computed(() => answersRead(props.read.approvals))
 
 const checks = computed(() =>
   list(props.read.checks).map((check) => {
@@ -79,6 +82,18 @@ const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overfl
       <span class="font-semibold">{{ CASES.turn(at + 1) }}</span>
       <p class="m-0 whitespace-pre-wrap">{{ turn.text }}</p>
       <p v-if="turn.more !== ''" class="m-0 font-mono text-[13px] text-muted">{{ turn.more }}</p>
+    </div>
+  </section>
+
+  <section v-if="approvals.length > 0" :aria-labelledby="`${ids}-approvals`" :class="sectionClass">
+    <h2 :id="`${ids}-approvals`" :class="headingClass">{{ APPROVALS.heading }}</h2>
+    <div v-for="one in approvals" :key="one.node" :class="itemClass">
+      <h3 v-if="one.node !== ''" class="m-0 font-mono text-sm font-medium leading-5">{{ one.node }}</h3>
+      <div v-for="(answer, at) in one.answers" :key="at" class="flex min-w-0 flex-col gap-1">
+        <span class="font-semibold">{{ answer.legend }}</span>
+        <p v-if="answer.note !== ''" class="m-0 whitespace-pre-wrap">{{ answer.note }}</p>
+      </div>
+      <p v-if="one.other !== ''" class="m-0 font-mono text-[13px] text-muted">{{ one.other }}</p>
     </div>
   </section>
 

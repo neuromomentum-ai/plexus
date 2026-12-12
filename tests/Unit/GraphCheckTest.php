@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Tests\Unit;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -256,5 +257,22 @@ class GraphCheckTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage("{$method} broke");
         Graph::fromArray($graph, $registry);
+    }
+
+    // Fails without: decision 1, named under the node and not under the graph.
+    public function test_check_names_a_waiting_node_beside_a_chat_trigger_under_the_node()
+    {
+        $registry = GraphTest::registry();
+        $registry->node(new DelayNode);
+        $graph = [
+            'schema' => 1,
+            'nodes' => [GraphTest::node('start', 'trigger.chat'), GraphTest::node('review', 'delay', ['for' => '2 hours'])],
+            'edges' => [GraphTest::edge('start', 'out', 'review')],
+        ];
+
+        $found = Graph::check($graph, $registry);
+
+        $this->assertSame(['a flow with a chat trigger may hold no node that waits'], $found['nodes']['review']);
+        $this->assertSame([], $found['graph']);
     }
 }

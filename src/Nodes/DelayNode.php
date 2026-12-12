@@ -1,0 +1,72 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Nodes;
+
+use NeuroMomentum\Plexus\Engine\RunContext;
+
+class DelayNode extends Node implements Waits
+{
+    private const MINIMUM = 60;
+
+    private const MAXIMUM = 2592000;
+
+    public function type(): string
+    {
+        return 'delay';
+    }
+
+    public function ports(array $config): array
+    {
+        return ['out'];
+    }
+
+    public function callsModel(): bool
+    {
+        return false;
+    }
+
+    public function bounds(): array
+    {
+        return [];
+    }
+
+    public function problems(array $config): array
+    {
+        $seconds = self::seconds($config);
+
+        return $seconds === null || $seconds < self::MINIMUM || $seconds > self::MAXIMUM
+            ? ['for must be a whole number of minutes, hours or days, from 1 minute to 30 days, as "2 hours"']
+            : [];
+    }
+
+    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>}> */
+    public function form(): array
+    {
+        return [
+            ['key' => 'for', 'label' => 'Wait for', 'kind' => 'text', 'help' => 'How long the run waits, as "30 minutes", "2 hours" or "3 days", from 1 minute to 30 days. Required.'],
+        ];
+    }
+
+    public function run(array $config, RunContext $context): Outcome
+    {
+        $until = now()->addSeconds((int) self::seconds($config));
+        $context->given(['until' => $until->utc()->toIso8601String()]);
+
+        return new Outcome(wait: WaitFor::time($until));
+    }
+
+    public function resume(array $config, RunContext $context, Answer $answer): Outcome
+    {
+        $started = $answer->due->subSeconds((int) self::seconds($config));
+
+        return new Outcome('out', [
+            'until' => $answer->due->utc()->toIso8601String(),
+            'waited_seconds' => max(0, (int) $started->diffInSeconds($answer->at ?? now(), false)),
+        ]);
+    }
+
+    private static function seconds(array $config): ?int
+    {
+        return Duration::seconds($config['for'] ?? null, ['minute', 'hour', 'day']);
+    }
+}

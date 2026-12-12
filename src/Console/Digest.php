@@ -21,7 +21,7 @@ class Digest extends Command
 
     public function handle(): int
     {
-        $to = array_values(array_filter(array_map('trim', explode(',', (string) app(Options::class)->get('digest.to')))));
+        $to = app(Options::class)->addresses('digest.to');
         if ($to === []) {
             $this->line('No digest recipient is set: set plexus.digest.to (PLEXUS_DIGEST_TO).');
 

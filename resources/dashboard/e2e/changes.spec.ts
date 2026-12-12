@@ -178,7 +178,7 @@ test.describe('at the width of a phone', () => {
     await expect(said(page, SENTENCE)).toBeVisible()
     await applied(page)
 
-    page.on('request', (request) => !request.url().endsWith(APPLIED) && requests.push(request.url()))
+    page.on('request', (request) => !request.url().endsWith(APPLIED) && !request.url().includes('/api/waits') && requests.push(request.url()))
     await from(page).selectOption('1')
     await to(page).selectOption('2')
     await applied(page)

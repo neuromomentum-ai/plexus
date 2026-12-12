@@ -113,7 +113,7 @@ class DemoServiceProvider extends ServiceProvider
 
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
 
-        foreach (['changePlexus', 'editPlexus', 'exportPlexus', 'overrulePlexusJudge', 'activatePlexus', 'evaluatePlexus', 'runPlexus', 'triggerPlexus', 'fencePlexus', 'casePlexus', 'configurePlexus'] as $ability) {
+        foreach (['changePlexus', 'editPlexus', 'exportPlexus', 'overrulePlexusJudge', 'activatePlexus', 'evaluatePlexus', 'runPlexus', 'triggerPlexus', 'fencePlexus', 'casePlexus', 'configurePlexus', 'approvePlexus'] as $ability) {
             Gate::define($ability, fn (?Authenticatable $user) => ! request()->hasHeader(self::VIEWER)
                 && ! (in_array($ability, self::NOT_ARRANGING, true) && request()->hasHeader(self::ARRANGER)));
         }

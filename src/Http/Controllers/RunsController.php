@@ -3,14 +3,17 @@
 namespace NeuroMomentum\Plexus\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -41,15 +44,17 @@ class RunsController
             ->forPage($page, self::PER_PAGE)
             ->get();
 
+        $latest = $this->latestWaits($runs);
+
         return response()->json([
-            'runs' => $runs->map(fn (Run $run) => $resource->summary($run))->all(),
+            'runs' => $runs->map(fn (Run $run) => $resource->summary($run, $latest[$run->getKey()] ?? null))->all(),
             'page' => $page,
             'pages' => max(1, intdiv($total + self::PER_PAGE - 1, self::PER_PAGE)),
             'total' => $total,
         ]);
     }
 
-    public function show(string $id, RunResource $resource): JsonResponse
+    public function show(Request $request, string $id, RunResource $resource): JsonResponse
     {
         $run = AddressId::reads($id)
             ? Run::query()->with(['flow', 'version', 'steps'])->find((int) $id)
@@ -57,7 +62,32 @@ class RunsController
 
         return $run === null
             ? response()->json(['message' => 'Not found.'], 404)
-            : response()->json(['run' => $resource->detail($run)]);
+            : response()->json(['run' => $resource->detail($run), 'can' => ['approve' => Abilities::allows($request, 'approvePlexus')]]);
+    }
+
+    /**
+     * The latest wait of each waiting run of the page, by run id, in one query; those runs get their versions' graphs
+     * in another. Nothing is read when the page holds no waiting run, or the waits' migration has not run.
+     *
+     * @param  Collection<int, Run>  $runs
+     * @return array<int, Wait>
+     */
+    private function latestWaits(Collection $runs): array
+    {
+        $waiting = $runs->where('status', RunStatus::WAITING);
+        if ($waiting->isEmpty() || ! Wait::migrated()) {
+            return [];
+        }
+
+        // The graph says how many rounds an approval allows.
+        $waiting->load('version:id,number,hash,graph');
+
+        return Wait::query()
+            ->whereIn('run_id', $waiting->modelKeys())
+            ->orderBy('id')
+            ->get(['id', 'run_id', 'node_id', 'kind', 'round', 'due_at', 'answer', 'answered_at', 'resumed_at'])
+            ->keyBy('run_id')
+            ->all();
     }
 
     /**
@@ -140,7 +170,7 @@ class RunsController
             'flow' => 'flow must be a slug.',
             'evaluation' => 'evaluation must be a whole number.',
             'thread' => 'thread must be a thread id.',
-            'status' => 'status must be queued, running, done, failed, refused, expired or unwell.',
+            'status' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook or unattended.',
             'from', 'to', 'page' => ListParameters::sentence($name),
             default => 'version must be a whole number.',

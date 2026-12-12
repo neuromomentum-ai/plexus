@@ -1,4 +1,5 @@
 import type { CaseTried } from '../types'
+import { APPROVALS } from './approvals'
 
 /**
  * What the dashboard says of a flow's cases while one who may change them saves, deletes or tries a case or the set's
@@ -188,7 +189,7 @@ export function afterReadAgain(outcome: SaveOutcome, read: boolean): SaveOutcome
   return read ? null : { ...outcome, alert: CASE_WORDS.rereadFailed }
 }
 
-const RANK = ['id', 'group', 'turns', 'checks', 'good', 'bad', 'runs', 'groups', 'judge', 'set']
+const RANK = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad', 'runs', 'groups', 'judge', 'set']
 
 const ordinal = (index: string): number => Number(index) + 1
 
@@ -203,6 +204,8 @@ function labelOf(path: string): string {
       return 'Its group'
     case 'turns':
       return `Turn ${ordinal(second)}`
+    case 'approvals':
+      return third === '' ? APPROVALS.heading : APPROVALS.place(ordinal(third), second)
     case 'checks':
       return third === '' || third === 'use' ? `Check ${ordinal(second)}` : `Check ${ordinal(second)}, ${place(third)}`
     case 'good':

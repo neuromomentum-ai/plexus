@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { abandonedWords, askedBy, atWorkWords, expiredWords, playingWords, POLL_MS, pollMs, readsAgain, refusedAskedWords, RUNNING_POLL_MS, waitingWords } from './runs'
 
+describe('a run that waits', () => {
+  // Fails without: a waiting run is not unended, so its page never reads itself again.
+  it('is read again at the pace of a queued run', () => {
+    expect(readsAgain({ status: 'waiting', expired: false })).toBe(true)
+    expect(pollMs({ status: 'waiting' })).toBe(POLL_MS)
+    expect(POLL_MS).toBe(10_000)
+  })
+})
+
 describe('readsAgain', () => {
   it('is true of a run that waits and of one that runs, and of no other', () => {
     expect(readsAgain({ status: 'queued', expired: false })).toBe(true)

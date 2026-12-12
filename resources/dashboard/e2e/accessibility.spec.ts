@@ -355,6 +355,27 @@ test('the canvas, for one who may change', async ({ page }) => {
   await scan(page)
 })
 
+// Fails without: a label for each field of the approval's form.
+test('the canvas of a flow that waits, with the form of its approval open', async ({ page }) => {
+  await page.goto('/plexus/flows/reviewed/versions/1')
+  await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view', exact: true }).click()
+  await page.locator('.vue-flow__node[data-id="review"]').click()
+  await expect(page.getByRole('complementary', { name: 'review' }).getByLabel('Question', { exact: true })).toBeVisible()
+  await scan(page)
+})
+
+// What the person answers is read only by one who may read a flow's cases; nothing is saved.
+async function caseThatWaits(page: Page): Promise<void> {
+  await page.goto('/plexus/flows/reviewed/cases/published-at-the-second-draft')
+  await expect(page.getByRole('heading', { name: 'What the person answers', exact: true })).toBeVisible()
+}
+
+// Fails without: the part of the case's form that says what the person answers, each choice and note with its label.
+test('the case of a flow that waits', async ({ page }) => {
+  await caseThatWaits(page)
+  await scan(page)
+})
+
 // The form of the agent of `editable`, as one who may change sees it (editing.spec.ts owns what is saved: nothing here
 // is). Its words are those of the seed.
 async function formOpen(page: Page): Promise<void> {
@@ -479,6 +500,12 @@ test.describe('at the width of a phone', () => {
     await page.goto('/plexus/flows/decide/versions/1')
     await expect(page.getByRole('button', { name: 'Show as a drawing' })).toBeVisible()
     await expect(page.getByRole('complementary', { name: 'start' })).toBeVisible()
+    await scan(page)
+  })
+
+  // Fails without: the rows of the answers folded to the width of a phone, each choice and note with its label.
+  test('the case of a flow that waits', async ({ page }) => {
+    await caseThatWaits(page)
     await scan(page)
   })
 

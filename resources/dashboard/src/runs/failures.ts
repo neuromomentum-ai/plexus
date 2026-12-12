@@ -12,6 +12,7 @@ const WORDS: Readonly<Record<string, string>> = Object.freeze({
   resting: "the provider's rest",
   unpriced: 'a model with no price',
   overlap: 'the run before it had not ended',
+  stopped: 'stopped',
 })
 
 /** A failure in words. A code the dashboard does not know is returned as stored, never hidden; null and empty say nothing. */
@@ -21,4 +22,13 @@ export function failureWords(code: string | null | undefined): string {
   }
 
   return Object.hasOwn(WORDS, code) ? WORDS[code]! : code
+}
+
+/** The code a failure band shows in brackets: null when there is none, or when its words are the code itself. */
+export function bracketedCode(code: string | null | undefined): string | null {
+  if (code === null || code === undefined || code === '') {
+    return null
+  }
+
+  return failureWords(code) === code ? null : code
 }

@@ -1,6 +1,6 @@
 # Installation
 
-This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, and the steps that install it. Read it before you install Plexus in an application, and again before you update it.
+This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what an update to 0.4.0 asks of you. Read it before you install Plexus in an application, and again before you update it.
 
 ## Requirements and install
 
@@ -20,7 +20,7 @@ php artisan migrate
 
 `plexus:install` publishes `config/plexus.php` and copies the dashboard's built files to `public/vendor/plexus`; run it again after each update of the package (see [Where it lives](../guides/dashboard.md#where-it-lives)). To work on Plexus itself, install it from a checkout: see [Installing from a checkout](../../CONTRIBUTING.md#installing-from-a-checkout).
 
-The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty tables, all prefixed `plexus_`. They are fourteen, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
+The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-one tables, all prefixed `plexus_`. They are fifteen, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
 
 - `2026_11_27_000001_create_plexus_tables` makes the eight tables `plexus_flows`, `plexus_versions`, `plexus_threads`, `plexus_runs`, `plexus_messages`, `plexus_steps`, `plexus_evaluations` and `plexus_evaluation_results`.
 - `2026_12_01_000001_add_limit_reason_and_turn_to_plexus_evaluations` adds the columns `limit_usd`, `ended_because` and `turn` to `plexus_evaluations`.
@@ -36,7 +36,79 @@ The service provider and the `Plexus` facade are discovered automatically. The m
 - `2026_12_07_000001_create_plexus_options` makes the tables `plexus_options`, `plexus_catalog_models` and `plexus_option_changes`, for the values set over `config/plexus.php`, the models added to the catalog, repriced or turned off, and the record of their changes, and alters nothing that exists. Until it has run, every such value is the config's.
 - `2026_12_09_000001_create_plexus_version_copies` makes the table `plexus_version_copies`, one row for each copy a version holds of a skill or of a base of the library, by name, which the library's pages read to say which versions hold a skill or a base; it fills it from the versions there, reading each version's JSON once, 25 at a time, and alters nothing that exists. Running it again completes a fill that was stopped before the migration was recorded, as by a start killed during the fill. A group of versions whose rows cannot be written is reported to the application's exception handler and passed over, and the migration still ends: run `php artisan plexus:copies` then. Until it has run, those pages say no version holds a skill or a base.
 - `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs` adds one index to `plexus_runs`, of `flow_id`, `triggered_by` and `status`, and alters no column and no row. The dashboard counts the runs of the flows it lists from it; until it has run, every page answers the same and that count reads every run row those flows keep. On a table of many runs the index takes time to build. MariaDB and MySQL go on writing runs while they build it, but the build begins and ends by waiting for the transactions open on the table, and every read and write of the table waits behind it while it waits. PostgreSQL holds every write to the table until the index is built, and SQLite every write to the database. So migrate at a quiet hour where the table holds many runs.
+- `2026_12_11_000001_create_plexus_waits_and_add_resumed_at_to_plexus_runs` makes the table `plexus_waits`, one row for each wait of a run at a node, and adds the columns `resumed_at`, `origin_run_id` and `origin_depth` to `plexus_runs`. Until it has run, runs do as they did, and a run that reaches a wait fails there. It locks `plexus_runs` and `plexus_flows` for a while: see [The migration and its locks](#the-migration-and-its-locks).
 
 A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or that the model would see under the name `LoadSkill`, is refused wherever an agent's tools are made, before any model is asked, with "The tool "loader" is laravel/ai's skill loader: Plexus gives an agent its skills itself, so it cannot be registered as a tool." or "The tool "loader" is named LoadSkill, as the tool that loads a skill is: give it another name." (see [Running](../guides/skills.md#running)). The models, the facade and the console commands are the surface of the package, and the dashboard (see [The dashboard](../guides/dashboard.md)) is the one thing it routes by default: the address `plexus` and what lies beneath it. Where a host names a path for hooks it routes one address more, the webhook's (see [Webhooks](../guides/webhooks.md)). A second publish tag, `plexus-views`, copies the view of the digest mail into your application (see [Housekeeping](housekeeping.md#housekeeping)).
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
+
+## Updating to 0.4.0
+
+With 0.4.0 a run can stop at a node to wait for a person's answer or for a time (see [Waiting for a person or a time](../guides/waiting.md)). Read [What may start, and spend money](#what-may-start-and-spend-money) before you update.
+
+An application that requires `^0.3` does not get 0.4.0 from `composer update`. When you are ready, run `composer require neuromomentum/plexus:^0.4`.
+
+### What may start, and spend money
+
+Plexus starts an evaluation, a schedule, a webhook and "Run now" only where the queue plays a job later. It now asks this of another connection in two cases, so what it used to refuse may start:
+
+- `PLEXUS_QUEUE_CONNECTION` is set but empty, or set to `false` or `0`. It now names your application's default queue connection (`queue.default`), as it already did for a queued run.
+- `PLEXUS_QUEUE_CONNECTION` is null, and your application routes one of Plexus's jobs with Laravel 13's `Queue::route()` or `Queue::forward()`. The connection the route names is now the one asked, where the default connection was. Laravel 12 has no queue routes, and nothing changes there.
+
+If that connection is one a worker plays, such as `database` or `redis`, the runs start, and a flow that calls a model spends money.
+
+A schedule and a webhook start runs with no one pressing anything, so take away the schedules and the webhook tokens you do not want started before you update. Switch a schedule off or delete it on its flow's page (see [Schedules](../guides/schedules.md)), and revoke a token with `php artisan plexus:hook-token <flow> <name> --revoke` (see [Webhooks](../guides/webhooks.md)). An evaluation and "Run now" start only when someone presses them in the dashboard.
+
+Do not set the variable to another connection to keep them off. The runs your own code asks for with `Plexus::queue()` go to that connection too, and on `sync` they play, and spend, inside the call (see [A queue worker for Plexus](../guides/background-runs.md#a-queue-worker-for-plexus)).
+
+A queue route can also stop what used to run. Plexus now refuses a route to `sync`, or to another connection that plays nothing later, where the job used to play inside the request or the scheduler.
+
+### The dashboard's new files
+
+`php artisan plexus:install` copies the new files to `public/vendor/plexus`. Without it the old pages stay. They show a run that waits as if it had been answered with nothing, so nobody can answer it there.
+
+If people are to answer or stop waiting runs from the dashboard, define the gate `approvePlexus` too (see [Who may open it](../guides/dashboard.md#who-may-open-it)).
+
+### The migration and its locks
+
+`2026_12_11_000001_create_plexus_waits_and_add_resumed_at_to_plexus_runs` makes one table, `plexus_waits`, and adds three columns at the end of `plexus_runs`, the table every run and every chat turn writes: `resumed_at` and `origin_run_id`, both nullable, and `origin_depth`, NOT NULL with the default 0. It rewrites no row and changes no existing column.
+
+Run it at a quiet hour. The columns are added by ALTERs of `plexus_runs`, and `plexus_waits` has two foreign keys, one to `plexus_runs` and one to `plexus_flows`. These wait for transactions that are open on the two tables, and other queries wait behind them:
+
+- On MariaDB each of the three ALTERs, an instant one too, waits for every transaction open on `plexus_runs`, and every read and write of the table waits behind it. The foreign keys wait for open write transactions on both tables and hold new writes back; reads go on (seen on MariaDB 11.4).
+- On MySQL the ALTERs do the same. The foreign keys also wait for open reads, and new reads of both tables wait behind them (seen on MySQL 8.4).
+- On PostgreSQL each ALTER takes an ACCESS EXCLUSIVE lock, which holds every read and write of `plexus_runs` until the migration's transaction commits. The foreign keys wait for open write transactions on both tables and hold new writes back, and reads of `plexus_flows` go on (seen on PostgreSQL 18).
+- On SQLite the lock is on the database: every write to it waits.
+
+If the migration is stopped half-way, run `php artisan migrate` again: it adds what is missing.
+
+Until the migration has run, runs play as they did, and a run that reaches a wait fails with "A run cannot wait until the migrations are run."
+
+### Rolling the migration back
+
+1. First answer or stop every run that waits, and let the answered ones end. The rollback drops what a waiting run needs to go on: a run left waiting can then neither go on nor be stopped.
+2. Roll the migration back.
+3. Then run `php artisan cache:forget plexus:waits-table`.
+
+Until you forget the key, the cache says the table is there, and these fail with the database's error:
+
+- a run of a flow with `limits` or a budget, which is not stored;
+- `plexus:prune`;
+- a queued run's job that the queue gives up, whose run is not closed as abandoned;
+- `GET api/runs/{id}`, `GET api/waits` and the sweep of `plexus:schedule`.
+
+[Settings](../guides/settings.md) says why, under "The table of waits".
+
+### A node type of your own named `approval` or `delay`
+
+`approval` and `delay` are now the names of two node types Plexus brings. If your application registers a type under one of them, yours is the one that runs, and Plexus's own cannot be used beside it.
+
+The dashboard knows both types by name, so it shows yours with the words and the icon of Plexus's own, as a node that waits. If you gave your type a version of its own, that is all that changes. Without one it now has the version Plexus gave its own, `1`. The versions of your flows that use it were made without it, so they say "A component this version uses has changed since it was made". They can be neither evaluated nor activated. The active version goes on running.
+
+To go on changing such a flow:
+
+1. First register your type with a version of its own (see [Extending](extending.md#extending)). Without one, a later release that raises Plexus's own version would change your flows' versions again, and a version you give it after step 2 does the same.
+2. Export the flow and import its file again (`php artisan plexus:export`, `php artisan plexus:import`). This makes a new version.
+3. Evaluate the new version if it calls a model, then activate it.
+
+To use Plexus's node as well, register yours under another name and change it in your flows.

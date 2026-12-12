@@ -6,6 +6,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\MaxAttemptsExceededException;
+use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -17,6 +18,8 @@ use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Evaluation\Spending;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
+use NeuroMomentum\Plexus\Jobs\ResumeRun;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -118,13 +121,13 @@ class PlayEvaluationJobTest extends TestCase
         config(['queue.connections.nothing' => ['driver' => 'null'], 'queue.connections.stored' => ['driver' => 'database', 'table' => 'jobs', 'queue' => 'default']]);
 
         config(['queue.default' => 'sync']);
-        $this->assertFalse(Worker::works());
+        $this->assertFalse(Worker::works(PlayEvaluation::class));
         config(['queue.default' => 'nothing']);
-        $this->assertFalse(Worker::works());
+        $this->assertFalse(Worker::works(PlayEvaluation::class));
         config(['queue.default' => 'stored']);
-        $this->assertTrue(Worker::works());
+        $this->assertTrue(Worker::works(PlayEvaluation::class));
         config(['queue.default' => 'missing']);
-        $this->assertFalse(Worker::works());
+        $this->assertFalse(Worker::works(PlayEvaluation::class));
     }
 
     public function test_the_drivers_that_run_a_job_in_the_web_process_are_no_worker()
@@ -133,9 +136,9 @@ class PlayEvaluationJobTest extends TestCase
         config(['queue.connections.after' => ['driver' => 'deferred'], 'queue.connections.spawned' => ['driver' => 'background']]);
 
         config(['queue.default' => 'after']);
-        $this->assertFalse(Worker::works());
+        $this->assertFalse(Worker::works(PlayEvaluation::class));
         config(['queue.default' => 'spawned']);
-        $this->assertFalse(Worker::works());
+        $this->assertFalse(Worker::works(PlayEvaluation::class));
     }
 
     public function test_the_connection_plexus_names_decides_over_the_default()
@@ -143,7 +146,72 @@ class PlayEvaluationJobTest extends TestCase
         config(['queue.default' => 'sync', 'queue.connections.stored' => ['driver' => 'database', 'table' => 'jobs', 'queue' => 'default']]);
         config(['plexus.queue.connection' => 'stored']);
 
-        $this->assertTrue(Worker::works());
+        $this->assertTrue(Worker::works(PlayEvaluation::class));
+    }
+
+    // Fails without: an empty PLEXUS_QUEUE_CONNECTION read as the default connection, as a queued run's hand-over and Laravel read it.
+    public function test_an_empty_queue_connection_is_the_default_connection()
+    {
+        config(['plexus.queue.connection' => '', 'queue.default' => 'database']);
+        $this->assertTrue(Worker::works(PlayEvaluation::class));
+        config(['queue.default' => 'sync']);
+        $this->assertFalse(Worker::works(PlayEvaluation::class));
+    }
+
+    // Fails without: works() asking the connection a host's queue route sends the job's class to, where the setting is null.
+    public function test_a_queue_route_of_a_job_to_a_connection_no_worker_plays_is_refused_for_that_job()
+    {
+        $this->routes();
+        config(['plexus.queue.connection' => null, 'queue.default' => 'stored']);
+        Queue::route(ResumeRun::class, connection: 'sync');
+
+        $this->assertSame([false, true, true], [Worker::works(ResumeRun::class), Worker::works(RunQueued::class), Worker::works(PlayEvaluation::class)]);
+    }
+
+    // Fails without: works() asking the routed connection, where it read only the default.
+    public function test_a_queue_route_of_a_job_to_a_connection_a_worker_plays_is_accepted_for_that_job()
+    {
+        $this->routes();
+        config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
+        Queue::route(RunQueued::class, connection: 'stored');
+
+        $this->assertSame([true, false], [Worker::works(RunQueued::class), Worker::works(ResumeRun::class)]);
+    }
+
+    // Fails without: the forward of the queue the job goes to read with the job's queue, as Laravel's dispatcher reads it.
+    public function test_a_forward_of_the_queue_a_job_goes_to_is_the_connection_asked()
+    {
+        $this->routes();
+        if (! method_exists(QueueManager::class, 'forward')) {
+            $this->markTestSkipped('Queue forwards came later in Laravel 13 than routes.');
+        }
+        config(['plexus.queue.connection' => null, 'queue.default' => 'stored', 'plexus.queue.name' => 'plexus']);
+        Queue::forward('plexus', connection: 'sync');
+
+        $this->assertFalse(Worker::works(PlayEvaluation::class));
+        $this->assertFalse(Worker::works(RunQueued::class));
+    }
+
+    // Fails without: the route asked only when the setting is null, as Laravel's dispatcher asks it only for a null connection.
+    public function test_a_queue_connection_that_is_set_or_empty_is_not_routed()
+    {
+        $this->routes();
+        config(['queue.default' => 'stored']);
+        Queue::route(RunQueued::class, connection: 'sync');
+
+        foreach (['stored', '', false, '0'] as $setting) {
+            config(['plexus.queue.connection' => $setting]);
+            $this->assertTrue(Worker::works(RunQueued::class), var_export($setting, true));
+        }
+    }
+
+    /** Skips on Laravel 12, which has no queue routes; otherwise a connection a worker plays, `stored`. */
+    private function routes(): void
+    {
+        if (! method_exists(QueueManager::class, 'route')) {
+            $this->markTestSkipped('Queue routes are Laravel 13\'s.');
+        }
+        config(['queue.connections.stored' => ['driver' => 'database', 'table' => 'jobs', 'queue' => 'default']]);
     }
 
     private function evaluator(): Evaluator

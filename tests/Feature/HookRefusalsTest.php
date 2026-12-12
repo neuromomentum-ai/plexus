@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Http\Controllers\HookController;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Tests\Support\HookedFlow;
@@ -425,6 +427,37 @@ class HookRefusalsTest extends TestCase
         $this->assertSame(0, Run::count());
         $this->assertSame([], $fake->specs);
         Queue::assertNothingPushed();
+    }
+
+    // Fails without: the hook asking whether a worker plays RunQueued, the job it hands over, on the connection a host's queue route names.
+    public function test_a_queue_route_that_would_play_the_run_inside_the_request_is_503()
+    {
+        if (! method_exists(QueueManager::class, 'route')) {
+            $this->markTestSkipped('Queue routes are Laravel 13\'s.');
+        }
+        $this->hooked();
+        [, $token] = $this->token();
+        config(['plexus.queue.connection' => null, 'queue.default' => 'database']);
+        Queue::route(RunQueued::class, connection: 'sync');
+
+        $answer = $this->hook('decide', $token);
+
+        $this->assertSame($this->refusal(503, "Nothing was started: this host's queue would play the run inside the request."), $this->whole($answer));
+        $this->assertSame(0, Run::count());
+    }
+
+    // Fails without: an empty PLEXUS_QUEUE_CONNECTION read as the default connection, where the address answered 503.
+    public function test_an_empty_queue_connection_starts_the_run_on_the_default_connection()
+    {
+        $this->hooked();
+        [, $token] = $this->token();
+        config(['plexus.queue.connection' => '', 'queue.default' => 'database']);
+
+        $answer = $this->hook('decide', $token);
+
+        $this->assertSame(202, $answer->getStatusCode(), $answer->getContent());
+        $this->assertSame('{"run":'.Run::sole()->getKey().',"status":"queued"}', $answer->getContent());
+        Queue::assertPushed(RunQueued::class, 1);
     }
 
     public function test_the_refusals_before_the_key_come_in_the_designs_order()

@@ -150,6 +150,23 @@ describe('toForm and toCase', () => {
     expect(toCase(toForm(everything())).note).toEqual({ by: 'a host', n: [1, 2] })
   })
 
+  // Fails without: approvals kept through a version that has no approval node, and none sent for a case that has none.
+  it('gives back the answers of a person as read, drawn or not, and no key for a case without them', () => {
+    const answered = { ...everything(), approvals: { gone: [{ answer: 'none' }], review: [{ note: 'Shorter.', answer: 'no' }, { answer: 'yes' }] } }
+
+    expect(toCase(toForm(answered, {}, ['review']))).toEqual(answered)
+    expect(JSON.stringify(toCase(toForm(answered, {}, [])).approvals)).toBe(JSON.stringify(answered.approvals))
+    expect(toCase(toForm(everything(), {}, ['review']))).not.toHaveProperty('approvals')
+  })
+
+  // Fails without: a new case drawing the approvals of the flow's version.
+  it('gives a blank case the approval nodes to answer at, and sends none until one is answered', () => {
+    const form = newCase(['answering'], ['review'])
+
+    expect(form.approvals.nodes).toEqual([{ id: 'review', rows: [] }])
+    expect(toCase(form)).not.toHaveProperty('approvals')
+  })
+
   it('gives a blank case one turn, one example of each kind and the first group', () => {
     const form = newCase(['declining', 'answering'])
 

@@ -6,8 +6,8 @@ function registered(...types: string[]): { nodes: RegistryNode[] } {
   return { nodes: types.map((type) => ({ type, trigger: type.startsWith('trigger.'), calls_model: false, form: [] })) }
 }
 
-/** What the registry of this application answers: the eleven built-in types, in an order of its own, and two of a host. */
-const ALL = registered('trigger.chat', 'acme.state', 'output', 'agent', 'tool', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'judge', 'condition', 'acme.ask', 'classify', 'guard')
+/** What the registry of this application answers: the thirteen built-in types, in an order of its own, and two of a host. */
+const ALL = registered('trigger.chat', 'acme.state', 'output', 'delay', 'agent', 'tool', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'judge', 'condition', 'acme.ask', 'classify', 'guard', 'approval')
 
 /** Each group's name and its types' names, which is what the order is about. */
 const names = (list: PaletteGroup[]) => list.map((group) => [group.name, group.types.map((type) => type.type)])
@@ -18,6 +18,7 @@ describe('groups', () => {
       ['A model decides', ['agent', 'classify', 'judge']],
       ['Code decides', ['condition', 'guard', 'tool']],
       ['Start and end', ['trigger.chat', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'output']],
+      ['People and time', ['approval', 'delay']],
       ['From your app', ['acme.state', 'acme.ask']],
     ])
   })
@@ -37,6 +38,8 @@ describe('groups', () => {
       ['trigger.schedule', 'Schedule trigger', 'Times set on the flow start a run'],
       ['trigger.webhook', 'Webhook trigger', 'A call from another service starts a run'],
       ['output', 'Output', 'Ends with a reply'],
+      ['approval', 'Approval', "Waits for a person's yes or no"],
+      ['delay', 'Delay', 'Waits a set time'],
     ])
   })
 
@@ -87,6 +90,7 @@ describe('found', () => {
     expect(names(found(all, 'Chat'))).toEqual([['Start and end', ['trigger.chat']]])
     expect(names(found(all, 'times'))).toEqual([['Start and end', ['trigger.schedule']]])
     expect(names(found(all, 'service'))).toEqual([['Start and end', ['trigger.webhook']]])
+    expect(names(found(all, 'person'))).toEqual([['People and time', ['approval']]])
   })
 
   it('needs every word typed, each anywhere in the words, the line or the name', () => {

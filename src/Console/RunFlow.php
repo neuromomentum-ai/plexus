@@ -12,6 +12,8 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
 
 class RunFlow extends Command
 {
+    public const string WAITING = 'Run {id} is waiting at the node {node}.';
+
     protected $signature = 'plexus:run {flow} {version? : A version number; the active one by default} {--input= : The input text} {--json : Print the whole run as JSON} {--queue : Ask for a run on the queue, and print its id}';
 
     protected $description = 'Run a flow once';
@@ -60,6 +62,14 @@ class RunFlow extends Command
             $this->line(json_encode($this->describe($run), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
         } elseif ($run->status === RunStatus::DONE) {
             $this->line((string) ($run->output['text'] ?? json_encode($run->output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+        }
+
+        if ($run->status === RunStatus::WAITING) {
+            if (! $this->option('json')) {
+                $this->line(strtr(self::WAITING, ['{id}' => (string) $run->getKey(), '{node}' => (string) $run->waits()->get()->last()?->node_id]));
+            }
+
+            return self::SUCCESS;
         }
 
         if ($run->status !== RunStatus::DONE) {

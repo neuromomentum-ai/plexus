@@ -4,15 +4,19 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use App\Plexus\StampNode;
 use App\Providers\PlexusServiceProvider;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Console\Scheduling\ScheduleRunCommand;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Database\MySqlConnection;
+use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
@@ -31,19 +35,24 @@ use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Agents\ProviderKeys;
 use NeuroMomentum\Plexus\Dashboard\CaseWriting;
 use NeuroMomentum\Plexus\Dashboard\FenceWriting;
+use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\SettingsResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
 use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
+use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Estimate;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Evaluation\Fatal;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
 use NeuroMomentum\Plexus\Events\RunEnded;
+use NeuroMomentum\Plexus\Events\RunWaiting;
+use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\HostRefusedSettings;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
@@ -51,11 +60,16 @@ use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Fences\Settings;
+use NeuroMomentum\Plexus\Fences\Spend;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\History;
 use NeuroMomentum\Plexus\Hooks\Config as HooksConfig;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Http\Controllers\CasesController;
+use NeuroMomentum\Plexus\Http\Controllers\WaitsController;
+use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
+use NeuroMomentum\Plexus\Mail\Digest;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -66,14 +80,19 @@ use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
+use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Tools\ReadFeed;
@@ -83,6 +102,7 @@ use PHPUnit\Framework\AssertionFailedError;
 /** Keeps the documentation honest: what it shows is the fixture, the registry, the console and code that runs. */
 class DocumentationTest extends TestCase
 {
+    use ApprovalFlow;
     use RefreshDatabase;
     use ScheduledFlow;
 
@@ -319,8 +339,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_config_table_says_what_the_queued_key_holds_and_the_count_of_keys_is_right()
     {
-        $this->assertCount(20, config('plexus'));
-        $this->assertStringContainsString('`config/plexus.php` holds twenty keys:', $this->page('docs/reference/configuration.md'));
+        $this->assertCount(21, config('plexus'));
+        $this->assertStringContainsString('`config/plexus.php` holds twenty-one keys:', $this->page('docs/reference/configuration.md'));
 
         preg_match('/^\| `queued` \| `([^|]*)` \| `([^|]*)` \| (.+) \|$/m', $this->page('docs/reference/configuration.md'), $row);
         $this->assertNotEmpty($row, 'The config table has no row for queued.');
@@ -657,14 +677,14 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('resources/dashboard/test-results/demo.log', $development);
         $this->assertStringContainsString('demo.log', $makefile);
 
-        // `make ui-e2e` starts eleven demos: `demo` and a `demo-<project>` for each of the ten files that write rows others read. No file waits for another; one of the ten alone is run with its own demo and `--no-deps`, which keeps `demo` from starting.
-        // Fails without: the row naming the ten demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
+        // `make ui-e2e` starts twelve demos: `demo` and a `demo-<project>` for each of the eleven files that write rows others read. No file waits for another; one of the eleven alone is run with its own demo and `--no-deps`, which keeps `demo` from starting.
+        // Fails without: the row naming the eleven demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
         $byHand = 'export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>';
-        $this->assertStringContainsString('a `demo-<project>` for each of the ten files that write rows others read', $development);
+        $this->assertStringContainsString('a `demo-<project>` for each of the eleven files that write rows others read', $development);
         $this->assertStringContainsString($byHand, $development);
         $this->assertStringContainsString($byHand, $playwright);
-        // `make docs-shots` starts `demo` alone, as the row says, and not "as `make ui-e2e` does", which starts eleven.
-        $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the `demo` service alone and removes it again, as `make ui-e2e` does with its eleven, ', $development);
+        // `make docs-shots` starts `demo` alone, as the row says, and not "as `make ui-e2e` does", which starts twelve.
+        $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the `demo` service alone and removes it again, as `make ui-e2e` does with its twelve, ', $development);
         $this->assertStringNotContainsString('Starts the `demo` service as `make ui-e2e` does', $development);
         $this->assertStringNotContainsString('runs once every other file has run', $development);
         $this->assertStringNotContainsString('evaluate.spec.ts --no-deps', $development);
@@ -777,10 +797,12 @@ class DocumentationTest extends TestCase
         $versions = $this->app->make(Registry::class)->versions();
         $builtIn = array_filter($versions, fn (string $component) => str_starts_with($component, 'node:'), ARRAY_FILTER_USE_KEY);
 
-        $this->assertSame(['node:agent' => '2', 'node:classify' => '3', 'node:judge' => '1'], $builtIn);
+        $this->assertSame(['node:agent' => '2', 'node:approval' => '1', 'node:classify' => '3', 'node:delay' => '1', 'node:judge' => '1'], $builtIn);
         $this->assertStringContainsString('`node:agent` is at `2`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('`node:classify` at `3`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('`node:judge` at `1`', $this->page('docs/reference/extending.md'));
+        $this->assertStringContainsString('`node:approval` at `1`', $this->page('docs/reference/extending.md'));
+        $this->assertStringContainsString('`node:delay` at `1`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('The other built-in types have no version yet.', $this->page('docs/reference/extending.md'));
     }
 
@@ -833,13 +855,14 @@ class DocumentationTest extends TestCase
         $files = array_map('basename', glob(__DIR__.'/../Live/*.php'));
         $page = $this->page('CONTRIBUTING.md');
 
-        // Fails without: the sentence of CONTRIBUTING.md that names each file of tests/Live (three when it was written).
-        $this->assertCount(3, $files);
+        // Fails without: the sentence of CONTRIBUTING.md that names each file of tests/Live (four when it was written).
+        $this->assertCount(4, $files);
         foreach ($files as $file) {
             $this->assertStringContainsString("`{$file}`", $page, "CONTRIBUTING.md does not name {$file}.");
         }
-        $this->assertStringContainsString('Three test classes, in `tests/Live` under the group `live`, make a real call', $page);
+        $this->assertStringContainsString('Four test classes, in `tests/Live` under the group `live`, make a real call', $page);
         $this->assertStringContainsString('`ThroughTheBoxLiveTest.php` plays six journeys through the package on Gemini and expects 8 answers, 11 at most', $page);
+        $this->assertStringContainsString('`ThroughTheBoxClaudeLiveTest.php` does the same on Claude', $page);
     }
 
     public function test_the_skills_guide_says_its_counts_of_steps_are_the_least_and_that_a_real_model_may_spend_a_turn_on_a_load_of_nothing()
@@ -903,7 +926,7 @@ class DocumentationTest extends TestCase
             // The samples' own two, the versions of the package's built-in node types aside.
             $this->assertSame(
                 ['house_style' => '2026-11', 'tool:lookup' => '2026-11'],
-                array_diff_key($registry->versions(), ['node:agent' => true, 'node:classify' => true, 'node:judge' => true]),
+                array_diff_key($registry->versions(), ['node:agent' => true, 'node:approval' => true, 'node:classify' => true, 'node:delay' => true, 'node:judge' => true]),
             );
 
             $plexus = $this->app->make(Plexus::class);
@@ -1213,8 +1236,12 @@ class DocumentationTest extends TestCase
             'failed' => 'The schedule {schedule} of {flow} failed: {error}',
             'unread' => 'The schedules of {flow} could not be read: {error}',
             'idle' => 'No schedule was due.',
+            'closed' => 'Closed {n} wait(s) whose time had passed.',
+            'sent' => 'Handed {n} wait(s) to the queue again.',
+            'unsent' => 'Left {n} wait(s) unsent: the queue would play a run inside the scheduler. Set a queue connection a worker plays.',
+            'swept' => 'The waits could not be swept: {error}',
         ];
-        $this->assertCount(8, $lines);
+        $this->assertCount(12, $lines);
         foreach ($lines as $template) {
             $this->assertStringContainsString("`{$template}`", $part);
         }
@@ -1303,7 +1330,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('A flow\'s cases and the history of their changes, an evaluation\'s gate, comparison and results, the catalog\'s prices, and the options and the history of their changes are kept the same way.', $page);
         $this->assertStringContainsString('A version keeps its empty maps the same way, and a whole float\'s fraction only in its layout and in its mark (see [The flow file](../reference/flow-file.md)).', $page);
         $this->assertStringContainsString('Runs, steps, messages, threads and entries are kept the same way (see [What a run records](../reference/run-records.md#what-a-run-records)).', $page);
-        // Fifteen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a message, a thread, a thread's entry and a skill.
+        // Sixteen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a message, a thread, a thread's entry, a skill and a wait.
         $users = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(__DIR__.'/../../src', \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() === 'php' && preg_match('/^[ \t]+use\s[^;]*\bKeepsJson\b/m', (string) file_get_contents($file->getPathname())) === 1) {
@@ -1311,7 +1338,7 @@ class DocumentationTest extends TestCase
             }
         }
         sort($users);
-        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Flow', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'Version'], $users);
+        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Flow', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'Version', 'Wait'], $users);
 
         // The maps the page names are the ones the model declares, and the lists are not among them.
         $this->assertSame(['$', 'budget', 'breaker', 'refused', 'limits.*', 'schedules.*', 'schedules.*.input'], Flow::JSON_MAPS['settings']);
@@ -1796,9 +1823,9 @@ class DocumentationTest extends TestCase
     public function test_the_documentation_counts_the_tables_and_names_every_migration_with_what_it_makes()
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
-        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen'];
-        $this->assertCount(20, $tables);
+        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen'];
+        $this->assertCount(21, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
         $this->assertContains('plexus_case_changes', $tables);
@@ -1808,6 +1835,7 @@ class DocumentationTest extends TestCase
         $this->assertContains('plexus_catalog_models', $tables);
         $this->assertContains('plexus_option_changes', $tables);
         $this->assertContains('plexus_version_copies', $tables);
+        $this->assertContains('plexus_waits', $tables);
 
         $install = $this->page('docs/reference/installation.md');
         $this->assertStringContainsString("The migrations create {$words[count($tables)]} tables, all prefixed `plexus_`.", $install);
@@ -1819,7 +1847,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(14, $migrations);
+        $this->assertCount(15, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -1834,6 +1862,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('the table `plexus_knowledge_changes`', $install);
         $this->assertStringContainsString('the tables `plexus_options`, `plexus_catalog_models` and `plexus_option_changes`', $install);
         $this->assertStringContainsString('the table `plexus_version_copies`', $install);
+        $this->assertStringContainsString('the table `plexus_waits`', $install);
 
         // The sentences the code answers with where a migration has not run, quoted as the code holds them.
         $this->assertStringContainsString('"'.Overruling::UNMIGRATED.'"', $install);
@@ -1970,7 +1999,9 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("`See the flow's page`", $part);
         $this->assertStringContainsString('export const POLL_MS = 10_000', file_get_contents(__DIR__.'/../../resources/dashboard/src/runs.ts'));
         $this->assertStringContainsString('export const RUNNING_POLL_MS = 2_000', file_get_contents(__DIR__.'/../../resources/dashboard/src/runs.ts'));
-        $this->assertStringContainsString('every 10 seconds while the run waits and every 2 seconds while it is played, until the run ends', $part);
+        // Fails without: the pace of a run that waits at a node said as a visible tab's alone.
+        $this->assertStringContainsString('every 10 seconds while the run is queued, every 10 seconds in a visible tab while it waits at a node and every 2 seconds while it is played, until the run ends', $part);
+        $this->assertStringContainsString('A hidden tab asks nothing of a run that waits at a node, and reads it at once when it is shown again.', $part);
         $this->assertStringContainsString('`This page reads itself again every 2 seconds while it runs.`', $part);
 
         // The sentences of a run's page, as the dashboard's own words give them.
@@ -2437,10 +2468,10 @@ class DocumentationTest extends TestCase
     {
         Gate::define('viewPlexus', fn ($user = null) => true);
         $refusal = $this->getJson('/plexus/api/runs?status=nothing')->assertStatus(422)->json('message');
-        $this->assertSame('status must be queued, running, done, failed, refused, expired or unwell.', $refusal);
+        $this->assertSame('status must be queued, running, waiting, done, failed, refused, expired or unwell.', $refusal);
 
         $dashboard = $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('(`queued`, `running`, `done`, `failed`, `refused`, `expired` or `unwell`)', $dashboard);
+        $this->assertStringContainsString('(`queued`, `running`, `waiting`, `done`, `failed`, `refused`, `expired` or `unwell`)', $dashboard);
         $this->assertStringContainsString('`'.$refusal.'`', $dashboard);
         $this->assertStringNotContainsString('offers `running`, `done` and `failed` only', $this->documentation());
         $this->getJson('/plexus/api/runs?status=expired')->assertOk();
@@ -2727,8 +2758,8 @@ class DocumentationTest extends TestCase
         $this->assertContains('fencePlexus', $asked);
         $this->assertContains('casePlexus', $asked);
         $this->assertContains('configurePlexus', $asked);
-        $this->assertCount(12, $asked);
-        $this->assertStringContainsString('Twelve gates decide', $this->page('docs/guides/dashboard.md'));
+        $this->assertCount(13, $asked);
+        $this->assertStringContainsString('Thirteen gates decide', $this->page('docs/guides/dashboard.md'));
 
         preg_match_all("/Gate::define\('(\w+)'/", $this->marked('sample')['gates'][1], $defined);
         $listed = array_values(array_unique($defined[1]));
@@ -2742,7 +2773,8 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("`casePlexus` allows changing a flow's cases", $part);
         $this->assertStringContainsString('`configurePlexus` allows saving the Settings page', $part);
         $this->assertStringContainsString('must define `configurePlexus`', $part);
-        $this->assertStringContainsString('`fencePlexus`, `casePlexus`, `configurePlexus` and `overrulePlexusJudge` are defined, nobody passes outside `local`', $part);
+        $this->assertStringContainsString('`approvePlexus` allows answering a wait for a person and stopping a run that waits', $part);
+        $this->assertStringContainsString('`fencePlexus`, `casePlexus`, `configurePlexus`, `overrulePlexusJudge` and `approvePlexus` are defined, nobody passes outside `local`', $part);
     }
 
     public function test_the_settings_check_sample_refuses_a_save_of_the_flow_it_names_with_its_sentence_and_no_other()
@@ -2889,13 +2921,13 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($words, $dashboard);
         }
 
-        $this->assertStringContainsString('stores sixteen things', $dashboard);
-        $this->assertStringNotContainsString('stores fifteen things', $text);
+        $this->assertStringContainsString('stores seventeen things', $dashboard);
+        $this->assertStringNotContainsString('stores sixteen things', $text);
 
-        // The overview names the fences among what the dashboard does, counted as the sixteen it stores, and the flow's
+        // The overview names the fences among what the dashboard does, counted as the seventeen it stores, and the flow's
         // page names their box and the page of the settings' changes.
         $overview = $this->between('The dashboard is for reading and for taking', 'It has these pages:', 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('and for sixteen things more', $overview);
+        $this->assertStringContainsString('and for seventeen things more', $overview);
         $this->assertStringContainsString("the setting of a flow's fences", $overview);
         $this->assertStringContainsString('`fencePlexus`', $overview);
         $flows = $this->between('- **Flows** lists each flow', "\n", 'docs/guides/dashboard.md');
@@ -2945,8 +2977,8 @@ class DocumentationTest extends TestCase
 
         $keys = array_map(fn (string $key) => "`{$key}`", Options::OVERRIDABLE);
         $last = array_pop($keys);
-        $this->assertCount(6, Options::OVERRIDABLE);
-        $this->assertStringContainsString("Six of these values can also be set on the dashboard's Settings page (see [Settings](../guides/settings.md)): ".implode(', ', $keys)." and {$last}.", $config);
+        $this->assertCount(7, Options::OVERRIDABLE);
+        $this->assertStringContainsString("Seven of these values can also be set on the dashboard's Settings page (see [Settings](../guides/settings.md)): ".implode(', ', $keys)." and {$last}.", $config);
 
         foreach ([
             '"config" on that page means this file, the application\'s own `config/plexus.php`',
@@ -3030,7 +3062,7 @@ class DocumentationTest extends TestCase
             SettingsWriting::named('<id>', ['nodes' => [['flow' => 'decide', 'version' => 2, 'node' => 'answer']], 'judges' => ['decide']]),
             'Runs are kept, days must be a whole number above zero.',
             '`2026_12_07_000001_create_plexus_options`',
-            '`plexus:options-table`', '`plexus:catalog-table`',
+            '`plexus:options-table`', '`plexus:catalog-table`', '`plexus:waits-table`',
             '`NeuroMomentum\Plexus\Agents\ProviderKeys`', '`NeuroMomentum\Plexus\Agents\EnvironmentKeys`',
             "`config('ai.providers')[\$name]['key']`",
             'only to one whom `configurePlexus` allows',
@@ -3057,6 +3089,7 @@ class DocumentationTest extends TestCase
         $this->assertSame(50, SettingsResource::PER_PAGE);
         $this->assertStringContainsString("'plexus:options-table'", file_get_contents(__DIR__.'/../../src/Support/Options.php'));
         $this->assertStringContainsString("'plexus:catalog-table'", file_get_contents(__DIR__.'/../../src/Engine/ModelCatalog.php'));
+        $this->assertStringContainsString("'plexus:waits-table'", file_get_contents(__DIR__.'/../../src/Models/Wait.php'));
 
         // The overview and the head name the page, and the stores count it under its gate.
         $this->assertStringContainsString('seven sections, Flows, Runs, Evaluations, Skills, Knowledge, Components and Settings', $dashboard);
@@ -3253,7 +3286,11 @@ class DocumentationTest extends TestCase
         // The line is the one the code writes, and it is written after the retention is read, so a null one never prints it.
         $code = file_get_contents(__DIR__.'/../../src/Console/Prune.php');
         $this->assertStringContainsString('"Changed the mark of {$changed} version(s)."', $code);
-        $this->assertLessThan(strpos($code, '"Changed the mark of {$changed} version(s)."'), strpos($code, "if (\$days === null) {\n            return self::SUCCESS;"));
+        $none = strpos($code, "if (\$line === null) {\n            return self::SUCCESS;");
+        $marks = strpos($code, '$this->settleMarks($line');
+        $this->assertNotFalse($none, 'prune returns when retention keeps everything');
+        $this->assertNotFalse($marks, 'prune settles the marks under the retention line');
+        $this->assertLessThan($marks, $none);
 
         $this->artisan('plexus:prune')->expectsOutput('Changed the mark of 0 version(s).')->assertExitCode(0);
 
@@ -3672,7 +3709,7 @@ class DocumentationTest extends TestCase
             'Start' => ['Why Plexus' => 'docs/why-plexus.md', 'Getting started' => 'docs/getting-started.md', 'The ideas' => 'docs/the-ideas.md', 'A worked example' => 'docs/a-worked-example.md'],
             'Guides' => [
                 'The dashboard' => 'docs/guides/dashboard.md', 'Building a flow' => 'docs/guides/building-a-flow.md', 'Evaluating a flow' => 'docs/guides/evaluating.md',
-                'Running in the background' => 'docs/guides/background-runs.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md',
+                'Running in the background' => 'docs/guides/background-runs.md', 'Waiting' => 'docs/guides/waiting.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md',
                 'Skills' => 'docs/guides/skills.md', 'Knowledge' => 'docs/guides/knowledge.md', 'Fences' => 'docs/guides/fences.md', 'Settings' => 'docs/guides/settings.md',
             ],
             'Reference' => [
@@ -3971,7 +4008,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('(`delete_base`, `delete_document` or `rename_base`)', $page);
         $this->assertStringContainsString('the new name is not kept in the row', $page);
         $this->assertStringContainsString('`{id, name, description, documents, bytes, author, saved_at, openable, held, stamp, latest}`', $page);
-        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores sixteen things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores seventeen things', "\n", 'docs/guides/dashboard.md'));
     }
 
     public function test_the_knowledge_page_says_a_base_whose_name_breaks_the_rule_is_renamed_or_deleted_from_its_card()
@@ -4021,7 +4058,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('within the longer of `abandoned_minutes` and the worker\'s timeout for its flow', $housekeeping);
         $this->assertStringContainsString('`Kept everything: retention_days is not a positive whole number. Set it to null to keep everything on purpose.`', $housekeeping);
         $this->assertStringContainsString('the longer of `abandoned_minutes` (15 by default', file_get_contents(__DIR__.'/../../docs/guides/evaluating.md'));
-        $this->assertStringContainsString('an evaluation waits the longer of this and the worker\'s timeout for its flow. ', file_get_contents(__DIR__.'/../../docs/reference/configuration.md'));
+        $this->assertStringContainsString('An evaluation waits the longer of this and the worker\'s timeout for its flow. ', file_get_contents(__DIR__.'/../../docs/reference/configuration.md'));
         $this->assertStringContainsString('(../guides/background-runs.md#a-queue-worker-for-plexus)', $housekeeping);
     }
 
@@ -4121,6 +4158,402 @@ class DocumentationTest extends TestCase
         // of v0.3.2 taken away once it is released: the page says what comes next.
         $this->assertStringContainsString("\n## [0.3.2] - 2026-12-11\n\nAfter updating, run `php artisan plexus:install`", $this->between('## [Unreleased]', '## [0.3.1]', 'CHANGELOG.md'));
         $this->assertStringNotContainsString('### v0.3.2: ', $this->page('ROADMAP.md'));
+    }
+
+    /** What an application that updates to 0.4.0 reads beside the changelog. */
+    private function updating(): string
+    {
+        return $this->between('## Updating to 0.4.0', "\n## ", 'docs/reference/installation.md');
+    }
+
+    public function test_the_changelog_says_first_what_may_spend_then_what_to_run_and_the_installation_page_the_rest()
+    {
+        // Fails without: the numbered list a host reads before it updates, the money first and then both commands, the gate and the status, and the link to the rest.
+        $before = $this->between('### Before you update', "\n### ", 'CHANGELOG.md');
+        $this->assertSame(1, preg_match('/^1\. (.+)\n2\. (.+)\n3\. (.+)\n4\. (.+)\n\n.*\(docs\/reference\/installation\.md#updating-to-040\)/m', $before, $steps));
+        foreach (['`PLEXUS_QUEUE_CONNECTION` is set but empty, `false` or `0`', 'Laravel 13\'s queue routes', 'take away the schedules and the webhook tokens you do not want started'] as $said) {
+            $this->assertStringContainsString($said, $steps[1]);
+        }
+        $this->assertStringContainsString('run `php artisan plexus:install` and `php artisan migrate`, at a quiet hour', $steps[2]);
+        $this->assertStringContainsString('Define the gate `approvePlexus`', $steps[3]);
+        $this->assertStringContainsString('Let the new status `waiting` through', $steps[4]);
+
+        // Fails without: what the old pages show to a host that runs the migration alone.
+        $updating = $this->updating();
+        $this->assertStringContainsString('Without it the old pages stay. They show a run that waits as if it had been answered with nothing, so nobody can answer it there.', $updating);
+
+        // Fails without: the installation page saying that an empty PLEXUS_QUEUE_CONNECTION starts what it refused and spends; and the guide saying so.
+        // Neither keeps schedules and webhooks off by another connection, which would move a host's own queued runs.
+        $this->assertStringContainsString('- `PLEXUS_QUEUE_CONNECTION` is set but empty, or set to `false` or `0`. It now names your application\'s default queue connection (`queue.default`)', $updating);
+        $this->assertStringContainsString('Do not set the variable to another connection to keep them off. The runs your own code asks for with `Plexus::queue()` go to that connection too, and on `sync` they play, and spend, inside the call', $updating);
+        $this->assertStringNotContainsString('set the variable to a connection no worker plays', $updating);
+        $worker = $this->between('### A queue worker for Plexus', 'Run a worker for that connection and queue:', 'docs/guides/background-runs.md');
+        $this->assertStringContainsString('an empty `PLEXUS_QUEUE_CONNECTION` included', $worker);
+        $this->assertStringContainsString('a flow that calls a model spends money', $worker);
+        $this->assertStringContainsString('To keep them off, take the schedule or the webhook\'s tokens away.', $worker);
+        $this->assertStringContainsString('Setting the variable to a connection no worker plays does not keep them off safely. The runs your own code asks for with `Plexus::queue()` go to that connection too', $worker);
+        $this->assertStringNotContainsString('or set the variable to a connection no worker plays', $worker);
+    }
+
+    // Fails without: the guide, the installation page's note on updating and the changelog's line saying a host's queue route is the connection asked of a job.
+    public function test_the_pages_say_a_queue_route_is_the_connection_asked_of_a_job()
+    {
+        $worker = $this->between('### A queue worker for Plexus', 'Run a worker for that connection and queue:', 'docs/guides/background-runs.md');
+        $this->assertStringContainsString('with Laravel 13\'s `Queue::route()` or `Queue::forward()`. Where the setting is `null`, the connection asked for that job is then the one the route names.', $worker);
+        $updating = $this->updating();
+        $this->assertStringContainsString('The connection the route names is now the one asked', $updating);
+        $this->assertStringContainsString('Plexus now refuses a route to `sync`, or to another connection that plays nothing later', $updating);
+        $this->assertStringContainsString('Laravel 12 has no queue routes, and nothing changes there.', $updating);
+        // The remedy after both cases, so that it covers the route as well as the empty variable.
+        $this->assertGreaterThan(strpos($updating, '`Queue::forward()`'), strpos($updating, 'A schedule and a webhook start runs with no one pressing anything, so take away'));
+        $this->assertStringContainsString('now asks that connection whether a worker plays the job. It used to ask the default one. A route to `sync` is now refused', $this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md'));
+    }
+
+    public function test_the_budget_counts_each_step_to_the_day_it_started()
+    {
+        // Fails without: the budget's paragraph and the changelog's line, under what is not released yet, on a step's cost counted to the day the step started
+        $this->assertStringContainsString('each step counts to the day and the month it started in', $this->between('### Budget', '### Breaker', 'docs/guides/fences.md'));
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md');
+        $this->assertStringContainsString("\n- A flow's budget now counts each step's cost to the day and the month the step started in. It used to count a run's whole cost to the day the run started, so a run that crosses midnight is now split between the two days.", $unreleased);
+        $this->assertStringContainsString('- A run that waits and goes on days later counts each step it takes after the wait to the day that step started.', $this->between('### Budget', '### Breaker', 'docs/guides/fences.md'));
+    }
+
+    // Fails without: the pages a host reads true to the sentences the code writes.
+    public function test_the_pages_say_what_a_wait_stores_and_quote_what_the_code_writes()
+    {
+        // What a run records: the status, a run's three new columns, the failures a wait writes and the waits' table.
+        $records = $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md');
+        $this->assertStringContainsString('its `status` (`queued`, `running`, `waiting`, `done`, `failed` or `refused`;', $records);
+        foreach (['resumed_at', 'origin_run_id', 'origin_depth'] as $column) {
+            $this->assertStringContainsString("`{$column}`", $records);
+        }
+        $row = function (string $failure) use ($records): string {
+            $this->assertSame(1, preg_match('/^\| `'.$failure.'` \|.*$/m', $records, $found), "The failure table has no row {$failure}.");
+
+            return $found[0];
+        };
+        $this->assertStringContainsString(Wait::stoppedBy('<name>'), $row(RunFailure::STOPPED));
+        foreach ([Wait::ON_A_THREAD, Wait::NOT_MIGRATED, Run::GONE] as $sentence) {
+            $this->assertStringContainsString($sentence, $row(RunFailure::NODE));
+        }
+        $this->assertStringContainsString(Wait::NO_QUEUE, $row(RunFailure::QUEUE));
+        $refusedAsItWentOn = 'The fences refused the run as it went on ({reason}).';
+        $this->assertStringContainsString($refusedAsItWentOn, $records);
+        $this->assertStringContainsString(str_replace('{reason}', '{$refusal->reason}', $refusedAsItWentOn), file_get_contents(__DIR__.'/../../src/Queued/WaitingRuns.php'));
+        $this->assertStringContainsString('the step\'s `duration_ms` is null', $records);
+        $this->assertStringContainsString('`plexus_waits`', $records);
+        foreach (array_column(Schema::getColumns('plexus_waits'), 'name') as $column) {
+            $this->assertStringContainsString("\n| `{$column}` | ", $records);
+        }
+
+        // The tick's lines of the waits, as the command writes them, in the housekeeping page and the console's row.
+        $tick = file_get_contents(__DIR__.'/../../src/Console/RunSchedules.php');
+        $housekeeping = $this->between('## Housekeeping', "\n## ", 'docs/reference/housekeeping.md');
+        $console = $this->between('| `php artisan plexus:schedule` |', "\n", 'docs/reference/console.md');
+        foreach ([
+            'Closed {n} wait(s) whose time had passed.' => "{\$swept['closed']}",
+            'Handed {n} wait(s) to the queue again.' => "{\$swept['sent']}",
+            'Left {n} wait(s) unsent: the queue would play a run inside the scheduler. Set a queue connection a worker plays.' => "{\$swept['held']}",
+            'The waits could not be swept: {error}' => null,
+        ] as $template => $count) {
+            $this->assertStringContainsString(str_replace(['{n}', '{error}'], [(string) $count, '{$this->brief('], $template), $tick);
+            $said = '`'.str_replace(['{n}', '{error}'], ['N', '<error>'], $template).'`';
+            $this->assertStringContainsString($said, $housekeeping);
+            $this->assertStringContainsString($said, $console);
+        }
+        $this->assertStringContainsString('and wake the runs whose wait has ended', $tick);
+        $this->assertStringContainsString('and wakes the runs whose wait has ended', $console);
+
+        // What prune does with a run that waits, and with one taken on after a wait.
+        $this->assertStringContainsString('A run that waits at a node (`waiting`) is neither closed as abandoned nor deleted, at any age', $housekeeping);
+        $this->assertStringContainsString('A host whose flows wait schedules it even when it has no schedule', $housekeeping);
+        // A run stopped after a wait is kept until the retention after its stop.
+        $this->assertStringContainsString('- A run stopped after a wait (failure `stopped`) is deleted only once its stop, its `finished_at`, is older than that too, however long it waited.', $housekeeping);
+        $this->assertStringContainsString('A run stopped after a wait is kept until `retention_days` after its stop.', $this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md'));
+        $this->assertStringNotContainsString('is deleted at the next prune', $housekeeping.$this->page('CHANGELOG.md'));
+        $prune = $this->between('| `php artisan plexus:prune` |', "\n", 'docs/reference/console.md');
+        $this->assertStringContainsString('It never deletes a run that waits at a node', $prune);
+
+        // What a host hears.
+        $events = $this->between('**The event.**', '**From the console.**', 'docs/guides/background-runs.md');
+        $this->assertStringContainsString('`RunEnded` is raised for every run that ends after a wait, whoever started it', $events);
+        $this->assertStringContainsString('`NeuroMomentum\Plexus\Events\RunWaiting`', $events);
+        $this->assertStringNotContainsString('a host with the tick in its scheduler and nothing due is told nothing', $this->page('docs/guides/schedules.md'));
+
+        // A late stop's refusal as the code words it, the job that takes a run on, and what an abandoned run keeps.
+        $lateStop = 'a stop of a run that no longer waits throws `InvalidArgumentException`, "Only a run that waits can be stopped."';
+        $this->assertSame('Only a run that waits can be stopped.', Wait::NOT_WAITING);
+        $this->assertStringContainsString('Wait::NOT_WAITING', file_get_contents(__DIR__.'/../../src/Queued/WaitingRuns.php'));
+        $this->assertStringContainsString(ucfirst($lateStop), $events);
+        // Fails without: which of the two exceptions a late stop gets, in the guide, and the changelog telling a host to catch both.
+        $this->assertStringContainsString('Which of the two a late stop throws depends on when the `Run` you pass was read: one read while it still waited gives `WaitAnswered`. Catch both.', $events);
+        $this->assertStringContainsString('a late stop throws either that or `InvalidArgumentException`, so catch both', $this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md'));
+        $this->assertStringContainsString('The job is `NeuroMomentum\Plexus\Jobs\ResumeRun`, with one try,', $events);
+        $this->assertSame(30, QueuedRuns::SLACK_SECONDS);
+        $this->assertStringContainsString('plus 30.', $events);
+        $this->assertStringContainsString('keeps the `duration_ms` and `cost_usd` written at its wait', $records);
+        $this->assertStringContainsString('as `plexus:prune` does once `abandoned_minutes` have passed. A run taken on after a wait is left to the `ResumeRun` job that took it on', $this->page('docs/guides/background-runs.md'));
+        // A stop of a run whose wait is closed and not taken on: the answer kept, and the first of the stop and the job.
+        $this->assertStringContainsString('It also stops a run whose wait is closed and which no job has taken on yet (no queue has played the job yet, or none plays it). Such a wait keeps its answer, and the stop\'s note is not kept.', $events);
+        $this->assertStringContainsString('The first of the stop and the job that takes the run on wins the run. A job that comes after a stop takes nothing.', $events);
+        $this->assertStringNotContainsString('still waits after its wait was answered', $events.$this->page('CHANGELOG.md'));
+        $this->assertStringContainsString('A run stopped once its wait was closed, before a job took it on, keeps that answer here.', $records);
+        $this->assertStringContainsString('`again()` is asked when a job takes the run, and when a job takes a run on after a wait', $this->page('docs/guides/background-runs.md'));
+
+        // The fences: a waiting run's slot, and a play longer than the budget reads back.
+        $fences = $this->page('docs/guides/fences.md');
+        $this->assertStringNotContainsString('however long they wait', $fences);
+        $this->assertStringContainsString('while their start is within the last `per_hours`', $fences);
+        $this->assertSame(24, (new \ReflectionClassConstant(Spend::class, 'PLAY_HOURS'))->getValue());
+        $this->assertStringContainsString('A play that goes on for more than 24 hours without a wait may therefore not be counted whole.', $fences);
+        $this->assertStringContainsString('leaves out the steps it takes in a day that began more than 24 hours after it started', $fences);
+        $this->assertStringContainsString('what that node spends as it goes on (its `resume()`) counts to the day its step started', $fences);
+
+        // The installation page: the migration, its locks database by database, and the rollback's one command.
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md');
+        $updating = $this->updating();
+        $this->assertStringContainsString('`2026_12_11_000001_create_plexus_waits_and_add_resumed_at_to_plexus_runs` makes one table, `plexus_waits`, and adds three columns at the end of `plexus_runs`', $updating);
+        foreach (['- On MariaDB', '- On MySQL', '- On PostgreSQL', '- On SQLite'] as $database) {
+            $this->assertSame(1, substr_count($this->page('docs/reference/installation.md'), "\n{$database}"), "The locks of the waits' migration are said once: {$database}.");
+            $this->assertStringContainsString("\n{$database}", $updating);
+        }
+        $this->assertStringContainsString('a run that reaches a wait fails with "'.Wait::NOT_MIGRATED.'"', $updating);
+        $this->assertStringContainsString('run `php artisan cache:forget plexus:waits-table`', $updating);
+        // Fails without: the rollback's sentences naming all that throws with a stale key, here and in the settings guide.
+        $this->assertStringContainsString('- a run of a flow with `limits` or a budget, which is not stored;', $updating);
+        $this->assertStringContainsString("- `plexus:prune`;\n- a queued run's job that the queue gives up, whose run is not closed as abandoned;", $updating);
+        $this->assertStringContainsString('- `plexus:prune`, which throws it at its first statement that names `resumed_at`.', $this->page('docs/guides/settings.md'));
+        $this->assertStringContainsString('- A queued run\'s job that the queue gives up (`RunQueued`\'s `failed()`), which throws it too. Its run is not closed as abandoned.', $this->page('docs/guides/settings.md'));
+        // Fails without: what to do with the runs that wait before a rollback takes their waits away, and what else throws with a stale key.
+        foreach ([$updating, $this->page('docs/guides/settings.md')] as $text) {
+            $this->assertStringContainsString('answer or stop every run that waits', $text);
+            $this->assertStringContainsString('`GET api/runs/{id}`, `GET api/waits` and the sweep of `plexus:schedule`', $text);
+        }
+        // Fails without: the warning to code that takes every status but `done` for a failure.
+        $this->assertStringContainsString('would otherwise start, and pay for, a second run while the first still waits', $unreleased);
+        foreach (['`approval`', '`delay`'] as $type) {
+            $this->assertStringContainsString($type, $unreleased);
+        }
+        $this->assertStringContainsString('A tick with nothing due asks one statement more than it did before the waits.', $housekeeping);
+        $this->assertStringContainsString('With the `database` cache store it asks a second one', $housekeeping);
+
+        // The interface a node type waits by, where a host reads how to write one and in the changelog.
+        foreach ([$this->page('docs/reference/extending.md'), $unreleased] as $text) {
+            $this->assertStringContainsString('`NeuroMomentum\Plexus\Nodes\Waits`', $text);
+            $this->assertStringContainsString('`resume()`', $text);
+        }
+        // Fails without: the moment a node gives in any time zone, where a host reads how to write one that waits.
+        $this->assertStringContainsString('`$until` may be in any time zone: the wait is due at that moment.', $this->page('docs/reference/extending.md'));
+    }
+
+    // Fails without: the guide saying where the run's stored state is left out, and that a queued listener of RunWaiting carries it.
+    public function test_the_waiting_guide_says_where_the_runs_stored_state_goes()
+    {
+        $guide = $this->page('docs/guides/waiting.md');
+        $this->assertStringContainsString("A wait from `Plexus::waiting()` comes without its `context`, the run's stored state, and the JSON of any wait leaves it out.", $guide);
+        $this->assertStringContainsString("A queued listener puts the whole event in the queue's payload, the run's stored state with it, so keep the listener plain and let it dispatch a job of your own with the run's id.", $guide);
+
+        $this->fake($this->drafted('Draft one.'));
+        $this->news();
+        $raised = null;
+        Event::listen(function (RunWaiting $event) use (&$raised) {
+            $raised = $event;
+        });
+        $this->app->make(Plexus::class)->run('news', ['text' => 'Hi']);
+
+        // What Laravel puts in a queue's payload for a queued listener: the job with the event in it, serialized.
+        $state = $raised->wait->getAttributes()['context'];
+        $this->assertStringContainsString('Draft one.', $state);
+        $this->assertStringContainsString($state, serialize(clone new CallQueuedListener('App\\Listeners\\Tell', 'handle', [$raised])));
+    }
+
+    // Fails without: the sample of a host's own RunWaiting listener, beside Plexus's mail.
+    public function test_the_waiting_guides_listener_sample_tells_another_channel_of_a_person_alone()
+    {
+        Log::spy();
+        $this->fake($this->drafted('Draft one.'));
+        $this->news();
+        $this->later();
+
+        eval($this->sample('run-waiting-listener'));
+        $run = $this->app->make(Plexus::class)->run('news', ['text' => 'Hi']);
+        $this->assertSame('waiting', $this->app->make(Plexus::class)->run('later', [])->status);
+
+        Log::shouldHaveReceived('info')->once()->withArgs(fn (string $message, array $context = []) => $message === 'A run waits for an answer'
+            && $context === ['question' => 'Publish this?', 'link' => 'http://localhost/plexus/runs/'.$run->getKey()]);
+    }
+
+    // Fails without: the sample that answers a wait from PHP.
+    public function test_the_waiting_guides_answer_sample_answers_the_wait()
+    {
+        Bus::fake([ResumeRun::class]);
+        $this->fake($this->drafted('Draft one.'));
+        $this->news();
+        // With nothing waiting the sample does nothing.
+        eval($this->sample('answer-a-wait'));
+        $asked = $this->app->make(Plexus::class)->run('news', ['text' => 'Hi']);
+
+        eval($this->sample('answer-a-wait'));
+
+        $wait = $this->waitOf($asked);
+        $this->assertSame(['no', 'Shorter.', 'editor@example.com'], [$wait->answer, $wait->note, $wait->answered_by]);
+        $this->assertSame([$asked->getKey(), 'waiting'], [$run->getKey(), $run->status]);
+        Bus::assertDispatchedTimes(ResumeRun::class, 1);
+    }
+
+    // Fails without: the waiting guide, and the parts of the other pages that say what a wait refuses, as the code words it.
+    public function test_the_pages_quote_what_the_waits_say_as_the_code_writes_them()
+    {
+        $guide = $this->page('docs/guides/waiting.md');
+        foreach ([
+            Graph::CHAT_CANNOT_WAIT, Wait::ON_A_THREAD, Wait::NO_QUEUE, Wait::stoppedBy('<name>'), '`approvePlexus`', '`php artisan plexus:schedule`',
+            '`NeuroMomentum\Plexus\Events\RunWaiting`', '`waiting`', '`stopped`', '`waits.to`', '`PLEXUS_WAITS_TO`', '`plexus.middleware`',
+            '(evaluating.md#the-case-set)', '(../reference/node-types.md#approval)', '(../reference/node-types.md#delay)',
+        ] as $said) {
+            $this->assertStringContainsString($said, $guide);
+        }
+        // The graph shown is one the package takes.
+        $graph = Graph::fromArray(json_decode($this->marked('graph')['news'][1], true, flags: JSON_THROW_ON_ERROR), $this->app->make(Registry::class));
+        $this->assertSame(['approval', 'delay'], array_values(array_intersect(['approval', 'delay'], array_column($graph->toArray()['nodes'], 'type'))));
+
+        // The figures the pages write out.
+        $this->assertSame([2000, 200, 5], [Digest::CUT, RunResource::CUT, WaitResource::LATE_MINUTES]);
+
+        $cases = $this->between('### The case set', '### The checks', 'docs/guides/evaluating.md');
+        $this->assertStringContainsString('`approvals`', $cases);
+        $this->assertStringContainsString(CaseAnswers::noneLeft('<node>'), $cases);
+        // The case shown is one a set of its group takes, its examples and answers with it.
+        CaseSet::fromArray(['groups' => ['publishing' => ['kind' => 'quality']], 'cases' => [json_decode($this->marked('case')['answered'][1], true, flags: JSON_THROW_ON_ERROR)]], $this->app->make(Registry::class));
+
+        $part = $this->between('### What waits', "\n### ", 'docs/guides/dashboard.md');
+        $controller = file_get_contents(__DIR__.'/../../src/Http/Controllers/WaitsController.php');
+        foreach (['kind must be person or time.', 'answer must be yes or no.', 'note must be text.'] as $sentence) {
+            $this->assertStringContainsString("'{$sentence}'", $controller);
+            $this->assertStringContainsString("`{$sentence}`", $part);
+        }
+        foreach ([
+            '`GET api/waits`', '`POST api/waits/{id}/answer`', '`POST api/runs/{id}/stop`', '`can.approve`', '`newest`',
+            WaitsController::NO_NAME, WaitsController::NO_NAME_TO_STOP, Wait::NO_NOTE, Wait::NOT_A_PERSONS, Wait::NOT_WAITING, Overruling::NOTE_TOO_LONG, "wait must be a wait's id.",
+            str_replace('7', '<n>', WaitResource::late(7)),
+        ] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        // Fails without: which 409 a late stop gets, and that a stop before a job takes the run on still succeeds.
+        $this->assertStringContainsString('- 409 `'.Wait::NOT_WAITING.'`, with `message` alone, for a stop of a run that was stopped already or that a job has taken on.', $part);
+        $this->assertStringContainsString('A stop after an answer, the limit or the time succeeds with 200 until a job takes the run on.', $part);
+
+        $this->assertStringContainsString(Graph::CHAT_CANNOT_WAIT, $this->page('docs/reference/node-types.md'));
+        // Fails without: the gate a host that updates must define, beside the other gates' and in the changelog's note.
+        $this->assertStringContainsString('must define `approvePlexus`', $this->between('### Who may open it', '### Where it lives', 'docs/guides/dashboard.md'));
+        $unreleased = $this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md');
+        foreach (['`approvals`', '`GET api/waits`', '`POST api/waits/{id}/answer`', '`POST api/runs/{id}/stop`', '`PLEXUS_WAITS_TO`', '(docs/guides/waiting.md)'] as $said) {
+            $this->assertStringContainsString($said, $unreleased);
+        }
+    }
+
+    // Fails without: the guide naming what the dashboard shows by the words it shows.
+    public function test_the_waiting_guide_shows_the_dashboard_in_its_own_words()
+    {
+        $part = $this->between('### In the dashboard', "\n### ", 'docs/guides/waiting.md');
+        $this->assertStringContainsString('](../images/waiting.png)', $part);
+        $this->assertStringContainsString('`approvePlexus`', $part);
+
+        $source = __DIR__.'/../../resources/dashboard/src/';
+        foreach ([
+            'Stop this run' => 'runs/waits.ts',
+            'Keep waiting' => 'runs/waits.ts',
+            'You can read this, but only someone allowed to approve can answer or stop it.' => 'runs/waits.ts',
+            'The run goes on within a minute.' => 'runs/waits.ts',
+            'Waiting' => 'runs/names.ts',
+            'People and time' => 'graph/builtIn.ts',
+            'What the person answers' => 'cases/approvals.ts',
+            'A wait for a person is mailed to' => 'settings/page.ts',
+        ] as $words => $file) {
+            $this->assertStringContainsString("'{$words}'", file_get_contents($source.$file), "The dashboard no longer says: {$words}");
+            $this->assertStringContainsString("\"{$words}\"", $part);
+        }
+        $this->assertStringContainsString('`php artisan plexus:schedule`', $part);
+
+        // How often what waits is read again, and how long the buttons rest, in the guide and on the dashboard's page.
+        $this->assertStringContainsString('export const WAIT_POLL_MS = 30_000', file_get_contents($source.'runs/waitCount.ts'));
+        $this->assertStringContainsString('const REST_MS = 1000', file_get_contents($source.'components/WaitBox.vue'));
+        foreach ([$part, $this->between('### What waits', "\n### ", 'docs/guides/dashboard.md')] as $text) {
+            $this->assertStringContainsString('every 30 seconds', $text);
+            $this->assertStringContainsString('for a second', $text);
+        }
+
+        // Fails without: what the reads of the count do to a host's logs and sessions, said where it updates and where it reads of the count.
+        foreach ([$this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md'), $this->between('### What waits', "\n### ", 'docs/guides/dashboard.md')] as $text) {
+            $this->assertStringContainsString('whether or not a flow waits', $text);
+            $this->assertStringContainsString('a session with a sliding lifetime', $text);
+            $this->assertStringContainsString('an absolute limit', $text);
+        }
+
+        // The Laravel 12 copy of the suite holds no browser specs, so the spec is read only where the directory is.
+        if (is_dir(__DIR__.'/../../resources/dashboard/e2e')) {
+            $this->assertStringContainsString("'waiting.png'", file_get_contents(__DIR__.'/../../resources/dashboard/e2e/docs-shots.spec.ts'));
+        }
+    }
+
+    // Fails without: the waiting guide's part on the hour that comes twice, where a limit is applied early.
+    public function test_the_waiting_guide_says_what_the_hour_that_comes_twice_does_to_a_wait()
+    {
+        $part = $this->between('### The hour that comes twice in autumn', "\n### ", 'docs/guides/waiting.md');
+        $this->assertStringContainsString('In Vilnius on 25 October 2026 the hour from 03:00 to 04:00 comes twice.', $part);
+        $this->assertStringContainsString('an approval with a limit of one hour, asked at 03:30 in the first pass, is closed', $part);
+        $this->assertStringContainsString('ends in the first one, an hour early', $part);
+        $this->assertStringContainsString('An application whose `app.timezone` is `UTC` has no such hour.', $part);
+
+        $before = date_default_timezone_get();
+        config(['app.timezone' => 'Europe/Vilnius']);
+        date_default_timezone_set('Europe/Vilnius');
+        try {
+            // 02:30, summer time: two hours on it is 03:30 for the second time.
+            $this->travelTo(CarbonImmutable::parse('2026-10-24 23:30:00 UTC')->setTimezone('Europe/Vilnius'));
+            $this->later(['for' => '2 hours']);
+            $wait = $this->waitOf($this->app->make(Plexus::class)->run('later', []));
+            // The sweep's own condition, asked at 03:30 for the first time (a clock the tests travel to has no first pass).
+            $first = CarbonImmutable::createFromTimestamp(gmmktime(0, 30, 0, 10, 25, 2026), 'Europe/Vilnius');
+            $this->assertSame('+03:00', $first->format('P'));
+            $this->assertFalse(Wait::query()->whereKey($wait->getKey())->where('due_at', '<=', $first->subMinute())->exists());
+            $this->assertTrue(Wait::query()->whereKey($wait->getKey())->where('due_at', '<=', $first)->exists());
+        } finally {
+            date_default_timezone_set($before);
+        }
+    }
+
+    // Fails without: the changelog's line and the installation page's part on a host's own type named as a built-in one.
+    public function test_the_pages_say_what_a_hosts_own_type_named_approval_or_delay_meets()
+    {
+        $this->later();
+        $registry = $this->app->make(Registry::class);
+        $registry->node($own = new ClosureNode('delay', fn ($config, $context) => new Outcome('out')));
+        // The host's type is the one used, and it stands under the version Plexus declared for its own.
+        $this->assertSame($own, $registry->nodeType('delay'));
+        $this->assertSame('1', $registry->versions()['node:delay']);
+        $this->assertFalse($this->version->fresh()->componentsChanged());
+        // A version made while the type had none.
+        DB::table('plexus_versions')->where('id', $this->version->getKey())->update(['host' => '{}']);
+        $this->assertTrue($this->version->fresh()->componentsChanged());
+
+        // Fails without: the remedy's order, the version first. Given later, it changes the new version of the flow as well.
+        $registry->node($own, 'mine-1');
+        $again = $this->app->make(Plexus::class)->import($this->app->make(Plexus::class)->export($this->version->fresh()));
+        $this->assertNotSame($this->version->getKey(), $again->getKey());
+        $this->assertFalse($again->fresh()->componentsChanged());
+        $registry->node($own, 'mine-2');
+        $this->assertTrue($again->fresh()->componentsChanged());
+
+        $updating = $this->updating();
+        $this->assertLessThan(strpos($updating, 'import its file again'), strpos($updating, 'First register your type with a version of its own'));
+        $line = 'A component this version uses has changed since it was made';
+        $this->assertStringStartsWith($line, ComponentsChanged::SENTENCE);
+        foreach ([$updating, $this->between('### Changed', "\n### ", 'CHANGELOG.md')] as $text) {
+            $this->assertStringContainsString($line, $text);
+            $this->assertStringContainsString('named `approval` or `delay`', $text);
+        }
+        $this->assertStringContainsString('yours is the one that runs', $updating);
+        $this->assertStringContainsString('The active version goes on running', $updating);
     }
 
     public function test_the_changelog_says_what_to_run_after_updating_to_0_3_1()

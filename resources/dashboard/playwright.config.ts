@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
 // BASE_URL is the demo service as the browser service reaches it inside the Compose network (see docker-compose.yml).
-// The `dashboard` project, which is most of the suite, and `docs-shots` run on that demo. Ten files write rows that
+// The `dashboard` project, which is most of the suite, and `docs-shots` run on that demo. Eleven files write rows that
 // lists of flows, versions, runs, skills, bases, models or tokens show beside every other, so each has a demo of its
 // own (`demo-<project>`: its own server, its own queue worker and its own freshly seeded database) and a project of
 // its own, whose `baseURL` is BASE_URL with the host `demo` changed to `demo-<project>`. No file reads a list while
@@ -26,11 +26,13 @@ import { defineConfig } from '@playwright/test'
 // (`played-journey`) on `skilled` and plays an evaluation of it, which adds two runs. It deletes the skill it made
 // (`e2e-journey-…`), also when a test fails; the versions, the case set, the evaluation itself and its two runs stay.
 // It reads `test.info().project.use.baseURL` for its own requests, so it follows its demo.
+// waiting.spec.ts (waiting) plays runs of the flows `reviewed` and `paused` on the demo's queue, answers them and stops them, and
+// stops every run it started, also when a test fails; the runs, which every list of runs counts, stay.
 // docs-shots.spec.ts takes the pictures of the documentation (docs/images/) from the demo and writes no row of it (the
 // canvas's layout save apart): the `dashboard` project ignores it, and its own project, `docs-shots`, exists only when
 // DOCS_SHOTS is set, as `make docs-shots` sets it.
 //
-// `make ui-e2e` starts the eleven demos and runs everything. One of these files by hand needs only its own demo:
+// `make ui-e2e` starts the twelve demos and runs everything. One of these files by hand needs only its own demo:
 //   export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>
 // (the `export` clears a database handed over by an earlier `make demo DB=…`, as `make ui-e2e` does, which a
 // `demo-<project>` would else serve with no `jobs` table; `--no-deps` keeps `demo`, which the browser service would otherwise start beside it, from starting: it publishes
@@ -42,7 +44,7 @@ const ci = !!process.env.CI
 // no `//demo:` in it is left as it is, so every project gets that one address.
 const demoOf = (project: string) => process.env.BASE_URL?.replace('//demo:', `//demo-${project}:`)
 if (process.env.BASE_URL && !process.env.BASE_URL.includes('//demo:')) {
-  console.warn(`BASE_URL (${process.env.BASE_URL}) holds no //demo:, so the ten files that write rows share that one address and its database: run them one file at a time.`)
+  console.warn(`BASE_URL (${process.env.BASE_URL}) holds no //demo:, so the eleven files that write rows share that one address and its database: run them one file at a time.`)
 }
 const ownDemo = (project: string, testMatch: string) => ({ name: project, testMatch, use: { baseURL: demoOf(project) } })
 
@@ -64,7 +66,7 @@ export default defineConfig({
   // there to look.
   reporter: ci ? [['list'], ['html', { open: 'never' }]] : [['list']],
   projects: [
-    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'docs-shots.spec.ts'] },
+    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'waiting.spec.ts', 'docs-shots.spec.ts'] },
     ownDemo('overruling', 'overrule.spec.ts'),
     ownDemo('evaluating', 'evaluate.spec.ts'),
     ownDemo('documents', 'documents.spec.ts'),
@@ -75,6 +77,7 @@ export default defineConfig({
     ownDemo('triggers-writing', 'triggers-writing.spec.ts'),
     ownDemo('settings', 'settings.spec.ts'),
     ownDemo('journey', 'skills-journey.spec.ts'),
+    ownDemo('waiting', 'waiting.spec.ts'),
     ...(process.env.DOCS_SHOTS ? [{ name: 'docs-shots', testMatch: 'docs-shots.spec.ts' }] : []),
   ],
 })

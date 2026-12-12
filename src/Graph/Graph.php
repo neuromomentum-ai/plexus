@@ -3,11 +3,15 @@
 namespace NeuroMomentum\Plexus\Graph;
 
 use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Nodes\Waits;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
 
 final class Graph
 {
+    /** The problem of each node that waits in a graph with a chat trigger. */
+    public const CHAT_CANNOT_WAIT = 'a flow with a chat trigger may hold no node that waits';
+
     /**
      * @param  array<string, array>  $nodes  by id: ['id', 'type', 'config'], sorted by id
      * @param  list<array>  $edges  sorted by from, port, then to
@@ -228,6 +232,13 @@ final class Graph
                 if (! is_string($target) || ($nodes[$target]['type'] ?? null) !== 'agent') {
                     $problems[] = [(string) $id, 'feedback_for must be the id of an agent node'];
                 }
+            }
+        }
+
+        $chatTrigger = array_filter($nodes, fn (array $node) => $node['type'] === 'trigger.chat') !== [];
+        foreach ($chatTrigger ? $nodes : [] as $id => $node) {
+            if (is_string($node['type']) && $registry->has($node['type']) && $registry->nodeType($node['type']) instanceof Waits) {
+                $problems[] = [(string) $id, self::CHAT_CANNOT_WAIT];
             }
         }
 

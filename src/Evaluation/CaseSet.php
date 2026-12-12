@@ -100,11 +100,8 @@ final class CaseSet
     }
 
     /**
-     * Faults grouped by where they point, for a page that writes one case or the set's own fields: the case at $case
-     * by its fields (`id`, `group`, `turns` by index, `checks` by index and option, `approvals` by `*` for the whole and by node and index,
-     * `good` and `bad` by index), the
-     * set by `runs`, `groups` by name and field, and `judge` by key; anything else, another case's fault among it,
-     * under `set`. Each sentence is whole, and every list is an object keyed by index, never a JSON array.
+     * Faults grouped by where they point, for a page that writes the case at $case or the set's own fields; anything
+     * else, another case's fault among it, is under `set`. Every list is an object keyed by index, never a JSON array.
      *
      * @param  list<array{0: list<int|string>, 1: string}>  $faults
      */

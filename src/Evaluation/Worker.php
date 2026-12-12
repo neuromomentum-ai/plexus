@@ -25,10 +25,8 @@ final class Worker
     private const SLACK_SECONDS = 30;
 
     /**
-     * Whether the queue a job of the class $job goes to runs it later, elsewhere: not the sync driver, which would play
-     * a whole evaluation or run inside the request, nor the null one, which drops every job, nor deferred or background,
-     * which run it in the web process after the response or in a process that one spawns, on no worker; nor a
-     * connection that is not configured. Each caller names the job it is about to hand over (see connection()).
+     * Whether the queue a job of the class $job goes to runs it later, elsewhere. Not the sync driver (plays inside
+     * the request), nor null (drops every job), nor deferred or background (no worker); nor an unconfigured connection.
      *
      * @param  class-string  $job
      */
@@ -41,10 +39,9 @@ final class Worker
     }
 
     /**
-     * The connection a job of the class $job, handed over on PlexusConfig::queueConnection(), goes to: when that setting
-     * is null, the one a host's queue route names for the class or for the queue the job goes to (Queue::route() and
-     * Queue::forward(), Laravel 13's), read by Laravel's own routes as its dispatcher reads them; otherwise, and with
-     * no route or on Laravel 12, which has none, PlexusConfig::queueConnectionOrDefault().
+     * The connection a job of the class $job goes to: with PlexusConfig::queueConnection() null, the one a host's queue
+     * route names for the class or its queue (Queue::route() and Queue::forward(), Laravel 13's), read as the
+     * dispatcher reads it; otherwise, or with no route or on Laravel 12, PlexusConfig::queueConnectionOrDefault().
      *
      * @param  class-string  $job
      */

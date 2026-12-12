@@ -26,11 +26,9 @@ use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
 
 /**
- * The taking on of runs that wait. Not a singleton: Fences, Breaker and the interpreter are resolved at each call, as
- * QueuedRuns resolves them, so one bound later or in a test is the one used.
- *
- * What makes one taker of a wait the only one is a conditional write on the wait and one on its run, never the queue;
- * and the event is raised by whoever's write ended the run.
+ * The taking on of runs that wait. A conditional write on the wait and one on its run make one taker the only one,
+ * never the queue, and the event is raised by whoever's write ended the run. Fences, Breaker and the interpreter are
+ * resolved at each call, so one bound later is the one used.
  */
 class WaitingRuns
 {
@@ -55,10 +53,9 @@ class WaitingRuns
     }
 
     /**
-     * Answers a person's wait, yes or no, once. A wait that is not a person's, a name of blanks alone, a note longer
-     * than Lengths::NOTE characters once trimmed and a no without a note are refused before anything is written. The
-     * answer is written only over a wait still open; when it was, its job is handed over (send()), and a hand-over that throws is reported and the answer kept. When another answer
-     * was there first, the same answer is answered with the run as it stands, and any other refused with WaitAnswered.
+     * Answers a person's wait, yes or no, once: written only over a wait still open, its job then handed over (send()).
+     * An equal answer given later gets the run as it stands, any other is refused with WaitAnswered. A hand-over that
+     * throws is reported, and the answer kept.
      *
      * @throws \InvalidArgumentException|WaitAnswered
      */
@@ -96,17 +93,9 @@ class WaitingRuns
     }
 
     /**
-     * Stops a run that waits, once: in one transaction its wait is held, the step it left open at the wait is closed
-     * with the failure `stopped`, the wait's snapshot is cleared, and the run is failed with the failure `stopped` and
-     * Wait::stoppedBy(); a write of these that fails rolls them all back and is thrown. An open wait is held by closing
-     * it `stopped` with the name and the note. A wait answered so that the run goes on and not yet taken on by a job
-     * (no queue played it yet, or none plays it) keeps its answer, and the note is not kept: it is held by a locking
-     * read while no job has taken it on, the wait's row first as a job's claim writes it, so that the run's own
-     * conditional write decides between the stop and a job (claim()): a job that comes after the stop takes nothing.
-     * The event is raised after the commit, and a listener that throws is reported; no job is handed over. A run that does not wait, a name of blanks alone and
-     * a note longer than Lengths::NOTE characters once trimmed are refused before anything is written; a run whose
-     * wait was stopped already, or taken on by a job, is refused with WaitAnswered, and so is a stop that read the
-     * wait open when an answer closed it before the stop's write.
+     * Stops a run that waits: its wait, the step left open there, the snapshot and the run are written in one
+     * transaction, all or none. A wait answered and not yet taken on keeps its answer and is locked first, in claim()'s
+     * order: a job after the stop is turned away by the run's status alone, a stop after the job by `resumed_at`.
      *
      * @throws \InvalidArgumentException|WaitAnswered
      */
@@ -172,13 +161,9 @@ class WaitingRuns
     }
 
     /**
-     * Hands the job that takes an answered wait's run on to the queue: the one hand-over, for an answer and for the
-     * sweep. Where no queue plays it later (the connection a ResumeRun goes to, a host's queue route included, is sync,
-     * null, deferred or background, or names none: Worker::works()), nothing is written and false is answered, so no answer is ever played inside the call that gives it.
-     * Otherwise the wait's `dispatched_at` is set now and the job is handed over once the write's transaction has
-     * committed, on the connection and the queue the queued runs use, for the flow's seconds (the default time limit
-     * when the flow is gone, for the job to close the run as gone) and the slack; a hand-over that throws is reported,
-     * and the answer is kept for the sweep to hand over again. False says only that no queue plays it later.
+     * Hands the job of an answered wait to the queue once the write's transaction has committed. False, with nothing
+     * written, when no queue plays it later (Worker::works()), so an answer never plays the run inside its own call. A
+     * hand-over that throws is reported, and the sweep sends it again.
      */
     public function send(Wait $wait): bool
     {
@@ -209,13 +194,9 @@ class WaitingRuns
     }
 
     /**
-     * What the per-minute tick does with the waits, found in one statement: the open waits whose due_at has come, and
-     * the waits answered so that their run goes on and not taken on by a job (their resumed_at null), still holding their
-     * snapshot (a stop clears it), whose hand-over was never written or is older than Config::expireMinutes(). Each answered one whose run still waits is handed over
-     * again (`sent`). Each open one is closed by a conditional write, `none` for a person's and `passed` for a time, and
-     * when the write changed it, its job is handed over (`closed`). `held` counts what could not be handed over: no queue
-     * plays it later. Nothing more is asked when nothing is found. What one wait throws is reported and costs that wait
-     * alone; the first of it is returned (`fault`) for the caller to say. The caller asks Wait::migrated() first.
+     * What a tick does with the waits: an open one past its due_at is closed and its job handed over (`closed`), an
+     * answered one whose job was never sent or is overdue is sent again (`sent`). `held` counts those no queue plays;
+     * `fault` is the first throw, which costs its wait alone. The caller asks Wait::migrated() first.
      *
      * @return array{closed: int, sent: int, held: int, fault: ?\Throwable}
      */
@@ -306,13 +287,9 @@ class WaitingRuns
     }
 
     /**
-     * Takes the run of an answered wait on, once, and plays it on from the wait. The wait (answered so that the run goes
-     * on, and not yet taken on) and its run (still waiting) are claimed in one transaction, or nothing is taken and
-     * nothing raised. Then a flow or a version gone since fails the run; the fences that speak of the flow are asked
-     * again, since what they said when it started may no longer hold, and a refusal fails the run with their reason,
-     * an ending and not a refusal, for the run had begun; otherwise the run plays on, for the flow's seconds or the
-     * job's $timeout less the slack, whichever is the less. A run failed here has the step it left open at its wait
-     * closed with its failure and error. A wait that is not there is nothing.
+     * Takes the run of an answered wait on, once (claim()), and plays it on for the flow's seconds or $timeout less the
+     * slack, whichever is less. A flow or version gone, or a fence that refuses by then, fails the run: an ending and
+     * not a refusal, for the run had begun.
      */
     public function resume(int $wait, int $timeout): void
     {
@@ -352,10 +329,8 @@ class WaitingRuns
     }
 
     /**
-     * Closes as abandoned the run a resume job the queue gave up had taken on, and nothing else: only when its wait was
-     * taken on (its resumed_at) and is still the run's latest (no later wait of the run), and only over a run still
-     * running. Its waiting step is closed, its snapshot cleared, and the event raised. A run that still waits, or that
-     * waits or plays in a later round, is left as it is. A wait that is not there is nothing.
+     * Closes as abandoned the run a resume job the queue gave up had taken on: only while that wait is still the run's
+     * latest and the run is running, so a late job of an earlier round leaves the round that plays alone.
      */
     public function abandon(int $wait): void
     {
@@ -381,10 +356,8 @@ class WaitingRuns
     }
 
     /**
-     * Takes the wait and its run on, now, in one transaction: the wait while it is answered so that the run goes on and
-     * no job has taken it on, the run while it waits. True when both were written; otherwise neither is. A claim that
-     * throws is rolled back and reported, and answers false: nothing was taken, so the job's failed() abandons nothing,
-     * and the sweep sends the job again while the run still waits.
+     * Takes the wait and its run on in one transaction: true when both were written, else neither is. A claim that
+     * throws is reported and answers false, so the job's failed() abandons nothing and the sweep sends the job again.
      */
     private function claim(int $wait, int $run): bool
     {

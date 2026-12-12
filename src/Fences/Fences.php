@@ -142,19 +142,9 @@ class Fences
     }
 
     /**
-     * Refuses a run when any of the flow's limits already holds its maximum. A limit with a tag speaks only of runs
-     * of that tag. A run that is done counts, and so does one still running, since its model call is being paid for
-     * now; a running row whose start, or taking on after a wait, whichever is later, was the abandoned minutes ago or
-     * more does not, so a run whose process died cannot hold a slot for long. A run that waits on the queue counts as a running one does, until the minutes it may wait have passed
-     * (its start is its asking time while it waits): one that expired and was never closed holds no slot.
-     * A run that waits for an answer or a time (status waiting) counts as a done one does, by its start: while its start
-     * is within the limit's per_hours, and not after. A failed run never counts, and an evaluation's run never.
-     *
-     * Asked by admit(), the count is read under the flow's lock, from the write connection, so runs asked for at once
-     * are counted one after the other; asked by check() alone (a page's reading, Run now's question before its press),
-     * it is read without one. Asked inside a transaction of your own, on MariaDB, MySQL and SQLite the count
-     * reads that transaction's snapshot: runs others stored after its first read are not counted. (On PostgreSQL's
-     * default READ COMMITTED each statement reads afresh.) Ask for runs outside a transaction.
+     * Refuses a run when a limit of the flow holds its maximum; a tagged limit counts only runs of that tag.
+     * A failed run and an evaluation's run never count; a running or queued run counts until abandoned or expired,
+     * a waiting run as done. By admit() the count is read under the flow's lock; by check() alone it is not.
      */
     protected function rate(Flow $flow, ?Thread $thread, ?string $caller, ?string $tag): ?Refusal
     {

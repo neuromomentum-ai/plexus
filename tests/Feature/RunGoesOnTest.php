@@ -7,16 +7,22 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Events\RunWaiting;
+use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\Answer;
 use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Nodes\WaitFor;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\WaitingFlow;
+use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /** A run taken on after its wait goes on from the wait's snapshot, at the node that waited, with its answer. */
 class RunGoesOnTest extends TestCase
@@ -100,6 +106,39 @@ class RunGoesOnTest extends TestCase
         $stored = $run->fresh();
         $this->assertSame(['failed', 'limit', 'The run did not end within 4 steps.'], [$stored->status, $stored->failure, $stored->error]);
         $this->assertSame(['start', 'draft', 'pause', 'draft'], $run->steps()->orderBy('sequence')->pluck('node_id')->all());
+    }
+
+    // Fails without: a step left without a cost when its call before the wait, or the one after it, had no price
+    #[TestWith(['m1', 'unpriced'])]
+    #[TestWith(['unpriced', 'm1'])]
+    public function test_a_step_that_spends_on_both_sides_of_its_wait_has_no_cost_when_either_call_has_no_price(string $before, string $after)
+    {
+        $this->waits();
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $this->app->make(Registry::class)->node(new class($before, $after) extends WaitingNode
+        {
+            public function __construct(private string $before, private string $after) {}
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                return new Outcome('yes', [], new Usage('anthropic', $this->before, 1000, 100), WaitFor::person('Publish this?', now()->addHour()));
+            }
+
+            public function resume(array $config, RunContext $context, Answer $answer): Outcome
+            {
+                return new Outcome('yes', [], new Usage('anthropic', $this->after, 2000, 200));
+            }
+        });
+
+        [$run, $wait] = $this->waiting();
+        $this->answeredByHand($wait);
+        $this->assertTrue($this->interpreter()->resume($this->claimedByHand($wait), $wait));
+
+        $this->assertSame('done', $run->fresh()->status);
+        $step = $run->steps()->where('node_id', 'pause')->sole();
+        $this->assertNull($step->cost_usd);
+        $this->assertSame([$after, 3000, 300], [$step->model, $step->input_tokens, $step->output_tokens]);
+        $this->assertTrue(Spend::partial($run->flow, now()->startOfDay()));
     }
 
     // Fails without: the round counted from the snapshot's context, and the wait stored again after a going on

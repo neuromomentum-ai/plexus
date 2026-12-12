@@ -35,14 +35,9 @@ class Interpreter
     public function __construct(private readonly Registry $registry) {}
 
     /**
-     * Runs a version from its trigger; a fault inside the run fails the run and is not thrown. What is let out is a
-     * failure to write the run's own row: to store it, or to store its ending.
-     * A run still going when $deadline (a microtime(true) value) passes fails before its next step.
-     * $attributes are further columns of the run's row (its caller and tag).
-     * $budgeted is set by whoever ran the fences: the flow has a budget, so a model call that cannot be priced
-     * fails the run, since spending nobody can count would slip past the budget.
-     * $trigger is `manual`, `chat` or `evaluation`; an evaluation's run is one no fence or spend counts.
-     * $answers, an evaluation's alone, answers each wait at once from its case: nothing of the wait is stored.
+     * Runs a version from its trigger. A fault inside the run fails the run; only a failure to write the run's row or
+     * ending is thrown. $deadline is a microtime(true) value. $budgeted: a model call that cannot be priced fails the
+     * run, since uncounted spending would slip past the budget. $answers (evaluations only) answers each wait at once.
      *
      * @throws \InvalidArgumentException for an evaluation's run on a thread no evaluation made, and for $answers given
      *                                   to a run that is not an evaluation's, before anything is stored
@@ -93,12 +88,9 @@ class Interpreter
     }
 
     /**
-     * Plays a stored row its caller has taken as running, from the trigger of the row's own version, with the row's
-     * input and no thread; a fault inside the play fails the run and is not thrown, save a failure to write the row's
-     * ending. The ending, done or failed, is written by Run::close() only over a row still running: true when that
-     * write ended the row, false when the play found the row closed (by failed(), by plexus:prune), and then nothing
-     * of the ending is stored, only the steps, each as it was taken. False too when the run stopped at a wait: it is
-     * stored `waiting` and has not ended. $deadline and $budgeted are as run() has them.
+     * Plays a stored row its caller has taken as running, with the row's input and no thread. The ending is written
+     * by Run::close() only over a row still running: true when that write ended the row. False when the row was found
+     * closed (by failed(), by plexus:prune), when only the steps are stored, or when the run stopped at a wait.
      */
     public function play(Run $run, ?float $deadline = null, bool $budgeted = false): bool
     {
@@ -133,16 +125,9 @@ class Interpreter
     }
 
     /**
-     * Plays on a run its caller has taken on after a wait (the run `running`, the wait's `resumed_at` set), from the
-     * wait's snapshot: the context, the route, the count of steps, the costs, and the time played, which the run's
-     * duration goes on from. The snapshot is cleared, and with plexus.redact_steps on the wait's `shown` goes through
-     * the chain a step's error goes through. The node's type is given the wait's answer by Waits::resume(); its outcome
-     * completes the open step (port, output, the step's time before the wait and this call's, and what this call spent
-     * added to what the step holds) and the run goes on from the node after it through the loop of the first play. Its
-     * ending is written over a row still running: true when it was, false when the row was found closed or the run
-     * waits again. A node whose type no longer waits, an outcome that says wait again, an unpriced model call of a flow
-     * with a budget and a resume() that throws fail the run, the step closed as a failed step is; a fault elsewhere
-     * fails the run and is not thrown, save a failure to write the run's ending.
+     * Plays on a run its caller has claimed after a wait (the run `running`, the wait's `resumed_at` set), from the
+     * wait's snapshot, which is cleared. The node's Waits::resume() is given the answer, and its outcome completes the
+     * open step. True when the ending was written; false when the row was found closed or the run waits again.
      */
     public function resume(Run $run, Wait $wait, ?float $deadline = null, bool $budgeted = false): bool
     {
@@ -238,11 +223,8 @@ class Interpreter
 
     /**
      * Closes as failed the step a run left open at this wait, in one conditional update over a step still open, so a
-     * step already completed is never overwritten: the run's error (through the chain a step's error goes through) and
-     * failure, finished now, and its time $ms, or the snapshot's step_ms while the wait still holds one; a time not
-     * known is left as stored, and so are what it was given and what it spent. A write that fails is reported, the
-     * run's ending being what is let out; with $quietly false it is thrown, for a caller whose transaction must undo
-     * the ending with it.
+     * completed step is never overwritten. Its time is $ms, else the snapshot's step_ms. A failed write is reported;
+     * with $quietly false it is thrown, for a caller whose transaction must undo the ending with it.
      *
      * @internal for the package's own endings of a run that waits or was taken on after a wait.
      */
@@ -286,9 +268,7 @@ class Interpreter
     }
 
     /**
-     * The loop of a play, written once: steps from $current until the run ends, fails or stops at a wait (see wait()).
-     * The first play enters it at the trigger with nothing taken; a run going on after a wait at the node after it,
-     * with the count of steps, the route, the output and the node it last took, and $costs as they stand. $max is the
+     * The loop of a play: steps from $current until the run ends, fails or stops at a wait (see wait()). $max is the
      * steps the whole run may take. A fault while writing a step or the ending is let out to the caller, which fails
      * the run with what $costs holds by then.
      *
@@ -390,14 +370,9 @@ class Interpreter
     }
 
     /**
-     * Stops the run at a node whose outcome says wait. A run on a thread, one where no queue can take it on later, one
-     * at a node whose type does not implement Waits and one on a database the waits' migration has not reached fail
-     * there, their step closed as a failed step is. Otherwise the open step (what its node was given and what it spent,
-     * no port, no end), the wait with the snapshot of the run and the status `waiting` (with the time played and the
-     * cost so far) are written in one transaction, over a row still running, and RunWaiting is raised after the commit.
-     * Answers false: the run has not ended. A row found closed rolls the transaction back and is left as it is; the
-     * step is then closed with what its node was given and spent, and no port, and no wait is stored.
-     * With $answers, an evaluation's, see answered(): the wait is answered at once, and nothing of it is stored.
+     * Stops the run at a node that waits: the wait and the status `waiting` are written in one transaction over a row
+     * still running, and false is returned, as it is for a row found closed. On a thread, or with no queue, no Waits
+     * type or no waits' table, the run fails and fail()'s answer is returned; with $answers, answered()'s.
      *
      * @param  list<array{node: string, port: string}>  $route
      * @param  list<float>  $costs
@@ -679,9 +654,9 @@ class Interpreter
     }
 
     /**
-     * What a step completed after its wait stores of what Waits::resume() spent: nothing when it spent nothing, so the
-     * step keeps what its node spent before the wait; else this call's tokens and cost added to the step's, with this
-     * call's provider and model, and its cost added to the run's.
+     * What a step completed after its wait stores of what Waits::resume() spent: nothing when it spent nothing, else its
+     * tokens and cost added to the step's, with its provider and model. The step has no cost when the call before the
+     * wait or this one had no price, so that the sum of the steps' costs is known to be short.
      *
      * @param  list<float>  $costs
      */
@@ -695,7 +670,10 @@ class Interpreter
         foreach (['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'] as $column) {
             $spent[$column] += (int) $step->{$column};
         }
-        if ($step->cost_usd !== null) {
+        $unpriced = fn (?string $model, mixed $cost) => $model !== null && $cost === null;
+        if ($unpriced($step->model, $step->cost_usd) || $unpriced($spent['model'], $spent['cost_usd'])) {
+            $spent['cost_usd'] = null;
+        } elseif ($step->cost_usd !== null) {
             $spent['cost_usd'] = (float) $step->cost_usd + ($spent['cost_usd'] ?? 0.0);
         }
 

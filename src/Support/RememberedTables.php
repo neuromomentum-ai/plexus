@@ -6,10 +6,9 @@ use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 /**
- * That a table a later migration made is there (a settings table, the table of waits), remembered in the application's
- * default cache store for good, so a request asks the schema only until the table has been seen once. Only a table seen
- * is remembered: a key that is missing, a store that forgets it (the array store, cache:clear) and a store that throws
- * all mean "ask the schema again", never "no table".
+ * That a table a later migration made is there, remembered in the default cache store for good, so a request asks the
+ * schema only until it has seen the table once. A missing key, a store that forgets it or one that throws mean
+ * "ask the schema again", never "no table".
  */
 final class RememberedTables
 {

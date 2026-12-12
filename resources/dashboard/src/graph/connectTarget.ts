@@ -15,10 +15,8 @@ export function dropOn(from: string, target: Pick<GraphNode, 'id' | 'trigger'>):
 }
 
 /**
- * Whether connecting the port of `from` to `to` leaves the graph as it is: the port already leads there. It is the change
- * of `connected()` itself, so a port with several connections, one of them to `to`, does not lead there already (letting
- * go there drops the others), and one with the same connection held twice does. The connect command and the words at the
- * dragged line's end both ask it, so that they never disagree.
+ * Whether connecting the port of `from` to `to` leaves the graph as it is. A port with several connections, one to `to`,
+ * does not lead there already (letting go drops the others). The command and the words at the dragged line's end both ask it.
  */
 export function leadsAlready(graph: Graph, from: string, port: string, to: string): boolean {
   const next = connected(graph, from, port, to)

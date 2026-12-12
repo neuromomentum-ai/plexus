@@ -54,7 +54,6 @@ export function decoded(bytes: Uint8Array): string | null {
 
 export type FileRefusal = 'kind' | 'large' | 'encoding' | 'empty' | 'name' | 'held' | 'twice' | 'unread'
 
-/** Each reason a file is refused, in the words of the upload's list. */
 export const FILE_REFUSALS: Record<FileRefusal, string> = {
   kind: 'This is not a text file. Only .txt and .md files of UTF-8 text are read.',
   encoding: 'This is not a text file. Only .txt and .md files of UTF-8 text are read.',
@@ -70,10 +69,8 @@ export const FILE_REFUSALS: Record<FileRefusal, string> = {
 const KIND = /\.(txt|md)$/i
 
 /**
- * Why a file alone is refused, in the order the page weighs it, or null. `text` is the file as stored (see `readFile`), or
- * null when it was not read: because it is too large to fit, or because its bytes are not UTF-8. A file whose size is over
- * twice the bound and three cannot fit whatever its line endings (each pair of bytes `\r\n` is one stored, and a mark is three),
- * so it is refused by its size and never read.
+ * Why a file alone is refused, in the order the page weighs it, or null. `text` is the file as stored, null when unread (too
+ * large, or not UTF-8). A file over `2 * MAX_BYTES + 3` cannot fit whatever its line endings (each `\r\n` pair is one stored byte, a mark is three), so its size refuses it unread.
  */
 export function refusalOfFile(file: { name: string; size: number }, text: string | null): FileRefusal | null {
   // The ending of the name as the server stores it, which trims it: a name that ends in a blank still ends as it was named.

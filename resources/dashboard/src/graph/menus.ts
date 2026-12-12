@@ -14,7 +14,7 @@ export type CloseHow = 'escape' | 'tab' | 'outside' | 'moved'
 export interface MenuItem<A extends string> {
   action: A
   words: string
-  /** Drawn beside the item for the eye (E1); null for none. */
+  /** Drawn beside the item for the eye; null for none. */
   key: string | null
   /** Its aria-keyshortcuts; null for none. */
   said: string | null
@@ -38,12 +38,8 @@ const item = <A extends string>(action: A, words: string, group: number, over: P
 })
 
 /**
- * The items of a menu opened on the chosen nodes (`ids`, `triggers` of them triggers, `connections` the connections they
- * have, counted once each). Everyone who may view copies (6.1). For one node: one who may only look or arrange is offered
- * Open settings, then Copy in a group of its own; one who may edit has Copy first in the group of Duplicate, then Paste
- * (6.5). For several: one who may edit is offered Copy, Paste, Duplicate, Disconnect all and Delete of the group (6.5; no
- * Open settings, no Rename), and one who may not is offered Copy of the group alone. Paste is only for one who may edit, and
- * with nothing `copied` it is inert and says so.
+ * The items of a menu opened on the chosen nodes: everyone who may view copies; one who may edit also pastes, duplicates,
+ * disconnects and deletes; with one node, one who may only look or arrange gets Open settings and Copy; with several, Copy alone. Paste with nothing `copied` is inert and says so.
  */
 export function nodeMenu(node: { ids: readonly string[]; triggers: number; connections: number }, reader: Reader, copied: boolean, keys: KeyWords): MenuItem<NodeAction>[] {
   const count = node.ids.length
@@ -81,10 +77,8 @@ export function nodeMenu(node: { ids: readonly string[]; triggers: number; conne
 }
 
 /**
- * The items of the canvas's menu; its search for a node to add is the component's, for the editor only. For one who may edit,
- * `paste` puts Paste first, with its key: its `words` name what it would paste (`pasteName`), or are `Paste` with the
- * `reason` it cannot act when nothing is copied; null leaves it out. Then Fit to view, and Tidy up for who may arrange
- * (`mayArrange`).
+ * The items of the canvas's menu. For one who may edit, `paste` puts Paste first, its `words` naming what it would paste or
+ * the `reason` it cannot act; null leaves it out. Then Fit to view, and Tidy up for who may arrange (`mayArrange`).
  */
 export function canvasMenu(reader: Reader, mayArrange: boolean, paste: { words: string; reason: string | null } | null, keys: KeyWords): MenuItem<CanvasAction>[] {
   const fit = item<CanvasAction>('fit', 'Fit to view', 0)
@@ -93,7 +87,6 @@ export function canvasMenu(reader: Reader, mayArrange: boolean, paste: { words: 
   return mayArrange ? [...pasted, fit, item<CanvasAction>('tidy', 'Tidy up', 0)] : [...pasted, fit]
 }
 
-/** The name a menu is given for assistive technology. */
 export function menuName(of: { node: string } | { nodes: number } | 'canvas'): string {
   return of === 'canvas' ? 'Canvas' : 'node' in of ? `Node ${of.node}` : `${of.nodes} nodes`
 }

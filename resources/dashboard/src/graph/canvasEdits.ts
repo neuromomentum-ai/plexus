@@ -18,7 +18,6 @@ export interface CanvasEditsOptions {
   mayEdit: () => boolean
   /** `can.change`: whether the reader may move the cards and tidy them. */
   mayArrange: () => boolean
-  /** The page's layout save. */
   layout: { save(positions: Positions): void }
   mac: boolean
 }
@@ -38,7 +37,6 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
   const history = shallowRef<History<EditedCopy>>(EMPTY)
   const keys = keyWords(options.mac)
 
-  /** The held ids the graph has, in their order. */
   const chosen = computed((): readonly string[] => {
     const graph = edit.graph.value
 
@@ -156,7 +154,6 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     tell(words)
   }
 
-  /** The choice, said. It is no edit. */
   function choose(ids: readonly string[]): void {
     held.value = [...ids]
     tell(choiceWords(chosen.value))
@@ -328,10 +325,8 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
   }
 
   /**
-   * Copies nodes as one edit: the group keeps its shape with its top-left corner at `at` (each copy keeps its original's
-   * offset from the top-left of the copied originals' places; one whose original has no place goes to `at`), and the copies
-   * are chosen. Answers the ids of the copies in the group's order, or null when none is made: a trigger, a node gone or
-   * one who may not edit (a trigger left out is said).
+   * Copies nodes as one edit, the group keeping its shape with its top-left corner at `at`; the copies are chosen. Answers
+   * their ids in the group's order, or null when none is made (a trigger, a node gone, or one who may not edit).
    */
   function duplicate(ids: readonly string[], at: { x: number; y: number }): string[] | null {
     const graph = edit.graph.value
@@ -380,10 +375,8 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
   }
 
   /**
-   * Pastes nodes as one edit: each is placed at `at` plus its place among the pasted, and they are chosen. `from` is where
-   * they come from, as the words of a paste say it. Answers the ids the nodes have, or null when none is made: a trigger
-   * alone (said), nothing stored, one who may not edit, or a paste made for another graph: one that gives a node an id this
-   * graph already holds, which would replace a node of the target (nothing said, nothing recorded).
+   * Pastes nodes as one edit: each at `at` plus its place among the pasted, and chosen. Answers their ids, or null when none is
+   * made: a trigger alone, nothing stored, no right to edit, or a paste for another graph (an id this graph holds, nothing said).
    */
   function paste(made: Pasted, at: { x: number; y: number }, from: string | null): string[] | null {
     if (!options.mayEdit() || edit.graph.value === null) {

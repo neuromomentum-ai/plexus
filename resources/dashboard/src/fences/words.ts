@@ -54,7 +54,6 @@ function breakerSentence(breaker: Rest): string | null {
   return `${plural(breaker.failures, 'failure')} of the provider within ${plural(breaker.window_minutes, 'minute')} rest it for ${plural(breaker.rest_minutes, 'minute')}.`
 }
 
-/** The box's sentences for the fences as they stand. */
 export function fenceSentences(fences: Fences): {
   limits: string[]
   budget: string | null

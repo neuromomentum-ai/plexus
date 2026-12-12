@@ -11,9 +11,8 @@ export interface Option {
 export interface OptionContext {
   registry: Registry | null
   knowledge: string[]
-  /** The names of the skills the open version holds its own copy of. */
   skills: string[]
-  /** The same skills, with how each copy stands to the library: a name the library lists and cannot use is said so. */
+  /** The version's skills, with how each copy stands to the library: a name the library lists and cannot use is said so. */
   heldSkills?: readonly { name: string; library: string }[]
   /** What the open version holds of each knowledge base, with how its copy stands to the library: the labels of its names. */
   heldKnowledge?: readonly HeldBase[]
@@ -36,7 +35,6 @@ export function startingConfig(registry: Registry | null, type: string): Record<
   return model === null || !hasModelField ? {} : { model }
 }
 
-/** The values a `choice` or a `names` field offers, with their labels. */
 export function optionsOf(field: Field, context: OptionContext): Option[] {
   const options = field.options
 

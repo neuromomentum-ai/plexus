@@ -44,7 +44,6 @@ export function joined(names: readonly string[]): string {
   return all.length === 0 ? last : `${all.join(', ')} and ${last}`
 }
 
-/** The tools a skill brings, as the library's row lists them. */
 export function toolsWords(tools: readonly string[]): string {
   return tools.length === 0 ? 'None' : joined(tools)
 }
@@ -80,7 +79,6 @@ export function savedWords(savedAt: string | null, author: string | null): strin
   return who === null ? when : `${when}, by ${who}`
 }
 
-/** The same, as a sentence of the skill's page. */
 export function savedLine(savedAt: string | null, author: string | null): string | null {
   const when = date(savedAt)
   const who = author === null || author === '' ? null : `by ${author}`
@@ -133,7 +131,6 @@ export function toolLine(tool: { name: string; description: string | null; regis
   return tool.description === null ? { text: 'Its description cannot be read here.', missing: true } : { text: tool.description, missing: false }
 }
 
-/** A version that holds the skill, by its flow's name and its number. */
 export function holderName(version: { number: number; flow: { slug: string; name: string } }): string {
   return `${version.flow.name}, version ${version.number}`
 }
@@ -147,7 +144,6 @@ function joinedCode(names: readonly string[]): NotePart[] {
   })
 }
 
-/** The tools a skill brings, as the agent's form says them under its tick. */
 export function bringsWords(tools: readonly string[]): NotePart[] {
   return tools.length === 0 ? [{ text: 'Brings no tool.', code: false }] : [{ text: 'Brings ', code: false }, ...joinedCode(tools), { text: '.', code: false }]
 }
@@ -195,13 +191,9 @@ function followedBy(parts: NotePart[], text: string): NotePart[] {
 export const GIVEN_AT_ONCE = 'Given at once.'
 
 /**
- * What the agent's form says under a skill it offers, as S4 draws it. A copy the open version (number `number`) holds
- * that the library lacks: what the copy brings, and that a save keeps it while ticked; unticked, that a save drops it,
- * unless another node of the graph as it is being edited names it (`namedElsewhere`), since a save keeps a copy while any
- * node names it: then only that the version holds it. Else, ticked: what the library's skill brings, and when the
- * version's copy differs from it, that a save takes it as it is now. Unticked: its description.
- * A name neither has (stored, but offered by nobody) gets nothing: what it would bring cannot be known.
- * A ticked skill the node is given at once (`givenAtOnce`) says so after what it brings, in the same line.
+ * What the agent's form says under an offered skill: what the library's skill or the version's own copy brings, and what a
+ * save does with it ticked or not (a copy is kept while any node names it, `namedElsewhere`). A name neither has gets
+ * nothing. `givenAtOnce` says so after what it brings.
  */
 export function skillOptionLines(option: {
   ticked: boolean
@@ -247,12 +239,9 @@ export function heldCopyWords(number: number): string {
 }
 
 /**
- * What the read-only panel says under an agent's stored `skills`, for one who may not edit or a version this application
- * cannot run, from what the open version holds alone (the registry is not read there): for each name the node lists
- * that the version holds, in the order listed and once, what its copy brings, and that it has changed in the library
- * since (in the warning ink, with the way to the skill's page), or that the library lacks it or cannot use it and the
- * version holds it. Nothing of a name the
- * version does not hold, of an item that is no name, or of a value that is no list.
+ * What the read-only panel says under an agent's stored `skills`, from what the open version holds alone: for each listed
+ * name held, once, what its copy brings and that it changed in the library since, or that the library lacks it. Nothing of a
+ * name the version does not hold, an item that is no name, or a value that is no list.
  */
 export function storedSkillLines(
   names: unknown,

@@ -28,12 +28,9 @@ export function activateQuestion(flow: string, number: number, active: number | 
 }
 
 /**
- * What the dialog says, under its question, of the pass the version's mark rests on when it stands on overrules: a
- * heading, then a play each, its line with who set the judge's flag aside and on which day (UTC), and apart from it why,
- * the note as written and never quoted (a note may begin with a quotation mark of its own), null when there is none. The
- * API gives the first 50; any more are counted apart, after the lines (`more`, else null); then whether the pass would
- * have held without them all (`stands`). Null when the version rests on no pass (the API names one only when it
- * passed), or on one with no overrule.
+ * What the dialog says of the pass the version's mark rests on when it stands on overrules: a play each, with who set the
+ * judge's flag aside and when (UTC), and the note unquoted. The API gives the first 50; `more` counts the rest; `stands` says
+ * whether the pass would hold without them. Null when no pass or no overrule.
  */
 export function overruleLines(
   evaluation: PassedBy | null,
@@ -137,7 +134,6 @@ export function useActivate(given: {
   read: (pressed: { id: number; number: number }) => ActivateRead | null
   open: (version: NonNullable<ActivateRead['version']>, flow: string, active: number | null) => void
 }): {
-  /** What the page says of an activation; '' when nothing. */
   activated: Ref<string>
   /** The number of the version whose card shows those words, or null. */
   saidOn: Ref<number | null>
@@ -161,10 +157,8 @@ export function useActivate(given: {
   const reading = ref(false)
 
   /**
-   * The page is read again first: it may be hours old, and the dialog names the version that answers now. When the
-   * version is by then the active one, or may no longer be activated, nothing opens and the page says why; where that
-   * took the button away, the version's card says it in the button's place and the focus it held goes to the page's
-   * heading. When the page could not be read again, nothing opens and the card says so; the button stays, with its focus.
+   * The page is read again first, since it may be hours old: if the version is by then active or not activatable, nothing opens
+   * and the page says why; if the read failed, nothing opens and the card says so. The button keeps its focus where it stays.
    */
   async function activate(pressed: { id: number; number: number }, why: string | null): Promise<void> {
     if (reading.value || why !== null) {

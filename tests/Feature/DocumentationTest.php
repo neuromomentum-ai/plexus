@@ -4309,6 +4309,15 @@ class DocumentationTest extends TestCase
         $this->assertSame([], $long);
     }
 
+    public function test_contributing_says_what_a_comment_in_the_code_may_hold()
+    {
+        // Fails without: the owner's two rules for comments (2026-12-12), in CONTRIBUTING.md, after "Sending a change"
+        $comments = $this->between('## Comments', "\n## ", 'CONTRIBUTING.md');
+        $this->assertStringContainsString('A comment does not tell the code\'s history', $comments);
+        $this->assertStringContainsString('A docblock is written only where the name and the types do not say it, in three lines at most.', $comments);
+        $this->assertLessThan(strpos($this->page('CONTRIBUTING.md'), '## Comments'), strpos($this->page('CONTRIBUTING.md'), '## Sending a change'));
+    }
+
     public function test_getting_started_says_what_an_evaluation_is_and_the_changelog_names_the_rewrite()
     {
         // Fails without: getting started saying what an evaluation is where it first asks for one

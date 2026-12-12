@@ -54,10 +54,8 @@ export function savedWords(number: number, calls: boolean): string {
 }
 
 /**
- * The save of version N is said by the page the save leads to, which is the same component with other parameters. It is
- * carried in this one place, not in the history's state: that state comes back on a reload and on a return, and the
- * sentence must be heard once. The first page to ask takes it, or forgets it. Only the number is carried: whether the
- * version calls a model is read from the graph that page shows.
+ * The save of version N is said by the page the save leads to, the same component with other parameters. It is carried here,
+ * not in the history's state, which comes back on a reload: the sentence must be heard once. Only the number is carried.
  */
 let announced: { slug: string; number: number } | null = null
 
@@ -75,7 +73,6 @@ export function takeAnnouncement(slug: string, number: string): number | null {
 
 const isList =(value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string')
 
-/** The sentence of a refusal's body, when it has one. */
 function messageOf(body: unknown): string | null {
   const message = (body as { message?: unknown } | null)?.message
 
@@ -111,15 +108,11 @@ function answered(reply: unknown): reply is SavedVersion {
 }
 
 /**
- * Saves the edited graph as a new version of the flow. One save is in flight at a time: a second `save()` does nothing.
- * `save()` resolves to the server's answer when one came, else to null. The answer of a save is dropped, and the state
- * goes back to idle, when the page moves to another version; and nothing changes once the scope is disposed.
- * The note is read once, at the `save()`: a note typed after the click is not in that version. A blank note (only
- * white space) is sent as `null`, any other as typed.
+ * Saves the edited graph as a new version. One save is in flight at a time; `save()` resolves to the server's answer or null.
+ * The answer is dropped when the page moves to another version. The note is read once, at `save()`; a blank one is sent as `null`.
  */
 export function useVersionSave(options: { slug: () => string; from: () => number | null; graph: () => Graph | null; positions: () => Positions; note: () => string }) {
   const state = ref<SaveState>('idle')
-  /** The server's sentence of a refusal that gave one. */
   const sentence = ref<string | null>(null)
   const answer = shallowRef<SavedVersion | null>(null)
   const refusal = shallowRef<Refusal | null>(null)

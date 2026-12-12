@@ -6,7 +6,6 @@ interface Rect {
   height: number
 }
 
-/** The ids with `id` taken out when it is among them, else with it added last. */
 export function toggled(ids: readonly string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id]
 }

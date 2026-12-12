@@ -11,7 +11,6 @@ type Config = Record<string, unknown>
 /** The engine's own rule for an id (`Graph::fromArray()`): one or more letters, digits, - and _. */
 const ID = /^[A-Za-z0-9_-]+$/
 
-/** Whether the engine accepts the id. */
 export const isId = (id: string): boolean => ID.test(id)
 
 const NOT_AN_ID = 'An id may hold only letters, digits, - and _.'
@@ -48,7 +47,6 @@ export function withNode(graph: Graph, type: string, id: string, config: Config 
   return { nodes: [...graph.nodes, added], edges: graph.edges }
 }
 
-/** The graph without the node, and without every connection from or to it. */
 export function withoutNode(graph: Graph, id: string): Graph {
   if (!has(graph, id)) {
     return graph
@@ -128,7 +126,6 @@ export function connected(graph: Graph, from: string, port: string, to: string):
   }
 }
 
-/** The graph in which nothing leaves `from` by `port`. */
 export function disconnected(graph: Graph, from: string, port: string): Graph {
   const kept = graph.edges.filter((edge) => !(edge.from === from && edge.port === port))
 
@@ -173,11 +170,9 @@ export function sameGraph(a: Graph, b: Graph): boolean {
 }
 
 /**
- * What a layout save holds while the graph may be edited: each position under the id its node has in the stored
- * version (`origin`), in the order given; then the place of each stored node the copy lacks (`gone`, by stored id), unless
- * a node that is there already has that id. A node the stored version lacks (an added one) has none, so no request ever
- * names an id the stored version does not hold, and a stored version never loses a node's place to an edit not saved.
- * It is also what the page's places are after "Discard edits": the stored graph's.
+ * What a layout save holds while the graph may be edited: each position under the id its node has in the stored version
+ * (`origin`), then the place of each stored node the copy lacks (`gone`). A node the stored version lacks has none, so no
+ * request names an id it does not hold. It is also the places after "Discard edits".
  */
 export function layoutToSave(positions: Positions, origin: (id: string) => string | null, gone: Positions): Positions {
   const kept = Object.entries(positions).flatMap(([id, at]): [string, { x: number; y: number }][] => {

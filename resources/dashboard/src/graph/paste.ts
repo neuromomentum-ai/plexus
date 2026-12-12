@@ -20,11 +20,9 @@ export interface Pasted {
 }
 
 /**
- * What a paste of a clip makes in a graph: `copiesOf` over the graph's ids, the clip's nodes and its connections, so a
- * node keeps its id where that is free and is counted on where it is taken, and nothing of the graph is replaced. A
- * trigger is left out with its connections. A pasted node may still read a copied id that was renamed: `stale` says
- * which, once for a node and an id. `places` are the clip's, re-based to the top-left of the nodes that are pasted, and
- * `size` is the box of their cards.
+ * What a paste of a clip makes in a graph: `copiesOf` over the graph's ids, so a node keeps its id where free and nothing is
+ * replaced. Triggers are left out. `stale` says which pasted node still reads a renamed copied id; `places` are re-based
+ * to the top-left of the pasted nodes, `size` is the box of their cards.
  */
 export function pastedInto(graph: Graph, clip: Clip): Pasted {
   const made = copiesOf(new Set(graph.nodes.map((node) => node.id)), clip.nodes.map(({ at: _at, ...node }) => node), clip.edges)

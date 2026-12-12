@@ -85,7 +85,7 @@ export function noChangeWords(page: number): string {
 }
 
 /**
- * The refusal's own sentence, said above F3's list: not that the fences have problems or that the application refused
+ * The refusal's own sentence, said above the list of faults: not that the fences have problems or that the application refused
  * them while the list says what, nor once the last field it named is typed in again, which a live alert would announce
  * anew. `listed` is what the list holds now, `listedAtSave` what it held when the answer came.
  */
@@ -95,7 +95,7 @@ export function refusalLine(alert: string | null, listed: number, listedAtSave: 
   return general && (listed > 0 || listedAtSave > 0) ? null : alert
 }
 
-/** The line under the changes: F5's sentence while "Older changes" stands below, and without that link the short one. */
+/** The line under the changes: the long sentence while "Older changes" stands below, and without that link the short one. */
 export function footerWords(older: boolean): string {
   return older ? 'Fifty to a page, with "Older changes" below. A change is kept as long as the flow is.' : 'Fifty to a page. A change is kept as long as the flow is.'
 }
@@ -108,7 +108,7 @@ const THROUGH: Record<string, { who: string; how: string }> = {
 
 const through = (via: string) => THROUGH[via] ?? THROUGH.code!
 
-/** When and by whom, before a change's line in the box, as F1 draws it: the time without its zone, then the one named or the way it came. */
+/** When and by whom, before a change's line in the box: the time without its zone, then the one named or the way it came. */
 export function whenWho(change: Pick<Change, 'at' | 'actor' | 'via'>): string {
   const when = date(change.at).replace(/ UTC$/, '')
   const who = change.actor ?? through(change.via).who
@@ -116,7 +116,7 @@ export function whenWho(change: Pick<Change, 'at' | 'actor' | 'via'>): string {
   return when === '' ? `${who}:` : `${when}, ${who}:`
 }
 
-/** By whom and through what, under a change's time on the page of changes, as F5 draws it. */
+/** By whom and through what, under a change's time on the page of changes. */
 export function byWords(change: Pick<Change, 'at' | 'actor' | 'via'>): string {
   return `by ${change.actor ?? 'nobody named'}, ${through(change.via).how}`
 }
@@ -137,10 +137,8 @@ export function restingWords(until: string | null, now: Date = new Date()): { re
 const NO_PRICE = ': some calls have no price'
 
 /**
- * What a bar of the budget says: the spend, at least that when it holds a call with no price, of how much, the whole
- * percent of it spent (never past the whole), rounded down when it is at least, so it never says
- * more than was spent (once six places past the point have rounded off the float's error), and why it is at least, said
- * after the limit.
+ * What a budget bar says: the spend (at least that when a call has no price), the whole percent spent, rounded down so it
+ * never says more than was spent, and why it is at least. The float's error is rounded off at six places first.
  */
 export function spentOf(spent: number, limit: unknown, currency: string, partial = false): { spent: string; of: string; share: number; why: string } {
   const number = typeof limit === 'number' && Number.isFinite(limit) ? limit : null
@@ -173,7 +171,7 @@ const FIELDS: Record<string, string> = {
 }
 
 /**
- * Where a fault the server names stands in the form: the words of its link in F3's list, and the field it leads to. A fault
+ * Where a fault the server names stands in the form: the words of its link in the list of faults, and the field it leads to. A fault
  * of a limit as a whole leads to its name. Null for one of no field: the fences as a whole, the other settings, a place the
  * form does not show.
  */
@@ -212,14 +210,13 @@ export function fieldSentence(path: string, sentence: string): string {
   return said === null ? sentence : `${said.charAt(0).toUpperCase()}${said.slice(1)}.`
 }
 
-/** A field's fault as it stands after its link in F3's list. */
+/** A field's fault as it stands after its link in the list of faults. */
 export function summarySentence(path: string, sentence: string): string {
   const said = rest(path, sentence)
 
   return said === null ? sentence : `${said}.`
 }
 
-/** Whether the form differs from the one opened. */
 export function edited(opened: unknown, now: unknown): boolean {
   return JSON.stringify(opened) !== JSON.stringify(now)
 }

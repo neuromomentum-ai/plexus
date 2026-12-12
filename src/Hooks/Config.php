@@ -6,11 +6,9 @@ use NeuroMomentum\Plexus\Dashboard\Address;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
- * The only reader of `plexus.hooks`. Each sub-key is defaulted here by itself: a host's config is merged one level
- * deep, so a host that sets one sub-key, or has no `hooks` key at all, must still read the other defaults.
- *
- * The address is public, so a path is read exactly as written, never mended: a path with a fault registers nothing
- * and says why (fault()), and never throws, since a throw at boot would take a live host's every page down.
+ * The only reader of `plexus.hooks`. Each sub-key is defaulted by itself, as a host's config is merged one level deep.
+ * A path is read exactly as written, never mended: one with a fault registers nothing and says why (fault()). It
+ * never throws, since a throw at boot would take a live host's every page down.
  */
 final class Config
 {

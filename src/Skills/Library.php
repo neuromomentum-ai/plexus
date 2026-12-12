@@ -10,10 +10,8 @@ use Throwable;
 
 /**
  * Every skill there is: those saved in the dashboard (plexus_skills) and those of the SKILL.md directories of
- * config('plexus.skills.paths'); without the table (the migration not yet run), none at all. A file wins a
- * name: the database skill of that name is listed hidden and is never given to an agent. What is read is kept for as
- * long as the instance lives, so make one where it is needed: a long-lived worker that held one would keep a stale
- * library.
+ * config('plexus.skills.paths'). A file wins a name: the database skill of that name is listed hidden and never given
+ * to an agent. What is read is kept for the instance's life, so a long-lived worker must not hold one.
  */
 class Library
 {
@@ -51,11 +49,9 @@ class Library
     }
 
     /**
-     * The rows of plexus_skills; null when the table does not exist, as on a host that has updated and not yet run the
-     * migration, whose dashboard must still be built. Outside a transaction the schema is asked only once the read has
-     * failed, so the ordinary read is one query, and a failure of any other cause is thrown on as it is. Inside one (a
-     * host may import within its own) the schema is asked first: on PostgreSQL a failed statement aborts the open
-     * transaction, and the question after it would fail too.
+     * The rows of plexus_skills; null when the table does not exist (the migration not run). Outside a transaction the
+     * schema is asked only once the read has failed. Inside one it is asked first: on PostgreSQL a failed statement
+     * aborts the open transaction, and the question after it would fail too.
      *
      * @return list<Skill>|null
      */
@@ -101,9 +97,8 @@ class Library
 
     /**
      * What keeps a skill from being sound: its name, description, instructions and tools against the rule. Tools
-     * left out are none; tools present and null are a problem, as a row's are. The library's own skills (a row written
-     * or read, a file read) are measured too: instructions of at most 256 KiB. A copy a version holds is not
-     * ($measured false): kept from the version before or carried by an import, it is held as it was.
+     * left out are none; tools present and null are a problem. The library's own skills are measured too (instructions
+     * at most 256 KiB); a copy a version holds is not ($measured false) and is held as it is.
      *
      * @return list<string>
      */

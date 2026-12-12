@@ -40,7 +40,6 @@ export function markWords(mark: string, result: string): string {
   }
 }
 
-/** The text alternative of a mark's shape. */
 export function markAlt(mark: string, result: string): string {
   const tail = outright(mark, result) ? ', failed outright' : ''
 
@@ -80,7 +79,6 @@ export function judgeSentence(result: string, kind: string | null): string {
   return 'Its checks passed. This costs rate and nothing more.'
 }
 
-/** The first play that missed, in the order the cases are listed. */
 export function firstMiss(cases: CaseSummary[]): PlaySummary | null {
   for (const one of cases) {
     const miss = one.plays.find((play) => isMiss(play.mark))

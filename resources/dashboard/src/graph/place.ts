@@ -28,7 +28,6 @@ function placedAt(positions: Readonly<Record<string, unknown>>, id: string): { x
   return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
 }
 
-/** The ids `place()` has to place, in order. */
 export function missing(nodes: readonly GraphNode[], positions: Readonly<Record<string, unknown>>): string[] {
   return nodes
     .filter((node) => placedAt(positions, node.id) === null)
@@ -36,7 +35,6 @@ export function missing(nodes: readonly GraphNode[], positions: Readonly<Record<
     .sort(compare)
 }
 
-/** Every node laid out afresh, whatever positions it was given. */
 export function tidy(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): Positions {
   return place(nodes, edges, {})
 }
@@ -85,11 +83,9 @@ export function place(nodes: readonly GraphNode[], edges: readonly GraphEdge[], 
 }
 
 /**
- * Where a node just added from the list of types goes, as a top-left corner in whole pixels: right of the chosen node by
- * one column of the grid (its width and the gap between ranks), at its height; with none chosen, with the card's middle
- * at `centre` (the middle of what the drawing shows). Then, while it would overlap another card or come nearer to it
- * than the gap between two cards, it moves down by a row of the grid (its own height and that gap) until it is clear.
- * A card with no finite place is in nobody's way.
+ * Where a node just added goes, as a top-left corner in whole pixels: right of the chosen node by one grid column, or with
+ * the card's middle at `centre` when none is chosen. While it would overlap or come nearer another card than the gap, it
+ * moves down a grid row. A card with no finite place is in nobody's way.
  */
 export function placeAdded(
   size: { width: number; height: number },

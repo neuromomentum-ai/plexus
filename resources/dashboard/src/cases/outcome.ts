@@ -53,7 +53,6 @@ const faultsOf = (body: unknown): Record<string, string[]> => {
 
 const message = (body: unknown): string | null => (isObject(body) && typeof body.message === 'string' && body.message !== '' ? body.message : null)
 
-/** What the form says of a save or a delete: of a case, or of the set's own fields. */
 export interface SaveOutcome {
   saved: boolean
   stamp: string | null
@@ -105,15 +104,14 @@ export interface TriedExample {
   why: string | null
 }
 
-/** What the form says of a try. */
 export interface TryOutcome {
-  /** Whether the case is sound and every example does what it should. */
+  /** The case is sound and every example does what it should. */
   ok: boolean
   alert: string | null
   /** The `role="status"` line: how many examples do what they should; null when none was played. */
   line: string | null
   fields: Record<string, string[]>
-  /** Each example played, by place: `good.0`, `bad.1`. */
+  /** By the example's key in the form, `good.0`, `bad.1`. */
   examples: Record<string, TriedExample>
 }
 
@@ -194,7 +192,6 @@ const RANK = ['id', 'group', 'turns', 'checks', 'good', 'bad', 'runs', 'groups',
 
 const ordinal = (index: string): number => Number(index) + 1
 
-/** The field a path is of, as the page names it. */
 function labelOf(path: string): string {
   const [head = '', second = '', third = ''] = path.split('.')
   const place = (name: string) => (name === 'others' ? 'its other options' : name === 'more' ? 'more of the output' : name)
@@ -224,7 +221,7 @@ function labelOf(path: string): string {
   }
 }
 
-/** A sentence of the rules as G4 says it under its field: without the case's name it begins with, and an example's failure in the page's own words. */
+/** A sentence of the rules as the page says it under its field: without the case's name it begins with, and an example's failure in the page's own words. */
 function sayFault(path: string, sentence: string): string {
   // A fault about another case of the set (under `set`) keeps the case's id, which says which case is meant.
   const plain = path === 'set' || path === 'stamp' ? sentence : sentence.replace(/^[A-Za-z0-9][A-Za-z0-9._-]*: /, '')
@@ -242,7 +239,7 @@ export interface RefusalItem {
   text: string
 }
 
-/** The refused save's faults as a list for G4: each with the field it links to, in the order of the form. */
+/** The refused save's faults as a list: each with the field it links to, in the order of the form. */
 export function refusalList(fields: Record<string, string[]>): RefusalItem[] {
   const rank = (path: string): number => {
     const found = RANK.indexOf(path.split('.')[0] ?? '')

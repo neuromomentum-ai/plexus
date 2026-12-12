@@ -11,10 +11,9 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
 
 /**
- * The making, finding and revoking of the tokens of a flow's webhook. A token exists in clear in the return of make()
- * and nowhere else: what is stored is its SHA-256 and its last four characters. Every parameter that takes a token in
- * clear is marked sensitive, so that a trace never prints it, and none is passed to a query, a log call, report(), an
- * exception or a response: a query is given its hash.
+ * The tokens of a flow's webhook. A token exists in clear only in the return of make(); what is stored is its SHA-256
+ * and its last four characters. Every parameter that takes one is marked sensitive so a trace never prints it, and
+ * none reaches a query, a log, report(), an exception or a response: a query is given its hash.
  */
 class Tokens
 {

@@ -124,10 +124,8 @@ export function limitProblem(text: string, spent: string, month: Pick<Evaluation
 }
 
 /**
- * Why the canvas's Evaluate and Activate cannot act while edits are not saved: what would be evaluated or activated is
- * the stored version, not the edited copy. One sentence for the buttons that are drawn, said once before them; null
- * with nothing unsaved (Activate's own reason is then the version's), or with neither button drawn. Every other reason
- * Evaluate could have is the server's, said in the dialog once the estimate is read.
+ * Why the canvas's Evaluate and Activate cannot act while edits are unsaved: they would use the stored version, not the
+ * edited copy. Null with nothing unsaved or with neither button drawn; every other reason is the server's, said in the dialog.
  */
 export function editsReason(edited: boolean, evaluate: boolean, activate: boolean): string | null {
   if (!edited || (!evaluate && !activate)) {
@@ -184,10 +182,8 @@ export function estimateFailure(status: number): { message: string; again: boole
 }
 
 /**
- * A start or a replay that was refused, as the dialog says it: a 422 under the field (the limit); a 409 with the
- * estimate's shape replaces what the dialog shows and says why; anything else is said as it is, with the evaluation a
- * 503 names (made, then closed, since the queue would not take it). An ended session and a refused permission are said
- * in the page's own words; a refusal with no message is never silent.
+ * A refused start or replay as the dialog says it: a 422 under the field, a 409 with the estimate's shape, else the message
+ * as it is (with the evaluation a 503 names). An ended session and a refused permission use the page's words; never silent.
  */
 export type StartRefusal =
   | { kind: 'field'; message: string }

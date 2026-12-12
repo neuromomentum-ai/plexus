@@ -20,7 +20,6 @@ export const NO_DOCUMENT = 'This base has no document yet. No node is offered it
 export const SOURCES_NOTE =
   "Documents can also come from the application's own code, as a source it registers. Those are listed on Components and are not edited here."
 
-/** What the page of a name the library does not have says. */
 export const UNKNOWN_BASE = 'There is no knowledge base of that name in the library.'
 
 /** The headings and leads of one base's page, and what it says when it is held by none. */
@@ -83,10 +82,8 @@ export function basePageRoute(name: string): { name: 'knowledge-base'; params: {
 }
 
 /**
- * The way to a held copy's base, for the form and the read-only panel: none for a name that breaks the library's rule
- * for names, which the library cannot be asked for (a held copy may carry one), and whose page would only say there is no
- * such base; and none for `new`, which is the address of the form of a new base. The library's own list asks the server's
- * `openable` for the first and `hasPage` (knowledge/write.ts) for the second.
+ * The way to a held copy's base, for the form and the read-only panel: none for a name that breaks the library's rule, whose
+ * page would only say there is no such base, and none for `new`, the new base form's address.
  */
 export function basePageOf(name: string): { name: 'knowledge-base'; params: { name: string } } | null {
   return keepsNameRule(name) && name !== 'new' ? basePageRoute(name) : null

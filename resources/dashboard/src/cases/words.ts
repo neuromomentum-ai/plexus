@@ -2,7 +2,7 @@ import type { CaseChange, CaseData, CaseGroup, CasesBox } from '../types'
 import { rate } from '../format'
 import { byWords, whenWho } from '../fences/page'
 
-/** What the dashboard says of a flow's cases and of the changes of them, in words: the flow's box, G1's page and G6's history. */
+/** What the dashboard says of a flow's cases and of the changes of them, in words: the flow's box, the cases page and the history. */
 
 export { byWords, whenWho }
 
@@ -30,7 +30,7 @@ export const boxWarning = (box: Pick<CasesBox, 'readable' | 'threw'>): string | 
 
 const WARNING = "A change here makes a new case set: the evaluations made before it no longer count for the flow's versions."
 
-/** G1's lead: what an evaluation plays, and that a change makes the evaluations made before it stop counting. */
+/** The page's lead: what an evaluation plays, and that a change makes the evaluations made before it stop counting. */
 export const lead = (runs: number | null): string =>
   `What an evaluation plays: each case ${runs === null ? 'as often as the set says' : plural(runs, 'time')}, judged by its checks and, where the set has one, by the judge. ${WARNING}`
 
@@ -80,14 +80,11 @@ const turnText = (turn: unknown): string => (typeof turn === 'string' ? turn : i
 const turnsOf = (one: CaseData): unknown[] => (Array.isArray(one.turns) ? one.turns : [])
 const count = (list: unknown): number => (Array.isArray(list) ? list.length : 0)
 
-/** What is said in a case: its turns joined by " · ". */
 export const caseSaid = (one: CaseData): string => turnsOf(one).map(turnText).join(' · ')
 
-/** The checks of a case by name. */
 export const caseChecks = (one: CaseData): string =>
   (Array.isArray(one.checks) ? one.checks : []).map((check) => (isObject(check) && typeof check.use === 'string' ? check.use : '')).join(', ')
 
-/** The case's good and bad examples, counted. */
 export const caseCounts = (one: CaseData): string => `${count(one.good)} / ${count(one.bad)}`
 
 /** A case as the phone's list says it: its group, what is said (or how many turns), and its examples. */
@@ -97,7 +94,6 @@ export function casePhone(one: CaseData): string {
   return `${one.group} · ${turns.length === 1 ? turnText(turns[0]) : plural(turns.length, 'turn')} · ${count(one.good)} good, ${count(one.bad)} bad`
 }
 
-/** The cases of a group; every case when the address names none. */
 export const casesIn = (cases: CaseData[], group: string | null): CaseData[] => (group === null || group === '' ? cases : cases.filter((one) => one.group === group))
 
 /** What the page says once a save or a delete is done: `set` for the set's own fields, with the id of the first case when the save made the set. */
@@ -111,10 +107,9 @@ export function savedWords(id: string | null, kind: 'case' | 'deleted' | 'set'):
 
 export const confirmDelete = (id: string): string => `Delete the case ${id}? The evaluations made before it no longer count for the flow's versions.`
 
-/** What a group says in place of its Remove button when cases use it. */
 export const setLegend = (used: number): string => `Used by ${plural(used, 'case')}`
 
-/** A change as G6's table: what, was and became, with the set's hash before and after as its last row. */
+/** A change as a table: what, was and became, with the set's hash before and after as its last row. */
 export function changeTable(change: CaseChange): { what: string; was: string; became: string }[] {
   return [...change.changes, { what: "The set's hash", was: hashShort(change.hash_before), became: hashShort(change.hash_after) }]
 }
@@ -122,7 +117,6 @@ export function changeTable(change: CaseChange): { what: string; was: string; be
 const NOUNS: Record<string, string> = { turns: 'turn', checks: 'check', 'good examples': 'good example', 'bad examples': 'bad example' }
 const article = (noun: string): string => `${/^[aeiou]/.test(noun) ? 'an' : 'a'} ${noun}`
 
-/** One thing a change changed, as a phrase of the box's last changes. */
 function phrase({ what, was, became }: CaseChange['changes'][number]): string {
   const parts = /^The case (.+?), its (turns|checks|good examples|bad examples)$/.exec(what)
 

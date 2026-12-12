@@ -11,7 +11,6 @@ export type Positions = Record<string, { x: number; y: number }>
  * by their sum, so the two can never disagree.
  */
 export const CARD_WIDTH = 240
-/** The card's border, on each side. */
 export const CARD_BORDER = 1
 /** The header with the node's id and type, its bottom border included. */
 export const CARD_HEADER = 38
@@ -23,7 +22,6 @@ export const CARD_PORT_ROW = 24
 /** Border, header and the ports' padding: 56. */
 export const CARD_BASE = 2 * CARD_BORDER + CARD_HEADER + 2 * CARD_PORTS_PADDING
 
-/** The model a node calls, when it calls one and its config names it as a string. */
 export function modelOf(node: Pick<GraphNode, 'calls_model' | 'config'>): string | null {
   const model = node.config.model
 
@@ -113,7 +111,6 @@ export function portOf(node: Pick<GraphNode, 'ports'>, id: string | null | undef
 
 const WORDS = new Map(BUILT_IN_TYPES.map((row) => [row.type, row.words]))
 
-/** A built-in type in words; any other as stored. */
 export function typeWords(type: string): string {
   return WORDS.get(type) ?? type
 }

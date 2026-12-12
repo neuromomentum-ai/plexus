@@ -31,11 +31,9 @@ export function freeId(taken: ReadonlySet<string>, id: string): string {
 export const copied = (config: Record<string, unknown>): Record<string, unknown> => JSON.parse(JSON.stringify(config)) as Record<string, unknown>
 
 /**
- * The copies of nodes, in the order given, to go where the ids in `taken` are: each non-trigger node, once, under
- * `freeId` of every id taken so far, the copies included, so no two copies clash and an id that is free is kept. Only
- * the connections whose two ends are both copied are copied, following the new ids; one to or from a node outside, or
- * from a trigger left out, never is. What a check found wrong with a node is left out, and its settings, ports and
- * reads are copies. `pairs` hold each id as given and as copied; `triggers` lists the trigger ids left out.
+ * The copies of nodes, in order, each non-trigger node under `freeId` of every id taken so far, so no two copies clash. Only
+ * connections with both ends copied are copied; what a check found wrong with a node is left out. `pairs` hold each id as
+ * given and as copied; `triggers` lists the trigger ids left out.
  */
 export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[], edges: readonly GraphEdge[]): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
   const used = new Set(taken)

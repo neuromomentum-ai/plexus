@@ -27,10 +27,8 @@ const stateOf = (error: unknown): LayoutState =>
       : 'failed'
 
 /**
- * Saves a version's arrangement. One request is in flight at a time; what is asked meanwhile waits, and only the
- * latest of it is sent, since each arrangement is whole. The answer's positions are not applied: the cards stay where
- * the reader put them. When the reader leaves the version or the page, what was waiting is still sent to that version
- * once its request answers, so the last arrangement is never lost; those answers change no state.
+ * Saves a version's arrangement. One request is in flight at a time; only the latest of what is asked meanwhile is sent. The
+ * answer's positions are not applied. What was waiting when the reader left is still sent to that version, changing no state.
  */
 export function useLayoutSave(versionId: () => number | null) {
   const state = ref<LayoutState>('idle')

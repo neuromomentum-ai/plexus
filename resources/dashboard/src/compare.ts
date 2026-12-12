@@ -7,7 +7,6 @@ export interface MovedCase {
 }
 
 export interface Compared {
-  /** The evaluation compared with. */
   withId: number | null
   casesHash: string | null
   better: MovedCase[]

@@ -8,11 +8,8 @@ import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, phpTrim, storedBytes, store
 import { UNKNOWN_BASE } from './library'
 
 /**
- * What the dashboard says while one who may edit writes the library of knowledge: the form of a base, the questions
- * before a delete, and what each answer of the routes (`POST knowledge`, `PUT knowledge/{name}`, the documents' writes
- * and `DELETE`) gives the page. The server holds every rule of a base and a document; the page says its sentences, under
- * the field they are of. The one thing the page refuses itself is the name `new`, which is the form's own address: a
- * base of that name is neither made, edited nor deleted here.
+ * What the dashboard says while one who may edit writes the library of knowledge: the base's form, the questions before a
+ * delete, and what each route's answer gives the page. The server holds every rule; the page refuses only the name `new`.
  */
 
 export const WRITE = {
@@ -115,7 +112,6 @@ export function descriptionCount(text: string): { text: string; over: boolean } 
   return { text: `${length} of ${LINE} characters.`, over: length > LINE }
 }
 
-/** Whether the form holds anything but what it opened with. */
 export function isEdited<T extends Record<string, string>>(opened: T, now: T): boolean {
   return Object.keys(opened).some((key) => opened[key] !== now[key])
 }
@@ -125,7 +121,6 @@ export function leaveQuestion(what: 'base' | 'document', leaving: { edited: bool
   return leaving.edited && !leaving.own ? `Leave without saving? Your edits to this ${what === 'base' ? 'knowledge base' : 'document'} are not stored.` : null
 }
 
-/** Whose name a save is credited to, as the form says it beside its buttons. */
 export function whoseName(actor: string | null | undefined): string {
   return typeof actor === 'string' && actor !== '' ? `It is saved under your name, ${actor}.` : 'Your name could not be read: it is saved without one.'
 }
@@ -179,10 +174,8 @@ const FAILED = {
 } as const
 
 /**
- * What an answer of a save means: its status and its parsed body (null when it had none; status 0 is a request that got no
- * answer). A 422's problems are said under the fields they are of; one of no field here (the stamp, a name where it is
- * text, a list of documents) in the alert, as is a refusal that names no field, so none is ever silent. A new document is
- * the first of a list, so its problems are read at place 0. A 409 is said in the alert, and the form keeps what was typed.
+ * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields, those
+ * of no field in the alert, so none is silent. A new document's problems are read at place 0. A 409 is said in the alert.
  */
 export function saveOutcome(status: number, body: unknown, what: 'base' | 'description' | 'document' | 'new-document'): SaveOutcome {
   const fields = noProblems()
@@ -348,7 +341,6 @@ export const RENAME = {
   sessionEnded: 'Your session has ended: reload the page to rename.',
 } as const
 
-/** The body of a rename: the new name and the stamp of the base's own row the page read. */
 export function renameBody(name: string, stamp: number | null): { name: string; stamp: number | null } {
   return { name, stamp }
 }
@@ -413,7 +405,6 @@ export function renameFailure(error: unknown): RenameOutcome {
   return error instanceof UnreadAnswer ? { renamed: false, name: null, problems: [], alert: RENAME.unread, reread: true } : renameOutcome(0, null)
 }
 
-/** `document` or `documents`, as the number says it. */
 const noun = (n: number): string => (n === 1 ? 'document' : 'documents')
 
 /**
@@ -448,12 +439,9 @@ export function deleteQuestion(target: DeleteQuestionTarget): { heading: string;
 }
 
 /**
- * What an answer of a delete means: deleted, or the sentence the dialog says. A base's answers `{deleted: true}` and a
- * document's the base it was taken out of as `written` (a server older than the page answered the base itself, which is
- * read as done too). A 404 is a thing another deleted meanwhile: what was asked is so, and it
- * counts as deleted. `stale` is only the refusal of a delete of something written since the page read it (a base renamed
- * meanwhile included: its delete by id is refused with the rename's sentence, which says the stale one here), which offers
- * to read it again.
+ * What a delete's answer means: deleted, or the sentence the dialog says. A 404 counts as deleted; a 200 counts when it
+ * says so, carries what was written, or carries the base itself, as some servers answer. `stale` is only the
+ * refusal of a delete of something written since the page read it, which offers to read it again.
  */
 export function deleteOutcome(status: number, body: unknown): { deleted: boolean; alert: string | null; stale: boolean } {
   const answered = isObject(body) && (body.deleted === true || isObject(body.written) || isObject(body.base))
@@ -550,10 +538,8 @@ export function textCount(text: string): { text: string; over: boolean } {
 }
 
 /**
- * What "Fill from a file" gives the form of a file it has read: why the file is refused, if it is, and the name the form
- * holds after it. A blank name field is named by the file, each run of line breaks of its name made one space: the field is one
- * line, and what is seen must be what is sent. A name that is typed is kept, and then the file's own name is not
- * used, so a file whose name is over 255 bytes is not refused for it.
+ * What "Fill from a file" gives the form: why the file is refused, if it is, and the name after it. A blank name field takes
+ * the file's name with each run of line breaks made one space; a typed name is kept and the file's name is not checked.
  */
 export function fillOfFile(read: { name: string; refusal: FileRefusal | null }, typed: string): { refusal: FileRefusal | null; name: string } {
   const blank = phpTrim(typed) === ''
@@ -642,11 +628,8 @@ export function refusalOfSentence(sentence: string): FileRefusal | null {
 }
 
 /**
- * What an answer of the upload means: added (a 200 or 201, whatever its body: the page reads the base again), or why
- * nothing was added. A 422 names each place of the list under the reason the page says for the server's sentence, or the
- * sentence as it is when the page does not know it; the alert over them is the page's (`uploadWords`), which knows how many
- * files were listed. A problem of no place, and any other refusal, is the alert. The body may be a string, HTML or nothing:
- * a host's own proxy answers a 413 before the application is asked.
+ * What the upload's answer means: added (200 or 201), or why not. A 422 names each place of the list under the page's reason
+ * for the server's sentence. The body may be a string, HTML or nothing: a host's proxy answers a 413 before the application.
  */
 export function addOutcome(status: number, body: unknown): { places: Record<number, string>; alert: string | null } {
   const none: Record<number, string> = {}
@@ -796,12 +779,8 @@ export function brokenFile(file: { name: string; text: string | null }): string 
 const SAY_AGAIN_MS = 100
 
 /**
- * The way a page says a sentence on its status line, which is one element whose words must change to be said again. A
- * sentence the line does not hold is set at once. The one it holds is emptied, and set after 100 ms: a microtask is too
- * short for a screen reader to see. A later call cancels the one pending, so the latest wins and the line is never left
- * empty; the same sentence said again while its second saying is pending keeps it pending and restarts its 100 ms;
- * `null` empties the line and cancels. Made in a component, it stops with it: a pending sentence is dropped and a
- * later call does nothing.
+ * Says a sentence on the status line, whose words must change to be said again: a held sentence is emptied, then set after
+ * 100 ms (a microtask is too short for a screen reader). A later call cancels the pending one; `null` empties the line.
  */
 export function useSay(status: Ref<string | null>): (sentence: string | null) => void {
   let pending: ReturnType<typeof setTimeout> | null = null
@@ -851,8 +830,6 @@ export function useSay(status: Ref<string | null>): (sentence: string | null) =>
   }
 }
 
-/** What the page says once documents are added: `2 documents are added.` */
 export const addedSentence = (n: number): string => (n === 1 ? '1 document is added.' : `${n.toLocaleString('en-US')} documents are added.`)
 
-/** What the page says of a document it moved: where it stands now. */
 export const movedSentence = (name: string, place: number, of: number): string => `${name} is now ${place} of ${of}.`

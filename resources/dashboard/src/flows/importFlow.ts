@@ -50,11 +50,9 @@ const sentences = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : []
 
 /**
- * What a refusal is said as: the API's message and each of its problems. A 413 comes from the host's own server, whose
- * body may not be JSON, so it is said in the page's words; so is an ended session; a refusal with no message is never silent.
- * An answer of success that could not be read (a proxy's page, an empty body) is no refusal: the import may have been
- * stored, so it says so, and not that the file was not sent. No answer at all is most often a file the browser would not
- * send, because it was changed on disk since it was chosen: choosing it again sends it.
+ * A refusal as said: the API's message and problems. A 413 comes from the host's own server, whose body may not be JSON. An
+ * unreadable success is no refusal: the import may have been stored. No answer at all is most often a file changed on disk
+ * since it was chosen; choosing it again sends it.
  */
 export function importRefusal(error: unknown): { message: string; problems: string[] } {
   if (error instanceof UnreadAnswer) {

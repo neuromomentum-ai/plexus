@@ -36,7 +36,6 @@ export function flowPageTitle(page: keyof typeof OF_FLOW, name: string): string 
   return `${OF_FLOW[page](name)} · Plexus`
 }
 
-/** The document's title for a route: the page, then the application. */
 export function pageTitle(route: Place): string {
   const name = typeof route.name === 'string' ? route.name : ''
 

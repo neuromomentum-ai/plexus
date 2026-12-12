@@ -16,11 +16,8 @@ function crosses(a: Box, b: Box): boolean {
 }
 
 /**
- * The boxes of each connection, grown by `EDGE_ROOM` on every side. A curve is the one box of its two ends (the source
- * card's right edge at its port's row, the target card's left edge at its header's middle, as `NodeCard` places its
- * handles); a connection back (graph/back.ts) is four of its five straight pieces, as the drawing runs it under the
- * cards, in the lane it is given there: its run back is left out, since it goes under whatever stands in its way. A connection whose end or port is not there is not drawn, and has none. `nodes` are the
- * nodes as `drawable()` gives them.
+ * The boxes of each connection, grown by `EDGE_ROOM` on every side. A curve is one box of its two ends; a connection back
+ * (graph/back.ts) is four of its five straight pieces, its run back left out. A connection whose end or port is missing has none.
  */
 export function edgeBoxes(nodes: GraphNode[], edges: GraphEdge[], positions: Positions): Box[] {
   const byId = new Map(nodes.map((node) => [node.id, node]))
@@ -60,12 +57,9 @@ export function edgeBoxes(nodes: GraphNode[], edges: GraphEdge[], positions: Pos
 }
 
 /**
- * Where the line beside a trigger's card stands: above the card (its bottom `STARTED_GAP` over the card's top, its left the
- * card's), else below it (its top `STARTED_GAP` under the card's bottom), else nowhere. A place is free when its box, grown
- * by `STARTED_GAP`, crosses no other card's box, and the box itself crosses no connection's box; touching an edge counts as
- * free. A connection's box already carries `EDGE_ROOM` on every side: grown by the gap as well, the box of the trigger's own
- * connection, which leaves from the card's right edge, would reach over the card's corner, and a line would have no place
- * beside a trigger that has a connection. `cards` are the other cards, `edges` the boxes of the connections (`edgeBoxes()`).
+ * Where the line beside a trigger's card stands: above the card, else below it, else nowhere. A place is free when its box,
+ * grown by `STARTED_GAP`, crosses no card; the plain box crosses no connection's box (those already carry `EDGE_ROOM`).
+ * Touching an edge counts as free.
  */
 export function startedPlace(card: Box, cards: Box[], edges: Box[]): { x: number; y: number } | null {
   const free = (place: { x: number; y: number }): boolean => {

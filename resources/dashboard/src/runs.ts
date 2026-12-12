@@ -75,7 +75,6 @@ export function refusedAskedWords(run: Asked): string {
   return line === '' ? '' : `${line} No model was called and nothing was paid.`
 }
 
-/** What the page of a run being played says of reading it again. */
 export function playingWords(): string {
   return `This page reads itself again every ${RUNNING_POLL_MS / 1000} seconds while it runs.`
 }

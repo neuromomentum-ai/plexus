@@ -13,17 +13,9 @@ const RETRY_AFTER_MS = 1000
 export type ResourceState = 'loading' | 'ready' | 'forbidden' | 'missing' | 'failed'
 
 /**
- * Reads a path of the API, and again whenever the path changes; an answer of a path that was left is dropped.
- * A path that is null reads nothing: the resource is ready with no data. A quiet read (to keep a page fresh)
- * leaves the state alone while it reads and keeps what is shown when it fails. A read that got no HTTP answer is tried
- * once more after a second; an answer with a status is never retried. A quiet read that has no answer within
- * `QUIET_READ_LIMIT_MS` fails as a quiet read fails and is not tried once more; a loud read has no limit.
- * `reload` answers whether its read came back: true when it got an answer and the resource is ready with it (a null
- * path is ready with no data, so true), false when it failed, loud or quiet, or when the scope ended before it settled.
- * A read that was superseded answers what the newest read answers.
- * Each read has a signal, aborted when another read supersedes it or the scope ends, so a read whose answer would be
- * dropped holds no connection. Once the scope has ended, `reload` sends no read, changes nothing and answers false, for a
- * null path too.
+ * Reads a path of the API, and again when it changes; the answer of a path left is dropped. A null path is ready with no data.
+ * A quiet read keeps the state while reading and what is shown when it fails; a read with no HTTP answer is retried once after
+ * a second. `reload` answers whether its read came back; after the scope ends it sends nothing and answers false.
  */
 export function useResource<T>(path: () => string | null) {
   const data = ref<T | null>(null)

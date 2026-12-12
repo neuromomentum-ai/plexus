@@ -16,7 +16,6 @@ const plural = (n: number, one: string): string => count(n, one, `${one}s`)
 /** The start of a thread's id that names it when it has no key: its first eight characters. */
 const ID_START = 8
 
-/** A thread as the pages name it: by its key, else by the start of its id. */
 export const keyShown = (key: string | null, id: string): string => (key === null || key === '' ? id.slice(0, ID_START) : key)
 
 /** The box's line: `128 threads; 14 had a turn refused. The newest:`. */
@@ -76,10 +75,8 @@ export const retentionLine = (days: number | null): string | null => (days === n
 const at = (turn: ConversationTurn): string => clock(turn.at)
 const head = (...parts: string[]): string => parts.filter((part) => part !== '').join(' · ')
 
-/** What the user said, headed by its time. */
 export const userHead = (turn: ConversationTurn): string => head('The user', at(turn))
 
-/** A run's answer, headed by its time and how long it took. */
 export function runAnswerHead(turn: Extract<ConversationTurn, { kind: 'run' }>): string {
   const took = duration(turn.duration_ms ?? null)
 
@@ -109,10 +106,8 @@ export function failedLine(failure: string | null | undefined): string {
 /** What a run that has not ended says in the place of an answer, in its page's words; null for one that has ended. */
 export const unendedLine = (status: string): string | null => unendedWords(status)
 
-/** An entry of the application, headed by its time and its kind. */
 export const entryHead = (turn: ConversationTurn): string => head('The application', at(turn), turn.kind)
 
-/** A refused turn, headed by its time and its reason in words. */
 export function refusedHead(turn: EntryTurn): string {
   const reason = turn.data?.reason
 

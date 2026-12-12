@@ -8,9 +8,8 @@ use NeuroMomentum\Plexus\Agents\FlowAgent;
 final class Loads
 {
     /**
-     * The skills the calls loaded, in the order first loaded, each once: the calls of the loader whose result is the
-     * line a successful load of the skill the call names is stored with. A load that failed keeps the loader's own
-     * sentence, so it is not one. What is stored is not trusted: anything else loaded nothing, and nothing here throws.
+     * The skills the calls loaded, in the order first loaded, each once: the loader's calls whose result is the line a
+     * successful load is stored with. What is stored is not trusted: anything else loaded nothing, and nothing throws.
      *
      * @return list<string>
      */

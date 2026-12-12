@@ -8,9 +8,8 @@ use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 
 /**
- * The sink of a feed's body: held in memory, and refusing any write that would take it past its bound. The HTTP client
- * writes the body into it decoded, so a small gzip body that decodes to much more is refused as it is written, and
- * no more than the bound is ever held.
+ * The sink of a feed's body: held in memory, refusing any write past its bound. The HTTP client writes the body into
+ * it decoded, so a small gzip body that decodes to much more is refused as it is written.
  */
 final class BoundedBody implements StreamInterface
 {

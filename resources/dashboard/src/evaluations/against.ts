@@ -58,7 +58,6 @@ export function countedOverruled(evaluations: readonly { id: number; overruled: 
     .map((one) => `Evaluation ${one.id} counts ${figure(one.overruled)} ${one.overruled === 1 ? 'play' : 'plays'} overruled as passed.`)
 }
 
-/** An evaluation in the chooser. */
 export function optionWords(other: { id: number; version: { number: number }; status: string }): string {
   return `Evaluation ${other.id}, version ${other.version.number}, ${statusWords(other.status)}`
 }

@@ -23,7 +23,7 @@ class PackageFilesTest extends TestCase
         $composer = json_decode($this->read('composer.json'), true);
 
         $this->assertSame('Plexus helps you add AI to the Laravel application you already have, without first building a stack around it.', $composer['description'] ?? null);
-        $this->assertStringContainsString("\n\n".$composer['description'].' Think of an assistant', $this->read('README.md'));
+        $this->assertStringContainsString("\n\n".$composer['description'].' That could be an assistant', $this->read('README.md'));
     }
 
     // Fails without: the keywords, homepage, support links and author in composer.json.

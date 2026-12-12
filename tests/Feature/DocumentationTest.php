@@ -39,6 +39,7 @@ use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Evaluation\Estimate;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Evaluation\Fatal;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
@@ -627,7 +628,7 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('treat PostgreSQL as not yet supported', $this->documentation());
         $this->assertStringNotContainsString('does not yet pass', $this->documentation());
         // The opening's line of the suite's databases names the four, and the CI has a job for each of them.
-        $this->assertStringContainsString('on SQLite, on MariaDB 11.4, the database of its first host, on MySQL 8.4, and on PostgreSQL 18, each in its own job of the CI on every push', $requirements);
+        $this->assertStringContainsString('Plexus is tested on SQLite, MariaDB 11.4, MySQL 8.4 and PostgreSQL 18.', $requirements);
         $tests = file_get_contents($root.'/.github/workflows/tests.yml');
         $this->assertMatchesRegularExpression('/^  pgsql:\n(?:.*\n)*?    name: PHP 8\.4, Laravel 12, PostgreSQL 18\n/m', $tests);
         $this->assertStringContainsString('image: postgres:18', $tests);
@@ -3423,7 +3424,7 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the clause of ROADMAP.md in "Contributing, security and changes" of README.md, the one line the front page adds to mockup P1.
         $this->assertStringContainsString(
-            '[CHANGELOG.md](CHANGELOG.md) what each version changed, and [ROADMAP.md](ROADMAP.md) what comes next.',
+            "- [CHANGELOG.md](CHANGELOG.md): what changed in each version.\n- [ROADMAP.md](ROADMAP.md): what comes next.",
             $this->between('## Contributing, security and changes', '## License'),
         );
 
@@ -3695,7 +3696,7 @@ class DocumentationTest extends TestCase
             // A blank line after the cell's tag is what lets what follows be read as markdown; <br> ends each line but the last.
             $this->assertStringStartsWith("\n\n**{$group}**\n\n".implode("<br>\n", $lines)."\n\n</td>\n", $cells[$at + 1]);
         }
-        $this->assertStringContainsString('What each page describes is in [the documentation\'s index](docs/README.md).', $part);
+        $this->assertStringContainsString('The [documentation index](docs/README.md) says what each page covers.', $part);
         $this->assertStringNotContainsString("\n- [", $part);
     }
 
@@ -4162,7 +4163,7 @@ class DocumentationTest extends TestCase
         $this->assertGreaterThan($commands, $picture);
         $this->assertStringContainsString("\n![A run's page in the Plexus dashboard: ", $quick);
         // Fails without: the sentence saying the picture comes from the package's demo data (a reader has no "demo"), and naming the two steps a run of hello has, which the picture's own table of steps does not show.
-        $this->assertStringContainsString("\nThe picture is a run from the repository's demo data, of a flow whose step `reply` is an agent. A run of `hello` has two steps, `start` and `end`, and calls no model.\n", substr($quick, $picture));
+        $this->assertStringContainsString("\nThe picture shows a run from the repository's demo data, of a flow whose step `reply` is an agent. Your run of `hello` has two steps, `start` and `end`, and calls no model.\n", substr($quick, $picture));
     }
 
     public function test_the_front_pages_title_carries_the_dashboards_glyph()
@@ -4201,24 +4202,24 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the short opening above the picture: whom it is for, where it sits beside `laravel/ai`, why it was made (README.md)
         $top = $this->between('[![MIT license]', '![A version of the flow decide');
-        $this->assertStringContainsString("\n\nPlexus helps you add AI to the Laravel application you already have, without first building a stack around it. Think of an assistant that answers from your documents, or a sorter of incoming requests.", $top);
+        $this->assertStringContainsString("\n\nPlexus helps you add AI to the Laravel application you already have, without first building a stack around it. That could be an assistant that answers from your documents, or something that sorts incoming requests.", $top);
         $this->assertStringContainsString('The official `laravel/ai` SDK makes the call to a model.', $top);
         // Under 150 words before the picture, badges and title aside.
         $this->assertLessThan(150, str_word_count(substr($top, strpos($top, "\n\n"))));
 
         // Fails without: the walk through the picture under it, which shows the decide-then-act shape instead of listing it.
-        $this->assertStringContainsString('a refusal is said by the output `declined` in fixed words', $this->between('![A version of the flow decide', '## What it does'));
+        $this->assertStringContainsString('A refusal goes out through `declined`, which always uses the same fixed words', $this->between('![A version of the flow decide', '## What it does'));
 
         // Fails without: "evaluation" said in the reader's words where it first appears, and the gate as Version::activate() keeps it, for a version that calls a model only (README.md)
         $does = $this->between('## What it does', '## What it does not do yet');
         $this->assertStringContainsString('Before a version that calls a model can be switched on, you test it.', $does);
         // Fails without: "until the evaluation passes", since an evaluation passes at its gate's threshold, not when every case does.
-        $this->assertStringContainsString('which is what Plexus calls an evaluation, and will not switch the version on until the evaluation passes.', $does);
+        $this->assertStringContainsString('This is called an evaluation, and the version cannot be switched on until it passes.', $does);
         // Fails without: the sentence that changing a flow needs no deploy, and "to the graph", since moving nodes, settings and cases make no version.
         $this->assertStringContainsString('Each change you save to the graph is a new version', $does);
         $this->assertStringContainsString('Changing a flow needs no deploy.', $does);
         // Fails without: the limits said in front of the runs that ask them; an evaluation's plays do not, so "every run" was untrue.
-        $this->assertStringContainsString('When it runs, from your code, the queue, a schedule or a webhook, Plexus first checks the limits you set.', $does);
+        $this->assertStringContainsString('When your code, the queue, a schedule or a webhook starts a flow, Plexus first checks the limits you set.', $does);
         // Fails without: a rate limit counted per caller or per conversation, as Fences::who() counts it; there is no cap for the whole flow.
         $this->assertStringContainsString('how many runs one caller or one conversation may start', $does);
         $this->assertStringNotContainsString('every run', $this->page('README.md'));
@@ -4228,13 +4229,13 @@ class DocumentationTest extends TestCase
         // Fails without: what is not built today, said plainly, and where to ask for it (README.md, ROADMAP.md)
         $yet = $this->between('## What it does not do yet', '## Do you need it?');
         $this->assertSame(5, substr_count($yet, "\n- "));
-        $this->assertStringContainsString('- It does not stream an answer word by word.', $yet);
+        $this->assertStringContainsString('- Answers are not streamed word by word. They arrive in one piece.', $yet);
         // Fails without: the word whole, without which the documents an agent is given read as a search over them.
-        $this->assertStringContainsString('- It does not search across many documents; an agent reads the documents it is given whole.', $yet);
+        $this->assertStringContainsString('- There is no search over many documents. An agent reads the documents you give it, whole.', $yet);
         // Fails without: the breaker said as Breaker keeps it: only when one is set, and only after repeated failures.
-        $this->assertStringContainsString('- It does not switch to another provider when one fails. If you set a breaker, it rests the flow after repeated failures.', $yet);
-        $this->assertStringContainsString('- It cannot continue a failed run from the step that failed; you run it again.', $yet);
-        $this->assertStringContainsString('- It ships one tool, which reads a feed; other tools are your application\'s own code.', $yet);
+        $this->assertStringContainsString('- It does not switch to another provider when one fails. If you set a breaker, it pauses the flow after repeated failures.', $yet);
+        $this->assertStringContainsString('- A failed run cannot continue from the step that failed. You run it again.', $yet);
+        $this->assertStringContainsString('- It comes with one tool, which reads a feed. Any other tool is code you write in your application.', $yet);
         $this->assertStringContainsString('(https://github.com/neuromomentum-ai/plexus/issues)', $yet);
         // Fails without: the roadmap's own word on the order of work, and the four things on it the list names.
         $this->assertStringContainsString('the order of the work can change with what people ask for.', $yet);
@@ -4342,13 +4343,14 @@ class DocumentationTest extends TestCase
         $quick = $this->between('## Quick start', "\n## ");
         $refusal = 'A version that calls a model needs a passed evaluation.';
         $this->assertStringContainsString("'{$refusal}'", (string) file_get_contents(__DIR__.'/../../src/Models/Version.php'));
-        $this->assertStringContainsString("The second command refuses with \"{$refusal}\" Nothing is called and no key is needed for it.", $quick);
+        $this->assertStringContainsString("The second command refuses with \"{$refusal}\" It calls no model and needs no key.", $quick);
         // Fails without: what a reader with a key meets: which provider's key, the question before it spends, how much it runs, and a gate that may fail.
         $this->assertStringContainsString('put a key for `laravel/ai`\'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env` and run `php artisan plexus:eval decide 1`.', $quick);
         $this->assertSame('openai', (require __DIR__.'/../../vendor/laravel/ai/config/ai.php')['default'] ?? null);
         $example = json_decode((string) file_get_contents(__DIR__.'/../../examples/decide.json'), true);
         $this->assertSame([3, 4], [$example['cases']['runs'], count($example['cases']['cases'])]);
-        $this->assertStringContainsString('It shows an estimate and asks before it spends: each of the four example questions, the flow\'s cases, is run three times.', $quick);
+        $this->assertStringContainsString('The command asks before it spends anything, but it cannot estimate the cost of a flow\'s first evaluation. If you agree, it runs each of the four example questions, the flow\'s cases, three times.', $quick);
+        $this->assertSame('unknown: this flow has not been evaluated before', Estimate::line(null));
         $this->assertStringContainsString('If the evaluation passes, `plexus:activate decide 1` goes through; if not, version 1 stays a draft.', $quick);
 
         // Fails without: the changelog's line for the shipped example (CHANGELOG.md)
@@ -4359,7 +4361,7 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the quick start as mockup P1 shapes it: the sentence that says no key is needed, then the three numbered steps with no prose between its two blocks (README.md)
         $quick = $this->between('## Quick start', "\n## ");
-        $this->assertStringStartsWith("## Quick start\n\nA flow that answers with fixed text, so no model is called and no key is needed. Five minutes from here to a run on the screen.\n\n<!-- sample: quick-start-gate -->\n```php\n", $quick);
+        $this->assertStringStartsWith("## Quick start\n\nIt takes about five minutes to see your first run. This flow answers with fixed text, so no model is called and no key is needed.\n\n<!-- sample: quick-start-gate -->\n```php\n", $quick);
 
         $samples = $this->markedIn('sample', ['README.md' => $this->page('README.md')]);
         $this->assertStringContainsString("\n// 1. app/Providers/AppServiceProvider.php: who may open the dashboard\n", $samples['quick-start-gate'][1]);
@@ -4368,10 +4370,10 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString(");\n```\n\n<!-- sample: quick-start -->\n```bash\n# 2. ", $quick);
 
         // Fails without: the sentence after the steps saying where step 1's two lines go, which the comment in the block is too short to say.
-        $this->assertStringContainsString('In step 1 the `use` line goes at the top of the file and the `Gate::define` line inside `boot()`.', $quick);
+        $this->assertStringContainsString('the `use` line goes at the top of the file and the `Gate::define` line inside `boot()`.', $quick);
 
         // Fails without: the sentence saying step 1 can wait on one's own machine, which the page said before its steps were numbered.
-        $this->assertStringContainsString("```\n\nStep 1 can wait while you try Plexus on your own machine: in the `local` environment a gate your application has not defined lets everyone in. In step 1 the `use` line", $quick);
+        $this->assertStringContainsString("```\n\nYou can skip step 1 while you try Plexus on your own machine: in the `local` environment a gate your application has not defined lets everyone in. When you do add it, the `use` line", $quick);
     }
 
     public function test_getting_started_is_shaped_as_its_mockup()
@@ -4636,7 +4638,7 @@ class DocumentationTest extends TestCase
         // The sentence is the page's own, and the front page promises of this run only what it shows.
         $this->assertStringContainsString("'Nothing recorded.'", file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Run.vue'));
         $this->assertStringContainsString('a trigger and an output store null', $this->page('docs/reference/run-records.md'));
-        $this->assertStringContainsString('and its run under Runs, with its two steps and what each returned.', $this->between('## Quick start', "\n## "));
+        $this->assertStringContainsString('and its run is under Runs, with its two steps and what each returned.', $this->between('## Quick start', "\n## "));
         $this->assertStringNotContainsString("the demo's flow", $read);
     }
 }

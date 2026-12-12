@@ -1,10 +1,10 @@
 # A worked example
 
-This page shows one small flow from the file to a run: the flow file, importing it, and running it from the console and from PHP. Read it to see the parts of [the ideas](the-ideas.md) in a flow that works.
+This page takes one small flow from its file to a run, on the console and from PHP. It shows the parts from [the ideas](the-ideas.md) in a flow that works.
 
-## A worked example
+## The flow file
 
-This flow file is `tests/fixtures/decide.json`. It starts at a chat trigger and asks an agent to decide. Then it routes on the decision. A decline ends at an output node with fixed text. Anything else ends at an output node that passes the agent's text on.
+This flow file is `tests/fixtures/decide.json`. It starts at a chat trigger, asks an agent to decide, and routes on the decision. A decline ends at an output node with fixed text, and anything else ends at an output node that passes the agent's text on.
 
 <!-- file: tests/fixtures/decide.json -->
 ```json
@@ -48,6 +48,8 @@ This flow file is `tests/fixtures/decide.json`. It starts at a chat trigger and 
     }
 }
 ```
+
+## Import it and run it
 
 Import it as a draft from the console:
 
@@ -101,9 +103,9 @@ foreach ($second->steps as $step) {
 
 The caller and the tag are stored on the run. Without a version, `Plexus::run()` runs the flow's active one.
 
-### What it throws, and what it does not
+### Exceptions, failed runs and refused runs
 
-A flow is found by its slug exactly as stored, on every database. So `SUPPORT` does not find `support`, even where the collation ignores case.
+A flow is found by its slug exactly as stored, on every database: `SUPPORT` does not find `support`, even where the collation ignores case.
 
 Three exceptions are thrown before a run starts, all in `NeuroMomentum\Plexus\Exceptions`:
 

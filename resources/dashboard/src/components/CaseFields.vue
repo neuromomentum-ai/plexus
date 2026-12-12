@@ -3,13 +3,15 @@ import { nextTick, reactive, ref, toRaw, useId } from 'vue'
 import { newCheck, newExample, newTurn, setCheck, turnAsJson, turnAsText, type CaseForm, type CheckForm, type ExampleForm } from '../cases/form'
 import type { TryOutcome } from '../cases/outcome'
 import { CASES, optionHelp } from '../cases/page'
+import CaseApprovals from './CaseApprovals.vue'
 import FieldFaults from './FieldFaults.vue'
 import { borderOf } from './fields/style'
 
 /**
- * The fields of a case, as G2 draws them: its id and group, its turns, its checks with the options each asks for, and its
- * good and bad examples, each marked by the last try. The form is the page's, changed in place; the page says what the
- * server answered by field (`faults`, by the form's own paths) and the field's id (`idOf`), so its summary leads here.
+ * The fields of a case, as G2 draws them: its id and group, its turns, what the person answers when the flow's version
+ * asks one, its checks with the options each asks for, and its good and bad examples, each marked by the last try. The
+ * form is the page's, changed in place; the page says what the server answered by field (`faults`, by the form's own
+ * paths) and the field's id (`idOf`), so its summary leads here.
  * A field typed in again, or a row added, is told to the page (`typed`), and a row removed or a check chosen anew
  * (`moved`), whose places then move.
  */
@@ -207,6 +209,8 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
       <button type="button" :class="buttonClass" @click="addTurn">{{ CASES.addTurn }}</button>
     </div>
   </section>
+
+  <CaseApprovals v-if="form.approvals.nodes.length > 0" :form="form.approvals" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
 
   <section :aria-labelledby="`${ids}-checks`" :class="sectionClass">
     <div class="flex flex-col gap-1">

@@ -185,10 +185,11 @@ const JUDGE_FIELDS = ['model', 'instructions', 'asked', 'not_asked']
 const GROUP_FIELDS = ['name', 'kind', 'threshold']
 
 /**
- * The field a fault the server names stands under, by the form's own paths: a check as a whole leads to its choice, an
- * option the check does not ask for to "Its other options", an example's key the form does not show to "More of the
- * output", a model field of the judge to its other fields. Null for a fault of no field (the set, the stamp), said in the
- * summary alone. `requires` is what each check of the form asks for, by its place.
+ * The field a fault the server names stands under, by the form's own paths: a fault of the answers as a whole leads to
+ * their part, one of an answer to its row, a check as a whole to its choice, an option the check does not ask for to "Its
+ * other options", an example's key the form does not show to "More of the output", a model field of the judge to its other
+ * fields. Null for a fault of no field (the set, the stamp), said in the summary alone. `requires` is what each check of
+ * the form asks for, by its place.
  */
 export function fieldFor(path: string, requires: (at: number) => readonly string[] = () => []): string | null {
   const parts = path.split('.')
@@ -201,6 +202,8 @@ export function fieldFor(path: string, requires: (at: number) => readonly string
       return parts.length === 1 ? head : null
     case 'turns':
       return second === '' ? null : `turns.${second}`
+    case 'approvals':
+      return third === undefined ? 'approvals' : `approvals.${second}.${third}`
     case 'checks':
       if (second === '') {
         return null

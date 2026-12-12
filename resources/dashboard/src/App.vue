@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import WaitNotice from './components/WaitNotice.vue'
 import { config } from './config'
 import { frameOf, markOf } from './navigation'
+import { RUN_STATUS } from './runs/names'
+import { useWaitCount, useWaitPace } from './runs/waitCount'
+import { countLabel } from './runs/waits'
 
 const route = useRoute()
 
@@ -32,6 +36,30 @@ const sections = [
  * canvas, a flow's conversation), with one underline: as the current page on its own, as the current place under it.
  */
 const marked = (to: string) => markOf(route.path, to)
+
+// How many runs wait for a person, read at each page opened and every 30 seconds, and the waits to tell of: a run's own
+// page shows what it waits for, so a wait is not told of there, nor once that page has been opened.
+const { count, fresh, refresh, seen, lookAt } = useWaitCount()
+useWaitPace()
+watch(() => (route.name === 'run' ? Number(route.params.id) : null), lookAt, { immediate: true })
+watch(() => route.path, () => void refresh(), { immediate: true })
+
+// The count's link goes when nothing waits any more: the Runs link beside it takes the focus it had.
+const countLink = ref<HTMLElement[]>([])
+watch(count, async (now) => {
+  const link = countLink.value[0]
+
+  if (now || link === undefined || link !== document.activeElement) {
+    return
+  }
+
+  const runs = link.previousElementSibling
+  await nextTick()
+
+  if (runs instanceof HTMLElement) {
+    runs.focus({ preventScroll: true })
+  }
+})
 </script>
 
 <template>
@@ -68,17 +96,30 @@ const marked = (to: string) => markOf(route.path, to)
           </a>
         </div>
         <nav aria-label="Sections" class="-mx-2 flex flex-wrap gap-x-0.5 sm:mx-0 sm:gap-1 sm:self-stretch">
-          <RouterLink v-for="item in sections" :key="item.to" v-slot="{ href, navigate }" :to="item.to" custom>
-            <a
-              :href="href"
-              :aria-current="marked(item.to)"
-              class="flex min-h-11 items-center px-2 no-underline sm:min-h-12 md:px-3"
-              :class="marked(item.to) ? 'font-semibold text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-muted'"
-              @click="navigate"
-            >
-              {{ item.label }}
-            </a>
-          </RouterLink>
+          <div v-for="item in sections" :key="item.to" class="flex">
+            <RouterLink v-slot="{ href, navigate }" :to="item.to" custom>
+              <a
+                :href="href"
+                :aria-current="marked(item.to)"
+                class="flex min-h-11 items-center no-underline sm:min-h-12"
+                :class="[
+                  marked(item.to) ? 'font-semibold text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-muted',
+                  item.to === '/runs' && count ? 'pl-2 pr-1.5 md:pl-3' : 'px-2 md:px-3',
+                ]"
+                @click="navigate"
+              >
+                {{ item.label }}
+              </a>
+            </RouterLink>
+            <!-- Pressed over the whole height of the head's links; the pill is what is seen. -->
+            <RouterLink v-if="item.to === '/runs' && count" v-slot="{ href, navigate }" :to="{ name: 'runs', query: { status: RUN_STATUS.waiting } }" custom>
+              <a ref="countLink" :href="href" :aria-label="countLabel(count)" class="flex min-h-11 items-center pl-0.5 pr-1.5 no-underline sm:min-h-12" @click="navigate">
+                <span class="box-border flex h-[22px] min-w-[22px] items-center justify-center rounded-full border border-warn-ink bg-wait-tint px-[7px] text-xs font-semibold text-warn-ink">
+                  {{ count.toLocaleString('en-US') }}
+                </span>
+              </a>
+            </RouterLink>
+          </div>
         </nav>
         <a v-if="back" :href="back.url" class="hidden min-h-12 min-w-0 items-center gap-1.5 text-muted no-underline hover:text-ink sm:ml-auto sm:flex">
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
@@ -94,5 +135,7 @@ const marked = (to: string) => markOf(route.path, to)
     >
       <RouterView />
     </main>
+    <!-- At the left on the canvas, whose panel of the chosen node is the column at the right. -->
+    <WaitNotice :waits="fresh" :left="full" @seen="seen" />
   </div>
 </template>

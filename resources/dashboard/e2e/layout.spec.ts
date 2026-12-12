@@ -58,6 +58,22 @@ async function openAgent(page: Page): Promise<void> {
   await expect(page.getByRole('complementary').getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
 }
 
+/** Opens the canvas of `reviewed` and chooses its approval, as openAgent() chooses an agent. */
+async function openApproval(page: Page): Promise<void> {
+  await page.goto('/plexus/flows/reviewed/versions/1')
+  const list = page.getByRole('button', { name: 'review Approval' })
+  const card = page.locator('.vue-flow__node[data-id="review"]')
+  await expect(list.or(card)).toBeVisible()
+  if (await list.isVisible()) {
+    await list.click()
+  } else {
+    // The drawing is narrower beside the list of types and the panel: the whole graph is one press away.
+    await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view', exact: true }).click()
+    await card.click()
+  }
+  await expect(page.getByRole('complementary').getByRole('heading', { name: 'review', level: 2 })).toBeVisible()
+}
+
 interface Shown {
   name: string
   open: (page: Page) => Promise<void>
@@ -128,6 +144,10 @@ const PAGES: Shown[] = [
       // A phone opens the list, anything wider the drawing.
       await expect(page.getByRole('button', { name: 'Show as a drawing' }).or(page.locator('.vue-flow__node[data-id="decide"]'))).toBeVisible()
     },
+  },
+  {
+    name: 'the canvas of a flow that waits, with its approval chosen',
+    open: openApproval,
   },
   {
     name: 'Runs',
@@ -453,6 +473,20 @@ for (const width of SIDEWAYS_WIDTHS) {
         const skills = page.getByRole('complementary').getByRole('group', { name: 'Skills', exact: true })
         await expect(skills).toBeVisible()
         await skills.scrollIntoViewIfNeeded()
+        expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
+      })
+
+      // Fails without: the panel of the approval's form kept to its column beside the list of types.
+      test("the canvas of a flow that waits, with the approval's form open, does not scroll sideways", async ({ page }) => {
+        await openApproval(page)
+        await expect(page.getByRole('complementary').getByLabel('Question', { exact: true })).toBeVisible()
+        expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
+      })
+
+      // Fails without: the part of the case's form that says what the person answers, drawn inside the page's width.
+      test('the case of a flow that waits does not scroll sideways', async ({ page }) => {
+        await page.goto('/plexus/flows/reviewed/cases/published-at-the-second-draft')
+        await expect(page.getByRole('heading', { name: 'What the person answers', exact: true })).toBeVisible()
         expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
       })
 

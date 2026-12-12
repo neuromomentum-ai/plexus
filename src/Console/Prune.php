@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Console;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Events\RunEnded;
@@ -17,7 +18,9 @@ use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
@@ -64,20 +67,57 @@ class Prune extends Command
     /** Closes the runs left running, and says how many. */
     private function closeAbandonedRuns(bool $queued): void
     {
+        // Only a database that has run the waits' migration can hold a run taken on after a wait.
+        $waits = Wait::migrated();
         // First, so that a run abandoned long ago is closed and then, if old enough, deleted in the same sweep.
         $abandoned = Run::query()
             ->abandoned()
             ->when($queued, fn ($query) => $query->whereNull('queued_at'))
+            ->when($waits, fn ($query) => $query->whereNull('resumed_at'))
             ->update(Run::abandonedEnding());
-        if ($queued) {
-            // What a queue made is closed one by one: whoever's write ends the row raises the event, and a job that
-            // ends it first is left its ending.
+        if ($queued || $waits) {
+            // What a queue made, and what was taken on after a wait, is closed one by one: whoever's write ends the row
+            // raises the event, and a job that ends it first is left its ending.
             $abandoned += $this->sweep(
-                Run::query()->abandoned()->whereNotNull('queued_at'),
-                fn (Run $run) => $run->close(Run::abandonedEnding(), RunStatus::RUNNING),
+                Run::query()->abandoned()->where(fn ($made) => $made
+                    ->when($queued, fn ($query) => $query->whereNotNull('queued_at'))
+                    ->when($waits, fn ($query) => $query->orWhereNotNull('resumed_at'))),
+                function (Run $run) use ($waits): bool {
+                    if (! $run->close(Run::abandonedEnding(), RunStatus::RUNNING)) {
+                        return false;
+                    }
+                    if ($waits && $run->resumed_at !== null) {
+                        $this->closeWaitingStep($run);
+                    }
+
+                    return true;
+                },
             );
         }
         $this->line("Marked {$abandoned} abandoned run(s).");
+    }
+
+    /**
+     * Closes, with the run's ending, the step a run taken on after a wait and closed as abandoned left open at its
+     * latest wait (a step already completed is left as it is), then clears that wait's snapshot: the step first, since
+     * it reads its time from the snapshot, so a failed run holds no open step. A run with no wait is left as it is. A
+     * wait that cannot be read, or a snapshot that cannot be cleared, is reported: the run has ended, and its event is
+     * still to be raised.
+     */
+    private function closeWaitingStep(Run $run): void
+    {
+        try {
+            $wait = Wait::query()->useWritePdo()->where('run_id', $run->getKey())->orderByDesc('id')->first();
+            if ($wait === null) {
+                return;
+            }
+
+            $interpreter = app(Interpreter::class);
+            $interpreter->closeWaitingStep($wait, $run->error, $run->failure);
+            $interpreter->clearSnapshot($wait);
+        } catch (\Throwable $error) {
+            report($error);
+        }
     }
 
     /** Closes the queued runs no job came for, or says the sweep is left out until the migrations are run. */
@@ -120,18 +160,35 @@ class Prune extends Command
         return now()->subDays($days);
     }
 
-    /** Deletes the runs older than the line with their steps and messages; returns the messages deleted with them. */
+    /**
+     * Deletes the runs older than the line with their steps, waits and messages; returns the messages deleted with them.
+     * A run that waits is kept at any age, one taken on after a wait goes only once that too is older than the line,
+     * and one stopped (only a run that waits is stopped) only once its stop, its finished_at, is: the stop writes it on
+     * the run's own row, in the transaction that ends the run, where the wait's answered_at is an answer's time when
+     * the run was stopped after an answer.
+     */
     private function deleteRuns(CarbonInterface $line): int
     {
-        // Steps and messages go first, a chunk of runs at a time, because a database may have no cascading foreign
+        // Only a database that has run the waits' migration holds a run that waits, a wait, or a run taken on after one.
+        $waits = Wait::migrated();
+        // Steps, waits and messages go first, a chunk of runs at a time, because a database may have no cascading foreign
         // key. A run's messages go by the run, not by their own time, so its question and its answer go together.
         $runs = 0;
         $undigested = 0;
         $messages = 0;
         do {
-            $ids = Run::query()->where('started_at', '<', $line)->limit(self::CHUNK)->pluck('id');
+            // Measured on MariaDB 11.4, 6000 runs: a full scan (type ALL), where the start alone scanned the (flow_id, started_at) index only; both estimate every row, read once a day, off the chat path.
+            $ids = Run::query()
+                ->where('started_at', '<', $line)
+                ->when($waits, fn ($query) => $query->where('status', '!=', RunStatus::WAITING)
+                    ->where(fn ($taken) => $taken->whereNull('resumed_at')->orWhere('resumed_at', '<', $line))
+                    ->where(fn ($stopped) => $stopped->whereNull('failure')->orWhere('failure', '!=', RunFailure::STOPPED)->orWhere('finished_at', '<', $line)))
+                ->limit(self::CHUNK)->pluck('id');
             $undigested += Run::query()->whereIn('id', $ids)->undigested()->count();
             Step::query()->whereIn('run_id', $ids)->delete();
+            if ($waits) {
+                Wait::query()->whereIn('run_id', $ids)->delete();
+            }
             $messages += Message::query()->whereIn('run_id', $ids)->delete();
             $runs += Run::query()->whereIn('id', $ids)->delete();
         } while ($ids->isNotEmpty());

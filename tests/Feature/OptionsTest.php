@@ -29,6 +29,7 @@ class OptionsTest extends TestCase
         'retention_days' => 30,
         'abandoned_minutes' => 20,
         'digest.to' => 'ops@example.com',
+        'waits.to' => 'editor@example.com',
     ];
 
     // Fails without: return $row === null ? config("plexus.{$key}") : $row->value; (Options::get, the config's side)
@@ -65,6 +66,22 @@ class OptionsTest extends TestCase
         $this->assertSame('2026-12-07 09:30:00', $source['at']->format('Y-m-d H:i:s'));
         $this->assertNull($source['actor']);
         $this->assertSame('ada@example.com', $options->source('digest.to')['actor']);
+    }
+
+    // Fails without: Options::addresses() reading a text or a list, trimmed, with the empty dropped.
+    public function test_addresses_reads_a_text_or_a_list_and_drops_the_empty()
+    {
+        $options = $this->app->make(Options::class);
+        $read = function (mixed $value) use ($options) {
+            config(['plexus.waits.to' => $value]);
+
+            return $options->addresses('waits.to');
+        };
+
+        $this->assertSame(['a@x.io', 'b@x.io'], $read('a@x.io, ,b@x.io'));
+        $this->assertSame(['a@x.io', 'b@x.io'], $read(['a@x.io', ' b@x.io ']));
+        $this->assertSame([], $read(null));
+        $this->assertSame([], $read(5));
     }
 
     // Fails without: if (! in_array($key, self::OVERRIDABLE, true)) { throw new \InvalidArgumentException(...); } (Options::row)

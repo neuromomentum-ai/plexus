@@ -21,11 +21,13 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class FlowsEndpointTest extends TestCase
 {
+    use ApprovalFlow;
     use RefreshDatabase;
     use WatchesTheLibrary;
 
@@ -167,7 +169,7 @@ class FlowsEndpointTest extends TestCase
             $decide['latest_version'],
         );
         $this->assertSame(1, $decide['versions']);
-        $this->assertSame(['total' => 1, 'failed' => 0, 'by_trigger' => ['evaluation' => 1]], $decide['runs']);
+        $this->assertSame(['total' => 1, 'failed' => 0, 'waiting' => 0, 'by_trigger' => ['evaluation' => 1]], $decide['runs']);
         $this->assertSame(35, $decide['time_limit']);
         $this->assertSameStored(['day' => 5, 'month' => 100, 'usd_rate' => 2, 'currency' => 'EUR'], $decide['budget']);
         $this->assertSame(['count' => count($this->cases()['cases']), 'runs' => 3, 'readable' => true], $decide['cases']);
@@ -203,7 +205,7 @@ class FlowsEndpointTest extends TestCase
 
         $this->assertSame([
             'slug' => 'empty', 'name' => 'Empty', 'active_version' => null, 'latest_version' => null, 'versions' => 0,
-            'runs' => ['total' => 0, 'failed' => 0, 'by_trigger' => []],
+            'runs' => ['total' => 0, 'failed' => 0, 'waiting' => 0, 'by_trigger' => []],
             'time_limit' => null, 'budget' => null, 'cases' => null, 'last_evaluated' => null, 'unattended_unwell' => 0,
         ], $response->json('flows.0'));
         $this->assertStringContainsString('"by_trigger":{}', $response->getContent());
@@ -219,7 +221,7 @@ class FlowsEndpointTest extends TestCase
 
         $runs = $this->getJson('/plexus/api/flows/decide')->assertOk()->json('flow.runs');
 
-        $this->assertSame(['total' => 6, 'failed' => 3, 'by_trigger' => ['api' => 1, 'chat' => 3, 'evaluation' => 2]], $runs);
+        $this->assertSame(['total' => 6, 'failed' => 3, 'waiting' => 0, 'by_trigger' => ['api' => 1, 'chat' => 3, 'evaluation' => 2]], $runs);
     }
 
     public function test_a_flow_counts_a_waiting_run_and_a_stored_refusal_as_runs_none_of_them_failed(): void
@@ -230,7 +232,7 @@ class FlowsEndpointTest extends TestCase
         $this->addRun($flow, $version, 'manual', 'queued');
         $this->addRun($flow, $version, 'schedule', 'refused');
 
-        $expected = ['total' => 2, 'failed' => 0, 'by_trigger' => ['manual' => 1, 'schedule' => 1]];
+        $expected = ['total' => 2, 'failed' => 0, 'waiting' => 0, 'by_trigger' => ['manual' => 1, 'schedule' => 1]];
         $listed = collect($this->getJson('/plexus/api/flows')->assertOk()->json('flows'))->firstWhere('slug', 'decide');
         $this->assertSame($expected, $listed['runs']);
         $this->assertSame($expected, $this->getJson('/plexus/api/flows/decide')->assertOk()->json('flow.runs'));
@@ -244,7 +246,23 @@ class FlowsEndpointTest extends TestCase
 
         $runs = $this->getJson('/plexus/api/flows/decide')->assertOk()->json('flow.runs');
 
-        $this->assertSame(['total' => 1, 'failed' => 0, 'by_trigger' => ['webhook' => 1]], $runs);
+        $this->assertSame(['total' => 1, 'failed' => 0, 'waiting' => 0, 'by_trigger' => ['webhook' => 1]], $runs);
+    }
+
+    // Fails without: FlowResource::runs()'s sum of the waiting status beside the failed one.
+    public function test_a_flows_runs_count_those_that_wait(): void
+    {
+        $this->news();
+        $this->fake($this->drafted('Draft one.'));
+        $this->assertSame('waiting', $this->app->make(Plexus::class)->run('news', ['text' => 'Hi'])->status);
+        $this->addRun($this->flow, $this->version, 'manual', 'done');
+
+        $listed = collect($this->getJson('/plexus/api/flows')->assertOk()->json('flows'))->firstWhere('slug', 'news');
+        $shown = $this->getJson('/plexus/api/flows/news')->assertOk()->json('flow.runs');
+
+        foreach ([$listed['runs'], $shown] as $runs) {
+            $this->assertSame([2, 0, 1], [$runs['total'], $runs['failed'], $runs['waiting']]);
+        }
     }
 
     /** The queries that count a flow's runs: a count that names the failed status or triggered_by, and no bound on started_at (the unattended count has one). */
@@ -322,9 +340,9 @@ class FlowsEndpointTest extends TestCase
         }
 
         $expected = [
-            'decide' => ['total' => 4, 'failed' => 2, 'by_trigger' => ['api' => 1, 'chat' => 2, 'schedule' => 1]],
-            'other' => ['total' => 2, 'failed' => 1, 'by_trigger' => ['chat' => 1, 'webhook' => 1]],
-            'quiet' => ['total' => 0, 'failed' => 0, 'by_trigger' => []],
+            'decide' => ['total' => 4, 'failed' => 2, 'waiting' => 0, 'by_trigger' => ['api' => 1, 'chat' => 2, 'schedule' => 1]],
+            'other' => ['total' => 2, 'failed' => 1, 'waiting' => 0, 'by_trigger' => ['chat' => 1, 'webhook' => 1]],
+            'quiet' => ['total' => 0, 'failed' => 0, 'waiting' => 0, 'by_trigger' => []],
         ];
         $response = $this->getJson('/plexus/api/flows')->assertOk();
         $listed = collect($response->json('flows'))->keyBy('slug');

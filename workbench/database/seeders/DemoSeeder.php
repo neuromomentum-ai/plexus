@@ -208,6 +208,8 @@ class DemoSeeder extends Seeder
         $this->cased($plexus, (new Flow)->getConnection());
 
         $this->checked($plexus);
+
+        $this->waited($plexus);
     }
 
     /**
@@ -295,6 +297,64 @@ class DemoSeeder extends Seeder
                 ['from' => 'check', 'port' => 'exhausted', 'to' => 'held'],
             ]],
         ]]);
+    }
+
+    /**
+     * The flows `reviewed` and `paused`, which the browser tests of waiting (resources/dashboard/e2e/waiting.spec.ts) use
+     * on a demo of their own, and no other test names; seeded last, so that every id seeded before them stays what it was.
+     * Neither has a run, so no list of runs and no count of them changes. Each is active at version 1 and has its
+     * positions, so that opening a canvas writes nothing. `draft` is a tool: an approval alone calls no model, so Run now
+     * plays the version on the queue without an evaluation. `reviewed` has a case that says what the person answers.
+     */
+    private function waited(Plexus $plexus): void
+    {
+        $reviewed = $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'reviewed', 'name' => 'Waiting news'], 'version' => [
+            'note' => 'Drafts the news and waits for a person to publish it.',
+            'graph' => ['schema' => 1, 'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.manual', 'position' => ['x' => 0, 'y' => 120]],
+                ['id' => 'draft', 'type' => 'tool', 'position' => ['x' => 320, 'y' => 120], 'config' => ['tool' => 'send_message', 'arguments' => ['text' => 'Draft.']]],
+                ['id' => 'review', 'type' => 'approval', 'position' => ['x' => 640, 'y' => 120], 'config' => [
+                    'question' => 'Publish this?',
+                    'show' => 'Runs can now wait for a person. Plexus 0.4.0 adds an approval node: a flow stops, shows what it drafted, and goes on when someone answers yes or no. A no sends the draft back with a note that says what should change.',
+                ]],
+                ['id' => 'published', 'type' => 'output', 'position' => ['x' => 960, 'y' => 0], 'config' => ['text' => 'Published.']],
+                ['id' => 'unanswered', 'type' => 'output', 'position' => ['x' => 960, 'y' => 160], 'config' => ['text' => 'Not answered.']],
+                ['id' => 'dropped', 'type' => 'output', 'position' => ['x' => 960, 'y' => 320], 'config' => ['text' => 'Dropped.']],
+            ], 'edges' => [
+                ['from' => 'start', 'port' => 'out', 'to' => 'draft'],
+                ['from' => 'draft', 'port' => 'out', 'to' => 'review'],
+                ['from' => 'review', 'port' => 'yes', 'to' => 'published'],
+                ['from' => 'review', 'port' => 'no', 'to' => 'draft'],
+                ['from' => 'review', 'port' => 'none', 'to' => 'unanswered'],
+                ['from' => 'review', 'port' => 'exhausted', 'to' => 'dropped'],
+            ]],
+        ]]);
+        Version::findOrFail($reviewed->getKey())->activate();
+
+        $plexus->cases('reviewed', [
+            'runs' => 1,
+            'groups' => ['publishing' => ['kind' => 'quality', 'threshold' => 0.9]],
+            'cases' => [
+                ['id' => 'published-at-the-second-draft', 'group' => 'publishing', 'turns' => ['Draft the news.'],
+                    'approvals' => ['review' => [['answer' => 'no', 'note' => 'Shorter.'], ['answer' => 'yes']]],
+                    'checks' => [['use' => 'ends_at', 'node' => 'published']],
+                    'good' => [['text' => 'Published.', 'fixed' => true, 'ended_at' => 'published']],
+                    'bad' => [['text' => 'Dropped.', 'fixed' => true, 'ended_at' => 'dropped']]],
+            ],
+        ]);
+
+        $paused = $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'paused', 'name' => 'Waiting time'], 'version' => [
+            'note' => 'Waits two days, then says it is done.',
+            'graph' => ['schema' => 1, 'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.manual', 'position' => ['x' => 0, 'y' => 80]],
+                ['id' => 'wait', 'type' => 'delay', 'position' => ['x' => 320, 'y' => 80], 'config' => ['for' => '2 days']],
+                ['id' => 'done', 'type' => 'output', 'position' => ['x' => 640, 'y' => 80], 'config' => ['text' => 'Done.']],
+            ], 'edges' => [
+                ['from' => 'start', 'port' => 'out', 'to' => 'wait'],
+                ['from' => 'wait', 'port' => 'out', 'to' => 'done'],
+            ]],
+        ]]);
+        Version::findOrFail($paused->getKey())->activate();
     }
 
     /**

@@ -13,3 +13,6 @@
 /.gitignore export-ignore
 /testbench.yaml export-ignore
 /workbench export-ignore
+/.claude export-ignore
+/.mcp.json export-ignore
+/CLAUDE.md export-ignore

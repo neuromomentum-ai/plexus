@@ -4,7 +4,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 // The application's settings, as the mockups of row J draw them: the page (J1), the dialog of a model (J2), the changes
 // (J3) and the page at the width of a phone (J4). They read the demo (workbench/app/Providers/DemoServiceProvider.php),
 // which has no row in the settings' tables when it is seeded: every value is config/plexus.php's (runs kept 90 days, a
-// run abandoned after 15 minutes, no ceiling for evaluations and no digest), the catalog is the three models the demo
+// run abandoned after 15 minutes, no ceiling for evaluations, no digest and nobody mailed of a wait), the catalog is the three models the demo
 // prices in plexus.prices (demo-agent, demo-judge and demo-model, listed by id) beside the models Plexus brings, and
 // the providers are those of laravel/ai's
 // config/ai.php, none with a key. The demo allows configurePlexus unless a request carries the viewer's header below.
@@ -26,6 +26,7 @@ const PUT = /\/plexus\/api\/settings$/
 const READ_ONLY = 'You may read these settings; changing them is for one the configurePlexus gate allows.'
 const STALE = 'These settings were saved after you opened them: read them again.'
 const KEPT = 'Runs are kept, days'
+const WAITS = 'A wait for a person is mailed to'
 const STEPS = 'The most steps a run may take'
 const NAMED = `${MODEL} is named by decide v2 (answer) and decide's case set: it can only be turned off.`
 
@@ -196,7 +197,7 @@ test.describe('the page', () => {
     await expect(besideField(page, KEPT).getByRole('button')).toHaveCount(0)
     await expect(field(page, 'The most a model call may send, in bytes')).toHaveValue('1048576')
     await expect(field(page, 'The most a model call may send, in bytes')).toHaveAccessibleDescription(/^1 MiB\. /)
-    for (const name of ['Evaluations may spend a month, USD', 'The weekly digest goes to']) {
+    for (const name of ['Evaluations may spend a month, USD', 'The weekly digest goes to', WAITS]) {
       await expect(field(page, name), name).toHaveValue('')
       await expect(besideField(page, name).getByText('Off in config/plexus.php', { exact: true }), name).toBeVisible()
     }
@@ -258,6 +259,32 @@ test.describe('the values', () => {
     await expect(saves.nth(1).getByRole('row').nth(1).getByRole('cell')).toHaveText(['Runs are kept', 'config', '120'])
     await expect(page.getByText('Fifty to a page. A change is never pruned.', { exact: true })).toBeVisible()
     await scan(page)
+  })
+
+  // Fails without: the field for who is mailed of a wait, its way back, or the server's sentence under it.
+  test('who is mailed of a wait is saved and read again, goes back to config off, and a word that is no address is refused under its field', async ({ page }) => {
+    await page.setExtraHTTPHeaders(NAME)
+    await opened(page)
+
+    await field(page, WAITS).fill('nope')
+    await saveOf(page).click()
+    await expect(field(page, WAITS)).toHaveAttribute('aria-invalid', 'true')
+    await expect(field(page, WAITS)).toHaveAccessibleDescription(/A wait for a person is mailed to must be one or more e-mail addresses, parted by commas\./)
+    await expect(page.getByRole('alert')).toContainText('The settings have problems.')
+
+    await field(page, WAITS).fill('editor@example.com, chief@example.com')
+    await saveOf(page).click()
+    await expect(savedOf(page)).toBeVisible()
+    await page.reload()
+    await expect(field(page, WAITS)).toHaveValue('editor@example.com, chief@example.com')
+    await expect(field(page, WAITS)).toHaveAccessibleDescription(/The mail holds the text the person is asked about\./)
+    await expect(besideField(page, WAITS).getByText(/^Set here · \d{1,2} [A-Z][a-z]{2}$/)).toBeVisible()
+    await scan(page)
+
+    await besideField(page, WAITS).getByRole('button', { name: 'Back to config (off in config/plexus.php)', exact: true }).click()
+    await saveOf(page).click()
+    await expect(savedOf(page)).toBeVisible()
+    expect((await read(page.request)).values['waits.to']).toMatchObject({ value: null, from: 'config' })
   })
 
   test('a zero is refused under its field as turning the value off, and nothing is stored', async ({ page }) => {
@@ -419,6 +446,7 @@ for (const width of [375, 768, 2560]) {
       await expect(dialogOf(page)).toBeHidden()
 
       await field(page, STEPS).fill('0')
+      await field(page, WAITS).fill('nope')
       await saveOf(page).click()
       await expect(page.getByRole('alert')).toBeVisible()
       expect(await sideways(page), 'a refused save').toBeLessThanOrEqual(0)

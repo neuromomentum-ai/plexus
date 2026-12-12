@@ -2,12 +2,20 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Illuminate\Cache\Events\RetrievingKey;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Models\Evaluation;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\WithoutCopiesMigration;
+use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\VersionCopies;
 
@@ -15,6 +23,7 @@ class SchemaTest extends TestCase
 {
     use RefreshDatabase;
     use WithoutCopiesMigration;
+    use WithoutWaitsMigration;
 
     /** @return list<array{list<string>, bool}> each index of the table as its columns and whether it is unique */
     private function indexes(string $table): array
@@ -697,7 +706,7 @@ class SchemaTest extends TestCase
         $source = file_get_contents($path);
         $mine = ['plexus_options', 'plexus_catalog_models', 'plexus_option_changes'];
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && ! in_array($name, $mine, true))->sort()->values()->all();
-        $this->assertCount(17, $others);
+        $this->assertCount(18, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -763,7 +772,7 @@ class SchemaTest extends TestCase
         $migration = require $path;
         $source = file_get_contents($path);
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_version_copies')->sort()->values()->all();
-        $this->assertCount(19, $others);
+        $this->assertCount(20, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -866,6 +875,229 @@ class SchemaTest extends TestCase
                 $migration->up();
             }
             DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+    }
+
+    // Fails without: the migration 2026_12_11_000001_create_plexus_waits_and_add_resumed_at_to_plexus_runs, and its index (resumed_at, answer)
+    public function test_a_wait_has_its_table_and_a_run_its_three_columns()
+    {
+        $this->assertTrue(Schema::hasColumns('plexus_waits', [
+            'id', 'run_id', 'flow_id', 'node_id', 'step', 'kind', 'round', 'shown', 'due_at', 'context', 'answer', 'note',
+            'answered_by', 'answered_at', 'dispatched_at', 'resumed_at',
+        ]));
+        $indexes = $this->indexes('plexus_waits');
+        $this->assertContains([['run_id'], false], $indexes);
+        $this->assertContains([['answer', 'due_at'], false], $indexes);
+        $this->assertContains([['flow_id', 'answer'], false], $indexes);
+        // The tick's answered half and the budget's waits taken on since a moment (measured on MariaDB 11.4).
+        $this->assertContains([['resumed_at', 'answer'], false], $indexes);
+        foreach (Schema::getIndexes('plexus_waits') as $index) {
+            $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+        }
+
+        // A wait goes with its run and with its flow.
+        $keys = array_map(fn (array $key) => [$key['columns'], preg_replace('/^.*\./', '', $key['foreign_table']), strtolower($key['on_delete'])], Schema::getForeignKeys('plexus_waits'));
+        sort($keys);
+        $this->assertSame([[['flow_id'], 'plexus_flows', 'cascade'], [['run_id'], 'plexus_runs', 'cascade']], $keys);
+
+        $this->assertTrue(Schema::hasColumns('plexus_runs', ['resumed_at', 'origin_run_id', 'origin_depth']));
+    }
+
+    // Fails without: the waits migration's up() adding its table and its three columns over a run that exists and only what a killed start left missing; its down() dropping them, and dropping only the columns that are there when run again or over one column left; and Wait::migrated() asking the schema once the helper forgot the table seen
+    public function test_the_waits_migration_runs_over_a_database_that_holds_runs()
+    {
+        // Seen once, so remembered: inside the helper it is false only if the helper forgets it.
+        $this->assertTrue(Wait::migrated());
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        [$gone, $inside, $before, $after, $left, $half] = $this->withoutWaitsMigration(function () use ($version) {
+            $gone = [Schema::hasTable('plexus_waits'), Schema::hasColumn('plexus_runs', 'resumed_at'), Schema::hasColumn('plexus_runs', 'origin_run_id'), Schema::hasColumn('plexus_runs', 'origin_depth')];
+            $inside = Wait::migrated();
+            $id = DB::table('plexus_runs')->insertGetId([
+                'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'manual',
+                'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => now(),
+            ]);
+            $columns = Schema::getColumnListing('plexus_runs');
+            $before = (array) DB::table('plexus_runs')->where('id', $id)->first($columns);
+
+            $this->waitsMigration()->up();
+            // As a start killed after the first column leaves it: run again, and once more over the whole.
+            Schema::drop('plexus_waits');
+            Schema::table('plexus_runs', fn ($table) => $table->dropColumn(['origin_run_id', 'origin_depth']));
+            $this->waitsMigration()->up();
+            $this->waitsMigration()->up();
+
+            $after = (array) DB::table('plexus_runs')->where('id', $id)->first([...$columns, 'resumed_at', 'origin_run_id', 'origin_depth']);
+
+            // A rollback drops them all, and a second finds nothing to drop and says nothing.
+            $this->waitsMigration()->down();
+            $this->waitsMigration()->down();
+            $left = [Schema::hasTable('plexus_waits'), Schema::hasColumn('plexus_runs', 'resumed_at'), Schema::hasColumn('plexus_runs', 'origin_run_id'), Schema::hasColumn('plexus_runs', 'origin_depth')];
+            // Over one of the three columns left and the other two gone, it drops that one.
+            Schema::table('plexus_runs', fn ($table) => $table->unsignedSmallInteger('origin_depth')->default(0));
+            $this->waitsMigration()->down();
+            $half = Schema::hasColumn('plexus_runs', 'origin_depth');
+
+            return [$gone, $inside, $before, $after, $left, $half];
+        });
+
+        $this->assertSame([false, false, false, false], $gone);
+        $this->assertFalse($inside);
+        $this->assertNull($after['resumed_at']);
+        $this->assertNull($after['origin_run_id']);
+        $this->assertSame('0', (string) $after['origin_depth']);
+        unset($after['resumed_at'], $after['origin_run_id'], $after['origin_depth']);
+        $this->assertSame($before, $after);
+        $this->assertSame([false, false, false, false], $left);
+        $this->assertFalse($half);
+        $this->assertTrue(Schema::hasTable('plexus_waits'));
+        $this->assertTrue(Schema::hasColumns('plexus_runs', ['resumed_at', 'origin_run_id', 'origin_depth']));
+        $this->assertTrue(Wait::migrated());
+    }
+
+    // Fails without: each foreign key and each index of plexus_waits asked for on its own, the index by its name (MariaDB and MySQL make one of their own for a key)
+    public function test_the_waits_migration_run_again_after_a_kill_adds_the_keys_and_indexes_that_are_missing()
+    {
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        [$whole, $bare, $fromBare, $some, $fromSome, $kept, $row, $again] = $this->withoutWaitsMigration(function () use ($version) {
+            $shape = fn () => [
+                collect(Schema::getIndexes('plexus_waits'))->sortBy('name')->map(fn (array $index) => [$index['name'], $index['columns'], $index['unique']])->values()->all(),
+                collect(Schema::getForeignKeys('plexus_waits'))->sortBy('columns')->map(fn (array $key) => [$key['name'], $key['columns'], $key['foreign_table'], $key['foreign_columns'], $key['on_delete']])->values()->all(),
+                Schema::getColumns('plexus_waits'),
+            ];
+            $count = fn () => [count($shape()[0]), count($shape()[1])];
+            $strip = function () {
+                Schema::table('plexus_waits', function ($table) {
+                    $table->dropForeign(['run_id']);
+                    $table->dropForeign(['flow_id']);
+                });
+                Schema::table('plexus_waits', function ($table) {
+                    foreach ([['run_id'], ['answer', 'due_at'], ['flow_id', 'answer'], ['resumed_at', 'answer']] as $columns) {
+                        $table->dropIndex($columns);
+                    }
+                });
+            };
+
+            $this->waitsMigration()->up();
+            $whole = $shape();
+            $run = DB::table('plexus_runs')->insertGetId([
+                'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'manual',
+                'status' => 'waiting', 'input' => '{"text":"Hi"}', 'started_at' => now(),
+            ]);
+            DB::table('plexus_waits')->insert([
+                'run_id' => $run, 'flow_id' => $version->flow_id, 'node_id' => 'pause', 'step' => 3, 'kind' => 'person',
+                'round' => 1, 'shown' => 'Publish this?', 'due_at' => now(), 'context' => '{"sequence":3}',
+            ]);
+            $row = (array) DB::table('plexus_waits')->sole();
+
+            // As a start killed right after CREATE TABLE leaves it.
+            $strip();
+            $bare = $count();
+            $this->waitsMigration()->up();
+            $fromBare = $shape();
+
+            // As one killed between its foreign keys leaves it, with an index further on there too.
+            $strip();
+            Schema::table('plexus_waits', fn ($table) => $table->foreign('run_id')->references('id')->on('plexus_runs')->cascadeOnDelete());
+            Schema::table('plexus_waits', fn ($table) => $table->index(['answer', 'due_at']));
+            $some = $count();
+            $this->waitsMigration()->up();
+            $fromSome = $shape();
+
+            $again = [];
+            DB::listen(function (QueryExecuted $query) use (&$again) {
+                if (preg_match('/^\s*(create|alter|drop|insert|update|delete)\b/i', $query->sql) === 1) {
+                    $again[] = $query->sql;
+                }
+            });
+            $this->waitsMigration()->up();
+
+            return [$whole, $bare, $fromBare, $some, $fromSome, (array) DB::table('plexus_waits')->sole(), $row, $again];
+        });
+
+        // The primary key alone; then that, the two added and, on MariaDB and MySQL, the index a foreign key brings.
+        $this->assertSame([1, 0], $bare);
+        $this->assertSame([DB::connection() instanceof MySqlConnection ? 3 : 2, 1], $some);
+        $this->assertSame($whole, $fromBare);
+        $this->assertSame($whole, $fromSome);
+        $this->assertSame($row, $kept);
+        $this->assertSame([], $again);
+    }
+
+    // Fails without: catch (Throwable $e) { report($e); return false; } (Wait::migrated)
+    public function test_a_check_of_the_waits_table_that_throws_is_reported_and_reads_as_not_migrated()
+    {
+        Cache::forget('plexus:waits-table');
+        Exceptions::fake();
+        DB::listen(function (QueryExecuted $query) {
+            if (str_contains($query->sql, "'plexus_waits'") || in_array('plexus_waits', $query->bindings, true)) {
+                throw new \RuntimeException('The schema cannot be read.');
+            }
+        });
+
+        $this->assertFalse(Wait::migrated());
+        $this->assertFalse(Cache::has('plexus:waits-table'));
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The schema cannot be read.');
+        Exceptions::assertReportedCount(1);
+    }
+
+    // Fails without: the scoped memo of Wait::migrated(), which asks the cache once a request or queued job, a no included
+    public function test_whether_the_waits_migration_ran_is_asked_once_a_request()
+    {
+        $reads = 0;
+        Event::listen(RetrievingKey::class, function (RetrievingKey $event) use (&$reads) {
+            $reads += $event->key === 'plexus:waits-table' ? 1 : 0;
+        });
+
+        $seen = [Wait::migrated(), Wait::migrated(), $reads];
+        $this->app->forgetScopedInstances();
+        Wait::migrated();
+        $next = $reads;
+
+        $unmigrated = $this->withoutWaitsMigration(function () use (&$reads) {
+            $reads = 0;
+
+            return [Wait::migrated(), Wait::migrated(), $reads];
+        });
+
+        $this->assertSame([true, true, 1], $seen);
+        $this->assertSame(2, $next, 'The next request asks again.');
+        $this->assertSame([false, false, 1], $unmigrated);
+    }
+
+    // Fails without: the three column definitions of plexus_runs with no ->after() or ->first(), nullable() on resumed_at and origin_run_id, and default(0) without nullable() on origin_depth; and a migration that changes nothing that exists
+    public function test_the_waits_migration_sends_mysql_and_mariadb_the_three_run_columns_at_the_end()
+    {
+        foreach (['mysql', 'mariadb'] as $driver) {
+            $this->app['config']->set('database.connections.pretended', ['driver' => $driver, 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '']);
+            // Laravel keeps a connection under its name: one left by a pass of another driver would answer this one.
+            DB::purge('pretended');
+            $default = DB::getDefaultConnection();
+            DB::setDefaultConnection('pretended');
+            try {
+                // Pretended, every check of the schema answers no, so up() sends all it would send to an empty one.
+                $queries = DB::connection('pretended')->pretend(fn () => $this->waitsMigration()->up());
+            } finally {
+                DB::setDefaultConnection($default);
+            }
+            $this->assertSame($driver, DB::connection('pretended')->getDriverName(), 'The pass pretends on its own driver.');
+
+            $runs = array_values(array_filter(array_column($queries, 'query'), fn (string $query) => str_starts_with($query, 'alter table `plexus_runs`')));
+            // One ALTER for each column, none of them placed before the end.
+            $this->assertCount(3, $runs, $driver);
+            $sql = implode("\n", $runs);
+            $this->assertStringContainsString('add `resumed_at` timestamp null', $sql, $driver);
+            $this->assertStringContainsString('add `origin_run_id` bigint unsigned null', $sql, $driver);
+            $this->assertStringContainsString("add `origin_depth` smallint unsigned not null default '0'", $sql, $driver);
+            $this->assertStringNotContainsString(' after ', $sql, $driver);
+            $this->assertStringNotContainsString(' first', $sql, $driver);
+        }
+
+        // Nor does it change anything that exists: no column changed or renamed, no statement of its own, no row written.
+        $source = file_get_contents(__DIR__.'/../../database/migrations/2026_12_11_000001_create_plexus_waits_and_add_resumed_at_to_plexus_runs.php');
+        foreach (['->change(', 'renameColumn', 'statement(', 'unprepared(', '->update(', 'DB::'] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
         }
     }
 }

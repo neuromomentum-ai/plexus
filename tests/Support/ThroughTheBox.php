@@ -18,29 +18,13 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 
 /**
- * Six journeys through the package with the real model gateway, written once for its two users: the default suite
- * (tests/Feature/ThroughTheBoxTest.php, Gemini's HTTP faked) and the live group (tests/Live/ThroughTheBoxLiveTest.php,
- * the real Gemini). Together the journeys play: a run played from the queue,
- * a scheduled run, a hook call with a token made in the dashboard, a "Run now" run, a kept skill over two turns, a skill
- * given at once and a step that took more than one turn. Each goes through the package's public surface and the real
- * Caller, and each agent node names the provider `gemini` and the model MODEL.
- *
- * The class that uses it also uses SeesResponses and calls seeResponses() before a journey. It gives two things:
- * how the model is reached (reach) and what is done with a journey's runs when it ends (ended).
+ * Six journeys through the package's public surface and the real Caller, played on the model that answering() names:
+ * ThroughTheBoxOnGemini and ThroughTheBoxOnClaude each name one, for a test that fakes its HTTP and a live one.
+ * The class that uses it also uses SeesResponses and calls seeResponses() before a journey.
  */
 trait ThroughTheBox
 {
     use RefreshDatabase;
-
-    /** Read on 2026-12-08 from https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite (see GeminiReplayTest). */
-    private const MODEL = 'gemini-3.5-flash-lite';
-
-    /**
-     * The tokens each answer is capped at. Google's page https://ai.google.dev/gemini-api/docs/thinking (read 2026-12-11)
-     * says this model thinks at `minimal` by default and that the cap is a hard cutoff that includes thought tokens, so
-     * 512 bounds what is billed for an answer; no thinking level is sent.
-     */
-    private const MAX_TOKENS = 512;
 
     /** What the model is asked in the first turn of each journey, and in the second turn of the kept skill. */
     private const ASK_ANN = 'Write to Ann that her order has shipped.';
@@ -84,15 +68,22 @@ trait ThroughTheBox
     private array $notes = [];
 
     /**
-     * How the model is reached before a journey. The faked twin queues these replies, one for each request the journey
-     * expects, as Gemini would send them; the live twin ignores them.
+     * The keys of every journey's agent node that differ by provider.
+     *
+     * @return array{provider: string, model: string, max_tokens: int, options?: array<string, mixed>}
+     */
+    abstract protected function answering(): array;
+
+    /**
+     * How the model is reached before a journey. A faked twin queues these replies, one for each request the journey
+     * expects, as its provider would send them; a live twin ignores them.
      *
      * @param  list<array{say: string}|array{load: string, path?: string}>  $replies  a text answer, or a call of the skill loader for this name, asking for the file `path` when given
      */
     abstract protected function reach(array $replies): void;
 
     /**
-     * What is done when a journey has ended, whether or not it passed: the live twin writes its evidence, the faked
+     * What is done when a journey has ended, whether or not it passed: a live twin writes its evidence, a faked
      * twin looks at what was sent. A faked twin asserts only when the journey passed, so that a failure shows its own line.
      *
      * @param  list<Run>  $runs  the runs the journey played, each as it was read back from the database
@@ -218,6 +209,7 @@ trait ThroughTheBox
             // Fails without: a load that ran and loaded the instructions (what Plexus stores as `Loaded the skill "…".`): a call
             // by name that never ran, as in the two-step pin of ThroughTheBoxTest, has no result and fails here.
             $this->assertContains(sprintf(FlowAgent::LOADED, 'draft-message'), array_column($loads, 'result'), 'A load by the skill\'s name ran, so its instructions reached the model.');
+            $this->assertAnswered($step);
             $this->assertSigned($step->output['text']);
             $this->notes[] = 'turn 1: '.$this->sent().' answers, '.count($loads).' loads';
 
@@ -228,6 +220,7 @@ trait ThroughTheBox
             $this->assertSame('done', $second->status, (string) $second->error);
             $step = $this->agentStep($second);
             $this->notes[] = 'turn 2: '.($this->sent() - $before).' answers, '.count($this->loads($step)).' loads';
+            $this->assertAnswered($step);
             $this->assertSigned($step->output['text']);
         });
     }
@@ -250,6 +243,7 @@ trait ThroughTheBox
             $this->assertSame(1, $this->sent(), 'A skill given at once sends one request.');
             $this->assertSame(1, $step->output['turns']);
             $this->assertSame([], $this->loads($step), 'A skill given at once is never loaded.');
+            $this->assertAnswered($step);
             $this->assertSigned($step->output['text']);
         });
     }
@@ -273,6 +267,48 @@ trait ThroughTheBox
         } finally {
             $this->ended($key, $this->played, $passed);
         }
+    }
+
+    /**
+     * A journey for whoever reads a live run: its runs, what each agent step answered, and every response as it came.
+     * Never a request, its address or its headers, where the key travels.
+     *
+     * @param  list<Run>  $runs
+     */
+    private function evidence(string $journey, array $runs, bool $passed): string
+    {
+        $lines = ['', 'Journey '.$journey.', '.self::TITLES[$journey].' ('.$this->answering()['model'].'): '.($passed ? 'passed' : 'failed')];
+
+        // Evidence is never allowed to replace the journey's own failure: a fault in writing it is written instead.
+        try {
+            // A journey that failed before its runs were read still shows the run it left.
+            $runs = $runs === [] ? Run::query()->orderBy('id')->get()->all() : $runs;
+            foreach ($runs as $run) {
+                /** @var Run $run */
+                $lines[] = "  run {$run->getKey()}: {$run->status}, by {$run->triggered_by}".($run->error ? ', error: '.$run->error : '');
+                foreach ($run->steps()->where('type', 'agent')->orderBy('sequence')->get() as $step) {
+                    $output = $step->output ?? [];
+                    $lines[] = '    step '.$step->node_id.' finish '.($output['finish'] ?? '?').', turns '.($output['turns'] ?? '?')
+                        .', tokens in '.$step->input_tokens.' out '.$step->output_tokens.' cache read '.$step->cache_read_tokens
+                        .', model '.$step->model;
+                    $lines[] = '      text: '.($output['text'] ?? '');
+                    foreach ($output['tool_calls'] ?? [] as $call) {
+                        $result = $call['result'] ?? null;
+                        $result = $result === null ? 'no result (not run, or failed)' : (mb_strlen($result) > 120 ? mb_substr($result, 0, 120).'…' : $result);
+                        $lines[] = '      call '.($call['name'] ?? '?').' '.json_encode($call['arguments'] ?? []).' -> '.$result;
+                    }
+                }
+            }
+            foreach ($this->notes as $note) {
+                $lines[] = '  '.$note;
+            }
+            $lines[] = '  responses seen: '.$this->responsesCount().', answers: '.$this->answersCount();
+            $lines[] = $this->responsesSeen();
+        } catch (\Throwable $e) {
+            $lines[] = 'The evidence could not be written whole: '.$e->getMessage();
+        }
+
+        return implode(PHP_EOL, $lines).PHP_EOL;
     }
 
     /** The application as a host's: the dashboard's gates, who acts, hooks on, and a real `database` queue. */
@@ -341,8 +377,7 @@ trait ThroughTheBox
 
     /**
      * The version of a flow `$slug` that is `$trigger` → the agent `answer` → an output, imported and active. The agent
-     * names the provider and the model of the trait and caps its answer; $agent adds its own keys. With $skilled, the
-     * version holds the skill draft-message.
+     * has the keys of answering(); $agent adds its own. With $skilled, the version holds the skill draft-message.
      */
     private function flowOf(string $slug, string $trigger, array $agent, bool $skilled = false): Version
     {
@@ -351,7 +386,7 @@ trait ThroughTheBox
             'flow' => ['slug' => $slug, 'name' => ucfirst($slug)],
             'version' => ['graph' => ['schema' => 1, 'nodes' => [
                 ['id' => 'start', 'type' => $trigger],
-                ['id' => 'answer', 'type' => 'agent', 'config' => $agent + ['provider' => 'gemini', 'model' => self::MODEL, 'max_tokens' => self::MAX_TOKENS]],
+                ['id' => 'answer', 'type' => 'agent', 'config' => $agent + $this->answering()],
                 ['id' => 'done', 'type' => 'output', 'config' => ['text' => '{{ nodes.answer.text }}']],
             ], 'edges' => [
                 ['from' => 'start', 'port' => 'out', 'to' => 'answer'],
@@ -390,7 +425,14 @@ trait ThroughTheBox
     /** The text carries the skill's signature however the model writes it: with or without the comma, over two lines, in bold. */
     private function assertSigned(string $text): void
     {
-        $this->assertMatchesRegularExpression('/kind\s+regards,?\s+\**plexus/i', $text, 'The answer is signed as the skill asks: '.$text);
+        $this->assertMatchesRegularExpression('/kind\s+regards[\W_]+plexus/i', $text, 'The answer is signed as the skill asks: '.$text);
+    }
+
+    /** The model ended its answer itself, in words: a refusal or an answer cut at the cap may hold words too. */
+    private function assertAnswered(Step $step): void
+    {
+        $this->assertSame('stop', $step->output['finish'], 'The model did not end its answer by itself: '.$step->output['text']);
+        $this->assertNotSame('', trim($step->output['text']), 'The model answered in words.');
     }
 
     private function agentStep(Run $run): Step
@@ -417,7 +459,7 @@ trait ThroughTheBox
         }
         $step = $this->agentStep($run);
         $this->assertSame('out', $step->port);
-        $this->assertNotSame('', trim($step->output['text']), 'The model answered in words.');
+        $this->assertAnswered($step);
         $this->assertSame(1, $step->output['turns']);
     }
 }

@@ -204,6 +204,17 @@ class SettingsWritingEndpointTest extends TestCase
         $this->assertSame([], $this->stored());
     }
 
+    // Fails without: waits.to checked and stored as an address setting (SettingsWriting::valueProblems, saveValues)
+    public function test_a_wait_is_mailed_to_one_or_more_e_mail_addresses_parted_by_commas()
+    {
+        $this->saveValues(['waits.to' => 'nope'])->assertStatus(422)
+            ->assertJsonPath('problems', ['waits.to' => ['A wait for a person is mailed to must be one or more e-mail addresses, parted by commas.']]);
+
+        $this->saveValues(['waits.to' => ' a@x.io ,b@x.io'])->assertOk();
+
+        $this->assertSame(['waits.to' => 'a@x.io, b@x.io'], $this->stored());
+    }
+
     // Fails without: $problems[$key] = ["{$key} is not a known key."]; (SettingsWriting::valueProblems)
     public function test_a_key_that_cannot_be_set_here_or_values_that_are_no_object_are_named()
     {

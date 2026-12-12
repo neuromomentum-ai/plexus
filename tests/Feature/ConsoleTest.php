@@ -23,10 +23,12 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class ConsoleTest extends TestCase
 {
+    use ApprovalFlow;
     use RefreshDatabase;
 
     private string $path;
@@ -282,6 +284,20 @@ class ConsoleTest extends TestCase
         $this->fake();
         $this->assertSame(0, Artisan::call('plexus:run', ['flow' => 'decide', '--input' => 'hi', 'version' => 1, '--json' => true]));
         $this->assertSame('Hello.', json_decode(Artisan::output(), true)['output']['text']);
+    }
+
+    // Fails without: a waiting run read as a failure with an empty error.
+    public function test_plexus_run_says_a_run_waits_and_succeeds()
+    {
+        $this->news();
+        $this->app->instance(Caller::class, new FakeCaller($this->drafted('Draft one.')));
+
+        $this->assertSame(0, Artisan::call('plexus:run', ['flow' => 'news', '--input' => 'Hi']));
+        $this->assertStringContainsString('Run '.Run::query()->latest('id')->first()->getKey().' is waiting at the node review.', Artisan::output());
+
+        $this->app->instance(Caller::class, new FakeCaller($this->drafted('Draft one.')));
+        $this->assertSame(0, Artisan::call('plexus:run', ['flow' => 'news', '--input' => 'Hi', '--json' => true]));
+        $this->assertSame('waiting', json_decode(Artisan::output(), true)['status']);
     }
 
     public function test_run_json_carries_the_steps()

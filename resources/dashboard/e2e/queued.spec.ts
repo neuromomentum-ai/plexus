@@ -218,7 +218,7 @@ test('the status filter offers every status, and asking for each new one is answ
   await page.goto('/plexus/runs')
 
   const select = page.getByLabel('Status')
-  await expect(select.locator('option')).toHaveText(['Any status', 'Done', 'Failed', 'Running', 'Queued', 'Refused', 'Expired', 'Did not end well'])
+  await expect(select.locator('option')).toHaveText(['Any status', 'Done', 'Failed', 'Running', 'Queued', 'Waiting', 'Refused', 'Expired', 'Did not end well'])
   for (const status of ['queued', 'refused', 'expired', 'unwell']) {
     await select.selectOption(status)
     const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes(`status=${status}`))

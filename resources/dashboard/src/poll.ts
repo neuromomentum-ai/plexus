@@ -1,4 +1,4 @@
-import { onScopeDispose, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 
 /** How long a read may be in flight before the next tick reads again: a read that never settles must not stop the polling for good. */
 export const READ_LIMIT_MS = 30_000
@@ -39,17 +39,15 @@ export function useTicker(active: () => boolean, tick: () => void, ms: number | 
  * Ticks like `useTicker`, for a tick that must return its read: it is not called again until the promise has settled, so
  * a slow answer never piles reads up; a read still in flight after `READ_LIMIT_MS` is given up for the next tick's, and
  * its late settling releases nothing. A tick that drops its read would never be waited for, so its type refuses it.
+ * While `onlySeen` says so, a hidden tab reads nothing, and one shown again reads at once.
  */
-export function usePoll(active: () => boolean, tick: () => Promise<unknown>, ms: number | (() => number)): void {
+export function usePoll(active: () => boolean, tick: () => Promise<unknown>, ms: number | (() => number), onlySeen: () => boolean = () => false): void {
+  const hidden = ref(document.visibilityState === 'hidden')
   let reading = 0
   let since = 0
   let issued = 0
 
-  useTicker(active, () => {
-    if (reading !== 0 && Date.now() - since < READ_LIMIT_MS) {
-      return
-    }
-
+  function send(): void {
     const read = tick()
     const mine = ++issued
     reading = mine
@@ -59,5 +57,24 @@ export function usePoll(active: () => boolean, tick: () => Promise<unknown>, ms:
         reading = 0
       }
     })
+  }
+
+  useTicker(() => active() && !(hidden.value && onlySeen()), () => {
+    if (reading === 0 || Date.now() - since >= READ_LIMIT_MS) {
+      send()
+    }
   }, ms)
+
+  function look(): void {
+    const wasHidden = hidden.value
+    hidden.value = document.visibilityState === 'hidden'
+
+    // Also over a read in flight: it may be from before the tab was hidden.
+    if (wasHidden && !hidden.value && active() && onlySeen()) {
+      send()
+    }
+  }
+
+  document.addEventListener('visibilitychange', look)
+  onScopeDispose(() => document.removeEventListener('visibilitychange', look))
 }

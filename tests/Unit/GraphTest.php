@@ -7,15 +7,20 @@ use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Nodes\AgentNode;
+use NeuroMomentum\Plexus\Nodes\ApprovalNode;
 use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\ClassifyNode;
+use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Nodes\OutputNode;
+use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
+use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -719,6 +724,43 @@ class GraphTest extends TestCase
             $this->fail('The graph should have been refused.');
         } catch (InvalidGraph $e) {
             $this->assertSame($expected, $e->problems());
+        }
+    }
+
+    public static function waiting(): array
+    {
+        return [
+            'an approval' => ['approval', ['question' => 'Publish this?', 'show' => '{{ input.text }}']],
+            'a delay' => ['delay', ['for' => '2 hours']],
+            'a host\'s own type' => ['pause', []],
+        ];
+    }
+
+    // Fails without: decision 1, extended to the delay.
+    #[DataProvider('waiting')]
+    public function test_a_node_that_waits_beside_a_chat_trigger_is_a_problem_of_that_node(string $type, array $config)
+    {
+        $registry = $this->registry();
+        $registry->node(new ApprovalNode);
+        $registry->node(new DelayNode);
+        $registry->node(new WaitingNode);
+        $registry->node(new ScheduleTrigger);
+        $registry->node(new WebhookTrigger);
+        $make = fn (string $trigger) => [
+            'schema' => 1,
+            'nodes' => [$this->node('start', $trigger), $this->node('review', $type, $config)],
+            'edges' => [$this->edge('start', 'out', 'review')],
+        ];
+
+        try {
+            Graph::fromArray($make('trigger.chat'), $registry);
+            $this->fail('A chat flow held a node that waits.');
+        } catch (InvalidGraph $e) {
+            $this->assertSame(['review: a flow with a chat trigger may hold no node that waits'], $e->problems());
+        }
+
+        foreach (['trigger.manual', 'trigger.schedule', 'trigger.webhook'] as $trigger) {
+            $this->assertSame('review', Graph::fromArray($make($trigger), $registry)->node('review')['id']);
         }
     }
 }

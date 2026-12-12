@@ -8,6 +8,8 @@ import {
   changeSubject,
   changeWords,
   historyFooter,
+  KEEPING,
+  LABELS,
   modelBackLabel,
   modelForm,
   modelPath,
@@ -53,6 +55,7 @@ const values = (given: Partial<Record<SettingKey, SettingShown>> = {}): Record<S
   retention_days: value({ value: 90, config: 90 }),
   abandoned_minutes: value({ value: 15, config: 15 }),
   'digest.to': value({ value: 'owner@example.com', config: 'owner@example.com' }),
+  'waits.to': value({ value: null, config: null }),
   ...given,
 })
 
@@ -83,6 +86,7 @@ describe('backLabel', () => {
     expect(backLabel('evaluations.monthly_limit_usd', ' 12.5 ')).toBe('Back to config (12.50)')
     expect(backLabel('max_steps', 50)).toBe('Back to config (50)')
     expect(backLabel('digest.to', 'ops@example.com')).toBe('Back to config (ops@example.com)')
+    expect(backLabel('waits.to', null)).toBe('Back to config (off in config/plexus.php)')
   })
 
   it("says the config turns it off when the config is null, never as the page's own choice", () => {
@@ -237,6 +241,7 @@ describe('toForm and valuesToSend', () => {
       retention_days: '',
       abandoned_minutes: '15',
       'digest.to': 'owner@example.com',
+      'waits.to': '',
     })
   })
 
@@ -244,6 +249,12 @@ describe('toForm and valuesToSend', () => {
     const shown = values()
     const form = { ...toForm(shown), max_steps: ' 7 ', 'evaluations.monthly_limit_usd': '12.5', 'digest.to': 'a@example.com, b@example.com' }
     expect(valuesToSend(shown, form, {})).toEqual({ max_steps: 7, 'evaluations.monthly_limit_usd': 12.5, 'digest.to': 'a@example.com, b@example.com' })
+  })
+
+  // Fails without: an address setting sent through numberOf(), so digits typed reach the server as a number.
+  it('sends the text of an address setting as typed, also when it is all digits', () => {
+    const shown = values()
+    expect(valuesToSend(shown, { ...toForm(shown), 'digest.to': '12', 'waits.to': '12' }, {})).toEqual({ 'digest.to': '12', 'waits.to': '12' })
   })
 
   it('sends what is not a number as typed, so the server says what is wrong with it, and an emptied field as empty', () => {
@@ -355,5 +366,14 @@ describe('historyFooter', () => {
   it('says how many changes a page holds, the link to older ones while there are some, and that none is pruned', () => {
     expect(historyFooter(true)).toBe('Fifty to a page, with "Older changes" below. A change is never pruned.')
     expect(historyFooter(false)).toBe('Fifty to a page. A change is never pruned.')
+  })
+})
+
+describe('the address settings', () => {
+  // Fails without: waits.to missing from KEEPING, or its label or help not the mockup's.
+  it('puts waits.to after the digest in Keeping and mail, with its label and help', () => {
+    expect(KEEPING).toEqual(['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to'])
+    expect(LABELS['waits.to']).toBe('A wait for a person is mailed to')
+    expect(SETTINGS.waitsHelp).toBe('Addresses parted by commas. The mail holds the text the person is asked about. To send none, set it in config/plexus.php.')
   })
 })

@@ -25,6 +25,8 @@
   --color-warn-tint: #fffbeb;
   --color-warn-line: #fde68a;
   --color-warn-ink: #92400e;
+  /* The tint of what waits; its ink is warn-ink. */
+  --color-wait-tint: #fef3c7;
   --color-miss: #7c2d12;
   --color-card-line: #a1a1aa;
   --color-port: #52525b;

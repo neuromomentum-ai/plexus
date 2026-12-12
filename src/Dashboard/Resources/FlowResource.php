@@ -52,7 +52,7 @@ final class FlowResource
     }
 
     /**
-     * @param  array{total: int, failed: int, by_trigger: object}|null  $runs  this flow's entry of runs(); read for this flow alone when null
+     * @param  array{total: int, failed: int, waiting: int, by_trigger: object}|null  $runs  this flow's entry of runs(); read for this flow alone when null
      * @return array<string, mixed>
      */
     public function summary(Flow $flow, ?array $runs = null): array
@@ -114,7 +114,7 @@ final class FlowResource
      * answered, with `by_trigger` an empty object so it serialises as one.
      *
      * @param  list<int>  $flowIds
-     * @return array<int, array{total: int, failed: int, by_trigger: object}>
+     * @return array<int, array{total: int, failed: int, waiting: int, by_trigger: object}>
      */
     public function runs(array $flowIds): array
     {
@@ -124,19 +124,20 @@ final class FlowResource
 
         $rows = Run::query()
             ->whereIn('flow_id', $flowIds)
-            ->selectRaw("flow_id, triggered_by, count(*) as total, coalesce(sum(case when status = '".RunStatus::FAILED."' then 1 else 0 end), 0) as failed")
+            ->selectRaw('flow_id, triggered_by, count(*) as total, coalesce(sum(case when status = ? then 1 else 0 end), 0) as failed, coalesce(sum(case when status = ? then 1 else 0 end), 0) as waiting', [RunStatus::FAILED, RunStatus::WAITING])
             ->groupBy('flow_id', 'triggered_by')->orderBy('flow_id')->orderBy('triggered_by')
             ->toBase()->get();
 
         $runs = [];
         foreach ($flowIds as $id) {
-            $runs[$id] = ['total' => 0, 'failed' => 0, 'by_trigger' => []];
+            $runs[$id] = ['total' => 0, 'failed' => 0, 'waiting' => 0, 'by_trigger' => []];
         }
 
         foreach ($rows as $row) {
             $id = (int) $row->flow_id;
             $runs[$id]['total'] += (int) $row->total;
             $runs[$id]['failed'] += (int) $row->failed;
+            $runs[$id]['waiting'] += (int) $row->waiting;
             $runs[$id]['by_trigger'][$row->triggered_by] = (int) $row->total;
         }
 

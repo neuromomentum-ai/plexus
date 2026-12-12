@@ -123,6 +123,7 @@ To get past the refusal, put a key for `laravel/ai`'s default provider (OpenAI, 
 [Building&nbsp;a&nbsp;flow](docs/guides/building-a-flow.md)<br>
 [Evaluating&nbsp;a&nbsp;flow](docs/guides/evaluating.md)<br>
 [Running&nbsp;in&nbsp;the&nbsp;background](docs/guides/background-runs.md)<br>
+[Waiting](docs/guides/waiting.md)<br>
 [Schedules](docs/guides/schedules.md)<br>
 [Webhooks](docs/guides/webhooks.md)<br>
 [Skills](docs/guides/skills.md)<br>

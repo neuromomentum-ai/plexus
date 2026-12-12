@@ -6,6 +6,7 @@ use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Queued\Config;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
@@ -24,17 +25,40 @@ final class Worker
     private const SLACK_SECONDS = 30;
 
     /**
-     * Whether the queue Plexus uses runs a job later, elsewhere: not the sync driver, which would play a whole
-     * evaluation inside the request, nor the null one, which drops every job, nor deferred or background, which run
-     * it in the web process after the response or in a process that one spawns, on no worker; nor a connection that
-     * is not configured.
+     * Whether the queue a job of the class $job goes to runs it later, elsewhere: not the sync driver, which would play
+     * a whole evaluation or run inside the request, nor the null one, which drops every job, nor deferred or background,
+     * which run it in the web process after the response or in a process that one spawns, on no worker; nor a
+     * connection that is not configured. Each caller names the job it is about to hand over (see connection()).
+     *
+     * @param  class-string  $job
      */
-    public static function works(): bool
+    public static function works(string $job): bool
     {
-        $name = PlexusConfig::queueConnectionUnlessNull();
+        $name = self::connection($job);
         $driver = config("queue.connections.{$name}.driver");
 
         return $driver !== null && ! in_array($driver, ['sync', 'null', 'deferred', 'background'], true);
+    }
+
+    /**
+     * The connection a job of the class $job, handed over on PlexusConfig::queueConnection(), goes to: when that setting
+     * is null, the one a host's queue route names for the class or for the queue the job goes to (Queue::route() and
+     * Queue::forward(), Laravel 13's), read by Laravel's own routes as its dispatcher reads them; otherwise, and with
+     * no route or on Laravel 12, which has none, PlexusConfig::queueConnectionOrDefault().
+     *
+     * @param  class-string  $job
+     */
+    private static function connection(string $job): mixed
+    {
+        $routed = null;
+        if (PlexusConfig::queueConnection() === null && app()->bound('queue.routes')) {
+            // The routes read a job's class and the queue it is set to, so one built without its constructor will do.
+            $probe = (new \ReflectionClass($job))->newInstanceWithoutConstructor();
+            $probe->onQueue($job === PlayEvaluation::class ? PlexusConfig::queueName() : Config::queue());
+            $routed = app('queue.routes')->getConnection($probe);
+        }
+
+        return $routed ?: PlexusConfig::queueConnectionOrDefault();
     }
 
     /**
@@ -88,8 +112,8 @@ final class Worker
 
     /**
      * Queues the job that plays the evaluation's next play, on the connection and queue Plexus is set to use (null
-     * names the application's default). Every exception of the queue is let out, and so is a check's, as it is, unless
-     * $naming.
+     * or empty names the application's default). Every exception of the queue is let out, and so is a check's, as it
+     * is, unless $naming.
      *
      * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */

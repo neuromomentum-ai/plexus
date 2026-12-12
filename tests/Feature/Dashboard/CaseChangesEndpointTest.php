@@ -172,6 +172,21 @@ class CaseChangesEndpointTest extends TestCase
         $this->assertArrayNotHasKey('The case answering-2, its checks', $by);
     }
 
+    // Fails without: a change of a case's approvals said among its rows, counted by nodes.
+    public function test_a_change_of_a_cases_approvals_is_said(): void
+    {
+        $this->flow();
+        $set = $this->fixture();
+        $set['cases'][0]['approvals'] = ['review' => [['answer' => 'yes']]];
+        $this->store($set);
+        $set['cases'][0]['approvals']['send'] = [['answer' => 'no', 'note' => 'Not yet.']];
+        $this->store($set);
+
+        $rows = $this->getJson('/plexus/api/flows/decide/case-changes')->assertOk()->json('data.0.changes');
+
+        $this->assertContains(['what' => 'The case declining-1, its approvals', 'was' => '1', 'became' => '2'], $rows);
+    }
+
     public function test_more_than_ten_cases_changed_are_one_whole_set_row(): void
     {
         $this->flow();

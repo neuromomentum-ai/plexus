@@ -102,6 +102,22 @@ class FencesReadEndpointTest extends TestCase
         $this->assertEqualsWithDelta(2.0, $spend['month'], 1e-9);
     }
 
+    // Fails without: the steps' started_at in Spend, which the fences' spend reads, as the day a step's cost counts to
+    public function test_spend_counts_each_step_to_the_day_it_started(): void
+    {
+        $this->scheduled([$this->entry()], ['budget' => ['day' => 5, 'month' => 50, 'usd_rate' => 0.5, 'currency' => 'EUR']]);
+        $this->travelTo(now('UTC')->startOfMonth()->addDays(10)->setTime(12, 0));
+        $this->freezeSecond();
+        $today = now('UTC')->startOfDay();
+        $this->spent(0.4, $today->copy()->subMinute());
+        Run::query()->firstOrFail()->steps()->create(['sequence' => 2, 'node_id' => 'decide', 'type' => 'agent', 'cost_usd' => 0.6, 'started_at' => $today->copy()->addSeconds(30)]);
+
+        $spend = $this->fences()['spend'];
+
+        $this->assertEqualsWithDelta(0.3, $spend['day'], 1e-9);
+        $this->assertEqualsWithDelta(0.5, $spend['month'], 1e-9);
+    }
+
     // Fails without: `'partial' => ['day' => Spend::partial($flow, $day), 'month' => Spend::partial($flow, $month)],` in FenceResource::spend
     public function test_spend_says_for_each_period_whether_it_holds_a_call_with_no_price(): void
     {

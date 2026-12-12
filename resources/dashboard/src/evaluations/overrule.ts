@@ -1,5 +1,5 @@
 import { day, needs, rate } from '../format'
-import { NOTE } from '../limits'
+import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '../types'
 
 /**
@@ -10,7 +10,6 @@ import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '..
 export type PressBehind = (evaluation: number, play: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string) => void
 
 const EMPTY = "Say why the judge's flag is set aside."
-const LONG = `The note is too long: ${NOTE} characters at most.`
 const FORBIDDEN = 'You may not overrule the judge.'
 const GONE = 'The play is no longer there: reload the page.'
 
@@ -71,9 +70,6 @@ export function shownOf(foresight: OverruleForesight): string {
   return JSON.stringify([foresight.by, foresightLines(foresight)])
 }
 
-/** PHP's `trim()`: the server trims these characters only, so a no-break space is kept, and counted. */
-const trimmed = (text: string) => text.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '')
-
 /**
  * What the server would say of a note: one empty once trimmed, or longer than 2000 characters, counted as `mb_strlen`
  * counts them (a character outside the first plane is one, not two halves). Null when the server would take it.
@@ -85,7 +81,7 @@ export function noteProblem(text: string): string | null {
     return EMPTY
   }
 
-  return [...note].length > NOTE ? LONG : null
+  return noteTooLong(note) ? NOTE_TOO_LONG : null
 }
 
 /**

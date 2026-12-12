@@ -5,6 +5,8 @@ namespace NeuroMomentum\Plexus\Tests\Unit;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Runs\WaitAnswer;
+use NeuroMomentum\Plexus\Runs\WaitKind;
 use PHPUnit\Framework\TestCase;
 
 // Fails without: each name equal to the word a row in production already holds; a host reads these columns as strings.
@@ -14,10 +16,11 @@ final class RunNamesTest extends TestCase
     {
         $this->assertSame('queued', RunStatus::QUEUED);
         $this->assertSame('running', RunStatus::RUNNING);
+        $this->assertSame('waiting', RunStatus::WAITING);
         $this->assertSame('done', RunStatus::DONE);
         $this->assertSame('failed', RunStatus::FAILED);
         $this->assertSame('refused', RunStatus::REFUSED);
-        $this->assertSame(['queued', 'running', 'done', 'failed', 'refused'], RunStatus::ALL);
+        $this->assertSame(['queued', 'running', 'waiting', 'done', 'failed', 'refused'], RunStatus::ALL);
         $this->assertSame(['failed', 'refused'], RunStatus::UNWELL);
     }
 
@@ -27,6 +30,7 @@ final class RunNamesTest extends TestCase
         $this->assertSame('expired', RunFailure::EXPIRED);
         $this->assertSame('node', RunFailure::NODE);
         $this->assertSame('queue', RunFailure::QUEUE);
+        $this->assertSame('stopped', RunFailure::STOPPED);
     }
 
     public function test_a_runs_kind_of_start_is_the_word_its_row_holds(): void
@@ -39,5 +43,18 @@ final class RunNamesTest extends TestCase
         $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook'], StartedBy::ALL);
         $this->assertSame(['manual', 'schedule', 'webhook'], StartedBy::QUEUED);
         $this->assertSame(['schedule', 'webhook'], StartedBy::UNATTENDED);
+    }
+
+    // Fails without: a wait's kind and answer equal to the words its row holds, and the answers after which the run goes on.
+    public function test_a_waits_kind_and_answer_are_the_words_its_row_holds(): void
+    {
+        $this->assertSame('person', WaitKind::PERSON);
+        $this->assertSame('time', WaitKind::TIME);
+        $this->assertSame('yes', WaitAnswer::YES);
+        $this->assertSame('no', WaitAnswer::NO);
+        $this->assertSame('none', WaitAnswer::NONE);
+        $this->assertSame('passed', WaitAnswer::PASSED);
+        $this->assertSame('stopped', WaitAnswer::STOPPED);
+        $this->assertSame(['yes', 'no', 'none', 'passed'], WaitAnswer::GOES_ON);
     }
 }

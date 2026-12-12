@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus;
 
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use NeuroMomentum\Plexus\Agents\Caller;
@@ -26,14 +27,19 @@ use NeuroMomentum\Plexus\Dashboard\Address;
 use NeuroMomentum\Plexus\Dashboard\Assets;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Evaluation\Checks;
+use NeuroMomentum\Plexus\Events\RunWaiting;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Http\Middleware\Authorize;
 use NeuroMomentum\Plexus\Http\Middleware\CreditsSettings;
+use NeuroMomentum\Plexus\Mail\MailWaits;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\AgentNode;
+use NeuroMomentum\Plexus\Nodes\ApprovalNode;
 use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\ClassifyNode;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
+use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
@@ -72,6 +78,9 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(ModelCatalog::class);
         // Scoped: a registered tool is made at most once a request to read its description, and again in the next.
         $this->app->scoped(ToolDescriptions::class);
+        // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
+        $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
+        Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);
         $this->app->singleton(Assets::class, fn () => new Assets(__DIR__.'/../dist', public_path('vendor/plexus')));
 
         $this->app->singleton(Registry::class, function ($app) {
@@ -89,9 +98,13 @@ class PlexusServiceProvider extends ServiceProvider
             // 2: a schema's properties go out in the order of its `required` list, and a classifier is asked for
             // its reason before its labels. 3, the classifier alone: its reason is asked for in the language of
             // the message. The judge's 1: the heading of the input in its prompt was reworded to "The input's text:".
+            // The types that wait, the delay and the approval, start at 1, raised when what they wait for or how they
+            // go on changes.
             $registry->node(new AgentNode($registry, fn () => $app->make(Caller::class)), '2');
             $registry->node(new JudgeNode(fn () => $app->make(Caller::class)), '1');
             $registry->node(new ClassifyNode($registry, fn () => $app->make(Caller::class)), '3');
+            $registry->node(new DelayNode, '1');
+            $registry->node(new ApprovalNode, '1');
             $registry->node(new ToolNode($registry, $app));
             $registry->history('thread', History::thread(...));
             $registry->guard('not_empty', Guards::notEmpty(...), ['fallback'], null, Guards::notEmptyProblems(...));

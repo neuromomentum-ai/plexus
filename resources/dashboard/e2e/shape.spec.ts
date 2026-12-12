@@ -434,7 +434,7 @@ test('a type pressed in the list of types adds a node of it, chosen and in view;
   const sent = sentOf(page)
   await opened(page, 'answered')
   const panel = panelOf(page)
-  await expect(typesOf(page).getByRole('heading', { level: 2 })).toHaveText(['A model decides', 'Code decides', 'Start and end'])
+  await expect(typesOf(page).getByRole('heading', { level: 2 })).toHaveText(['A model decides', 'Code decides', 'Start and end', 'People and time'])
 
   await typeOf(page, 'Agent').click()
   await expect(panel.getByRole('heading', { name: 'agent', level: 2 })).toBeFocused()
@@ -474,7 +474,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   const status = typesOf(page).getByRole('status')
   await expect(status).toBeAttached()
   await expect(status).toHaveText('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(11)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(13)
 
   await searchOf(page).fill('label')
   await expect(typesOf(page).getByRole('button')).toHaveCount(1)
@@ -487,7 +487,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   await expect(typesOf(page).getByRole('heading')).toHaveCount(0)
 
   await searchOf(page).fill('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(11)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(13)
   await expect(status).toHaveText('')
   expect(sent).toEqual([])
 })
@@ -1000,6 +1000,42 @@ test.describe('on shapable', () => {
     }).toBeGreaterThan(20)
     expect(await settled(layouts)).toEqual([])
     expect((await readShapable(page, 1)).positions).toEqual(SEEDED)
+  })
+
+  // Fails without: the card a drag carries handed to Vue Flow where the drag has it (GraphCanvas.vue): the answer put it back, and its drop was lost.
+  test('a card that is being dragged when the check answers stays under the pointer, and stays where it is let go', async ({ page }) => {
+    let answer = (): void => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    await page.route('**/plexus/api/graphs/check', async (route) => {
+      await held
+      await route.continue()
+    })
+    await shapableOpened(page)
+    await ready(page)
+    await typeOf(page, 'Output').click()
+    await expect.poll(() => inDrawing(page, 'output')).toBe(true)
+    // Against another card, both read at once: the answer's problem makes the drawing shorter, which moves the view.
+    const place = () =>
+      cards(page).evaluateAll((all) => {
+        const [card, start] = ['output', 'start'].map((id) => all.find((one) => one.getAttribute('data-id') === id)!.getBoundingClientRect())
+
+        return { x: Math.round(card!.x - start!.x), y: Math.round(card!.y - start!.y) }
+      })
+    const added = await place()
+
+    const box = (await cardOf(page, 'output').boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + 14)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + 104, { steps: 5 })
+    const dragged = await place()
+    expect(dragged).not.toEqual(added)
+
+    answer()
+    await expect(sentenceOf(page)).toHaveText('1 problem')
+    expect(await place()).toEqual(dragged)
+    await page.mouse.up()
+    await expect(cardOf(page, 'output')).not.toHaveClass(/\bdragging\b/)
+    expect(await place()).toEqual(dragged)
   })
 
   test('"Tidy up" while a node is added sends a layout of the stored version\'s nodes only, and Undo puts them back', async ({ page }) => {

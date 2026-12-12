@@ -3,8 +3,10 @@ import { overruledWords, STILL_ACTIVE } from './evaluation'
 import { EVALUATION_STATUS } from './evaluations/names'
 import { count, shortHash, stateWord } from './format'
 import type { CheckState } from './graph/check'
+import { BUILT_IN_TYPES } from './graph/builtIn'
 import { compare, drawable } from './graph/shape'
 import type { ResourceState } from './resource'
+import { WAIT } from './runs/waits'
 import { heldSkillsLines } from './skills/words'
 import type { DocumentsAgainst, GraphEdge, GraphNode, HeldSkill } from './types'
 import { documentsLines } from './versions/documents'
@@ -333,4 +335,11 @@ export function settingRows(config: Record<string, unknown>): SettingRow[] {
 
     return { key, as: 'json', text: '', value }
   })
+}
+
+const WAITING_TYPES = new Set(BUILT_IN_TYPES.filter((row) => row.waits === true).map((row) => row.type))
+
+/** What the canvas says beside the graph's state while a node waits: such a node may not stand in a flow with a chat trigger. Null when none does. */
+export function waitsHint(nodes: readonly { type: string }[]): string | null {
+  return nodes.some((node) => WAITING_TYPES.has(node.type)) ? WAIT.chatHint : null
 }

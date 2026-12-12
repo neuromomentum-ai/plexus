@@ -128,7 +128,7 @@ final class CaseChanges
     private function changedCase(string $id, array $was, array $became): array
     {
         $rows = [];
-        foreach (['turns' => 'its turns', 'checks' => 'its checks', 'good' => 'its good examples', 'bad' => 'its bad examples'] as $key => $label) {
+        foreach (['turns' => 'its turns', 'checks' => 'its checks', 'approvals' => 'its approvals', 'good' => 'its good examples', 'bad' => 'its bad examples'] as $key => $label) {
             $a = is_array($was[$key] ?? null) ? $was[$key] : [];
             $b = is_array($became[$key] ?? null) ? $became[$key] : [];
             if (self::canonical($a) === self::canonical($b)) {

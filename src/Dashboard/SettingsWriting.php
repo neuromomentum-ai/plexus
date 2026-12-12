@@ -34,9 +34,12 @@ final class SettingsWriting
         'retention_days' => 'Runs are kept, days',
         'abandoned_minutes' => 'A run is abandoned after, minutes',
         'digest.to' => 'The weekly digest goes to',
+        'waits.to' => 'A wait for a person is mailed to',
     ];
 
     public const MODEL_UNSOUND = 'The model has problems.';
+
+    private const ADDRESSED = ['digest.to', 'waits.to'];
 
     private const WHOLE = ['max_prompt_bytes', 'max_steps', 'retention_days', 'abandoned_minutes'];
 
@@ -379,7 +382,7 @@ final class SettingsWriting
                 $key = (string) $key;
                 $row = Option::query()->where('key', $key)->lockForUpdate()->first();
                 $before = $row?->value;
-                $after = $value === null ? null : ($key === 'digest.to' ? implode(', ', self::addresses($value)) : $value);
+                $after = $value === null ? null : (in_array($key, self::ADDRESSED, true) ? implode(', ', self::addresses($value)) : $value);
                 if ($before === $after) {
                     continue;
                 }

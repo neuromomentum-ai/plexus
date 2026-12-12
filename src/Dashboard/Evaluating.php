@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
@@ -467,7 +468,7 @@ final class Evaluating
                 'ceiling' => Spending::ceiling(),
                 'left' => Spending::left(),
             ],
-            'worker' => Worker::works(),
+            'worker' => Worker::works(PlayEvaluation::class),
             'command' => $command,
             'refusal' => $refusal['refusal'] ?? null,
             'unpriced' => $unpriced,

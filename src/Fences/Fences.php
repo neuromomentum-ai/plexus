@@ -57,8 +57,8 @@ class Fences
 
     /**
      * The fences that speak of the flow, asked again when a stored run is about to be played: unpriced, resting,
-     * budget, in check()'s order. The rate is not asked again: it was asked when the run was asked for, and a waiting
-     * run counts toward it already.
+     * budget, in check()'s order. The rate is not asked again: it was asked when the run was asked for, and a queued
+     * run counts toward it while it waits on the queue.
      */
     public function again(Flow $flow, Version $version): ?Refusal
     {
@@ -144,10 +144,11 @@ class Fences
     /**
      * Refuses a run when any of the flow's limits already holds its maximum. A limit with a tag speaks only of runs
      * of that tag. A run that is done counts, and so does one still running, since its model call is being paid for
-     * now; a running row older than the abandoned minutes does not, so a run whose process died cannot hold a slot
-     * for long. A run that waits on the queue counts as a running one does, until the minutes it may wait have passed
+     * now; a running row whose start, or taking on after a wait, whichever is later, was the abandoned minutes ago or
+     * more does not, so a run whose process died cannot hold a slot for long. A run that waits on the queue counts as a running one does, until the minutes it may wait have passed
      * (its start is its asking time while it waits): one that expired and was never closed holds no slot.
-     * A failed run never counts, and an evaluation's run never.
+     * A run that waits for an answer or a time (status waiting) counts as a done one does, by its start: while its start
+     * is within the limit's per_hours, and not after. A failed run never counts, and an evaluation's run never.
      *
      * Asked by admit(), the count is read under the flow's lock, from the write connection, so runs asked for at once
      * are counted one after the other; asked by check() alone (a page's reading, Run now's question before its press),
@@ -226,7 +227,7 @@ class Fences
             ->useWritePdo()
             ->where('flow_id', $flow->getKey())
             ->where($column, $who)
-            ->where(fn ($query) => $query->where('status', RunStatus::DONE)
+            ->where(fn ($query) => $query->whereIn('status', [RunStatus::DONE, RunStatus::WAITING])
                 ->orWhere(fn ($running) => $running->atWork())
                 ->orWhere(fn ($inQueue) => $inQueue->inQueue()))
             ->where('triggered_by', '!=', StartedBy::EVALUATION)

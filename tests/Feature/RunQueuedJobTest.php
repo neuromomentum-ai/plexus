@@ -22,6 +22,7 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
+use NeuroMomentum\Plexus\Tests\Support\WithoutForeignKeys;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -29,6 +30,7 @@ class RunQueuedJobTest extends TestCase
 {
     use QueuedFlow;
     use RefreshDatabase;
+    use WithoutForeignKeys;
     use WithoutSkillsMigration;
 
     protected function setUp(): void
@@ -558,6 +560,25 @@ class RunQueuedJobTest extends TestCase
         $stored = Run::find($run->getKey());
         $this->assertTrue($stored === null || ($stored->status === 'failed' && $stored->failure === 'node'));
         Event::assertDispatchedTimes(RunEnded::class, $stored === null ? 0 : 1);
+    }
+
+    // Fails without: a run whose version is gone closed failed, node, with Run::GONE
+    public function test_a_run_whose_version_is_gone_fails_with_the_sentence_that_says_so()
+    {
+        Event::fake([RunEnded::class]);
+        $fake = $this->fake($this->answer('Hello.'));
+        $run = $this->queued();
+        // A version id no row has, which the foreign key forbids: a deleted version would take its runs with it. The job
+        // plays unchecked too: PostgreSQL checks the key again on any write to a row written in the same transaction.
+        $this->withoutForeignKeys(function () use ($run) {
+            Run::query()->whereKey($run->getKey())->update(['version_id' => 999_999]);
+            $this->handle($this->job($run));
+        });
+
+        $this->assertSame([], $fake->specs);
+        $stored = $run->fresh();
+        $this->assertSame(['failed', 'node', Run::GONE], [$stored->status, $stored->failure, $stored->error]);
+        Event::assertDispatchedTimes(RunEnded::class, 1);
     }
 
     public function test_a_flow_deleted_between_the_taking_and_the_fences_lets_the_job_return()

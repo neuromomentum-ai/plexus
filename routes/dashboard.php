@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Http\Controllers\ShellController;
 use NeuroMomentum\Plexus\Http\Controllers\SkillsController;
 use NeuroMomentum\Plexus\Http\Controllers\ThreadsController;
 use NeuroMomentum\Plexus\Http\Controllers\VersionsController;
+use NeuroMomentum\Plexus\Http\Controllers\WaitsController;
 
 // Every route of the dashboard needs at least `viewPlexus`, so it is asked once, for the whole group.
 Route::middleware('plexus.can:viewPlexus')->group(function () {
@@ -124,6 +125,17 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
 
     Route::get('api/runs', [RunsController::class, 'index'])->name('plexus.api.runs');
     Route::get('api/runs/{id}', [RunsController::class, 'show'])->name('plexus.api.runs.show');
+    // What waits, fifty to a page, soonest limit first; every reader may read it, and its `can` says who may answer.
+    Route::get('api/waits', [WaitsController::class, 'index'])->name('plexus.api.waits');
+    // A yes may start what the flow does next (send, publish, spend), so answering a wait has an ability of its own that
+    // no other stands in for; it is asked before the wait is looked for.
+    Route::post('api/waits/{id}/answer', [WaitsController::class, 'answer'])
+        ->middleware('plexus.can:approvePlexus')
+        ->name('plexus.api.waits.answer');
+    // Stopping a waiting run ends what a yes would have started, and it takes the same ability as the answer.
+    Route::post('api/runs/{id}/stop', [WaitsController::class, 'stop'])
+        ->middleware('plexus.can:approvePlexus')
+        ->name('plexus.api.runs.stop');
 
     // A flow's conversations, fifty to a page by the last turn, and one conversation's turns; every reader may read them.
     Route::get('api/flows/{slug}/threads', [ThreadsController::class, 'index'])->name('plexus.api.flows.threads');

@@ -94,6 +94,61 @@ class CaseSetTest extends TestCase
         $this->assertSame(['text' => 'Say hello.', 'fixed' => false], $built->toArray()['cases'][0]['good'][0]);
     }
 
+    // Fails without: approvals kept only where written, so no stored hash moves.
+    public function test_a_case_keeps_its_approvals_only_when_it_holds_them()
+    {
+        $set = CaseSet::fromArray($this->fixture(), $this->registry());
+
+        foreach ($set->toArray()['cases'] as $case) {
+            $this->assertArrayNotHasKey('approvals', $case);
+        }
+        $this->assertSame('64aa249d35f8d7eb76d604ddaa322290604f8dae1336e347ff2bb4644ad19be2', $set->hash());
+
+        $approvals = ['review' => [['answer' => 'no', 'note' => 'Shorter.'], ['answer' => 'yes']]];
+        $with = $this->withCase(['approvals' => $approvals]);
+        $kept = CaseSet::fromArray($with, $this->registry());
+
+        $this->assertSame($approvals, $kept->toArray()['cases'][0]['approvals']);
+        $this->assertNotSame($set->hash(), $kept->hash());
+    }
+
+    // Fails without: the six sentences of a case's approvals, each at the place a form says it.
+    public function test_a_cases_approvals_are_checked()
+    {
+        $whole = 'declining-1: approvals must name at least one node, each with its answers';
+        $answers = fn (string $node) => "declining-1: the answers for {$node} must be a non-empty list";
+        $one = fn (int $n, string $node) => "declining-1: answer {$n} for {$node} must be yes, no or none, with a note at most";
+        $long = fn (int $n, string $node) => "declining-1: the note of answer {$n} for {$node} must be text of at most 2000 characters";
+
+        $cases = [
+            'an empty object' => [[], $whole],
+            'a list' => [[['answer' => 'yes']], $whole],
+            'a list read from an object keyed by numbers' => [json_decode('{"0": [{"answer": "yes"}]}', true), $whole],
+            'text' => ['yes', $whole],
+            'a key that is no node id' => [['re view' => [['answer' => 'yes']]], 'declining-1: approvals names re view, which is not a node id'],
+            'no answers' => [['review' => []], $answers('review')],
+            'answers that are no list' => [['review' => ['answer' => 'yes']], $answers('review')],
+            'an answer that is none of the three' => [['review' => [['answer' => 'maybe']]], $one(1, 'review')],
+            'an answer with another field' => [['review' => [['answer' => 'yes'], ['answer' => 'yes', 'by' => 'x']]], $one(2, 'review')],
+            'a no without a note' => [['review' => [['answer' => 'no']]], 'declining-1: answer 1 for review is a no, which needs a note'],
+            'a no with a blank note' => [['review' => [['answer' => 'no', 'note' => ' ']]], 'declining-1: answer 1 for review is a no, which needs a note'],
+            'a note that is no text' => [['review' => [['answer' => 'yes', 'note' => 5]]], $long(1, 'review')],
+            'a note of 2001 characters' => [['review' => [['answer' => 'yes', 'note' => str_repeat('a', 2001)]]], $long(1, 'review')],
+        ];
+        foreach ($cases as $label => [$approvals, $sentence]) {
+            $this->assertSame([$sentence], $this->problems($this->withCase(['approvals' => $approvals])), $label);
+        }
+
+        $taken = ['review' => [['answer' => 'no', 'note' => str_repeat('é', 2000)], ['answer' => 'none']]];
+        $this->assertSame([], $this->problems($this->withCase(['approvals' => $taken])));
+
+        $faults = CaseSet::faults($this->withCase(['approvals' => ['review' => [['answer' => 'yes'], ['answer' => 'no']], 'a b' => []]]), $this->registry());
+        $grouped = CaseSet::grouped($faults, 0);
+        $this->assertSame(['declining-1: approvals names a b, which is not a node id'], $grouped->approvals->{'*'});
+        $this->assertSame(['declining-1: answer 2 for review is a no, which needs a note'], $grouped->approvals->review->{'1'});
+        $this->assertStringContainsString('"review":{"1":["', json_encode($grouped));
+    }
+
     public function test_the_hash_is_the_same_in_another_key_order_and_changes_with_content()
     {
         $set = CaseSet::fromArray($this->fixture(), $this->registry());

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetWords, count, date, day, duration, elapsed, money, needs, rate, refusalWords, runCost, runsSentence, shortHash, size, stateWord, statusWord, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
+import { budgetWords, count, date, day, duration, elapsed, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -156,6 +156,15 @@ describe('wallClock', () => {
     expect(wallClock('')).toBe('')
     expect(wallClock('tomorrow')).toBe('')
     expect(wallClock('2026-13-01T00:00:00+00:00')).toBe('')
+  })
+})
+
+describe('a run that waits', () => {
+  // Fails without: statusWord, unendedWords and runCost know no status Waiting, so a waiting run's cost reads as known.
+  it('is named Waiting, says nothing of itself in a line, and has no cost yet', () => {
+    expect(statusWord('waiting')).toBe('Waiting')
+    expect(unendedWords('waiting')).toBeNull()
+    expect(runCost({ status: 'waiting', cost_usd: '0.09', called_model: true })).toEqual({ shown: '', hidden: 'not known yet' })
   })
 })
 
@@ -348,5 +357,42 @@ describe('stalePageWords', () => {
   it('says when the page was read and that reading it again failed', () => {
     // Fails without: stalePageWords in format.ts.
     expect(stalePageWords(new Date(2026, 11, 8, 10, 42))).toBe('What this page shows was read at 10:42. Reading it again failed, so it may be out of date.')
+  })
+})
+
+describe('shortDate', () => {
+  // Fails without: there is no short form of a date for a box and a list's line.
+  it('says an instant in UTC, short, with or without the comma after the day', () => {
+    expect(shortDate('2026-12-13T14:20:00Z')).toBe('13 Dec, 14:20')
+    expect(shortDate('2026-12-11T09:12:00+00:00', false)).toBe('11 Dec 09:12')
+    expect(shortDate('2026-12-13T14:20:00+02:00')).toBe('13 Dec, 12:20')
+  })
+
+  // Fails without: a null or unreadable instant would read as "NaN".
+  it('says nothing of no instant', () => {
+    expect(shortDate(null)).toBe('')
+    expect(shortDate('soon')).toBe('')
+  })
+})
+
+describe('timeLeft', () => {
+  const now = Date.parse('2026-12-11T10:00:00Z')
+
+  // Fails without: the box has no way to say how long is left.
+  it('says the largest whole unit, rounded down', () => {
+    expect(timeLeft('2026-12-13T14:20:00Z', now)).toBe('2 days')
+    expect(timeLeft('2026-12-12T10:00:00Z', now)).toBe('1 day')
+    expect(timeLeft('2026-12-11T15:59:00Z', now)).toBe('5 hours')
+    expect(timeLeft('2026-12-11T11:00:00Z', now)).toBe('1 hour')
+    expect(timeLeft('2026-12-11T10:12:30Z', now)).toBe('12 minutes')
+    expect(timeLeft('2026-12-11T10:01:00Z', now)).toBe('1 minute')
+    expect(timeLeft('2026-12-11T10:00:30Z', now)).toBe('less than a minute')
+  })
+
+  // Fails without: a limit that has passed would be shown as time left.
+  it('is null once the instant has passed, and for none', () => {
+    expect(timeLeft('2026-12-11T10:00:00Z', now)).toBeNull()
+    expect(timeLeft('2026-12-11T07:00:00Z', now)).toBeNull()
+    expect(timeLeft(null, now)).toBeNull()
   })
 })

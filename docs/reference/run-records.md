@@ -4,7 +4,7 @@ What Plexus stores of a run: the run, its steps, its tokens and cost, and what a
 
 ## What a run records
 
-Every run is a row in `plexus_runs`: the flow and version, the thread, how it was triggered (`triggered_by`, `manual`, `chat`, `evaluation`, `schedule` or `webhook`: `evaluation` is a run an evaluation played, which no fence or budget counts, `schedule` a run a schedule asked for, whose `caller` is `schedule:<name>` and whose key is `schedule:<name>:<the minute>`, see [Schedules](../guides/schedules.md), and `webhook` a run a hook asked for, whose `caller` is `hook:<the token's name>` and whose key is `hook:<the token's id>:<the Idempotency-Key>` or none, see [Webhooks](../guides/webhooks.md)), the input, the output, its `status` (`queued`, `running`, `done`, `failed` or `refused`; a run refused when it is asked for is returned with `refused` but not stored, and one refused as a queued run starts, or as a schedule asks for it, is stored: see [Running a flow in the background](../guides/background-runs.md#running-a-flow-in-the-background) and [Schedules](../guides/schedules.md); its `failure` is its reason, one of the four fences' or `overlap`), the `error` of a failed run and its `failure` kind, `cost_usd`, when it started and finished, and `duration_ms`. A run that was asked for through the queue also has `queued_at`, the time it was asked for, and `request_key`, its key when it was given one; for such a run `started_at` is the time it was asked for while it waits, and the start of its play after that. Every node that ran is a row in `plexus_steps`, in `sequence` order: the node's id and type, the port it left by, what the node was given (`input`) and what it put out (`output`), or its error and `failure` kind, its `duration_ms`, and for a step that called a model its provider, model and tokens:
+Every run is a row in `plexus_runs`: the flow and version, the thread, how it was triggered (`triggered_by`, `manual`, `chat`, `evaluation`, `schedule` or `webhook`: `evaluation` is a run an evaluation played, which no fence or budget counts, `schedule` a run a schedule asked for, whose `caller` is `schedule:<name>` and whose key is `schedule:<name>:<the minute>`, see [Schedules](../guides/schedules.md), and `webhook` a run a hook asked for, whose `caller` is `hook:<the token's name>` and whose key is `hook:<the token's id>:<the Idempotency-Key>` or none, see [Webhooks](../guides/webhooks.md)), the input, the output, its `status` (`queued`, `running`, `waiting`, `done`, `failed` or `refused`; a run refused when it is asked for is returned with `refused` but not stored, and one refused as a queued run starts, or as a schedule asks for it, is stored: see [Running a flow in the background](../guides/background-runs.md#running-a-flow-in-the-background) and [Schedules](../guides/schedules.md); its `failure` is its reason, one of the four fences' or `overlap`), the `error` of a failed run and its `failure` kind, `cost_usd`, when it started and finished, and `duration_ms`. A run that was asked for through the queue also has `queued_at`, the time it was asked for, and `request_key`, its key when it was given one; for such a run `started_at` is the time it was asked for while it waits on the queue, and the start of its play after that. Where the waits' migration has run, a run has three more columns. `resumed_at` is when it was last taken on after a wait, null for a run that never waited. `origin_run_id` and `origin_depth` are null and 0, and nothing in the package writes them. Every node that ran is a row in `plexus_steps`, in `sequence` order: the node's id and type, the port it left by, what the node was given (`input`) and what it put out (`output`), or its error and `failure` kind, its `duration_ms`, and for a step that called a model its provider, model and tokens:
 
 | Column | Meaning |
 | --- | --- |
@@ -17,6 +17,45 @@ Every run is a row in `plexus_runs`: the flow and version, the thread, how it wa
 A call that failed keeps the tokens it was billed for when the provider reported them.
 
 A refused run is stored when it is refused as a queued run starts or as a schedule asks for it: its row has the status `refused`, and its `failure` names the reason. The comment of the first migration on the column `failure`, which says a refused run is never stored, stays as it was written, because a migration is not edited.
+
+**A run that waits.** A run whose play reaches a node that says wait stops there and goes on later, on the queue. It can wait only off a thread, where a queue plays a job later, and on a database the waits' migration has reached. Elsewhere it fails at that node (see the failures below).
+
+One transaction stores three things:
+
+- The node's step is left open. It holds what its node was given and what it spent, and no port, no `finished_at` and no `duration_ms`.
+- A row of `plexus_waits` keeps what the run held.
+- The run's row is stored `waiting`. Its `duration_ms` is the time it has been played, and its `cost_usd` is what its steps have spent.
+
+`Plexus::run()` returns such a run as it stands, `waiting`: it has not ended.
+
+Once the wait is closed (a person's answer, the limit, or the time it waited for), a job on the queue takes the run on. The job sets the run's `resumed_at`, completes the open step and plays on from the node after it. The step's `duration_ms` is then its node's time before the wait and after it, and what the node spends as it goes on is added to what the step holds. A run that waits again makes a new wait, and `resumed_at` is its latest taking on.
+
+What the rows hold at the end depends on how the run ended:
+
+- A run ended by its play or by a stop has as its `duration_ms` the time it was played, never the time it waited, and its `cost_usd` is the whole run's.
+- A run taken on after a wait may be closed with no ending of its play: abandoned, or failed because its job found its flow or version gone or the fences refused it. It keeps the `duration_ms` and `cost_usd` written at its wait, and its steps hold what it spent after.
+- A run taken on after a wait may be closed before its step was completed: the queue gave its job up, or `plexus:prune` closed it as abandoned. That step is closed with the run's failure and error. Once the job has cleared the wait's snapshot, which held the step's time before the wait, the step's `duration_ms` is null.
+
+**The waits.** Each time a run waits, a row of `plexus_waits` says what it waits for and how the wait ended:
+
+| Column | Meaning |
+| --- | --- |
+| `id` | The wait's id. |
+| `run_id` | The run that waits. A wait is deleted with its run, and with its flow. |
+| `flow_id` | The run's flow, so that a flow's waits are listed without a join. |
+| `node_id` | The node the run waits at. |
+| `step` | The `sequence` of that node's step, which stays open while the run waits. |
+| `kind` | `person`, a person's answer until a limit, or `time`, a time. |
+| `round` | Which time the run waits at this node, from 1. |
+| `shown` | What the person is shown; null for a time. With `plexus.redact_steps` on it goes through the redactor once the run no longer waits. |
+| `due_at` | When the limit of a person's answer passes, or the time waited for comes. The limit is applied by `plexus:schedule`: until a tick closes the wait, an answer is still taken. |
+| `context` | What the run held when it stopped, to go on from: its context, its route, the count of its steps, its costs and the time played. Null once the run no longer waits, whether it went on or not. |
+| `answer` | Null while the wait is open; then `yes` or `no` (a person's answer), `none` (no one answered before the limit), `passed` (the time came) or `stopped` (the run was stopped while its wait was open). A run stopped once its wait was closed, before a job took it on, keeps that answer here. |
+| `note` | The note of an answer or a stop, trimmed, at most 2000 characters; a `no` has one. A stop of a wait already closed keeps the answer's note, not its own. |
+| `answered_by` | Who answered or stopped; null when the limit or the time closed the wait. |
+| `answered_at` | When the wait was closed. |
+| `dispatched_at` | When the job that takes the run on was last handed to the queue. |
+| `resumed_at` | When a job took the run on; null until then. |
 
 An agent step's output holds its `tool_calls`, each with its name, its arguments and its result (null for a call the SDK did not run, or that failed). A skill's load is one of them, under the loader's name `LoadSkill`, with the result `Loaded the skill "draft-message".` and never the skill's instructions, which the version holds (see [Skills](../guides/skills.md)). Beside them it holds `turns`, the model turns the call took, when the caller counted them.
 
@@ -33,10 +72,13 @@ A failed step and a failed run carry a `failure`, which says what kind of failur
 | `provider` | The model call ended in an error. |
 | `structure` | The model did not answer in the structure asked for, a judge gave no verdict, or a classify node got no label of a class or no reason. |
 | `size` | The model was not called: what it would have been sent was larger than `max_prompt_bytes`. |
-| `node` | Any other exception from a node, or from finishing the run. |
-| `limit` | The run reached `max_steps` or its deadline (`Interpreter::run()` takes a `microtime(true)` deadline as its fifth argument; a run past it fails with "The run did not end in time." before its next step), or it was abandoned: `plexus:prune` or the queue closed it with "The run was abandoned." |
+| `node` | Any other exception from a node, or from finishing the run. A run whose flow or version is gone when a job takes it to play, or takes it on after a wait, fails with "The flow or the version of the run no longer exists." A run that reaches a wait fails here where it cannot wait: on a thread, "A run on a thread cannot wait."; on a database the waits' migration has not reached, "A run cannot wait until the migrations are run." |
+| `limit` | The run reached `max_steps` or its deadline (`Interpreter::run()` takes a `microtime(true)` deadline as its fifth argument; a run past it fails with "The run did not end in time." before its next step), or it was abandoned: `plexus:prune` or the queue closed it with "The run was abandoned." The queue does so when it gives up the job that played the run or took it on after a wait. |
 | `expired` | A queued run waited on the queue longer than `expire_minutes` and was closed unplayed. |
-| `queue` | A queued run's job could not be handed to the queue. |
+| `queue` | A queued run's job could not be handed to the queue, or a run reached a wait where no queue plays a job later (`sync`, `null`, `deferred`, `background`, or a connection that is not configured): "A run cannot wait where no queue can take it on later." |
+| `stopped` | The run waited and was stopped (`Plexus::stop()`): `The run was stopped by <name>.`, where `<name>` is who stopped it. The step it left open at its wait is closed with the same failure and error. |
+
+A run taken on after a wait asks again the three fences that speak of its flow, `unpriced`, `resting` and `budget`, as a queued run's job does. A run they now refuse ends `failed`, not `refused`, since it had begun. Its `failure` is the fence's reason. Its `error` is the flow's words for that reason, or `The fences refused the run as it went on ({reason}).` when the flow gives none. The step it left open at its wait is closed with the same failure and error.
 
 The cost comes from a model's prices in USD per million tokens, looked for by source: a price set on the Settings page (see [Settings](../guides/settings.md)), then `config('plexus.prices')`, a map from a model id to its prices, then the catalog Plexus brings, `resources/models/anthropic.php`: Anthropic's models, with Anthropic's prices as of the date written at the head of that file, and a release of Plexus updates the file and its date. A provider may answer with a dated id (`claude-haiku-5-5-20261001` where the flow named `claude-haiku-5-5`), so a step stores the id that answered as its `model`. Within each source the id that answered is looked for before the id that was asked for, and the next source is asked only when neither has an entry, so a config entry keyed by the id asked for is taken before the catalog's entry for the id that answered: the catalog never changes a price the config sets. Key an entry by either. An entry of `null` in `plexus.prices` keeps a model unpriced, though the catalog lists it. A model without a price has no cost, and `cost_usd` is null for its steps; a run's cost is the sum of its steps' costs, or null when no step has one. A missing key in an entry counts as zero.
 

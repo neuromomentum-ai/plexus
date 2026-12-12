@@ -304,6 +304,21 @@ class ScheduleRefusalsTest extends TestCase
         Event::assertNotDispatched(RunEnded::class);
     }
 
+    // Fails without: an empty PLEXUS_QUEUE_CONNECTION read as the default connection, where the tick read it as none and started nothing.
+    public function test_an_empty_queue_connection_starts_a_due_schedule_on_the_default_connection()
+    {
+        Queue::fake();
+        $this->scheduled([$this->entry('a', '* * * * *')]);
+        config(['plexus.queue.connection' => '', 'queue.default' => 'database']);
+
+        [$code, $lines] = $this->tick('2026-12-07 06:00:00');
+
+        $this->assertSame(0, $code, implode("\n", $lines));
+        $run = Run::sole();
+        $this->assertSame(['queued', ["Asked for run {$run->getKey()} of decide for the schedule a."]], [$run->status, $lines]);
+        Queue::assertPushed(RunQueued::class, 1);
+    }
+
     #[DataProvider('queuesThatPlayAtOnce')]
     public function test_a_queue_that_plays_at_once_fails_the_command_whatever_makes_it_so(array $config)
     {
@@ -432,10 +447,16 @@ class ScheduleRefusalsTest extends TestCase
         $this->assertSame([0, ['No schedule was due.']], $idle);
         [$code, $lines] = $due;
         $this->assertSame(1, $code);
+        // On PostgreSQL the first failed statement aborts this test's own transaction, so the sweep of the waits after
+        // the schedules fails too; the scheduler runs the command with no transaction around it.
+        $aborted = DB::connection()->getDriverName() === 'pgsql';
+        if ($aborted) {
+            $this->assertStringStartsWith('The waits could not be swept: Illuminate\Database\QueryException: SQLSTATE[25P02]: In failed sql transaction: 7 ERROR:  current transaction is aborted', array_pop($lines));
+        }
         $this->assertCount(2, $lines, 'Both flows were tried: '.json_encode($lines));
         $this->assertStringStartsWith('The schedule monday-morning of decide failed: Illuminate\Database\QueryException: ', $lines[0]);
         $this->assertStringStartsWith('The schedule monday-morning of second failed: Illuminate\Database\QueryException: ', $lines[1]);
-        Exceptions::assertReportedCount(2);
+        Exceptions::assertReportedCount($aborted ? 3 : 2);
         Queue::assertNothingPushed();
     }
 

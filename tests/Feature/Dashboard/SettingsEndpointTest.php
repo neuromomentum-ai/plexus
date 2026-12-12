@@ -51,6 +51,7 @@ class SettingsEndpointTest extends TestCase
             'plexus.retention_days' => 90,
             'plexus.abandoned_minutes' => 15,
             'plexus.digest.to' => 'ops@example.com',
+            'plexus.waits.to' => 'editor@example.com',
             'plexus.prices' => [],
             'ai.default' => 'anthropic',
             'ai.providers' => ['anthropic' => ['driver' => 'anthropic', 'key' => self::FAKE_KEY], 'openai' => ['driver' => 'openai', 'key' => null]],
@@ -79,6 +80,7 @@ class SettingsEndpointTest extends TestCase
             'retention_days' => ['value' => 90, 'config' => 90, 'from' => 'config', 'at' => null, 'actor' => null],
             'abandoned_minutes' => ['value' => 15, 'config' => 15, 'from' => 'config', 'at' => null, 'actor' => null],
             'digest.to' => ['value' => 'ops@example.com', 'config' => 'ops@example.com', 'from' => 'config', 'at' => null, 'actor' => null],
+            'waits.to' => ['value' => 'editor@example.com', 'config' => 'editor@example.com', 'from' => 'config', 'at' => null, 'actor' => null],
         ], $answer['values']);
         $this->assertSame([[
             'model' => 'claude-a', 'provider' => 'anthropic', 'prices' => ['input' => 1, 'output' => 5, 'cache_read' => 0.1, 'cache_write' => 1.25],

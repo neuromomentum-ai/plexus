@@ -297,6 +297,25 @@ class PortableTest extends TestCase
         $this->assertSame($exported['hash'], $this->portable()->export($again)['hash']);
     }
 
+    // Fails without: a case's approvals written by an export and read back whole by an import.
+    public function test_a_flow_files_cases_carry_their_approvals_through_export_and_import()
+    {
+        $approvals = ['review' => [['answer' => 'no', 'note' => 'Shorter.'], ['answer' => 'yes']]];
+        $cases = $this->cases();
+        $cases['cases'][0]['approvals'] = $approvals;
+        $file = $this->file();
+        $file['cases'] = $cases;
+        unset($file['hash']);
+
+        $this->portable()->import($file);
+        $exported = $this->roundTripped($this->portable()->export(Version::first()));
+        $this->assertSameStored($approvals, $exported['cases']['cases'][0]['approvals']);
+
+        $exported['flow']['slug'] = 'decide-again';
+        $this->portable()->import($exported);
+        $this->assertSameStored($approvals, Flow::bySlug('decide-again')->cases['cases'][0]['approvals']);
+    }
+
     public function test_the_hash_of_a_version_drafted_from_decide_is_pinned()
     {
         $this->assertSame('83bcc214141499ee40dc32d33c89c32974a1662e28809e2814c7487d1419e06a', $this->portable()->import($this->file())->hash);

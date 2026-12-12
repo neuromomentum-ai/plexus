@@ -16,9 +16,11 @@ trait SeesResponses
     protected function seeResponses(): void
     {
         $this->responses = [];
-        // Only the response is kept, never its request: the key travels in the x-goog-api-key request header, and a response body holds nothing of it.
+        // Only the response is kept, never its request: the key travels in a request header, and a response body holds nothing of it.
         Event::listen(ResponseReceived::class, function (ResponseReceived $event) {
-            $this->responses[] = [$event->response->status(), mb_substr($event->response->body(), 0, 4000)];
+            // A thought's signature may be longer than all that is kept, and the stop reason and the usage come after it.
+            $body = preg_replace('/("signature"\s*:\s*"[^"]{40})[^"]+"/', '$1…"', $event->response->body()) ?? $event->response->body();
+            $this->responses[] = [$event->response->status(), mb_substr($body, 0, 4000)];
         });
     }
 

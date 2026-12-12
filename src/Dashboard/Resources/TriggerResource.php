@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Dashboard\Finite;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Hooks\Config as Hooks;
 use NeuroMomentum\Plexus\Hooks\Tokens;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Run;
@@ -305,7 +306,7 @@ final class TriggerResource
 
     private function queue(?string $kind): ?string
     {
-        if (Worker::works()) {
+        if (Worker::works(RunQueued::class)) {
             return null;
         }
 

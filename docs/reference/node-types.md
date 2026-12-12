@@ -4,7 +4,7 @@ The node types a flow's graph is made of: the rules a graph keeps, then each typ
 
 ## Node types
 
-Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most types, a `config` object. A graph needs exactly one trigger, every node must be reachable from it, at most one edge may leave a port, and a cycle must leave a judge by its `fail` port, which the judge counts, so that the cycle ends. A cycle back through a judge's `pass` port, or through no judge, is refused. A file that breaks any of these is refused, with every problem named, and nothing is stored.
+Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most types, a `config` object. A graph needs exactly one trigger, every node must be reachable from it, and at most one edge may leave a port. A cycle must leave a judge by its `fail` port or an approval by its `no` port, which they count, so that the cycle ends. A cycle back through a judge's `pass` port or an approval's `yes`, or through neither of the two, is refused. A graph with a `trigger.chat` may hold no `approval`, `delay` or other node that waits: each is named with "a flow with a chat trigger may hold no node that waits". A file that breaks any of these is refused, with every problem named, and nothing is stored.
 
 | Type | Ports | Calls a model | Purpose |
 | --- | --- | --- | --- |
@@ -17,6 +17,8 @@ Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most ty
 | `classify` | one per label of the class it routes by, then each stop its config lists | yes | Asks a model what a message is, and routes on its answer. |
 | `condition` | one per case, then `else` | no | Routes on a value of the run. |
 | `guard` | `out` | no | Passes text through a registered guard. |
+| `delay` | `out` | no | Waits a set time, then goes on. |
+| `approval` | `yes`, `no`, `none`, `exhausted` | no | Waits for a person's yes or no. |
 | `tool` | `out` | no | Runs a registered tool itself, outside any model call. |
 | `output` | none | no | Ends the run with text. |
 
@@ -200,6 +202,28 @@ Output: `text` (what the guard returned) and `changed` (whether it differs from 
 | any other key | | | Options of the guard; each guard names the ones it requires. |
 
 Two guards are registered by Plexus. `not_empty` requires `fallback`, a string, and returns it when the text is empty or only white space. `withhold` requires `pattern` (a regular expression with delimiters that must compile) and `fallback` (a string), and returns the fallback when the text matches. Register your own as shown under [Extending](extending.md).
+
+### `delay`
+
+Waits a set time, then goes on by `out`. The run is `waiting` meanwhile and holds no worker. It goes on from the queue within a minute after its time. This needs `plexus:schedule` running every minute and a queue worker. Output: `until` (the time waited for, UTC, ISO 8601) and `waited_seconds` (how long the run waited, in whole seconds).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `for` | string, required | | How long to wait, a whole number and a unit: `30 minutes`, `2 hours`, `3 days`. From 1 minute to 30 days. |
+
+### `approval`
+
+Waits for a person's yes or no to what it shows. The run is `waiting` meanwhile and holds no worker. A person answers from the dashboard, if the gate `approvePlexus` allows it (see [Who may open it](../guides/dashboard.md#who-may-open-it)), or from PHP. If no one answers within `limit`, the run goes on by `none`. A `yes` leaves by `yes`. A `no` leaves by `no` and leads back, to an agent for instance, until the run has had `rounds` noes. The next one leaves by `exhausted`, so a loop of noes ends. If `feedback_for` names an agent node, that agent's next call is given the shown text as its reply that was turned down, and the note of the no as the reason, as for a judge: `That reply was not accepted: {note} Write the reply again.`
+
+Output: `answer`, `note`, `by` (who answered; null when no one did), `at` (when, UTC, ISO 8601; null when no one did) and `round` (which wait of the node in this run, from 1).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `question` | string, required | | What the person is asked. |
+| `show` | template, required | | What the person reads before answering. |
+| `limit` | string | `3 days` | How long it waits, a whole number and a unit: `5 hours`, `3 days`. From 1 hour to 30 days. |
+| `rounds` | int, 1 to 10 | `3` | How many times a no leads back before `exhausted`. |
+| `feedback_for` | node id | none | The id of an agent node that gets the shown text and the note as feedback. |
 
 ### `tool`
 

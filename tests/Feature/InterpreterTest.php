@@ -2,7 +2,9 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
@@ -310,6 +312,24 @@ class InterpreterTest extends TestCase
         $this->assertSame(0, $thread->messages()->count());
     }
 
+    // Fails without: the loop's costs shared by reference with the catch that fails the run
+    public function test_a_run_whose_ending_cannot_be_written_keeps_what_its_steps_spent()
+    {
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 5, 'cache_read' => 0.1, 'cache_write' => 1.25]]]);
+        Run::updating(function (Run $run) {
+            if ($run->status === 'done') {
+                throw new \RuntimeException('The disk is full.');
+            }
+        });
+
+        $run = $this->interpreter()->run($this->simple('spend'), ['text' => 'hi']);
+
+        $stored = $run->fresh();
+        $this->assertSame('failed', $stored->status);
+        $this->assertStringContainsString('The disk is full.', $stored->error);
+        $this->assertEqualsWithDelta(0.002325, (float) $stored->cost_usd, 1e-9);
+    }
+
     public function test_usage_is_priced_from_config_and_summed_on_the_run()
     {
         config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 5, 'cache_read' => 0.1, 'cache_write' => 1.25]]]);
@@ -587,5 +607,21 @@ class InterpreterTest extends TestCase
 
         $stored = $run->fresh();
         $this->assertSame(['failed', 'limit', 'The run was abandoned.'], [$stored->status, $stored->failure, $stored->error]);
+    }
+
+    // Fails without: the interpreter asking of waits only at an outcome that says wait; a run that reaches no wait makes no statement of waits
+    public function test_a_run_that_reaches_no_wait_makes_no_statement_of_waits()
+    {
+        $named = [];
+        DB::listen(function (QueryExecuted $query) use (&$named) {
+            if (str_contains($query->sql, 'plexus_waits') || str_contains($query->sql, 'resumed_at')) {
+                $named[] = $query->sql;
+            }
+        });
+
+        $run = $this->interpreter()->run($this->simple(), ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSame([], $named);
     }
 }

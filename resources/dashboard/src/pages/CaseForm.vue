@@ -5,6 +5,7 @@ import { failureOf, post, put, remove } from '../api'
 import CaseFields from '../components/CaseFields.vue'
 import CaseRead from '../components/CaseRead.vue'
 import PageState from '../components/PageState.vue'
+import { useApprovalNodes } from '../cases/nodes'
 import { caseBody, formFaults, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
 import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed } from '../cases/page'
@@ -31,7 +32,7 @@ const router = useRouter()
 const ids = useId()
 
 const { data, state, reload } = useResource<CasesAnswer>(() => `flows/${encodeURIComponent(props.slug)}/cases`)
-const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
+const { data: flow, state: flowState } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 const name = computed(() => flow.value?.flow.name ?? props.slug)
 
 const isNew = computed(() => props.id === undefined)
@@ -39,6 +40,8 @@ const set = computed(() => data.value?.set ?? null)
 const found = computed(() => (props.id === undefined ? null : (set.value?.cases.find((one) => one.id === props.id) ?? null)))
 const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
 const editable = computed(() => data.value !== null && data.value.can_change && readable.value && set.value !== null && (isNew.value || found.value !== null))
+/** The approval nodes of the active version, which the form asks the answers for; null until they are read. */
+const nodes = useApprovalNodes(flow, flowState, () => editable.value)
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {
     return state.value
@@ -48,7 +51,11 @@ const place = computed(() => {
     return 'missing'
   }
 
-  return isNew.value && !data.value.can_change ? 'forbidden' : 'ready'
+  if (isNew.value && !data.value.can_change) {
+    return 'forbidden'
+  }
+
+  return nodes.value === null ? 'loading' : 'ready'
 })
 const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.notAllowed))
 
@@ -67,17 +74,18 @@ const busy = ref<'save' | 'try' | 'delete' | null>(null)
 // The form goes on to G1 after a save or a delete: leaving then asks nothing.
 let own = false
 
-// The form starts from the case as read, and again when the cases are read anew or another case is opened here.
+// The form starts from the case as read, once the approval nodes are known too, and again when the cases are read anew or
+// another case is opened here.
 watch(
-  [data, () => props.id],
+  [data, nodes, () => props.id],
   () => {
-    if (data.value === null) {
+    if (data.value === null || nodes.value === null) {
       return
     }
 
     stamp.value = data.value.stamp
     originalId.value = found.value?.id ?? null
-    opened.value = found.value === null ? newCase(groups.value.map((group) => group.name)) : toForm(found.value, registryMap.value)
+    opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value) : toForm(found.value, registryMap.value, nodes.value)
     form.value = clone(opened.value)
     outcome.value = null
     tried.value = null

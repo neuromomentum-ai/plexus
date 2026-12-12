@@ -10,5 +10,7 @@ final class Outcome
         public readonly string $port = 'out',
         public readonly array $output = [],
         public readonly ?Usage $usage = null,
+        // Set when the run is to wait at this node (see Waits).
+        public readonly ?WaitFor $wait = null,
     ) {}
 }

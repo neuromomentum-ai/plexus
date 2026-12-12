@@ -120,6 +120,59 @@ class AbandonedRuleTest extends TestCase
         $this->assertNotContains($done->getKey(), [...$abandoned, ...$atWork]);
     }
 
+    // Fails without: the abandoned rule of atWork() and readsAbandoned() reading the later of started_at and resumed_at
+    public function test_a_run_taken_on_after_a_wait_is_read_by_when_it_was_taken_on()
+    {
+        $this->freezeSecond();
+        config(['plexus.abandoned_minutes' => 15]);
+
+        $edge = $this->ran(RunStatus::RUNNING, now()->subDays(3));
+        $edge->forceFill(['resumed_at' => now()->subMinutes(15)])->save();
+        $this->assertSame(0, Run::query()->atWork()->count());
+        $this->assertTrue($edge->readsAbandoned());
+
+        $edge->delete();
+        $later = $this->ran(RunStatus::RUNNING, now()->subDays(3));
+        $later->forceFill(['resumed_at' => now()->subMinutes(15)->addSecond()])->save();
+        $this->assertSame(1, Run::query()->atWork()->count());
+        $this->assertFalse($later->readsAbandoned());
+
+        $later->delete();
+        $never = $this->ran(RunStatus::RUNNING, now()->subDays(3));
+        $this->assertSame(0, Run::query()->atWork()->count());
+        $this->assertTrue($never->readsAbandoned());
+    }
+
+    // Fails without: prune's one-by-one sweep taking a run with a resumed_at, and abandoned() reading it by when it was taken on
+    public function test_prune_closes_a_run_taken_on_after_a_wait_one_by_one_and_raises_the_event()
+    {
+        $this->freezeSecond();
+        config(['plexus.abandoned_minutes' => 15]);
+        Event::fake([RunEnded::class]);
+
+        $resumed = $this->ran(RunStatus::RUNNING, now()->subDays(3));
+        $resumed->forceFill(['resumed_at' => now()->subMinutes(15)->subSecond()])->save();
+        $edge = $this->ran(RunStatus::RUNNING, now()->subDays(3));
+        $edge->forceFill(['resumed_at' => now()->subMinutes(15)])->save();
+        $younger = $this->ran(RunStatus::RUNNING, now()->subDays(3));
+        $younger->forceFill(['resumed_at' => now()->subMinutes(15)->addSecond()])->save();
+        $never = $this->ran(RunStatus::RUNNING, now()->subMinutes(16));
+
+        $this->artisan('plexus:prune')->assertExitCode(0);
+
+        foreach (['resumed' => $resumed, 'edge' => $edge, 'never' => $never] as $name => $run) {
+            $run->refresh();
+            $this->assertSame(RunStatus::FAILED, $run->status, $name);
+            $this->assertSame(RunFailure::LIMIT, $run->failure, $name);
+            $this->assertSame(Run::ABANDONED, $run->error, $name);
+        }
+        $this->assertSame(RunStatus::RUNNING, $younger->fresh()->status);
+        // One event for each run taken on after a wait, and none for the run the bulk write closed.
+        Event::assertDispatchedTimes(RunEnded::class, 2);
+        Event::assertDispatched(RunEnded::class, fn (RunEnded $event) => $event->run->is($resumed));
+        Event::assertDispatched(RunEnded::class, fn (RunEnded $event) => $event->run->is($edge));
+    }
+
     // Fails without: Run::abandonedEnding() and Run::expiredEnding(), the four columns a run closed as abandoned or as
     // expired is written with, each in one place.
     public function test_the_endings_are_the_words_a_row_holds()

@@ -17,7 +17,7 @@ class NodeFormsTest extends TestCase
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'agent', 'classify', 'judge', 'condition', 'guard', 'tool', 'output'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'output'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -133,6 +133,14 @@ class NodeFormsTest extends TestCase
                 'use' => ['choice', 'Guard', 'guards', null],
                 'text' => ['long_text', 'Text', null, null],
             ],
+            'delay' => ['for' => ['text', 'Wait for', null, null]],
+            'approval' => [
+                'question' => ['text', 'Question', null, null],
+                'show' => ['long_text', 'Show', null, null],
+                'limit' => ['text', 'Limit', null, null],
+                'rounds' => ['number', 'Rounds', null, null],
+                'feedback_for' => ['text', 'Feedback for', null, null],
+            ],
             'tool' => [
                 'tool' => ['choice', 'Tool', 'tools', null],
                 'arguments' => ['json', 'Arguments', null, null],
@@ -155,12 +163,12 @@ class NodeFormsTest extends TestCase
     public function test_the_fields_a_type_cannot_be_without_end_their_help_with_required(): void
     {
         $registry = $this->app->make(Registry::class);
-        $required = ['agent' => 'instructions', 'judge' => 'rubric', 'classify' => 'classes', 'condition' => 'cases', 'guard' => 'use', 'tool' => 'tool'];
+        $required = ['agent' => ['instructions'], 'judge' => ['rubric'], 'classify' => ['classes'], 'condition' => ['cases'], 'guard' => ['use'], 'delay' => ['for'], 'approval' => ['question', 'show'], 'tool' => ['tool']];
 
         foreach (array_keys(self::types()) as $type) {
             foreach ($registry->nodeType($type)->form() as $field) {
                 $this->assertSame(
-                    ($required[$type] ?? null) === $field['key'],
+                    in_array($field['key'], $required[$type] ?? [], true),
                     str_ends_with($field['help'], ' Required.'),
                     "{$type}.{$field['key']}",
                 );
@@ -180,6 +188,20 @@ class NodeFormsTest extends TestCase
             $this->assertSame(['key', 'label', 'kind', 'help', 'options'], array_keys($field), $type);
             $this->assertSame(['Knowledge', 'names', 'knowledge'], [$field['label'], $field['kind'], $field['options']], $type);
         }
+    }
+
+    // Fails without: the words of the approval's form, which the approved mockup draws.
+    public function test_the_approval_form_says_what_the_mockup_says()
+    {
+        $form = $this->app->make(Registry::class)->nodeType('approval')->form();
+
+        $this->assertSame([
+            ['question', 'Question', 'What the person is asked, as "Publish this?". Required.'],
+            ['show', 'Show', 'What the person reads before answering, a template, as "{{ nodes.draft.text }}". Required.'],
+            ['limit', 'Limit', 'How long it waits for an answer, as "5 hours" or "3 days", from 1 hour to 30 days. 3 days when left empty.'],
+            ['rounds', 'Rounds', 'How many times a no leads back, from 1 to 10. 3 when left empty.'],
+            ['feedback_for', 'Feedback for', 'The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason.'],
+        ], array_map(fn (array $field) => [$field['key'], $field['label'], $field['help']], $form));
     }
 
     public function test_the_three_model_nodes_share_their_model_fields(): void

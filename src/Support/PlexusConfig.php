@@ -62,14 +62,12 @@ final class PlexusConfig
         return config('plexus.queue.connection');
     }
 
-    /** plexus.queue.connection, else queue.default when it is null: as the evaluations' worker reads it. */
-    public static function queueConnectionUnlessNull(): mixed
-    {
-        return config('plexus.queue.connection') ?? config('queue.default');
-    }
-
-    /** plexus.queue.connection, else queue.default when it is null, '' or any other empty value: as a queued run's hand-over reads it. */
-    public static function queueConnectionUnlessEmpty(): mixed
+    /**
+     * plexus.queue.connection, else queue.default when it is null, '' or any other empty value: the connection a job
+     * handed over on queueConnection() goes to, as Laravel's queue manager reads it (when the setting is null, unless a
+     * queue route names the job's class), and the one Worker::works() asks of where no route names another.
+     */
+    public static function queueConnectionOrDefault(): mixed
     {
         return config('plexus.queue.connection') ?: config('queue.default');
     }

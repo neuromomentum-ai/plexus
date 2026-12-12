@@ -225,7 +225,7 @@ class OptionsReadersTest extends TestCase
         $this->assertSame('running', $evaluation->fresh()->status);
     }
 
-    // Fails without: (string) app(Options::class)->get('digest.to') (Digest::handle)
+    // Fails without: app(Options::class)->addresses('digest.to') (Digest::handle)
     public function test_a_stored_digest_to_mails_it()
     {
         $version = $this->decide();

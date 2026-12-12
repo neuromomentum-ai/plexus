@@ -60,15 +60,20 @@ class SettingsReadersTest extends TestCase
         return $count;
     }
 
-    // Fails without: the two readings kept apart; joining them is v0.4.0's, since it starts what is refused today.
+    // Fails without: one reading of the queue connection, where an empty one and none both name the default, as Laravel reads them.
+    public function test_an_empty_queue_connection_and_none_both_name_the_default(): void
+    {
+        foreach (['', null] as $setting) {
+            config(['plexus.queue.connection' => $setting, 'queue.default' => 'database']);
+            $this->assertSame('database', PlexusConfig::queueConnectionOrDefault(), var_export($setting, true));
+        }
+        config(['plexus.queue.connection' => 'redis']);
+        $this->assertSame('redis', PlexusConfig::queueConnectionOrDefault());
+    }
+
+    // Fails without: the two readings of the prices kept apart: as an array whatever is written, and as written.
     public function test_the_two_readings_that_differ_keep_their_difference(): void
     {
-        config(['plexus.queue.connection' => '', 'queue.default' => 'database']);
-        $this->assertSame('', PlexusConfig::queueConnectionUnlessNull());
-        $this->assertSame('database', PlexusConfig::queueConnectionUnlessEmpty());
-        config(['plexus.queue.connection' => null]);
-        $this->assertSame('database', PlexusConfig::queueConnectionUnlessNull());
-
         config(['plexus.prices' => 'x']);
         $this->assertSame(['x'], PlexusConfig::prices());
         $this->assertSame('x', PlexusConfig::pricesAsWritten());

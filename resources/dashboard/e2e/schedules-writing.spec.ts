@@ -269,6 +269,8 @@ test('Edit: a time opens as its pickers say it, one the pickers cannot say opens
   expect(sent).toHaveLength(1)
   expect(sent[0]!.postDataJSON()).toEqual({ schedules: STORED, stamp: STAMP })
   expect(sent[0]!.postData()).toBe(JSON.stringify({ schedules: STORED, stamp: STAMP }))
+  // The page says so once it has read the flow again: an edit opened before that would carry the stamp of before the save.
+  await expect(page.getByText('monday-morning is saved.')).toBeVisible()
 
   // Its time moved: the entry changes in its place, and no other.
   dialog = await editing(page, 'monday-morning')

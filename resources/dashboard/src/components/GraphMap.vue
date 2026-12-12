@@ -10,8 +10,8 @@ const props = defineProps<{
   lit: { nodes: Set<string>; edges: Set<string> } | null
   /** The nodes the page has chosen (on a run's page, the step's node), each ringed; the map itself chooses nothing. */
   chosen: readonly string[]
-  /** The node at work in a run being played and the words of its chip. */
-  running?: { node: string; words: string } | null
+  /** The node at work in a run being played, or the one a run waits at (`waiting`), and the words of its chip. */
+  running?: { node: string; words: string; waiting?: true } | null
   /** The connection the run took into the node at work. */
   flowing?: string | null
   /** The nodes the run visited more than once, with how many times. */

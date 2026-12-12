@@ -5,8 +5,11 @@ namespace NeuroMomentum\Plexus\Console;
 use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Fences\Settings;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Queued\Schedules;
+use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 
@@ -14,9 +17,9 @@ class RunSchedules extends Command
 {
     protected $signature = 'plexus:schedule';
 
-    protected $description = 'Ask for the queued run of each schedule that is due in this minute';
+    protected $description = 'Ask for the queued run of each schedule that is due in this minute, and wake the runs whose wait has ended';
 
-    public function handle(Schedules $schedules, Registry $registry): int
+    public function handle(Schedules $schedules, Registry $registry, WaitingRuns $waitingRuns): int
     {
         // One instant for the whole tick, so every flow is asked about the same minute however long the tick takes.
         $now = now()->toDateTimeImmutable();
@@ -63,12 +66,15 @@ class RunSchedules extends Command
                         }
 
                         // Asked only now that an entry is due in a flow that is awake: a host that has the scheduler's
-                        // line and no schedule due is told nothing and is not failed.
-                        $works ??= Worker::works();
+                        // line, no schedule due and no wait to hand over is told nothing and is not failed (the sweep
+                        // below says a wait it cannot hand over, and fails). Once refused, no later entry or flow
+                        // is asked: the command fails, and what comes after the schedules is still done.
+                        $works ??= Worker::works(RunQueued::class);
                         if (! $works) {
                             $this->line('Nothing was started: the queue would play a run inside the scheduler. Set a queue connection a worker plays.');
+                            $failed = true;
 
-                            return self::FAILURE;
+                            break 2;
                         }
 
                         $run = $schedules->fire($flow, $entry, $now);
@@ -92,6 +98,33 @@ class RunSchedules extends Command
 
         if (! $any && ! $failed) {
             $this->line('No schedule was due.');
+        }
+
+        // After the schedules, and only on a database the waits' migration has reached: a host that has not migrated
+        // is told nothing more.
+        if (Wait::migrated()) {
+            try {
+                $swept = $waitingRuns->sweep();
+                if ($swept['closed'] !== 0) {
+                    $this->line("Closed {$swept['closed']} wait(s) whose time had passed.");
+                }
+                if ($swept['sent'] !== 0) {
+                    $this->line("Handed {$swept['sent']} wait(s) to the queue again.");
+                }
+                if ($swept['held'] !== 0) {
+                    $failed = true;
+                    $this->line("Left {$swept['held']} wait(s) unsent: the queue would play a run inside the scheduler. Set a queue connection a worker plays.");
+                }
+                // What a wait threw, reported by the sweep, said once.
+                if ($swept['fault'] !== null) {
+                    $failed = true;
+                    $this->line("The waits could not be swept: {$this->brief($swept['fault'])}");
+                }
+            } catch (\Throwable $error) {
+                $failed = true;
+                $this->line("The waits could not be swept: {$this->brief($error)}");
+                report($error);
+            }
         }
 
         return $failed ? self::FAILURE : self::SUCCESS;

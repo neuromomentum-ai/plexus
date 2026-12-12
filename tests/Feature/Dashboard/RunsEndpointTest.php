@@ -12,7 +12,9 @@ use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Agents\FlowAgent;
+use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
@@ -23,13 +25,16 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\Support\WithoutForeignKeys;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class RunsEndpointTest extends TestCase
 {
+    use ApprovalFlow;
     use RefreshDatabase;
     use WithoutForeignKeys;
 
@@ -413,10 +418,10 @@ class RunsEndpointTest extends TestCase
         $this->decide();
 
         foreach ([
-            '?status=paused' => 'status must be queued, running, done, failed, refused, expired or unwell.',
-            '?status[]=done' => 'status must be queued, running, done, failed, refused, expired or unwell.',
-            '?status[]=expired' => 'status must be queued, running, done, failed, refused, expired or unwell.',
-            '?status=Unwell' => 'status must be queued, running, done, failed, refused, expired or unwell.',
+            '?status=paused' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
+            '?status[]=done' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
+            '?status[]=expired' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
+            '?status=Unwell' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook or unattended.',
             '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook or unattended.',
             '?from=yesterday' => 'from must be a date as YYYY-MM-DD.',
@@ -538,6 +543,8 @@ class RunsEndpointTest extends TestCase
         $version = $this->decide();
         $connection = (new Run)->getConnection();
         $counts = [];
+        // Whether the waits' table is there is asked of the schema once and remembered, so it is asked before counting.
+        Wait::migrated();
 
         foreach ([1, 30] as $length) {
             $thread = $this->thread($version);
@@ -552,8 +559,8 @@ class RunsEndpointTest extends TestCase
             $this->assertCount($length, $read->json('run.thread.runs'));
         }
 
-        // The run with its flow, version and steps; the result naming it; the thread's meta; the thread's runs.
-        $this->assertSame([8, 8], $counts);
+        // The run with its flow, version and steps; its waits; the result naming it; the thread's meta; the thread's runs.
+        $this->assertSame([9, 9], $counts);
     }
 
     public function test_runs_are_filtered_by_thread_and_by_evaluation(): void
@@ -672,12 +679,12 @@ class RunsEndpointTest extends TestCase
 
         $response = $this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk();
 
-        $this->assertSame(['run'], array_keys($response->json()));
+        $this->assertSame(['run', 'can'], array_keys($response->json()));
         $detail = $response->json('run');
         $this->assertSame([
             'id', 'status', 'failure', 'flow', 'version', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'asked', 'answered', 'ended_at',
-            'called_model', 'expired', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
-            'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned',
+            'called_model', 'expired', 'wait', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
+            'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned', 'waits', 'late',
         ], array_keys($detail));
         $this->assertSame(['slug' => 'decide', 'name' => Flow::where('slug', 'decide')->value('name')], $detail['flow']);
         $this->assertSame(['id' => $version->getKey(), 'number' => 1, 'hash' => $version->hash], $detail['version']);
@@ -1095,5 +1102,118 @@ class RunsEndpointTest extends TestCase
             ['taken' => 2, 'allowed' => null, 'at_limit' => false],
             $this->stepOf($version, ['node_id' => 'route', 'output' => ['finish' => 'stop', 'turns' => 2]])['turns'],
         );
+    }
+
+    /** A run of `news` waiting at its review, its draft given by the fake. */
+    private function waitingNews(string ...$drafts): Run
+    {
+        $this->fake(...array_map(fn (string $draft) => $this->drafted($draft), $drafts ?: ['Draft one.']));
+        $run = $this->app->make(Plexus::class)->run('news', ['text' => 'Hi']);
+        $this->assertSame('waiting', $run->status);
+
+        return $run;
+    }
+
+    // Fails without: RunResource::detail()'s waits, each WaitResource::row(), and the show's can.approve.
+    public function test_a_waiting_run_reads_with_its_waits_and_the_ability_to_answer(): void
+    {
+        $this->freezeSecond();
+        $this->app['env'] = 'local';
+        $this->news();
+        $run = $this->waitingNews('Draft one.', 'Draft two.');
+        $first = $this->waitOf($run);
+        $this->answeredByHand($first, 'no', 'Shorter.');
+        $this->assertFalse($this->app->make(Interpreter::class)->resume($this->claimedByHand($first), $first));
+        $review = Step::where('run_id', $run->getKey())->where('node_id', 'review')->orderBy('sequence')->firstOrFail();
+
+        $response = $this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk();
+
+        $this->assertTrue($response->json('can.approve'));
+        $waits = $response->json('run.waits');
+        $this->assertCount(2, $waits);
+        $now = now()->utc()->toIso8601String();
+        $this->assertSame(
+            ['no', 'Shorter.', 'ada', $now, $now, 1, $review->sequence, EvaluationResource::date($review->started_at)],
+            [$waits[0]['answer'], $waits[0]['note'], $waits[0]['answered_by'], $waits[0]['answered_at'], $waits[0]['resumed_at'], $waits[0]['round'], $waits[0]['step'], $waits[0]['waiting_since']],
+        );
+        $this->assertSame([null, null, null, 2, 'Draft two.'], [$waits[1]['answer'], $waits[1]['answered_at'], $waits[1]['resumed_at'], $waits[1]['round'], $waits[1]['shown']]);
+        $this->assertSame(['Publish this?', 3], [$waits[1]['question'], $waits[1]['rounds']]);
+        foreach ($waits as $wait) {
+            $this->assertArrayNotHasKey('context', $wait);
+        }
+        $this->assertNull($response->json('run.late'));
+    }
+
+    // Fails without: the list's line under the word, read without a query a row.
+    public function test_the_list_says_what_a_waiting_run_waits_for(): void
+    {
+        $this->freezeSecond();
+        $this->news();
+        $news = $this->waitingNews();
+        $this->later();
+        $later = $this->app->make(Plexus::class)->run('later', ['text' => 'Hi']);
+        $done = $this->addRun($this->version);
+
+        $listed = fn () => collect($this->getJson('/plexus/api/runs')->assertOk()->json('runs'))->keyBy('id');
+        $runs = $listed();
+
+        $this->assertSame(['kind' => 'person', 'round' => 1, 'rounds' => 3, 'due_at' => now()->addDays(3)->utc()->toIso8601String(), 'late_minutes' => null], $runs[$news->getKey()]['wait']);
+        $this->assertSame(['kind' => 'time', 'round' => 1, 'rounds' => null, 'due_at' => now()->addHours(2)->utc()->toIso8601String(), 'late_minutes' => null], $runs[$later->getKey()]['wait']);
+        $this->assertNull($runs[$done->getKey()]['wait']);
+
+        $this->waitOf($news)->update(['due_at' => now()->subMinutes(7)]);
+        $this->assertSame(7, $listed()[$news->getKey()]['wait']['late_minutes']);
+
+        $connection = (new Run)->getConnection();
+        $counted = function (string $path) use ($connection): int {
+            $connection->flushQueryLog();
+            $connection->enableQueryLog();
+            $this->getJson($path)->assertOk();
+
+            return count($connection->getQueryLog());
+        };
+        $one = $counted('/plexus/api/runs?flow=later');
+        $this->later(['for' => '3 hours']);
+        $this->app->make(Plexus::class)->run('later', ['text' => 'Hi']);
+        $this->app->make(Plexus::class)->run('later', ['text' => 'Hi']);
+        $this->assertSame(3, Run::where('status', 'waiting')->whereIn('flow_id', [$this->flow->getKey()])->count());
+        $this->assertSame($one, $counted('/plexus/api/runs?flow=later'));
+        $this->assertSame(1, count(array_filter(array_column($connection->getQueryLog(), 'query'), fn (string $query) => str_contains($query, 'plexus_waits'))));
+    }
+
+    // Fails without: the graphs and the waits read for the waiting runs alone.
+    public function test_a_page_with_no_waiting_run_reads_no_graph_and_no_wait(): void
+    {
+        $this->addRun($this->decide());
+        $connection = (new Run)->getConnection();
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+
+        $this->getJson('/plexus/api/runs')->assertOk()->assertJsonPath('total', 1);
+
+        $queries = array_column($connection->getQueryLog(), 'query');
+        $this->assertNotSame([], preg_grep('/plexus_runs/', $queries));
+        $this->assertSame([], array_values(preg_grep('/\bgraph\b|plexus_waits/', $queries)));
+    }
+
+    // Fails without: the design's line naming plexus:schedule and the worker, read from the rows alone.
+    public function test_a_run_whose_wait_ended_minutes_ago_and_did_not_go_on_says_so(): void
+    {
+        $this->freezeSecond();
+        $this->news();
+        $run = $this->waitingNews();
+        $wait = $this->waitOf($run);
+        $late = fn () => $this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk()->json('run.late');
+
+        $wait->update(['due_at' => now()->subMinutes(4)->subSeconds(59)]);
+        $this->assertNull($late());
+        $wait->update(['due_at' => now()->subMinutes(5)]);
+        $this->assertSame(WaitResource::late(5), $late());
+
+        $wait->update(['due_at' => now()->addDay(), 'answer' => 'yes', 'answered_by' => 'ada', 'answered_at' => now()->subMinutes(7)]);
+        $this->assertSame(WaitResource::late(7), $late());
+
+        $run->update(['status' => 'done']);
+        $this->assertNull($late());
     }
 }

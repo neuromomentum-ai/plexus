@@ -145,6 +145,7 @@ describe('GraphCanvas', () => {
           onConnectStart: () => said.push('start'),
           onConnect: (from: string, port: string, to: string) => said.push(`connect ${from} ${port} ${to}`),
           onConnectNone: () => said.push('none'),
+          onMoved: () => said.push('moved'),
         }),
     })
 
@@ -411,6 +412,66 @@ describe('GraphCanvas', () => {
     flow.onConnectEnd()
     await nextTick()
     expect(marked()).toBe(false)
+    app.unmount()
+  })
+
+  it('puts a card that a finger drags by another where the page has it, once that other has left the graph', async () => {
+    // Fails without: the watch over `finger` in GraphCanvas.vue (watched failing before it was written: Vue Flow takes the
+    // drag's listeners off with the card pressed, so nothing says the drag's end, and the other card is held for good).
+    const state = reactive<{ connectable: boolean; graph?: { nodes: GraphNode[]; edges: GraphEdge[] } }>({ connectable: true })
+    const { flow, app } = drawingOf(state)
+    const { onNodeDragStart, onNodesChange } = flow as unknown as Record<'onNodeDragStart' | 'onNodesChange', (said: unknown) => void>
+    const dragged = [
+      { id: 'a', position: { x: 40, y: 90 } },
+      { id: 'b', position: { x: 360, y: 90 } },
+    ]
+
+    onNodeDragStart({ node: dragged[1], nodes: dragged, event: { touches: [] } })
+    onNodesChange(dragged.map((card) => ({ ...card, type: 'position', dragging: true })))
+    state.graph = { nodes: [node('a'), node('c')], edges: [] }
+    await nextTick()
+
+    expect(handed.at(-1)).toContainEqual(expect.objectContaining({ id: 'a', position: { x: 0, y: 0 } }))
+    app.unmount()
+  })
+
+  it('says a move at a drag\'s end while a card it carried is in the graph, and none once they have all left it', async () => {
+    // Fails without: the `byId` guard of setDown() in GraphCanvas.vue (watched failing before it was written: the page is
+    // told of a move of no card, and its line no longer says what took the card away).
+    const state = reactive<{ connectable: boolean; graph?: { nodes: GraphNode[]; edges: GraphEdge[] } }>({ connectable: true })
+    const { said, flow, app } = drawingOf(state)
+    const { onNodesChange } = flow as unknown as Record<'onNodesChange', (changes: unknown) => void>
+    const end = [{ id: 'b', type: 'position', dragging: false }]
+
+    onNodesChange(end)
+    expect(said).toEqual(['moved'])
+
+    state.graph = { nodes: [node('a'), node('c')], edges: [] }
+    await nextTick()
+    onNodesChange(end)
+    expect(said).toEqual(['moved'])
+    app.unmount()
+  })
+
+  it('ends a drag at the release of a still press made during it, and says its move', async () => {
+    // Fails without: the end in dragStopped() of GraphCanvas.vue (watched failing before it was written: after a release the
+    // page never heard, the press that sets the card down gives no change, so no move is said and the card is held for good).
+    const state = reactive<{ connectable: boolean; graph?: { nodes: GraphNode[]; edges: GraphEdge[] } }>({ connectable: true })
+    const { said, flow, app } = drawingOf(state)
+    const { onNodeDragStop, onNodesChange } = flow as unknown as Record<'onNodeDragStop' | 'onNodesChange', (said: unknown) => void>
+
+    onNodesChange([{ id: 'b', position: { x: 360, y: 90 }, type: 'position', dragging: true }])
+    onNodeDragStop({})
+    await nextTick()
+
+    expect(said).toEqual(['moved'])
+    expect(handed.at(-1)).toContainEqual(expect.objectContaining({ id: 'b', position: { x: 320, y: 0 } }))
+
+    // An ordinary drag, whose end the changes tell first, says one move.
+    onNodesChange([{ id: 'b', position: { x: 360, y: 90 }, type: 'position', dragging: true }])
+    onNodesChange([{ id: 'b', type: 'position', dragging: false }])
+    onNodeDragStop({})
+    expect(said).toEqual(['moved', 'moved'])
     app.unmount()
   })
 

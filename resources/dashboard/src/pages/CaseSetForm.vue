@@ -6,6 +6,7 @@ import CaseFields from '../components/CaseFields.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import PageState from '../components/PageState.vue'
 import { borderOf } from '../components/fields/style'
+import { useApprovalNodes } from '../cases/nodes'
 import { firstGroup, formFaults, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, type CaseForm, type SetForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
 import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
@@ -31,7 +32,7 @@ const route = useRoute()
 const ids = useId()
 
 const { data, state, reload } = useResource<CasesAnswer>(() => `flows/${encodeURIComponent(props.slug)}/cases`)
-const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
+const { data: flow, state: flowState } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 const name = computed(() => flow.value?.flow.name ?? props.slug)
 
 watch(name, (named) => {
@@ -43,7 +44,19 @@ watch(name, (named) => {
 const set = computed(() => data.value?.set ?? null)
 const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
 const editable = computed(() => data.value !== null && data.value.can_change && readable.value)
-const place = computed(() => (state.value === 'ready' && data.value !== null && !data.value.can_change ? 'forbidden' : state.value))
+/** The approval nodes of the active version, which a first case is asked the answers for; null until they are read. */
+const nodes = useApprovalNodes(flow, flowState, () => editable.value && set.value === null)
+const place = computed(() => {
+  if (state.value !== 'ready' || data.value === null) {
+    return state.value
+  }
+
+  if (!data.value.can_change) {
+    return 'forbidden'
+  }
+
+  return nodes.value === null ? 'loading' : 'ready'
+})
 const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.notAllowed))
 const registry = computed(() => data.value?.checks ?? [])
 
@@ -56,16 +69,16 @@ const tried = ref<TryOutcome | null>(null)
 const busy = ref<'save' | 'try' | null>(null)
 let own = false
 
-// The form starts from the set as read, and again when it is read anew.
+// The form starts from the set as read, once what its first case needs is known too, and again when it is read anew.
 watch(
-  data,
-  (answer) => {
-    if (answer === null) {
+  [data, nodes],
+  ([answer, asked]) => {
+    if (answer === null || asked === null) {
       return
     }
 
     stamp.value = answer.stamp
-    opened.value = { set: toSetForm(answer.set), first: answer.set === null ? newCase(['']) : null }
+    opened.value = { set: toSetForm(answer.set), first: answer.set === null ? newCase([''], asked) : null }
     form.value = clone(opened.value)
     outcome.value = null
     tried.value = null

@@ -7,30 +7,37 @@
 [![Laravel 12 or 13](https://img.shields.io/badge/Laravel-12%20%7C%2013-FF2D20)](https://laravel.com)
 [![MIT license](https://img.shields.io/packagist/l/neuromomentum/plexus)](LICENSE)
 
-Visual AI agent flows for Laravel, built on the official `laravel/ai` SDK. Draw a flow as a graph of nodes, keep every version of it in your own database, prove a version with an evaluation before it goes live, and run it inside your application, with no second server.
+Plexus helps you add AI to the Laravel application you already have, without first building a stack around it. Think of an assistant that answers from your documents, or a sorter of incoming requests. The official `laravel/ai` SDK makes the call to a model. Plexus adds what you need around those calls: a flow you can see, a test on your own examples before it goes live, limits on what it may spend, and a record of what each run did.
+
+We built it for our own Laravel site, and it runs there in production: the site's assistant and the collecting of news from RSS feeds. It is young (version 0.x) and still growing.
 
 ![A version of the flow decide on the dashboard's canvas: a chat trigger, the agent decide, the condition route, and the two outputs answered and declined.](docs/images/canvas.png)
 
-## Why Plexus
+This is a flow on the dashboard's canvas. A question comes in at `start`. The agent `decide` chooses whether to answer it, and the condition `route` follows that choice. An answer is passed on by the output `answered`, and a refusal is said by the output `declined` in fixed words, so the model cannot rephrase it.
 
-<table>
-<tr>
-<td width="50%" valign="top"><b>Flows are data, versions are hashed</b><br>A flow lives in your database. Each version is immutable and hashed; compare two, export one as a file, import it elsewhere.</td>
-<td width="50%" valign="top"><b>Evaluated before it goes live</b><br>A version that calls a model is activated only after an evaluation of that exact version has passed its gate.</td>
-</tr>
-</table>
-<table>
-<tr>
-<td width="50%" valign="top"><b>A dashboard to build and watch</b><br>Draw and edit the graph, run it now, follow a run step by step, read conversations, set models and limits.</td>
-<td width="50%" valign="top"><b>Fences in front of every run</b><br>Rate limits, a day and a month budget, and a breaker that rests a flow while its provider keeps failing.</td>
-</tr>
-</table>
-<table>
-<tr>
-<td width="50%" valign="top"><b>Started your way</b><br>From your code, on the queue, by a schedule or by a webhook, each run recorded with every step.</td>
-<td width="50%" valign="top"><b>Skills and knowledge</b><br>Give agents instructions for occasional tasks and whole documents to answer from, kept with each version.</td>
-</tr>
-</table>
+## What it does
+
+You draw a flow on a dashboard inside your application, at `/plexus`, behind your own gates. A flow is a graph of steps: calls to a model, choices between routes, fixed answers. Each change you save to the graph is a new version, kept in your database next to the earlier ones. Changing a flow needs no deploy.
+
+Before a version that calls a model can be switched on, you test it. You write a few example questions and what a good answer must do. Plexus runs them against that version, which is what Plexus calls an evaluation, and will not switch the version on until the evaluation passes.
+
+When it runs, from your code, the queue, a schedule or a webhook, Plexus first checks the limits you set. They say how many runs one caller or one conversation may start, how much the flow may spend in a day and a month, and whether its provider has failed too often. Each run that starts is stored with its steps, so you can read what the model was given, what it answered and what it cost.
+
+## What it does not do yet
+
+Plexus is young, and some things are not there yet:
+
+- It does not stream an answer word by word.
+- It does not search across many documents; an agent reads the documents it is given whole.
+- It does not switch to another provider when one fails. If you set a breaker, it rests the flow after repeated failures.
+- It cannot continue a failed run from the step that failed; you run it again.
+- It ships one tool, which reads a feed; other tools are your application's own code.
+
+Streaming, search over many documents, retrying one failed step and more ready-made tools are on the [roadmap](ROADMAP.md). If you need something that is missing, [open an issue](https://github.com/neuromomentum-ai/plexus/issues): the order of the work can change with what people ask for.
+
+## Do you need it?
+
+Plexus fits when you are about to put your first feature that calls a model into a Laravel application and want the checks in place before it meets your users. If your application has one agent that rarely changes, `laravel/ai` alone is less to learn. If you have already built the check before release, the limits and the record of each run yourself, and they work, you do not need Plexus. [Why Plexus](docs/why-plexus.md) says why we built it and how it sits beside the tools you may already have.
 
 ## Requirements
 
@@ -91,6 +98,7 @@ The picture is a run from the repository's demo data, of a flow whose step `repl
 
 **Start**
 
+[Why&nbsp;Plexus](docs/why-plexus.md)<br>
 [Getting&nbsp;started](docs/getting-started.md)<br>
 [The&nbsp;ideas](docs/the-ideas.md)<br>
 [A&nbsp;worked&nbsp;example](docs/a-worked-example.md)

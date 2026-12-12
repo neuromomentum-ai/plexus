@@ -22,8 +22,8 @@ class PackageFilesTest extends TestCase
     {
         $composer = json_decode($this->read('composer.json'), true);
 
-        $this->assertSame('Visual AI agent flows for Laravel, built on the official laravel/ai SDK.', $composer['description'] ?? null);
-        $this->assertStringContainsString("\n".str_replace('laravel/ai', '`laravel/ai`', $composer['description']).' Draw a flow', $this->read('README.md'));
+        $this->assertSame('Plexus helps you add AI to the Laravel application you already have, without first building a stack around it.', $composer['description'] ?? null);
+        $this->assertStringContainsString("\n\n".$composer['description'].' Think of an assistant', $this->read('README.md'));
     }
 
     // Fails without: the keywords, homepage, support links and author in composer.json.

@@ -20,7 +20,13 @@ The service provider and the `Plexus` facade are found by themselves. `plexus:in
 
 ## 2. Let someone open the dashboard
 
-The dashboard is at `/plexus` in your application, and gates your application defines decide who may do what there. Define three in the `boot()` method of your `App\Providers\AppServiceProvider` (the `use` line goes at the top of the file, and the `Gate::define` lines go inside `boot()`): `viewPlexus`, to open the dashboard at all, `runPlexus`, to run a flow from it with "Run now", and `editPlexus`, to edit a version on the canvas and save it, as step 6 does.
+The dashboard is at `/plexus` in your application, and gates your application defines decide who may do what there. Define three, in the `boot()` method of your `App\Providers\AppServiceProvider`:
+
+- `viewPlexus`, to open the dashboard at all;
+- `runPlexus`, to run a flow from it with "Run now";
+- `editPlexus`, to edit a version on the canvas and save it, as step 6 does.
+
+The `use` line goes at the top of the file, and the `Gate::define` lines go inside `boot()`.
 
 <!-- sample: getting-started-gates -->
 ```php
@@ -33,7 +39,7 @@ Gate::define('runPlexus', fn ($user = null) => app()->environment('local') || $u
 Gate::define('editPlexus', fn ($user = null) => app()->environment('local') || $user?->email === 'you@example.com');
 ```
 
-A gate you define decides in every environment, `local` included, so each of these lets everyone in while `APP_ENV` is `local`, and you can try the dashboard before your application has a sign-in; anywhere else only the address it names gets in. A gate that is not defined lets everyone in while the environment is `local`, and nobody anywhere else, so on a server this step is what opens the dashboard. The other gates, and whom each should be given to, are in [Who may open it](guides/dashboard.md#who-may-open-it).
+A gate you define decides in every environment, `local` included. So each of these lets everyone in while `APP_ENV` is `local`, and you can try the dashboard before your application has a sign-in. Anywhere else, only the address it names gets in. A gate that is not defined lets everyone in while the environment is `local`, and nobody anywhere else, so on a server this step is what opens the dashboard. The other gates, and whom each should be given to, are in [Who may open it](guides/dashboard.md#who-may-open-it).
 
 ## 3. Bring in a flow
 
@@ -107,7 +113,7 @@ The flow `hello` calls no model. To give it one:
 php artisan plexus:run hello 2 --input="Hi"
 ```
 
-Version 2 cannot be activated yet. A version whose graph calls a model goes live only after an evaluation of that exact version has passed, and `plexus:activate hello 2` refuses it with "A version that calls a model needs a passed evaluation." Write the flow's cases and evaluate the version as [Evaluating a flow](guides/evaluating.md) describes; until it passes, it runs only as a draft.
+Version 2 cannot be activated yet. A version whose graph calls a model goes live only after an evaluation of that exact version has passed. An evaluation runs your own example questions, the flow's cases, against that version and checks the answers. Until one passes, `plexus:activate hello 2` refuses with "A version that calls a model needs a passed evaluation." and the version runs only as a draft. Write the flow's cases and evaluate the version as [Evaluating a flow](guides/evaluating.md) describes.
 
 ## Next
 

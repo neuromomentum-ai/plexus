@@ -4,7 +4,7 @@ This page shows one small flow from the file to a run: the flow file, importing 
 
 ## A worked example
 
-This flow file is `tests/fixtures/decide.json`. It starts at a chat trigger, asks an agent to decide, and routes on the decision: a decline ends at an output node with fixed text, and anything else ends at an output node that passes the agent's text on.
+This flow file is `tests/fixtures/decide.json`. It starts at a chat trigger and asks an agent to decide. Then it routes on the decision. A decline ends at an output node with fixed text. Anything else ends at an output node that passes the agent's text on.
 
 <!-- file: tests/fixtures/decide.json -->
 ```json
@@ -55,13 +55,15 @@ Import it as a draft from the console:
 php artisan plexus:import flows/decide.json
 ```
 
-The command prints the flow's slug, the version's number and its hash. Importing the same file again prints the same version. Because the graph calls a model, run the draft by its number instead of activating it (to make it the live version, evaluate it first; see [Evaluating a flow](guides/evaluating.md)):
+The command prints the flow's slug, the version's number and its hash. Importing the same file again prints the same version.
+
+The graph calls a model, so this version cannot be activated before it passes an evaluation (see [Evaluating a flow](guides/evaluating.md)). Until then, run the draft by its number:
 
 ```bash
 php artisan plexus:run decide 1 --input="What do you build?"
 ```
 
-The command prints the `text` of the run's output, or the whole output as JSON when it has no `text`, and exits with a failure status when the run failed. `--json` prints the whole run, with every step.
+The command prints the `text` of the run's output, or the whole output as JSON when it has no `text`. It exits with a failure status when the run failed. `--json` prints the whole run, with every step.
 
 The same from PHP:
 
@@ -90,4 +92,25 @@ foreach ($second->steps as $step) {
 }
 ```
 
-`Plexus::run()` takes the flow's slug, the input, an optional thread, an optional version, an optional `$caller` (whoever you count by: an address, a user id) and an optional `$tag` (the sort of run, such as `draft`); both are stored on the run. Without a version it runs the flow's active one and throws `NoActiveVersion` if there is none. A flow is found by its slug exactly as stored, on every database, so `SUPPORT` does not find `support` even where the collation ignores case; an unknown slug throws `UnknownFlow` (from `Plexus::flow()`, which names the slug), and a version or thread that belongs to another flow throws `NotOfThisFlow`; all three are in `NeuroMomentum\Plexus\Exceptions` and are thrown before a run starts. A failed run never throws out of `Plexus::run()`: it comes back as a `Run` with status `failed` and the message in `error`, and a failed run leaves its thread as it was. A run a fence refuses does not throw either: it comes back unsaved, with status `refused` and the reason in `failure` (see [A refused run](guides/fences.md#a-refused-run)).
+### What `Plexus::run()` takes
+
+- The flow's slug and the input.
+- An optional thread and an optional version.
+- An optional `$caller`: whoever you count by, such as an address or a user id.
+- An optional `$tag`: the sort of run, such as `draft`.
+
+The caller and the tag are stored on the run. Without a version, `Plexus::run()` runs the flow's active one.
+
+### What it throws, and what it does not
+
+A flow is found by its slug exactly as stored, on every database. So `SUPPORT` does not find `support`, even where the collation ignores case.
+
+Three exceptions are thrown before a run starts, all in `NeuroMomentum\Plexus\Exceptions`:
+
+- `NoActiveVersion`, when no version is given and the flow has no active one;
+- `UnknownFlow`, for an unknown slug (from `Plexus::flow()`, which names the slug);
+- `NotOfThisFlow`, for a version or a thread that belongs to another flow.
+
+A failed run never throws out of `Plexus::run()`. It comes back as a `Run` with status `failed` and the message in `error`, and it leaves its thread as it was.
+
+A run a fence refuses does not throw either. It comes back unsaved, with status `refused` and the reason in `failure` (see [A refused run](guides/fences.md#a-refused-run)).

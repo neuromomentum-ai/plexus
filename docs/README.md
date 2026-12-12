@@ -4,6 +4,7 @@ The pages of the documentation, by what you need: to start, to build, or to look
 
 ## Start
 
+- [Why Plexus](why-plexus.md): why we built it, how it sits beside tools you may already have, and when you do not need it.
 - [Getting started](getting-started.md): from `composer require` to a run you can read in the dashboard, with no model and no key, and then a model.
 - [The ideas](the-ideas.md): flows, versions, nodes, runs, and the two rules the design follows.
 - [A worked example](a-worked-example.md): one flow from its file to a run, from the console and from PHP.

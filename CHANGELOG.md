@@ -6,6 +6,8 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+- Documentation: the README says whom Plexus is for, what it does, what it does not do yet and who does not need it; a new page, [Why Plexus](docs/why-plexus.md), says why it was built and how it sits beside tools you may already have; Getting started, The ideas and A worked example say the same in plainer words. The README no longer says the fences stand in front of every run: an evaluation's plays do not ask them.
+
 ## [0.3.2] - 2026-12-11
 
 After updating, run `php artisan plexus:install`, which copies the dashboard's new built files to `public/vendor/plexus` and leaves an edited `config/plexus.php` as it is; no migration is added.

@@ -3412,7 +3412,7 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString("\n## Status\n", $readme);
         $this->assertLessThan(250, substr_count($readme, "\n") + 1);
         $at = 0;
-        foreach (['## Why Plexus', '## Requirements', '## Installation', '## Quick start', '## Documentation', '## Contributing, security and changes', '## License'] as $heading) {
+        foreach (['## What it does', '## What it does not do yet', '## Do you need it?', '## Requirements', '## Installation', '## Quick start', '## Documentation', '## Contributing, security and changes', '## License'] as $heading) {
             $found = strpos($readme, "\n{$heading}\n", $at);
             $this->assertNotFalse($found, "The front page has no {$heading} after the one before it.");
             $at = $found + 1;
@@ -3668,7 +3668,7 @@ class DocumentationTest extends TestCase
         // Fails without: the Documentation part as mockup P1 draws it: Start, Guides and Reference as three columns that hold the pages' names alone, with the index named for what each page describes (README.md)
         $part = $this->between('## Documentation', "\n## ");
         $columns = [
-            'Start' => ['Getting started' => 'docs/getting-started.md', 'The ideas' => 'docs/the-ideas.md', 'A worked example' => 'docs/a-worked-example.md'],
+            'Start' => ['Why Plexus' => 'docs/why-plexus.md', 'Getting started' => 'docs/getting-started.md', 'The ideas' => 'docs/the-ideas.md', 'A worked example' => 'docs/a-worked-example.md'],
             'Guides' => [
                 'The dashboard' => 'docs/guides/dashboard.md', 'Building a flow' => 'docs/guides/building-a-flow.md', 'Evaluating a flow' => 'docs/guides/evaluating.md',
                 'Running in the background' => 'docs/guides/background-runs.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md',
@@ -4111,7 +4111,7 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the note under 0.3.2's own heading, where it stood under Unreleased, and the roadmap's section
         // of v0.3.2 taken away once it is released: the page says what comes next.
-        $this->assertStringContainsString("## [Unreleased]\n\n## [0.3.2] - 2026-12-11\n\nAfter updating, run `php artisan plexus:install`", $this->page('CHANGELOG.md'));
+        $this->assertStringContainsString("\n## [0.3.2] - 2026-12-11\n\nAfter updating, run `php artisan plexus:install`", $this->between('## [Unreleased]', '## [0.3.1]', 'CHANGELOG.md'));
         $this->assertStringNotContainsString('### v0.3.2: ', $this->page('ROADMAP.md'));
     }
 
@@ -4179,25 +4179,143 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('xmlns="http://www.w3.org/2000/svg"', $glyph);
     }
 
-    public function test_the_front_page_draws_why_plexus_as_six_cards_in_two_columns()
+    public function test_no_public_page_names_another_product()
     {
-        // Fails without: "Why Plexus" as a table of three rows of two cells, each a bold title over one or two sentences, as mockup P1 draws its cards (README.md)
-        $why = $this->between('## Why Plexus', "\n## ");
-        $titles = ['Flows are data, versions are hashed', 'Evaluated before it goes live', 'A dashboard to build and watch', 'Fences in front of every run', 'Started your way', 'Skills and knowledge'];
+        // Fails without: docs/the-ideas.md speaking of its neighbours by kind, not by name, as the owner chose for every public page (2026-12-12): a name goes stale and reads as a comparison.
+        $names = ['n8n', 'Langflow', 'Flowise', 'Synapse', 'LangChain', 'LangGraph', 'LlamaIndex', 'Langfuse', 'LangSmith', 'Helicone', 'Braintrust', 'Promptfoo', 'Zapier', 'Dify', 'Vizra', 'NeuronAI', 'CrewAI'];
+        // A name as a word of its own or as the head of a compound ("n8n-style"), never inside another word.
+        $pattern = '/(?<![\w-])(?:'.implode('|', array_map(fn ($name) => preg_quote($name, '/'), $names)).')(?!\w)/i';
 
-        preg_match_all('#^<td width="50%" valign="top"><b>([^<]+)</b><br>([^<]+)</td>$#m', $why, $cells);
-        $this->assertSame($titles, $cells[1]);
-        // Each row is a table of its own: the code host shades every second row of one table, and leaves a gap between two tables as between two cards.
-        $this->assertSame(3, substr_count($why, "<table>\n<tr>\n<td "));
-        $this->assertSame(3, substr_count($why, "</td>\n</tr>\n</table>\n"));
-        $this->assertSame(3, substr_count($why, '<tr>'));
-        $this->assertStringNotContainsString("\n- ", $why);
-        // Fails without: the word whole in the last card, without which "documents to answer from" reads as a search over them, which Plexus does not do.
-        $this->assertSame('Give agents instructions for occasional tasks and whole documents to answer from, kept with each version.', $cells[2][5]);
-        foreach ($cells[2] as $at => $text) {
-            $this->assertLessThan(140, strlen($text), $titles[$at].' says more than a card holds.');
-            $this->assertStringEndsWith('.', $text);
+        // docs/laravel-ai-notes.md is left out of the link checks, but it ships in the public repository too.
+        foreach ([...$this->documentationFiles(), 'docs/laravel-ai-notes.md'] as $file) {
+            preg_match_all($pattern, $this->page($file), $found);
+            $this->assertSame([], $found[0], "{$file} names another product.");
         }
+        $this->assertSame(1, preg_match($pattern, 'an n8n-style engine'));
+
+        // Its neighbours are still told apart, by kind.
+        $this->assertStringContainsString('Plexus is not a library for writing one agent as a class', $this->page('docs/the-ideas.md'));
+    }
+
+    public function test_the_front_page_says_whom_plexus_is_for_what_it_does_what_it_does_not_do_yet_and_who_does_not_need_it()
+    {
+        // Fails without: the short opening above the picture: whom it is for, where it sits beside `laravel/ai`, why it was made (README.md)
+        $top = $this->between('[![MIT license]', '![A version of the flow decide');
+        $this->assertStringContainsString("\n\nPlexus helps you add AI to the Laravel application you already have, without first building a stack around it. Think of an assistant that answers from your documents, or a sorter of incoming requests.", $top);
+        $this->assertStringContainsString('The official `laravel/ai` SDK makes the call to a model.', $top);
+        // Under 150 words before the picture, badges and title aside.
+        $this->assertLessThan(150, str_word_count(substr($top, strpos($top, "\n\n"))));
+
+        // Fails without: the walk through the picture under it, which shows the decide-then-act shape instead of listing it.
+        $this->assertStringContainsString('a refusal is said by the output `declined` in fixed words', $this->between('![A version of the flow decide', '## What it does'));
+
+        // Fails without: "evaluation" said in the reader's words where it first appears, and the gate as Version::activate() keeps it, for a version that calls a model only (README.md)
+        $does = $this->between('## What it does', '## What it does not do yet');
+        $this->assertStringContainsString('Before a version that calls a model can be switched on, you test it.', $does);
+        // Fails without: "until the evaluation passes", since an evaluation passes at its gate's threshold, not when every case does.
+        $this->assertStringContainsString('which is what Plexus calls an evaluation, and will not switch the version on until the evaluation passes.', $does);
+        // Fails without: the sentence that changing a flow needs no deploy, and "to the graph", since moving nodes, settings and cases make no version.
+        $this->assertStringContainsString('Each change you save to the graph is a new version', $does);
+        $this->assertStringContainsString('Changing a flow needs no deploy.', $does);
+        // Fails without: the limits said in front of the runs that ask them; an evaluation's plays do not, so "every run" was untrue.
+        $this->assertStringContainsString('When it runs, from your code, the queue, a schedule or a webhook, Plexus first checks the limits you set.', $does);
+        // Fails without: a rate limit counted per caller or per conversation, as Fences::who() counts it; there is no cap for the whole flow.
+        $this->assertStringContainsString('how many runs one caller or one conversation may start', $does);
+        $this->assertStringNotContainsString('every run', $this->page('README.md'));
+        // Fails without: "that starts", since a run a fence refuses is returned unsaved.
+        $this->assertStringContainsString('Each run that starts is stored with its steps', $does);
+
+        // Fails without: what is not built today, said plainly, and where to ask for it (README.md, ROADMAP.md)
+        $yet = $this->between('## What it does not do yet', '## Do you need it?');
+        $this->assertSame(5, substr_count($yet, "\n- "));
+        $this->assertStringContainsString('- It does not stream an answer word by word.', $yet);
+        // Fails without: the word whole, without which the documents an agent is given read as a search over them.
+        $this->assertStringContainsString('- It does not search across many documents; an agent reads the documents it is given whole.', $yet);
+        // Fails without: the breaker said as Breaker keeps it: only when one is set, and only after repeated failures.
+        $this->assertStringContainsString('- It does not switch to another provider when one fails. If you set a breaker, it rests the flow after repeated failures.', $yet);
+        $this->assertStringContainsString('- It cannot continue a failed run from the step that failed; you run it again.', $yet);
+        $this->assertStringContainsString('- It ships one tool, which reads a feed; other tools are your application\'s own code.', $yet);
+        $this->assertStringContainsString('(https://github.com/neuromomentum-ai/plexus/issues)', $yet);
+        // Fails without: the roadmap's own word on the order of work, and the four things on it the list names.
+        $this->assertStringContainsString('the order of the work can change with what people ask for.', $yet);
+        $this->assertStringContainsString('The order can change with what people ask for.', $this->page('ROADMAP.md'));
+        foreach (['**Streaming replies**', '**Vector knowledge.**', 'retry one failed step', '### v0.7.0: Ready-made tools'] as $planned) {
+            $this->assertStringContainsString($planned, $this->page('ROADMAP.md'));
+        }
+
+        // Fails without: the reader whom it fits first, then the two who do not need it (README.md)
+        $need = $this->between('## Do you need it?', '## Requirements');
+        $this->assertStringStartsWith("## Do you need it?\n\nPlexus fits when you are about to put your first feature that calls a model", $need);
+        $this->assertStringContainsString('`laravel/ai` alone is less to learn', $need);
+        $this->assertStringContainsString('and they work, you do not need Plexus.', $need);
+
+        // No slogan cards and no bold lead-ins above Requirements.
+        $front = $this->between('# ', '## Requirements');
+        $this->assertStringNotContainsString('<table>', $front);
+        $this->assertDoesNotMatchRegularExpression('/^\*\*/m', $front);
+    }
+
+    public function test_why_plexus_says_why_it_was_built_how_it_sits_beside_what_a_reader_has_and_when_it_is_not_needed()
+    {
+        // Fails without: docs/why-plexus.md, with the way back above its title
+        $page = $this->page('docs/why-plexus.md');
+        $this->assertStringStartsWith("[Plexus](../README.md) › [Docs](README.md) › Why Plexus\n\n# Why Plexus\n\n", $page);
+
+        // Fails without: its parts, the four kinds of tool by kind and never by name, in this order
+        preg_match_all('/^#{2,3} (.+)$/m', $page, $headings);
+        $this->assertSame(['Why we built it', 'What Plexus is', 'Beside what you may already have', 'An agent library', 'A service that records model calls', 'A visual workflow service', 'Your own code on `laravel/ai`', 'When you do not need it'], $headings[1]);
+        $this->assertDoesNotMatchRegularExpression('/^\*\*/m', $page);
+
+        // Fails without: the fair word for the agent library, the export on the roadmap, the one tool shipped
+        $this->assertStringContainsString('For one agent that chats with your users, it, or `laravel/ai` alone, is the simpler choice.', $page);
+        $this->assertStringContainsString('An export of runs to such services is on the [roadmap](../ROADMAP.md).', $page);
+        $this->assertStringContainsString('it ships one tool, which reads a feed', $page);
+        $this->assertStringNotContainsString('every run', $page);
+        // Fails without: the limits said per caller or conversation, and nothing said of what another kind of tool costs a reader.
+        $this->assertStringContainsString('limits on how many runs one caller or one conversation may start', $page);
+        $this->assertStringNotContainsString('your data goes to it', $page);
+
+        // Fails without: the page linked from the front page's answer to "Do you need it?" and from the index's Start
+        $this->assertStringContainsString('[Why Plexus](docs/why-plexus.md)', $this->between('## Do you need it?', '## Requirements'));
+        $this->assertStringContainsString('- [Why Plexus](why-plexus.md): ', $this->between('## Start', '## Guides', 'docs/README.md'));
+    }
+
+    /**
+     * The pages a newcomer reads first are written one idea to a sentence; exceptions belong on the guides and
+     * references. A sentence longer than the limit is said in two.
+     */
+    public function test_the_start_pages_have_no_sentence_over_forty_words()
+    {
+        // Fails without: the plain rewrite of docs/the-ideas.md (its sentence of what a thread is ran to 41 words),
+        // of docs/a-worked-example.md (what Plexus::run() takes was one sentence of 43), of docs/getting-started.md
+        // (its three gates were one sentence of 61), and the README's front split where it ran to 42 and 43.
+        $pages = [
+            'README.md' => $this->between('# ', '## Requirements'),
+            'docs/why-plexus.md' => $this->page('docs/why-plexus.md'),
+            'docs/the-ideas.md' => $this->page('docs/the-ideas.md'),
+            'docs/a-worked-example.md' => $this->page('docs/a-worked-example.md'),
+            'docs/getting-started.md' => $this->page('docs/getting-started.md'),
+        ];
+        $long = [];
+        foreach ($pages as $file => $page) {
+            $text = preg_replace('/```.*?```/s', '', $page);
+            $text = preg_replace('/\]\([^)]*\)/', ']', $text);
+            foreach (preg_split('/(?<=[.!?]|[.!?]")\s+|\n+/', $text) as $sentence) {
+                if (str_word_count($sentence) > 40) {
+                    $long[] = "{$file}: ".str_word_count($sentence).": {$sentence}";
+                }
+            }
+        }
+        $this->assertSame([], $long);
+    }
+
+    public function test_getting_started_says_what_an_evaluation_is_and_the_changelog_names_the_rewrite()
+    {
+        // Fails without: getting started saying what an evaluation is where it first asks for one
+        $this->assertStringContainsString('An evaluation runs your own example questions, the flow\'s cases, against that version and checks the answers.', $this->page('docs/getting-started.md'));
+
+        // Fails without: the changelog's line for the rewritten front page and Start pages (CHANGELOG.md)
+        $this->assertStringContainsString('- Documentation: the README says whom Plexus is for, what it does, what it does not do yet and who does not need it;', $this->page('CHANGELOG.md'));
     }
 
     public function test_the_front_pages_quick_start_is_three_numbered_steps_under_one_sentence()

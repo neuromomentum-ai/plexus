@@ -1,6 +1,6 @@
 {
     "name": "neuromomentum/plexus",
-    "description": "Visual AI agent flows for Laravel, built on the official laravel/ai SDK.",
+    "description": "Plexus helps you add AI to the Laravel application you already have, without first building a stack around it.",
     "type": "library",
     "license": "MIT",
     "keywords": ["laravel", "laravel-package", "ai", "ai-agents", "llm", "agent", "workflow", "laravel-ai"],

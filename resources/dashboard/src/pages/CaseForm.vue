@@ -32,7 +32,7 @@ const router = useRouter()
 const ids = useId()
 
 const { data, state, reload } = useResource<CasesAnswer>(() => `flows/${encodeURIComponent(props.slug)}/cases`)
-const { data: flow, state: flowState } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
+const { data: flow, state: flowState, reload: readFlow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 const name = computed(() => flow.value?.flow.name ?? props.slug)
 
 const isNew = computed(() => props.id === undefined)
@@ -74,21 +74,30 @@ const busy = ref<'save' | 'try' | 'delete' | null>(null)
 // The form goes on to G1 after a save or a delete: leaving then asks nothing.
 let own = false
 
-// The form starts from the case as read, once the approval nodes are known too, and again when the cases are read anew or
-// another case is opened here.
+// The cases and the flow are being read again: the form stays as it is until both are there.
+let again = false
+
+/** The form starts from the case as read, once the approval nodes are known too. */
+function begin(): void {
+  if (data.value === null || nodes.value === null) {
+    return
+  }
+
+  stamp.value = data.value.stamp
+  originalId.value = found.value?.id ?? null
+  opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value) : toForm(found.value, registryMap.value, nodes.value)
+  form.value = clone(opened.value)
+  outcome.value = null
+  tried.value = null
+}
+
+// It starts again when the cases are read anew or another case is opened here.
 watch(
   [data, nodes, () => props.id],
-  () => {
-    if (data.value === null || nodes.value === null) {
-      return
+  ([, , id], [, , before]) => {
+    if (!again || id !== before) {
+      begin()
     }
-
-    stamp.value = data.value.stamp
-    originalId.value = found.value?.id ?? null
-    opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value) : toForm(found.value, registryMap.value, nodes.value)
-    form.value = clone(opened.value)
-    outcome.value = null
-    tried.value = null
   },
   { immediate: true },
 )
@@ -263,13 +272,18 @@ async function deleteCase(): Promise<void> {
 }
 
 /**
- * After a stale save: the cases as they are now, with their stamp, and nothing typed kept (the watch of the cases starts
- * the form again). A read that fails keeps the form, the stamp and "Read them again", and says so.
+ * After a stale save: the cases as they are now, with their stamp, and the flow, whose active version may be another one;
+ * nothing typed is kept. A read that fails keeps the form, the stamp and "Read them again", and says so.
  */
 async function readAgain(): Promise<void> {
-  const before = data.value
-  await reload(true)
-  const read = data.value !== before
+  if (again) {
+    return
+  }
+
+  again = true
+  // One after the other: a flow read while the cases are not would change the nodes under a form that stays.
+  const read = (await reload(true)) && (await readFlow(true))
+  again = false
 
   if (outcome.value !== null) {
     const after = afterReadAgain(outcome.value.said, read)
@@ -277,6 +291,7 @@ async function readAgain(): Promise<void> {
   }
 
   if (read) {
+    begin()
     await focusHeading()
   }
 }

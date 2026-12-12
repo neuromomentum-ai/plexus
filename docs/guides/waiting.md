@@ -46,7 +46,7 @@ This graph drafts a news item, asks whether to publish it, and goes on two hours
 }
 ```
 
-A no needs a note that says why. Here it goes back to `draft`, and because `feedback_for` names that agent, the agent is given its turned-down text and the note and writes again. The new draft is a new wait, its round one higher. After three noes (`rounds`) the next one leaves by `exhausted`, so the loop always ends. In a flow of your own, the node after the yes would be a `tool` node that calls your code to publish.
+A no needs a note that says what should change. Here it goes back to `draft`, and because `feedback_for` names that agent, the agent is given its turned-down text and the note and writes again. The new draft is a new wait, its round one higher. After three noes (`rounds`) the next one leaves by `exhausted`, so the loop always ends. In a flow of your own, the node after the yes would be a `tool` node that calls your code to publish.
 
 A node type you write can wait too: see [Extending](../reference/extending.md#extending).
 
@@ -145,7 +145,7 @@ A queued listener puts the whole event in the queue's payload, the run's stored 
 
 `Plexus::stop($run, by: 'editor@example.com', note: 'No longer news.')` ends a waiting run, as "Stop this run" on the run's page (`POST api/runs/{id}/stop`) does for a person whom `approvePlexus` allows. The note is optional. The run becomes `failed` with the failure `stopped` and the error `The run was stopped by <name>.`, and `RunEnded` is raised. A run that waits for a time can be stopped too.
 
-A run can also be stopped after its wait was answered, while no job has taken it on yet. The wait then keeps that answer, and the note of the stop is dropped, so the run's page asks for none.
+A run can also be stopped after its wait was answered, while no job has taken it on yet. The wait then keeps that answer, and the note of the stop is dropped, so the run's page asks for none. When the answer came after the page was read, the page still takes a note, and says once the run is stopped that the note was not kept.
 
 `plexus:prune` never touches a run that waits. A stopped run is kept until `retention_days` after its stop, however long it waited.
 

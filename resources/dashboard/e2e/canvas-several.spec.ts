@@ -907,6 +907,53 @@ test.describe('a group dragged', () => {
     expect(await drawn()).toEqual(layouts[1]!.answered)
   })
 
+  test.describe('by a finger', () => {
+    test.use({ hasTouch: true })
+
+    // Fails without: the finger's drag ended in GraphCanvas.vue before the card pressed leaves the graph (watched failing before it
+    // was written: Vue Flow pans the view on for good, and carries the other card with it).
+    test('@drag two dragged to the edge by a card that an undo takes away meanwhile: the view stands still, and the other card is where the page has it', async ({ page }) => {
+      const layouts = await layoutsOf(page)
+      const placeOf = (id: string) =>
+        cardOf(page, id).evaluate((card) => {
+          const { e: x, f: y } = new DOMMatrix(getComputedStyle(card).transform)
+
+          return { x, y }
+        })
+      await opened(page)
+      await page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: 'Output', exact: true }).click()
+      await expect(stateOf(page)).toHaveText('1 problem')
+      await clickCard(page, 'answered', ['Shift'])
+      await expect(saidOf(page)).toHaveText('2 nodes chosen')
+      await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view' }).click()
+      await still(cardOf(page, 'output'))
+
+      const finger = await page.context().newCDPSession(page)
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: Point) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [at] })
+      const card = (await cardOf(page, 'output').boundingBox())!
+      const frame = (await page.locator('.vue-flow').boundingBox())!
+      const from = { x: card.x + card.width / 2, y: card.y + 14 }
+      const edge = { x: frame.x + frame.width - 10, y: from.y }
+      await touch('touchStart', from)
+      for (let step = 1; step <= 10; step += 1) {
+        await touch('touchMove', { x: from.x + ((edge.x - from.x) * step) / 10, y: edge.y })
+      }
+      const before = await transformOf(page)
+      await expect.poll(() => transformOf(page)).not.toBe(before)
+      expect(await placeOf('answered')).not.toEqual(SEEDED.answered)
+
+      await page.keyboard.press('Control+z')
+      await expect(cardOf(page, 'output')).toHaveCount(0)
+      await expect.poll(() => placeOf('answered')).toEqual(SEEDED.answered)
+      const after = await transformOf(page)
+      await touch('touchEnd')
+      await page.waitForTimeout(300)
+      expect(await transformOf(page)).toBe(after)
+      expect(await placeOf('answered')).toEqual(SEEDED.answered)
+      expect(layouts).toEqual([])
+    })
+  })
+
   // Fails without: the feedBack() that selectionChanged() of GraphCanvas.vue calls (tried by hand: Vue Flow's pane click clears
   // every card's `selected`, and the second drag carries the card under the pointer alone, `Undo: move declined`).
   test('@drag after a group drag a click on bare ground leaves the choice, the next drag still moves all three, and a click on a card chooses it alone', async ({ page }) => {

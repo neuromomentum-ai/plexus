@@ -73,6 +73,8 @@ const emit = defineEmits<{
 
 /** A node on the map: a card's width, so the map keeps the canvas's arrangement, and a fixed height. */
 const MAP_HEIGHT = 56
+/** The room round the map's drawing, at both sides together, as a part of its size. */
+const MAP_PADDING = 0.08
 /** The chip under the node at work or waiting on the map: how far under the node it stands, clear of the whole halo where a run waits, and how tall it is (the template's leading). */
 const CHIP_TOP = 16
 const CHIP_TOP_WAITING = 34
@@ -275,11 +277,20 @@ const startedNodes = computed<Node[]>(() => {
  */
 const carried = shallowRef(new Map<string, { x: number; y: number }>())
 
-/** The card a finger drags, else null: once it leaves the graph or may not be moved, Vue Flow hears no more of the finger, and says no end. */
-let finger: string | null = null
+/** The card a finger drags, with the event that began it, else null. */
+let finger: { card: string; began: TouchEvent } | null = null
+/** The drawing itself ends the finger's drag, of which no move is said. */
+let cancelled = false
 
+// Once its card leaves the graph or may not be moved, Vue Flow hears no more of the finger: it says no end, and pans the view
+// on for good where the finger rests at the edge (useDrag() of vue-flow-core.mjs). So the drag is ended here, while Vue Flow
+// still hears it, as the browser ends one, and the cards go back to where the page has them.
 watch([byId, () => props.movable], ([now, movable]) => {
-  if (finger !== null && !(movable && now.has(finger))) {
+  if (finger !== null && !(movable && now.has(finger.card))) {
+    const { target, changedTouches } = finger.began
+    cancelled = true
+    target?.dispatchEvent(Object.assign(new Event('touchcancel', { bubbles: true }), { changedTouches }))
+    cancelled = false
     carried.value = new Map()
   }
 })
@@ -369,6 +380,15 @@ const roomNodes = computed<Node[]>(() =>
         domAttributes: { 'aria-hidden': 'true' },
       })),
 )
+
+/** On the map, the width to the height of a box that shows all the view is fitted to, with one room at its four sides. */
+const shape = computed(() => {
+  const all = [...boxes.value.values(), ...roomNodes.value.map((room) => ({ ...room.position, width: 1, height: 1 }))]
+  const wide = Math.max(...all.map((box) => box.x + box.width)) - Math.min(...all.map((box) => box.x))
+  const tall = Math.max(...all.map((box) => box.y + box.height)) - Math.min(...all.map((box) => box.y))
+
+  return (wide * (1 + MAP_PADDING)) / (tall + wide * MAP_PADDING)
+})
 
 /** On the map a node has one handle each way; on the canvas an edge leaves by its port's row, or is not drawn. */
 const edges = computed<Edge[]>(() =>
@@ -851,7 +871,7 @@ function cardPress(event: PointerEvent): void {
  * drag of a chosen card moves every chosen card (6.3).
  */
 function dragStarted({ node, event }: NodeDragEvent): void {
-  finger = 'touches' in event ? node.id : null
+  finger = 'touches' in event ? { card: node.id, began: event } : null
 
   if (byId.value.has(node.id) && !chosenSet.value.has(node.id)) {
     emit('select', node.id, event.shiftKey || event.ctrlKey || event.metaKey)
@@ -905,6 +925,7 @@ function dragChanged(changes: NodeChange[]): void {
 /** The card pressed is let go. Its drag ends here after a press made during it, which makes Vue Flow forget that a card has moved. */
 function dragStopped(): void {
   pressedAlone.value = null
+  finger = null
 
   if (carried.value.size > 0) {
     setDown([...carried.value.keys()])
@@ -915,7 +936,7 @@ function dragStopped(): void {
 function setDown(ids: string[]): void {
   carried.value = new Map()
 
-  if (ids.some((id) => byId.value.has(id))) {
+  if (!cancelled && ids.some((id) => byId.value.has(id))) {
     dropped()
   }
 }
@@ -926,7 +947,7 @@ function dropped(): void {
 }
 
 function fit(): void {
-  void fitView(canvas.value ? { padding: FIT_PADDING, minZoom: MIN_ZOOM, maxZoom: 1 } : { padding: 0.08, maxZoom: 1 })
+  void fitView(canvas.value ? { padding: FIT_PADDING, minZoom: MIN_ZOOM, maxZoom: 1 } : { padding: MAP_PADDING, maxZoom: 1 })
 }
 
 /** The middle of what the drawing shows, in the drawing's own coordinates (those of the cards' places). */
@@ -1068,9 +1089,9 @@ function drop(event: DragEvent): void {
  * `focusDrawing`: the page puts the focus on the drawing after it deletes the node of its panel.
  * `fit`: the page fits the view after it moves every card at once, so none is left off screen. `centre` and `reveal`:
  * a node added from the list of types is placed in the middle of what is shown, and then brought into view. `revealGroup`:
- * the copies a duplicate makes are brought into view together.
+ * the copies a duplicate makes are brought into view together. `shape`: the map's box on a phone takes its height from it.
  */
-defineExpose({ fit, centre, reveal, revealGroup, focusDrawing })
+defineExpose({ fit, centre, reveal, revealGroup, focusDrawing, shape })
 
 /**
  * Where the canvas begins: at 100% from the flow's start when its cards cannot all be read at once, else fitted

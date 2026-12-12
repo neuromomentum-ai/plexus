@@ -96,7 +96,7 @@ class Wait extends Model
     public const NAMELESS = 'An answer or a stop needs the name of who gives it.';
 
     /** What an answer refused for a no without a note says. */
-    public const NO_NOTE = 'A no needs a note that says why.';
+    public const NO_NOTE = 'A no needs a note that says what should change.';
 
     /** What a stop refused for a run that does not wait says. */
     public const NOT_WAITING = 'Only a run that waits can be stopped.';

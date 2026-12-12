@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, webkit, type Locator, type Page } from '@playwright/test'
 
 // A run's page while the run is played, and a connection back, over the demo's seeded flow `checked`
 // (workbench/database/seeders/DemoSeeder.php): a draft checked by a judge, whose "fail" goes back to the draft. The flow
@@ -318,3 +318,66 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
     expect(back.y + back.height).toBeGreaterThan(chip.y + chip.height)
   })
 }
+
+/** The columns of the steps' table that are drawn, by their headings. */
+const columns = (page: Page) => page.getByRole('region', { name: 'Steps of this run' }).getByRole('columnheader')
+
+for (const width of [375, 390, 639]) {
+  // Fails without: the columns of types and costs left out under 640 px, the cost said in the step's panel there, and a map
+  // whose height is taken from what it draws.
+  test(`on a phone ${width} px wide the steps say how each was left and its time without scrolling, and the map is as low as its drawing`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await asRun(page, wentBack)
+    await expect(columns(page)).toHaveText(['Step', 'Node', 'Left by', 'Time'])
+    const steps = page.getByRole('region', { name: 'Steps of this run' })
+    expect(await steps.evaluate((table) => table.scrollWidth - table.clientWidth)).toBe(0)
+    await stepRow(page, 'draft').first().getByRole('button').click()
+    await expect(page.getByRole('region', { name: /^Step 2, draft/ }).getByRole('definition').last()).toHaveText(/^0\.\d+ USD$/)
+    const time = await box(columns(page).filter({ hasText: 'Time' }))
+    expect(time.x + time.width).toBeLessThanOrEqual(width - 16)
+
+    const back = map(page).locator('.vue-flow__edge').filter({ hasText: 'fail' }).locator('.vue-flow__edge-path')
+    await expect(back).toBeAttached()
+    await expect(async () => {
+      const frame = await box(map(page).locator('.vue-flow'))
+      const nodes = await Promise.all(['start', 'draft', 'check', 'sent'].map((id) => box(node(page, id))))
+      const line = await box(back)
+      const above = Math.min(...nodes.map((one) => one.y)) - frame.y
+      const below = frame.y + frame.height - Math.max(line.y + line.height, ...nodes.map((one) => one.y + one.height))
+      for (const room of [above, below]) {
+        expect(room).toBeGreaterThanOrEqual(0)
+        // The room at each side, and under the run back its port's name.
+        expect(room).toBeLessThanOrEqual(width * 0.07)
+      }
+    }).toPass({ timeout: 5_000 })
+  })
+}
+
+// Fails without: the map held by its box's edges: WebKit draws it taller than the box, with most of its nodes out of sight.
+test('on a phone the map of a tall graph fits its box in WebKit too', async ({ baseURL }) => {
+  const browser = await webkit.launch()
+
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 844 }, baseURL })
+    await page.route('**/api/versions/*', async (route) => {
+      const answer = await route.fetch()
+      const body = await answer.json()
+      body.version.positions = Object.fromEntries(body.version.graph.nodes.map((one: { id: string }, at: number) => [one.id, { x: 0, y: at * 500 }]))
+      await route.fulfill({ response: answer, json: body })
+    })
+    await asRun(page, wentBack)
+    await expect(node(page, 'sent')).toBeVisible()
+    await expect.poll(async () => (await box(map(page).locator('.vue-flow'))).height).toBeLessThanOrEqual(380)
+  } finally {
+    await browser.close()
+  }
+})
+
+// Fails without: the columns of types and costs, and the map's one height, kept from 640 px up.
+test('from 640 px the steps say each type and cost, and the map keeps its height', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 844 })
+  await asRun(page, wentBack)
+  await expect(columns(page)).toHaveText(['Step', 'Node', 'Type', 'Left by', 'Time', 'USD'])
+  // 30% of the window's height, less the frame's border.
+  await expect.poll(async () => Math.round((await box(map(page).locator('.vue-flow'))).height)).toBe(251)
+})

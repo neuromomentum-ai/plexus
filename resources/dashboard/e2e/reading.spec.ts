@@ -99,7 +99,7 @@ test('the run whose text is markup shows it as text and the page stays as it was
   const id = new URL(page.url()).pathname.split('/').pop()
   await expect(page).toHaveTitle(`Run ${id} · Plexus`)
   // The demo's models are priced: one call of the flow's model.
-  await expect(page.getByText('0.00106 USD', { exact: true })).toBeVisible()
+  await expect(page.getByText('0.00106 USD', { exact: true }).filter({ visible: true })).toBeVisible()
 })
 
 test('a problem of a stored graph says "connection" where the engine says "edge", but for one that points into the stored list', async ({ page }) => {

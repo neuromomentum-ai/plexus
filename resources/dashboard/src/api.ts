@@ -17,16 +17,19 @@ export class ApiError extends Error {
 }
 
 /**
- * A success (a 2xx) whose body was not JSON: a proxy that answers HTML, an empty body. The write it answers may have been
- * made. It is no `ApiError`, so what is said of a refusal is never said of it.
+ * A success (a 2xx) whose body was not JSON or did not come whole: a proxy that answers HTML, an empty body. The write it
+ * answers may have been made. It is no `ApiError`, so what is said of a refusal is never said of it.
  */
 export class UnreadAnswer extends Error {
   readonly status: number
+  /** The body did not come whole (the connection was lost, or the request given up), so what it held is not known. */
+  readonly cut: boolean
 
-  constructor(status: number) {
+  constructor(status: number, cut = false) {
     super(`The API answered ${status} with a body that could not be read.`)
     this.name = 'UnreadAnswer'
     this.status = status
+    this.cut = cut
   }
 }
 
@@ -132,8 +135,9 @@ async function requestStatus<T>(path: string, init: RequestInit): Promise<{ stat
 
   try {
     return { status: response.status, body: (await response.json()) as T }
-  } catch {
-    throw new UnreadAnswer(response.status)
+  } catch (error) {
+    // A body read to its end that is no JSON is a SyntaxError; anything else ended the reading of it.
+    throw new UnreadAnswer(response.status, (error as Error).name !== 'SyntaxError')
   }
 }
 

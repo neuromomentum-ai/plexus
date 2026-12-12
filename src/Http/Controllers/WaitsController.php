@@ -146,7 +146,7 @@ class WaitsController
 
         return $this->written($resource, function () use ($plexus, $run, $by, $note, $named) {
             if ($named !== null && Wait::query()->useWritePdo()->where('run_id', $run->getKey())->where('id', '>', $named->getKey())->exists()) {
-                throw WaitAnswered::of($named);
+                throw WaitAnswered::of(Wait::query()->useWritePdo()->find($named->getKey()) ?? $named);
             }
 
             return $plexus->stop($run, $by, $note);

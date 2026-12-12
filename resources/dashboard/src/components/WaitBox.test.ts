@@ -533,6 +533,23 @@ describe('WaitBox: a stop', () => {
     expect(fetchMock.mock.calls[0]![1].body).toBe('{"wait":7}')
   })
 
+  // Fails without: the note sent with a stop held against what closed the wait, when another person answered first.
+  it('tells the page of a stop whose note was dropped, and not of one typed for a wait since shown answered', async () => {
+    answers(200, { run: { waits: [wait(ANSWERED)] }, can: { approve: true } })
+    const { root, state, heard } = draw()
+    await press(root, 'Stop this run')
+    await type(root, 'Not this week.')
+    await press(root, 'Stop the run')
+    const sentence = 'The wait was already answered yes by gediminas. The run was stopped all the same. Your note was not kept.'
+    expect(heard).toEqual([['pressed'], ['settled', [2048, { sentence, readAgain: true, kept: false }]]])
+
+    state.wait = wait(ANSWERED)
+    await nextTick()
+    await press(root, 'Stop this run')
+    await press(root, 'Stop the run')
+    expect(heard.at(-1)).toEqual(['settled', [2048, null]])
+  })
+
   // Fails without: the line of a kept answer left out where nobody answered.
   it('says nothing of a kept answer when the limit closed the wait', async () => {
     const { root } = draw({ wait: wait({ answer: 'none', answered_at: '2026-12-13T14:20:00Z' }) })

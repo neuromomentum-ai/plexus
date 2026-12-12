@@ -5,7 +5,7 @@ import { RUN_STATUS } from './names'
 import type { RunListWait, RunWait, WaitListed } from '../types'
 
 /** What the server says to a no without a note (`Wait::NO_NOTE`). */
-export const NO_NOTE = 'A no needs a note that says why.'
+export const NO_NOTE = 'A no needs a note that says what should change.'
 export { NOTE_TOO_LONG }
 
 export type Does = 'answer' | 'stop'
@@ -56,7 +56,8 @@ export const WAIT = {
   notSent: 'The answer could not be sent. Try again.',
   stopNotSent: 'The stop could not be sent. Try again.',
   sessionEnded: (does: Does) => `Your session has ended: reload the page to ${does === 'answer' ? 'answer' : 'stop the run'}.`,
-  noteNotKept: (answer: string, by: string | null) => `The wait was already answered ${answer}${by === null || by === '' ? '' : ` by ${by}`}. Your note was not kept.`,
+  noteNotKept: (first: string) => `${first} Your note was not kept.`,
+  stopNoteNotKept: (first: string) => `${first} The run was stopped all the same. Your note was not kept.`,
   noAnswer: (does: Does) =>
     does === 'answer'
       ? 'No answer came: the answer may have been taken. This page reads it again.'
@@ -82,11 +83,28 @@ export function noted(note: string): { note?: string } {
   return trimmed(note) === '' ? {} : { note }
 }
 
+/** What closed a wait before the press that came after it. */
+function closedFirst(wait: RunWait): string {
+  switch (wait.answer) {
+    case 'none':
+      return 'The wait had already ended with no answer.'
+    case 'passed':
+      return 'The wait had already ended: its time had come.'
+    default:
+      return `The wait was already answered ${wait.answer ?? ''}${wait.answered_by === null || wait.answered_by === '' ? '' : ` by ${wait.answered_by}`}.`
+  }
+}
+
 /** What is said of an answer the server took whose note it did not keep, another person having given the same answer first; null when no note was sent or the wait holds it. */
 export function noteNotKept(sent: string, stored: RunWait | undefined): Refusal | null {
   const note = trimmed(sent)
 
-  return note === '' || stored === undefined || stored.note === note ? null : { sentence: WAIT.noteNotKept(stored.answer ?? '', stored.answered_by), readAgain: true, kept: false }
+  return note === '' || stored === undefined || stored.note === note ? null : { sentence: WAIT.noteNotKept(closedFirst(stored)), readAgain: true, kept: false }
+}
+
+/** The same of a stop, whose note is kept only when the stop itself closed the wait. */
+export function stopNoteNotKept(sent: string, stored: RunWait | undefined): Refusal | null {
+  return trimmed(sent) === '' || stored === undefined || stored.answer === 'stopped' ? null : { sentence: WAIT.stopNoteNotKept(closedFirst(stored)), readAgain: true, kept: false }
 }
 
 /** The run's last wait while the run waits; null otherwise. */

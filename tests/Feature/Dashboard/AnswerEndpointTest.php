@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
@@ -256,6 +257,30 @@ class AnswerEndpointTest extends TestCase
 
         $this->postJson($this->stopUri($run), ['wait' => $second->getKey(), 'note' => 'Not now.'])->assertOk()->assertJsonPath('run.failure', 'stopped');
         $this->assertSame(['stopped', 'Not now.'], [$second->fresh()->answer, $second->fresh()->note]);
+    }
+
+    // Fails without: the 409 of a stop that names a wait whose answer was written between the read of the wait and the check, which says who answered and what.
+    public function test_a_stop_names_the_answer_written_between_its_read_and_its_check(): void
+    {
+        $run = $this->waiting();
+        $first = $this->waitOfRun($run);
+        $second = $first->replicate()->forceFill(['round' => 2]);
+        $second->save();
+
+        $closed = false;
+        DB::listen(function ($query) use (&$closed, $first) {
+            if (! $closed && str_contains($query->sql, 'exists') && str_contains($query->sql, 'plexus_waits')) {
+                $closed = true;
+                DB::table('plexus_waits')->where('id', $first->getKey())->update(['answer' => 'no', 'note' => 'Shorter.', 'answered_by' => 'bob@example.com', 'answered_at' => now(), 'resumed_at' => now()]);
+            }
+        });
+
+        $this->postJson($this->stopUri($run), ['wait' => $first->getKey()])
+            ->assertStatus(409)
+            ->assertJsonPath('answer', 'no')
+            ->assertJsonPath('by', 'bob@example.com')
+            ->assertJsonPath('at', now()->utc()->toIso8601String());
+        $this->assertTrue($closed);
     }
 
     // Fails without: a wait that is no id, or none of this run's, refused and never read as a stop of the latest.

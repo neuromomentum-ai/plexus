@@ -23,10 +23,11 @@ Its design plans this: a run your application starts and waits for in the same c
 
 ### v0.4.1: Every schedule on one page
 
-- **A Schedules page in the dashboard.** It is planned as one list of every flow's times: the flow, the time's name, when it runs (in words, with its timezone), whether it is on, its last run and how that ended, and its next time. Today each flow's page shows that flow's times alone. You will still add and change a time there, and the list is to link to it.
+- **A Schedules page in the dashboard.** It is planned as one list of every flow's times: the flow, the time's name, when it runs (in words, with its timezone), whether it is on, its last run and how that ended, and its next time. Today each flow's page shows that flow's times alone.
+- **Times set on that page.** For a flow that starts at a schedule trigger, you are to add a time there, and to change one, switch it on or off, or delete it, with the form a flow's page has today. A flow's page keeps its own box, and both write the same setting.
 - **A sign that the scheduler runs.** `php artisan plexus:schedule` is planned to record each minute it runs, so that the page can say when it last did. Today the dashboard cannot see whether the scheduler runs. What it shows is a time that came and started no run, so a stopped scheduler is noticed only after a time is missed.
 
-The page is planned to list only the times Plexus keeps. The other lines of your application's scheduler stay where `php artisan schedule:list` shows them. Whether a run that waits on a delay (v0.4.0) belongs on the same page is still open; it will be decided when v0.4.1 is designed.
+The page is planned to list only the times Plexus keeps. The other lines of your application's scheduler stay where `php artisan schedule:list` shows them. A run that waits on a delay (v0.4.0) is not planned for this page: the Runs page lists what waits. A run started once, at a day and hour you set, is planned as a release of its own after this one.
 
 ### v0.5.0: Flows start flows
 

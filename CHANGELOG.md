@@ -6,6 +6,10 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-12
+
+This release adds an example flow and rewrites the documentation. The package runs as before, and there is nothing to run after updating.
+
 ### Added
 
 - `examples/decide.json`, an example flow that calls a model, together with its test questions (cases). Step 4 of the README's quick start imports it and shows that `plexus:activate` refuses it until an evaluation has passed. You can try this without an API key, because no model is called.
@@ -100,7 +104,8 @@ After updating, run `php artisan plexus:install` and `php artisan migrate`. The 
 - The library's pages read which versions hold a skill or a knowledge base from a new table, `plexus_version_copies`, which its migration fills from the versions there and `php artisan plexus:copies` writes again; what a source gives is kept for `source_cache_seconds` (60), and the versions list costs the same number of queries whatever its length, and one more only for a version whose pass stands on overrules.
 - A check that throws while a write reads the stored cases of a flow, or while an imported file's own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console's overrule and import and the evaluate dialog say the check's sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation's start, an evaluation's play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.
 
-[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.3
 [0.3.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.2
 [0.3.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.1
 [0.3.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.0

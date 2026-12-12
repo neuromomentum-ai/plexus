@@ -5,11 +5,9 @@ import { deleteBody, deleteOutcome, deleteQuestion, WRITE } from '../skills/writ
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The question before a skill of the library is deleted, in the pattern ActivateVersion has: used by a skill's page and
- * by the library's row of a skill a file hides. `open()` takes the name and how many versions hold it; the focus starts
- * on Cancel. While the request is in flight Cancel and Escape do nothing, so a delete is never lost to a dismissed
- * dialog. A refusal is said inside and the dialog stays; a delete closes it and says `deleted`, and the page moves the
- * focus where it goes on (the dialog gives none back). A skill another deleted meanwhile (a 404) counts as deleted.
+ * The question before a skill of the library is deleted. `open()` takes the name and how many versions hold it; the
+ * focus starts on Cancel. While the request is in flight Cancel and Escape do nothing. A refusal is said inside; a
+ * delete (or a 404) closes it and says `deleted`.
  */
 const emit = defineEmits<{ deleted: [name: string] }>()
 

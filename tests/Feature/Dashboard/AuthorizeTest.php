@@ -156,7 +156,7 @@ class AuthorizeTest extends TestCase
         $this->assertSame([], $this->writingRoutesThatBreakTheRule());
     }
 
-    /** @var array<string, array{0: list<string>, 1: string, 2: string}> each route of slice 5 by its name: its methods, its URI, and the one ability it writes behind (later tasks add theirs) */
+    /** @var array<string, array{0: list<string>, 1: string, 2: string}> the writes of a flow's runs, times, tokens, fences and cases, by name: methods, URI, ability */
     private const ROUTES_OF_THE_SLICE = [
         'plexus.api.flows.runs.store' => [['POST'], 'plexus/api/flows/{slug}/runs', 'runPlexus'],
         'plexus.api.flows.schedules.update' => [['PUT'], 'plexus/api/flows/{slug}/schedules', 'triggerPlexus'],

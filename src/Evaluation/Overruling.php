@@ -85,12 +85,9 @@ final class Overruling
     }
 
     /**
-     * Overrules the result: it counts as a pass from now, the gate is drawn again and stored with it, and a failed
-     * evaluation that now passes is passed and settles its version. The rules are asked inside the transaction, with
-     * the result's row locked, whoever asked before, so of two overrules of one result at once one is made and the other refused.
-     * The name is shaped as {@see Actor} shapes one (trimmed and cut to the column) and the note is kept trimmed;
-     * a name of blanks alone is refused before anything is read; a note {@see whyNotNoted()} refuses is refused after
-     * the play's own rules, so a play that may not be overruled says its own sentence first, and before anything is written.
+     * Overrules the result: it counts as a pass, the gate is drawn again, and a failed evaluation that now passes is
+     * passed and settles its version. The rules are asked inside the transaction with the result's row locked, so of
+     * two overrules of one result at once one is made and the other refused.
      *
      * @return array{before: array, after: array, status: string, changed: bool, settled: ?string, said: string}
      *
@@ -172,11 +169,9 @@ final class Overruling
     }
 
     /**
-     * Withdraws the result's overrule: the overrule goes into the play's history with who withdrew it and when, and the
-     * three columns that say it stands are emptied, in one write; the gate is drawn again, a passed evaluation that no
-     * longer passes is failed, and its version is settled by the one rule (a passed draft is a draft again; the active
-     * version stays active and needs a new pass once retired). Asked under the lock as overrule() is, whoever asked before.
-     * Who withdraws is shaped as overrule() shapes who overrules, and refused in the same way.
+     * Withdraws the result's overrule: it goes into the play's history with who withdrew it and when, in one write.
+     * The gate is drawn again, a passed evaluation that does not pass any more is failed, and its version is settled
+     * by the one rule (a passed draft is a draft again; the active version needs a new pass once retired).
      *
      * @return array{before: array, after: array, status: string, changed: bool, settled: ?string, said: string}
      *
@@ -216,11 +211,9 @@ final class Overruling
     }
 
     /**
-     * What overruling this result would do, or withdrawing its overrule when it is overruled, computed and not tried:
-     * nothing is written. The gate before and after (the stored results with this one's flag turned over; both null
-     * for an evaluation that keeps no gate), what the evaluation would become, and what its version's mark would; the
-     * version's sentence is null when the evaluation's status would not change, since only a change of it settles the
-     * version, and when the version is gone.
+     * What overruling this result would do, or withdrawing its overrule; nothing is written. The gates are null for an
+     * evaluation that keeps none. `version`, what its mark would become, is null when the status would not change,
+     * since only a change of it settles the version, and when the version is gone.
      *
      * @return array{before: ?array, after: ?array, evaluation: string, version: ?string}
      *
@@ -367,8 +360,7 @@ final class Overruling
     /**
      * What a write came to, as a sentence: the change of the evaluation's status, with what settling the version said
      * after it; or, when the status stayed, the status it has. A pass that settling says nothing of is one whose mark
-     * names this evaluation now: settle() says why the version is not marked by any pass that does not mark it. Of a
-     * version that is gone (deleted in between) nothing is said.
+     * names this evaluation. Of a version deleted in between nothing is said.
      */
     private function said(string $status, bool $changed, bool $withdrawn, ?string $settled, bool $settles): string
     {

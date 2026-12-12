@@ -503,7 +503,7 @@ class RunQueuedJobTest extends TestCase
             return $this->answer('Hello.');
         });
 
-        // A worker plays outside any transaction. On PostgreSQL the step the deleted run can no longer take fails inside
+        // A worker plays outside any transaction. On PostgreSQL the step the deleted run cannot take fails inside
         // the test's transaction and aborts it, which a worker's autocommit does not: so there the test's transaction
         // is committed before the play, and what the test made is truncated after. Not wholly as a worker does: once
         // the loop has committed, Laravel's testing transaction manager takes the play's own top-level transaction for

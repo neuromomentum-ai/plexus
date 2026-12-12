@@ -45,7 +45,7 @@ export function keyCommand(
     return null
   }
 
-  // Only one who may edit pastes; for any other Ctrl+V says why (6.9).
+  // Only one who may edit pastes; for any other Ctrl+V says why.
   if (command === 'delete' || command === 'rename' || command === 'paste') {
     return offered.edit ? { run: command } : { refuse: command }
   }

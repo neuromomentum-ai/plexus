@@ -24,15 +24,8 @@ import { DIALOG_CLASS, useModal } from './modal'
 
 /**
  * The dialog through which a version is evaluated, or an evaluation that ended in an error replayed: nothing is played
- * without it. `open()` takes the version (its id and number) or the evaluation (its id, with its version's number), and
- * the flow's slug. It reads the estimate as it opens, and shows what would be played and cost, what evaluations have cost
- * this month, and the spending limit to agree to; a refusal is said instead, with no button to play, and so is an
- * application with no queue worker, under what would be played and cost, since its reader goes to the console next. The limit is judged as the server judges it when "Play" is pressed, and nothing is sent while
- * it would be refused. While the start is in flight Cancel and Escape do nothing. The dialog does not close on a start:
- * it emits `started` with the evaluation's id and whether what was sent was a settle, and the page that opened it goes there
- * (or calls `close()`). A replay whose estimate says no play is missing says so ("Every play is stored") in place of the
- * plays, the estimate and the plays played elsewhere, and its button settles the evaluation; its heading says "Settle"
- * then too, as the target says `settle` until the estimate is read.
+ * without it. It reads the estimate as it opens and shows the plays, their cost and the limit to agree to; a refusal is
+ * said instead. It does not close on a start: it emits `started` and the page goes on (or calls `close()`).
  */
 const emit = defineEmits<{ started: [id: number, settled: boolean] }>()
 

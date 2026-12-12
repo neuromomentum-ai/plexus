@@ -17,9 +17,8 @@ use NeuroMomentum\Plexus\Support\ThreadRecord;
 
 /**
  * A flow's conversations as the dashboard shows them: the box on the flow's page, the list and one conversation's
- * turns. Read, never written. The listing's query is made here once, for the box and the list alike. A database that
- * has not run the entries' migration holds no entry: its threads are read by their runs alone, and the flow's page has
- * no box.
+ * turns. Read, never written. One listing query serves the box and the list. Without the entries' table, threads are
+ * read by their runs alone and the flow's page has no box.
  */
 final class ThreadResource
 {
@@ -63,10 +62,9 @@ final class ThreadResource
     }
 
     /**
-     * The threads a query holds, each with its newest run's start (`last_run`) and its newest entry's creation
-     * (`last_entry`), each read once: a derived table named as the threads' own, so a column of a thread is named the
-     * same on it. The query is read as it is now; what narrows the threads is put on it before. With no entries'
-     * table, there is no `last_entry`.
+     * The threads a query holds, each with its newest run's start (`last_run`) and newest entry's creation
+     * (`last_entry`), each read once. A derived table named as the threads' own, so a thread's column is named the
+     * same on it; what narrows the threads goes on the query first. With no entries' table, no `last_entry`.
      *
      * @param  Builder<Thread>  $query
      * @return Builder<Thread>
@@ -248,10 +246,9 @@ final class ThreadResource
     }
 
     /**
-     * What was last said in each thread of a page: the last text asked, else the last answered, over the thread's
-     * record in order, cut by characters. A fixed number of queries serves the page: the newest run of each thread, and
-     * the entries placed after it, which are the record's tail. A thread whose tail asked nothing, and that has turns
-     * before it, is read whole as `History::record` reads it.
+     * What was last said in each thread of a page: the last text asked, else the last answered, cut by characters. A
+     * fixed number of queries serves the page: the newest run of each thread and the entries after it, the record's
+     * tail. A thread whose tail asked nothing, and has turns before it, is read whole as `History::record` reads it.
      *
      * @param  Collection<int, Thread>  $threads  chosen by `counted()`
      * @return array<string, string|null> by thread id

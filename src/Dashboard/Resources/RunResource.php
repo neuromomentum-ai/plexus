@@ -264,11 +264,9 @@ final class RunResource
     }
 
     /**
-     * The model turns an agent's step took, as its output recorded them, of those its node is allowed; null of a step
-     * that recorded none (one stored before they were recorded, or made by a caller that does not count them) and of
-     * a step of another type, whose `turns` would be its own. `allowed` is null when the run's version does not hold
-     * the step's node as an agent. `at_limit`: the last turn it was allowed called a tool, so no turn was left to run
-     * it; never of a node allowed one turn, which reports a called tool to the flow by design.
+     * The model turns an agent's step took, as its output recorded them, of those its node is allowed; null for a step
+     * that recorded none or is of another type. `allowed` is null when the version does not hold the node as an agent.
+     * `at_limit`: the last allowed turn called a tool; never with one turn, where the call goes to the flow by design.
      *
      * @return array{taken: int, allowed: int|null, at_limit: bool}|null
      */
@@ -300,9 +298,7 @@ final class RunResource
 
     /**
      * The skills an agent was given from earlier turns of its thread: the names its stored input's messages carry as
-     * `loaded`, in the order first met, each once. Only an agent is sent them, and only on its assistant messages: a
-     * node of another type on a host's history builder may record such a key and is sent nothing for it. Anything
-     * odd gives none.
+     * `loaded`, in the order first met, each once. Only an agent is sent them, and only on assistant messages.
      *
      * @return list<string>
      */

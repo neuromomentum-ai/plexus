@@ -8,10 +8,9 @@ use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 
 /**
- * One entry of a thread besides its runs: a turn the fences refused (kind `refused`), or one the host added of its
- * own (Plexus::entry()). It holds what was asked and answered, its data as an object (null for none), and the
- * thread's newest run when it was written (`after_run_id`, null before the first). It is never sent to a model by
- * the package.
+ * One entry of a thread besides its runs: a turn the fences refused (kind `refused`), or one the host added
+ * (Plexus::entry()). It holds what was asked and answered, its data (null for none), and the thread's newest run when
+ * it was written (`after_run_id`, null before the first). The package never sends it to a model.
  */
 class ThreadEntry extends Model
 {

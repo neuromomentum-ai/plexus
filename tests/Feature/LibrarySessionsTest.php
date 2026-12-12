@@ -15,14 +15,9 @@ use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * A library write against another process that holds the row, commits a change of it and lets go while the write
- * waits. Without RefreshDatabase, whose transaction nothing else could see into: the rows are committed, and the schema
- * is migrated afresh and emptied after.
- *
- * The mutations these tests name are caught on a server where a read after the wait sees the latest committed row, as
- * MariaDB 11.4 and MySQL 8.4 do. On MariaDB with `innodb_snapshot_isolation=ON` (its default from 11.6) the unlocked
- * write fails with "Record has changed since last read", Laravel retries it, and the retry reads afresh: the stale
- * stamp would be seen there.
+ * A library write while another process holds the row and commits a change. No RefreshDatabase: the rows are committed.
+ * The mutations named here are caught on MariaDB 11.4 and MySQL 8.4. With `innodb_snapshot_isolation=ON` (the default
+ * from MariaDB 11.6) Laravel retries the write and reads afresh, so the stale stamp would be seen.
  */
 class LibrarySessionsTest extends TestCase
 {

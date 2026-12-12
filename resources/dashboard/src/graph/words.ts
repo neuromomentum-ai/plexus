@@ -28,7 +28,6 @@ export function pageWords(sentence: string): string {
   return STORED_ITEM.test(sentence) ? sentence : sentence.replace(BY_ENDS, 'connection ')
 }
 
-/** Each sentence of a list in the page's words, in its order. */
 export function pageWordsOf(sentences: readonly string[]): string[] {
   return sentences.map(pageWords)
 }

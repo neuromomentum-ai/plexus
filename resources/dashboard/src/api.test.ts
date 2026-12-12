@@ -86,7 +86,7 @@ describe('api', () => {
   })
 
   it('still throws an ApiError for a refusal whose body is not JSON', async () => {
-    // A pin: a 502 of a proxy (HTML) is an ApiError with no body, as before.
+    // A pin: a 502 of a proxy (HTML) is an ApiError with no body.
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Bad gateway</html>', { status: 502 })))
     await expect(put('knowledge/faq', {})).rejects.toMatchObject({ name: 'ApiError', status: 502, body: null })
   })

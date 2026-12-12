@@ -43,7 +43,7 @@ async function opened(props: Props): Promise<HTMLElement> {
 
 describe('WideEditor', () => {
   it('without a count, says how long the text is in characters and lines, and is described by its help alone', async () => {
-    // A pin: SkillForm.vue, JsonField.vue and LongTextField.vue pass no count; their wide view reads as it did. Tried by giving `count` a default.
+    // A pin: SkillForm.vue, JsonField.vue and LongTextField.vue pass no count. Tried by giving `count` a default.
     const root = await opened({ heading: 'Instructions', help: 'Help.', changed: null, error: null, text: 'abc' })
     const area = root.querySelector('textarea')!
 

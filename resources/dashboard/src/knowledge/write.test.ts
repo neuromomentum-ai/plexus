@@ -1111,7 +1111,8 @@ describe('the answers of writes that carry written', () => {
   })
 
   it("are a delete's done with a written and a deleted", () => {
-    // A pin: `deleted: true` made a delete done before this task, and `written` now does as well; tried by taking both `body.deleted === true ||` and `isObject(body.written) ||` out of the answered line.
+    // A pin: `deleted: true` and `written` each make a delete done; tried by taking both `body.deleted === true ||`
+    // and `isObject(body.written) ||` out of the answered line.
     expect(deleteOutcome(200, { written, deleted: true })).toEqual({ deleted: true, alert: null, stale: false })
   })
 
@@ -1122,7 +1123,7 @@ describe('the answers of writes that carry written', () => {
   })
 
   it("still take an older server's delete, which answers the base", () => {
-    // A pin: a delete's 200 carrying a base was done before this task; tried by taking `isObject(body.base)` out of the answered line.
+    // A pin: a delete's 200 carrying a base is done; tried by taking `isObject(body.base)` out of the answered line.
     expect(deleteOutcome(200, { base: {} }).deleted).toBe(true)
   })
 })

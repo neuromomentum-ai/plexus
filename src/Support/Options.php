@@ -9,13 +9,9 @@ use NeuroMomentum\Plexus\Models\OptionChange;
 use Throwable;
 
 /**
- * The values set in the dashboard, read over the host's config('plexus.…'): a key with a row in plexus_options is the
- * row's value, any other the config's. The config itself is never written.
- *
- * Bound scoped: the rows are read once a request and once a queued job, at the first ask, with one select on
- * plexus_options, after one check that it is there until the cache remembers it seen (RememberedTables); the models' table is not read by a value's ask. Without the
- * migration they are not read at all, and a read that throws is reported and taken as no rows: every value is then
- * the config's, so a settings table is never the reason a run fails.
+ * The values set in the dashboard over the host's config('plexus.…'): a key with a row in plexus_options is the row's
+ * value, any other the config's. Scoped: the rows are read once per request or queued job. Without the migration, or
+ * when a read throws (reported), every value is the config's, so settings never fail a run.
  */
 final class Options
 {
@@ -89,11 +85,9 @@ final class Options
     }
 
     /**
-     * A sha256 of both tables' rows, each id, value and time of change, and of the greatest id of plexus_option_changes,
-     * read afresh at each ask, never from the rows this instance holds. A write compares the one its page read with this
-     * one, asked with $locked inside its transaction: every row is then read for update, plexus_options first, and as
-     * every write adds a change, the stamp moves on each, a value set back to what it was within one second included.
-     * Without the tables it is the stamp of no rows.
+     * A sha256 of both tables' rows and the greatest plexus_option_changes id, read afresh at each ask. A write
+     * compares its page's stamp with this one, asked with $locked in its transaction: every row is read for update,
+     * plexus_options first. Each write adds a change, so the stamp moves even for a value set back within a second.
      */
     public function stamp(bool $locked = false): string
     {

@@ -9,8 +9,8 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * One real call to Anthropic, made only on the owner's word: excluded from the default suite, and
- * skipped unless ANTHROPIC_API_KEY is in the environment. Run with --group live.
+ * One real, paid call to Anthropic: excluded from the default suite, and skipped unless ANTHROPIC_API_KEY is in the
+ * environment. Run with --group live.
  */
 #[Group('live')]
 class LaravelAiLiveTest extends TestCase

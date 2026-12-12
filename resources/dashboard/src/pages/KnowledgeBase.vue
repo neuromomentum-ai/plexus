@@ -160,7 +160,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 </script>
 
 <template>
-  <!-- The ways into writing stand at the head's right, as K2 has them, within the page's measure; under it when narrow. -->
+  <!-- The ways into writing stand at the head's right, within the page's measure; under it when narrow. -->
   <div class="flex w-full max-w-[1120px] flex-wrap items-start gap-x-6 gap-y-3">
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
@@ -193,7 +193,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
   <PageState :state="state" :missing="UNKNOWN_BASE" :done="said">
     <div v-if="base" class="flex w-full max-w-[1120px] flex-col gap-5">
       <section aria-labelledby="base-documents" :class="section">
-        <!-- The ways into adding stand at the heading's right, as K2 has them; under it when narrow. -->
+        <!-- The ways into adding stand at the heading's right; under it when narrow. -->
         <div class="flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-line px-6 py-4">
           <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
             <!-- Out of the tab order, and where the focus goes when the button that was pressed is gone with its document. -->

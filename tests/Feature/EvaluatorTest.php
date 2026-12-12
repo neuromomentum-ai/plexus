@@ -1229,7 +1229,7 @@ class EvaluatorTest extends TestCase
         $this->assertNull($quick->settled);
         $this->assertSame($passed->id, $this->version->fresh()->evaluation['evaluation']);
 
-        // Replaced while it plays: the failure is of a set the flow no longer has.
+        // Replaced while it plays: the failure is of a set the flow does not have.
         $replacement = $this->cases(['runs' => 2, 'cases' => [$this->cases()['cases'][0]]]);
         $wrong = $this->wrongAnswers();
         $first = array_shift($wrong);
@@ -2862,7 +2862,7 @@ class EvaluatorTest extends TestCase
         }
     }
 
-    // Guard, passes at once: what play(), open(), replayable() and replay() did before they could name a check, they still do without asking to
+    // Guard, passes at once: play(), open(), replayable() and replay() let a check's exception out as it is.
     public function test_play_open_and_replay_without_naming_let_a_checks_exception_out_as_it_is()
     {
         $evaluation = $this->erroredEvaluation();

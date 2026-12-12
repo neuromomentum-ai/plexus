@@ -67,7 +67,7 @@ class TriggerTypesTest extends TestCase
         return $this->app->make(Plexus::class);
     }
 
-    /** Writes the stored graph past the frozen guard, as an earlier save might have left it. */
+    /** Writes the stored graph past the frozen guard, as another writer might leave it. */
     private function stored(Version $version, mixed $graph): Version
     {
         $version->getConnection()->table('plexus_versions')->where('id', $version->getKey())->update(['graph' => json_encode($graph)]);

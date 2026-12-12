@@ -26,7 +26,7 @@ class SettingsKeepJsonTest extends TestCase
     use RefreshDatabase;
     use ScheduledFlow;
 
-    /** The settings of the site's `news` flow, the shape that lost: floats, an empty `refused` and an empty `input`. */
+    /** The settings of the site's `news` flow, the shape to keep: floats, an empty `refused` and an empty `input`. */
     private const RAW = '{"time_limit":30,"budget":{"day":1.0,"month":2.50,"usd_rate":1e2,"currency":"EUR"},"limits":[{"name":"a","max":5,"per_hours":1,"by":"caller"}],"refused":{},"schedules":[{"name":"morning","cron":"0 8 * * 1","timezone":"UTC","input":{},"on":true}]}';
 
     private function rawRow(string $settings, string $slug = 'support'): Flow
@@ -152,10 +152,9 @@ class SettingsKeepJsonTest extends TestCase
     }
 
     /**
-     * Measured on MySQL 8.4: its JSON type compares 10 and 10.0 as equal, and it writes a row only when a value in it
-     * changes. In the second of the row's last write `updated_at` does not move either, so the flip changes no row; in a
-     * later second it moves, and the row is written with the float. The clock stands still here: on a running clock the
-     * second could turn between the writes.
+     * On MySQL 8.4 the JSON type compares 10 and 10.0 as equal, and a row is written only when a value changes. In the
+     * second of the row's last write `updated_at` does not move, so the flip changes no row; in a later second it does
+     * and the float is stored. The clock stands still, or the second could turn between the writes.
      */
     public function test_on_real_mysql_the_flip_is_not_stored_in_the_second_of_the_rows_last_write_and_is_stored_in_a_later_one()
     {

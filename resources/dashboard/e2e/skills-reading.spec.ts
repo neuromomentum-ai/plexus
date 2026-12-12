@@ -104,7 +104,7 @@ test.describe('the head', () => {
       expect(box.height).toBeGreaterThanOrEqual(44)
       expect(box.x + box.width).toBeLessThanOrEqual(375)
     }
-    // As J4 draws them: Flows to Knowledge on the first row, left to right, and Components and Settings on the second,
+    // Flows to Knowledge on the first row, left to right, and Components and Settings on the second,
     // from Flows' left, each one beside the one before it.
     const [first, second] = [boxes.slice(0, 5), boxes.slice(5)]
     for (const row of [first, second]) {
@@ -453,7 +453,7 @@ test.describe('one skill', () => {
 })
 
 test.describe('for one who may only view, and for one who may change', () => {
-  /** The words of the controls that write the library, slice 3's, drawn in the page's main part as a link or a button. */
+  /** The words of the controls that write the library, drawn in the page's main part as a link or a button. */
   const writingControls = (page: Page): Promise<string[]> =>
     page
       .getByRole('main')

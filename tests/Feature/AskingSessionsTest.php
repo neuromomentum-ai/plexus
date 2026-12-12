@@ -45,10 +45,8 @@ class AskingSessionsTest extends TestCase
         TestCase::tearDown();
     }
 
-    // Fails at 36df86a, where nothing was held and nothing waited: the chat and the queued asking passed at once, as
-    // done and queued (the reviewer's probe gave 0.01 s and status done, 0.006 s and queued). At the tip it fails
-    // without the hold in admit() (no wait). It cannot show the count's useWritePdo(): the testing connection has no
-    // read/write split (AdmissionOutsideATransactionTest pins that line).
+    // Fails without: the hold in admit() (the asking would pass at once, with no wait). It cannot show the count's
+    // useWritePdo(): the testing connection has no read/write split (AdmissionOutsideATransactionTest pins that line).
     #[DataProvider('ways')]
     public function test_an_asking_that_gets_the_flows_name_after_the_other_let_go_counts_the_run_the_other_committed(string $way): void
     {

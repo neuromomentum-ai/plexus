@@ -195,10 +195,9 @@ class RawSqlIsBuiltFromCodeTest extends TestCase
     }
 
     /**
-     * One file's raw SQL calls and its imports of an expression: each call whose first argument holds more than the
-     * code writes, each call of a method named at run time, and each such import, as a finding keyed by the file and the
-     * last named function before it; and how many raw SQL calls the file makes. A call to a method the file declares,
-     * by self::, static::, $this-> or $this?->, is none; that method's own body is scanned as any other.
+     * One file's findings, keyed by the file and the last named function before each: a raw SQL call whose first
+     * argument holds more than the code writes, a call of a method named at run time, an import of an expression; and
+     * the count of raw SQL calls. A call to a method the file declares is none: that body is scanned itself.
      *
      * @return array{findings: list<array{key: string, at: string}>, sinks: int}
      */

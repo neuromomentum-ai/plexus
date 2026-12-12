@@ -3,10 +3,9 @@ import { ref, useId } from 'vue'
 import { EMPTY_PANEL } from '../graph/editWords'
 
 /**
- * The panel when no node is chosen: it stands where the node's panel stands, so the drawing keeps its width.
- * `scrolls`: it scrolls on its own (on a wide screen), as the node's panel does. `reach`: what Undo and Redo reach for
- * the reader, `edit` for one who may edit, `arrange` for one who may only arrange, nothing for one who may only look.
- * One who may edit is also told how a node is added (E2), after the line that says what choosing shows.
+ * The panel when no node is chosen; it stands where the node's panel stands, so the drawing keeps its width. `reach`:
+ * what Undo and Redo reach for the reader, `edit` for one who may edit (also told how a node is added), `arrange`
+ * for one who may only arrange, nothing for one who may only look. `scrolls`: it scrolls on its own on a wide screen.
  */
 defineProps<{ scrolls: boolean; reach: 'edit' | 'arrange' | null }>()
 

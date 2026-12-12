@@ -8,11 +8,9 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
 
 /**
- * Changes a flow's case set by one case (saved, added or deleted) or by its own fields (runs, groups and judge), and
- * nothing else of the flow: in one transaction that reads the flow's row again for update, compares the stamp the page
- * read with the stored `cases_hash`, refuses a stored set that no longer reads here, applies the one change, checks the
- * result as `CaseSet::fromArray()` reads it and saves through the model, which stores the set normalised with its hash
- * and records the change, as for `Plexus::cases()`.
+ * Changes a flow's case set by one case or by its own fields (runs, groups, judge), and nothing else of the flow. One
+ * transaction re-reads the flow's row for update, compares the page's stamp with `cases_hash`, applies the change,
+ * checks the result and saves through the model, as `Plexus::cases()` does.
  */
 final class CaseWriting
 {
@@ -148,8 +146,7 @@ final class CaseWriting
             $set = is_array($row->cases) ? $row->cases : null;
 
             try {
-                // A set that no longer reads here is never stored from a page, the change's or another: the console
-                // is the way out.
+                // A stored set this application cannot read is never rewritten from a page: the console is the way out.
                 if ($set !== null && ($faults = CaseSet::faults($set, $this->registry)) !== []) {
                     return [422, ['message' => self::UNREADABLE, 'problems' => (object) ['set' => array_column($faults, 1)]]];
                 }

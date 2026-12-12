@@ -118,10 +118,9 @@ class OverrulingController
     }
 
     /**
-     * What the write did: the play as its own address answers it now, the evaluation's status and its plays overruled,
-     * whether the status changed, and what the write came to in the engine's one sentence (with the line about the
-     * version in it, when there is one). A refusal met when the rules are asked again under the lock (another tab was
-     * quicker) is answered as any refusal.
+     * What the write did: the play as its own address answers it, the evaluation's status and its plays overruled,
+     * whether the status changed, and the engine's one sentence. A refusal met when the rules are asked again under
+     * the lock (another tab was quicker) is answered as any refusal.
      *
      * @param  \Closure(): array{status: string, changed: bool, settled: ?string, said: string}  $write
      */

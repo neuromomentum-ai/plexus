@@ -270,7 +270,7 @@ class KeepsJsonTest extends TestCase
         }
     }
 
-    /** Measured on MySQL 8.4, and why a flip is or is not stored there: the row is written only when a value in it changes. */
+    /** On MySQL 8.4 a row is written only when a value in it changes, which decides whether a flip is stored there. */
     public function test_on_real_mysql_a_change_of_a_numbers_type_alone_changes_no_row_and_takes_when_another_column_changes_with_it()
     {
         if (! $this->databaseComparesNumbersByValue()) {

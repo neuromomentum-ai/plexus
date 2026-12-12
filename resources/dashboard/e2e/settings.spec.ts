@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from '@playwright/test'
 
-// The application's settings, as the mockups of row J draw them: the page (J1), the dialog of a model (J2), the changes
-// (J3) and the page at the width of a phone (J4). They read the demo (workbench/app/Providers/DemoServiceProvider.php),
+// The application's settings: the page, the dialog of a model, the changes
+// and the page at the width of a phone. They read the demo (workbench/app/Providers/DemoServiceProvider.php),
 // which has no row in the settings' tables when it is seeded: every value is config/plexus.php's (runs kept 90 days, a
 // run abandoned after 15 minutes, no ceiling for evaluations, no digest and nobody mailed of a wait), the catalog is the three models the demo
 // prices in plexus.prices (demo-agent, demo-judge and demo-model, listed by id) beside the models Plexus brings, and
@@ -242,7 +242,7 @@ test.describe('the values', () => {
     await expect(besideField(page, KEPT).getByRole('button')).toHaveCount(0)
     expect((await read(page.request)).values.retention_days).toMatchObject({ value: 90, from: 'config' })
 
-    // J3: every save, newest first, by whom and how, and what the setting was and became.
+    // Every save, newest first, by whom and how, and what the setting was and became.
     await page.getByRole('link', { name: 'Changes', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${HISTORY}$`))
     await expect(page.getByRole('heading', { name: 'Changes of the settings', level: 1 })).toBeVisible()

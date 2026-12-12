@@ -24,8 +24,7 @@ use NeuroMomentum\Plexus\Support\PositiveInt;
 /**
  * How a flow is started, as the dashboard reads it: what its active version starts at, its schedules with their last
  * run and next time, its hook's address and tokens (never a token's hash), and what of it sleeps. A read: nothing is
- * closed, expired or marked used, and at most two statements are made whatever the number of entries and tokens (and
- * the settings' own read, once, when a time with no run at all would be told as missed: see missed()).
+ * closed, expired or marked used. Two statements at most run, plus one settings read for missed().
  */
 final class TriggerResource
 {
@@ -145,12 +144,9 @@ final class TriggerResource
     }
 
     /**
-     * The first time of an entry that would run which came more than two minutes ago and started no run, or null: read
-     * from the rows the box already holds, by the tick's own rule (NextTimes), and never written. Any run of the entry
-     * counts as one the scheduler made, whatever became of it, refused included. A time is looked for after the later of
-     * the entry's last run and the flow's last change, so a time that came before the entry was added, changed or
-     * switched on is never told. With no run at all and a change older than the runs kept, nothing is told: a pruned
-     * run cannot be told from none. The days kept are asked of Options only then, once a request: no other read asks.
+     * The first time of an entry that came over two minutes ago and started no run, or null, by the tick's own rule
+     * (NextTimes). Any run counts, refused too. Times are looked for after the later of its last run and the flow's
+     * last change. With no run and a change older than retention_days nothing is told: a pruned run looks like none.
      *
      * @param  array{name: string, cron: string, timezone: string, on: bool, input: mixed}  $entry
      */

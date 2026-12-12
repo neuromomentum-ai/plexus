@@ -15,9 +15,8 @@ use NeuroMomentum\Plexus\Registry;
 
 /**
  * A flow's case set: read whole, and a case tried against its examples with nothing stored. Both are for one whom
- * `exportPlexus` or `casePlexus` allows; no single gate in front of a route can say "or", so the controller asks both,
- * each by its own name, before it looks for the flow. The writes, one case at a time or the set's own fields, are
- * behind `casePlexus` on their routes, and the dashboard credits them (the `plexus.credits` middleware).
+ * `exportPlexus` or `casePlexus` allows; no gate on a route can say "or", so this asks both, each by its own name,
+ * before it looks for the flow. The writes are behind `casePlexus` and credited by `plexus.credits`.
  */
 class CasesController
 {
@@ -89,10 +88,9 @@ class CasesController
     }
 
     /**
-     * Plays a case's examples through its checks by the rules a save uses ({@see CaseSet::tryCase()}), and writes
-     * nothing. A host's check that throws is answered 422 with a sentence and reported: a try is a page's question. A
-     * flow with no set yet judges the case's group against the `groups` the body gives, those of the set the page is
-     * making; with a set stored, `groups` is refused, as the stored set's are the ones a save would judge it by.
+     * Plays a case's examples through its checks by the rules a save uses ({@see CaseSet::tryCase()}); writes nothing.
+     * A host's check that throws is answered 422 and reported. A flow with no set judges the group against the body's
+     * `groups`; with a set stored, `groups` is refused.
      */
     public function try(Request $request, string $slug, Registry $registry): JsonResponse
     {

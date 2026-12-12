@@ -32,10 +32,9 @@ abstract class TestCase extends Orchestra
     }
 
     /**
-     * MySQL's native JSON compares 2 and 2.0 as equal, and MySQL writes a row only when a value in it changes: an UPDATE
-     * whose only difference is the type of a number changes no row and the stored number keeps its old type, unless
-     * another column changes with it, as `updated_at` does when a save with timestamps comes in a later second than
-     * the one stored. A test of either case holds the clock still. The other databases store the text as encoded.
+     * MySQL's native JSON compares 2 and 2.0 as equal and writes a row only when a value changes: an UPDATE differing
+     * only in a number's type changes no row, unless another column changes too (`updated_at`, in a later second). A
+     * test of either case holds the clock still. The other databases store the text as encoded.
      */
     protected function databaseComparesNumbersByValue(): bool
     {

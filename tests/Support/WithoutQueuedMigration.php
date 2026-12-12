@@ -6,9 +6,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * A host that has the code of queued runs and has not run their migration: no column plexus_runs.queued_at, none
- * request_key, and no index on them. As for the skills' helper, a dropped column commits at once on MariaDB and MySQL,
- * so the schema is put back and the package's tables emptied whatever the result; the emptying is that helper's, which
- * holds the list of tables.
+ * request_key, and no index on them. As in WithoutSkillsMigration, the schema is put back and the tables emptied after.
  */
 trait WithoutQueuedMigration
 {

@@ -1,6 +1,6 @@
 import type { CatalogEntry, ModelPrices, PlexusSettingChange, ProviderStatus, SettingKey, SettingShown, Wiring } from '../types'
 
-/** What the Settings page and its changes say, as row J's mockups word it. */
+/** What the Settings page and its changes say. */
 export const SETTINGS = {
   heading: 'Settings',
   changes: 'Changes',
@@ -522,7 +522,6 @@ export function savesOf(changes: PlexusSettingChange[]): PlexusSettingChange[][]
 
 const slashed = (path: string) => `/${path.replace(/^\/+|\/+$/g, '')}`
 
-/** The application's wiring in words. */
 export function wiringWords(wiring: Wiring): { path: string; connection: string; queue: string; hooks: string } {
   return {
     path: wiring.path === null ? '/' : slashed(wiring.path),

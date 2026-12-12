@@ -9,19 +9,9 @@ use Illuminate\Queue\InteractsWithQueue;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 
 /**
- * Plays one queued run. It holds two integers, not a model: the row is read afresh when it runs.
- *
- * What makes one player of a run the only one is the conditional write a job makes on the row before it plays,
- * never the queue: no unique lock, no cache, no middleware, no retry. A copy of a job whose run is already taken, or
- * closed, plays nothing and raises nothing, so a job delivered twice plays its run once.
- *
- * failed() closes the run when the queue gives the job up: a worker killed in the middle of a play leaves its job
- * reserved, and the queue fails it once retry_after has passed, without handle(). The row is closed as abandoned,
- * whether it was taken (the worker died) or never was, and only if it is still queued or running. With retry_after
- * longer than the job's timeout, as docs/guides/background-runs.md asks, a job the queue gives up is one whose worker is dead. With a
- * shorter one the queue fails the second delivery while the first copy is still in its model call: the row is then
- * closed once, as abandoned, and the play that ends after it finds the row closed, stores nothing of its ending and
- * raises nothing; its steps are kept, and nothing is played twice.
+ * Plays one queued run. A conditional write on the row lets one copy play, so a second delivery plays nothing.
+ * failed() closes the row as abandoned, so retry_after must exceed the job's timeout (docs/guides/background-runs.md),
+ * or a live play ends unstored.
  */
 class RunQueued implements ShouldQueue
 {

@@ -72,9 +72,8 @@ trait CallsTheModel
     }
 
     /**
-     * The way out for a reply the node's own port cannot carry, when the config lists it: a refusal by the
-     * provider, or a reply the token limit cut short before it gave what was asked. Its usage goes with it,
-     * since the call was paid for. Null leaves the node to do what it always did.
+     * The way out for a reply the node's own port cannot carry, when the config lists it: a refusal, or a reply
+     * cut short by the token limit before it gave what was asked. Its usage goes with it: the call was paid for.
      */
     private function stopped(array $config, AgentResult $result, bool $usable): ?Outcome
     {
@@ -190,14 +189,9 @@ trait CallsTheModel
     }
 
     /**
-     * The bytes of text a call sends the model: the instructions, the text of every message, what is sent again for
-     * each skill an assistant message loaded (as {@see FlowAgent::messages()} sends it), and the prompt. The tools,
-     * the schema and the catalog of the skills are not counted.
-     *
-     * A message is read by its keys, so one a host's history builder gives as an ArrayObject counts as the array
-     * would, with its loads. A builder may also give a message that is neither, or one without a role or a text, or
-     * with a text that is not a string: such a message counts as the text it has, cast to a string, or as nothing, so
-     * the caller is still asked and fails the call as it would with no cap.
+     * The bytes of text a call sends: instructions, every message's text, what is re-sent for each loaded skill (as
+     * {@see FlowAgent::messages()} sends it) and the prompt; not tools, schema or the skill catalog. A message is read
+     * by its keys, so an ArrayObject counts as an array; a missing or odd text counts as a string or nothing.
      */
     private static function promptBytes(AgentSpec $spec): int
     {

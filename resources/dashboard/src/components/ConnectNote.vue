@@ -7,16 +7,9 @@ type Point = { x: number; y: number }
 type Box = Point & { width: number; height: number }
 
 /**
- * What the pointer shows while a port is dragged, for the eye alone: over a card that takes the port, what letting go would
- * connect, at the line's end; over a card that cannot take it (a trigger, or the port's own card), why letting go there
- * connects nothing, at the card. The status line says what the drag is and how it ended, and the panel's choice is the
- * keyboard's way to connect, so it is hidden from assistive technology; and it takes no pointer events, so that it never
- * stands between the pointer and a card.
- *
- * `drop`: what the card is to the port. `already`: a card that takes the port is the one it already leads to, and the words
- * say so, where they stand, in place of what letting go would connect (it would connect nothing). `by`: the card's box,
- * in the drawing's own pixels. `pointer`: the pointer's point there, or null where it is not known. `room`: the drawing's
- * own size. It is placed whole inside the drawing's box, which clips what overflows it, and never over the pointer's point.
+ * What the pointer shows while a port is dragged, for the eye alone (`aria-hidden`): what letting go would connect, or
+ * why nothing. It takes no pointer events, so it never stands between the pointer and a card. `drop`: what the card is
+ * to the port. `already`: the port leads there. `by`, `pointer`, `room`: the card's box, the pointer, the drawing.
  */
 const props = defineProps<{ drop: Drop; already?: boolean; port: string; to: string; by: Box; pointer: Point | null; room: { width: number; height: number } }>()
 
@@ -59,11 +52,9 @@ onUpdated(measure)
 const widest = computed(() => Math.max(0, Math.min(valid.value ? WIDEST.words : WIDEST.note, props.room.width - 2 * EDGE)))
 
 /**
- * Where it stands. The words: over the card, from its left edge, where the line ends; else under it, from the same edge.
- * The note: under the card, about its middle; else over it. Then, for both, beside the pointer: under it and to its right,
- * or over it and to its left. Each place is moved in, in whole pixels, from every edge of the drawing it would cross; the
- * first that is then clear of the pointer's point and was not moved up or down is taken (one moved down from the top edge
- * would stand on the card), else the first clear of the pointer's point, and the first of all where none is.
+ * Where it stands: the words over the card, else under it; the note under the card, else over it; then beside the
+ * pointer. Each place is moved, in whole pixels, inside the drawing. The first clear of the pointer and not moved up or
+ * down (which would put it on the card) is taken, else the first clear of the pointer, else the first of all.
  */
 const place = computed((): Point => {
   const { width, height } = size.value

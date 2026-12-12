@@ -8,15 +8,9 @@ use NeuroMomentum\Plexus\Support\RememberedTables;
 use Throwable;
 
 /**
- * The models a node may name and their prices, from three sources: the models set in the dashboard (rows of
- * plexus_catalog_models), the host's config('plexus.prices'), and the catalog Plexus brings (resources/models). A price
- * is looked for by source in that order, and within a source by the ids in the order given, so a price set in the
- * config is never passed over for one the catalog brings.
- *
- * Bound scoped: a request and a queued job each read the rows once, at the first ask, with one select on
- * plexus_catalog_models, after one check that it is there until the cache remembers it seen (RememberedTables); no other
- * settings table is asked. Without the table they are not
- * read, and a check or a read that throws is reported and taken as no rows, so the config and the catalog still price.
+ * The models a node may name and their prices: rows of plexus_catalog_models, then config('plexus.prices'), then the
+ * catalog Plexus brings (resources/models), by source in that order and within a source by the ids given. Bound
+ * scoped: rows are read once per request or job; without the table, or when a check or read throws, there are none.
  */
 final class ModelCatalog
 {
@@ -59,10 +53,9 @@ final class ModelCatalog
     }
 
     /**
-     * Every model of the three sources, sorted by id: its provider (null when only the config names it and no row sets
-     * one), its prices (null when it has none; a config entry of [] is all zero) and where they come from, what lies
-     * beneath what is set here (the config's entry, else Plexus's, whatever a row sets; null for a model only a row names,
-     * as one added here), and what is set here.
+     * Every model of the three sources, sorted by id. `provider` is null when neither Plexus's list nor a row gives
+     * one, `prices` when it has none (a config entry of [] is all zero). `under` is what lies beneath what a row sets
+     * here (the config's entry, else Plexus's), null for a model only a row names.
      *
      * @return list<array{model: string, provider: ?string, prices: ?array, from: 'plexus'|'config'|'here', under: 'plexus'|'config'|null, added: bool, off: bool, default: bool, at: ?string, actor: ?string}>
      */
@@ -120,12 +113,9 @@ final class ModelCatalog
     }
 
     /**
-     * The efforts each model a node may choose takes, sorted by id, with the key path of its options that holds one. The
-     * values are those of the model's plexus.efforts entry when the config has one (an entry of null: none), else those
-     * the catalog Plexus brings; only non-empty strings count, each once, in order. The provider is the catalog's, as
-     * all() gives it, a row set here before the brought file; only a model the catalog gives none is read from its config
-     * entry, which never overrules one the catalog has. A model with no values, or of a provider with no known path, has
-     * no entry.
+     * The efforts each model a node may choose takes, sorted by id, with the key path of its options that holds one.
+     * Values come from the model's plexus.efforts config entry (null: none), else from the catalog Plexus brings.
+     * A model with no values, or of a provider with no known path, has no entry.
      *
      * @return list<array{model: string, provider: string, path: list<string>, values: list<string>}>
      */
@@ -155,9 +145,8 @@ final class ModelCatalog
     }
 
     /**
-     * The prices of the first of the ids that has some, looked for by source: set here, then the config, then the
-     * catalog Plexus brings. A row that sets no prices is no price; a config entry of null is no price, and the catalog
-     * is then not asked for that id.
+     * The prices of the first of the ids that has some, by source: set here, then the config, then the catalog Plexus
+     * brings. A config entry of null is no price and the catalog is then not asked for that id.
      *
      * @return array<string, int|float>|null
      */

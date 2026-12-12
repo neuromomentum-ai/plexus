@@ -4,10 +4,8 @@ import { modeOf, RUN_INPUT, type InputMode } from '../runInput'
 import { areaClass, borderOf, errorClass, labelClass, noteClass } from './fields/style'
 
 /**
- * What a run is given, typed as a text (the run reads it as `{"text": …}`) or as a JSON object (the run reads it as it
- * stands). The label, the field, the line under it that says what is sent with the button that switches, and the
- * problem under that. Switching carries over what can be carried: a text typed goes into JSON as `{"text": …}`, and JSON
- * of that shape goes back as its text; any other JSON leaves the text empty, and the words under the field say what is sent.
+ * What a run is given, typed as a text (read as `{"text": …}`) or as a JSON object. Switching carries over what can
+ * be carried: a text goes into JSON as `{"text": …}`, JSON of that shape goes back as text, other JSON empties it.
  */
 const props = defineProps<{ id: string; problem: string | null }>()
 const model = defineModel<{ mode: InputMode; text: string }>({ required: true })

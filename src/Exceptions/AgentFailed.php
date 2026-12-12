@@ -10,9 +10,8 @@ class AgentFailed extends \RuntimeException
 
     /**
      * $usage is what the failed call spent, so a failed step is still counted and priced.
-     * $kind is `provider` when the call ended in an error, `structure` when the model did not give
-     * the structure asked for, or a judge no verdict, and `size` when the call was not made because what
-     * it would send was larger than `plexus.max_prompt_bytes`.
+     * $kind is `provider` (an error), `structure` (no valid structure or verdict from the model) or `size`
+     * (nothing was sent: the prompt exceeded `plexus.max_prompt_bytes`).
      */
     public function __construct(string $message = '', public readonly ?Usage $usage = null, public readonly string $kind = 'provider', ?\Throwable $previous = null)
     {

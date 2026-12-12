@@ -72,7 +72,7 @@ class CanonicalTest extends TestCase
 
     public function test_in_key_order_leaves_a_level_written_in_the_old_order_as_given()
     {
-        // Before byte order, sorted() ordered "1e3" and "2e1" as numbers; a version stored then keeps that order.
+        // A version stored in the older order, "1e3" and "2e1" sorted as numbers, keeps that order.
         foreach ([['2e1', '1e3', 'a'], [9, 10, 'a'], ['0e2', '0e1'], ['2e1', '1e3', '1f']] as $keys) {
             $old = array_fill_keys($keys, 1);
             $this->assertSame($keys, array_keys(Canonical::inKeyOrder($old)));
@@ -103,7 +103,7 @@ class CanonicalTest extends TestCase
     public function test_in_key_order_leaves_an_order_the_old_sort_gave_as_it_is_where_a_second_ksort_would_change_it()
     {
         // 17 keys whose comparison is not transitive ("2e0" < "1e1" as numbers, "1e1" < "1f" < "2e0" as text): what
-        // sorted() wrote for them before byte order, read back from a column that keeps the order, is reordered by a
+        // the older order wrote, read back from a column that keeps the order, is reordered by a
         // second ksort(), and by bytes too.
         $given = array_fill_keys(['10a', '1e3', 'a', '5e0', 'x', '2e0', 'm', 'f', 'l', 'zeta', '1_', '1f', '9a', '1e1', '_1', '0e5', '00e1'], 1);
         $written = json_decode(json_encode(Canonical::sorted($given, SORT_REGULAR)), true);
@@ -122,7 +122,7 @@ class CanonicalTest extends TestCase
     {
         // 1100 names drawn from seed 136, in a shuffled order. From 1024 keys at one level, zend_sort's choice of pivot
         // can leave two neighbouring keys of what ksort()'s default wrote out of order under <=>, as it does here; and
-        // the level is not in order by bytes either, so a version stored with it before byte order could not be told
+        // the level is not in order by bytes either, so a version stored with it in the older order could not be told
         // from a level to sort, and would be sorted, were it not left as it is.
         $random = new Randomizer(new Mt19937(136));
         $names = [];

@@ -92,10 +92,9 @@ async function still(element: Locator): Promise<void> {
 }
 
 /**
- * An edit, and then the page's check of it: the answer grows what lies above the bar, which moves the bar under a pointer
- * at rest. The response is waited for (registered before the edit), then the state line until it no longer says
- * "Checking…" (an edit typed over more than the check's 400 ms is checked more than once, and only the last answer is the
- * edit's), then the bar's button until it stands still.
+ * An edit, then the page's check of it: the answer grows what lies above the bar, which moves the bar under a resting
+ * pointer. Waits for the response (registered before the edit), for the state line to stop saying "Checking…" (an edit
+ * typed over the check's 400 ms is checked more than once), then for the bar's button to stand still.
  */
 async function edited(page: Page, act: () => Promise<void>): Promise<void> {
   const check = page.waitForResponse((response) => /\/api\/graphs\/check$/.test(response.url()))
@@ -124,10 +123,8 @@ async function settled<T>(sent: T[]): Promise<T[]> {
 }
 
 /**
- * The page opened (and `id` chosen), once it knows who reads it. Until the registry has come, Canvas.vue's `editing` is
- * false and one who may edit is read as one who may only arrange: Delete, Ctrl+D and F2 are refused, a menu is an
- * arranger's. So for one who may edit this waits until the list of node types holds its types; one who may not edit has
- * no list, and waits for nothing.
+ * The page opened (and `id` chosen), once it knows who reads it. Until the registry has come, Canvas.vue's `editing`
+ * is false and Delete, Ctrl+D and F2 are refused, so for one who may edit this waits until the node types are listed.
  */
 async function opened(page: Page, id?: string): Promise<void> {
   await page.goto(PATH)
@@ -418,7 +415,7 @@ test('the tooltip of Undo: on hover and on focus, put away by Escape with the fo
   await page.keyboard.press('ArrowLeft')
   await expect(undoOf(page)).toBeFocused()
   await expect(tips).toHaveCount(1)
-  // End lands on the bar's last button: Paste, which stands right of Copy, in a group of their own after Duplicate, since slice 4.
+  // End lands on the bar's last button: Paste, which stands right of Copy, in a group of their own after Duplicate.
   await page.keyboard.press('End')
   await expect(barOf(page).getByRole('button', { name: 'Paste', exact: true })).toBeFocused()
   await page.keyboard.press('Home')
@@ -872,10 +869,10 @@ test('the drawing is one tab stop, the list of options The drawing, whose active
   await expect(redoOf(page)).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(deleteOf(page)).toBeFocused()
-  // One more Tab passes Duplicate, which stands right of Delete on the bar since slice 2.
+  // One more Tab passes Duplicate, which stands right of Delete on the bar.
   await page.keyboard.press('Tab')
   await expect(barOf(page).getByRole('button', { name: 'Duplicate', exact: true })).toBeFocused()
-  // And two more pass Copy and Paste, which stand after Duplicate since slice 4.
+  // And two more pass Copy and Paste, which stand after Duplicate.
   await page.keyboard.press('Tab')
   await expect(barOf(page).getByRole('button', { name: 'Copy', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
@@ -901,8 +898,8 @@ test('the drawing is one tab stop, the list of options The drawing, whose active
   }
 })
 
-// Deviation from the design's 6.3 sentence for an option's name (`decide, Agent, calls a model, 2 problems`), ruled by the
-// controller: the name is the words the card draws, in the order it draws them, so that one who says what they sees says the name
+// An option's name is the words the card draws, in the order it draws them, so that one who says what they sees says
+// the name
 // (WCAG 2.5.3, axe's label-content-name-mismatch). It is the card's own text, so it cannot drift from the drawing.
 // The id leads, as the list's rows do; the hidden "calls a model" follows the type's words.
 // Fails without: the spaces between the card's parts in NodeCard.vue (the words would run together), its text as the name, or the hidden words after the type's.
@@ -1142,7 +1139,7 @@ test('Control+Z, Control+Shift+Z and Control+Y undo and redo from the drawing, t
 })
 
 // Every field named lies outside the graph's column, where the keys are not heard at all: this is a pin. keys.test.ts holds
-// the guard for a field inside the column (a menu's search, slice 2).
+// the guard for a field inside the column (a menu's search).
 test("Delete, Backspace and Control+Z in a field are the field's: five cards, the rename still there", async ({ page }) => {
   await opened(page)
   await rename(page, 'answer', 'writer')

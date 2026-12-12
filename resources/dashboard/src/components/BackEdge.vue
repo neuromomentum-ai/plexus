@@ -4,14 +4,9 @@ import { computed } from 'vue'
 import { backBelow, backPath, type Box } from '../graph/back'
 
 /**
- * A connection back (graph/back.ts), drawn around what stands in its way, with its port's name on the run back. The
- * height it runs back along is reckoned from the nodes as they stand now (`boxes`, graph/back.ts's liveBoxes, made once
- * by the drawing for all its connections back), so a card being dragged is gone around while it moves: the cards, and on
- * the canvas the lines beside a trigger, and the boxes it is given (the chip under the node at work). The map's own nodes
- * that keep room for the lines are not in the way. While either end has no box, it runs back at the height stored with it.
- *
- * The boxes come through a getter called in `below`, not as a value: so only `below` follows them, and the edge is drawn
- * again only when its height changes, while the drawing's `#edge-back` slot that hands them over follows nothing.
+ * A connection back (graph/back.ts), drawn around what stands in its way, with its port's name on the run back. Its
+ * height is reckoned from the nodes as they stand now (`boxes`, a getter called in `below`, so the edge is redrawn only
+ * when its height changes); while one end or the other has no box, it runs back at the height stored with it.
  */
 const props = defineProps<{
   id: string

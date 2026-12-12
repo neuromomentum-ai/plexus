@@ -38,11 +38,9 @@ trait WithoutCopiesMigration
     private bool $copiesOpened = false;
 
     /**
-     * The migration's up() as a test runs it inside its transaction. On MariaDB and MySQL a CREATE or a DROP has
-     * committed that transaction, and each chunk of the fill would then take a savepoint that is not there: the driver's
-     * transaction is opened before the chunk's, as {@see openATransactionAgain()} does, and committed once up() returns,
-     * so what was written stays as it would after the DDL, and the helper's emptying after it is not rolled back.
-     * Elsewhere the transaction is there and nothing is done.
+     * The migration's up() inside the test's transaction, which a CREATE or DROP has committed on MariaDB and MySQL:
+     * each fill chunk would take a missing savepoint. So one is opened first ({@see openATransactionAgain()}) and
+     * committed after, or the helper's emptying would be rolled back with it. Elsewhere nothing is done.
      */
     private function copiesUp(): void
     {

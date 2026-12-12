@@ -357,8 +357,7 @@ class SaveVersionEndpointTest extends TestCase
 
     public function test_a_save_from_a_version_whose_stored_knowledge_is_a_string_holds_none_and_is_refused_as_it_was(): void
     {
-        // Before the library the knowledge of a version stored as a string was none: the name a node gave was not held,
-        // and the save was a 422. A base of the library a node names now is taken, as from a version that holds none.
+        // A base of the library a node names is taken, as from a version that holds none.
         $this->open();
         $from = $this->version();
         $this->library('faq');

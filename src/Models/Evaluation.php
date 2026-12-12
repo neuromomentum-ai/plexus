@@ -285,7 +285,7 @@ class Evaluation extends Model
     }
 
     /**
-     * The flow's case set as it reads here; null when it has none, and when its cases no longer validate here or a
+     * The flow's case set as it reads here; null when it has none, and when its cases do not validate here or a
      * check of them throws: a set that cannot be read counts for nothing, so no evaluation of it speaks for a version
      * and none of it is thrown.
      */
@@ -297,7 +297,7 @@ class Evaluation extends Model
     /**
      * The evaluation whose outcome a version's mark follows: of those that count, the one with the latest
      * finished_at; a tie of one second goes to one played here over an imported one, then to the higher id. Null
-     * when none counts, which is also so when the flow's cases no longer validate here.
+     * when none counts, which is also so when the flow's cases do not validate here.
      */
     public static function latestCounting(Version $version): ?self
     {
@@ -332,11 +332,9 @@ class Evaluation extends Model
     }
 
     /**
-     * What an ended evaluation does to its version, in one place for the evaluator's ending and an overrule: the
-     * version's mark is put in line with its latest counting evaluation ({@see Version::reconcile()}), so an older
-     * pass, played or overruled late, never marks over a later failure. The line it returns speaks of this
-     * evaluation and is also kept in {@see $settled}: what reconciling changed when this is the latest counting
-     * one, or, for a pass that is not, why the version is not marked by it.
+     * What an ended evaluation does to its version, for the evaluator's ending and an overrule: the mark is put in
+     * line with the latest counting evaluation ({@see Version::reconcile()}), so an older pass never marks over a later
+     * failure. The line it returns, also kept in {@see $settled}, says what changed or why this pass does not mark.
      */
     public function settle(Version $version): ?string
     {
@@ -381,8 +379,7 @@ class Evaluation extends Model
     /**
      * The sentence an activation says when the evaluation its pass rests on passed with plays overruled: how many and
      * by whom, the names in the order first met and each once; null with no overrule. An imported evaluation says the
-     * overrules were made elsewhere, since this application never saw them made. Null too unless the evaluation is
-     * passed now: the line says it passed, and a mark left naming one that failed since speaks of no pass.
+     * overrules were made elsewhere. Null too unless the evaluation is passed now, as the line says it passed.
      */
     public function overruledLine(): ?string
     {
@@ -424,10 +421,9 @@ class Evaluation extends Model
     }
 
     /**
-     * Whether this evaluation would have passed without the overrules on it, weighed as the sample in docs/guides/evaluating.md ("Refusing on your own side") weighs it:
-     * only with the flow's case set when that is the set it played. Null when it cannot be weighed again: the flow's
-     * cases were replaced since, it has none, or they no longer validate here; and when a play is of a group the set
-     * does not have, so that a row written by hand does not fail a page. Reads the plays, and writes nothing.
+     * Whether this evaluation would have passed without the overrules on it, weighed as docs/guides/evaluating.md
+     * does: only with the flow's case set when that is the set it played. Null when it cannot be weighed: the cases
+     * were replaced, it has none, they do not validate here, or a play is of a group the set does not have.
      */
     public function standsWithoutOverrules(?Flow $flow): ?bool
     {

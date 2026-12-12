@@ -12,18 +12,9 @@ use Workbench\App\DemoCaller;
 use Workbench\App\SendMessageTool;
 
 /**
- * The demo's gates, for development only (testbench.yaml): the demo has no login, so everyone may look, and everyone
- * may change, edit, activate, evaluate and export unless the request says it is a viewer. The browser tests send that
- * header to be one who may only look. One that carries the arranger header is refused `editPlexus`, `activatePlexus`
- * and `evaluatePlexus` and nothing else: it may still change (arrange), export and overrule the judge. Who acts is
- * nobody, unless the request names someone by the name header.
- * The callbacks take a missing user: a guest's gate is refused by the framework otherwise.
- *
- * It also lets the demo play an evaluation started from the browser with no model: its Caller answers from the spec
- * alone, its models are priced, and its SQLite file may be written by the server and the queue worker at once. Its
- * library reads one skill from files, `draft-message` (workbench/resources/skills), which brings the tool `send_message`
- * registered here, so that a skill may be ticked on an agent and saved; a load and a tool call are played only for the
- * model `demo-agent`, by the Caller.
+ * The demo's gates, for development only (testbench.yaml): everyone may do everything, the viewer header leaves only
+ * looking, the arranger header refuses edit, activate and evaluate, and the name header says who acts. The gates take a
+ * missing user: the demo has no login, and Laravel refuses a guest otherwise.
  */
 class DemoServiceProvider extends ServiceProvider
 {
@@ -46,10 +37,9 @@ class DemoServiceProvider extends ServiceProvider
     public const BACK = 'X-Plexus-Demo-Back';
 
     /**
-     * What the demo's source `demo_documents` gives for this request: without the header, the documents the flow
-     * `documented` was seeded with; `changed`, one of them with another text; `reordered`, the same documents in the
-     * other order; `unreadable`, an exception, as a source that cannot be read gives. A browser test sends it to see a
-     * version's documents behind their source, and the press that drafts with them.
+     * What the demo's source `demo_documents` gives for this request: without the header the documents of the flow
+     * `documented`; `changed`, one with another text; `reordered`, the same in the other order; `unreadable`, an
+     * exception. A browser test sends it to see a version's documents behind their source.
      */
     public const DOCUMENTS = 'X-Plexus-Demo-Documents';
 

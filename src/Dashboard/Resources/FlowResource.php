@@ -11,7 +11,7 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
 
 /**
  * A flow as the dashboard shows it. A read never writes, and what this application cannot run is told, not
- * thrown: cases that no longer validate here are counted from what is stored.
+ * thrown: cases that do not validate here are counted from what is stored.
  */
 final class FlowResource
 {
@@ -108,10 +108,9 @@ final class FlowResource
     }
 
     /**
-     * The runs of each flow: one grouped query for the whole list, none for no flow. Where the index of `flow_id`,
-     * `triggered_by` and `status` is there (the migration of 2026-12-10) the database answers it from that index and
-     * reads no run row; until that migration has run it reads every run row those flows keep. A flow with no run is still
-     * answered, with `by_trigger` an empty object so it serialises as one.
+     * The runs of each flow: one grouped query for the whole list, none for no flow. With the index on `flow_id`,
+     * `triggered_by` and `status` the database answers from the index; without it, every run row of those flows is
+     * read. A flow with no run is answered with `by_trigger` an empty object so it serialises as one.
      *
      * @param  list<int>  $flowIds
      * @return array<int, array{total: int, failed: int, waiting: int, by_trigger: object}>

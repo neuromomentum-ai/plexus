@@ -66,7 +66,7 @@ watch(count, async (now) => {
   <div class="flex min-h-screen flex-col bg-ground text-ink" :class="{ 'lg:h-dvh lg:min-h-0': full }">
     <!-- The header's content stands in the page's frame, with its gutter, so the brand lines up with the page. -->
     <header class="flex-none border-b border-line bg-surface">
-      <!-- Under 640 px the brand has a row of its own and the seven sections wrap beneath it as the width allows (two rows at 375 px, as J4 draws them); wider, they share one row. -->
+      <!-- Under 640 px the brand has its own row and the seven sections wrap beneath it (two rows at 375 px); wider, one. -->
       <div
         class="mx-auto flex w-full flex-col px-gutter sm:min-h-14 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 md:gap-x-7"
         :class="full ? 'lg:px-5' : 'max-w-frame'"

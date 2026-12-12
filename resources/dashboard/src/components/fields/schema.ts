@@ -1,9 +1,7 @@
 /**
- * A structured answer (a JSON Schema of an object) as a list of properties, and back. A stored config's keys are sorted
- * at every level and its lists keep their order, so the order of `properties` is not stored and the order of `required`
- * is: the list shows the required properties in that order, then the others by name, and gives back exactly the value it
- * read, so a node opened and saved without an edit keeps its version's hash. Names may be `__proto__` or `constructor`:
- * objects are made with `Object.fromEntries` and read with `Object.hasOwn`, never by a bare lookup.
+ * A structured answer (a JSON Schema of an object) as a list of properties, and back. The order of `properties` is
+ * not stored but the order of `required` is, so the list gives back the value it read and an unedited node keeps its
+ * hash. Names may be `__proto__`: objects are made with `Object.fromEntries` and read with `Object.hasOwn`.
  */
 
 export type PropertyType = 'string' | 'number' | 'integer' | 'boolean'
@@ -246,7 +244,6 @@ export function withRequired<T extends Property>(properties: T[], index: number,
   return [...others.slice(0, at), changed, ...others.slice(at)]
 }
 
-/** The type a property is chosen as. */
 export const typeChoice = (property: Property): TypeChoice => (property.list ? `${property.type}[]` : property.type)
 
 /** A property of another type; its values go unless it stays a text that is not a list. */

@@ -8,9 +8,8 @@ use NeuroMomentum\Plexus\Models\Wait;
 
 /**
  * A host that has the code of waiting runs and has not run their migration: no table plexus_waits, and none of the
- * columns plexus_runs.resumed_at, origin_run_id and origin_depth. As for the skills' helper, a dropped table or column
- * commits at once on MariaDB and MySQL, so the schema is put back and the package's tables emptied whatever the result;
- * the emptying is that helper's, which holds the list of tables.
+ * columns plexus_runs.resumed_at, origin_run_id and origin_depth. As in WithoutSkillsMigration, the schema is put back
+ * and the tables emptied after.
  */
 trait WithoutWaitsMigration
 {

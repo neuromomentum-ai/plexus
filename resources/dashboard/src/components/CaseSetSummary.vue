@@ -5,7 +5,7 @@ import { groupLine, hashLine, hashShort, judgeLine } from '../cases/words'
 import type { CaseSetData } from '../types'
 
 /**
- * "The set" as G1 says it: its groups and their shares, the judge (its model, what it is not asked, its instructions
+ * "The set": its groups and their shares, the judge (its model, what it is not asked, its instructions
  * folded) and the set's hash, with which set the active version's passing evaluation was made on when that is known.
  * Three columns where each has 300 px, one under that.
  */

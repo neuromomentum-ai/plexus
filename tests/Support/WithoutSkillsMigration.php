@@ -6,13 +6,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * A host that has the code of the skills and has not run their migration: no table plexus_skills, and with the whole
- * migration rolled back no column plexus_versions.skills either.
- *
- * On MariaDB and MySQL a dropped table or column commits at once: the test's transaction is gone, so what the test
- * wrote stays for every test after it, and the schema is migrated once per process. So each helper puts the schema
- * back and empties the package's tables after, whatever the result. A test reads what it needs inside the callback,
- * or keeps it in memory: the rows are gone once the helper returns.
+ * A host that has the code of the skills and has not run their migration: no table plexus_skills (and no column
+ * plexus_versions.skills once the whole migration is rolled back). A drop commits at once on MariaDB and MySQL, so each
+ * helper puts the schema back and empties the tables after; a test reads what it needs inside the callback.
  */
 trait WithoutSkillsMigration
 {

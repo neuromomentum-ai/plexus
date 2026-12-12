@@ -25,10 +25,8 @@ use NeuroMomentum\Plexus\Tests\Support\ReadsStoredJson;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * What the chat path reads does not change with the form its rows were stored in. The next turn's request to the model
- * is the same whether the rows of the earlier turns hold a float and {} (as they are stored now), an integer, or
- * what an earlier release wrote ([] and an integer); the dashboard prints the same run, and the thread's record reads
- * the same texts.
+ * What the chat path reads does not change with the form its rows were stored in (a float and {}, an integer, or []
+ * and an integer): the next request to the model, the dashboard's run and the thread's record read the same.
  */
 class ChatPathUnchangedTest extends TestCase
 {
@@ -110,7 +108,7 @@ class ChatPathUnchangedTest extends TestCase
         return $this->stored('plexus_steps', $id, 'output');
     }
 
-    /** Every run, step and message row of the thread rewritten as an earlier release wrote it. */
+    /** Every run, step and message row of the thread rewritten in the older form. */
     private function rewriteAsEarlier(Thread $thread): void
     {
         $tables = [
@@ -137,7 +135,7 @@ class ChatPathUnchangedTest extends TestCase
 
         $first = ['a' => $this->say($a, 'Write to Ann.'), 'b' => $this->say($b, 'Write to Ann.'), 'c' => $this->say($c, 'Write to Ann.')];
 
-        // The rows of turn 1 differ in type: A's a float and {}, B's an integer, C's (as an earlier release wrote them) [] and an integer.
+        // The rows of turn 1 differ in type: A's a float and {}, B's an integer, C's [] and an integer.
         $outA = $this->storedOutput($first['a']);
         $this->assertSame(1.0, $outA->structured->score);
         $this->assertInstanceOf(\stdClass::class, $outA->tool_calls[1]->arguments);

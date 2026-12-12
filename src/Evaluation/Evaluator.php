@@ -48,9 +48,9 @@ class Evaluator
      * out. plexus:prune closes one whose process was killed outright.
      *
      * @throws ComponentsChanged when the host's components are not those the version was made with
-     * @throws InvalidGraph when the version's stored graph no longer validates here, with each problem named
+     * @throws InvalidGraph when the version's stored graph does not validate, with each problem named
      * @throws \RuntimeException when the version's flow has no case set
-     * @throws InvalidCases when the flow's stored cases no longer validate here, with each problem named
+     * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
      */
     public function play(Version $version, ?int $runs = null, ?Closure $progress = null): Evaluation
     {
@@ -65,9 +65,9 @@ class Evaluator
      * decimal string of USD, is stored as given: the evaluation is closed before a play once its cost reaches it.
      *
      * @throws ComponentsChanged when the host's components are not those the version was made with
-     * @throws InvalidGraph when the version's stored graph no longer validates here, with each problem named
+     * @throws InvalidGraph when the version's stored graph does not validate, with each problem named
      * @throws \RuntimeException when the version's flow has no case set
-     * @throws InvalidCases when the flow's stored cases no longer validate here, with each problem named
+     * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
      * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */
     public function open(Version $version, ?int $runs = null, ?string $limit = null, bool $naming = false): Evaluation
@@ -76,13 +76,13 @@ class Evaluator
     }
 
     /**
-     * open()'s row, with the flow and case set it read: play() plays that set, as it always did.
+     * open()'s row, with the flow and case set it read: play() plays that set.
      *
      * @return array{0: Evaluation, 1: Flow, 2: CaseSet}
      */
     private function opened(Version $version, ?int $runs, ?string $limit, bool $naming): array
     {
-        // Before any row: an evaluation of code that no longer runs would be recorded under a hash it is not of.
+        // Before any row: an evaluation of components changed since would be recorded under a hash it is not of.
         if ($version->componentsChanged()) {
             throw new ComponentsChanged;
         }
@@ -112,15 +112,9 @@ class Evaluator
     }
 
     /**
-     * Plays the next (case, run) of a running evaluation and stores it; once none is missing, ends the evaluation as
-     * play() does. Null when the evaluation is not running, or when this call closed it without playing. The version,
-     * flow and case set are read afresh on every call, since a call may come long after the one before: one whose
-     * components or cases changed meanwhile is closed as an error with the reason kept, and answers null. Anything
-     * this does not expect closes the evaluation as an error with its message, and is let out.
-     *
-     * $turn is the turn the caller plays for: given, the call answers null and plays nothing when the row is at
-     * another, so a loop of calls ends once the evaluation was stopped and reopened as a turn with a player of its
-     * own. Null plays for whatever turn the row is at.
+     * Plays the next (case, run) of a running evaluation and stores it; ends it when none is missing. Null when nothing
+     * was played: not running, at another turn than $turn, or ended or closed by this call, as when its components or
+     * cases, read afresh each time, have changed. Anything unexpected closes it as an error and is thrown.
      */
     public function playOne(Evaluation $evaluation, ?int $turn = null): ?EvaluationResult
     {
@@ -162,15 +156,14 @@ class Evaluator
 
     /**
      * Plays again only what an evaluation that ended in an error lacks: each result that is an error, and each
-     * (case, run) that has none because the play was interrupted or its process died. The results that stand keep
-     * their rows, the cost of what is played is added to the stored one, and the evaluation then ends as play()'s
-     * does, so one that ends passed or failed is evidence from the time it ends.
+     * (case, run) with none because the play was interrupted or its process died. The results that stand keep their
+     * rows and the cost of what is played is added to the stored one.
      *
-     * @throws NotReplayable when the evaluation did not end in an error, or the flow's case set is no longer the
+     * @throws NotReplayable when the evaluation did not end in an error, or the flow's case set is not the
      *                       one it played; nothing is changed
      * @throws ComponentsChanged when the host's components are not those the version was made with
-     * @throws InvalidGraph when the version's stored graph no longer validates here, with each problem named
-     * @throws InvalidCases when the flow's stored cases no longer validate here, with each problem named
+     * @throws InvalidGraph when the version's stored graph does not validate, with each problem named
+     * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
      */
     public function replay(Evaluation $evaluation, ?Closure $progress = null): Evaluation
     {
@@ -181,14 +174,13 @@ class Evaluator
 
     /**
      * Makes an evaluation that ended in an error running again, as another turn under $limit (null for none), and
-     * plays nothing: playOne() plays what it lacks, as replay() does. The reason it ended, its gate and its
-     * comparison are cleared.
+     * plays nothing: playOne() plays what it lacks. Its reason, gate and comparison are cleared.
      *
-     * @throws NotReplayable when the evaluation did not end in an error, or the flow's case set is no longer the
+     * @throws NotReplayable when the evaluation did not end in an error, or the flow's case set is not the
      *                       one it played; nothing is changed
      * @throws ComponentsChanged when the host's components are not those the version was made with
-     * @throws InvalidGraph when the version's stored graph no longer validates here, with each problem named
-     * @throws InvalidCases when the flow's stored cases no longer validate here, with each problem named
+     * @throws InvalidGraph when the version's stored graph does not validate, with each problem named
+     * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
      * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */
     public function reopen(Evaluation $evaluation, ?string $limit = null, bool $naming = false): Evaluation
@@ -199,7 +191,7 @@ class Evaluator
     }
 
     /**
-     * reopen(), answering the version, flow and case set replayable() read: replay() plays that set.
+     * reopen(), answering the version, flow and case set replayable() read.
      *
      * @return array{0: Version, 1: Flow, 2: CaseSet}
      */
@@ -240,8 +232,8 @@ class Evaluator
      */
     public function stop(Evaluation $evaluation, ?string $by): bool
     {
-        // The sentence carries no count: a stop cannot know whether a play is in flight, and that play's result is
-        // still stored after it, so a count taken here could disagree with the results the row ends with.
+        // The sentence carries no count: a play may be in flight, and its result is still stored after the stop, so a
+        // count taken here could disagree with the results the row ends with.
         $closed = $this->close($evaluation, $by === null ? 'It was stopped.' : "It was stopped by {$by}.", null);
         if ($closed) {
             $evaluation->refresh();
@@ -252,9 +244,8 @@ class Evaluator
 
     /**
      * Closes an evaluation as an error that something outside a play stopped: whoever cannot queue the next play says
-     * so here. Only the row still running at the turn $evaluation holds is closed; true when this call closed it.
-     * The reason kept is a fixed sentence, never $error's message: a queue driver's message may name a host or a
-     * table, and the reason is read by everyone who may view. The message goes to the log and to the one who pressed.
+     * so here, over the row still running at the turn $evaluation holds. The reason kept is a fixed sentence, never
+     * $error's message, which may name a host or a table and is read by everyone who may view.
      */
     public function failedToGoOn(Evaluation $evaluation, \Throwable $error): bool
     {
@@ -272,15 +263,15 @@ class Evaluator
     }
 
     /**
-     * The version, flow and case set a replay of this evaluation plays, read afresh; refused, before any row changes,
-     * when there is nothing a replay may do. plexus:eval asks it before its question, replay() before its claim.
+     * The version, flow and case set a replay plays, read afresh; throws, before any row changes, when the evaluation
+     * may not be replayed. plexus:eval asks it before its question, replay() before its claim.
      *
      * @return array{0: Version, 1: Flow, 2: CaseSet}
      *
      * @throws NotReplayable when the evaluation did not end in an error, or the case set has changed since it played
      * @throws ComponentsChanged when the host's components are not those the version was made with
-     * @throws InvalidGraph when the version's stored graph no longer validates here
-     * @throws InvalidCases when the flow's stored cases no longer validate here
+     * @throws InvalidGraph when the version's stored graph does not validate
+     * @throws InvalidCases when the flow's stored cases do not validate
      * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */
     public function replayable(Evaluation $evaluation, bool $naming = false): array
@@ -294,16 +285,15 @@ class Evaluator
     }
 
     /**
-     * What replayable() answers, asked before a replay that first closes its evaluation if it is abandoned: the
-     * status may also be `running` when the evaluation isAbandoned(). The row is read afresh and nothing is written,
-     * so a page can tell what a replay would do without doing any of it.
+     * What replayable() answers, for a replay that first closes its evaluation if it is abandoned: the status may
+     * also be `running` when the evaluation isAbandoned(). Nothing is written.
      *
      * @return array{0: Version, 1: Flow, 2: CaseSet}
      *
      * @throws NotReplayable when the evaluation neither ended in an error nor is abandoned, or the case set has changed
      * @throws ComponentsChanged when the host's components are not those the version was made with
-     * @throws InvalidGraph when the version's stored graph no longer validates here
-     * @throws InvalidCases when the flow's stored cases no longer validate here
+     * @throws InvalidGraph when the version's stored graph does not validate
+     * @throws InvalidCases when the flow's stored cases do not validate
      * @throws CheckThrew when a check of the stored set, or its validator, throws
      */
     public function wouldReplay(Evaluation $evaluation): array
@@ -390,9 +380,9 @@ class Evaluator
     }
 
     /**
-     * Plays a running evaluation out, its stored cost carried on, and ends it: play()'s and replay()'s loop, of the
-     * same steps playOne() takes one at a time. Anything this does not expect closes the evaluation as an error, with
-     * the results it finished and the message, and is let out. $turn is the one the loop plays for.
+     * Plays a running evaluation out, its stored cost carried on, and ends it: the loop of play() and replay(), made
+     * of the steps playOne() takes one at a time. Anything unexpected closes the evaluation as an error and is let
+     * out. $turn is the one the loop plays for.
      */
     private function playOut(Evaluation $evaluation, Version $version, Flow $flow, CaseSet $set, int $turn, ?Closure $progress): Evaluation
     {
@@ -417,10 +407,9 @@ class Evaluator
     }
 
     /**
-     * The one play both ways of playing make: the first (case, run) with no result yet, played and stored, $progress
-     * told of it, and the evaluation ended once none is left. Answers the result played, if any, and whether the
-     * evaluation has ended. Every write that closes or ends the evaluation is of $turn, the turn this player
-     * plays for, so a player of a turn stopped and reopened meanwhile never closes, ends or plays the next one.
+     * The one play both ways of playing make: the first (case, run) with no result yet, played and stored. Answers
+     * the result and whether the evaluation ended. Writes that close or end it are of $turn, so a player of a stopped
+     * and reopened turn never closes, ends or plays the next one.
      *
      * @return array{0: ?EvaluationResult, 1: bool}
      */
@@ -458,7 +447,7 @@ class Evaluator
 
         [$case, $index] = $pair;
         $result = $this->one($evaluation, $version, $set, $judge, $case, $index, $limit);
-        // Told before the evaluation ends, the last result too, as it always was.
+        // Told before the evaluation ends, the last result too.
         if ($progress !== null) {
             $progress($result);
         }
@@ -483,9 +472,8 @@ class Evaluator
     }
 
     /**
-     * Closes a row still running as an error, with the reason kept; a row something else closed meanwhile is left as
-     * it is, and so is one at another turn than $turn, the one a player played for (null for any: a stop is no
-     * player). True when this call closed it.
+     * Closes a row still running as an error; a row something else closed meanwhile is left as it is, and so is one at
+     * another turn than $turn (null for any: a stop is no player). True when this call closed it.
      */
     private function close(Evaluation $evaluation, string $because, ?int $turn): bool
     {
@@ -545,8 +533,8 @@ class Evaluator
     }
 
     /**
-     * What changed against the last finished evaluation of the flow's active version, drawn from the results as they
-     * stand (an overruled play counts as passed); null when there is nothing to compare with.
+     * What changed against the last finished evaluation of the flow's active version, from the results as they stand
+     * (an overruled play counts as passed); null when there is nothing to compare with.
      *
      * @return array{with: int, cases_hash: string, drawn_at: string, better: list<array>, worse: list<array>}|null
      */
@@ -567,9 +555,9 @@ class Evaluator
     }
 
     /**
-     * The comparison of the evaluation with this base, as the results stand now, and the moment it was drawn (`drawn_at`,
-     * which the dashboard counts the overrules of both sides as of). Drawn again by {@see Overruling} against the base
-     * recorded, never against another.
+     * The comparison of the evaluation with this base, as the results stand now, and the moment it was drawn
+     * (`drawn_at`, which the dashboard counts the overrules as of). {@see Overruling} draws it again against the base
+     * recorded, never another.
      *
      * @return array{with: int, cases_hash: string, drawn_at: string, better: list<array>, worse: list<array>}
      */
@@ -584,8 +572,8 @@ class Evaluator
 
     /**
      * Adds a play's own cost to the stored one, with the partial flag in the same update. Added, never written as a
-     * total: a player of a turn stopped and reopened may finish while the next turn plays, and each one's spending
-     * counts, for the evaluation's limit and the month's ceiling alike.
+     * total: a player of a stopped and reopened turn may finish while the next turn plays, and each one's spending
+     * counts for the limit and the month's ceiling.
      */
     private function spend(Evaluation $evaluation, float $delta, bool $unpriced): void
     {

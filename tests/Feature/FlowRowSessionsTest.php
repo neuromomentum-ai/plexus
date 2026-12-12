@@ -17,14 +17,9 @@ use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * Writes that take the flow's row, each against another process that holds the row, commits a change and lets go
- * while the write waits. Without RefreshDatabase, whose transaction nothing else could see into: the rows are
- * committed, and the schema is migrated afresh and emptied after.
- *
- * The mutations these tests name are caught on a server where a read after the wait sees the latest committed row, as
- * MariaDB 11.4 and MySQL 8.4 do. On MariaDB with `innodb_snapshot_isolation=ON` (its default from 11.6) the unlocked
- * write fails with "Record has changed since last read", Laravel retries it, and the retry reads afresh: the lost
- * update would not show there.
+ * Writes that take the flow's row while another process holds it and commits a change. No RefreshDatabase: the rows are
+ * committed. The mutations named here are caught on MariaDB 11.4 and MySQL 8.4. With `innodb_snapshot_isolation=ON`
+ * (the default from MariaDB 11.6) Laravel retries the write and reads afresh, so the lost update would not show.
  */
 class FlowRowSessionsTest extends TestCase
 {

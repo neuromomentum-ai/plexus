@@ -6,14 +6,9 @@ import { brokenFields, nameRefusal, RENAME, renameBody, renameFailure, renameOut
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The dialog that renames a base of the library whose stored name breaks the rule, in the pattern DeleteKnowledge has.
- * `open()` takes the row (its id, its name and the stamp of its own the page read); the focus starts in "Name". The page
- * refuses only `new`, the address of the form of a new base, and a name holding half of a character, under the field, and
- * sends nothing then; the server holds every other rule and its sentence is said under the field. While the request is in
- * flight Cancel and Escape do nothing. A refusal is said inside and the dialog stays; one that the page can only mend by
- * reading again (a base changed meanwhile, a name that keeps the rule, a base that is gone) offers "Read it again" in
- * place of the button, which closes the dialog, giving the focus back, and says `reread`. A rename closes it and says
- * `renamed` with the old name and the new one, and the page moves the focus where it goes on.
+ * The dialog that renames a base of the library whose stored name breaks the rule. `open()` takes the row. The page
+ * refuses only `new` and a name holding half of a character; the server holds every other rule. While the request
+ * is in flight Cancel and Escape do nothing. A refusal only reading mends offers "Read it again", which says `reread`.
  */
 const emit = defineEmits<{ renamed: [old: string, now: string]; reread: [] }>()
 

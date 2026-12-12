@@ -10,8 +10,7 @@ use NeuroMomentum\Plexus\Tests\Support\TellsChatStatementsApart;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * A pin of what a chat run met before the webhook was built, written before any other line of it and not edited
- * again in this slice: a host's chats run through Plexus::thread() and Plexus::run().
+ * A pin that a host's chats, run through Plexus::thread() and Plexus::run(), meet nothing of the webhook.
  */
 class ChatsUntouchedByHooksTest extends TestCase
 {

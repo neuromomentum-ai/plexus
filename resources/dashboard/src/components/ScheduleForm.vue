@@ -10,12 +10,9 @@ import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fie
 import { DIALOG_CLASS, useModal } from './modal'
 
 /**
- * The form of a time of a flow's schedule, in the pattern of RunNow: a dialog opened by `open()` with the time to edit, or
- * none for a new one. The pickers build a five-field expression, or it is typed; the server says it in words with its next
- * three times as it is typed (300 ms after the last change, the answer of an older asking dropped), and gives PHP's own list
- * of timezones. A save sends the page's whole list with this entry put in, from the stamp the page read (both read from the
- * props at the moment of saving, which the page reads again after a stale save). While a save is in flight the buttons are
- * aria-disabled and Escape does nothing. Closing or leaving with edits asks first.
+ * The form of a time of a flow's schedule: a dialog opened by `open()` with the time to edit, or none for a new one.
+ * The server says the expression in words 300 ms after the last change, an older asking dropped. A save sends the
+ * page's whole list with this entry put in, from the stamp the page read. While it is in flight Escape does nothing.
  */
 const props = defineProps<{ entries: Entry[]; stamp: string }>()
 const emit = defineEmits<{ saved: [name: string]; stale: [] }>()

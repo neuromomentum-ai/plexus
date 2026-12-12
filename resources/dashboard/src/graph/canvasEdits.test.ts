@@ -703,7 +703,7 @@ describe('useCanvasEdits, the layout is saved by one rule', () => {
     expect(layout.save).not.toHaveBeenCalled()
   })
 
-  // A pin: slice 1's rule, unchanged, held for a group (Task 4 of slice 3). It passed before the group drag was built.
+  // A pin: the rule for one card holds for a group.
   it('asks one save naming stored ids alone for a group of an added and a stored card moved, as one entry', () => {
     const { layout, edits } = setUp()
     const id = edits.add('agent', { x: 1, y: 1 })
@@ -727,7 +727,7 @@ describe('useCanvasEdits, the layout is saved by one rule', () => {
     expect(edits.positions.value[id]).toEqual({ x: 1, y: 1 })
   })
 
-  // A pin: slice 1's rule, unchanged, held for a group of added cards alone.
+  // A pin: the rule for one card holds for a group of added cards alone.
   it('asks none after a group of added cards alone is moved, which is one entry', () => {
     const { layout, edits } = setUp()
     const first = edits.add('agent', { x: 1, y: 1 })
@@ -1357,7 +1357,7 @@ describe('useCanvasEdits, what a connection says', () => {
 
     edits.connect('route', 'yes', 'declined')
 
-    // A pin: the guard `mayEdit` of connect() held before these sentences, and still does.
+    // A pin: the guard `mayEdit` of connect().
     expect(edits.said.value).toBe(said)
     expect(edits.canUndo.value).toBe(false)
   })

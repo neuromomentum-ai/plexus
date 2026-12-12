@@ -58,7 +58,7 @@ describe('keyCommand', () => {
   })
 
   it('with no code the letter decides', () => {
-    // A pin: an event that names no key's place is read as before.
+    // A pin: an event that names no key's place is read by its letter.
     expect(keyCommand(press('z', { ctrlKey: true }), here, false, all)).toEqual({ run: 'undo' })
     expect(keyCommand(press('я', { ctrlKey: true }), here, false, all)).toBeNull()
   })

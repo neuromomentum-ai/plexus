@@ -18,11 +18,9 @@ class GraphsController
     use ReadsGraphBodies;
 
     /**
-     * Names a graph's problems, node by node, and answers the graph as the canvas draws it. With `from`, the
-     * knowledge names are the keys of the knowledge a save from that version would hold, a library base the nodes name
-     * included (no document is read into the answer). A skill
-     * an agent names is a problem when neither the library nor `from` holds it, or when its tool is not registered,
-     * as a save would refuse it.
+     * Names a graph's problems, node by node, and answers the graph as the canvas draws it. With `from`, knowledge
+     * names are the keys a save from that version would hold (no document is read). A skill an agent names is a
+     * problem when neither the library nor `from` holds it, or its tool is not registered, as a save would refuse it.
      */
     public function check(Request $request, Registry $registry): JsonResponse
     {

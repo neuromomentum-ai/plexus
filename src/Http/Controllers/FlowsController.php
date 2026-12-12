@@ -127,13 +127,9 @@ class FlowsController
     }
 
     /**
-     * Drafts an edited graph as the flow's next version, as an import would: `Version::draft()` makes it, or finds the
-     * version the flow already holds of that content. Its knowledge is that of the version it was edited from, whole, less each copy of the
-     * library that no node names now, and with a copy of each library base a node names that the version does not
-     * hold ({@see Version::knowledgeFor()}); a name neither holds is a problem under each node that names it.
-     * Its skills are those its agents name, as {@see Version::copiesFor()} takes them: the library's current text, else
-     * the copy of the version it was edited from; a skill neither has, or one whose tool is not registered, is a
-     * problem under each node that names it, as a knowledge name not held is.
+     * Drafts an edited graph as the flow's next version, as an import would, or finds the one the flow holds of that
+     * content. Knowledge and skills are taken as {@see Version::knowledgeFor()} and {@see Version::copiesFor()} take
+     * them; a name not held is a problem under each node that names it.
      */
     public function store(Request $request, Registry $registry, string $slug): JsonResponse
     {
@@ -207,14 +203,9 @@ class FlowsController
     }
 
     /**
-     * Imports a flow file as the flow's draft, as `plexus:import` does, but never carrying its evaluation: a pass
-     * that came in a browser's body is not one this installation played. The flow is made when the file's slug is
-     * new, with its settings and cases; a flow that exists keeps its own. 201 when a version was made, 200 when the
-     * flow already held it.
-     *
-     * Imported without the positions, as {@see store()} drafts: a version the flow holds of that content is found and
-     * left as it is, not even its layout is written (a layout is otherwise saved only behind `changePlexus`). The
-     * file's positions go only to the version this import makes; the file's hash does not cover them.
+     * Imports a flow file as the flow's draft, as `plexus:import` does, but never its evaluation: a pass in a browser's
+     * body was not played here. An existing flow keeps its settings and cases. 201 when a version was made; 200 when
+     * the flow held it, and then its layout is not written, since only `changePlexus` may write it.
      */
     public function import(Request $request, Plexus $plexus, Registry $registry): JsonResponse
     {

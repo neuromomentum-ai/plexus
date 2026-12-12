@@ -443,7 +443,7 @@ class InterpreterTest extends TestCase
     {
         $this->registry->node(new ClosureNode('plugin', fn () => new Outcome('out', ['text' => 'x'])));
         $version = $this->simple('plugin');
-        // A host that no longer registers the node type: a fresh registry has only the built-in ones.
+        // A host that does not register the node type: a fresh registry has only the built-in ones.
         $this->app->forgetInstance(Registry::class);
 
         $run = $this->interpreter()->run($version->fresh(), ['text' => 'hi']);
@@ -584,7 +584,7 @@ class InterpreterTest extends TestCase
     {
         $version = $this->simple();
         $run = $this->taken($version);
-        // A query, not the model: a stored version refuses a change, and a graph that no longer validates is one that was changed under it.
+        // A query, not the model: a stored version refuses a change, so an invalid graph was changed under it.
         Version::query()->whereKey($version->getKey())->update(['graph' => json_encode(['schema' => 1, 'nodes' => [], 'edges' => []])]);
 
         $this->assertTrue($this->interpreter()->play($run->fresh()));

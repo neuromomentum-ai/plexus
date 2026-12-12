@@ -38,7 +38,7 @@ export function goneWords(bases: readonly string[]): string {
 
 /**
  * What a version's card and canvas say of its documents: what is behind its source, what is behind the library, what
- * cannot be read, what the library no longer holds; nothing when none. An answer without the library says what it did.
+ * cannot be read, what the library lacks; nothing when none. An answer without `library` says nothing of the library.
  */
 export function documentsLines(documents: DocumentsAgainst | null | undefined): string[] {
   if (documents === null || documents === undefined) {

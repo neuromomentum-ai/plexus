@@ -1,9 +1,9 @@
 import { APPLICATION, type Entry, TIME } from './schedules/write'
 
 /**
- * What the dashboard says while one who may set a flow's times switches one on or off or deletes one from the box: the list
- * the page saves whole, the words of the buttons and of the question, and what each answer of `PUT flows/{slug}/schedules`
- * means for the box. The form of a time says its own answers (`saveOutcome`); this is the box's.
+ * What the dashboard says while one who may set a flow's times switches one on or off or deletes one from the box: the
+ * list the page saves whole, the words, and what each answer of `PUT flows/{slug}/schedules` means for the box. The
+ * form of a time says its own answers (`saveOutcome`).
  */
 
 /** The list with the entry of that exact name turned over, and nothing else of any entry moved. */

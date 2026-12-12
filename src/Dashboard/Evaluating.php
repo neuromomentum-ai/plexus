@@ -84,10 +84,9 @@ final class Evaluating
     }
 
     /**
-     * Starts an evaluation of the version, as the body asks, when nothing stands against it; the answer is a status
-     * and a body. Opened in one transaction that holds the version's row, so two starts of one version wait for each
-     * other and the second finds the first running; an abandoned one is closed there first. The job is queued only
-     * once the row is committed, so it never looks for a row that is not there yet.
+     * Starts an evaluation when nothing stands against it. Opened in one transaction that holds the version's row, so
+     * two starts wait for each other and the second finds the first running. The job is queued after the commit, so it
+     * never looks for a row that is not there yet.
      *
      * @return array{0: int, 1: array<string, mixed>}
      */
@@ -123,11 +122,9 @@ final class Evaluating
     }
 
     /**
-     * Replays what an evaluation that ended in an error lacks, as the body asks, when nothing stands against it. In
-     * one transaction that holds the version's row, as a start is: every abandoned evaluation of the version, this
-     * one included, is closed first, as plexus:prune would; another still being played refuses it; reopening it is
-     * then the claim that keeps two replays of it from both going on. The job is queued after the commit, for the
-     * turn the reopening gave it.
+     * Replays what an evaluation that ended in an error lacks, when nothing stands against it. Like a start, it holds
+     * the version's row and first closes every abandoned evaluation of the version, as plexus:prune would. Reopening
+     * is the claim that keeps two replays apart. The job is queued after the commit.
      *
      * @return array{0: int, 1: array<string, mixed>}
      */
@@ -170,14 +167,9 @@ final class Evaluating
     }
 
     /**
-     * One evaluation of a version at a time. In one transaction that holds the version's row, so a start and a replay
-     * of one version wait for each other. The flow's row is held in share mode before it: an activation holds it for
-     * update before it writes the flow's versions, and the evaluation's row checks its foreign key against the flow's,
-     * so a start that held the version first could deadlock with it; a replay takes the two in the same order. It
-     * closes every abandoned evaluation of the version, then answers the id of one other than $except still being
-     * played, or else what $then makes. What $then throws rolls it all back. With a ceiling, what is left is read again
-     * inside the transaction, after the abandoned ones are closed (they hold nothing back), and compared as check()
-     * compares it: an array is the answer that refuses it, nothing opened.
+     * One evaluation of a version at a time: its row is held, and abandoned ones are closed first. The flow's row is
+     * held in share mode before it: the new row's foreign key checks it, and an activation locks flow, then versions,
+     * so the other order could deadlock. An int is another evaluation being played, an array a refusal by the ceiling.
      *
      * @param  \Closure(): Evaluation  $then
      * @return Evaluation|int|array{0: int, 1: array<string, mixed>}
@@ -211,10 +203,8 @@ final class Evaluating
     }
 
     /**
-     * The refusal of a start or replay whose opening or reopening met a check that throws: the host's exception is
-     * reported, and the answer says the check's sentence, with the estimate as it was shown (its figures are those of
-     * the reading shown, made before the check threw). The reading is not made again, so the refusal named here is the
-     * one in the body whatever a further read would say.
+     * The refusal of a start or replay whose opening met a check that throws: the host's exception is reported, and
+     * the answer says the check's sentence with the estimate as it was shown. The reading is not made again.
      *
      * @param  array<string, mixed>  $shape
      * @return array{0: int, 1: array<string, mixed>}
@@ -262,10 +252,9 @@ final class Evaluating
     }
 
     /**
-     * The limit the body gives, when a start or replay may go on; else the answer that refuses it, in the order a
-     * person can do something about them: the limit as written, a refusal, no worker, an estimate that has changed
-     * since it was shown, a replay's limit not above what is spent, the month's ceiling. Money is compared in whole
-     * cents of what was shown.
+     * The limit the body gives when a start or replay may go on; else the answer that refuses it, in the order a
+     * person can act on: the limit as written, a refusal, no worker, a changed estimate, a replay's limit not above
+     * what is spent, the month's ceiling. Money is compared in whole cents of what was shown.
      *
      * @param  array<string, mixed>  $shape  what the estimate says now
      * @return string|array{0: int, 1: array<string, mixed>}
@@ -339,10 +328,9 @@ final class Evaluating
     }
 
     /**
-     * The flow's case set and the refusals a start and a replay share, the first that holds: the host's own reason,
-     * a month's ceiling that cannot be read, a graph this application cannot run, components changed, no cases, cases
-     * that no longer validate, models with no price. Each is read so that nothing is thrown: what cannot be read is
-     * the refusal.
+     * The flow's case set and the first refusal a start and a replay share: the host's own reason, a month's ceiling
+     * that cannot be read, a graph this application cannot run, changed components, no cases, cases that do not
+     * validate, models with no price. Nothing is thrown: what cannot be read is the refusal.
      *
      * @return array{set: ?CaseSet, refusal: ?array<string, mixed>, unpriced: list<string>}
      */

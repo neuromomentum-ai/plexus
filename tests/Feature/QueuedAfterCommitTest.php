@@ -261,7 +261,7 @@ class QueuedAfterCommitTest extends TestCase
             $this->plexus()->queue('decide', ['text' => 'Hi']);
             $this->fail('The failure to build the job was not let out.');
         } catch (\TypeError) {
-            // as the old code let it out
+            // the TypeError is let out as it is
         }
 
         $this->assertSame(1, Run::query()->count());

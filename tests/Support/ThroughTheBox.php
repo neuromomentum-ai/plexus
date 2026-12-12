@@ -197,9 +197,9 @@ trait ThroughTheBox
             ], skilled: true);
             $thread = $plexus->thread('kept');
 
-            // Turn 1: the model loads the skill and answers. Three steps leave room for one wasted call: the real model once
-            // asked the skill for a file it does not bundle first (the instruction is left as it is, to show that), and
-            // the faked twin's exact counts are in its `ended()`. What a real model can be held to is asserted here.
+            // Turn 1: the model loads the skill and answers. Three steps leave room for one wasted call: the real model
+            // may ask the skill for a file it does not bundle first (the instruction is left as it is, to show that),
+            // and the faked twin's exact counts are in its `ended()`. A real model is held to what is asserted here.
             $first = $this->played($plexus->run('kept', ['text' => self::ASK_ANN], $thread, $version));
             $this->assertSame('done', $first->status, (string) $first->error);
             $step = $this->agentStep($first);

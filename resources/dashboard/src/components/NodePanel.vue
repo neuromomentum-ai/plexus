@@ -19,18 +19,9 @@ import PortChoice from './PortChoice.vue'
 import StartedLine from './StartedLine.vue'
 
 /**
- * `scrolls`: the panel scrolls on its own (on a wide screen), so it is a tab stop a keyboard can scroll it by.
- * `editing`: the settings are the default slot's (a form) and not the settings as stored; the rest of the panel is the same.
- * `notice`: a line said beside the settings as stored, as why they are not a form.
- * Only when `editing`: the node's id is a field (`rename` answers the sentence when an id is refused), each port a choice
- * of where it leads, and under the heading is what the node is to the stored version (`was`, the id it has there, null
- * for an added node; `storedHas`, whether the stored version has a node of this id; `versionNumber`). `said` is what a rename said, in a status region that is always there.
- * `epoch` changes when the page gives its edits up, so the id field is made anew.
- * Whoever reads it sees what the node reads from the run (`node.reads`), under its ports: `go` chooses the node a reading names.
- * Read-only, under a stored `skills` stands what the version holds of each skill named (`heldSkills`, `versionNumber`), and
- * under a stored `knowledge` what it holds of each base of the library named (`heldKnowledge`).
- * `started`: for a schedule or webhook trigger, how the flow is started as the flow says it now (the same line as beside the
- * node's card), with the way to the flow's page; it has nothing to fill in. Null or absent for any other node.
+ * `scrolls`: the panel scrolls on its own (a tab stop). `editing`: the settings are the default slot's form, the id
+ * a field (`rename` answers when refused) and each port a choice; `was`, `storedHas`, `versionNumber` say what the
+ * node is to the stored version, `said` is a rename's status line, `epoch` changes when edits are given up.
  */
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }

@@ -76,7 +76,7 @@ class Overrule extends Command
         $this->gateTable($outcome['after']);
 
         // What the write came to is the engine's sentence, as the dashboard says it; the command says it only of a change
-        // of the evaluation's status, as it always has.
+        // of the evaluation's status.
         if ($outcome['changed']) {
             $this->line($outcome['said']);
         }
@@ -84,7 +84,7 @@ class Overrule extends Command
         return self::SUCCESS;
     }
 
-    /** The refusal as a sentence; for cases that no longer validate here, with each of their problems after it. */
+    /** The refusal as a sentence; for cases that do not validate here, with each of their problems after it. */
     private function refuse(string $refusal, Evaluation $evaluation, Registry $registry): int
     {
         $flow = $evaluation->flow()->first();

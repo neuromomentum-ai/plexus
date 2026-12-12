@@ -8,18 +8,9 @@ import RunInput from './RunInput.vue'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The dialog through which a flow's active version is run once on the queue, in the pattern of EvaluateVersion and
- * DeleteKnowledge. `open()` takes what the flow's page read now (the version, whether it calls a model, why nothing can
- * be run, the day's spend), the kind of the flow's trigger and who is credited. It says what is run, the day's spend and
- * who is credited, and takes the input as a text or a JSON object; when nothing can be run it says why in place of the
- * buttons. One press at a time: while the request is in flight both buttons are aria-disabled and Escape does nothing,
- * so a second press sends nothing. Each opening makes one key and sends it as `Idempotency-Key` with every press, then
- * empties it when the dialog closes: a press sent again after a lost answer is told of the run the first one asked for,
- * in a 200, and the dialog says so with a link to that run (and that it did not start, when it is held failed or
- * expired), moving the focus to that line. The key is in no address, no storage, no event and no message. A run asked
- * for closes the dialog and says `asked` with its number; a refusal stays in it. After any failure, and after a 200,
- * it says `failed`, so the page reads again what a run may have changed (the box and the flow's runs): a refusal that
- * takes the button away is read in the box, and a lost answer may have queued a run. The parent only re-reads on it.
+ * The dialog that runs a flow's active version once on the queue; nothing closes it while a request is in flight. Each
+ * opening makes one `Idempotency-Key`, sent with every press and kept nowhere else, so a press after a lost answer is
+ * told of the first run (a 200). `failed` follows that 200 too, for the page to read again what may have changed.
  */
 const props = defineProps<{ slug: string }>()
 const emit = defineEmits<{ asked: [run: number]; failed: [] }>()

@@ -230,7 +230,7 @@ class ClassifyNode extends Node
 
     /**
      * A name only of digits would become a number as a PHP array key, and a set of them a JSON list instead
-     * of an object, so a schema or a port would no longer be what the file said.
+     * of an object, so a schema or a port would not be what the file said.
      *
      * @return list<string>
      */
@@ -279,7 +279,7 @@ class ClassifyNode extends Node
             }
         }
         // The reason in the message's own language: written in English it pulled a label that reads the message's
-        // surface (its language) after it. This wording is the one a host's replay of its stored messages bore out.
+        // surface (its language) after it.
         $text .= "\nWrite the reason first: in reason, say in one short sentence, written in the language of the message itself, what the message is. Then, for each class, choose the one label whose meaning fits the message best: choose exactly one label for every class, written exactly as it is above. When two labels both fit, choose the more specific one.";
         if (($config['history'] ?? 'none') !== 'none') {
             $text .= "\n\nThe conversation before the message is given to help you understand it. Classify only the last message: the earlier ones are not classified. When the last message alone is too short or unclear to tell, use the earlier messages to decide what it is.";

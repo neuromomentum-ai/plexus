@@ -11,14 +11,9 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * One real request to Gemini, made by the controller once and only on the owner's word: excluded from the default
- * suite, and skipped unless GEMINI_API_KEY is in the environment. Run with --group live.
- *
- * It asks whether Gemini takes a replayed skill load: a call of the loader that the model never made, carrying no
- * thought signature, and its answer, as every later turn of a thread with a kept skill sends them. The history is built
- * here and the agent has one step, so an answer that calls a tool ends the test and no second request is made. The
- * answer is capped at 1024 tokens, so the run costs at most about 1,500 tokens. laravel/ai's sentence for a busy
- * provider hides the status and Google's words, so the test writes every response's status and body to the error stream.
+ * One real, paid request to Gemini (--group live, skipped without GEMINI_API_KEY): does it take a replayed skill load
+ * (a loader call the model never made, with no thought signature)? Capped at 1024 tokens. laravel/ai's busy-provider
+ * sentence hides the status and Google's words, so every response goes to the error stream.
  */
 #[Group('live')]
 class GeminiReplayTest extends TestCase
@@ -26,9 +21,8 @@ class GeminiReplayTest extends TestCase
     use SeesResponses;
 
     /**
-     * Read on 2026-12-08 from https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite (stable, thinking and
-     * function calling supported, $0.30 and $2.50 per million tokens). The cheaper `gemini-3.1-flash-lite` answered
-     * three requests that day with a 503, "currently experiencing high demand", so the owner chose this one.
+     * Stable, supports thinking and function calling ($0.30 and $2.50 per million tokens). The cheaper
+     * `gemini-3.1-flash-lite` answered with a 503, "currently experiencing high demand".
      */
     private const MODEL = 'gemini-3.5-flash-lite';
 
@@ -82,7 +76,7 @@ class GeminiReplayTest extends TestCase
             // Ended normally, called a tool (the one step is not followed by a second request), or ran out of its 1024 tokens.
             $this->assertContains($result->finish, ['stop', 'tool_calls', 'length'], $result->text);
         } finally {
-            // The evidence of the one run, for the owner to read, whether it passed or failed.
+            // The evidence of the one run, to read, whether it passed or failed.
             fwrite(STDERR, PHP_EOL.'Gemini ('.self::MODEL.') finished '.$result->finish.': '.$result->text.PHP_EOL.$this->responsesSeen().PHP_EOL);
         }
     }

@@ -8,10 +8,9 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
 
 /**
- * A flow's stored case set as one dashboard answer reads it: what is wrong with it here, as `CaseSet::fromArray()` says
- * it, its examples played once for the whole answer, however many of its parts ask (the cases' box, the flow's counts,
- * a version's mark). A check that throws while they are played makes the set one that does not read here, said in a
- * sentence, and the host's exception is reported once. A read: nothing is written.
+ * A flow's stored case set as one dashboard answer reads it: what is wrong with it here, its examples played once
+ * for the whole answer however many parts ask. A check that throws while they are played makes the set unreadable,
+ * said in a sentence, and the host's exception is reported once. A read: nothing is written.
  */
 final class StoredCases
 {

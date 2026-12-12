@@ -12,27 +12,9 @@ use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Models\Evaluation;
 
 /**
- * Plays one play of a running evaluation and queues the next, so no request and no single job holds the whole of
- * something that takes most of an hour. It holds two integers, not models: the row is read afresh when it runs.
- *
- * What makes one player of an evaluation the only one is the turn a job takes before it plays, never the queue: no
- * unique lock, no cache, no middleware, no retry. A copy of a job whose turn is taken plays nothing and queues nothing,
- * so two copies never become two chains.
- *
- * failed() closes the evaluation when the queue gives the job up: a worker killed in the middle of a play leaves its
- * job reserved, and the queue fails it once retry_after has passed, without handle(). It closes only a row still
- * running at the turn this job carried (it never took it) or at the turn it took. A job that failed because playOne()
- * threw, or because the next play could not be queued, has already closed the evaluation, so nothing matches; one
- * reopened since is at a later turn and is left alone, since a reopening adds two to the turn and so is never the turn
- * after this job's, even when this job never took its own. With retry_after longer than the job's timeout, as docs/guides/evaluating.md
- * asks, a job the queue gives up is one whose worker is dead. With a shorter one, the queue fails the second delivery
- * while the first copy is still playing: the evaluation is then closed mid-way, the first copy stores its play, finds
- * the row closed and queues nothing; nothing is played twice, and a replay goes on.
- *
- * One hole is known: a worker killed in the instant between queueing the next job and acknowledging its own. If no
- * worker then runs for the whole of retry_after, the queue gives the job already played up before it hands out the
- * next one, and the evaluation is closed though its next job waits (which then plays nothing). Nothing is spent, and a
- * replay goes on.
+ * Plays one play of a running evaluation and queues the next. The turn a job takes makes one player the only one: a
+ * second delivery plays nothing. retry_after must exceed the timeout, or the evaluation is closed mid-play. A worker
+ * killed between queueing the next job and acknowledging its own may leave a live evaluation closed.
  */
 class PlayEvaluation implements ShouldQueue
 {

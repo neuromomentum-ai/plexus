@@ -184,7 +184,7 @@ class RunGoesOnTest extends TestCase
         [$run, $wait] = $this->waiting();
         $this->answeredByHand($wait);
         $run = $this->claimedByHand($wait);
-        // A host that no longer registers the node types: a fresh registry has only the built-in ones.
+        // A host that does not register the node types: a fresh registry has only the built-in ones.
         $this->app->forgetInstance(Registry::class);
 
         $this->assertTrue($this->interpreter()->resume($run, $wait));

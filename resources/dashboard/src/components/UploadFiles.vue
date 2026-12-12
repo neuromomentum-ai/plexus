@@ -7,12 +7,9 @@ import { size } from '../format'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The upload of files into a base (K4), in the pattern DeleteSkill has. `open()` takes the base's name and the names it holds.
- * Each file chosen is read once, as the server will store it (`readFile`), and all are weighed together against the names
- * the base holds; none is sent while one is refused, and the server asks all again: a name another took meanwhile comes
- * back under its file. All are added, or none. While the request is in flight Cancel and Escape do nothing, so an add is
- * never lost to a dismissed dialog. A success closes it, gives the focus back to the button that opened it and says `added`
- * with how many files were added: the page reads the base again.
+ * The upload of files into a base. `open()` takes the base's name and the names it holds. Each file is read once as the
+ * server will store it, and all are weighed together against the held names; none is sent while one is refused. All are
+ * added or none. While the request is in flight Cancel and Escape do nothing. A success says `added` with the count.
  */
 const emit = defineEmits<{ added: [count: number] }>()
 

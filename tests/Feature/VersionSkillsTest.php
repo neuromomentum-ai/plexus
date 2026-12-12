@@ -344,7 +344,7 @@ class VersionSkillsTest extends TestCase
 
     public function test_a_copy_over_256_kib_the_saved_version_holds_is_kept_when_the_library_does_not_give_the_skill()
     {
-        // The 256 KiB limit is the library's: a copy a version holds is not measured, as before the limit.
+        // The 256 KiB limit is the library's: a copy a version holds is not measured.
         $large = $this->copy(str_repeat('a', 256 * 1024 + 1));
         $flow = $this->flow();
         $graph = $this->graph(['agent' => ['draft-message']]);

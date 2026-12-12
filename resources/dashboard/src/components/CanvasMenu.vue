@@ -8,12 +8,9 @@ import ContextMenu from './ContextMenu.vue'
 import TypeEntry from './TypeEntry.vue'
 
 /**
- * The canvas's menu (6.5, E2), at `at` in the window: for one who may edit, the search "Add a node here" before the menu,
- * a `combobox` controlling a `listbox` of the types it finds (kept apart from the `menu`, which may not hold a field);
- * then the menu Canvas, with Paste for one who may edit, Fit to view, and Tidy up for one who may arrange. The focus starts
- * in the field, else on Fit to view. In the field the arrows walk the types by `aria-activedescendant`, wrapping, Enter adds the active one, and Tab
- * reaches the menu (ContextMenu.vue); a click on a type adds it too. `registry` is null while it is read: no type is
- * found, and nothing is said.
+ * The canvas's menu, at `at` in the window: for one who may edit, the search "Add a node here" (a `combobox` over a
+ * `listbox`, apart from the `menu`, which may not hold a field), then Paste, Fit to view and Tidy up as the reader may.
+ * The focus starts in the field, else on Fit to view. `registry` is null while it is read: no type is found.
  */
 const props = defineProps<{
   at: { x: number; y: number }

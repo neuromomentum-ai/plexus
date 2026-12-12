@@ -26,11 +26,9 @@ class DocumentsController
     public const NOTHING_NEW_BOTH = 'The sources and the library give nothing new: no version was made.';
 
     /**
-     * Drafts the version through {@see Version::draftWithCurrentDocuments()}, answered as
-     * a save from the canvas is: 201 with the version made, 200 with the version the flow already holds of that
-     * content and why nothing was made, 409 when a source cannot be read, this application cannot run the version, or
-     * the version can be run and the rules of a draft refuse what it holds ({@see CannotBeDrafted}, which says why).
-     * The body is JSON, as every write of the dashboard, and is not read.
+     * Drafts the version through {@see Version::draftWithCurrentDocuments()}, answered as a canvas save is: 201 with
+     * the version made, 200 with the one the flow already holds of that content, 409 when a source cannot be read or
+     * the draft cannot be made, with the reason. The body must be JSON and is not read.
      */
     public function store(Request $request, Registry $registry, string $id): JsonResponse
     {

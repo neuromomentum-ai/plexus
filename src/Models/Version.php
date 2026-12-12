@@ -35,10 +35,9 @@ class Version extends Model
     private const FROZEN = ['graph', 'knowledge', 'skills', 'host', 'hash', 'number', 'flow_id'];
 
     /**
-     * Where a version's JSON holds a map, by column; a path is relative to the column. A node's `config` in the graph; the
-     * layout, the knowledge, the skills and the host themselves (each is keyed by a name, a node id or a component); and
-     * the mark's `gate.groups`, keyed by a group's name. Nothing deeper: an empty object inside a node's config stays [],
-     * as the export and the dashboard's API write it, since its shape belongs to the node's type.
+     * Where a version's JSON holds a map, by column; a path is relative to the column: the layout, the knowledge, the
+     * skills, the host, the mark's `gate.groups` and a node's `config`. Nothing deeper: an empty object inside a
+     * config stays [], since its shape belongs to the node's type.
      */
     public const JSON_MAPS = [
         'graph' => ['nodes.*.config'],
@@ -113,7 +112,7 @@ class Version extends Model
 
     /**
      * Whether a stored base is a copy of the library's: its `library` is exactly true and it names no source. A base
-     * that names a source (a non-empty string) is the source's, as it was before the library, whatever else it holds.
+     * that names a source (a non-empty string) is the source's, whatever else it holds.
      */
     public static function fromLibrary(mixed $base): bool
     {
@@ -127,9 +126,8 @@ class Version extends Model
 
     /**
      * The names of the knowledge bases the nodes list, each once, sorted: every node whose config has a `knowledge` list
-     * names them, whatever its type, as {@see unknownKnowledge()} reads them (a host's node type whose form offers
-     * knowledge gives a base to a model too). Reads raw nodes and never throws, with the same tolerance: a node with no
-     * string id, a config that is not an array and a name that is not a string name nothing.
+     * names them, whatever its type, as {@see unknownKnowledge()} reads them. Reads raw nodes and never throws, with
+     * the same tolerance.
      *
      * @return list<string>
      */
@@ -153,9 +151,8 @@ class Version extends Model
 
     /**
      * The knowledge each node names, node by node in the order given: its string id and its config's `knowledge` as
-     * written, when that is an array. A node that is not an array, has no string id or has a config that is not an
-     * array is passed over. Yielded, not keyed into an array, so that two nodes of one id are both read, in their
-     * places, as the raw nodes a check is given may hold them.
+     * written, when that is an array; other nodes are passed over. Yielded, not keyed into an array, so that two nodes
+     * of one id are both read.
      *
      * @return iterable<string, array>
      */
@@ -174,8 +171,7 @@ class Version extends Model
     /**
      * The knowledge a version saved from `$from` holds: what `$from` holds as stored, without each copy of the library
      * that no node names, and with a copy of each library base a node names that it does not hold. A base held is
-     * never asked of the library, so a graph that names nothing new makes no query, and a base that names a source is
-     * never taken or left out for the library's.
+     * never asked of the library, so a graph that names nothing new makes no query.
      *
      * @return array<int|string, mixed>
      */
@@ -244,16 +240,9 @@ class Version extends Model
     }
 
     /**
-     * The next version of the flow for this content, or the one it already has:
-     * the same graph, knowledge and host components are one version, whatever the note
-     * and wherever its nodes are drawn; the version found takes the positions the graph gave over those it has.
-     * A new version takes, for each node the graph gave no position, the one it has in the flow's previous version.
-     * A graph whose every position is at 0, 0 gave none, as {@see positions()} reads a stored row: every file written
-     * before positions were optional carries one at the origin for each node.
-     *
-     * The skills are the copies the graph's agents name, by name, already resolved ({@see copiesFor()}): draft() never
-     * reads the library. They enter the hash only when there is one, so a version that holds none hashes as it always
-     * has; the tools they bring count among the host's components as a node's own tools do.
+     * The flow's next version for this content, or the one it has: graph, knowledge, host components and skills decide.
+     * Skills are hashed only when there are any, so a version with none keeps its hash. Positions do not count: a
+     * version found takes those given, a new one takes those missing (or all 0, 0) from the previous version.
      *
      * @param  array<string, array>  $knowledge
      * @param  array<string, array{description: string, instructions: string, tools: list<string>}>  $skills
@@ -268,9 +257,9 @@ class Version extends Model
         array_push($missing, ...self::skillProblems($graph->nodes(), $skills));
         // Asked here and not of a graph that is read: a stored version holding such a schema keeps running its other branches.
         array_push($missing, ...self::outputProblems($graph->nodes()));
-        // And here too: a stored version with a guard whose options do not hold keeps running as before.
+        // And here too: a stored version with a guard whose options do not hold keeps running.
         array_push($missing, ...self::guardProblems($graph->nodes()));
-        // And here: a stored version with a class named as a key the run writes over the output keeps its run as before.
+        // And here: a stored version with a class named as a key the run writes over the output keeps its run.
         array_push($missing, ...self::classNameProblems($graph->nodes()));
         if ($missing !== []) {
             throw new InvalidGraph($missing);
@@ -321,9 +310,8 @@ class Version extends Model
 
     /**
      * For each agent node whose `output` has a property the SDK cannot build, one sentence per property, led by the
-     * node's id as the node's other problems are. It builds each as a run does ({@see FlowAgent::unbuildable()}), so
-     * it refuses only what would fail a run of the node. Reads raw nodes and never throws: an output that is not an
-     * object with properties is the node's own problem and says nothing here.
+     * node's id. It builds each as a run does ({@see FlowAgent::unbuildable()}), so it refuses only what would fail a
+     * run of the node. Reads raw nodes and never throws.
      *
      * @return list<string>
      */
@@ -427,10 +415,8 @@ class Version extends Model
 
     /**
      * The copies of the skills the agent nodes name, and what keeps a version from holding them, by node id as
-     * {@see unknownKnowledge()} keys them. For each name: the library's copy; without one, that of `$from` (the
-     * version saved from); without either, `skill "x" is not in the library.` under each node that names it. Then,
-     * for each copy held, what {@see heldSkillProblems()} answers under each node that names the skill. Nodes
-     * that name no skill never read the library: no query is made and no directory is read.
+     * {@see unknownKnowledge()} keys them. For each name: the library's copy, else that of `$from`, else `skill "x" is
+     * not in the library.`; then what {@see heldSkillProblems()} answers. Nodes naming no skill never read the library.
      *
      * @return array{skills: array<string, array{description: string, instructions: string, tools: list<string>}>, problems: array<int|string, list<string>>}
      */
@@ -468,11 +454,8 @@ class Version extends Model
 
     /**
      * What keeps the copies held from serving the nodes that name them, by node id, worded without the id: each tool
-     * one brings that is not registered ({@see unregisteredTools()}), then, for an agent whose max_steps is 2, each
-     * skill it names, and does not give at once, that brings a tool, since the tool would be called on the last turn
-     * and never run. A max_steps
-     * left out, of 1 or of the wrong kind is the node's own check's to name. Reads raw nodes and copies, and never
-     * throws.
+     * not registered ({@see unregisteredTools()}), then, for an agent whose max_steps is 2, each skill it names and
+     * does not give at once that brings a tool, which would be called on the last turn and never run. Never throws.
      *
      * @param  array<string, array>  $skills  the copies held, by name
      * @return array<int|string, list<string>>
@@ -653,8 +636,7 @@ class Version extends Model
     /**
      * Where this version's nodes are drawn, by id, sorted by id: only what somebody placed. An entry counts when its
      * key is a node of the stored graph and its x and y are finite numbers (a numeric string is read as one). A
-     * layout every entry of which is at 0, 0 is what versions stored before positions were optional hold, for nodes
-     * nobody placed, and reads as none. The stored columns may hold anything, and this never throws.
+     * layout with every entry at 0, 0 holds nobody's placing and reads as none. Never throws.
      *
      * @return array<string, array{x: int|float, y: int|float}>
      */
@@ -713,10 +695,8 @@ class Version extends Model
 
     /**
      * The type of the node the stored graph starts at: the one node whose type is registered and is a trigger. Null
-     * when the stored graph holds none or more than one, or is not the shape of a graph. It reads the column as it is
-     * and never throws (a type that throws when asked is no trigger), so a version whose graph no longer validates
-     * here for another reason, a tool gone, still says what it starts at. It answers null for a version that does not carry
-     * its graph (one loaded without the column), which on a host with strict models would throw when read.
+     * when the stored graph holds none or more than one, is not the shape of a graph, or was loaded without its column.
+     * Never throws (a type that throws when asked is no trigger), so a graph that fails to validate still says it.
      */
     public function startsAt(Registry $registry): ?string
     {
@@ -751,7 +731,7 @@ class Version extends Model
 
     /**
      * The stored graph as this application reads it, and the one rule of whether it can run this version: besides a
-     * graph that no longer validates here, a tool a held copy brings that the host no longer registers (every run
+     * graph that does not validate here, a tool a held copy brings that the host does not register (every run
      * would fail at it, as at a node's own).
      *
      * @throws InvalidGraph when this application cannot run this version
@@ -774,9 +754,8 @@ class Version extends Model
 
     /**
      * The knowledge bases that name a source, by base name, sorted: those whose documents differ from what the source
-     * gives now (`behind`: in order, by name and text alone), and those whose source cannot be read here. A base that
-     * names no source is in neither. Reads the stored column as it is and never throws; each source is asked through
-     * `$sources`, so once however many bases or versions name it.
+     * gives (`behind`: in order, by name and text alone), and those whose source cannot be read here. Never throws;
+     * each source is asked through `$sources`, so once however many bases or versions name it.
      *
      * @return array{behind: list<string>, unreadable: list<string>}
      */
@@ -797,9 +776,8 @@ class Version extends Model
 
     /**
      * The copies of the library this version holds, by name, sorted: those whose documents differ from the library's
-     * now (`behind`: in order, by name and text alone), and those the library no longer holds, or holds without a
-     * document (`gone`). A base that is not the library's is in neither, and a version that holds none asks the
-     * library nothing. Reads the stored column as it is and never throws.
+     * (`behind`: in order, by name and text alone), and those the library does not hold, or holds without a document
+     * (`gone`). A version that holds none asks the library nothing. Reads the stored column as it is and never throws.
      *
      * @return array{behind: list<string>, gone: list<string>}
      */
@@ -841,16 +819,9 @@ class Version extends Model
     }
 
     /**
-     * The draft of this version with the documents its sources give now: its own graph and positions, its knowledge
-     * bases with every key kept, and for each base whose documents differ from its source's, the documents as the
-     * source gives them. When no base is behind, nothing is new: this version is returned and nothing is made, whatever
-     * the host's components have become since. Otherwise it is made by {@see draft()}, so the version the flow already
-     * holds of that content is returned as it is, its layout untouched; a version it makes takes this one's positions.
-     * It holds this version's own copies of its skills as they are stored, whatever the library holds now.
-     *
-     * A copy of the library's that is behind it is drawn the same way: it takes the library's documents and keeps
-     * every other key. One the library no longer holds is left as it is and is no reason for a draft. A library left
-     * out is made, and asks nothing when this version holds no copy.
+     * The draft of this version with the documents its sources and the library hold now; its graph, positions, skills
+     * and the other knowledge keys stay. With none behind, this version is returned, and a copy the library lacks is
+     * left as it is. Otherwise {@see draft()} makes it, so a version already held of that content is returned.
      *
      * @throws InvalidGraph when this application cannot run the version (the rule of graph()), before any source is asked
      * @throws CannotBeDrafted when the version can be run and the rules of draft() refuse what it holds (a skill that is
@@ -861,7 +832,7 @@ class Version extends Model
     public function draftWithCurrentDocuments(Sources $sources, ?string $author = null, ?KnowledgeLibrary $library = null): self
     {
         // Refused here, before any source is asked, when this application cannot run the version: graph() is that rule,
-        // a tool its skills bring that is no longer registered among it.
+        // a tool its skills bring that is not registered among it.
         $graph = $this->graph(app(Registry::class));
 
         // This version's own copies, never the library's: the draft differs from it by its documents alone.
@@ -910,7 +881,7 @@ class Version extends Model
                 return $draft;
             });
         } catch (InvalidGraph $refused) {
-            // A version graph() took that draft() refuses: rows from before a rule, or a write by query.
+            // A version graph() took that draft() refuses: a row written by query, or under a rule that has changed.
             throw new CannotBeDrafted($this->number, $refused->problems());
         }
     }
@@ -955,7 +926,7 @@ class Version extends Model
 
     /**
      * The evaluation this version's stored mark names, so a host need not repeat the rule of the latest that counts;
-     * null when the version is not marked, or when that evaluation is no longer here. Reads the mark as it stands:
+     * null when the version is not marked, or when that evaluation is gone. Reads the mark as it stands:
      * {@see reconcile()} is what puts it right.
      */
     public function passedBy(): ?Evaluation
@@ -982,20 +953,11 @@ class Version extends Model
     public const CASES_UNREADABLE = 'The flow\'s cases no longer validate here, so the version\'s mark was not checked against its evaluations.';
 
     /**
-     * Puts the mark in line with the latest counting evaluation ({@see Evaluation::latestCounting()}), the one place
-     * that decides whether a version is marked passed. When none counts nothing changes: a mark given under a case
-     * set since replaced stays. A pass marks the version by it. A failure takes the mark: a passed version is a draft
-     * again, a retired one stays retired, and the active one stays active (a change marks, it does not take down)
-     * but loses its mark too, so once retired it needs a new pass. A pass a later evaluation contradicts does not stand.
-     * Returns what it changed as one line, also kept in {@see $reconciled}; a mark given says nothing. When the
-     * flow's cases no longer validate here nothing counts and nothing changes, and the line says the mark was not
-     * checked: a case set that cannot be read is told, not blocked, as a replaced one is.
-     *
-     * It holds the version's row from its first read to its write, and decides from the row as stored, not from this
-     * model: of two settles at once the second reads what the first wrote, and every evaluation committed before it
-     * held the row. On SQLite the database's one writer is the lock. Called inside a transaction that has already
-     * read, on MariaDB, MySQL and SQLite its reads of the evaluations are that transaction's snapshot. (On PostgreSQL's
-     * default READ COMMITTED each statement reads afresh.)
+     * Puts the mark in line with {@see Evaluation::latestCounting()}: a pass marks and returns null, a failure takes
+     * the mark and returns a line, kept in {@see $reconciled}. With none counting it stays (unreadable cases: a line).
+     * It holds the version's row from its first read to its write and decides from the row as stored, so of two
+     * settles at once the second reads what the first wrote. Inside a transaction that has already read, MariaDB,
+     * MySQL and SQLite read the evaluations from that transaction's snapshot; PostgreSQL reads afresh.
      */
     public function reconcile(): ?string
     {
@@ -1093,7 +1055,7 @@ class Version extends Model
      * them: the globals and the declared versions of the components its own graph uses, so a component that only
      * another flow's graph names changes nothing here.
      *
-     * @throws InvalidGraph when the stored graph no longer validates here: a node type, tool or guard it names is gone
+     * @throws InvalidGraph when the stored graph does not validate here: a node type, tool or guard it names is gone
      */
     public function componentsChanged(): bool
     {
@@ -1111,13 +1073,10 @@ class Version extends Model
 
     /**
      * Why this version may not be made the active one, or null when it may: the one rule activate() and
-     * plexus:activate ask. The active version is never taken down by it: a change marks, it does not take down.
+     * plexus:activate ask. Side effect: it calls {@see reconcile()} first, so a mark left stale (a process ended
+     * between closing an evaluation and settling it) is put right; what changed is in {@see $reconciled}.
      *
-     * It has a side effect: it calls {@see reconcile()} first, which may change the mark (and a passed version's
-     * state), so a mark left stale (a process ended between closing an evaluation and settling it) or a pass that
-     * marked nothing at the time is put right before the rule is asked. What it changed is in {@see $reconciled}.
-     *
-     * @throws InvalidGraph when the stored graph no longer validates here: a node type, tool or guard it names is gone
+     * @throws InvalidGraph when the stored graph does not validate here: a node type, tool or guard it names is gone
      */
     public function whyNotActivatable(): ?string
     {
@@ -1130,11 +1089,11 @@ class Version extends Model
      * The same rule asked of the row as it is stored: nothing is settled first and nothing is written, so a reading
      * can ask it. A mark left stale is read as it stands; whyNotActivatable() would put it right before answering.
      *
-     * @throws InvalidGraph when the stored graph no longer validates here: a node type, tool or guard it names is gone
+     * @throws InvalidGraph when the stored graph does not validate here: a node type, tool or guard it names is gone
      */
     public function whyNotActivatableAsStored(): ?string
     {
-        // Always rebuilt: a passed version whose node types, tools or builders the host no longer registers is not safe to run.
+        // Always rebuilt: a passed version whose node types, tools or builders the host lacks is not safe to run.
         $graph = $this->graph(app(Registry::class));
         $active = Flow::whereKey($this->flow_id)->value('active_version_id');
 

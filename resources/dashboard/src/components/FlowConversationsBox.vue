@@ -5,7 +5,7 @@ import { boxLine, keyShown, NO_CONVERSATION, quoted, rowMeta } from '../conversa
 import type { ThreadsBox } from '../types'
 
 /**
- * "Its conversations" on a flow's page, after its cases, as I1 draws it: how many threads, how many had a turn refused,
+ * "Its conversations" on a flow's page, after its cases: how many threads, how many had a turn refused,
  * the three newest (each its key as a link, when, its turns and what was last said) and the filled button that opens
  * them all. A flow with none says so, with no button.
  */

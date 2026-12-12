@@ -16,8 +16,8 @@ use NeuroMomentum\Plexus\Skills\Library;
 
 /**
  * The library of skills, for the dashboard: read by everyone who may view, as a node's prompt is, and written behind
- * `editPlexus` by {@see store()}, {@see update()} and {@see destroy()}. A write changes plexus_skills and nothing else, and never a skill read from files: a
- * file wins its name. The library is read once a request, and once more for the answer after a write.
+ * `editPlexus` by {@see store()}, {@see update()} and {@see destroy()}. A write changes plexus_skills and nothing else,
+ * and never a skill read from files: a file wins its name. The library is read once a request, and again after a write.
  */
 class SkillsController
 {
@@ -126,11 +126,9 @@ class SkillsController
     }
 
     /**
-     * Saves the body over the row of the address's name, which never changes. The row is read for update, and the
-     * check of `saved_at` and the write are made in one transaction, so of two saves from one reading only the first
-     * passes. A file's skill is not edited, nor a row a file hides, nor a row whose stored name breaks the rule (422
-     * under `name`, whatever the body: it can only be deleted). A row whose stored description, instructions or tools
-     * break the rule is edited, since a sound body mends it. A save that changes nothing still moves the time and the author.
+     * Saves the body over the row of the address's name, which never changes. The row is read for update and the
+     * check of `saved_at` and the write share one transaction, so of two saves from one reading only the first passes.
+     * A file's skill, a row a file hides and a row whose stored name breaks the rule are not edited.
      */
     public function update(Request $request, Registry $registry, Container $container, string $name): JsonResponse
     {
@@ -192,12 +190,9 @@ class SkillsController
     }
 
     /**
-     * Deletes the row of the address's name, hidden by a file or not, whatever its values; the file's skill is left as
-     * it was. A name only a file has is not deleted. No version changes: each keeps its copy. It needs no body; one that
-     * is sent must be JSON, as every write of the dashboard, and is read only for an optional `id`: one that is not the
-     * id of the row under the name is the stale refusal, and nothing is deleted. A body that is text that does not parse
-     * as JSON is refused with 422 and nothing is deleted; JSON that is no object is read as a body without an `id`. A
-     * body of only whitespace (spaces, tabs, line ends) is as no body.
+     * Deletes the row of the address's name, hidden by a file or not; the file's skill stays. No version changes. The
+     * body is optional and read only for an `id`: one that is not the row's id is the stale refusal. Text that does not
+     * parse as JSON is refused with 422; a body of whitespace, or JSON that is no object, has no `id`.
      */
     public function destroy(Request $request, string $name): JsonResponse
     {
@@ -240,10 +235,9 @@ class SkillsController
     }
 
     /**
-     * The body's fields, as arrays. A body that is not a JSON object is one of no fields, whose problems are then said
-     * under each, as a body of `{}` has them; a refusal of it says besides that the body is no object
-     * ({@see isObject()}).
-     * `tools` sent as an object stays one, which is no list, though PHP would read `{}` as an empty array.
+     * The body's fields, as arrays. A body that is not a JSON object is one of no fields, whose problems are said under
+     * each, and a refusal says besides that the body is no object ({@see isObject()}). `tools` sent as an object
+     * stays one, though PHP would read `{}` as an empty array.
      *
      * @return array<string, mixed>
      */
@@ -339,7 +333,7 @@ class SkillsController
     /**
      * Whether the row found under the name is the one the page read: the body's `id`, when it sends one, is the row's
      * primary key. A row deleted and made again under its name within the stored second has the same time and another
-     * id. No id (or null) asks nothing, as before.
+     * id. No id (or null) asks nothing.
      */
     private function sameRow(array $body, Skill $row): bool
     {
@@ -350,8 +344,8 @@ class SkillsController
 
     /**
      * The body's `saved_at` as seconds since the epoch: the time the page read the skill, as the library answered it
-     * (ISO 8601 with its offset, a fraction of a second of at most six digits). Null when the page read none, as of a row saved without a time; false when it is left
-     * out or is not such a time.
+     * (ISO 8601 with its offset, a fraction of a second of at most six digits). Null when the page read none, as of a
+     * row saved without a time; false when it is left out or is not such a time.
      */
     private function savedAt(array $body): int|false|null
     {

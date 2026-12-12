@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page, type Request, type Route } from 
 
 // How a flow is started, on the flow's page (the Versions page): the box and the flow's latest runs, read only. The demo's
 // seed holds no schedule and no token, so what it holds none for is the real answer changed in the test, never the HTML.
-// It writes nothing, and no button of the box is drawn: they are slice 5's.
+// It writes nothing. The buttons that run or set are not drawn here: run-now.spec.ts and the specs after it test them.
 
 /** Answers a request with the real answer, changed. */
 async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
@@ -82,7 +82,7 @@ test.afterEach(async ({ page }) => {
 })
 
 test('a schedule: its times in words, each with its zone, whether it is on, its last run and its next time', async ({ page }) => {
-  // One who may neither run nor set sees none of slice 5's buttons; one who may, sees them: run-now.spec.ts and the specs after it.
+  // One who may neither run nor set sees none of the box's buttons; one who may, sees them (see run-now.spec.ts).
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Viewer': '1' })
   await shown(page, { kind: 'trigger.schedule', schedules: [monday, monthEnd, odd] })
 
@@ -184,7 +184,7 @@ test('what is asleep, and a host whose queue would play the run in the scheduler
 })
 
 test('a webhook: its address, how to call it, and its tokens without their secrets', async ({ page }) => {
-  // One who may neither run nor set sees none of slice 5's buttons; one who may, sees them: run-now.spec.ts and the specs after it.
+  // One who may neither run nor set sees none of the box's buttons; one who may, sees them (see run-now.spec.ts).
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Viewer': '1' })
   await shown(page, { kind: 'trigger.webhook', hooks: { address: 'https://example.test/hooks/decide', off: null, tokens } })
 
@@ -205,7 +205,7 @@ test('a webhook: its address, how to call it, and its tokens without their secre
 
   await expect(region.getByText('A token is shown once, when it is made. php artisan plexus:hook-token decide <name> makes one, and with --revoke deletes it.')).toBeVisible()
   await expect(page.getByText(/Bearer plx_/)).toHaveCount(0)
-  // The address is copied by every reader: it writes nothing. No other button of slice 5 is his.
+  // The address is copied by every reader: it writes nothing. No other button of the box is drawn for this reader.
   await expect(region.getByRole('button')).toHaveCount(1)
   await expect(region.getByRole('button', { name: 'Copy the address' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Add a time|Edit a time|Switch off|Switch on|Make a token|Run now|Delete the token/ })).toHaveCount(0)
@@ -232,7 +232,7 @@ test('a webhook with no token, and one whose host answers no address', async ({ 
 
 test('a flow started by a chat, the real answer unchanged: its heading and nothing else', async ({ page }) => {
   // `harbour` is the demo's flow with an active version that starts at a chat, and holds no time and no token.
-  // One who may neither run nor set sees none of slice 5's buttons; one who may, sees them: run-now.spec.ts and the specs after it.
+  // One who may neither run nor set sees none of the box's buttons; one who may, sees them (see run-now.spec.ts).
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Viewer': '1' })
   await page.goto('/plexus/flows/harbour/versions')
 

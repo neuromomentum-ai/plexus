@@ -160,7 +160,7 @@ class WithoutSkillsMigrationDraftTest extends TestCase
     {
         $hash = Version::draft($this->flow(), $this->graph(), [], null, null, $this->copies())->hash;
 
-        // Computed once on the code before the refusal was added: the refusal stands before the hash is reckoned.
+        // A fixed hash: the refusal stands before the hash is reckoned, so the hash is the one without the refusal.
         $this->assertSame('39acc878e6e034e1e42e5ac035086c3c1b95993d5783e01f09743997e3929bb4', $hash);
     }
 }

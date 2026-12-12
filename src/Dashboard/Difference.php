@@ -8,10 +8,8 @@ use NeuroMomentum\Plexus\Support\Canonical;
 
 /**
  * What differs between two stored versions of a flow, read from their `graph`, `knowledge`, `host` and `skills` columns
- * as stored: never the registry, never the library, never a query, never an exception, so versions this application
- * cannot run are compared too. A knowledge document is named and never quoted: its whole entry is compared and left out
- * of the answer, and of a base nothing but its name is in it. A skill's changed instructions are given on both sides,
- * as a node's changed prompt is.
+ * as stored: no registry, library or query, and nothing thrown, so versions this application cannot run compare too.
+ * A knowledge document is named, never quoted; its whole entry is compared.
  */
 final class Difference
 {
@@ -50,10 +48,9 @@ final class Difference
     private const SKILL_PARTS = ['text' => 'instructions', 'tools' => 'tools', 'description' => 'description'];
 
     /**
-     * The skills added, removed and changed, sorted by name. A copy on both sides is changed when its instructions
-     * (`text`), its tools (as an ordered list) or its description differ, each read as stored, keys in any order; a copy
-     * that is not of a copy's shape is compared by the parts it has. A changed text carries the instructions of both
-     * sides, null where a side's are not text.
+     * The skills added, removed and changed, sorted by name. A copy on both sides is changed when its instructions (the
+     * part `text`), its tools (an ordered list) or its description differ, keys in any order. A changed text carries
+     * both sides' instructions, null where a side's are not text.
      *
      * @param  array<string, mixed>  $was
      * @param  array<string, mixed>  $now

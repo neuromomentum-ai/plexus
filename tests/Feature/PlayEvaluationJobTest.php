@@ -109,7 +109,7 @@ class PlayEvaluationJobTest extends TestCase
 
     public function test_a_fraction_of_a_second_of_time_limit_counts_as_the_next_whole_second()
     {
-        // Written past the model's own check, as a row from before it may be.
+        // Written past the model's own check, as an older row may be.
         Flow::whereKey($this->version->flow_id)->update(['settings' => json_encode(['time_limit' => 2.5])]);
         $this->turned(2);
 

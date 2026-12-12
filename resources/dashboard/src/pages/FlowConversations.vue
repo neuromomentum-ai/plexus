@@ -9,10 +9,9 @@ import { useResource } from '../resource'
 import type { FlowShown, ThreadsAnswer } from '../types'
 
 /**
- * A flow's conversations, I2, at `/flows/:slug/conversations`: each thread of the flow, newest first by its last turn,
- * fifty to a page. The filters (its key, only those with a refused turn, from and to) and the page are kept in the address
- * (`?key=&refused=1&from=&to=&page=`), so a reload or a shared link shows the same list; a value the API refuses is said
- * in its own sentence. A table that is a list under 640 px, and "Older conversations" below.
+ * A flow's conversations, at `/flows/:slug/conversations`: each thread of the flow, newest first by its last turn,
+ * fifty to a page. The filters and the page are kept in the address (`?key=&refused=1&from=&to=&page=`), so a reload
+ * or a shared link shows the same list; a value the API refuses is said in its own sentence.
  */
 const props = defineProps<{ slug: string }>()
 
@@ -81,7 +80,6 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
 </script>
 
 <template>
-  <!-- The page keeps to I2's measure (1120 px) from the frame's left edge. -->
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">

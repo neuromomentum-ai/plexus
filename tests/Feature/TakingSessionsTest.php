@@ -13,14 +13,9 @@ use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * The take of a queued run, against another process that takes the same run, keeps its row and commits while this
- * worker waits. Without RefreshDatabase, whose transaction nothing else could see into: the rows are committed, and
- * the schema is migrated afresh and emptied after.
- *
- * The mutation this test names is caught on MariaDB 11.4 and on MySQL 8.4. It would be caught on MariaDB with
- * `innodb_snapshot_isolation=ON` (the default from 11.6) too: `Run::take` runs in no `transaction()`, and Laravel
- * retries a statement only inside one with more than one attempt, so a "Record has changed since last read" error
- * would surface as an exception, and the double play would show.
+ * The take of a queued run, against another process that takes the same run and commits while this worker waits.
+ * No RefreshDatabase: rows are committed. Caught on MariaDB 11.4, MySQL 8.4 and with `innodb_snapshot_isolation=ON`:
+ * `Run::take` runs in no `transaction()`, so "Record has changed" surfaces, not a retry.
  */
 class TakingSessionsTest extends TestCase
 {

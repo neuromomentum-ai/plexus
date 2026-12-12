@@ -34,13 +34,9 @@ import { announceSkill } from '../skills/write'
 import type { BaseAnswer, BaseDocument, DocumentAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
 
 /**
- * The form of a document of a base: a new one at `/knowledge/:name/documents/new` (no `id`), an edit at
- * `/knowledge/:name/documents/:id/edit`. An edit reads that one document (`knowledge/{name}/documents/{id}`), not the whole
- * base: a 404 that says the document is gone says so, one that says the base is gone says the base is not there.
- * Both fields are sent as typed; the server trims the name, stores the text as `files.ts` says and holds every rule, and says
- * each problem under its field. An edit sends the stamp the page read the document with, so a save after another's is refused
- * and what was typed stays: the form then offers the base as it is now, in a new tab, and to save the text over it.
- * "Fill from a file" reads a file in the browser, as the server would store it, into the box. Leaving with edits asks first.
+ * The form of a document of a base: a new one at `/knowledge/:name/documents/new`, an edit at
+ * `/knowledge/:name/documents/:id/edit`, which reads that one document, not the whole base. Both fields are sent as
+ * typed; the server says each problem under its field. "Fill from a file" reads a file in the browser into the box.
  */
 const props = defineProps<{ name: string; id?: string }>()
 

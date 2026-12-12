@@ -539,8 +539,8 @@ test.describe('on a wide screen', () => {
   })
 })
 
-// What slice 5b adds, at the widths this file uses: a phone (the list of types folded and the nodes a list), the default
-// window, and a wide one. One who may edit opens `editable` (nothing is edited or saved) and the Flows page.
+// The graph panel and the new-flow page, at the widths this file uses: a phone (types folded, nodes a list), the
+// default window, and a wide one. One who may edit opens `editable` (nothing is edited or saved) and the Flows page.
 for (const width of [375, 1280, 1920]) {
   test.describe(`the shape of a graph and a new flow, at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })

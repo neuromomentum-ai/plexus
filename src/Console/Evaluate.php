@@ -64,7 +64,7 @@ class Evaluate extends Command
         try {
             $changed = $version->componentsChanged();
         } catch (InvalidGraph $error) {
-            // A node type, tool or guard the stored graph names is no longer registered here.
+            // A node type, tool or guard the stored graph names is not registered here.
             foreach ($error->problems() as $problem) {
                 $this->error($problem);
             }

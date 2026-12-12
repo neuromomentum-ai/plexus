@@ -9,10 +9,8 @@ import type { GraphEdge, GraphNode } from '../types'
 import StartedLine from './StartedLine.vue'
 
 /**
- * `started`: how the flow is started, by node id, said under the entry of each node it names, with the way `to` to the flow's page.
- * `menus`: each row has a ⋯ that asks for its node's menu (`menu`, with the button, to which the focus is given back); `expanded`
- * is the id of the node whose menu is open, which that ⋯ says.
- * `chosen`: the nodes chosen (the page's one choice), each row of them marked.
+ * `started`: how the flow is started, by node id, said under the entry of each node it names. `menus`: each row has a ⋯
+ * that asks for its node's menu; `expanded` is the id of the node whose menu is open. `chosen`: the rows to mark.
  */
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }

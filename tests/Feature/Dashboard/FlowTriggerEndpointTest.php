@@ -90,7 +90,7 @@ class FlowTriggerEndpointTest extends TestCase
             [
                 'name' => 'monday-morning', 'cron' => '0 8 * * 1', 'words' => 'Every Monday at 08:00', 'timezone' => 'Europe/Vilnius', 'on' => true,
                 'last' => ['id' => $last->getKey(), 'status' => 'done', 'failure' => null, 'expired' => false, 'at' => '2026-12-07T08:00:00+02:00', 'cost_usd' => '0.030000', 'called_model' => false],
-                // Slice 5 gave each entry its input, last, for a page that saves the whole list.
+                // Each entry carries its input, for a page that saves the whole list.
                 'next' => '2026-12-14T08:00:00+02:00', 'fault' => null, 'input' => ['text' => 'Summarise last week.'], 'missed' => null,
             ],
             [

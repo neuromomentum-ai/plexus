@@ -2,11 +2,9 @@ import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
 
 /**
- * What the dashboard holds while one who may change a flow's cases edits them: the form of a case and of the set's own
- * fields (runs, groups, judge), what each reads from the stored shapes and writes back. The form judges nothing of the
- * rules, which the server holds; it keeps every key it does not show as read (an option the registry does not name, a turn
- * object's other keys, an example's `route`, `earlier` and a host's keys, a judge's other fields) so that a case read
- * and written unchanged is the case that was stored.
+ * The form of a case and of the set's own fields (runs, groups, judge), read from the stored shapes and written back.
+ * The server holds the rules. The form keeps every key it does not show, so a case read and written unchanged is the
+ * case that was stored.
  */
 
 type Rest = Record<string, unknown>

@@ -238,7 +238,7 @@ test('an empty text sends an empty input', async ({ page }) => {
 
 test('one press at a time: three presses and Escape send one request, and the dialog stays until the answer', async ({ page }) => {
   await opened(page)
-  // The answer is held until the test lets it go: a time (it was a second) is gone on a slow machine before the scan and
+  // The answer is held until the test lets it go: a timed wait is gone on a slow machine before the scan and
   // the presses are done, the page has left for the run, and the button pressed is no longer there.
   let answer!: () => void
   const sent = asked(page, QUEUED, new Promise<void>((done) => (answer = done)))

@@ -344,11 +344,9 @@ class SchedulesWritingEndpointTest extends TestCase
     }
 
     /**
-     * The times as stored for the tests of what a save keeps: one to change, one whose input holds a whole number above
-     * 2^53 and integer-like keys after a text key, and the site's own `morning`, whose input an older cast stored as
-     * `[]` (the tests that need that text write it past the model, see siteRow()). None of their values is one the
-     * settings cast alters (no 1.0, no nested {} but that one): the first test asserts that the stored text is these
-     * bytes before any save, so what a save changes is the browser's doing alone.
+     * The times stored for the tests of what a save keeps: one to change, one whose input holds a whole number above
+     * 2^53 and integer-like keys after a text key, and the site's `morning`, whose input is stored as `[]` (see
+     * siteRow()), the only value the settings cast alters. The first test asserts the stored bytes before any save.
      *
      * @return list<array<string, mixed>>
      */

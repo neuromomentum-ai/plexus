@@ -6,13 +6,9 @@ import { CARD_WIDTH } from '../graph/shape'
 import type { CanvasLine } from '../trigger'
 
 /**
- * How the flow is started, read beside a schedule or webhook trigger. `line.rest` holds its parts apart by a newline. In
- * the drawing the first part follows the leading words on the first line, and the others stand beside the link on the
- * second; each truncates, with the whole in its `title`. A warning is never left to a cut or to a colour: where the line
- * has a `word` (Asleep., No address., Not run here.), the second line is that word, always whole, then the rest (the others
- * counted, a second warning) cut as need be, then the link, and the sentences stand whole in the word's `title`. Anywhere else the parts run on as one text, which wraps.
- * The drawing holds no tab stop and is hidden from a screen reader, so its link takes none; the panel and the list hold
- * the same link for a keyboard.
+ * How the flow is started, read beside a schedule or webhook trigger. In the drawing each part truncates, whole in its
+ * `title`; a warning is never left to a cut or a colour: its `word` begins the second line, whole, and the rest is cut.
+ * The drawing is hidden from a screen reader and has no tab stop: the panel and the list hold the link for a keyboard.
  */
 const props = defineProps<{ line: CanvasLine; to: RouteLocationRaw; inDrawing?: boolean; may?: boolean }>()
 

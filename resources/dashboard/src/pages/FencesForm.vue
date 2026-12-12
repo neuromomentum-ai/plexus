@@ -13,11 +13,9 @@ import { useResource } from '../resource'
 import type { Fences, FlowShown } from '../types'
 
 /**
- * The form of a flow's fences, F2, at `/flows/:slug/fences`: its limits as rows, its budget, its breaker and time, and its
- * refused words, saved together with the stamp the page read. The form judges nothing: a save the server refuses says so
- * above the form, as F3 draws it, and each field's sentence under the field. A save made by another meanwhile is said
- * with "Read them again", which reads the fences anew and keeps nothing typed. One the gate refuses is not drawn the form.
- * Leaving with changes unsaved asks first; a save goes back to the flow's page, which says it was saved.
+ * The form of a flow's fences, at `/flows/:slug/fences`: its limits as rows, its budget, its breaker and time, and its
+ * refused words, saved together with the stamp the page read. The server's refusal is said above the form and under
+ * each field; a stale save is said with "Read them again". Leaving with changes unsaved asks first.
  */
 const props = defineProps<{ slug: string }>()
 
@@ -107,8 +105,8 @@ const rowErrors = (at: number): { path: string; line: string }[] =>
     .flatMap(([path, lines]) => lines.map((line) => ({ path, line })))
 
 /**
- * The name of a limit is the field F3's link of the limit as a whole leads to: it is marked by the row's sentences as well
- * as its own, and described by both.
+ * The name of a limit is the field the link of the limit as a whole leads to: it is marked by the row's sentences as
+ * well as its own, and described by both.
  */
 const rowErrorId = (at: number) => `${idOf(`limits.${at}`)}-row-error`
 const nameInvalid = (at: number) => (errorsOf(`limits.${at}.name`).length > 0 || rowErrors(at).length > 0 ? 'true' : undefined)
@@ -124,7 +122,7 @@ function typed(path: string): void {
   }
 }
 
-/** A row added or removed moves the rows after it: what was said of a limit by its place no longer stands. */
+/** A row added or removed moves the rows after it: what was said of a limit by its place is dropped. */
 function rowsMoved(): void {
   if (outcome.value !== null) {
     outcome.value = { ...outcome.value, fields: Object.fromEntries(Object.entries(outcome.value.fields).filter(([path]) => !path.startsWith('limits.'))) }
@@ -149,7 +147,7 @@ async function removeLimit(at: number): Promise<void> {
 
 const removeLabel = (limit: LimitForm, at: number) => (limit.name.trim() === '' ? FENCES.removeUnnamed(at + 1) : FENCES.removeLabel(limit.name))
 
-/** F3's list: the application's sentences first, then each field's, a link to its field; a sentence of no field as it is. */
+/** The list: the application's sentences first, then each field's, a link to its field; a field-less one as it is. */
 const listed = computed(() => {
   const said = outcome.value
 
@@ -245,7 +243,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
 </script>
 
 <template>
-  <!-- The form keeps to F2's measure (960 px) from the frame's left edge, as the skills' form keeps to its own. -->
+  <!-- The form keeps to the 960 px measure from the frame's left edge, as the skills' form keeps to its own. -->
   <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
@@ -261,7 +259,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
 
     <PageState :state="place" :forbidden="FENCE_WORDS.notAllowed" :missing="FENCE_WORDS.gone">
       <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit">
-        <!-- F3: what a refused save says, above the form; the focus is moved to it. -->
+        <!-- What a refused save says, above the form; the focus is moved to it. -->
         <div
           v-if="outcome !== null"
           ref="summary"

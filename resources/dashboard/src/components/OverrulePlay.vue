@@ -8,20 +8,9 @@ import { areaClass, errorClass, labelClass, noteClass } from './fields/style'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * Setting the judge's flag aside on a play, and withdrawing it, for the play's panel of the evaluation's page; and the
- * play's earlier overrules, shown to every reader. `may` is the reader's ability to overrule: without it nothing is
- * read and only the history is shown. For a play the judge alone flagged it reads what an overrule would change as
- * the play is opened, and asks for a note; at the press it reads it once more, and sends nothing when that is a
- * refusal, could not be read (a read that is refused is said as a write so answered is), is now a withdrawal's (said as already overruled), or would show something else than the form
- * shows (the form then shows it and says so under the button, and a second press sends). For an overruled play it reads what a withdrawal would change again
- * before a dialog asks. The server's refusal is the last word on everything else. After a write it emits `done` with
- * what the page says in its status line, and the page reads the evaluation and the play again; after a refusal,
- * `refused`, for the page to read them again too, since what the play may do has changed. A refusal is said as an
- * alert with the focus on it: under the button that was pressed while the form stands, last in the section when
- * something else has taken the form's place, and where the section was when there is none. A withdrawal's refusal is
- * always said where the section was, whatever the section shows. A press whose panel has left the page before its answer
- * (another play was chosen) still sends; what it came to is handed to the page through `behind` (called, since what a
- * component out of the page emits is dropped), which says it naming the play. Nothing is drawn and no focus moves.
+ * Sets the judge's flag aside on a play and withdraws it, and shows the withdrawn overrules to every reader. At the
+ * press the form reads what the overrule would change once more and sends nothing when that is a refusal or differs. A
+ * press whose panel has left the page still sends and reaches the page through `behind` (an emit would be dropped).
  */
 const props = defineProps<{ evaluation: number; play: PlayDetail; may: boolean; behind?: PressBehind }>()
 const emit = defineEmits<{ done: [said: string]; refused: [] }>()
@@ -107,10 +96,8 @@ const outside = computed(() => noticeShown.value !== null && !(noticeOf.value ==
 const noticePlace = computed(() => (outside.value ? 'outside' : inSection.value ? 'section' : underButton.value ? 'button' : null))
 
 /**
- * The press whose refusal has been drawn in one place and is now drawn in another, with no press since. A sentence that
- * only changed place is drawn anew, so as an alert it would be said a second time; it carries no alert role (nor a live
- * region) then. It is still drawn, and takes the focus, so a screen reader may speak it once more for the focus: only
- * the DOM is known to be right, no screen reader has been run on it. A new press says its refusal as an alert, as ever.
+ * The press whose refusal moved from one place to another with no press since. It carries no alert role then, so it
+ * is not said twice; it still takes the focus. Only the DOM is known to be right: no screen reader has been run on it.
  */
 const movedAt = ref(-1)
 const moved = computed(() => movedAt.value === noticePresses.value)
@@ -251,7 +238,7 @@ async function overrule(): Promise<void> {
   const shown = shownOf(fits.value)
   await read()
 
-  // The play no longer offers an overrule (the page read it again meanwhile): the button is gone, with what stands in its place.
+  // The play offers no overrule (the page read it again meanwhile): the button is gone, with what stands in its place.
   if (does.value !== 'overrule') {
     busy.value = false
     await nextTick()
@@ -411,9 +398,8 @@ async function ask(): Promise<void> {
 }
 
 /**
- * A dialog that asks about a withdrawal that can no longer be made has nothing left to ask: once the play no longer
- * offers it (another withdrew it first, or the ability to overrule went with a refusal), the dialog closes, and its
- * refusal is said where the press was, as an alert, with the focus on it.
+ * Once the play offers no withdrawal (another withdrew it first, or the ability went with a refusal), the dialog
+ * closes and the refusal is said where the press was, as an alert with the focus on it.
  */
 async function leave(): Promise<void> {
   const refusal = dialogRefusal.value
@@ -488,11 +474,9 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
 </script>
 
 <template>
-  <!-- What a refused press came to is said in one of three places, by one element that takes the focus wherever it is
-       drawn: under the button that was pressed while the form stands; last in the section while something else has taken
-       the form's place; and, when there is no section (the ability to overrule gone, the play now offering the
-       withdrawal), where the section was, with the focus on it. A refusal of a withdrawal was not pressed in the form, and is
-       always said there. -->
+  <!-- A refusal is said in one of three places, by one element that takes the focus: under the pressed button while the
+       form stands; last in the section when something else took the form's place; where the section was when there is
+       none. A withdrawal's refusal was not pressed in the form, and is always said there. -->
   <div v-if="does !== null || done !== null || noticeShown !== null || shown || history.length > 0" class="flex min-w-0 flex-col gap-3.5">
     <p v-if="done !== null" ref="doneLine" tabindex="-1" class="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">{{ done }}</p>
     <p v-if="outside" ref="noticeBox" :key="noticePresses" :role="moved ? undefined : 'alert'" tabindex="-1" :class="alertClass">{{ noticeShown }}</p>

@@ -13,12 +13,9 @@ use NeuroMomentum\Plexus\ToolDescriptions;
 use NeuroMomentum\Plexus\VersionCopies;
 
 /**
- * The library's skills as the dashboard shows them, with the versions that hold a copy under each name. A read: the
- * library is read once for this resource. The versions that hold a copy under each name are read from
- * `plexus_version_copies` in one query, joined to their versions and flows: no version's JSON is read. A version
- * written by query has no row, or a stale one, until `plexus:copies` runs. Before that table's migration has run, no
- * version holds. What a version stores is data, not a shape to trust: an odd copy is held and is not the library's
- * text, and stored skills that are not a map of names hold nothing; none of it throws.
+ * The library's skills as the dashboard shows them, with the versions that hold a copy under each name. A read of
+ * `plexus_version_copies`: a version written by query has no row, or a stale one, until `plexus:copies` runs. Stored
+ * skills that are no map hold nothing; an odd copy in a map is held, and never the library's.
  */
 final class SkillResource
 {
@@ -101,11 +98,9 @@ final class SkillResource
     }
 
     /**
-     * The copies a version stores, by name, as stored: a map of names, each copy whatever it is. Stored skills that are
-     * not a map (null, a list, a string, an empty map) hold none. A name of digits is an integer key, as PHP makes it,
-     * so a caller casts the key to a string. {@see VersionCopies::rowsOf()}, and through it the fill of the migration
-     * `2026_12_09_000001_create_plexus_version_copies`, depend on it: a change of its meaning changes what an old
-     * migration writes.
+     * The copies a version stores, by name, as stored; skills that are not a map hold none. A name of digits is an
+     * integer key, as PHP makes it, so a caller casts it. {@see VersionCopies::rowsOf()} and, through it, the
+     * migration `2026_12_09_000001_create_plexus_version_copies` depend on this meaning.
      *
      * @return array<int|string, mixed>
      */
@@ -238,11 +233,9 @@ final class SkillResource
     }
 
     /**
-     * What each listed name's holders come to, from one read of the copies joined to their versions and flows: no
-     * version's JSON is read. The rows are grouped by the name as bytes where the database compares names by a
-     * collation (MySQL and MariaDB join `FAQ` and `faq ` to `faq`), and each is kept in PHP only when its name is
-     * exactly a listed name. A version whose flow's row is gone is passed over by the join. An empty library reads
-     * nothing, and before the table's migration no version holds.
+     * What each listed name's holders come to, from one read of the copies joined to their versions and flows. Rows
+     * are grouped by name as bytes where a collation compares names (MySQL and MariaDB join `FAQ` and `faq ` to
+     * `faq`), and kept in PHP only when the name is exactly a listed one. A version whose flow is gone is passed over.
      *
      * @return array<string, array{versions: int, flows: array<int, ?string>, older: int}>
      */

@@ -19,12 +19,9 @@ use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * The order in which a flow's row and a version's row are locked. An activation holds the flow's row for update, then
- * writes its versions; a start of an evaluation and an import hold it first too, in share mode, so that neither holds a
- * version while it waits for a flow an activation holds (a foreign key's check of the flow waits for that lock as a
- * locking read does), and the two can never deadlock. The other session here holds the flow's row as an activation
- * would. Without RefreshDatabase, whose transaction nothing else could see into: the rows are committed, and the schema
- * is migrated afresh and emptied after.
+ * Lock order of a flow's row and a version's row. An activation locks the flow for update, then writes its versions; an
+ * evaluation start and an import lock the flow first too, in share mode (a foreign key check waits on it like a locking
+ * read), so none holds a version while waiting for a flow. The other session holds the flow as an activation would.
  */
 class LockOrderSessionsTest extends TestCase
 {

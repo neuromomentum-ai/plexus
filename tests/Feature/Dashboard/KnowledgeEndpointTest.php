@@ -482,7 +482,7 @@ class KnowledgeEndpointTest extends TestCase
         $this->getJson('/plexus/api/knowledge')->assertOk()->assertJsonPath('can', ['edit' => true]);
         $this->getJson('/plexus/api/knowledge/faq')->assertOk()->assertJsonPath('can', ['edit' => true]);
 
-        // A name not found is answered as before, with nothing besides.
+        // A name not found is answered with nothing besides.
         $this->getJson('/plexus/api/knowledge/nothing-here')->assertNotFound()->assertExactJson(['message' => 'Not found.']);
     }
 
@@ -534,8 +534,6 @@ class KnowledgeEndpointTest extends TestCase
         $this->assertSame('Now described.', $base->fresh()->description);
         $this->assertSame('changed', KnowledgeDocument::query()->where('name', 'a.txt')->value('text'));
     }
-
-    // Gaps the first review found.
 
     public function test_the_joins_select_only_the_columns_the_answers_need(): void
     {
@@ -624,9 +622,8 @@ class KnowledgeEndpointTest extends TestCase
 
     /**
      * A held copy is counted under a base when the library lists a base of its name and the copy is the library's
-     * (Version::fromLibrary()): the name rule is not asked of a held copy's name, only of a name that is looked up by an
-     * address, so a name of digits (an integer key in PHP) and a name that breaks the rule are counted like any other,
-     * when a row of such a name is in the library, and passed over when none is.
+     * (Version::fromLibrary()). The name rule applies only to a name looked up by an address, so a name of digits or
+     * one that breaks the rule is counted when the library has a row of it, and passed over if not.
      */
     public function test_a_held_copy_under_the_key_zero_or_a_name_that_breaks_the_rule_is_counted_when_the_library_lists_it_and_passed_over_when_it_does_not(): void
     {

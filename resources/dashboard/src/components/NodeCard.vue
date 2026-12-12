@@ -7,10 +7,9 @@ import { CARD_BORDER, CARD_HEADER, CARD_LINE, CARD_PORT_ROW, CARD_PORTS_PADDING,
 import type { GraphNode } from '../types'
 
 /**
- * `chosen`: the node is among the page's choice, of one node or of several; its card is ringed. `nodeOf`: the drawing's node
- * of an id, so that a dragged port knows what the card under the pointer is. `refused`: a port is dragged over the card and
- * cannot be connected to it; the card is greyed, its edge dashed, and the sign of refusal stands where the line would end.
- * `dragged`: the handle id of this card's port being dragged, else null; its handle is filled and its name set in the accent.
+ * `chosen`: the node is in the page's choice; its card is ringed. `nodeOf`: the drawing's node of an id, for a dragged
+ * port. `refused`: a dragged port cannot connect here; the card is greyed with a sign of refusal. `dragged`: the handle
+ * id of this card's port being dragged, else null.
  */
 const props = defineProps<{
   node: GraphNode
@@ -24,9 +23,8 @@ const props = defineProps<{
 }>()
 
 /**
- * A port dragged and let go on a trigger, or on its own card, connects nothing (dropOn()). This is the handle's own check,
- * used where a drag starts; a check on the whole flow would also be applied to every stored edge, and so refuse to draw one
- * that leads to a trigger or to its own node.
+ * A port dragged and let go on a trigger, or on its own card, connects nothing (dropOn()). This check is the
+ * handle's own: a check on the whole flow would also refuse to draw a stored edge to a trigger or to its own node.
  */
 function takes(connection: { source: string; target: string }): boolean {
   const target = props.nodeOf(connection.target)

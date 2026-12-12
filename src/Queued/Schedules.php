@@ -23,12 +23,9 @@ class Schedules
     }
 
     /**
-     * The key of the entry's minute as the entry's own clock reads it: `schedule:{name}:{Y-m-d\TH:i}`, so the repeated
-     * hour's one local minute is one key and a time of day runs once. When the expression's hours field (the second of
-     * its five) is `*` or begins with `*` and a slash, the entry goes straight through the repeated hour, as cron does,
-     * and the key carries the entry's offset at that instant after the minute: `schedule:{name}:{Y-m-d\TH:iP}`. A list
-     * or a range of hours is a time of day, not a wildcard. A name of 64 makes a key of 96 characters at the most,
-     * inside the 191 of a request key. Throws what PHP throws for a timezone it does not know.
+     * The key of the entry's minute by its own clock, so the repeated hour's one local minute is one key. When the
+     * hours field is `*` or `*` with a step, the entry runs through the repeated hour as cron does and the key adds
+     * the offset. A name of 64 makes a key of at most 96 characters, inside the 191 of a request key.
      */
     public static function key(string $name, \DateTimeInterface $now, string $timezone, string $cron): string
     {
@@ -39,12 +36,9 @@ class Schedules
     }
 
     /**
-     * Whether the entry is due in the minute of $now, by the clock of its own timezone. An entry that is not on is not
-     * due, before anything else of it is read. After the library says yes the entry is due only when the expression
-     * also holds read plainly on the entry's own clock, or when that clock has just gone forward (the skipped hour's
-     * entry, an hour late): the library alone calls an entry of the hour after the repeated one due twice on the day
-     * the clocks go back. Throws what the library throws for an expression it refuses and what PHP throws for a
-     * timezone it does not know.
+     * Whether the entry is due in the minute of $now, by its own clock. After the library says yes the expression must
+     * also hold read plainly on the entry's clock, or the clock must have just gone forward (the skipped hour's
+     * entry, an hour late): the library alone calls the hour after the repeated one due twice when clocks go back.
      */
     public static function due(array $entry, \DateTimeInterface $now): bool
     {

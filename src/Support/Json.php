@@ -5,11 +5,9 @@ namespace NeuroMomentum\Plexus\Support;
 final class Json
 {
     /**
-     * The value with a stdClass in place of each empty array found at one of the paths, so that it encodes as {} where
-     * it would encode as []. A path is dot-separated segments: "$" alone is the value itself, "*" is any one key or list
-     * index, and a path matches a position exactly, with the same number of segments. Only arrays are walked: an object
-     * the caller gave is returned as it is, never entered or changed. Only an array that is exactly [] is replaced; every
-     * other value comes back identical and no key changes its place.
+     * The value with a stdClass for each empty array at one of the paths, so it encodes as {} not []. A path is
+     * dot-separated segments: "$" is the value itself, "*" any one key or index; it matches exactly. Only arrays are
+     * walked and only [] is replaced; an object the caller gave is returned as it is.
      *
      * @param  list<string>  $paths
      */

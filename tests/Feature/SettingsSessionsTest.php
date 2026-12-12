@@ -11,15 +11,9 @@ use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * A settings write against another process that holds a row of the catalog, commits a change of it and lets go while
- * the write waits. The process does not take the `settings` name, as a host's own code or a console would not. Without
- * RefreshDatabase, whose transaction nothing else could see into: the rows are committed, and the schema is migrated
- * afresh and emptied after.
- *
- * The mutation this test names is caught on a server where a read after the wait sees the latest committed row, as
- * MariaDB 11.4 and MySQL 8.4 do. On MariaDB with `innodb_snapshot_isolation=ON` (its default from 11.6) the unlocked
- * write fails with "Record has changed since last read", Laravel retries it, and the retry reads afresh: the stale
- * stamp would be seen there.
+ * A settings write while another process, without the `settings` name, holds a catalog row and commits a change. No
+ * RefreshDatabase: the rows are committed. The mutation is caught on MariaDB 11.4 and MySQL 8.4. With
+ * `innodb_snapshot_isolation=ON` (the default from MariaDB 11.6) the retry reads afresh and sees the stale stamp.
  */
 class SettingsSessionsTest extends TestCase
 {

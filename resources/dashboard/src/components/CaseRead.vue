@@ -5,9 +5,8 @@ import { CASES } from '../cases/page'
 import type { CaseData } from '../types'
 
 /**
- * A case read-only, for one who may read the set but not change it, and for a case of a set that no longer reads here:
- * its id and group, its turns, what the person answers when it says so, its checks with their options, and its good and
- * bad examples with what else their output holds. The same parts the form shows, in the same order, as text.
+ * A case read-only, for one who may read the set but not change it, and for a case of a set that cannot be read here:
+ * the same parts the form shows, in the same order, as text.
  */
 const props = defineProps<{ read: CaseData }>()
 

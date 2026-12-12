@@ -188,7 +188,7 @@ class AdmissionTest extends TestCase
 
     /**
      * What the site reads of the returned run: its status, failure, output and cost. The split of run() into the row
-     * and the play changes nothing of the run that is returned (ruled after the site's word). A pin.
+     * and the play changes none of it. A pin.
      */
     public function test_run_returns_the_ended_run_as_before_the_split(): void
     {

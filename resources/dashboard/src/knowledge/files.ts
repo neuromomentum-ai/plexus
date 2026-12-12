@@ -1,7 +1,7 @@
 /**
  * What a file is to the library, read in the browser as the server will store it (`KnowledgeLibrary::text()` and
- * `problemsOfDocument()`): a leading byte-order mark dropped, line endings made Unix ones, and only then counted, in UTF-8
- * bytes. A file is read once, here, for "Fill from a file" and for the upload alike; the server asks all of it again.
+ * `problemsOfDocument()`): a leading byte-order mark dropped, line endings made Unix ones, and only then counted, in
+ * UTF-8 bytes. Read once, here, for "Fill from a file" and the upload alike; the server asks it again.
  */
 
 import { LINE } from '../limits'
@@ -129,9 +129,9 @@ export async function readFile(file: ReadableFile): Promise<{ name: string; size
 }
 
 /**
- * What each file of a list is refused for, weighed together against the names the base holds: its own reason first, else the
- * base has a document of its name, else another file listed bears it (said of each of them). A name is trimmed as PHP trims it
- * and compared by its characters, as the server compares: `A.txt` and `a.txt` are two, and so are two forms of one letter.
+ * What each file of a list is refused for: its own reason first, else the base has a document of its name, else another
+ * file listed bears it (said of each). A name is trimmed as PHP trims it and compared by its characters, as the server
+ * does: `A.txt` and `a.txt` are two, and so are two forms of one letter.
  */
 export function refusalsOfFiles(files: readonly { name: string; refusal: FileRefusal | null }[], held: readonly string[]): (FileRefusal | null)[] {
   const taken = new Set(held)

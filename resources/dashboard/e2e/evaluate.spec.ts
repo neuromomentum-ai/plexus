@@ -1335,10 +1335,9 @@ test("answered: a stop of one evaluation, answered after the page moved to anoth
 })
 
 /**
- * `limited` answered as being played until the page sends its stop, and as ended by a stop after it; the stop's own
- * answer is held until `release` and then given by `answerStop`. A poll's read is made while the stop is out, finds the
- * evaluation ended and has been applied when this returns; every text the page's status line comes to hold is recorded,
- * and `said()` gives them.
+ * `limited` answered as played until the page sends its stop, and as ended after it; the stop's own answer is held
+ * until `release`, then given by `answerStop`. Returns when a poll has found the evaluation ended and the page has
+ * applied it; `said()` gives every text the status line held.
  */
 async function stopInFlight(
   page: Page,

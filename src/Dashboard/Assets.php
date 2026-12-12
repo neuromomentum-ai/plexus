@@ -45,7 +45,7 @@ class Assets
     }
 
     /**
-     * Makes the published directory a copy of the built one, so a file the built one no longer holds is gone.
+     * Makes the published directory a copy of the built one, so a file the built one lacks is gone.
      * The manifest goes first and comes back last: until then the directory is not published, never half current.
      */
     public function publish(): void

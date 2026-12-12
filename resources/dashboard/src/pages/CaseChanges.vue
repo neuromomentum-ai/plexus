@@ -14,10 +14,9 @@ import { useResource } from '../resource'
 import type { CaseBefore, CaseChangesPage, FlowShown } from '../types'
 
 /**
- * The changes of a flow's cases, G6, at `/flows/:slug/case-changes`: every save, newest first, fifty to a page, each with
- * when, by whom and through what, and a table of what was and became in words, with the set's hash before and after.
- * "Show the case as it was" opens the set as it stood before a change, read-only, at `?change=<id>`. The page is in the
- * address (`?page=2`), so a reload or a shared link shows the same changes.
+ * The changes of a flow's cases, at `/flows/:slug/case-changes`: every save, newest first, fifty to a page, with the
+ * set's hash before and after. "Show the case as it was" opens the set before a change, read-only, at `?change=<id>`.
+ * The page is in the address (`?page=2`).
  */
 const props = defineProps<{ slug: string }>()
 
@@ -60,7 +59,6 @@ const headingClass = 'm-0 text-base font-semibold leading-6'
 </script>
 
 <template>
-  <!-- The changes keep to G6's measure (1120 px) from the frame's left edge. -->
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">

@@ -307,9 +307,9 @@ export function keptWords(names: readonly string[] | null | undefined): string |
 }
 
 /**
- * What a version's card and its canvas say of the skills it holds: their names, then those whose copy differs from the
- * library's (its description, instructions or tools), then those the library lists and cannot use (the skill it would
- * give has a problem), then those the library no longer has, the last three as warnings; nothing of a version that holds none.
+ * What a version's card and its canvas say of the skills it holds: their names, then as warnings those whose copy
+ * differs from the library's (its description, instructions or tools), those the library lists and cannot use, and
+ * those it does not have; nothing of a version that holds none.
  */
 export function heldSkillsLines(held: readonly { name: string; library: string }[] | null | undefined): { text: string; warn: boolean }[] {
   if (held === null || held === undefined || held.length === 0) {

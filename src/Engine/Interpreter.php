@@ -57,7 +57,7 @@ class Interpreter
     }
 
     /**
-     * Stores a run's row, `running`, as run() stores it, and plays nothing: the first half of run().
+     * Stores a run's row as `running` and plays nothing: the first half of run().
      *
      * @throws \InvalidArgumentException as run() does, before anything is stored
      */
@@ -79,7 +79,7 @@ class Interpreter
         ]);
     }
 
-    /** Plays a row begin() stored, as run() plays its own: the second half of run(). The run's duration counts from here. */
+    /** The second half of run(): plays a row begin() stored. The run's duration counts from here. */
     public function proceed(Run $run, Version $version, array $input, ?Thread $thread = null, ?float $deadline = null, bool $budgeted = false): Run
     {
         $this->execute($run, $version, $input, $thread, $deadline, $budgeted, hrtime(true), false);
@@ -88,9 +88,9 @@ class Interpreter
     }
 
     /**
-     * Plays a stored row its caller has taken as running, with the row's input and no thread. The ending is written
-     * by Run::close() only over a row still running: true when that write ended the row. False when the row was found
-     * closed (by failed(), by plexus:prune), when only the steps are stored, or when the run stopped at a wait.
+     * Plays a stored row its caller has taken as running, with the row's input and no thread. The ending is written by
+     * Run::close() only over a row still running: true when it was. False when the run stopped at a wait, or when the
+     * row was found closed (by a job's failed(), by plexus:prune), and then only the steps are stored.
      */
     public function play(Run $run, ?float $deadline = null, bool $budgeted = false): bool
     {
@@ -100,9 +100,8 @@ class Interpreter
     }
 
     /**
-     * The first play of run() and play(): from the version's trigger, with a context of the input alone, through the
-     * loop walk() shares with resume(). $stored is a stored row's play: its ending is written over a row still running,
-     * where run() ends its own row unconditionally. Answers whether the ending was written: false for a run that waits.
+     * The first play of run() and play(), through the loop walk() shares with resume(). $stored: the ending is written
+     * only over a row still running, where run() ends its own row unconditionally. False for a run that waits.
      */
     private function execute(Run $run, ?Version $version, array $input, ?Thread $thread, ?float $deadline, bool $budgeted, int $started, bool $stored, ?CaseAnswers $answers = null): bool
     {
@@ -208,7 +207,7 @@ class Interpreter
         } catch (\Throwable $error) {
             $message = $error::class.': '.$error->getMessage();
             // A waiting step still open faulted before its completion was written: closed as failed, so a failed run
-            // holds no open step, and as stored, not with what a completion that failed gave its model.
+            // holds no open step. Closed by query: $step may still hold what a completion that failed gave it.
             $this->closeWaitingStep($wait, $message, RunFailure::NODE, self::since($stepStarted));
             // The fault may have come before the snapshot was cleared, or from its clearing.
             try {
@@ -251,9 +250,9 @@ class Interpreter
     }
 
     /**
-     * Clears the wait's snapshot once its run no longer waits, whether it goes on or not, and with plexus.redact_steps
-     * on puts its `shown` through the chain a step's error goes through: the text shown is read as written only while
-     * the run waits. One conditional update over a wait that still holds its snapshot, so the text is redacted once.
+     * Clears the wait's snapshot when its run stops waiting, and with plexus.redact_steps on redacts its `shown`: the
+     * text is read as written only while the run waits. One conditional update over a wait that still holds its
+     * snapshot, so the text is redacted once.
      *
      * @internal for the package's own endings of a run that waits or was taken on after a wait.
      */
@@ -479,8 +478,7 @@ class Interpreter
 
     /**
      * An evaluation's wait, answered at once: `passed` for a time, the case's next answer for a person; nothing of it
-     * is stored. Answers the outcome of resume(), its step completed with what both calls spent; or, the run failed
-     * there and its step closed as a failed step is, whether its ending was written, as fail() answers.
+     * is stored. Returns the outcome of resume(), or, when the run failed there, whether its ending was written.
      *
      * @param  list<float>  $costs
      */
@@ -541,7 +539,7 @@ class Interpreter
         ], $stored);
     }
 
-    /** How an ending is written: over a row still running when the row is a stored one's, unconditionally when run() made it. */
+    /** Writes an ending over a row still running for a stored row, unconditionally for one run() made. */
     private function end(Run $run, array $ending, bool $stored): bool
     {
         if ($stored) {
@@ -554,12 +552,9 @@ class Interpreter
     }
 
     /**
-     * What a step stores of what its node was given, and of its error when it has one. With plexus.redact_steps off
-     * (the default) both are kept exactly as they are. On, every string of the input, at any depth, and the error go
-     * through the bound Redactor, save a message's `role` and `loaded`, which Plexus writes itself; keys and values that
-     * are not text are kept, and an object is taken as it would be stored (its JSON, a whole float's fraction kept). A redactor that throws is reported and fails no run: the step then keeps no input, and its
-     * error is masked by the PatternRedactor, or kept as null if that throws too. The run's own columns are never
-     * redacted here.
+     * What a step stores of its input and error. With plexus.redact_steps on, every string of both goes through the
+     * bound Redactor; the run's own columns, its error too, are never redacted. A Redactor that throws fails no run:
+     * the step keeps no input, and its error is masked by the PatternRedactor, or null if that throws too.
      *
      * @return array{input: ?array, error?: ?string}
      */
@@ -593,9 +588,8 @@ class Interpreter
     private const OWN_MESSAGE_KEYS = ['role', 'loaded'];
 
     /**
-     * Every string of $value, at any depth, through $redactor; keys and other values kept, an object taken as its JSON.
-     * The entries of a `messages` list are messages: their `role` and `loaded` are kept as they are, so the run page
-     * still reads the skills an agent kept, whatever the redactor rewrites.
+     * Every string of $value, at any depth, through $redactor; an object is taken as its JSON. The entries of a
+     * `messages` list keep their `role` and `loaded`, which the run page reads whatever the redactor rewrites.
      */
     private static function redacted(array $value, Redactor $redactor, bool $message = false): array
     {
@@ -631,8 +625,6 @@ class Interpreter
     }
 
     /**
-     * The step's usage columns, and its cost added to the run's.
-     *
      * @param  list<float>  $costs
      */
     private function spent(?Usage $usage, array &$costs): array
@@ -654,9 +646,8 @@ class Interpreter
     }
 
     /**
-     * What a step completed after its wait stores of what Waits::resume() spent: nothing when it spent nothing, else its
-     * tokens and cost added to the step's, with its provider and model. The step has no cost when the call before the
-     * wait or this one had no price, so that the sum of the steps' costs is known to be short.
+     * What a step completed after its wait stores of what Waits::resume() spent: nothing when it spent nothing; else
+     * this call's tokens and cost added to the step's, and its cost added to the run's.
      *
      * @param  list<float>  $costs
      */

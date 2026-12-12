@@ -16,7 +16,7 @@ export interface ModalOptions {
   escape?: (event: Event) => void
   /** Run as the dialog closes for good, before `shown` is false and the focus is given back: what an opening must not outlive. */
   closing?: () => void
-  /** The dialog closed for good and what opened it is no longer in the page. */
+  /** The dialog closed for good and what opened it has left the page. */
   gone?: () => void
 }
 

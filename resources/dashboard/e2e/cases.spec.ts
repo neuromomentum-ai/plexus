@@ -1,9 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Request, type Route } from '@playwright/test'
 
-// A flow's cases, as the mockups of row G draw them: the box "Its cases" on the flow's page, the cases' page (G1, G5 at a
-// phone's width), a case read, edited and tried (G2), the set's runs, groups and judge (G3), a save refused (G4) and the
-// changes of the cases (G6). They read the demo's flow `cased` (workbench/database/seeders/DemoSeeder.php), which no
+// A flow's cases: the box "Its cases" on the flow's page, the cases' page (at a
+// phone's width too), a case read, edited and tried, the set's runs, groups and judge, a save refused and the
+// changes of the cases. They read the demo's flow `cased` (workbench/database/seeders/DemoSeeder.php), which no
 // other test names: four cases in two groups, each played five times, a judge, and the two changes that led there. The
 // states the demo has no row for (a reader who may export but not change, no set, a set that no longer reads here, a
 // check that threw, a stale save, a session ended, a second page of changes) are the real answer changed, or a made

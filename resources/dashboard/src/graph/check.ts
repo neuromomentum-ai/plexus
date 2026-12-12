@@ -10,9 +10,9 @@ export type CheckState = 'idle' | 'checking' | 'checked' | 'ended' | 'refused' |
 export const CHECK_DELAY = 400
 
 /**
- * The graph with what the check answered about each node: its problems, ports, what it reads, whether its type is known,
- * whether it is a trigger and whether it calls a model. A node's config is never taken from the answer, since the person may have
- * typed more since the graph was sent; a node the answer does not hold keeps what it had; the edges are as they were.
+ * The graph with what the check answered about each node. A node's config is never taken from the answer, since the
+ * person may have typed more since the graph was sent; a node the answer does not hold keeps what it had; the edges are
+ * as they were.
  */
 export function withChecked(graph: Graph, answer: GraphCheck): Graph {
   const answered = new Map(answer.graph.nodes.map((node) => [node.id, node]))

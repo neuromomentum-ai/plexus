@@ -57,7 +57,7 @@ describe('NodeId', () => {
   })
 
   it('names no reason while the id differs, and renames', async () => {
-    // A pin: the renaming and the absence of a reason held before this task; it keeps the reason's paragraph drawn only while the id is the node's own.
+    // A pin: the reason's paragraph is drawn only while the id is the node's own.
     const rename = vi.fn(() => null)
     const root = mounted(rename)
     await typed(root, 'writer')

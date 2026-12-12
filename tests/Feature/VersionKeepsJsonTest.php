@@ -17,7 +17,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 /**
  * A version keeps its empty maps as objects (a node's `config` in the graph, the knowledge, the host, the layout and the
  * mark's `gate.groups`; the skills are stored only when the version holds one) and a whole float's fraction only in its
- * layout and its mark; the four columns its hash covers store a whole float as an integer, as they always did.
+ * layout and its mark; the four columns its hash covers store a whole float as an integer.
  */
 class VersionKeepsJsonTest extends TestCase
 {
@@ -96,10 +96,9 @@ class VersionKeepsJsonTest extends TestCase
     }
 
     /**
-     * The row as an earlier release wrote it, past the cast: each JSON column the row holds is decoded as arrays and
-     * encoded again by plain json_encode with no flag, which is what Eloquent's `array` cast did (Json::encode() with the
-     * flags getJsonCastFlags() gave: none). So every empty map becomes [] and a whole float loses its fraction, and a
-     * column that holds content keeps its content (a string value holding "{}" is not touched, as a text replace would).
+     * The row in the older form, past the cast: each JSON column is decoded as arrays and encoded by plain json_encode
+     * with no flag, as Eloquent's `array` cast did. Every empty map becomes [] and a whole float loses its fraction; a
+     * string value holding "{}" is left alone, as a text replace would not.
      */
     private function writeAsEarlier(Version $version): void
     {
@@ -234,12 +233,9 @@ class VersionKeepsJsonTest extends TestCase
     }
 
     /**
-     * Measured on MySQL 8.4: its JSON type compares 100 and 100.0 as equal, and it writes a row only when a value in it
-     * changes. A save of a layout whose only difference is a number's type is sent (the model sees it as dirty); in the
-     * second of the version's last write it changes no row, the stored number keeps its old type, and every such save
-     * from a freshly read model is sent again. A save that changes another value of the layout, or one that writes a new
-     * `updated_at` (a save from code in a later second; the dashboard's saves of a layout keep the version's date), writes
-     * the row, and the numbers in it take the type given. The clock stands still here.
+     * On MySQL 8.4 the JSON type compares 100 and 100.0 as equal, and a row is written only when a value changes. A
+     * layout save differing only in a number's type changes no row in the second of the version's last write. Another
+     * changed value, or a new `updated_at` (code in a later second; the dashboard keeps it), writes the type given.
      */
     public function test_on_real_mysql_a_layout_saved_with_a_change_of_type_alone_takes_only_when_the_row_changes_otherwise()
     {
@@ -379,7 +375,7 @@ class VersionKeepsJsonTest extends TestCase
             $this->assertSame($text, $this->text($version, 'graph'));
         }
 
-        // And over a row an earlier release wrote (an empty config stored [] where it is now {}): the same graph is no change.
+        // And over a row stored in the older form (an empty config as []): the same graph is no change.
         $this->writeAsEarlier($version);
         $text = $this->text($version, 'graph');
 

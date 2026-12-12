@@ -18,13 +18,9 @@ export const NARROW = '(max-width: 767.98px)'
 export const WIDE = '(min-width: 64rem)'
 
 /**
- * Where the flow stands, from the version's side, and of the active version, when the evaluation its state follows
- * failed (an overrule withdrawn, a new play), that it answers all the same: on its own canvas and on another version's
- * alike, since the flow's card leads to the latest version's canvas, not the active one's. Then, of a version whose
- * evaluation passed with plays a person overruled, how many: the canvas, like the cards, never says a pass without
- * saying what it stands on. The pass is named as this version's, since the sentences before may be of another version.
- * Then, of this version's documents: those behind their source, then those whose source cannot be read here. Last, the
- * skills it holds, and those whose copy has changed in the library since or that it no longer has.
+ * Where the flow stands from the version's side: the active version's failed evaluation, the overrules a pass stands
+ * on (a pass is never said without them), then this version's documents behind or unreadable and its skills whose
+ * copy has changed in the library or is gone from it.
  */
 export function standing(
   version: {
@@ -51,7 +47,7 @@ export function standing(
 /**
  * What the page does when a save has been answered: `go` to the new version; `stay` when the graph was edited after it
  * was sent (those edits are not in the version, and must not be dropped by leaving); `none` when no version was made or
- * the reader is no longer on the page.
+ * the reader has left the page.
  */
 export function afterSave(saved: { created: boolean; sent: object | null; current: object | null; here: boolean }): 'go' | 'stay' | 'none' {
   if (!saved.created || !saved.here) {
@@ -166,7 +162,6 @@ export function markInvalid(held: ReadonlyMap<string, ReadonlySet<string>>, node
   return next
 }
 
-/** Whether any field of any node holds what cannot be sent. */
 export function anyInvalid(held: ReadonlyMap<string, ReadonlySet<string>>): boolean {
   return held.size > 0
 }
@@ -289,7 +284,6 @@ export function firstSelected(nodes: readonly GraphNode[]): string | null {
   return ids(nodes.filter((node) => node.trigger === true))[0] ?? ids(nodes)[0] ?? null
 }
 
-/** An option of the version picker. */
 export function versionOption(version: { number: number; state: string; hash: string | null }): string {
   const hash = shortHash(version.hash)
 

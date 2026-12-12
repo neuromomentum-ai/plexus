@@ -34,7 +34,6 @@ export function landing(last: string | null, chosen: readonly string[], order: r
   return chosen.find((id) => order.includes(id)) ?? order[0] ?? null
 }
 
-/** The card the focus goes to when the one that had it leaves the graph: the one that followed it, else the one before. */
 /**
  * The card the focus goes to when several leave the graph: the first of what is left that followed the first lost one
  * along `before`, else the last of what is left before it, else the first of what is left.

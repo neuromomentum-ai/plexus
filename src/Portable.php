@@ -28,13 +28,9 @@ class Portable
     public function __construct(private readonly Registry $registry) {}
 
     /**
-     * The hash a flow file carries: its behaviour-form graph and its knowledge, and nothing of the
-     * installation, so a file imports on any host. A version's own hash adds the host's components.
-     *
-     * A file that carries cases or an evaluation covers them too, so neither can be edited behind the hash's back;
-     * one that carries neither is hashed over its graph and knowledge alone, as files always were. The keys are sorted
-     * by bytes (Canonical); a file written before that, whose content holds two numeric keys at one level, carries
-     * another hash, which import also accepts (see legacyHash()).
+     * The hash a flow file carries: its graph, knowledge, and cases or evaluation when it has them, nothing of the
+     * installation, so a file imports on any host. A version's own hash adds the host's components. Keys sort by bytes
+     * (Canonical); import also accepts the PHP-default key order's hash (see legacyHash()).
      *
      * @param  array  $graph  the behaviour form, Graph::toArray()
      * @param  array|null  $cases  the case set as the file carries it
@@ -47,14 +43,9 @@ class Portable
     }
 
     /**
-     * The hash a file exported before byte order carries, taken as the code before it took it on import: the graph's
-     * behaviour form built from the file's own order (nodes by id, edges sorted, each config as the file gives it) and
-     * sorted as Graph::toArray() sorted it then, then the whole as Canonical::json() sorted it then, both with ksort()'s
-     * default, which orders two numeric keys ("9" and "10", "2e1" and "1e3") as numbers. That order is not total (a
-     * cycle: "2e1" before "1e3" as numbers, "1e3" before "1f" before "2e1" as text; a tie: "0e2" and "0e1" are equal),
-     * so where a level holds such keys the result depends on the order sorted from: it is sorted from the file's own,
-     * never from the graph's byte order. It differs from hash() only where a level holds two numeric keys; import
-     * accepts either, and nothing else is checked against it.
+     * The hash of a file exported with ksort()'s default key order, which sorts numeric keys ("9", "10") as numbers.
+     * That order has cycles ("2e1" < "1e3" < "1f" < "2e1"), so sort from the file's own order, nodes(), never from
+     * toArray()'s byte order. It differs from hash() only where a level holds two numeric keys.
      */
     private static function legacyHash(Graph $graph, array $knowledge, ?array $cases, ?array $evaluation, array $skills): string
     {
@@ -78,7 +69,7 @@ class Portable
 
     /**
      * @throws InvalidGraph with every problem of the file; nothing is stored then
-     * @throws InvalidCases when the file carries an evaluation and the cases the flow holds here no longer validate
+     * @throws InvalidCases when the file carries an evaluation and the cases the flow holds here do not validate
      */
     public function import(array $file): Version
     {
@@ -86,17 +77,14 @@ class Portable
     }
 
     /**
-     * Like import(), and also the one line that says why the file's evaluation did not count: null when the file
-     * carried none, or when it counted, or when the version had already passed here. And a note for each setting that
-     * reads a node the file's graph does not hold, as `<node id> reads nodes.<id>.<rest>, and the graph has no node
-     * <id>.`, in the file's node order: such a file is imported as it is, and an empty list says it has none. Then,
-     * of a flow that already exists here, a note that the file's settings, and one that the file's cases, differ
-     * from the flow's and were not taken (a flow keeps its own; only the import that makes it takes them).
+     * Like import(), and the one line saying why the file's evaluation did not count (null: none carried, or it
+     * counted). Then a note for each setting reading a node the graph lacks, and for an existing flow one that the
+     * file's settings, and one that the file's cases, differ and were not taken.
      *
      * @return array{0: Version, 1: ?string, 2: list<string>}
      *
      * @throws InvalidGraph with every problem of the file; nothing is stored then
-     * @throws InvalidCases when the file carries an evaluation and the cases the flow holds here no longer validate
+     * @throws InvalidCases when the file carries an evaluation and the cases the flow holds here do not validate
      */
     public function importReport(array $file): array
     {
@@ -106,20 +94,14 @@ class Portable
     }
 
     /**
-     * Like importReport(), and a fourth item: whether this call made the flow. With `$carry` false the file's
-     * evaluation is checked as ever (that it is an object, and the hash over it) and never stored, so no version is
-     * marked passed by it: the second item is then the sentence that says it was not taken, when the file holds one
-     * (of a version already passed here, that it is), and null otherwise. `$author` is the author of a version this call makes; one the flow held keeps its own.
-     * The notes of the settings and of the cases come after those of the readings, the settings first.
-     *
-     * A carried evaluation that counts marks its version after the import's transaction commits: until then it counts
-     * for no other settle. The mark is settled before this call returns; if settling it fails, the import is kept and
-     * the exception is let out: a later settle, an activation among them, marks it.
+     * Like importReport(), and a fourth item: whether this call made the flow. With `$carry` false the evaluation is
+     * not stored, and the second item says so. One that counts marks its version after the commit; if the marking
+     * fails, the import is kept, the exception is let out, and a later settle, an activation among them, marks it.
      *
      * @return array{0: Version, 1: ?string, 2: list<string>, 3: bool}
      *
      * @throws InvalidGraph with every problem of the file; nothing is stored then
-     * @throws InvalidCases when the file carries an evaluation and the cases the flow holds here no longer validate
+     * @throws InvalidCases when the file carries an evaluation and the cases the flow holds here do not validate
      */
     public function importWith(array $file, bool $carry = true, ?string $author = null): array
     {
@@ -376,11 +358,9 @@ class Portable
     }
 
     /**
-     * Makes a carried evaluation count here, or says why it does not. Nothing in the file is believed: the gate is
-     * computed again from the carried results and the cases stored here, and the one rule that marks a version
-     * passed decides. A carried time well in the future is refused, one a little ahead is stored as now, and a pass
-     * is refused when a counting failure held here is of the same second or later. When it does not count, no row is left behind and the version stays a
-     * draft.
+     * Makes a carried evaluation count here, or says why not. Nothing in the file is believed: the gate is computed
+     * again. A time well in the future is refused, one a little ahead is stored as now, and a pass is refused when a
+     * counting failure here is of the same second or later.
      */
     private function carry(array $carried, Flow $flow, Version $version): ?string
     {
@@ -433,7 +413,7 @@ class Portable
             'status' => EvaluationStatus::FAILED,
             'runs' => $carried['runs'],
             'cost_usd' => (float) ($carried['cost_usd'] ?? 0),
-            // A file from before the flag says nothing of prices: read as whole, as it was then.
+            // A file without the flag says nothing of prices: read as whole.
             'cost_partial' => $carried['cost_partial'] ?? false,
             'imported' => true,
             'started_at' => $when,
@@ -579,10 +559,9 @@ class Portable
     }
 
     /**
-     * Whether a carried time is an ISO 8601 date-time, as an export writes it: a date, a time and an offset, and
-     * a date that exists. Anything a parser would also take ("tomorrow", a date alone) is not one, and neither is a
-     * time a timestamp column cannot hold: MySQL's and MariaDB's hold 1970-01-01 00:00:01 to 2038-01-19 03:14:07
-     * UTC, and a time outside is named as malformed here rather than raised by the database.
+     * Whether a carried time is an ISO 8601 date-time as an export writes it, with a date that exists. A date alone is
+     * not one, nor is a time a timestamp column cannot hold (MySQL and MariaDB: 1970-01-01 00:00:01 to 2038-01-19
+     * 03:14:07 UTC): it is named malformed here, not raised by the database.
      */
     private static function parses(string $time): bool
     {
@@ -616,10 +595,9 @@ class Portable
     }
 
     /**
-     * Documents given in the file are kept as they are (an export names its source but carries what it held);
-     * a source alone is read once, here, so the version holds the words it will be run with. An entry that holds the
-     * key `library` (true, and no source beside it) is the library's: its documents when it carries them, as any
-     * carried base's, and the library's own when it carries none. An entry without the key never reaches the library.
+     * Documents given in the file are kept as they are; a source alone is read once, here, so the version holds the
+     * words it will run with. An entry with the key `library` (true, no source beside it) is the library's: its
+     * documents when it carries them, else the library's own. An entry without the key never reaches the library.
      *
      * @param  list<string>  $problems
      * @return array<string, array>
@@ -729,10 +707,9 @@ class Portable
     }
 
     /**
-     * The skills the version will hold: the copies the file carries, never replaced, and for each name a node lists
-     * that the file does not carry, the library's, read once ({@see Version::copiesFor()}). A carried skill no agent
-     * names, one in neither place, and what {@see Version::heldSkillProblems()} answers of a held skill are problems,
-     * each said as a node's unknown knowledge is. A graph that names no skill never reads the library.
+     * The skills the version will hold: the file's copies, never replaced, and the library's for each name a node lists
+     * that the file lacks ({@see Version::copiesFor()}). A carried skill no agent names, one in neither place, or one
+     * {@see Version::heldSkillProblems()} faults is a problem. A graph naming no skill never reads the library.
      *
      * @param  array<string, array>  $carried  the sound copies the file carries
      * @param  list<string>  $given  every name the file carries, sound or not: none of them is looked for in the library

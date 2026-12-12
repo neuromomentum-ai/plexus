@@ -8,11 +8,9 @@ use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
- * The table of the copies each version holds of a skill or of a base of the library, one row a copy, by name: what the
- * library's pages read to say which versions hold a skill or a base, instead of every version's JSON. A row is made
- * from the JSON as stored, as those pages read it, and never throws on what a stored version holds: an odd shape gives
- * the row the pages counted, or none. A digest stands for the copy's text, so two copies are compared by it as
- * {@see SkillResource::same()} and {@see Sources::same()} compare them.
+ * The table of the copies each version holds of a library skill or base, one row a copy, by name: what the library's
+ * pages read to say which versions hold one. A row is made from the JSON as stored and never throws: an odd shape
+ * gives the row the pages counted, or none. The digest stands for the copy's text.
  */
 final class VersionCopies
 {
@@ -31,10 +29,9 @@ final class VersionCopies
     private const BATCH = 200;
 
     /**
-     * The rows of a version, from its `skills` and `knowledge` as stored: one a key of the skills
-     * {@see SkillResource::copiesOf()} reads, and one a key of the knowledge whose base is the library's
-     * ({@see Version::fromLibrary()}). JSON that does not decode holds none, and no row is made for a name that is
-     * empty, longer than 255 bytes (the column holds no more) or holds a NUL (PostgreSQL refuses one in text).
+     * The rows of a version from its `skills` and `knowledge` as stored: a skill key {@see SkillResource::copiesOf()}
+     * reads, and a knowledge key whose base is the library's. Undecodable JSON holds none; no row for a name that is
+     * empty, over 255 bytes (the column) or holds a NUL (PostgreSQL refuses it in text).
      *
      * @return list<array{version_id: int, kind: string, name: string, digest: ?string}>
      */
@@ -107,12 +104,9 @@ final class VersionCopies
     }
 
     /**
-     * Writes the table again from the versions as stored, {@see self::CHUNK} at a time by id, each chunk in its own
-     * transaction: its rows deleted, then written again. Then the rows whose version is gone are deleted, which a
-     * restore of the versions with the foreign-key checks off, or a table made without its foreign key, leaves behind:
-     * they are found by a read that locks nothing and then deleted by their ids, so a version being saved meanwhile is
-     * not made to wait on the whole table. `$progress` is told, after each chunk, how many versions were read so far. Unlike the migration's fill it catches
-     * nothing: the one who runs it sees the cause.
+     * Rewrites the table from the versions as stored, {@see self::CHUNK} at a time by id, each chunk in a transaction.
+     * Rows whose version is gone are then read without locks and deleted by id, so a version being saved does not wait
+     * on the whole table. `$progress` gets the versions read so far. Unlike the migration's fill it catches nothing.
      *
      * @return int how many versions got at least one row
      *

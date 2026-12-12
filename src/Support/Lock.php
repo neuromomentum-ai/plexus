@@ -8,14 +8,9 @@ use NeuroMomentum\Plexus\Exceptions\LockNotTaken;
 use Throwable;
 
 /**
- * A lock by name, held by the database server of Plexus's connection and needing no table: another session that asks
- * for the same name waits until it is let go. On MariaDB and MySQL it is the session's `GET_LOCK`, let go right after
- * the closure, inside a transaction or not; on PostgreSQL a transaction's advisory lock, let go when the transaction
- * it opens commits (inside a transaction of the host's, when that one does); on SQLite, which has one writer, and on
- * any other driver, none, as `lockForUpdate()` is none there. A lock not had within its seconds (PostgreSQL waits as
- * for a row) is reported, and the closure is run without it, as it was run before the lock was. So is a lock whose
- * statement throws (the exception is reported); a release that throws is reported and replaces neither the closure's
- * answer nor its exception.
+ * A lock by name held by the database server, with no table. MariaDB and MySQL: `GET_LOCK`, waited for $seconds, let go
+ * after the closure. PostgreSQL: an advisory lock, waited for without a bound, let go when the transaction (the host's,
+ * inside one) commits. Others: none. A lock not had, or whose statement throws, is reported; the closure runs anyway.
  */
 class Lock
 {

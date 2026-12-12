@@ -8,12 +8,9 @@ import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fie
 import { DIALOG_CLASS, useModal } from './modal'
 
 /**
- * The dialog that makes a webhook token and shows it once, in one `<dialog>` of two steps, so the focus never leaves it
- * between the name and the token. `open()` asks the name; the answer that makes the token is the only place it exists: it is
- * set in `token`, one `ref` of this component, shown in a `code` block and emptied on every closing, on `pagehide` and when
- * the component unmounts. It is never in a store, a prop, an emit (`made` carries the name), the address, `history.state`,
- * `localStorage`, `sessionStorage`, a console line or an error's message. While it is shown, Escape closes nothing and says
- * why, `I have it, close` is the one way out, and leaving the page asks first.
+ * The dialog that makes a webhook token and shows it once, in one `<dialog>` of two steps. The token exists only in
+ * `token`, one `ref` of this component: emptied on every closing, on `pagehide` and on unmount, and never put in a
+ * store, a prop, an emit, the address, `history.state`, web storage, a console line or an error message.
  */
 const props = defineProps<{ slug: string }>()
 const emit = defineEmits<{ made: [name: string]; failed: [] }>()

@@ -54,10 +54,9 @@ final class Graph
     }
 
     /**
-     * What is wrong with a graph, without an exception, whatever it is given: the problems fromArray words as
-     * "{id}: ...", by node id and without the prefix, and every other problem as worded. Both are empty exactly
-     * when fromArray would not throw (a type that throws on a config is, here, that node's problem). A node id made
-     * only of digits is an integer key, as PHP's arrays make it, so a caller casts the key to a string.
+     * What is wrong with a graph, without an exception: the per-node problems without the "{id}: " prefix, and the
+     * graph's own. Both are empty exactly when fromArray would not throw. A node id of digits only is an integer key,
+     * so a caller casts it to a string.
      *
      * @return array{nodes: array<int|string, list<string>>, graph: list<string>}
      */
@@ -76,14 +75,9 @@ final class Graph
     }
 
     /**
-     * The sentences for each node that reads, from the run, a node the graph does not hold (a rename or a delete leaves
-     * such a reading behind): `reads nodes.<id>.<rest>, and the graph has no node <id>`, one for each distinct path, in
-     * the order read, by the id of the node that reads (a node id made only of digits is an integer key, as check()
-     * answers). A path that does not begin `nodes.<id>`, or has no id, is not a reading of a node. A node is asked what
-     * it reads only when its type is registered and is a Node; a type that throws in reads() is skipped, so that
-     * the check never fails on a host's code; its readings are then not named (check() never calls reads()).
-     * Not part of check() or fromArray(): a stored version with such a reading is still read and run as it is. It never
-     * throws, whatever it is given.
+     * The sentences for each node that reads a node the graph does not hold (a rename or delete leaves such a
+     * reading), one per distinct path, by the reading node's id. A type that throws in reads() is skipped, so the
+     * check never fails on a host's code. Not part of check() or fromArray(): such a version still runs.
      *
      * @return array<int|string, list<string>>
      */
@@ -130,11 +124,9 @@ final class Graph
     }
 
     /**
-     * Every problem of a graph, each as the node it speaks of (or null: the graph's own) and the sentence without
-     * the node's id, in the order they are found; and what fromArray builds a graph from.
-     *
-     * Tolerant, as check() is, a type that throws on a config is that node's problem, and what a type answers that
-     * is not the list it should be is left out. Not tolerant, as fromArray is, whatever a type throws goes out.
+     * Every problem of a graph, each as its node (null: the graph's own) and the sentence without the node's id, and
+     * what fromArray() builds from. With $tolerant (check()) a type that throws is that node's problem, and an answer
+     * that is not a list is left out; without it (fromArray()) whatever a type throws goes out.
      *
      * @return array{problems: list<array{?string, string}>, nodes: array, layout: array, triggers: list<string>, edges: list<array>, callsModel: bool, uses: array}
      */

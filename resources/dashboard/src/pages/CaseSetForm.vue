@@ -19,11 +19,9 @@ import { useResource } from '../resource'
 import type { CasesAnswer, FlowShown } from '../types'
 
 /**
- * The runs, groups and judge of a flow's case set, G3, at `/flows/:slug/case-set`, saved together with the stamp the page
- * read. A group a case uses says so in place of its Remove button, and its name is not edited: a group is not renamed
- * here. A flow with no set yet is given its first case with them, in G2's fields, since a set is never stored empty. A
- * save the server refuses says so above the form, as G4 draws it; a save goes back to G1, which says it was saved.
- * Leaving with changes unsaved asks first.
+ * The runs, groups and judge of a flow's case set, at `/flows/:slug/case-set`, saved together with the stamp the page
+ * read. A group a case uses cannot be removed or renamed. A flow with no set yet is given its first case with them,
+ * since a set is never stored empty. Leaving with changes unsaved asks first.
  */
 const props = defineProps<{ slug: string }>()
 
@@ -314,7 +312,6 @@ const JUDGE_LINES = [
 </script>
 
 <template>
-  <!-- The form keeps to G3's measure (960 px) from the frame's left edge. -->
   <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
@@ -332,7 +329,7 @@ const JUDGE_LINES = [
 
     <PageState :state="place" :forbidden="forbidden">
       <template v-if="data">
-        <!-- A set that no longer reads here: each fault in a line, and why nothing is saved from here. -->
+        <!-- A set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
         <div v-if="!readable" class="flex min-w-0 flex-col gap-1 rounded-xl border border-warn-line bg-warn-tint px-5 py-4 text-warn-ink">
           <p v-for="(problem, at) in data.problems" :key="at" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ problem }}</p>
           <p class="m-0 max-w-[80ch] font-medium">{{ CASES.unreadable }}</p>
@@ -522,7 +519,7 @@ const JUDGE_LINES = [
             </template>
           </section>
 
-          <!-- A flow with no set yet: its first case, in G2's fields, saved with the set. -->
+          <!-- A flow with no set yet: its first case, saved with the set. -->
           <CaseFields
             v-if="form.first !== null"
             :form="form.first"

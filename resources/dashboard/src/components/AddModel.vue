@@ -7,11 +7,9 @@ import { borderOf } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
 
 /**
- * The dialog of a model of the catalog, J2: "Add a model" with its id, provider, four prices and whether it is the default
- * for new nodes; opened with a model, the same fields of that model to change, and whether it is turned off. It sends
- * the stamp the page read; the server says what is wrong, listed above the buttons after each field's label, and the
- * fields it names are marked. While the request is in flight the dialog cannot be closed. A save closes it and tells the
- * page, which reads the settings again.
+ * The dialog of a model of the catalog: "Add a model", or the fields of a given model to change, and whether it is
+ * turned off. It sends the stamp the page read. The server's problems are listed above the buttons. While the request
+ * is in flight the dialog cannot be closed. A save closes it and the page reads again.
  */
 const props = defineProps<{ providers: ProviderStatus[]; stamp: string }>()
 const emit = defineEmits<{ saved: [words: string]; stale: [sentence: string] }>()

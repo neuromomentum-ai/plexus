@@ -56,11 +56,9 @@ final class VersionResource
     }
 
     /**
-     * Each skill the version holds a copy of, sorted by name: the tools its copy brings, and how the copy stands to the
-     * skill an agent would be given by that name now: `same`, `changed` (its description, instructions or tools differ,
-     * or the copy is not of a copy's shape), `unusable` when the library lists the name but the skill it would give by it
-     * has a problem, or `missing` when the library does not list the name at all. Stored skills that are not a map of
-     * names hold none, and read no library.
+     * Each skill the version holds a copy of, sorted by name: the tools its copy brings, and how it stands to the
+     * skill an agent would be given by that name now: `same`, `changed` (description, instructions or tools differ),
+     * `unusable` (the library lists the name but its skill has a problem) or `missing` (not listed).
      *
      * @return list<array{name: string, tools: list<string>, library: 'same'|'changed'|'unusable'|'missing'}>
      */
@@ -97,8 +95,7 @@ final class VersionResource
     /**
      * Which of the version's knowledge bases hold other documents than their source gives now, and whose source
      * cannot be read here ({@see Version::documentsAgainst()}), and where its copies of the library stand
-     * ({@see Version::againstLibrary()}, under `library`). Each source is asked once for this resource, and each base
-     * of the library; `behind` and `unreadable` are the sources' alone.
+     * ({@see Version::againstLibrary()}, under `library`). Each source and each library base is asked once.
      *
      * @return array{behind: list<string>, unreadable: list<string>, library: array{behind: list<string>, gone: list<string>}}
      */
@@ -108,10 +105,9 @@ final class VersionResource
     }
 
     /**
-     * Each knowledge base the version holds, sorted by name: how many documents and bytes, and for a copy of the library
-     * how it stands to the library now (`same`, `behind`, `gone`), null for any other base. What is stored is read as
-     * it is and never throws: a base that is not an array, or whose documents are not a list, holds none; a stored
-     * `knowledge` that is not an array gives none, and one that decodes to a list names its bases by their places.
+     * Each knowledge base the version holds, sorted by name: how many documents and bytes, and for a copy of the
+     * library how it stands to it now (`same`, `behind`, `gone`), null for any other base. Stored data is read as it
+     * is and never throws: an odd base holds none, and `knowledge` that decodes to a list names its bases by place.
      *
      * @return list<array{name: string, documents: int, bytes: int, library: 'same'|'behind'|'gone'|null}>
      */
@@ -173,12 +169,8 @@ final class VersionResource
 
     /**
      * The versions of a list, each as {@see self::detail()} gives its summary and the pass it rests on, in a number of
-     * queries that does not grow with the list: the versions' flows, the evaluation each follows (one window a flow),
-     * the latest of each and whether those running are abandoned, their evaluations, the passes their marks name, and
-     * those passes' overrules are read once for the whole list. Their count does not grow with the list, but for one
-     * query of its own for a pass with overrules, and the reads of {@see Evaluation::latestCounting()} for a version
-     * whose followed evaluation the database takes and PHP's rule does not, as where it compares a hash more loosely
-     * ({@see self::latestOf()}).
+     * queries that does not grow with the list, but for one query per pass with overrules and the reads of
+     * {@see Evaluation::latestCounting()} where the database compares a hash more loosely than PHP.
      *
      * @param  iterable<Version>  $versions
      * @return list<array<string, mixed>>
@@ -286,9 +278,8 @@ final class VersionResource
 
     /**
      * The evaluations the list's summaries show, read at once: the latest of each version (one query), then every
-     * evaluation either names loaded with its counts (one query), each given its flow and version from what is in hand,
-     * and whether the running latests are abandoned (once). An evaluation followed where the cases read is checked again
-     * by the rule itself ({@see Evaluation::countsUnder()}).
+     * evaluation either names with its counts (one query), and whether the running latests are abandoned (once). An
+     * evaluation followed where the cases read is checked again by {@see Evaluation::countsUnder()}.
      *
      * @param  array<int, Version>  $list  by id
      * @param  array<int, array{0: ?int, 1: bool, 2: ?Flow, 3: ?CaseSet}>  $followed  as {@see self::followedOf()} finds them; left as {@see self::evaluation()} answers, each id replaced by its evaluation
@@ -331,11 +322,9 @@ final class VersionResource
     }
 
     /**
-     * The pass the version's stored mark rests on, read through {@see Version::passedBy()}, with the overrules it
-     * stands on: what the dialog before activating names, whether or not that evaluation counts under the flow's
-     * cases now, and whether it would have passed without them ({@see Evaluation::standsWithoutOverrules()}, null
-     * with none; one query more, of its plays, only for a pass with overrules). Null when the version is not marked,
-     * and when the evaluation the mark names no longer passes.
+     * The pass the version's stored mark rests on ({@see Version::passedBy()}) with its overrules, given also when it
+     * does not count under the flow's cases now. Null if unmarked or that evaluation is not passed.
+     * `stands_without_overrules` is null with no overrule, and when it cannot be weighed again.
      *
      * @param  array<int, array{overruled: int, overrules: list<array<string, mixed>>}>  $overrules  as {@see EvaluationResource::overrulesOf()} reads them
      * @return array{id: int, overruled: int, imported: bool, overrules: list<array<string, mixed>>, stands_without_overrules: ?bool}|null
@@ -472,10 +461,9 @@ final class VersionResource
     }
 
     /**
-     * A flow's active version as every answer that carries a flow gives it: its id, its number, and what the evaluation
-     * its state follows came to ({@see self::evaluation()}: its latest counting one), so that a page can say that the
-     * version answering now no longer passes. When it is the version `$read`, whose summary `$summary` is in hand, that
-     * summary's evaluation is taken and nothing more is read; otherwise its evaluation is looked for, a few queries.
+     * A flow's active version as every answer that carries a flow gives it: its id, number, and what the evaluation
+     * its state follows came to ({@see self::evaluation()}), so a page can say the answering version fails. For the
+     * version `$read`, whose `$summary` is in hand, that summary's evaluation is used; otherwise it is looked for.
      *
      * @param  array<string, mixed>|null  $summary  {@see self::summary()} of `$read`
      * @return array{id: int, number: int, hash: string, evaluation: array{id: int, status: string}|null, documents: array{behind: list<string>, unreadable: list<string>, library: array{behind: list<string>, gone: list<string>}}}|null

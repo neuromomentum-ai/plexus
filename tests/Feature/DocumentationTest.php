@@ -1449,12 +1449,13 @@ class DocumentationTest extends TestCase
         // page, since a release moves the line from Unreleased under its own heading.
         $changelog = $this->page('CHANGELOG.md');
 
-        $this->assertStringContainsString('"Overrule this play" reads what the overrule would change once more before it sends', $changelog);
+        $this->assertStringContainsString('"Overrule this play" checks again what it would change before it sends', $changelog);
         $this->assertStringContainsString('"This would now change something else. Nothing is recorded: read it above and press again."', $changelog);
         // The note is said to stay in the field only where there is a field: at the stop for a changed foresight.
-        $this->assertStringContainsString('the form then stays with the note in it, shows what would change now and says', $changelog);
+        $this->assertStringContainsString('If that changed, it sends nothing, keeps the note and says', $changelog);
+        $this->assertStringContainsString('It also sends nothing when the play may no longer be overruled or another has overruled it meanwhile.', $changelog);
         $this->assertStringNotContainsString('meanwhile; the note stays in the field', $changelog);
-        $this->assertStringContainsString('A refusal of an overrule is said under the button that was pressed', $changelog);
+        $this->assertStringContainsString('A refused overrule is shown under the button that was pressed', $changelog);
         $this->assertStringContainsString('a refused withdrawal says "You may not withdraw an overrule."', $changelog);
     }
 
@@ -1470,7 +1471,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('"The answer could not be read: the flow may have been imported. Look at the flows before you import it again."', $changelog);
         $this->assertStringContainsString('The answer could not be read: the flow may have been imported. Look at the flows before you import it again.', file_get_contents($root.'flows/importFlow.ts'));
 
-        $this->assertStringContainsString('say an abandoned evaluation is abandoned ("Evaluation 12 is abandoned", "No result has been stored for some time.")', $changelog);
+        $this->assertStringContainsString('An abandoned evaluation is shown as abandoned ("Evaluation 12 is abandoned", "No result has been stored for some time.")', $changelog);
         $this->assertStringContainsString(' is abandoned`', $evaluation);
         $this->assertStringContainsString('No result has been stored for some time.', $evaluation);
 
@@ -1479,13 +1480,12 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($end, $evaluation);
         }
 
-        $this->assertStringContainsString('says "Every play is stored: nothing is played and nothing is spent." and offers "Settle the evaluation" to one who may evaluate', $changelog);
+        $this->assertStringContainsString('offers "Settle the evaluation" to those who may evaluate and says "Every play is stored: nothing is played and nothing is spent."', $changelog);
         $this->assertStringContainsString('Every play is stored: nothing is played and nothing is spent.', $evaluation);
         $this->assertStringContainsString('Settle the evaluation', file_get_contents($root.'evaluations/evaluate.ts'));
         // The abandoned one was offered a replay before: only an error that lacks no play was offered nothing.
-        $this->assertStringContainsString('to one who may evaluate, where the page offered such an error nothing and such an abandoned evaluation "Replay what is missing"', $changelog);
+        $this->assertStringContainsString('Before, the page offered nothing or "Replay what is missing"', $changelog);
         $this->assertStringContainsString('Replay what is missing', file_get_contents($root.'pages/Evaluation.vue'));
-        $this->assertStringContainsString('No PHP source and nothing the API answers changed for the four.', $changelog);
     }
 
     public function test_the_changelog_says_what_a_run_stores()
@@ -4119,7 +4119,7 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the note under 0.3.1's heading. The dashboard's built files changed and a migration was added,
         // so a host that runs migrate alone keeps the old dashboard; install leaves an edited config as it is.
-        $this->assertStringContainsString("## [0.3.1] - 2026-12-11\n\nAfter updating, run `php artisan plexus:install`, which copies the dashboard's new built files to `public/vendor/plexus` and leaves an edited `config/plexus.php` as it is, and `php artisan migrate`: one new migration adds an index to `plexus_runs` and changes no row.\n", $this->page('CHANGELOG.md'));
+        $this->assertStringContainsString("## [0.3.1] - 2026-12-11\n\nAfter updating, run `php artisan plexus:install` (it copies the dashboard's new files and leaves an edited `config/plexus.php` as it is) and `php artisan migrate` (one new index, no row changes).\n", $this->page('CHANGELOG.md'));
         $this->assertStringContainsString('// Without force: a config file the host has edited stays as it is.', file_get_contents(__DIR__.'/../../src/Console/Install.php'));
     }
 
@@ -4428,7 +4428,7 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the changelog's line, under what is not released yet, on a check that throws only at a reading after the evaluate dialog's first one, and on plexus:eval --replay letting it out
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- In the evaluate dialog a check that throws at a reading of the stored cases after the dialog\'s first one is answered as one that throws at the first: a start, a replay and a replay\'s estimate answer the refusal of cases that no longer validate here with the check\'s sentence (409, 409 and 200) and report the exception, where a start answered 500 and a replay could say the exception\'s own message; a check that throws as the evaluation is handed to the queue closes it as an error and is answered 503 with the check\'s sentence, not the exception\'s message. `plexus:eval --replay` lets such an exception out at the replay\'s start, as the start of a new evaluation does, where it printed a `\\RuntimeException`\'s message as a refusal.', $unreleased);
+        $this->assertStringContainsString('- A host check that throws while the cases are read for an evaluation, a replay or a replay\'s estimate is answered with the check\'s own sentence, not the exception\'s message, and reported: 409 for a start or a replay, 200 for the estimate, and 503 when it throws as the evaluation is handed to the queue, which closes it as an error. Before, a start answered 500 and a replay could say the exception\'s message. `plexus:eval --replay` lets the exception out, as a new evaluation does.', $unreleased);
     }
 
     public function test_the_evaluating_guide_names_the_exception_a_refused_replay_is_thrown_as()
@@ -4441,7 +4441,8 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the changelog's line, under what is not released yet, on NotReplayable and on the dialog's replay and estimate and the console's replay letting out what is not the evaluator's own refusal
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- A replay the evaluator refuses in its own words (the evaluation did not end in an error, or the flow\'s cases changed since it played) is thrown as `NeuroMomentum\\Plexus\\Exceptions\\NotReplayable`, a `RuntimeException` with the same sentence. The evaluate dialog\'s replay and its estimate, and `plexus:eval --replay` at the replay\'s start, no longer say another exception\'s message as a refusal (a host node type that throws after the dialog\'s first reading, a database\'s error at the estimate or in the console): they let it out, a 500 in the dialog.', $unreleased);
+        $this->assertStringContainsString('- `NeuroMomentum\\Plexus\\Exceptions\\NotReplayable`, a `RuntimeException` thrown when the evaluator refuses a replay: the evaluation did not end in an error, or the flow\'s cases changed since it played.', $unreleased);
+        $this->assertStringContainsString('- A replay\'s other errors (a host node type that throws, a database error) are no longer shown as a refusal: they come out as errors, a 500 in the dialog.', $unreleased);
     }
 
     public function test_the_pages_say_what_prune_keeps_beside_an_overruled_pass_when_the_cases_were_replaced()
@@ -4461,14 +4462,14 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the changelog's line, under what is not released yet, on the evaluations plexus:prune keeps beside an overruled pass when the flow's cases were replaced
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- `plexus:prune` no longer deletes by age the later failure of an overruled pass once the flow\'s cases have been replaced or removed: beside such a pass it keeps every evaluation of the same version and cases that passed or failed at or after it. Before, only the latest evaluation counting under the new cases was kept, so the failure went while the pass stayed, and when the old cases were stored again the pass counted again and could mark the version passed.', $unreleased);
+        $this->assertStringContainsString('- `plexus:prune` no longer deletes the later failure of an overruled pass after the flow\'s cases are replaced or removed. Before, if the old cases came back, the pass counted again and could mark the version passed.', $unreleased);
     }
 
     public function test_the_changelog_says_a_refused_overrule_says_its_own_sentence_before_the_notes()
     {
         // Fails without: the changelog's line, under what is not released yet, on Overruling::overrule() asking the note after the play's own rules
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- `Overruling::overrule()` checks the note after the result\'s own rules, so a result that may not be overruled is refused (`OverruleRefused`) with its own sentence, not the note\'s, when the note is empty or too long; for a result that may be overruled a bad note is refused with the note\'s sentence and nothing changes, as before.', $unreleased);
+        $this->assertStringContainsString('- `Overruling::overrule()` refuses a result that may not be overruled (`OverruleRefused`) with that reason, even when the note is empty or too long.', $unreleased);
     }
 
     public function test_the_pages_and_the_changelog_say_the_browsers_import_asks_the_plexus_class()
@@ -4476,7 +4477,7 @@ class DocumentationTest extends TestCase
         // Fails without: the dashboard guide and the changelog saying nothing of Plexus::importWith(), which the browser's import asks, where it asked the Portable behind it
         $this->assertStringContainsString('The import asks the `Plexus` class through its method `importWith($file, $carry = true, $author = null)`, which `plexus:import`, `import()` and `importReport()` also go through, so an application that binds its own subclass of `Plexus` and overrides `importWith()` is asked by the browser as by the console; a subclass that overrides only `import()` or `importReport()` is not asked by the browser. `importWith()` answers what `importReport()` does, with a fourth item that says whether the call made the flow.', $this->page('docs/guides/dashboard.md'));
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- The dashboard\'s import of a flow file asks `Plexus::importWith()`, a new method of the `Plexus` class, where it asked the `Portable` service behind it, and `Plexus::import()` and `Plexus::importReport()`, the latter asked by `plexus:import`, now go through it too, so an application that binds its own subclass of `Plexus` and overrides `importWith()` is asked by the browser\'s import as by `plexus:import`; a subclass that overrides only `import()` or `importReport()` is not asked by the browser. `importWith($file, $carry = true, $author = null)` answers what `importReport()` does, with a fourth item that says whether the call made the flow.', $unreleased);
+        $this->assertStringContainsString('- `Plexus::importWith($file, $carry = true, $author = null)`: every import now goes through it, from the dashboard, `plexus:import`, `Plexus::import()` and `Plexus::importReport()`. It answers what `importReport()` does, plus whether the call made the flow. If your application extends the `Plexus` class, override `importWith()` to catch every import: an override of only `import()` or `importReport()` does not catch the dashboard\'s.', $unreleased);
     }
 
     public function test_the_evaluating_guide_and_the_changelog_say_why_the_eval_command_reports_a_running_evaluation()
@@ -4485,7 +4486,7 @@ class DocumentationTest extends TestCase
         $line = 'It was reopened elsewhere while this command played: this command played no more of it.';
         $this->assertStringContainsString("When the evaluation is closed and replayed elsewhere while the command plays it (stopped or found abandoned, then replayed from the browser or by another `plexus:eval --replay`), the command plays no more of it, and its report says `The evaluation running.` and then `{$line}`", $this->page('docs/guides/evaluating.md'));
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString("- `plexus:eval` says why the evaluation its report calls `running` is still running: it was closed and replayed elsewhere while the command played (stopped or found abandoned, then replayed from the browser or by another `plexus:eval --replay`), and after `The evaluation running.` it now prints `{$line}`; it printed only `The evaluation running.` before.", $unreleased);
+        $this->assertStringContainsString('- `plexus:eval` says why an evaluation it reports as `running` is still running: `It was reopened elsewhere while this command played: this command played no more of it.`', $unreleased);
     }
 
     public function test_the_dashboard_guide_and_the_changelog_say_a_body_that_is_no_json_object_is_told_so()
@@ -4493,7 +4494,7 @@ class DocumentationTest extends TestCase
         // Fails without: the guide and the changelog saying nothing of the message "The body must be a JSON object." that the skills' create and edit routes give a body that is no JSON object
         $this->assertStringContainsString('is read as one with no fields, so its problems are those of fields left out. A new skill\'s or an edit\'s 422 for the problems of such a body says `The body must be a JSON object.` as its `message`, where a body of no fields says `The skill has problems.`; an edit of a row whose stored name breaks the rule says `The skill has problems.` whatever the body; the delete, which needs no body, refuses text that does not parse (below) and reads a list or a string as a body without an `id`, and so deletes the row of that name. A problem of the rule is 422', $this->page('docs/guides/dashboard.md'));
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- The 422 that a new skill or an edit of a skill answers for the problems of a body that is no JSON object (an empty body, text that does not parse, a list, a string, a number, `true`, `false` or `null`) has the message `The body must be a JSON object.`, where it said `The skill has problems.`, the message of a body whose fields are missing; its `problems` are unchanged, the same as those of a body of no fields. An edit of a row whose stored name breaks the rule still says `The skill has problems.`, whatever the body.', $unreleased);
+        $this->assertStringContainsString('- Creating or editing a skill with a body that is not a JSON object answers 422 `The body must be a JSON object.`, where it said `The skill has problems.`. Its `problems` are unchanged.', $unreleased);
     }
 
     public function test_the_dashboard_guide_and_the_changelog_say_a_delete_refuses_a_body_that_cannot_be_read_as_json()
@@ -4501,7 +4502,7 @@ class DocumentationTest extends TestCase
         // Fails without: the guide and the changelog saying nothing of the 422 `The body could not be read as JSON: nothing was deleted.` that a skill's delete answers a body that does not parse
         $this->assertStringContainsString('It needs no body; one sent must be JSON, and is read only for an `id` (below). A body that cannot be read as JSON (text cut short, for one) is 422 `{"message": "The body could not be read as JSON: nothing was deleted."}`, and nothing is deleted; a body of only whitespace counts as no body, and JSON that is no object (a list, as a PHP client sends an empty array) is read as a body without an `id`.', $this->page('docs/guides/dashboard.md'));
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- Deleting a skill (`DELETE api/skills/{name}`) refuses a body that cannot be read as JSON (text cut short, for one) with 422 `The body could not be read as JSON: nothing was deleted.` and deletes nothing, where it read such a body as one without an `id` and deleted the row without its check for a stale page. No body, a body of only whitespace, an object, and JSON that is no object (a list, as a PHP client sends an empty array) delete as before.', $unreleased);
+        $this->assertStringContainsString('- Deleting a skill (`DELETE api/skills/{name}`) with a body that cannot be read as JSON answers 422 `The body could not be read as JSON: nothing was deleted.` and deletes nothing. Before, it deleted the row without checking for a stale page.', $unreleased);
     }
 
     public function test_the_dashboard_guide_says_an_import_answer_that_cannot_be_read_may_have_been_stored()
@@ -4595,7 +4596,7 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the changelog's line of the runs of the flows counted in one query
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString("- The dashboard's list of flows (`GET api/flows`) counts the runs of all its flows in one query, and a flow's page (`GET api/flows/{slug}`) counts its runs in one, where each flow cost two queries. The numbers answered are the same.", $unreleased);
+        $this->assertStringContainsString('- The list of flows (`GET api/flows`) and a flow\'s page (`GET api/flows/{slug}`) count their runs in one query, where each flow cost two. The numbers are the same.', $unreleased);
     }
 
     public function test_the_installation_page_and_the_changelog_say_what_the_runs_index_is_and_costs()
@@ -4603,7 +4604,7 @@ class DocumentationTest extends TestCase
         // Fails without: the installation page's bullet of the migration that indexes the runs by flow, trigger and status, and the changelog's line of it
         $this->assertStringContainsString('- `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs` adds one index to `plexus_runs`, of `flow_id`, `triggered_by` and `status`, and alters no column and no row. The dashboard counts the runs of the flows it lists from it; until it has run, every page answers the same and that count reads every run row those flows keep. On a table of many runs the index takes time to build. MariaDB and MySQL go on writing runs while they build it, but the build begins and ends by waiting for the transactions open on the table, and every read and write of the table waits behind it while it waits. PostgreSQL holds every write to the table until the index is built, and SQLite every write to the database. So migrate at a quiet hour where the table holds many runs.', $this->page('docs/reference/installation.md'));
         $unreleased = $this->between('## [Unreleased]', '## [0.3.0]', 'CHANGELOG.md');
-        $this->assertStringContainsString('- A new migration, `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs`, adds one index to `plexus_runs`, of `flow_id`, `triggered_by` and `status`, from which the dashboard counts the runs of the flows it lists without reading their rows. It alters no column and no row: run `php artisan migrate` after the update, at a quiet hour where the table holds many runs.', $unreleased);
+        $this->assertStringContainsString('- A migration, `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs`: one index on `plexus_runs` (`flow_id`, `triggered_by`, `status`), so the dashboard counts runs without reading them. It changes no column and no row. On a large table, run it at a quiet hour.', $unreleased);
     }
 
     public function test_the_run_pictures_words_count_the_three_steps_the_demo_run_has()

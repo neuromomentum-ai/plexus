@@ -5120,8 +5120,10 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('The list of runs, the list of evaluations, an evaluation\'s gate, a flow\'s latest runs on its page and the tables of "What changed" between two versions are planned to be shown as a list of rows where the table does not fit its window, and as the table where it does.', $narrow);
         // Fails without: a row that says all its table's row says.
         $this->assertStringContainsString('A row is to say everything the table\'s row says.', $narrow);
-        // Fails without: the width of the widest list, and the rule for the others.
-        $this->assertStringContainsString('The list of runs, the widest, is planned to be rows under about 1024 px. The others change in narrower windows, each at the width where its table stops fitting.', $narrow);
+        // Fails without: the rule for where each list changes, and which changes first.
+        $this->assertStringContainsString('Each changes at the width where its table stops fitting. The list of runs is the widest of them, so it is the first to become rows as a window narrows.', $narrow);
+        // Fails without: a bullet on tables that names no width.
+        $this->assertDoesNotMatchRegularExpression('/\d\s*(px|pixels?)\b/', $this->between('- **Tables that fit.**', '### v0.5.0: ', 'ROADMAP.md'));
         // Fails without: the width from which nothing changes.
         $this->assertStringContainsString("rows that cannot be hidden. From 768 px the head stays as it is.\n", $narrow);
     }

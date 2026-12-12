@@ -4139,11 +4139,23 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.3.3...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.4.0...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.4.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.0\n", $text);
         $this->assertStringContainsString("\n[0.3.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.3\n", $text);
         $this->assertStringContainsString("\n[0.3.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.2\n", $text);
         $this->assertStringContainsString("\n[0.3.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.1\n", $text);
         $this->assertStringContainsString("\n[0.3.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.0\n", $text);
+    }
+
+    public function test_the_changelog_dates_0_4_0_and_the_pages_speak_of_it_as_released()
+    {
+        // Fails without: 0.4.0's own heading, with what to do before updating first under it.
+        $this->assertStringContainsString("## [Unreleased]\n\n## [0.4.0] - 2026-12-12\n\nA flow can now stop to wait for a person's yes or no, or for a time, and go on later.\n\n### Before you update\n", $this->page('CHANGELOG.md'));
+        // Fails without: the roadmap's part of v0.4.0 taken away, since the page says what comes next, and its one other line on loops.
+        $this->assertStringNotContainsString('### v0.4.0: ', $this->page('ROADMAP.md'));
+        $this->assertStringContainsString('Today a graph goes back only where a judge or an approval sends the work to be done again.', $this->page('ROADMAP.md'));
+        // Fails without: the front page saying that a flow can wait.
+        $this->assertStringContainsString("A flow can also stop and wait for a person's yes or no, or for a set time, and go on later.", $this->between('## What it does', '## What it does not do yet'));
     }
 
     public function test_the_changelog_says_that_0_3_3_needs_nothing_run_after_updating()
@@ -5090,10 +5102,10 @@ class DocumentationTest extends TestCase
 
     public function test_the_roadmap_plans_one_page_of_every_schedule_after_v0_4_0()
     {
-        $next = $this->between('## Next', '### v0.5.0: ', 'ROADMAP.md');
+        $next = $this->between('## Now', '## Next', 'ROADMAP.md');
 
-        // Fails without: the version's own heading, first under Next, since it is built right after v0.4.0.
-        $this->assertStringStartsWith("## Next\n\n### v0.4.1: Every schedule on one page\n", $next);
+        // Fails without: the version's own heading, first under Now, since it is built right after v0.4.0.
+        $this->assertStringStartsWith("## Now\n\n### v0.4.1: Every schedule on one page\n", $next);
         // Fails without: the list of every flow's times.
         $this->assertStringContainsString('- **A Schedules page in the dashboard.** It is planned as one list of every flow\'s times:', $next);
         $this->assertStringContainsString('Today each flow\'s page shows that flow\'s times alone.', $next);

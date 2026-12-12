@@ -18,6 +18,11 @@ The page is planned to list only the times Plexus keeps. The other lines of your
 
 ## Next
 
+### v0.4.2: The dashboard on a narrow screen
+
+- **A menu that folds.** In a window narrower than 768 px the dashboard's head is planned to be one row: the brand, the count of the runs that wait for a person when there are any, and a "Menu" button. The button opens the sections under the head and closes them again. Both ways are animated, except where the device asks for reduced motion. Today, in a window narrower than 640 px, the sections stand under the brand in rows that cannot be hidden. From 768 px the head stays as it is.
+- **Tables that fit.** In a narrow window some of the dashboard's tables scroll sideways inside their box, so a column can be out of sight. The list of runs, the list of evaluations, an evaluation's gate, a flow's latest runs on its page and the tables of "What changed" between two versions are planned to be shown as a list of rows where the table does not fit its window, and as the table where it does. A row is to say everything the table's row says. The list of runs, the widest, is planned to be rows under about 1024 px. The others change in narrower windows, each at the width where its table stops fitting.
+
 ### v0.5.0: Flows start flows
 
 - **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences are to apply. Which version of the called flow runs, and how the evaluation gate covers it, are still open; both will be decided when v0.5.0 is designed.

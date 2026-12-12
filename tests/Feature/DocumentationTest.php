@@ -5100,6 +5100,32 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString("the demo's flow", $read);
     }
 
+    public function test_the_roadmap_plans_a_head_that_folds_and_tables_that_fit_on_a_narrow_screen()
+    {
+        $narrow = $this->between('### v0.4.2: ', '### v0.5.0: ', 'ROADMAP.md');
+
+        // Fails without: the version's heading.
+        $this->assertStringStartsWith("### v0.4.2: The dashboard on a narrow screen\n", $narrow);
+        // Fails without: its place, first under Next, since it is built after v0.4.1.
+        $this->assertStringStartsWith("## Next\n\n### v0.4.2: ", $this->between('## Next', '### v0.5.0: ', 'ROADMAP.md'));
+        // Fails without: the head as one row under 768 px, with the count only when a run waits.
+        $this->assertStringContainsString('- **A menu that folds.** In a window narrower than 768 px the dashboard\'s head is planned to be one row: the brand, the count of the runs that wait for a person when there are any, and a "Menu" button.', $narrow);
+        // Fails without: the motion, and where there is none.
+        $this->assertStringContainsString('Both ways are animated, except where the device asks for reduced motion.', $narrow);
+        // Fails without: what the head does today, and under which width.
+        $this->assertStringContainsString('Today, in a window narrower than 640 px, the sections stand under the brand in rows that cannot be hidden.', $narrow);
+        // Fails without: what the tables do today.
+        $this->assertStringContainsString('- **Tables that fit.** In a narrow window some of the dashboard\'s tables scroll sideways inside their box, so a column can be out of sight.', $narrow);
+        // Fails without: the five lists that are to be rows where their table does not fit.
+        $this->assertStringContainsString('The list of runs, the list of evaluations, an evaluation\'s gate, a flow\'s latest runs on its page and the tables of "What changed" between two versions are planned to be shown as a list of rows where the table does not fit its window, and as the table where it does.', $narrow);
+        // Fails without: a row that says all its table's row says.
+        $this->assertStringContainsString('A row is to say everything the table\'s row says.', $narrow);
+        // Fails without: the width of the widest list, and the rule for the others.
+        $this->assertStringContainsString('The list of runs, the widest, is planned to be rows under about 1024 px. The others change in narrower windows, each at the width where its table stops fitting.', $narrow);
+        // Fails without: the width from which nothing changes.
+        $this->assertStringContainsString("rows that cannot be hidden. From 768 px the head stays as it is.\n", $narrow);
+    }
+
     public function test_the_roadmap_plans_one_page_of_every_schedule_after_v0_4_0()
     {
         $next = $this->between('## Now', '## Next', 'ROADMAP.md');

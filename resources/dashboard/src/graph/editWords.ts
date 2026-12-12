@@ -19,7 +19,7 @@ export const label = {
   disconnectAll: (ids: readonly string[]): string => (ids.length === 1 ? `disconnect all of ${ids[0]}` : `disconnect all of ${nodes(ids)}`),
 }
 
-/** Said where Rename is asked of several chosen nodes (6.11). */
+/** Said where Rename is asked of several chosen nodes. */
 export const RENAME_ONE = 'Rename one node at a time.'
 
 /** What Delete, Duplicate or Copy is called on the bar: the word, and with several chosen their number. */
@@ -29,7 +29,7 @@ export function barName(word: 'Delete' | 'Duplicate' | 'Copy', count: number): s
 
 const SPELLED = ['', '', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 
-/** The hint of a drag of several: their number is a word from two to ten, and digits above (E4). */
+/** The hint of a drag of several: their number is a word from two to ten, and digits above. */
 export function spareWords(count: number): string {
   return `Drag any of the ${count >= 2 && count <= 10 ? SPELLED[count] : count} to move them together.`
 }
@@ -53,7 +53,7 @@ function readersOfMany(readers: readonly string[]): string {
 }
 
 /**
- * The status line after a delete of several (6.11): their number and their connections, who reads them from outside the
+ * The status line after a delete of several: their number and their connections, who reads them from outside the
  * group, and the key that brings them back; with none of those, that they are deleted and nothing is chosen.
  */
 export function deletedManyWords(count: number, connections: number, readers: readonly string[], undoKey: string): string {
@@ -137,12 +137,10 @@ export function tipWords(way: 'undo' | 'redo', label: string | null, count: numb
   return { what, reach: reader === 'arrange' ? `${counted} can be undone.` : `${counted} can be undone, back to the last save.` }
 }
 
-/** The status line after an Undo or a Redo. */
 export function doneWords(way: 'undo' | 'redo', label: string): string {
   return `${way === 'undo' ? 'Undone' : 'Redone'}: ${label}.`
 }
 
-/** The status line's words for the choice. */
 export function choiceWords(ids: readonly string[]): string {
   if (ids.length === 0) {
     return 'Nothing chosen.'
@@ -169,7 +167,6 @@ export function deletedWords(id: string, connections: number, readers: readonly 
 /** Said where an action on the chosen node finds none chosen: Delete's and Duplicate's tooltips, and F2. */
 export const CHOOSE_FIRST = 'Choose a node first.'
 
-/** The tooltip of Delete: the node it takes, or that one is to be chosen. */
 export function deleteTip(id: string | null): string {
   return id === null ? CHOOSE_FIRST : `Delete ${id}`
 }
@@ -185,7 +182,7 @@ function bounded(ids: readonly string[]): string {
 }
 
 /**
- * The status line after a duplicate: a node and the id its copy has, or the number of nodes and their new ids (6.11); each
+ * The status line after a duplicate: a node and the id its copy has, or the number of nodes and their new ids; each
  * trigger left out is then said not to be copied.
  */
 export function duplicatedWords(pairs: readonly (readonly [string, string])[], triggers: readonly string[] = []): string {
@@ -195,7 +192,6 @@ export function duplicatedWords(pairs: readonly (readonly [string, string])[], t
   return [copied, ...triggers.map(triggerWords)].filter((part) => part !== '').join(' ')
 }
 
-/** The tooltip of Copy: the node it takes, or that one is to be chosen. */
 export function copyTip(id: string | null): string {
   return id === null ? CHOOSE_FIRST : `Copy ${id}`
 }
@@ -212,7 +208,7 @@ export function sourceWords(source: ClipSource, here: { slug: string; version: n
   return source.flow.slug === here.slug ? `version ${source.version.number}` : `${source.flow.name}, version ${source.version.number}`
 }
 
-/** The status line after a copy: the node, or their number, and the version they come from when it is not the open one (6.11). */
+/** The status line after a copy: the node, or their number, and the version they come from when it is not the open one. */
 export function copiedWords(ids: readonly string[], source: ClipSource): string {
   return ids.length === 1 ? `${ids[0]} copied.` : `${nodes(ids)} copied from version ${source.version.number}.`
 }
@@ -258,20 +254,18 @@ export function pastedWords(made: Pick<Pasted, 'pairs' | 'triggers' | 'stale'>, 
   return [`Pasted ${pairs.length === 1 ? pairs[0]![0] : `${pairs.length} nodes`}${source}${given}.`, ...after].join(' ')
 }
 
-/** Said where Paste finds nothing copied (6.11). */
+/** Said where Paste finds nothing copied. */
 export const NOTHING_COPIED = 'Nothing is copied yet.'
 
-/** Said where Paste finds nothing copied and the reader is shown how to copy (6.11). */
+/** Said where Paste finds nothing copied and the reader is shown how to copy. */
 export function nothingCopiedKey(keys: KeyWords): string {
   return `Nothing is copied yet: copy nodes with ${keys.copy} or Copy first.`
 }
 
-/** The status line after Disconnect all: how many connections went, or that there were none. */
 export function disconnectedWords(id: string, count: number): string {
   return count === 0 ? `${id} has no connections.` : `Disconnected ${id}: ${plural(count, 'connection', 'connections')}.`
 }
 
-/** What is said when a trigger is to be duplicated. */
 export function triggerWords(id: string): string {
   return `${id} was not duplicated: a graph has one trigger.`
 }
@@ -300,7 +294,6 @@ export const CONNECTING = {
   choosing: 'Choosing here connects a port without dragging.',
 }
 
-/** What the line says at its end over a card that takes the connection. */
 export function connectOver(port: string, to: string): string {
   return `Connect ${port} to ${to}`
 }
@@ -317,7 +310,6 @@ export function connectedWords(port: string, to: string, was: string): string {
   return `${port} now leads to ${to}${was === '' ? '' : `, not ${was}`}.`
 }
 
-/** What the line says at its end over the card the port already leads to. */
 export function alreadyOver(port: string, to: string): string {
   return `${port} already leads to ${to}`
 }
@@ -327,7 +319,6 @@ export function alreadyWords(port: string, to: string): string {
   return `${alreadyOver(port, to)}.`
 }
 
-/** The panel's words with nothing chosen. */
 export const EMPTY_PANEL = {
   heading: 'Nothing chosen',
   choose: 'Choose a node to see its id, its ports and its settings.',

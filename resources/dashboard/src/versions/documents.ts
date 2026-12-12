@@ -15,7 +15,6 @@ export function named(bases: readonly string[]): string {
 
 const several = (bases: readonly string[]): boolean => bases.length > 1
 
-/** The bases whose documents differ from what their source gives now. */
 export function behindWords(bases: readonly string[]): string {
   return `The documents of ${named(bases)} have changed at ${several(bases) ? 'their sources' : 'their source'} since this version was made.`
 }
@@ -69,7 +68,6 @@ export function activeBehindWords(number: number, bases: readonly string[]): str
   return `Version ${number} answers with the documents it was made with; those of ${named(bases)} have changed at ${several(bases) ? 'their sources' : 'their source'} since.`
 }
 
-/** What the flows page says when the version that answers now is behind the library. */
 export function activeBehindLibraryWords(number: number, bases: readonly string[]): string {
   return `Version ${number} answers with the documents it was made with; those of ${named(bases)} have changed in the library since.`
 }

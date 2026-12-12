@@ -93,7 +93,6 @@ export function formStatus(refusal: string, state: string, sentences: readonly s
   return { text: state === 'loading' ? 'Reading…' : (sentences[0] ?? ''), hidden: true }
 }
 
-/** The sentences at the head of "What changed". */
 export function summary(comparison: Comparison): string[] {
   const { nodes, edges, knowledge } = comparison
   const documents = documentsChanged(knowledge)
@@ -151,7 +150,6 @@ export function settingName(path: readonly string[]): string {
   return path.join(' › ')
 }
 
-/** Under a changed node's name: how many of its settings changed. */
 export function settingCount(n: number): string {
   if (n === 0) {
     return 'No setting changed: its type did.'
@@ -234,7 +232,6 @@ export function readAlike(a: unknown, b: unknown): boolean {
   return a === b
 }
 
-/** How a scalar's JSON kind is worded. */
 function kindOf(value: unknown): string | null {
   if (value === null) {
     return 'nothing'

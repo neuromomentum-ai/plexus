@@ -19,7 +19,6 @@ export function visitedSentence(steps: readonly { node_id: string }[], nodes: re
   return `${seen.size} of ${known.size} ${known.size === 1 ? 'node was' : 'nodes were'} visited.`
 }
 
-/** The label of a version's disclosure button: the action it will do. */
 export function graphButton(open: boolean): string {
   return open ? 'Hide its graph' : 'Show its graph'
 }

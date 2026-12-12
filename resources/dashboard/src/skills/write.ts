@@ -3,11 +3,8 @@ import type { ResourceState } from '../resource'
 import { toolDescription } from './words'
 
 /**
- * What the dashboard says while one who may edit writes the library: the form of a new skill and of an edit, the
- * question before a delete, and what each answer of the three routes (`POST skills`, `PUT skills/{name}`,
- * `DELETE skills/{name}`) gives the page. The server holds every rule of a skill; the page says its sentences, under
- * the field they are of. The one thing the page refuses itself is the name `new`, which is the form's own address: a
- * skill of that name is neither made, edited nor deleted here.
+ * What the dashboard says while one who may edit writes the library: the skill's form, the question before a delete, and what
+ * each route's answer gives the page. The server holds every rule; the page refuses only the name `new`.
  */
 
 export const WRITE = {
@@ -142,7 +139,6 @@ export function editNote(versions: readonly { number: number; state: string; flo
   return [held, ...active, WRITE.reaches]
 }
 
-/** Whose name a save is credited to, as the form says it beside its buttons. */
 export function whoseName(actor: string | null | undefined): string {
   return typeof actor === 'string' && actor !== '' ? `It is saved under your name, ${actor}.` : 'Your name could not be read: the skill is saved without one.'
 }
@@ -278,10 +274,8 @@ const told = (status: number, body: unknown): string | null => ([404, 409, 422].
 const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
 
 /**
- * What an answer of `POST skills` or `PUT skills/{name}` means: its status and its parsed body (null when it had none;
- * status 0 is a request that got no answer). A 422's problems are said under the fields they are of; one of no field
- * (`saved_at`) in the alert, as is a refusal that names no field, so none is ever silent; so is a problem of the name in
- * an edit (`edit`), whose name is text and no field. A 409 is said in the alert, and the form keeps what was typed.
+ * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields, those
+ * of no field (`saved_at`) in the alert, so none is silent; with `edit` (a save of a stored skill), a problem of the name goes to the alert too, as the form has no name field then. A 409 is said in the alert, and the form keeps what was typed.
  */
 export function saveOutcome(status: number, body: unknown, edit = false): SaveOutcome {
   const fields = noProblems()
@@ -360,10 +354,8 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
 }
 
 /**
- * Why an edit's address offers no form, from the skill its name reads (null when the library has none) and the library's
- * list (read only for a file's skill, to know whether a row hides under it): the route's own sentence, or the page's for
- * the name `new` (the form's address) and for a row whose name breaks the rule, decided from the name itself; null when
- * it may be edited.
+ * Why an edit's address offers no form: the route's sentence, or the page's for the name `new` and for a name that breaks the
+ * rule, decided from the name itself; null when it may be edited. The library's list is read only for a file's skill.
  */
 export function editRefusal(
   skill: { name: string; origin: string; hidden: boolean } | null,

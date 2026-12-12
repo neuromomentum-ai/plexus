@@ -47,15 +47,12 @@ const stateOf = (error: unknown): CheckState =>
       : 'failed'
 
 /**
- * Asks the server to check the edited graph. Nothing is asked of a graph that is not edited. After each change of an
- * edited graph it waits 400 ms from the last change, then sends it; only the answer to the latest graph is kept, so an
- * answer that comes after a newer edit, after the graph went back to what is stored, or after another version was
- * opened is dropped.
+ * Asks the server to check the edited graph, 400 ms after the last change. Only the answer to the latest graph is kept: one
+ * that comes after a newer edit, after the graph went back to what is stored, or after another version opened is dropped.
  */
 export function useGraphCheck(options: { graph: () => Graph | null; from: () => number | null; edited: () => boolean }) {
   const state = ref<CheckState>('idle')
   const answer = shallowRef<GraphCheck | null>(null)
-  /** What the server said was wrong with a graph it refused to read (a 422), when it said. */
   const sentence = ref<string | null>(null)
   /** True from a check that settled without an answer until one answers or the graph is no longer edited, also while the next check is on its way. */
   const unanswered = ref(false)

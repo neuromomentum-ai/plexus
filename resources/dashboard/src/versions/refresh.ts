@@ -8,13 +8,9 @@ export const REREAD_AFTER_MS = 5 * 60_000
 type Timed = Pick<ScheduleEntry, 'on' | 'fault' | 'next'>
 
 /**
- * Keeps the box "How this flow is started" true on a page left open. One timer reads the flow (quietly, through `read`)
- * after `rereadDelay` of its entries; it is set again only when the earliest next time changes, so an answer that holds
- * the same time cannot make it spin, and it is not set when no entry has a next time. A tab that is seen again reads
- * when its last answer (`answeredAt`, in milliseconds) is older than five minutes, or when the timer came due while it was hidden.
- * A hidden tab reads nothing. While `held` says so (a form or a question of the page is open, and reads what the page read),
- * neither the timer nor the tab reads: a read either would have made is made once, when the hold ends. The timer and the
- * listener go with the scope.
+ * Keeps the box "How this flow is started" true on a page left open. One timer reads the flow quietly after `rereadDelay`,
+ * reset only when the earliest next time changes, so an answer holding the same time cannot make it spin; a tab seen again reads when its last answer is over five minutes old. While
+ * `held` says so, nothing reads; a read due is made once when the hold ends. Timer and listener go with the scope.
  */
 export function useRefresh(options: {
   entries: () => Timed[]
@@ -28,7 +24,6 @@ export function useRefresh(options: {
   let waiting = false
   const held = (): boolean => options.held?.() ?? false
 
-  /** Reads now, or once the hold ends. */
   function readOrWait(): void {
     if (held()) {
       waiting = true

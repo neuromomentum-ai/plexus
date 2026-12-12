@@ -18,11 +18,8 @@ use Throwable;
 
 /**
  * The library of knowledge: the bases saved in the dashboard (plexus_knowledge_bases) and their documents, and the
- * only writer of both, which records each delete, and each rename of a base whose name breaks the rule, in
- * plexus_knowledge_changes. Without its tables (the migration not yet
- * run) it holds nothing. What is read is kept for as
- * long as the instance lives, so make one where it is needed: a long-lived worker that held one would keep a stale
- * library.
+ * only writer of both. It records each delete, and each rename of a base whose name breaks the rule, in
+ * plexus_knowledge_changes. What is read is kept for the instance's life, so a long-lived worker must not hold one.
  */
 class KnowledgeLibrary
 {
@@ -86,8 +83,7 @@ class KnowledgeLibrary
 
     /**
      * The base of exactly this name with its documents in order, also when it holds none (where {@see documents()} is
-     * null); null when there is no such base. The base is counted, measured and stamped as {@see bases()} does it, from
-     * its own rows. What is read is left where documents() finds it.
+     * null); null when there is no such base. Counted, measured and stamped as {@see bases()} does it.
      *
      * `stamp` is {@see stamp()} of the base's own row, and each document's that of its own: what a write asks back.
      *
@@ -109,9 +105,8 @@ class KnowledgeLibrary
     }
 
     /**
-     * One document of the base of exactly this name, with the base's id, name and stamp. Only this document's text is
-     * read, and no other's; names and the text are cleaned as {@see base()} cleans them. Null when no base has exactly
-     * this name; `document` is null when the base holds no document of that id (the id of another base's is none here).
+     * One document of the base of exactly this name, with the base's id, name and stamp. Only this document's text is read.
+     * Null when no base has this name; `document` is null when the base holds no document of that id.
      *
      * @return array{base: array{id: int, name: string, stamp: ?int}, document: array{id: int, name: string, bytes: int, text: string, stamp: ?int}|null}|null
      */
@@ -145,8 +140,8 @@ class KnowledgeLibrary
     }
 
     /**
-     * What keeps a base from being sound: its name by the rule of a skill's, its description (one line, when there is
-     * one; blank is none and is stored as null). Each sentence begins with its field's name.
+     * What keeps a base from being sound: its name by the rule of a skill's, its description (one line; blank is none and
+     * is stored as null). Each sentence begins with its field's name.
      *
      * @return list<string>
      */
@@ -266,8 +261,7 @@ class KnowledgeLibrary
 
     /**
      * Deletes the base and its documents. With a stamp given, it is asked against {@see latestStamp()} of the base and its
-     * documents as locked: a base, or a document of it, written since the page read it is stale and stays. With none
-     * (false) none is asked.
+     * documents as locked: one written since the page read it is stale and stays. False asks none.
      *
      * @param  int|false|null  $stamp  the latest stamp as the page read it, null for one it read none of; false asks none
      * @param  ?int  $id  the id of the base the page read; one that is not the id of the base under the name is stale. Null asks none
@@ -286,12 +280,9 @@ class KnowledgeLibrary
     }
 
     /**
-     * Renames the base of this row, which only a row whose stored name breaks the rule may be: a host's code, or a hand,
-     * can have made one, and the dashboard cannot address it by its name. A name that keeps the rule is fixed once the
-     * base is made, since versions hold their copies under it, so such a row is refused (`fixed`). The rename is recorded
-     * under the OLD name alone (the new one is the row's now), with no document, in the rename's transaction. The checks
-     * come in this order: the row is there, its name breaks the rule, the new name keeps it, the stamp is the row's own,
-     * the new name is free. No version changes: a copy held under the old name reads as no longer in the library.
+     * Renames the base of this row, which only a row whose stored name breaks the rule may be (the dashboard cannot address
+     * it by name); a name that keeps the rule is fixed, as versions hold copies under it, and is refused (`fixed`). The rename
+     * is recorded under the OLD name alone. No version changes: a copy under the old name reads as no longer in the library.
      *
      * @param  ?int  $stamp  the base's own stamp as the page read it
      *
@@ -328,9 +319,8 @@ class KnowledgeLibrary
 
     /**
      * Deletes the base of this row with its documents, as {@see deleteBase()} does, and only when its stored name breaks
-     * the rule: a name that keeps it is the name route's to delete, and is refused here (`fixed`), so a page that read the
-     * row under its old name and finds it renamed meanwhile deletes nothing. The checks come in this order: the row is
-     * there, its name breaks the rule, the stamp (the latest of the base and its documents) is the one given.
+     * the rule: a name that keeps it is refused (`fixed`), so a page that read the row under its old name deletes nothing
+     * if it was renamed meanwhile. The checks come in order: the row is there, its name breaks the rule, the stamp matches.
      *
      * @param  int|false|null  $stamp  the latest stamp as the page read it, null for one it read none of; false asks none
      *
@@ -434,8 +424,7 @@ class KnowledgeLibrary
 
     /**
      * Saves a document's name and text over it; its own stamp is asked and moved, the base's is not. With a base's name
-     * given, a document of another base is missing, decided from the rows as locked: an id cannot reach into a base
-     * its address does not name.
+     * given, a document of another base is missing: an id cannot reach into a base its address does not name.
      *
      * @throws KnowledgeRefused missing, unsound, stale or taken
      */
@@ -465,10 +454,9 @@ class KnowledgeLibrary
     }
 
     /**
-     * Deletes a document and moves its base's stamp, crediting the base to the one who deleted it. Without an author the
-     * base is credited to nobody, since the save its time tells of is by nobody known. With a base's name given, a
-     * document of another base is missing, as for {@see saveDocument()}. With a stamp given, the document's own is asked,
-     * as a save asks it: a document saved since the page read it is stale and stays. With none (false) none is asked.
+     * Deletes a document and moves its base's stamp, crediting the base to the one who deleted it (to nobody without an
+     * author). With a base's name given, a document of another base is missing, as for {@see saveDocument()}. With a stamp
+     * given, the document's own is asked, as a save asks it; false asks none.
      *
      * @param  int|false|null  $stamp  the document's stamp as the page read it, null for one it read none of; false asks none
      *
@@ -492,7 +480,7 @@ class KnowledgeLibrary
 
     /**
      * Puts the documents in the order of the ids given, which must be each document of the base once. The base's stamp is
-     * asked first: an order read before a document was added or deleted is stale, and says so before it is unsound.
+     * asked first, so a stale order says so before it is unsound.
      *
      * @param  list<int>  $ids
      * @param  ?int  $baseId  the id of the base the page read; one that is not the id of the base under the name is stale. Null asks none
@@ -553,9 +541,8 @@ class KnowledgeLibrary
     }
 
     /**
-     * The latest of the stamps of a base's own row and of its documents, which a base's delete asks: a write to the base
-     * moves its own, and a document's save moves the document's. Null when none can be read. A page finds it from the
-     * base's answer, as the greatest of its `stamp` and its documents'.
+     * The latest of the stamps of a base's own row and of its documents, which a base's delete asks. Null when none can
+     * be read. A page finds it from the base's answer, as the greatest of its `stamp` and its documents'.
      *
      * @param  list<KnowledgeDocument>  $documents
      */
@@ -568,8 +555,7 @@ class KnowledgeLibrary
 
     /**
      * The time a write stores: the clock's, or the stored one plus a second when the clock's is not after it. The column
-     * holds seconds, so a write in the stored second would store that time again, and a page that read it would pass the
-     * check of the stamp and write over this write; the stored time strictly increases on every write.
+     * holds seconds, so the stored time must strictly increase or a page that read it would pass the stamp check.
      */
     private static function after(CarbonInterface $now, ?int $stored): CarbonInterface
     {
@@ -577,10 +563,9 @@ class KnowledgeLibrary
     }
 
     /**
-     * Records a delete or a rename in plexus_knowledge_changes, inside the write's transaction, so the write and its row
-     * are stored together or neither is: who made it and how, as {@see SettingsAuthor} marks it (the dashboard its actor, Plexus's
-     * commands the console, and code by default). On a host that has not run the table's migration nothing is recorded
-     * and the delete goes on; the schema is asked first, as a failed statement aborts PostgreSQL's transaction.
+     * Records a delete or a rename in plexus_knowledge_changes, inside the write's transaction: who made it and how, as
+     * {@see SettingsAuthor} marks it. Without the table nothing is recorded; the schema is asked first, as a failed
+     * statement aborts PostgreSQL's transaction.
      */
     private function recorded(string $action, string $base, ?string $document): void
     {
@@ -605,9 +590,8 @@ class KnowledgeLibrary
     }
 
     /**
-     * Fills the row and saves it under a stamp later than $latest, the latest stamp of its base and the base's documents
-     * (its own among them) before this write: so the row's own stamp strictly increases, and the latest of the base, which
-     * a base's delete asks, does too.
+     * Fills the row and saves it under a stamp later than $latest, the latest stamp of its base and the base's documents,
+     * so the row's own stamp and the base's latest strictly increase.
      */
     private function stamped(KnowledgeBase|KnowledgeDocument $row, array $values, ?int $latest): void
     {
@@ -623,8 +607,8 @@ class KnowledgeLibrary
 
     /**
      * Runs a write in one transaction, tried again when the database refuses it for another's (a deadlock, or SQLite's
-     * "database is locked"): read again, it finds the row as the other left it, so a write from an older reading is
-     * refused as stale, not as an error. What is held of the library is forgotten: it has changed.
+     * "database is locked"): read again, a write from an older reading is refused as stale, not as an error. What is held
+     * of the library is forgotten.
      */
     private function write(callable $write): mixed
     {
@@ -654,17 +638,9 @@ class KnowledgeLibrary
     }
 
     /**
-     * A document and its base, the base's row locked FIRST: two writes that lock in two orders can wait on each other.
-     * Every other write locks one base row (a rename its own and then the new name's), and so does this one, except on
-     * the path where the address names another base than the document's: there `saveDocument` and `deleteDocument` lock
-     * the document's base and then the named one, to say which of the two is gone. A cycle needs two requests that each
-     * address a document under the other's base, which no page makes (a page addresses a document by the base it read it
-     * from, and a document never moves between bases), and `write()` retries a deadlock a few times, so the one the
-     * database chose meets the committed state and says its 404. The base is learned by a plain read of the document's id and base (no text), the base is
-     * read for update, and only then the document is read for update and decided from: on MariaDB and MySQL
-     * (REPEATABLE READ) a plain read fixes the transaction's snapshot before the wait, and what another write committed
-     * meanwhile would not be seen, so every read decided from is a locking one. A document that has gone, or moved to
-     * another base, between the two reads is missing.
+     * A document and its base, the base's row locked FIRST, as every write locks base rows before documents (a rename:
+     * its own, then the new name's); a document never moves, and write() retries a deadlock. Only the base id comes from
+     * a plain read; the base, then the document, are read for update (a plain read fixes MariaDB's and MySQL's snapshot).
      *
      * @return array{KnowledgeDocument, KnowledgeBase}|null
      */
@@ -731,11 +707,9 @@ class KnowledgeLibrary
     }
 
     /**
-     * Runs a read of the tables; $absent when they do not exist, as on a host that has updated and not yet run the
-     * migration, whose dashboard must still be built. Outside a transaction the schema is asked only once the read has
-     * failed, so the ordinary read is one query, and a failure of any other cause is thrown on as it is. Inside one (a
-     * host may import within its own) the schema is asked first: on PostgreSQL a failed statement aborts the open
-     * transaction, and the question after it would fail too.
+     * Runs a read of the tables; $absent when they do not exist (the migration not run). Outside a transaction the
+     * schema is asked only once the read has failed. Inside one it is asked first: on PostgreSQL a failed statement
+     * aborts the open transaction, and the question after it would fail too.
      */
     private function ifMigrated(callable $read, mixed $absent): mixed
     {

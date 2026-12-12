@@ -35,13 +35,9 @@ export const LEFT_OUT = 'A save that leaves it unticked leaves it out of the ver
 export const LEFT_OUT_AND_GONE = 'A save that leaves it unticked leaves it out of the version, and the library has none to take again.'
 
 /**
- * What the form says under a knowledge base it offers, ticked or not. A copy of the library's that the version holds:
- * what it holds, and when the library has moved on, that a draft with the current documents brings them, with the way to
- * the base's page. Such a copy unticked, and named by no other node of the graph as it is being edited
- * (`namedElsewhere`), is left out by a save: it says so, and when the library has none to take again, that too. A base
- * the version holds that is not the library's, or that the library no longer has, is said to be the version's, and one
- * that is not the library's is kept whatever is ticked. A base of the library not yet held says what a save takes of
- * it: a copy, whatever is ticked here when another node names it. A name neither holds gets nothing.
+ * What the form says under an offered knowledge base, ticked or not: what a held copy holds, that the library has moved on,
+ * and that a save leaves out an unticked copy no other node names. A base not yet held says what a save takes of it. A name
+ * neither holds gets nothing.
  */
 export function knowledgeOptionLines(option: {
   held: HeldBase | null
@@ -80,12 +76,9 @@ export function knowledgeOptionLines(option: {
 export const CHANGED_SINCE_TAKEN = 'Its documents have changed in the library since this copy was taken.'
 
 /**
- * What the read-only panel says under a node's stored `knowledge`, for one who may not edit or a version this application
- * cannot run, from what the open version holds alone (the registry is not read there): for each name the node lists that
- * the version holds as a copy of the library's, in the order listed and once, what the copy holds, and when the library
- * has moved on, that it has (in the warning ink, with the way to the base's page, and not the press a reader cannot make);
- * a copy the library no longer has is named so and said to be held. Nothing of a name the version does not hold, of a base
- * that is not the library's, of an item that is no name, or of a value that is neither a list nor a map (a map's string values are its names, as the server counts them).
+ * What the read-only panel says under a node's stored `knowledge`, from what the open version holds alone: for each listed
+ * name held as a library copy, once, what it holds and that the library has moved on. Nothing of a name the version does not
+ * hold, an item that is no name, or a value that is neither list nor map.
  */
 export function storedKnowledgeLines(
   names: unknown,

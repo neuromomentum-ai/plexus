@@ -6,10 +6,9 @@ use Illuminate\Support\Facades\Cache;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
- * What the host's registered sources give now, for the dashboard: each source is asked at most once for as long as
- * this object lives, so one is made for an answer (or a press) and every version it reads shares it. A run never
- * asks a source; an import asks it through the registry, not through this. What each source gives is kept in the
- * application's default cache store for `source_cache_seconds`, a failure too; `fresh` asks afresh and refreshes it.
+ * What the host's registered sources give, for the dashboard: each is asked once per object, so make one per answer.
+ * A run never asks a source; an import asks the registry directly. The answer, a failure too, is cached in the default
+ * store for `source_cache_seconds`; `fresh` asks afresh and refreshes it.
  */
 final class Sources
 {

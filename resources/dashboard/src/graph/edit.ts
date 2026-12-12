@@ -12,7 +12,6 @@ export interface Graph {
 
 const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
 
-/** Whether a value is a plain object, as a config's nested settings are. */
 function isObject(value: unknown): value is Config {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -139,10 +138,8 @@ interface Copy {
 export type EditedCopy = Copy
 
 /**
- * An edited copy of the stored graph, a whole graph of its own: its nodes with their settings, and its connections. The
- * stored graph is never changed. Until something is changed, and again whenever the copy says what the stored graph
- * says (an edit undone by hand), `graph` is the stored graph itself; otherwise it is a new object for each edit and the
- * same one between edits. When the stored graph is another one (another version was read), the edits are gone.
+ * An edited copy of the stored graph, which is never changed. `graph` is the stored graph itself until something is changed,
+ * and again when the copy says what it says; otherwise a new object per edit. When the stored graph is another one, the edits go.
  */
 export function useEditedGraph(stored: () => Graph | null) {
   const held = shallowRef<Copy | null>(null)

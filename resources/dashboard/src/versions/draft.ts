@@ -52,13 +52,11 @@ export function useDraft(given: {
   /** Before going: the canvas reads its list, so its picker knows the version made. Awaited only when given. */
   beforeGo?: () => Promise<unknown>
 }): {
-  /** The id of the version whose press is in flight, or null. */
   drafting: Ref<number | null>
   draftSaid: Ref<{ id: number; sentence: string; number: number | null; failed: boolean } | null>
   draft(version: { id: number; number: number; documents: DocumentsAgainst }): Promise<void>
   forget(): void
 } {
-  /** The version whose press is in flight; a second press meanwhile does nothing. */
   const drafting = ref<number | null>(null)
   /** What a press that made nothing said, where it was pressed: why, or the version that already holds the documents. */
   const draftSaid = ref<{ id: number; sentence: string; number: number | null; failed: boolean } | null>(null)

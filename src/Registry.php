@@ -114,15 +114,9 @@ class Registry
     }
 
     /**
-     * A check is an assertion an evaluation makes about a run's output; it is never part of a run.
-     *
-     * A check is called with (output, case, options, turns, earlier), `earlier` being the outputs of the case's earlier
-     * turns, and answers null (it holds), a string (a plain miss) or a `NeuroMomentum\Plexus\Evaluation\Fatal`, which
-     * fails the evaluation outright. A closure that declares only four parameters is still called, and sees four.
-     *
-     * Every check of a case is asked, in the order listed, until one answers Fatal: a miss does not stop the checks
-     * after it, so a check must not assume the checks before it passed. A check must not throw: one that throws while
-     * a set is being read is let out as it is.
+     * An assertion an evaluation makes about a run's output; never part of a run. It answers null (it holds), a string
+     * (a miss) or a `NeuroMomentum\Plexus\Evaluation\Fatal`, which fails the evaluation outright. Every check of a case
+     * is asked in order until one is Fatal, so a check may not assume the ones before it passed. A check must not throw.
      *
      * @param  Closure(array, array, array, array, array): (string|Fatal|null)  $check  (output, case, options, turns, earlier) to null, why it missed, or a Fatal
      * @param  list<string>  $requires  the options a case must give for this check
@@ -167,9 +161,8 @@ class Registry
     }
 
     /**
-     * A component's version: `<kind>:<name>` (kinds node, tool, guard, history) is that component's, as the
-     * parameter of its registration gives it; any other name is a global, which every version uses, for what no
-     * graph names (a shared prompt library, a client every tool calls).
+     * A component's version: `<kind>:<name>` (kinds node, tool, guard, history) is that component's; any other name is
+     * a global, which every version uses, for what no graph names (a shared prompt library, a client every tool calls).
      */
     public function version(string $component, string $version): void
     {

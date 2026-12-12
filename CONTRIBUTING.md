@@ -43,3 +43,9 @@ php artisan migrate
 ## Sending a change
 
 Work on a branch of your own. Write the test first and see it fail for the reason you expect, then make the change that passes it. Before you send it, run `make test` and `make lint`, run `make test-php83` when the PHP code changed, and run `make ui-check` when the dashboard changed, as it fails when the committed `dist/` is not the build of `src/`. Update the documentation a change touches: the page of `docs/` that says what the change alters, and `CHANGELOG.md`. Keep one change to a commit.
+
+## Comments
+
+A comment does not tell the code's history: no "before", "used to", dates or the numbers of tasks and issues. Git and `CHANGELOG.md` hold that.
+
+A docblock is written only where the name and the types do not say it, in three lines at most. A longer explanation belongs on a page of `docs/`, and the comment links to it.

@@ -88,10 +88,8 @@ export function leadWords(
 }
 
 /**
- * What an entry's line says around its last run's status: when it ran (the entry's own wall clock) and which run, or that
- * none did; and its next time, or why it has none when it is off, or that it never comes when it is on and awake. Nothing of
- * a next time when it has a fault, which the box says in its place, nor when the host cannot run the times (`awake` false),
- * where the box says so above.
+ * What an entry's line says around its last run's status: when it ran and which run, and its next time, or why it has none.
+ * Nothing of a next time when it has a fault, or when the host cannot run the times (`awake` false); the box says so.
  */
 export function entryWords(entry: ScheduleEntry, awake = true): { last: { at: string; id: number } | null; none: string | null; next: string | null } {
   let next: string | null = null
@@ -166,7 +164,6 @@ export function staleWords(at: Date): string {
   return `What this box says was read at ${clock(at)}. Reading it again failed, so it may be out of date.`
 }
 
-/** Whether an entry runs: it is on and the host can read it. */
 const runs = (entry: Pick<ScheduleEntry, 'on' | 'fault'>): boolean => entry.on && entry.fault === null
 
 /** The longest delay a timer takes: 2^31 - 1 milliseconds; a longer one fires at once. */
@@ -202,7 +199,6 @@ export function rereadDelay(entries: Pick<ScheduleEntry, 'on' | 'fault' | 'next'
   return Math.min(LONGEST_DELAY_MS, Math.max(LEAST_DELAY_MS, wait))
 }
 
-/** The other entries, counted: how many, and whether they are on. */
 function others(rest: ScheduleEntry[]): string | null {
   if (rest.length === 0) {
     return null

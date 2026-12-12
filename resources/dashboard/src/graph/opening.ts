@@ -13,10 +13,8 @@ export const START_MARGIN = 48
 const finite = (box: Box) => [box.x, box.y, box.width, box.height].every(Number.isFinite)
 
 /**
- * The view a canvas opens with when its cards cannot all be read at once: 100%, with the flow's start at the left
- * and half way down, so the cards are as large as they are drawn and the reader begins where a run does. Null when a
- * fit shows every card at 100% anyway, and when there is nothing to go by (no start, no card, no view yet): the
- * caller then fits. A card with no finite place or size is left out.
+ * The view a canvas opens with when its cards cannot all be read at once: 100%, with the flow's start at the left and half
+ * way down. Null when a fit shows every card at 100% anyway, or with nothing to go by; the caller then fits.
  */
 export function opening(cards: Box[], start: Box | null, view: { width: number; height: number }): { x: number; y: number; zoom: number } | null {
   const placed = cards.filter(finite)

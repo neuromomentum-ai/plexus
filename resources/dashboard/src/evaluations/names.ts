@@ -7,5 +7,4 @@ export const PLAY_RESULT = { pass: 'pass', warn: 'warn', fail: 'fail', error: 'e
 /** What the API calls a play's `mark`: how the page draws and words it. */
 export const PLAY_MARK = { passed: 'passed', overruled: 'overruled', error: 'error', judge: 'judge', check: 'check' } as const
 
-/** A version's states, as its row holds them. */
 export const VERSION_STATE = { draft: 'draft', passed: 'passed', active: 'active', retired: 'retired' } as const

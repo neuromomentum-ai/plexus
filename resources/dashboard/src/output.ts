@@ -45,7 +45,6 @@ export interface Reply {
   said: string | null
 }
 
-/** Whether a reply holds anything to read, so whose words they are is worth saying. */
 export const holds = (reply: Reply): boolean => reply.text !== null || reply.fields.length > 0 || reply.whole !== null
 
 /** A reply as a page shows it: its text, its other fields, and what to say when either is missing. */
@@ -87,13 +86,9 @@ export function entriesOf(value: unknown, without: string[] = []): { fields: Fie
 }
 
 /**
- * Each turn with its run, or null when that run is not kept. With a run for every turn, or more, by order. With fewer,
- * a play that played every turn lost its oldest runs (pruning takes the oldest first), so the kept runs are the last
- * turns'. Every turn was played unless the play stopped at a run that did not end done: the engine then stores the
- * play as an error, and the kept runs are the first turns'. An error whose last kept run is done came after every
- * turn ran (the judge gave no opinion). One state cannot be told apart: a play that stopped at a run and whose earlier
- * runs were pruned as well keeps the same kind of runs as one that only stopped early, the play's own run last in
- * both, so it is read as having stopped early, the far likelier of the two.
+ * Each turn with its run, or null when that run is not kept. With fewer runs than turns, pruning took the oldest, so the kept
+ * runs are the last turns', unless the play stopped at a run that did not end done: then they are the first turns'. A play
+ * that did both cannot be told apart and is read as stopped early.
  */
 export function turnsWithRuns<T, R extends { status: string | null }>(turns: T[], runs: R[], result: string): { turn: T; run: R | null }[] {
   const stopped = result === PLAY_RESULT.error && runs.length > 0 && runs[runs.length - 1]!.status !== RUN_STATUS.done
@@ -165,7 +160,6 @@ export function placeInThread(
 
 const number = (n: number) => n.toLocaleString('en-US')
 
-/** How far a running evaluation is: of the plays due when they are known, else how many are in. */
 export function progress(results: number, due: number | null): string {
   if (due === null) {
     return `${number(results)} ${results === 1 ? 'play' : 'plays'} so far`
@@ -254,7 +248,6 @@ export function laidOut(text: string): string | null {
   return out
 }
 
-/** The first `lines` lines of a text, how many it has, and whether it has more than are shown. */
 export function foldLines(text: string, lines: number): { shown: string; total: number; folded: boolean } {
   const all = text.split('\n')
 

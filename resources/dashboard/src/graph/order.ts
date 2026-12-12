@@ -2,10 +2,8 @@ import type { GraphEdge, GraphNode } from '../types'
 import { compare, drawable } from './shape'
 
 /**
- * The nodes along the route: the triggers first (by id), then breadth first by connections, in the order of each
- * node's ports and, within a port, by id; each node once, cycles included. The nodes no connection reaches from a
- * trigger come last, by id. A connection to a node that is not there is left out. It never throws, and returns every
- * node it was given, as given.
+ * The nodes along the route: triggers first (by id), then breadth first by connections in port order, each node once, cycles
+ * included. Nodes no trigger reaches come last, by id. Never throws; returns every node it was given.
  */
 export function alongRoute(graph: { nodes: GraphNode[]; edges: GraphEdge[] }): GraphNode[] {
   const drawn = drawable(graph)

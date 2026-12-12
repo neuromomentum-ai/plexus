@@ -11,16 +11,9 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 
 /**
- * Rests a flow after repeated provider failures, so a provider that is down is not called again and again.
- *
- * The state is one small entry per flow in the application's cache: the times of the failures still inside the
- * window (never more than `failures` of them, so it cannot grow) and the time the rest ends. A cache that is
- * cleared forgets it. Times are stored, not left to the cache's expiry, so the rest is read the same on every store.
- * Where the cache's store can lock, a failure is counted under a lock of the flow: two failures that land at once both
- * count, and a writer that read an older entry never erases a rest set since. Where it cannot (or the lock is not had
- * in 5 seconds, or fails, which is reported) two failures may count as one, and a rest set since can still be erased, only in the very narrow window
- * between the re-read just before the write and the write. A stale writer without the lock that reaches the threshold
- * may also start a fresh rest over a running one, which extends the rest.
+ * Rests a flow after repeated provider failures; the state is one cache entry per flow, stored as times so every store
+ * reads it alike. A failure is counted under a lock of the flow where the store can lock. Without the lock (none, 5 s
+ * without it, or a failure) two failures may count as one, and a rest set meanwhile may be erased or extended.
  */
 class Breaker
 {
@@ -28,8 +21,7 @@ class Breaker
 
     /**
      * Whether the flow is resting now. It only reads: a check that refuses must write nothing. A cache that fails is
-     * reported and read as no rest: the breaker fails open, and the budget and the limits, which read the
-     * database, still hold.
+     * reported and read as no rest (fails open); the budget and the limits, which read the database, still hold.
      */
     public function resting(Flow $flow): bool
     {
@@ -58,11 +50,8 @@ class Breaker
     }
 
     /**
-     * Takes in a run that has finished. Only a failure of the provider counts. Neither a run that is done nor a
-     * failure of another kind resets the count: it ends by the window passing or by a rest ending.
-     *
-     * Never throws: the run is finished, stored and paid for, and a cache that fails here must not lose it. The
-     * failure is reported and the count goes without it.
+     * Takes in a run that has finished. Only a failure of the provider counts; the count ends by the window passing
+     * or by a rest ending. Never throws: the run is finished and paid for, so a failing cache is reported and skipped.
      */
     public function report(Flow $flow, Run $run): void
     {

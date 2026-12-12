@@ -53,10 +53,8 @@ function sameKeys(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Adds an edit. Nothing when it changes nothing. A setting of the node and keys the unsealed top already holds is joined
- * to it (the top keeps its `before` and takes the new `after`, and goes when typed back: when `sameCopy` says its two
- * copies hold the same, by content, as the copies are other objects after any earlier edit). Every record empties the
- * redo list, and past `BOUND` the oldest goes.
+ * Adds an edit; nothing when it changes nothing. A setting of the node and keys the unsealed top already holds is joined to
+ * it (and goes when typed back, compared by content). Every record empties the redo list; past `BOUND` the oldest goes.
  */
 export function record<C>(history: History<C>, entry: Omit<Entry<C>, 'sealed'>, sameCopy?: (a: C | null, b: C | null) => boolean): History<C> {
   if (!changes(entry.before, entry.after)) {
@@ -112,7 +110,6 @@ export function undo<C>(history: History<C>): { history: History<C>; entry: Entr
   return { entry, history: { ...history, done: history.done.slice(0, -1), undone: [...history.undone, entry] } }
 }
 
-/** The top of `undone` moved back to `done`; null when there is none. */
 export function redo<C>(history: History<C>): { history: History<C>; entry: Entry<C> } | null {
   const top = history.undone[history.undone.length - 1]
 

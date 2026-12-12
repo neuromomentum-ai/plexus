@@ -27,11 +27,9 @@ use Laravel\Ai\Tools\Request;
 use Laravel\Ai\Tools\ToolNameResolver;
 
 /**
- * A laravel/ai agent made from one AgentSpec. The instructions are the same for every run of a
- * version, so they are cached; nothing of the run goes into them.
- *
- * It always implements HasStructuredOutput: the SDK asks for a structure only when schema() is
- * filled, and a second class would need faking apart from this one.
+ * A laravel/ai agent made from one AgentSpec. Its instructions are the same for every run of a version, so they are
+ * cached. It always implements HasStructuredOutput: the SDK asks for a structure only when schema() is filled, and a
+ * second class would need faking apart from this one.
  */
 #[CacheInstructions]
 #[CacheToolDefinitions]
@@ -48,10 +46,8 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
     }
 
     /**
-     * Role and text only: no reasoning of an earlier turn is ever sent back. An assistant message that loaded skills
-     * on its turn is sent as the loads it made, each answered by the SDK's own loader from this spec's skills, then
-     * its text: so the model has the rules it worked by and does not load them again. A name the spec does not hold
-     * (the node no longer names it) sends nothing.
+     * Role and text only: no reasoning of an earlier turn is sent back. An assistant message that loaded skills is
+     * sent as those loads, answered from this spec's skills, then its text, so the model does not load them again.
      */
     public function messages(): iterable
     {
@@ -92,10 +88,8 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
     }
 
     /**
-     * The loads an assistant message is sent as before its text, in the order its `loaded` names them: each name the
-     * given copies hold, with what the SDK's own loader answers for it from those copies. {@see messages()} sends
-     * them, and a node that calls the model counts their text against `plexus.max_prompt_bytes`. A message is read by
-     * its keys, so one a host's history builder gives as an ArrayObject is read as the array would be.
+     * The loads an assistant message is sent as before its text, in the order its `loaded` names them; a name the
+     * copies do not hold is skipped. Their text counts against `plexus.max_prompt_bytes`.
      *
      * @param  array{role: string, text: string, loaded?: mixed}|\ArrayAccess<string, mixed>  $message
      * @param  list<array{name: string, description: string, instructions: string}>  $skills  a spec's skills
@@ -214,11 +208,8 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
     }
 
     /**
-     * The sentence for each property of an output schema that a run could not build, by property name, in the order a
-     * run builds them: `output.properties.{name} must be a JSON Schema object` for a definition that is no map (the SDK
-     * is not asked; `{}` is a map, so the SDK is), else `output.properties.{name} cannot be built` with the SDK's
-     * message when it threw an exception; an error (a TypeError names a server path) is told without its message. A
-     * property that builds is not named.
+     * The sentence for each property of an output schema that a run could not build, by property name. An error (a
+     * TypeError names a server path) is told without its message; a property that builds is not named.
      *
      * @param  ?\Closure  $build  how a property is built, (definition, required) => type; a run's own by default
      * @return array<string, string>
@@ -247,9 +238,8 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
     }
 
     /**
-     * A schema with every object's properties in the order of its own `required` list, then the properties that
-     * list does not name, as they are stored. A model writes its fields in the order it is asked for them, so the
-     * order is the author's to choose; a version stores an object's keys sorted, and a list is all that keeps one.
+     * A schema with every object's properties in the order of its `required` list, then the others as stored. A
+     * model writes its fields in the order it is asked for them; a version stores keys sorted, so the list keeps it.
      * It reaches an object in `properties` and in `items`, and no deeper construct.
      */
     private static function ordered(array $schema): array

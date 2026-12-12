@@ -1,8 +1,6 @@
 /**
- * A connection back: one to a card that does not stand wholly to the right of the card it leaves, as a judge's "fail"
- * that goes back to the agent before it. A curve from the right side of one card to the left side of the other would
- * run behind the cards between them, so it is drawn around them instead: out to the right, down under the cards, back
- * along, and up into its card from the left.
+ * A connection back: one to a card that does not stand wholly right of the card it leaves. A curve would run behind the
+ * cards between them, so it is drawn around them: out right, down under the cards, back along, up into its card from the left.
  */
 
 export type Box = { x: number; y: number; width: number; height: number }
@@ -31,10 +29,8 @@ function spanOf(from: Box, to: Box, lane = 0): { left: number; right: number } {
 }
 
 /**
- * The height the line runs back along: a gap under the lowest of the two cards and of any other box in its way, one
- * that reaches into the span the line covers (its ways out included) and into the row the two cards make; then under
- * any box lower down (a card, the line beside a trigger, the chip under the node at work) that the run back would
- * cross, until it crosses none. A connection in a lane of its own asks for a wider gap.
+ * The height the line runs back along: a gap under the lowest of the two cards and of any box in its way, then under any
+ * lower box the run would cross, until it crosses none. A connection in a lane of its own asks for a wider gap.
  */
 export function backBelow(from: Box, to: Box, others: readonly Box[], gap: number = BACK_GAP, lane = 0): number {
   const { left, right } = spanOf(from, to, lane)

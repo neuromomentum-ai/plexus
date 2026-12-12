@@ -23,7 +23,7 @@ export interface LimitForm {
    * its empty field is written back as that tag. A tag the user cleared is written as none.
    */
   emptyTag: boolean
-  /** The keys of the limit that the form does not show, as read. */
+  /** The keys the form does not show, kept as read and written back. */
   rest: Rest
 }
 
@@ -57,7 +57,6 @@ const LIMIT_KEYS = ['name', 'by', 'tag', 'max', 'per_hours']
 const BUDGET_KEYS = ['day', 'month', 'currency', 'usd_rate']
 const BREAKER_KEYS = ['failures', 'window_minutes', 'rest_minutes']
 
-/** The form of the fences as they were read. */
 export function toForm(settings: Fences): FencesForm {
   const budget = isObject(settings.budget) ? settings.budget : null
   const breaker = isObject(settings.breaker) ? settings.breaker : null
@@ -170,7 +169,6 @@ export interface FencesOutcome {
   stamp: string | null
   stale: boolean
   alert: string | null
-  /** The host's own sentences, when it refused the fences. */
   application: string[]
   /** The server's sentences, whole, by place: `limits.1.max`, `budget.day`, `breaker.failures`, `time_limit`, `refused.rate`, `fences`, `settings`. */
   fields: Record<string, string[]>

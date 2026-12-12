@@ -13,10 +13,8 @@ const STORED_ITEM = /^edge \d+: (from|port|to) must be a string$/
 const BY_ENDS = /^edge (?=.+ -> .+: )/
 
 /**
- * A sentence of the engine in the page's words. The engine calls what joins two nodes an edge, and the page a
- * connection: its three sentences of a connection a person draws say "connection" here. The one that points at an item
- * of the stored list by its number ("edge 0: from must be a string") is left, since it names a place in the stored
- * graph, where the list is `edges`; so is every other sentence, one that merely holds the word among them.
+ * A sentence of the engine in the page's words: the engine's "edge" is the page's "connection" in its three sentences about
+ * a drawn one. A sentence that points at an item of the stored `edges` list by number is left as it is.
  */
 export function pageWords(sentence: string): string {
   if (sentence === UNREACHED || sentence.endsWith(`: ${UNREACHED}`)) {

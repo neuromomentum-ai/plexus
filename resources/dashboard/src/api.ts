@@ -39,7 +39,6 @@ export function apiUrl(path: string): string {
   return `${config().path.replace(/\/+$/, '')}/api/${path.replace(/^\/+/, '')}`
 }
 
-/** Reads a path; a signal, when given, goes to `fetch`, so the read can be aborted. */
 export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return request<T>(path, { headers: { Accept: 'application/json' }, ...(signal === undefined ? {} : { signal }) })
 }
@@ -60,7 +59,6 @@ export function post<T>(path: string, body: unknown, signal?: AbortSignal): Prom
   return send<T>('POST', path, body, signal)
 }
 
-/** Sends JSON as `put` does, for a route that changes part of a thing with a PATCH. */
 export function patch<T>(path: string, body: unknown): Promise<T> {
   return send<T>('PATCH', path, body)
 }

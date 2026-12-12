@@ -9,10 +9,8 @@ import { APPLICATION, type Entry, TIME } from './schedules/write'
 /** The list with the entry of that exact name turned over, and nothing else of any entry moved. */
 export const switched = (list: Entry[], name: string): Entry[] => list.map((entry) => (entry.name === name ? { ...entry, on: !entry.on } : entry))
 
-/** The list without the entry of that exact name. */
 export const without = (list: Entry[], name: string): Entry[] => list.filter((entry) => entry.name !== name)
 
-/** The question before a time is deleted. */
 export const deleteTimeWords = (name: string): { heading: string; text: string; button: string; keep: string } => ({
   heading: `Delete the time ${name}?`,
   text: 'It runs no more. The runs it started stay on the runs page. This cannot be undone.',
@@ -27,7 +25,6 @@ export function switchWords(entry: Entry): { button: string; label: string } {
   return { button, label: `${button} the time ${entry.name}` }
 }
 
-/** What the page says once a write is done. */
 export const saidOf = (kind: 'on' | 'off' | 'deleted', name: string): string => `${name} is ${kind}.`
 
 const STALE = 'The times of this flow had been changed since the page read them. They are read again as they are now: nothing was changed.'

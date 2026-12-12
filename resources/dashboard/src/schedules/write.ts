@@ -41,7 +41,6 @@ export const TIME = {
 /** A time as it is saved: the five keys the server keeps, in order. */
 export type Entry = { name: string; cron: string; timezone: string; input: Record<string, unknown> | null; on: boolean }
 
-/** The list of times the page read, as a save sends it. */
 export function entriesOf(trigger: FlowTrigger): Entry[] {
   return trigger.schedules.map((entry) => ({ name: entry.name, cron: entry.cron, timezone: entry.timezone, input: entry.input, on: entry.on }))
 }
@@ -53,7 +52,6 @@ export function withEntry(list: Entry[], original: string | null, entry: Entry):
   return at === -1 ? [...list, entry] : list.map((one, i) => (i === at ? entry : one))
 }
 
-/** The body of a save: the whole list, from the stamp the page read. */
 export function scheduleBody(list: Entry[], stamp: string): { schedules: Entry[]; stamp: string } {
   return { schedules: list, stamp }
 }

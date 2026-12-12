@@ -7,17 +7,14 @@ import type { EvaluationDetail, EvaluationSummary, FlowSummary, VersionSummary }
 export interface Verdict {
   tone: 'passed' | 'failed' | 'error' | 'running' | 'none'
   heading: string
-  /** The gate in one sentence; empty when there is none to say. */
   detail: string
   /** Said after the heading and its detail, in a muted voice: what the verdict was not checked against. */
   caveat: string | null
   /** Said after the detail, in the warning's ink: the active version answers though the evaluation it follows did not pass. */
   warning: string | null
-  /** The evaluation "Read the evaluation" leads to; null when there is none. */
   link: number | null
 }
 
-/** The ink each tone of a verdict is said in. */
 export const TONE_INK: Readonly<Record<Verdict['tone'], string>> = {
   failed: 'text-fail-ink',
   passed: 'text-pass-ink',
@@ -37,10 +34,8 @@ const NOT_COUNTED =
 const ABANDONED = 'No result has been stored for some time.'
 
 /**
- * A version's line, by precedence: its latest evaluation being played, or abandoned (still marked running, with no
- * result stored for some time: in an error's tone, as the evaluations list gives it); the evaluation its mark follows; a latest
- * evaluation that does not count; none at all. The engine stores 'running', 'passed', 'failed' and 'error'; a status
- * not known here reads as not passed, with the heading alone when nothing in the gate says more.
+ * A version's line, by precedence: latest evaluation played or abandoned, the one its mark follows, a latest one that does
+ * not count, none. The engine stores 'running', 'passed', 'failed' and 'error'; any other status reads as not passed.
  */
 export function verdict(version: Pick<VersionSummary, 'number' | 'state' | 'evaluation' | 'evaluation_checked' | 'latest_evaluation'>): Verdict {
   const { evaluation, latest_evaluation: latest } = version
@@ -295,10 +290,8 @@ export function endedLine(evaluation: Pick<EvaluationSummary, 'status' | 'ended_
 }
 
 /**
- * Whether the page's status line may still say what it said of a replay ('replayed': it is being played again), a
- * stop ('stopped': its reason), an end the page's own read found ('ended') or an abandonment it found ('abandoned'),
- * given the evaluation as now read: a line that no longer holds is emptied, so a screen reader that comes back to it
- * does not hear a state the evaluation has left.
+ * Whether the status line may still say what it said ('replayed', 'stopped', 'ended', 'abandoned') given the evaluation as
+ * read: a line that no longer holds is emptied, so a screen reader does not hear a state the evaluation has left.
  */
 export function stillSaid(
   spoke: 'replayed' | 'stopped' | 'ended' | 'abandoned',
@@ -354,10 +347,9 @@ const LEAST_READS = 3
 const MOST_READS = 5
 
 /**
- * Whether the page reads again an evaluation it saw end as an error while it was being played: a play in flight at the
- * end is still stored after it, with its cost, so the read that saw the end may be short of it. `last` is the newest
- * read, `previous` the one before it since the end (null for the read that saw the end), and `more` how many reads
- * were made after that one. It makes three more reads, then reads on until two reads in a row agree, five at most.
+ * Whether to read again an evaluation seen to end as an error: a play in flight at the end is stored after it, with its cost.
+ * `last` is the newest read, `previous` the one before it, `more` the reads made after the end. Three more reads, then
+ * until two in a row agree, five at most.
  */
 export function readsOn(last: Figures, previous: Figures | null, more: number): boolean {
   if (more < LEAST_READS) {

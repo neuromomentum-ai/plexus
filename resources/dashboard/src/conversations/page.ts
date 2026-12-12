@@ -18,7 +18,7 @@ import {
   userHead,
 } from './words'
 
-/** What the pages of a flow's conversations say besides the words of their turns: the box, I2's list and I3's conversation. */
+/** What the pages of a flow's conversations say besides the words of their turns: the box, the list and a conversation. */
 export const CONVERSATIONS = {
   heading: 'Its conversations',
   open: 'All conversations',
@@ -144,7 +144,6 @@ export function pageQuery(filters: ListFilters, page: number): Record<string, st
 export const conversationPath = (id: string, before: string | null = null): string =>
   `threads/${encodeURIComponent(id)}${before === null ? '' : `?before=${encodeURIComponent(before)}`}`
 
-/** The runs list, filtered by the thread. */
 export const runsOfThread = (id: string) => ({ name: 'runs', query: { thread: id } })
 
 /** A run's place in its conversation in the run page's words, the conversation's name apart, which the page links. */
@@ -167,7 +166,6 @@ export function conversationPlace(thread: { id: string; key?: string | null; run
   return thread === null || index === -1 ? null : placeLine({ turn: index + 1, of: thread.runs.length }, thread)
 }
 
-/** The document's title of a conversation, once it is read: the thread, then the flow. */
 export const conversationTitle = (thread: Pick<ThreadHead, 'id' | 'key' | 'flow'>): string => `${keyShown(thread.key, thread.id)}, a conversation with ${thread.flow.name} · Plexus`
 
 /**

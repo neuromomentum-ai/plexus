@@ -253,7 +253,7 @@ class AgentOutputDraftTest extends TestCase
         );
     }
 
-    /** A version of the flow `ao` drafted well, then written by query to hold the tuple schema, as one from before the check does. */
+    /** A version of the flow `ao` drafted well, then written by query to hold the tuple schema, unchecked. */
     private function storedWithTheTuple(array $knowledge = []): Version
     {
         $good = ['type' => 'object', 'properties' => ['kind' => ['type' => 'string']]];

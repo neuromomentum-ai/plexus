@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type APIResponse, type Page, type Route } from '@playwright/test'
 
 // Runs that wait, played for real on a demo of its own (`demo-waiting`, playwright.config.ts): the flows `reviewed` (waits for a
 // person) and `paused` (waits a time) of workbench/database/seeders/DemoSeeder.php, started by Run now and played by the demo's
@@ -122,7 +122,7 @@ test('a person refused a no without a note answers no with one, and the run wait
   await expect(countOf(page)).toHaveText(String(before + 1))
 
   await button(page, 'No').click()
-  await expect(box.getByRole('alert')).toHaveText('A no needs a note that says why.')
+  await expect(box.getByRole('alert')).toHaveText('A no needs a note that says what should change.')
   expect((await runNow(request, id)).waits.map((wait) => wait.answer)).toEqual([null])
 
   await box.getByLabel('Note').fill('Shorter.')
@@ -304,6 +304,72 @@ test('a case says what the person answers at each approval, and a save keeps it'
   await expect(rowOf(page, '1. No answer')).toBeVisible()
   await expect(refused.getByRole('listitem')).toHaveCount(0)
 })
+
+const FLOW_READ = /\/plexus\/api\/flows\/reviewed$/
+const staleOf = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('heading', { name: 'The case was not saved' }) })
+
+/**
+ * Opens the case, types a note and saves it, refused because the cases have changed meanwhile. From then on the flow's reads
+ * are answered by `flow`, and its active version is another one, whose approval is `sign-off` in place of `review`.
+ */
+async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (route) => route.fallback()): Promise<void> {
+  const NEXT = 990_001
+  const { flow: read } = (await (await page.request.get('/plexus/api/flows/reviewed')).json()) as { flow: { active_version: { id: number } } }
+  const version = await (await page.request.get(`/plexus/api/versions/${read.active_version.id}`)).text()
+  await page.goto(`${CASES}/${CASE}`)
+  await noteOf(page, '1. No').fill('Typed here.')
+
+  await page.route(`**/plexus/api/versions/${NEXT}`, (route) => route.fulfill({ json: JSON.parse(version.replaceAll('"review"', '"sign-off"').replace(`"id":${read.active_version.id}`, `"id":${NEXT}`)) }))
+  await page.route(FLOW_READ, async (route) => {
+    const real = await route.fetch()
+    const body = (await real.json()) as { flow: typeof read }
+    Object.assign(body.flow.active_version, { id: NEXT })
+    await route.fulfill({ response: real, json: body })
+  })
+  await page.route(FLOW_READ, flow)
+  await page.route(`**/plexus/api/flows/reviewed/cases/${CASE}`, (route) => route.fulfill({ status: 409, json: { message: 'The cases of this flow have been changed since the page read them: read them again.' } }))
+  await saveCase(page).click()
+  await expect(staleOf(page)).toBeVisible()
+}
+
+// Fails without: the flow read again with the cases, and the form made anew only once both are there.
+test('read again after another change, a case asks the answers of the version activated meanwhile', async ({ page }) => {
+  let answer: () => void = () => undefined
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await staleCase(page, async (route) => {
+    await held
+    await route.fallback()
+  })
+
+  const asked = page.waitForRequest(FLOW_READ)
+  await staleOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
+  await asked
+  await expect(noteOf(page, '1. No')).toHaveValue('Typed here.')
+  await expect(staleOf(page)).toBeVisible()
+
+  answer()
+  await expect(partOf(page).getByRole('heading', { level: 3 })).toHaveText(['sign-off'])
+  await expect(partOf(page).getByRole('group')).toHaveCount(1)
+  await expect(staleOf(page)).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+})
+
+for (const [gone, address] of [['the flow', FLOW_READ], ['the cases', CASES_READ]] as const) {
+  // Fails without: what was typed kept, with "Read them again", until the cases and the flow have both been read.
+  test(`read again without ${gone}, a case keeps what was typed and says so`, async ({ page }) => {
+    await staleCase(page)
+    await page.route(address, (route) => route.fulfill({ status: 500, json: { message: 'Server Error' } }))
+    await staleOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
+
+    await expect(staleOf(page).getByText('The cases could not be read again: try once more, or reload the page.', { exact: true })).toBeVisible()
+    await expect(partOf(page).getByRole('heading', { level: 3 })).toHaveText(['review'])
+    await expect(noteOf(page, '1. No')).toHaveValue('Typed here.')
+
+    await page.unroute(address)
+    await staleOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
+    await expect(staleOf(page)).toHaveCount(0)
+  })
+}
 
 // Fails without: a new case asking the answers of the version's approvals, and the focus following a row added or removed.
 test('a new case says what the person answers', async ({ page }) => {

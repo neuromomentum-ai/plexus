@@ -7,14 +7,9 @@ import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 const NO_ANSWER = 'No answer came: the evaluation may have been stopped. This page reads it again.'
 
 /**
- * The dialog that stops an evaluation being played, for the evaluation's page. `open()` takes the evaluation's id.
- * It emits `sending` with the evaluation's id as the request is sent, and every way out of it is told to the page: while
- * the request is in flight Cancel and Escape do nothing, so a stop is never lost to a dismissed dialog. The request is
- * given up after `STOP_LIMIT_MS`: a server that never answers does not hold the dialog and the page for good. On a stop
- * the dialog closes and emits `stopped` with the reason the server gives and the id of the evaluation stopped; a
- * refusal, or a request that got no answer, is said inside, as an alert, the dialog stays, and `refused` lets the page
- * read again what it shows behind (a request given up on may have been made, and that read finds it). Closed after that,
- * when the page has taken away the button that opened it, it emits `gone`, for the page to put the focus somewhere.
+ * The dialog that stops an evaluation being played. While the request is in flight Cancel and Escape do nothing, and
+ * it is given up after `STOP_LIMIT_MS`. A stop emits `stopped`; a refusal or no answer is said inside as an alert and
+ * `refused` has the page read again (a given-up request may have been made). `gone`: the opening button is gone.
  */
 const emit = defineEmits<{ sending: [evaluation: number]; stopped: [reason: string | null, evaluation: number]; refused: []; gone: [] }>()
 

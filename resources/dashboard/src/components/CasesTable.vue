@@ -4,9 +4,9 @@ import { caseChecks, caseCounts, casePhone, caseSaid } from '../cases/words'
 import type { CaseData } from '../types'
 
 /**
- * A set's cases as G1 lists them: a table of id, group, what is said, checks and examples, and under 640 px a list, as G5
- * draws it. Both are named by the heading `labelledby` names. `slug` links each id to its case's page; without it (a set
- * as it was) the ids are plain. A case named `new` is never a link: its address is the form of a new case.
+ * A set's cases: a table of id, group, what is said, checks and examples, and under 640 px a list. `labelledby` names
+ * the heading. `slug` links each id to its case's page; without it the ids are plain. A case named `new` is never a
+ * link: its address is the form of a new case.
  */
 defineProps<{ cases: CaseData[]; labelledby: string; slug?: string }>()
 

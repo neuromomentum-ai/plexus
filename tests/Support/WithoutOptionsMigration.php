@@ -7,9 +7,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * A host that has the code of the Settings page and has not run its migration: no tables plexus_options,
- * plexus_catalog_models and plexus_option_changes. As for the skills' helper, a dropped table commits at once on MariaDB
- * and MySQL, so the tables are put back and the package's tables emptied whatever the result; the emptying is that
- * helper's, which holds the list of tables.
+ * plexus_catalog_models and plexus_option_changes. As in WithoutSkillsMigration, the tables are put back and emptied.
  */
 trait WithoutOptionsMigration
 {

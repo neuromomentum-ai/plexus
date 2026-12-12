@@ -266,6 +266,30 @@ test('a press that comes after another\'s answer says whose was kept, also once 
   await scan(page)
 })
 
+// Fails without: the note sent with a stop held against what closed the wait, and said once the stopped run has taken the box away.
+test('a stop that comes after another\'s answer says that the run was stopped and its note not kept', async ({ page }) => {
+  let pressed = false
+  await page.route('**/plexus/api/runs/*/stop', (route) => {
+    pressed = true
+
+    return route.fulfill({ json: { run: { waits: [wait(2, 2, ANSWERED)] }, can: { approve: true } } })
+  })
+  await asWaiting(page, (body) => {
+    if (pressed) {
+      Object.assign(body.run, STOPPED)
+      Object.assign(body.run.waits[1]!, ANSWERED)
+    }
+  })
+  await page.getByRole('button', { name: 'Stop this run', exact: true }).click()
+  await page.getByLabel('Note').fill('Not this week.')
+  await page.getByRole('button', { name: 'Stop the run', exact: true }).click()
+
+  const alert = page.getByRole('alert')
+  await expect(page.getByRole('heading', { name: 'Failed: stopped', exact: true })).toBeVisible()
+  await expect(alert).toHaveText('The wait was already answered yes by gediminas. The run was stopped all the same. Your note was not kept.')
+  await expect(alert).toBeFocused()
+})
+
 // Fails without: the box at rest while the alert above it moves its buttons, and the alert gone at the next press, one that sends nothing too.
 test('a refused press is said above the box, which takes no click for a second, until the next press', async ({ page }) => {
   await page.route('**/plexus/api/waits/2/answer', (route) => route.fulfill({ status: 429, json: {} }))
@@ -300,7 +324,7 @@ test('a refused press is said above the box, which takes no click for a second, 
 
   await page.clock.runFor(1000)
   await page.getByRole('button', { name: 'No', exact: true }).click()
-  await expect(alert).toHaveText('A no needs a note that says why.')
+  await expect(alert).toHaveText('A no needs a note that says what should change.')
   await expect(page.getByLabel('Note')).toHaveAttribute('aria-invalid', 'true')
   expect(await sent()).toBe(1)
 })
@@ -465,6 +489,23 @@ test('at the width of a phone the line of what waits stands apart, first', async
     expect(button.height).toBeGreaterThanOrEqual(48)
     expect(button.width).toBeGreaterThan(140)
   }
+})
+
+// Fails without: the column of types left out under 640 px, and the chip counted in the height of the map.
+test('at the width of a phone the time a step waited is seen without scrolling, and the map holds the chip and no empty room', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await asWaiting(page)
+
+  await expect(stepRow(page, 3).getByRole('cell')).toHaveText(['3', 'review', 'no', 'waited 7 h 19 min'])
+  const table = (await page.getByRole('region', { name: 'Steps of this run' }).boundingBox())!
+  const waited = (await stepRow(page, 3).getByRole('cell').nth(3).boundingBox())!
+  expect(waited.x + waited.width).toBeLessThanOrEqual(table.x + table.width)
+  await expect(page.getByRole('region', { name: 'Step 5, review' }).getByText('approval', { exact: true })).toBeVisible()
+
+  const frame = (await route(page).locator('.vue-flow').boundingBox())!
+  expect(frame.height).toBeLessThan(130)
+  const chip = (await route(page).getByText('waiting for a person', { exact: true }).boundingBox())!
+  expect(chip.y + chip.height).toBeLessThanOrEqual(frame.y + frame.height)
 })
 
 // Fails without: the waiting step chosen before the last step at work, and a delay's own words on the map and in the panel.

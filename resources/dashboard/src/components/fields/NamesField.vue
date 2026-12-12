@@ -8,10 +8,9 @@ import { labelClass } from './style'
 import { labelParts, namesNote, namesRows, nextNames } from './values'
 
 /**
- * A list of names to tick. `lines`, when given, says a line or two under each option (what a skill brings), tied to its
- * box as its description; a line with `link` ends with the way to the page `linkTo` gives for the option. `code` draws
- * each name in the monospaced face, and what its label says after it in brackets in the muted ink. `offer`, when given,
- * is the whole list to tick in place of what the field's `options` name, and `none` what is said when it is empty.
+ * A list of names to tick. `lines` says a line or two under each option, tied to its box as its description; a line
+ * with `link` ends with the way to the page `linkTo` gives. `code` draws each name in the monospaced face. `offer` is
+ * the whole list to tick in place of the field's `options`, and `none` what is said when it is empty.
  */
 const props = defineProps<{
   field: Field
@@ -48,10 +47,9 @@ const rows = computed(() =>
 const described = computed(() => [props.describedBy, note.value === null ? '' : noteId, props.offer !== undefined && rows.value.length === 0 ? noneId : ''].filter((part) => part !== '').join(' ') || undefined)
 
 /**
- * The texts kept to three lines that do not fit in them, by option and line: the browser says so (its text is taller
- * than its box), again whenever its box changes size (as on a narrower window), whenever the field is drawn again (its
- * text may have changed in a box of the same size), and once the web fonts have loaded (the text was first laid out in
- * the face drawn while they load, which is wider or narrower).
+ * The texts kept to three lines that do not fit in them (taller than their box), by option and line. Measured when
+ * drawn, when the box changes size, when the field is drawn again (its text may differ in a box of the same size), and
+ * once the web fonts have loaded: the text is first laid out in another face, wider or narrower.
  */
 const cut = ref(new Set<string>())
 const watched = new Map<Element, string>()
@@ -83,7 +81,7 @@ function watchCut(element: Element | ComponentPublicInstance | null, key: string
   measure(element)
 }
 
-/** Every text still drawn; one no longer in the page is let go, so it never speaks for the key a new one holds. */
+/** Every text still drawn; one that has left the page is let go, so it never speaks for the key a new one holds. */
 const measureAll = (): void =>
   [...watched.keys()].forEach((element) => {
     if (element.isConnected) {

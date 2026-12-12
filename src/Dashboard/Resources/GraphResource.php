@@ -7,10 +7,9 @@ use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Registry;
 
 /**
- * A stored graph as the canvas draws it, built from the JSON itself and never through `Graph::fromArray()`, so a
- * graph this application cannot run (a node type it does not register, a shape no import accepts) is still shown.
- * It never throws: what is not the shape of a graph is left out, and a node type that throws on a config it does
- * not expect counts as not known for that node.
+ * A stored graph as the canvas draws it, built from the JSON and never through `Graph::fromArray()`, so a graph this
+ * application cannot run is still shown. It never throws: what is not a graph's shape is left out, and a node type
+ * that throws on its config counts as not known for that node.
  */
 final class GraphResource
 {

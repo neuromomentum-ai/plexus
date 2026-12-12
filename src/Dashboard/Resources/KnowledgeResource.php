@@ -10,12 +10,9 @@ use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\VersionCopies;
 
 /**
- * The library's knowledge bases as the dashboard shows them, with the versions that hold a copy of each. A read: the
- * library is read once for this resource. The versions that hold a copy of each base are read from
- * `plexus_version_copies` in one query, joined to their versions and flows: no version's JSON is read. A version
- * written by query has no row, or a stale one, until `plexus:copies` runs. Before that table's migration has run, no
- * version holds. What a version stores is data, not a shape to trust: a copy that is not of the library's, a base of an
- * odd shape and knowledge that is not a map hold nothing here; none of it throws.
+ * The library's knowledge bases as the dashboard shows them, with the versions that hold a copy of each. A read.
+ * Holders come from `plexus_version_copies` in one query, so no version's JSON is read; a version written by query
+ * has no row, or a stale one, until `plexus:copies` runs. Odd stored data holds nothing, and nothing throws.
  */
 final class KnowledgeResource
 {
@@ -123,12 +120,9 @@ final class KnowledgeResource
     }
 
     /**
-     * The versions that hold a copy of the library's under each of these names, which the library lists, from one read
-     * of `plexus_version_copies` joined to their versions and flows: no version's JSON is read. The rows are grouped by
-     * the name as bytes where the database compares names by a collation (MySQL and MariaDB), and each is kept in PHP
-     * only when its name is exactly a listed name. A version whose flow's row is gone is passed over by the join. The
-     * documents of a base no version holds are never read, and those of one are read once. An empty list of names reads
-     * nothing, and before the table's migration no version holds.
+     * The versions that hold a copy under each of these listed names, from one read of `plexus_version_copies`
+     * joined to versions and flows. Rows are grouped by name as bytes where a collation compares names (MySQL and
+     * MariaDB), and kept in PHP only when the name is exactly a listed one. Documents are read once per held base.
      *
      * @param  list<string>  $names
      * @return array<string, array{versions: int, flows: array<int, ?string>, behind: int}>

@@ -31,6 +31,8 @@ There is no console command for these values or the catalog yet.
 
 **The table of waits.** `plexus_waits` is remembered the same way, under `plexus:waits-table`. A check of it that throws is reported and taken as no table. A read of the table itself is not caught as a settings table's is.
 
+A flow with `limits` or a budget asks whether the table is there when it counts runs or spend, so a chat turn of such a flow reads the application's cache once for it, however many reads need the answer. Until the migration has run the cache holds no key, and each request or job asks the schema as well.
+
 A host that rolls the waits' migration back has something to do before and after:
 
 - Before, answer or stop every run that waits and let the answered ones end. The rollback drops `plexus_waits`, and with it what each waiting run held to go on from. A run left `waiting` can then neither go on nor be stopped.

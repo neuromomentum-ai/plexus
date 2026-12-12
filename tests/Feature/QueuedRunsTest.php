@@ -180,7 +180,7 @@ class QueuedRunsTest extends TestCase
         Queue::assertPushed(RunQueued::class, 1);
         Event::assertNotDispatched(RunEnded::class);
 
-        // It has expired and nothing has closed it: it holds the limit no longer.
+        // It has expired and nothing has closed it: it holds the limit no more.
         $this->travel(16)->minutes();
         $this->assertSame('queued', $first->fresh()->status);
         $this->assertSame('queued', $this->plexus()->queue('decide', ['text' => 'c'], 'ada', null, 'order-7')->status);

@@ -16,7 +16,7 @@ use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-/** The two abilities of slice 5, each asked by its own name, and what a flow's answer says of them and of who reads. */
+/** The two trigger abilities, each asked by its own name, and what a flow's answer says of them and of who reads. */
 class TriggerAbilitiesTest extends TestCase
 {
     use RefreshDatabase;

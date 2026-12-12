@@ -724,7 +724,7 @@ test('a save makes version 2, opens it with the new words, and leaves version 1 
   expect(two.number).toBe(2)
   expect(two.note).toBe('Two paragraphs now.')
 
-  // The words are said once: a reload no longer says them.
+  // The words are said once: a reload does not say them again.
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Editable, version 2', level: 1 })).toBeVisible()
   await expect(page.getByText('Saved as version 2.')).toHaveCount(0)

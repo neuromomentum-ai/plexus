@@ -193,7 +193,7 @@ class FlowsEndpointTest extends TestCase
         $this->assertSame(35, $shown['time_limit']);
         $this->assertSameStored($budget, $shown['budget']);
         $this->assertStringNotContainsString('schedules', $this->getJson('/plexus/api/flows')->getContent());
-        // Slice 4 gave the show a `trigger`, which holds the schedules; the flow in it holds none.
+        // The show's `trigger` holds the schedules; the flow in it holds none.
         $this->assertStringNotContainsString('schedules', json_encode($this->getJson('/plexus/api/flows/scheduled')->json('flow')));
     }
 
@@ -360,8 +360,7 @@ class FlowsEndpointTest extends TestCase
         $this->decide();
 
         $response = $this->getJson('/plexus/api/flows/decide')->assertOk();
-        // Slice 4 gave the answer `trigger` beside `flow`, slice 5 `can`, `actor` and `run_now`, the fences' slice `fences`, the cases'
-        // `cases_box`; `flow` is what it was.
+        // Beside `flow` the answer holds `trigger`, `can`, `fences`, `actor`, `run_now`, `cases_box` and `threads_box`.
         $this->assertSame(['flow', 'trigger', 'can', 'fences', 'actor', 'run_now', 'cases_box', 'threads_box'], array_keys($response->json()));
         $this->assertSame('decide', $response->json('flow.slug'));
 
@@ -970,7 +969,7 @@ class FlowsEndpointTest extends TestCase
         $flow = $this->getJson('/plexus/api/flows')->json('flows.0');
         $this->assertSame(['id' => $one->getKey(), 'number' => 1, 'hash' => $one->hash, 'evaluation' => ['id' => $failed->getKey(), 'status' => 'failed'], 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]], $flow['active_version']);
         $this->assertSame($flow['latest_version']['evaluation']['id'], $flow['active_version']['evaluation']['id']);
-        // The active version's own row, as before: its evaluation is the one the latest version's summary found.
+        // The active version's own row: its evaluation is the one the latest version's summary found.
         $this->assertSame(1, $active - $none);
     }
 

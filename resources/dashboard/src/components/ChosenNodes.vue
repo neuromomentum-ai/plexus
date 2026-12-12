@@ -7,11 +7,9 @@ import type { GraphNode } from '../types'
 import TypeIcon from './TypeIcon.vue'
 
 /**
- * The panel when several nodes are chosen (E4): it stands where the node's panel stands, so the drawing keeps its width. It
- * says how many, lists them in the choice's order (each line chooses that node alone), and says what the reader may do with
- * them: everyone may copy them (6.1); one who may edit may duplicate and delete them; one who may edit or arrange is told that
- * a drag moves them together.
- * `scrolls`: it scrolls on its own (on a wide screen), as the node's panel does.
+ * The panel when several nodes are chosen; it stands where the node's panel stands. It says how many, lists them in the
+ * choice's order (each line chooses that node alone), and says what the reader may do with them. `scrolls`: it scrolls
+ * on its own on a wide screen.
  */
 const props = defineProps<{ nodes: GraphNode[]; reader: Reader; scrolls: boolean }>()
 const emit = defineEmits<{ choose: [id: string]; duplicate: []; copy: []; delete: [] }>()

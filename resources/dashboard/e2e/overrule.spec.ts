@@ -1121,10 +1121,9 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   const statusOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()
 
   /**
-   * Presses "Overrule this play" on the open play with its answer held (the press's `POST`, or with `held` 'read' the
-   * read the press makes before it sends), and chooses another play. Returns the first play's name as the panel's
-   * heading says it, the address of its link among the cases (`ownHref`, to come back to it), `release`, and how many
-   * reads of an evaluation and of a play were answered after the other was chosen.
+   * Presses "Overrule this play" on the open play with its answer held (the `POST`, or with `held` 'read' the read the
+   * press makes before it sends), and chooses another play. Returns the first play's heading, its link among the cases
+   * (`ownHref`), `release`, and how many reads were answered after the other play was chosen.
    */
   async function pressedAndLeft(page: Page, world: World, write: (world: World) => { status: number; message: string; body?: object }, held: 'write' | 'read' = 'write') {
     let release: () => void = () => {}

@@ -11,10 +11,9 @@ use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 
 /**
- * Saves what the Settings page sets: in one transaction that reads both settings tables and the last change for update
- * (plexus_options first, as every write), compares the stamp the page read, writes the rows and one change row for each
- * thing changed, crediting who made it and how ({@see SettingsAuthor}). The values and models held for the request are
- * forgotten after it, so what is read next is what was saved.
+ * Saves what the Settings page sets: one transaction reads both settings tables and the last change for update
+ * (plexus_options first, as every write), compares the page's stamp, writes the rows and one change row per thing
+ * changed, crediting who and how ({@see SettingsAuthor}). The request's held values and models are then forgotten.
  */
 final class SettingsWriting
 {
@@ -168,11 +167,9 @@ final class SettingsWriting
     }
 
     /**
-     * What is wrong with a model's add ($adding) or change, by field, each a list of sentences: a key it does not take,
-     * an id that is not 1 to 191 characters with no blank, a provider that is not 1 to 64, prices that are not an object
-     * of the four prices each at or above zero, a flag that is not true or false, and a `back` sent with anything but the
-     * stamp. An add needs its id, provider and its input and output prices; a cache price left out counts as zero. A
-     * change's prices are merged over those the model has.
+     * What is wrong with a model's add ($adding) or change, by field, each a list of sentences: an unknown key, an id
+     * not 1 to 191 characters without blanks, a provider not 1 to 64, bad prices or flags, a `back` beside anything
+     * but the stamp. An add needs id, provider, input and output prices; a left-out cache price counts as zero.
      *
      * @param  array<array-key, mixed>  $body
      * @return array<string, list<string>>
@@ -402,14 +399,9 @@ final class SettingsWriting
     }
 
     /**
-     * The one transaction every write runs in: the stamp is read for update and compared, then $change writes, or gives
-     * a refusal (a status and its answer) before writing anything. Tried again when the database refuses it for
-     * another's write: read again, it finds the stamp moved, and is refused as stale, not as an error.
-     *
-     * Every write holds the lock `settings` from before its transaction opens to after it commits, so that writes are
-     * made one after another even where the rows they lock are not there yet (on PostgreSQL under READ COMMITTED, the
-     * first saves on empty tables). On PostgreSQL the transaction is then one inside the lock's own, which is not tried
-     * again; holding the lock, no other write of the settings is there to refuse it.
+     * The one transaction every write runs in: the stamp is read for update and compared, then $change writes, or
+     * refuses before it writes (a refusal does not roll back). The lock `settings` is held until after the commit, so
+     * writes queue even with no row to lock. A conflict is retried, save on PostgreSQL (nested there).
      *
      * @param  \Closure(): (array{0: int, 1: array<string, mixed>}|null)  $change
      * @return array{0: int, 1: array<string, mixed>}

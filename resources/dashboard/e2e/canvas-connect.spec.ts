@@ -442,10 +442,9 @@ const noteOf = (page: Page) => page.locator('.plexus-connect-note')
 const refusedOf = (page: Page, id: string) => cardOf(page, id).locator('.plexus-refused')
 
 /**
- * The element lies inside the drawing's box, is seen whole there (what is found 4 px inside each of its corners is the
- * element or inside it), and is not under the pointer's own point. It takes no pointer events, so that it never stands
- * between the pointer and a card, and `elementFromPoint()` would pass through it: they are given back to it for the reading
- * alone, while nothing moves.
+ * The element lies inside the drawing's box, is seen whole there (4 px inside each corner is the element or inside it),
+ * and is not under the pointer. It takes no pointer events, so `elementFromPoint()` would pass through it: they are
+ * given back for the reading alone.
  */
 async function seenWhole(page: Page, element: Locator, pointer: { x: number; y: number }): Promise<void> {
   const found = await element.evaluate((element: HTMLElement, pointer) => {

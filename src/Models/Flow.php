@@ -24,11 +24,9 @@ class Flow extends Model
     use UsesPlexusConnection;
 
     /**
-     * Where a kept column holds a map: each is stored as {} when empty, so that a file's {} comes back as {} and not [].
-     * Of the settings, `limits` and `schedules` themselves are lists and stay [] when empty. Of the cases, the free-form
-     * keys of a turn, a check or an example are no map and stay as they were given, so each list there (`ready`,
-     * `include_any`, `not_match`) stays [] when empty. SettingsChange and Settings::written() read the first entry;
-     * CaseChange and CaseSet::written() the second.
+     * Where a kept column holds a map: each is stored as {} when empty, so that a file's {} comes back as {} and not
+     * []. Lists (`limits`, `schedules`; `ready`, `include_any`, `not_match`) and free-form keys stay as given. Also
+     * read by SettingsChange, CaseChange, Settings::written() and CaseSet::written().
      */
     public const JSON_MAPS = [
         'settings' => ['$', 'budget', 'breaker', 'refused', 'limits.*', 'schedules.*', 'schedules.*.input'],
@@ -43,9 +41,8 @@ class Flow extends Model
 
     /**
      * What the settings were before the save under way, and whether the flow was stored then: kept by the saving hook
-     * for `existed` above all, since `exists` turns true on an insert before the saved hook reads it (Laravel fires
-     * `saved` before it syncs the original, so the settings before could still be read there). wasRecentlyCreated is
-     * no test, as it stays true through every later save of a flow this request made.
+     * because `exists` is already true on an insert when the saved hook reads it. wasRecentlyCreated is no test, as it
+     * stays true through every later save of a flow this request made.
      *
      * @var array{existed: bool, settings: mixed}|null
      */
@@ -64,7 +61,7 @@ class Flow extends Model
         // One way in for cases, Plexus::cases()'s, an import's or a host's own update(): a set is stored only as the rules
         // read it, normalised and with its hash, so a host's write stores what Plexus::cases() would. A set the rules
         // refuse throws InvalidCases and nothing is stored. A save that leaves the cases alone never reads them, so a
-        // stored set that no longer validates here blocks no other save.
+        // stored set that does not validate here blocks no other save.
         static::saving(function (self $flow) {
             $flow->casesBefore = null;
             if (! $flow->isDirty('cases')) {
@@ -246,10 +243,9 @@ class Flow extends Model
     }
 
     /**
-     * The stored case set as the registry sees it now, or what is wrong with it, not thrown for a stored value that
-     * decodes to an array: [set, null] when it reads, [null, null] when the flow holds none, [null, problems] when it
-     * does not validate here or a check it uses throws (the one problem is the sentence naming the check, and the
-     * host's exception is reported). A stored value that is not an array throws a TypeError, as caseSet() does.
+     * The stored case set as the registry sees it, or what is wrong with it: [set, null] when it reads, [null, null]
+     * when the flow holds none, [null, problems] when it does not validate here or a check it uses throws (the host's
+     * exception is reported). A stored value that is not an array throws a TypeError, as caseSet() does.
      *
      * @return array{0: ?CaseSet, 1: ?list<string>}
      */
@@ -271,7 +267,7 @@ class Flow extends Model
     }
 
     /**
-     * Whether the flow holds cases that no longer validate here: a check they use was re-registered so that a stored
+     * Whether the flow holds cases that do not validate here: a check they use was re-registered so that a stored
      * example fails, or is gone, or throws. Such a set counts for nothing, and is told, not thrown: see
      * Version::reconcile().
      */

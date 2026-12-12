@@ -76,7 +76,7 @@ async function deleted(name: string): Promise<void> {
 </script>
 
 <template>
-  <!-- "New skill" stands at the head's right, as S1 has it, within the list's measure; under the lead when narrow. -->
+  <!-- "New skill" stands at the head's right, within the list's measure; under the lead when narrow. -->
   <div class="flex w-full max-w-[1120px] flex-wrap items-center gap-3">
     <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
       <h1 class="m-0 text-2xl font-bold leading-8">Skills</h1>
@@ -95,7 +95,7 @@ async function deleted(name: string): Promise<void> {
   <PageState :state="state" :done="said">
     <p v-if="data && data.skills.length === 0" class="m-0 text-muted">{{ EMPTY_LIBRARY }}</p>
 
-    <!-- One card a row, kept to the mockups' measure (1120 px) from the frame's left edge, as the heading starts there:
+    <!-- One card a row, kept to the 1120 px measure from the frame's left edge, as the heading starts there:
          a wider card would stand sparse across a wide screen. Each is as high as its own content. -->
     <ul v-if="rows.length > 0" role="list" class="m-0 flex w-full max-w-[1120px] list-none flex-col gap-3 p-0">
       <li v-for="{ skill, key, terms, opens: openable } in rows" :key="key" class="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
@@ -121,7 +121,7 @@ async function deleted(name: string): Promise<void> {
           <RouterLink v-if="openable" :to="pageOf(skill)" class="primary-action h-[34px] px-3">
             Open<span class="sr-only"> {{ skill.name }}</span>
           </RouterLink>
-          <!-- In the place Open has on a row with a page, the plain button in the failing ink, as S2 draws Delete. -->
+          <!-- In the place Open has on a row with a page, the plain Delete button in the failing ink. -->
           <button
             v-else-if="deletable(skill)"
             type="button"

@@ -22,8 +22,11 @@ const answerOf = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 /** A sign-in page answered as a success, in place of the API's answer. */
 const SIGN_IN = '<!doctype html><title>Sign in</title>'
 
-/** The requests sent, each answered by the next of `answers`: a page, a status that refuses, an HTML page, or an error; the last one answers every later request. */
-function served(...answers: (WaitsPage | number | string | Error)[]) {
+/** An answer whose connection is lost before its body has come whole. */
+const CUT = Symbol('a body cut off')
+
+/** The requests sent, each answered by the next of `answers`: a page, a status that refuses, an HTML page, a body cut off, or an error; the last one answers every later request. */
+function served(...answers: (WaitsPage | number | string | typeof CUT | Error)[]) {
   const asked = vi.fn((_url: string, _init?: RequestInit) => {
     const next = answers.length > 1 ? answers.shift()! : answers[0]!
 
@@ -33,6 +36,10 @@ function served(...answers: (WaitsPage | number | string | Error)[]) {
 
     if (typeof next === 'string') {
       return Promise.resolve(new Response(next, { status: 200, headers: { 'Content-Type': 'text/html' } }))
+    }
+
+    if (next === CUT) {
+      return Promise.resolve(new Response(new ReadableStream({ start: (controller) => controller.error(new TypeError('network error')) })))
     }
 
     return Promise.resolve(typeof next === 'number' ? answerOf({}, next) : answerOf(next))
@@ -219,6 +226,19 @@ describe('useWaitPace: a read that cannot succeed', () => {
     await useWaitCount().refresh()
     await vi.advanceTimersByTimeAsync(3 * WAIT_POLL_MS)
     expect(asked).toHaveBeenCalledTimes(4)
+  })
+
+  // Fails without: an answer whose connection was lost on the way told from a page that is not the API's.
+  it('keeps the count when an answer is cut off, and reads again in its time', async () => {
+    const asked = served(open([], { total: 2 }), CUT, open([], { total: 3 }))
+    const { count, refresh } = useWaitCount()
+    scope.run(useWaitPace)
+    await refresh()
+    await vi.advanceTimersByTimeAsync(WAIT_POLL_MS)
+    expect(asked).toHaveBeenCalledTimes(2)
+    expect(count.value).toBe(2)
+    await vi.advanceTimersByTimeAsync(WAIT_POLL_MS)
+    expect(count.value).toBe(3)
   })
 })
 

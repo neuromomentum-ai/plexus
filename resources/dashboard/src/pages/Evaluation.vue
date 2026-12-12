@@ -38,9 +38,8 @@ const { data, state, message, quietFailedAt, readAt, reload } = useResource<{ ev
 const evaluation = computed(() => data.value?.evaluation ?? null)
 
 /**
- * The reads since the page saw an evaluation being played end as an error, by its own Stop or by a read: the last two
- * and how many came after the one that saw the end. Null when none is being read on, as for a page that opened on an
- * evaluation already ended, which is read once.
+ * The reads since the page saw an evaluation being played end as an error: the last two and how many came after the one
+ * that saw the end. Null when none is read on, as for a page that opened on an evaluation already ended.
  */
 const sinceEnd = ref<{ last: Figures; previous: Figures | null; more: number } | null>(null)
 
@@ -186,11 +185,9 @@ const mayReplay = computed(
 )
 
 /**
- * What the page says of a stop, a replay, or the end of the evaluation it watched, heard by a screen reader, since the
- * region is there from the start; to the eye the banner says it, where the button was pressed. `spoke` is what kind it
- * is: 'stopped' (a stop's reason), 'replayed' (it is being played again), 'ended' (the page's own read found it ended)
- * or 'abandoned' (that read found it abandoned). Pressing a button again, or another evaluation, takes it back, and so
- * does a read that finds the evaluation no longer in the state it spoke of.
+ * What the page says of a stop, a replay, or the end of the evaluation it watched, heard by a screen reader since the
+ * region is there from the start. `spoke` is the kind: 'stopped', 'replayed', 'ended' or 'abandoned'. Pressing a
+ * button again, another evaluation, or a read that finds it out of the state it spoke of, takes it back.
  */
 const said = ref('')
 const spoke = ref<'replayed' | 'stopped' | 'ended' | 'abandoned' | null>(null)
@@ -203,25 +200,14 @@ function say(text: string, of: 'replayed' | 'stopped' | 'ended' | 'abandoned' | 
 watch(() => props.id, () => say('', null))
 
 /**
- * The id of the evaluation whose stop, replay or settle the page is dealing with, set from the moment a stop is sent
- * (`stopSending`) or a replay or settle is started until the page's own read after it has landed (null otherwise): a
- * read may see that evaluation's end, and the page says its own sentence of it, not the watcher's. The quiet is for that
- * evaluation only: a read of another one, which the page has moved to meanwhile (the answer of a stop may come after
- * the move), is read as any read is, and its end is said. This relies on an order: the resource sets its data inside
- * `read()`, which queues the watcher's job, so the watcher runs before the `await reload()` of `wasStopped` /
- * `wasReplayed` goes on, while the id is still set. A poll's read that the page's own read supersedes is answered
- * through the resource's `latest`, that is, with the page's own read's answer, so keeping it quiet is right: the one
- * answer that is shown is the page's own.
- *
- * A stop that comes to nothing (refused, not sent, given up on for want of an answer, or its dialog gone) has no
- * sentence of its own, so the end a read found while it was out is kept in `swallowed` and said when the quiet is
- * lifted (`liftQuiet`); a stop that is answered says its reason in its place, and a replay says its own, so they let
- * it go.
+ * The id of the evaluation whose stop, replay or settle is under way, until the page's own read after it has landed. An
+ * end read meanwhile is kept in `swallowed`, said by `liftQuiet` only if the stop comes to nothing. Relies on an order:
+ * `read()` sets the data, so the watcher runs, before the caller's `await reload()` goes on and clears the id.
  */
 let ownReadOf: number | null = null
 let swallowed: { words: string; of: 'ended' | 'abandoned' } | null = null
 
-// In order: a line that no longer holds is emptied, then the end the read found is said (so a replayed evaluation that
+// In order: a line that does not hold is emptied, then the end the read found is said (so a replayed evaluation that
 // ends has the end's sentence, and nothing of being played again).
 watch(evaluation, (one, before) => {
   if (one !== null && spoke.value !== null && !stillSaid(spoke.value, one)) {
@@ -231,6 +217,7 @@ watch(evaluation, (one, before) => {
   // A stop's reason that still holds is the one sentence of that event: a later read that finds the end (the stop's own
   // read having failed, so that the page still showed the evaluation running) adds nothing to it.
   const reasoned = one !== null && spoke.value === 'stopped' && stillSaid('stopped', one)
+  // A poll's read that the page's own read supersedes brings that read's answer (`latest` in resource.ts): quiet too.
   const quiet = one !== null && ownReadOf === one.id
   const end = reasoned ? null : endWords(before, one)
 
@@ -364,11 +351,8 @@ function overruleRefused(): void {
 
 /**
  * A press whose panel left the page before its answer (another play was chosen; the press still went): when the page
- * still shows that evaluation, it is read again, quietly, and the status line says what came of it naming the play, as
- * the panel's heading does, since the person now looks at another one. The play now open is read again only when it is
- * the one the press was of (the person came back to it: that is a new panel, which still offers what was done); any
- * other is left alone, with its form, and nothing moves its focus. A page that shows another evaluation reads nothing
- * and says nothing: its line is its own.
+ * still shows that evaluation, it is read again, quietly, and the status line says what came of it, naming the play.
+ * The play now open is read again only if it is the press's. A page on another evaluation says nothing.
  */
 async function pressHeard(evaluation: number, left: Pick<PlayDetail, 'id' | 'case_id' | 'run_index'>, said: string): Promise<void> {
   if (props.id !== String(evaluation)) {
@@ -422,8 +406,8 @@ async function wasReplayed(id: number, settled: boolean): Promise<void> {
   }
 
   const one = evaluation.value
-  // A read that brought an answer finding it no longer being played (a settle plays nothing, and a worker may end it
-  // first) says what it came to; a read that failed leaves the old data, and what is known is that the replay started.
+  // A read that found the evaluation not being played (a settle plays nothing; a worker may end it first) says what
+  // it came to; a failed read leaves the old data, and all that is known is that the replay started.
   const end = read && one !== null && one.status !== EVALUATION_STATUS.running ? endWords({ id: one.id, status: EVALUATION_STATUS.running, abandoned: false }, one) : null
 
   if (end !== null) {

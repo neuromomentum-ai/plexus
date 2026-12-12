@@ -99,7 +99,7 @@ test('the run whose text is markup shows it as text and the page stays as it was
   const id = new URL(page.url()).pathname.split('/').pop()
   await expect(page).toHaveTitle(`Run ${id} · Plexus`)
   // The demo's models are priced: one call of the flow's model.
-  await expect(page.getByText('0.00106 USD', { exact: true })).toBeVisible()
+  await expect(page.getByText('0.00106 USD', { exact: true }).filter({ visible: true })).toBeVisible()
 })
 
 test('a problem of a stored graph says "connection" where the engine says "edge", but for one that points into the stored list', async ({ page }) => {
@@ -245,10 +245,9 @@ test.describe('at the width of a phone', () => {
 })
 
 /**
- * Runs the page's clock a second at a time (the retry of a read waits RETRY_AFTER_MS, a second of the page's clock, which a
- * test that installed the clock before its navigation runs, not waits for) until the page has made its second read of
- * the flows. Before each run a request of the page is awaited to its answer; it asks for the runs, not for the flows,
- * which the test's route would count and refuse.
+ * Runs the page's clock a second at a time (a read's retry waits RETRY_AFTER_MS of it) until the page has made its
+ * second read of the flows. Before each run a request for the runs is awaited, since the test's route would count and
+ * refuse a request for the flows.
  */
 async function untilTheSecondRead(page: Page, reads: () => number): Promise<void> {
   await expect

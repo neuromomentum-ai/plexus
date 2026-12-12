@@ -72,10 +72,9 @@ async function quiet(page: Page, ms = 600): Promise<void> {
 }
 
 /**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
- * is back any request the page made before it has been sent (and the page has had its answer). For a test that waits twice
- * to see nothing sent: it is the proof of the first window, the `quiet` of the second stays; no timer of the page sits
- * in either window (a layout is sent at once, a check only for an edit).
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when
+ * it is back any earlier request has been sent. For a test that waits twice to see nothing sent; no timer of the page
+ * sits in either window.
  */
 const applied = (page: Page): Promise<void> =>
   page.evaluate(async () => {

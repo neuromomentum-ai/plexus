@@ -10,7 +10,7 @@ import { useResource } from '../resource'
 import type { FlowShown, SettingsChanges } from '../types'
 
 /**
- * The changes of a flow's settings, F5, at `/flows/:slug/settings-changes`: every save, newest first, fifty to a page, each
+ * The changes of a flow's settings, at `/flows/:slug/settings-changes`: every save, newest first, fifty to a page, each
  * with when, by whom and through what, and a table of what each setting was and became in words. The page is in the
  * address (`?page=2`), so a reload or a shared link shows the same changes.
  */
@@ -49,7 +49,6 @@ const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:
 </script>
 
 <template>
-  <!-- The changes keep to F5's measure (1120 px) from the frame's left edge. -->
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">

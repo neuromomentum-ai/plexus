@@ -59,7 +59,7 @@ class RunNowController
             ], 422);
         }
 
-        // Under what name: a press sent with a key is asked for once. None sent is asked for as it always was.
+        // Under what name: a press sent with a key is asked for once. None sent is asked for without one.
         $key = IdempotencyKey::of($request);
         if ($key === false) {
             return response()->json(['message' => IdempotencyKey::MESSAGE], 422);

@@ -205,7 +205,7 @@ class StepRedactionTest extends TestCase
         $this->assertSame('RuntimeException: Could not write to [e-mail] or call [phone].', $step->error);
         $this->assertSame('Rašykite [e-mail] arba skambinkite [phone] / "kabutės" \\ ir 1/2.', $step->input['prompt']);
         $this->assertSame('node', $step->failure);
-        // The run's own error is not the step's: it is kept as it was (the owner's choice).
+        // The run's own error is not the step's: it is kept as it is.
         $this->assertSame('RuntimeException: Could not write to jonas@example.com or call +370 612 34567.', $run->fresh()->error);
     }
 

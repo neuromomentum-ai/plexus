@@ -8,9 +8,9 @@ export const REREAD_AFTER_MS = 5 * 60_000
 type Timed = Pick<ScheduleEntry, 'on' | 'fault' | 'next'>
 
 /**
- * Keeps the box "How this flow is started" true on a page left open. One timer reads the flow quietly after `rereadDelay`,
- * reset only when the earliest next time changes, so an answer holding the same time cannot make it spin; a tab seen again reads when its last answer is over five minutes old. While
- * `held` says so, nothing reads; a read due is made once when the hold ends. Timer and listener go with the scope.
+ * Keeps the box "How this flow is started" true on a page left open: one timer reads the flow quietly after
+ * `rereadDelay`, reset only when the earliest next time changes, so it cannot spin, and a tab seen again reads after
+ * `REREAD_AFTER_MS`. While `held` says so nothing reads; a read due is made once when the hold ends.
  */
 export function useRefresh(options: {
   entries: () => Timed[]

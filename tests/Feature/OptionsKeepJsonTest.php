@@ -230,12 +230,9 @@ class OptionsKeepJsonTest extends TestCase
     }
 
     /**
-     * Measured on MySQL 8.4 (make test-mysql): a save of 15 over a stored 15.0, and of 15.0 over a stored 15, does write
-     * the new type when the row was written by code: the page's save changes its `via` and `actor` with the value, and
-     * MySQL writes a row when a value in it changes (a change of a number's type alone is none, see KeepsJson's
-     * docblock). The second identical save finds what the first stored, so it is no change: one change row each way, not
-     * two. The page's own save over the page's, in the same second, changes nothing else: the type stays and each save
-     * records a change, until one in a later second writes `updated_at`. The clock stands still here.
+     * On MySQL 8.4 a save of 15 over a stored 15.0 (and the reverse) writes the new type when code wrote the row: the
+     * page's save also changes `via` and `actor` (a type alone is no change, see KeepsJson). A page save over the
+     * page's in the same second keeps the type, until a later second.
      */
     public function test_on_real_mysql_an_option_saved_as_15_over_15_0_and_the_reverse()
     {

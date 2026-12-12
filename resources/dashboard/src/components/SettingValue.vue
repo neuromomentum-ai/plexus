@@ -35,7 +35,7 @@ const as = computed((): 'unset' | 'empty' | 'quotes' | 'text' | 'long' | 'json' 
 
 const text = computed(() => (typeof props.value === 'string' ? props.value : String(props.value)))
 const tint = computed(() => ({ was: 'bg-fail-tint', now: 'bg-pass-tint', plain: 'bg-badge' })[props.tone])
-/** A short value is marked as the mockup marks it: struck through on the side compared from, firmer on the side compared to. */
+/** A short value is marked struck through on the side compared from, firmer on the side compared to. */
 const mark = computed(() => ({ was: 'line-through', now: 'font-medium', plain: '' })[props.tone])
 </script>
 

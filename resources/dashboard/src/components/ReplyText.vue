@@ -4,7 +4,7 @@ import { foldLines, laidOut } from '../output'
 
 /**
  * A reply's text. One that is JSON is laid out, its first twenty lines first, and the text as stored is a click away;
- * any other text is the paragraph it always was, drawn with `paragraphClass`.
+ * any other text is one paragraph, drawn with `paragraphClass`.
  */
 const props = defineProps<{ text: string; paragraphClass: string }>()
 

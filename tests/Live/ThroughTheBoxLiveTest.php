@@ -8,7 +8,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * The six journeys of ThroughTheBox on the real Gemini, run only on the owner's word with --group live: 8 answers
+ * The six journeys of ThroughTheBox on the real Gemini, paid, run with --group live: 8 answers
  * expected, 11 at most. A busy provider's refusal that laravel/ai retries is not an answer. ThroughTheBoxTest plays the
  * same with Gemini's HTTP faked.
  */

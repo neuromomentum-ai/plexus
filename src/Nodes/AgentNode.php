@@ -220,12 +220,9 @@ class AgentNode extends Node
     }
 
     /**
-     * The messages with their `loaded` cut to the skills this node may load, in the message's order. A history
-     * builder may return anything, so a `loaded` that is not a list of such names is read for the strings among it.
-     * A name is kept only on the first message that carries it: a skill loaded again on a later turn would else be
-     * sent once for every answer that names it, for the rest of the thread. Only an assistant message keeps any,
-     * since nothing is sent for the others, and a message left with none loses the key: a node that holds no skill
-     * is sent what it always was.
+     * The messages with their `loaded` cut to the skills this node may load. A history builder may return anything, so
+     * `loaded` is read for its strings. A name is kept only on the first message that carries it, so a reloaded skill
+     * is not sent again for every answer; only an assistant message keeps any, and one left with none loses the key.
      *
      * @param  list<string>  $given  the names of the skills the node may load, those not given at once
      */
@@ -346,8 +343,7 @@ class AgentNode extends Node
         // counts as one that called no tool.
         $called = array_filter($result->toolCalls, fn (array $call) => ($call['name'] ?? null) !== FlowAgent::loader()) !== [];
         $usable = $called || ($spec->schema === null ? trim($result->text) !== '' : $result->structured !== null);
-        // The turns the call took go beside whatever the step keeps, and only when the caller counted them: a
-        // step of a caller that did not is stored as it always was.
+        // The turns the call took go beside whatever the step keeps, and only when the caller counted them.
         $turns = $result->turns === null ? [] : ['turns' => $result->turns];
         $stopped = $this->stopped($config, $result, $usable);
         if ($stopped !== null) {

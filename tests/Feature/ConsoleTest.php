@@ -355,7 +355,7 @@ class ConsoleTest extends TestCase
             'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'rule']],
         ];
         $this->app->make(Plexus::class)->import($file);
-        // The host no longer registers the guard: a fresh registry has only the built-in ones.
+        // The host does not register the guard: a fresh registry has only the built-in ones.
         $this->app->forgetInstance(Registry::class);
 
         $this->artisan('plexus:activate', ['flow' => 'ruled', 'version' => 1])

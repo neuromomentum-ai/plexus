@@ -274,8 +274,9 @@ const told = (status: number, body: unknown): string | null => ([404, 409, 422].
 const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
 
 /**
- * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields, those
- * of no field (`saved_at`) in the alert, so none is silent; with `edit` (a save of a stored skill), a problem of the name goes to the alert too, as the form has no name field then. A 409 is said in the alert, and the form keeps what was typed.
+ * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields,
+ * those of no field (`saved_at`) in the alert, and with `edit` the name's too, as the form has no name field then. A
+ * 409 is said in the alert, and the form keeps what was typed.
  */
 export function saveOutcome(status: number, body: unknown, edit = false): SaveOutcome {
   const fields = noProblems()

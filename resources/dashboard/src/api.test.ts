@@ -7,6 +7,22 @@ function setPath(path: string): void {
   document.body.innerHTML = `<script type="application/json" id="plexus-config">${JSON.stringify({ path })}</script>`
 }
 
+/** A body whose connection is lost once `begun` has come. */
+function cutOff(begun: string): ReadableStream<Uint8Array> {
+  let sent = false
+
+  return new ReadableStream({
+    pull(controller) {
+      if (sent) {
+        controller.error(new TypeError('network error'))
+      } else {
+        sent = true
+        controller.enqueue(new TextEncoder().encode(begun))
+      }
+    },
+  })
+}
+
 beforeEach(() => {
   setPath('/plexus')
 })
@@ -60,8 +76,17 @@ describe('api', () => {
     await expect(remove('knowledge/faq')).rejects.toMatchObject({ name: 'UnreadAnswer', status: 204 })
   })
 
+  it('marks an UnreadAnswer whose body was cut off, and not one whose whole body is no JSON', async () => {
+    // Fails without: the fault of the body's reading told from its parsing's in requestStatus() of api.ts.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(cutOff('{"waits":['), { status: 200 })))
+    await expect(get('waits')).rejects.toMatchObject({ name: 'UnreadAnswer', status: 200, cut: true })
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"waits":[', { status: 200 })))
+    await expect(get('waits')).rejects.toMatchObject({ name: 'UnreadAnswer', status: 200, cut: false })
+  })
+
   it('still throws an ApiError for a refusal whose body is not JSON', async () => {
-    // A pin: a 502 of a proxy (HTML) is an ApiError with no body, as before.
+    // A pin: a 502 of a proxy (HTML) is an ApiError with no body.
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Bad gateway</html>', { status: 502 })))
     await expect(put('knowledge/faq', {})).rejects.toMatchObject({ name: 'ApiError', status: 502, body: null })
   })

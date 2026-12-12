@@ -36,10 +36,9 @@ export function useTicker(active: () => boolean, tick: () => void, ms: number | 
 }
 
 /**
- * Ticks like `useTicker`, for a tick that must return its read: it is not called again until the promise has settled, so
- * a slow answer never piles reads up; a read still in flight after `READ_LIMIT_MS` is given up for the next tick's, and
- * its late settling releases nothing. A tick that drops its read would never be waited for, so its type refuses it.
- * While `onlySeen` says so, a hidden tab reads nothing, and one shown again reads at once.
+ * Ticks like `useTicker`, for a tick that must return its read: it is not called again until the read has settled, so a
+ * slow answer never piles reads up, or until `READ_LIMIT_MS` has passed, after which its late settling releases
+ * nothing. While `onlySeen` says so, a hidden tab reads nothing, and one shown again reads at once.
  */
 export function usePoll(active: () => boolean, tick: () => Promise<unknown>, ms: number | (() => number), onlySeen: () => boolean = () => false): void {
   const hidden = ref(document.visibilityState === 'hidden')

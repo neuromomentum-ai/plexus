@@ -10,11 +10,9 @@ namespace NeuroMomentum\Plexus\Support;
 final class Canonical
 {
     /**
-     * Keys sorted at every level by their bytes (SORT_STRING, as strcmp() orders them, whatever the locale); lists keep
-     * their order. Two keys are never equal and the order is total, so the same content gives the same order whatever
-     * order its keys arrived in, numeric or not. Before, the hashes sorted as ksort() does by default, which orders two
-     * numeric keys ("1e3", "2e1", a name of digits) as numbers; where no level holds two of them both sort the same, so
-     * every hash of such content is the one it had.
+     * Keys sorted at every level by their bytes (SORT_STRING, whatever the locale); lists keep their order. The order
+     * is total, so equal content gives equal order. It differs from ksort()'s default only where a level holds two
+     * numeric keys ("1e3", "2e1", a name of digits), which ksort() sorts as numbers.
      */
     public static function sorted(array $value, int $flags = SORT_STRING): array
     {
@@ -31,15 +29,9 @@ final class Canonical
     }
 
     /**
-     * One level's keys in the order a stored version was written in, for what is read back from a JSON column: MySQL
-     * gives an object's keys back length-first, the others as written. A level is left exactly as it is when it is in
-     * order by bytes, as sorted() writes it now, or under <=>, as ksort()'s default wrote it before: a version stored
-     * then, read where its text's order is kept, gives the prompt it always gave. Any other level is sorted by bytes.
-     * A level of 1024 keys or more is returned as given, unchecked and unsorted (on MySQL it keeps MySQL's order):
-     * from 1024 on, zend_sort's choice of pivot under ksort()'s default, which is not transitive ("2e1" before "1e3"
-     * as numbers, "1e3" before "1f" before "2e1" as text), can leave a neighbouring pair of its own result out of order
-     * under <=>, and such a level is not in order by bytes either, so it cannot be told from a level to sort. A classify
-     * node's labels are capped at 20; its classes and a version's knowledge bases are not.
+     * One level's keys in the order a stored version was written in, read back from a JSON column (MySQL returns keys
+     * length-first). A level in byte order, or under <=> (ksort()'s default), stays; any other is sorted by bytes. From
+     * 1024 keys on it is returned as given: there ksort()'s own result may be out of order under <=>.
      */
     public static function inKeyOrder(array $value): array
     {

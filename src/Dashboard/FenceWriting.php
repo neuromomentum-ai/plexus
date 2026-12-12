@@ -86,16 +86,9 @@ final class FenceWriting
     }
 
     /**
-     * The value sent for a fence key, with every part of it that the page did not change, in the page's terms
-     * ({@see ScheduleWriting::canonical()}), replaced by the stored part as PHP holds it: the page reads JSON in
-     * JavaScript, which cannot tell 1.0 from 1, so what it sends back of a part it did not touch is not always what is
-     * stored, and a flip of a number's type alone is a change. A field of an object is kept at any depth, by its name.
-     * An entry of a list is kept whole or stored as sent, never part by part: each sent entry is paired with a stored
-     * entry equal to it, each stored entry standing for at most one, as {@see ScheduleWriting} pairs the times, so a
-     * list that lost or gained an entry, or was reordered, keeps what stands unchanged and an entry that differs is
-     * stored as the browser sends it, with no recursion into it. An empty list, and a list met by an object, are
-     * stored as sent, since they share no entry with it. What differs, or is not stored, is kept as sent, in the order
-     * sent.
+     * The value sent for a fence key, with each part the page did not change replaced by the stored part. JavaScript
+     * cannot tell 1.0 from 1, so an untouched number can come back retyped, and a flip of type alone is a change.
+     * A list's entries are paired with equal stored ones as {@see ScheduleWriting} does.
      */
     private static function keep(mixed $sent, mixed $stored): mixed
     {
@@ -131,9 +124,9 @@ final class FenceWriting
     }
 
     /**
-     * What is wrong with the fences, by place and field as the library's documents' problems are: limits by index and
-     * field (an object of objects, so that it is encoded as one whatever the indexes), budget and breaker by field, the time limit as a list, refused by reason; a sentence of a whole key or of
-     * a key that is no fence under `fences`; each sentence whole.
+     * What is wrong with the fences, by place: limits by index and field (an object of objects, so it is encoded as one
+     * whatever the indexes), budget and breaker by field, `refused` by reason, the time limit as a list; a sentence of
+     * a whole key or of a key that is no fence goes under `fences`.
      *
      * @return array<string, mixed>
      */

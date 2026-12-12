@@ -3,10 +3,9 @@
 namespace NeuroMomentum\Plexus\Support;
 
 /**
- * Who is saving a flow's settings, and how: the mark a change of a flow's settings or cases, and a delete of the library
- * of knowledge, is recorded with. Code is the default; the dashboard and Plexus's own commands set theirs around their
- * save with as(), which puts back whatever was there.
- * Held as one per container, so a worker or a test never sees a mark another left behind.
+ * Who is saving a flow's settings, and how: the mark a change of settings or cases, or a delete of the knowledge
+ * library, is recorded with. Code is the default; the dashboard and Plexus's commands set theirs around a save with
+ * as(), which puts back the previous one. One per container, so a worker or test never sees another's mark.
  */
 final class SettingsAuthor
 {

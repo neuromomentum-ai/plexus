@@ -82,6 +82,13 @@ Run it at a quiet hour. The columns are added by ALTERs of `plexus_runs`, and `p
 
 If the migration is stopped half-way, run `php artisan migrate` again: it adds what is missing.
 
+In one rare case that fails on MariaDB and MySQL, with the foreign key error 1452: a row of `plexus_waits` names a run or a flow that no longer exists. The key cannot be added while such a row is there. It can come about only if the first start died before the keys were added, a run then waited, and your application deleted that run or flow itself. Delete those rows and run `php artisan migrate` again:
+
+```sql
+DELETE FROM plexus_waits WHERE run_id NOT IN (SELECT id FROM plexus_runs);
+DELETE FROM plexus_waits WHERE flow_id NOT IN (SELECT id FROM plexus_flows);
+```
+
 Until the migration has run, runs play as they did, and a run that reaches a wait fails with "A run cannot wait until the migrations are run."
 
 ### Rolling the migration back

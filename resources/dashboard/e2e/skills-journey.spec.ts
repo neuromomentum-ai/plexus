@@ -209,10 +209,8 @@ for (const width of [375, 2560]) {
 // A skill's load, played. The demo's model `demo-agent` (workbench/app/DemoCaller.php) loads each skill its agent holds
 // that an earlier turn has not loaded, calls each tool once through the registered tool, and answers, each a turn. This
 // part gives it to a version that holds a skill the library has, plays a case of two turns on that version, and reads the
-// two runs' steps: nothing is routed, so every word is the page's own over what the demo played (the tests of
-// skills-reading.spec.ts that routed a load, the turns and a kept skill moved here, where a run can be played; that file
-// reads `demo`, on which no play of this file is made (this file's plays are on `demo-journey`), so that no run is added
-// to what its other files list). It has a skill of
+// two runs' steps: nothing is routed, so every word is the page's own over what the demo played. Its plays are on
+// `demo-journey`, so that no run is added to what skills-reading.spec.ts and the other files list. It has a skill of
 // its own, `e2e-played-<time in base 36>`, and does not depend on the one the journey above deletes. A skill and a case
 // are written for it, a version of `skilled` is saved holding both, and the evaluation of that version is played with a
 // limit, as a person plays it. The skill is deleted through the API once the part has run; the case is deleted unless it

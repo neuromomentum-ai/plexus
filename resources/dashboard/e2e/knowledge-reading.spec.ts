@@ -6,7 +6,8 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 // is held by the three versions of the flow `harbour`, version 3 as the library has it now, version 2 (a draft) and
 // version 1 (the active one) as it had it before; `returns` holds no document; a base with a name of 64 characters, a
 // description of 255, an author that is a long address and a document whose name is 255 bytes has no holder;
-// and `house-rules`, `opening-hours` and `prices` are slice 1's, `house-rules` and `prices` held by the flow `informed`.
+// and `house-rules`, `opening-hours` and `prices`, of which the flow `informed` holds `house-rules` and `prices` and no
+// version holds `opening-hours`.
 //
 // It only reads, so it runs with the other files that read (the project `dashboard`): knowledge.spec.ts, which saves a
 // version of `informed` and so changes what is counted of `prices` and `house-rules` here, runs after every one of them.
@@ -193,7 +194,7 @@ test.describe('the library', () => {
     await expect(termOf(long, 'Held by')).toHaveClass(/text-muted/)
     await expect(termOf(long, 'Saved')).toHaveText(/^3 Dec 2026, 11:35 UTC, by harbour-regulations\.editorial-board\.of-the-harbour-office@visitors\.harbour-authority\.example$/)
 
-    // Slice 1's, as it left them: a base held as the library has it, one behind it, one held by none.
+    // A base held as the library has it, one behind it, one held by none.
     const rules = cardOf(page, 'house-rules')
     await expect(rules.getByText('No description.', { exact: true })).toHaveClass(/text-muted/)
     await expect(termOf(rules, 'Documents')).toHaveText('1 document, 1 KiB')
@@ -694,8 +695,7 @@ test.describe('one base', () => {
 
 // What the pages hold of writing the library, said by what each page holds and not by a list of names it must not hold.
 // One who may only view: no button at all (a `summary` is no button), and the links that are the page's own, by their
-// names, in order. One who may edit: those, with exactly the controls of slice 3 so far, by their names, in order (the list
-// grows as the slice draws its other controls).
+// names, in order. One who may edit: those, with exactly the controls that write the library, by their names, in order.
 const LIBRARY_LINKS = ['harbour-office', 'Open harbour-office', LONG, `Open ${LONG}`, 'house-rules', 'Open house-rules', 'opening-hours', 'Open opening-hours', 'prices', 'Open prices', 'returns', 'Open returns']
 const HOLDER_LINKS = ['Harbour assistant, version 3', 'Harbour assistant, version 2', 'Harbour assistant, version 1']
 

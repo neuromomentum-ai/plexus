@@ -698,7 +698,7 @@ class AgentSkillsTest extends TestCase
 
     public function test_a_replayed_load_is_sent_to_gemini_as_one_function_call_and_its_result_without_a_thought_step()
     {
-        // A pin: the body Gemini is sent today. It fails if a thought step comes before the replayed call, if the call
+        // A pin: the body Gemini is sent. It fails if a thought step comes before the replayed call, if the call
         // is not the loader's with the id FlowAgent::messages() gives it, or if the result's call_id is not that id.
         $this->registry->tool('lookup', LookupTool::class);
         config(['ai.providers.gemini.key' => 'test-key-not-real']);
@@ -740,7 +740,7 @@ class AgentSkillsTest extends TestCase
 
     public function test_an_agent_with_one_step_sends_gemini_one_request_even_when_its_answer_calls_the_loader()
     {
-        // A pin: the live test of Gemini is promised to the owner as one paid request, and relies on this. It fails if
+        // A pin: the live test of Gemini is one paid request and relies on this. It fails if
         // an answer that calls a tool is followed by a second request although the agent has one step.
         $this->registry->tool('lookup', LookupTool::class);
         config(['ai.providers.gemini.key' => 'test-key-not-real']);

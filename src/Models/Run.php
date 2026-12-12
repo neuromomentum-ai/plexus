@@ -192,9 +192,8 @@ class Run extends Model
 
     /**
      * Writes an ending over this row only while its status is one of those named, in one conditional update: true
-     * when it was written, the model then holding it; false leaves the row alone and the model holds it as stored, or,
-     * when the row is gone (a flow deleted meanwhile takes its runs), as it was before the call. The values are the
-     * model's own, so what a save would store is stored (a query's update() applies no cast).
+     * when it was written; false leaves the row alone and the model holds it as stored (or untouched, when the row is
+     * gone). The values are the model's own, so what a save would store is stored (a query's update() applies no cast).
      */
     public function close(array $ending, string ...$from): bool
     {

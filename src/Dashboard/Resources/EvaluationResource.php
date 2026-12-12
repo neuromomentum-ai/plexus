@@ -122,10 +122,9 @@ final class EvaluationResource
     }
 
     /**
-     * How many plays the stored comparison counted as overruled on each side, `with` the evaluation it was made with and
-     * `own` this one, as of the moment the comparison was drawn: its `drawn_at` (the end of the evaluation, or the last
-     * overrule or withdrawal of one of its plays), and the finish of a row stored before that key was kept. An overrule
-     * made by then counts and a withdrawal made by then is out (a withdrawn one is read from the play's history). One query; null when there is no stored comparison with an evaluation to read, or no finish.
+     * How many plays the stored comparison counted as overruled on each side (`with` the other evaluation, `own`
+     * this one), as of its `drawn_at` (the evaluation's finish for an older row). An overrule made by then counts; one
+     * withdrawn by then is out. Null when there is no stored comparison to read, or no finish.
      *
      * @return array{with: int, own: int}|null
      */

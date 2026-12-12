@@ -15,10 +15,9 @@ use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
- * The Settings page's reading: the stamp a save sends back, whether the tables are there, what the reader may do, each
- * value that may be set here with the config's beside it and where it comes from, the models with how many nodes and
- * judges name each, the providers' keys (whether set, and the last four characters only to one who may configure), and
- * the application's wiring, read only.
+ * The Settings page's reading: the save stamp, whether the tables are there, what the reader may do, each settable
+ * value with the config's beside it and its source, the models with how many nodes and judges name each, the
+ * providers' keys (the last four characters only to one who may configure) and the wiring, read only.
  */
 final class SettingsResource
 {

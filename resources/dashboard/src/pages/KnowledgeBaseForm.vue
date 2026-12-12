@@ -27,11 +27,9 @@ import {
 import type { BaseAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
 
 /**
- * The form of a base of the library: a new one at `/knowledge/new` (no `name`), an edit of its description at
- * `/knowledge/:name/edit`. The name is typed once and fixed after: an edit shows it as text. Every field is sent as typed;
- * the server holds the rules and says each problem, under its field. An edit sends the stamp the page read the base with,
- * so a save after another's is refused and what was typed stays: the form then offers the base as it is now, in a new tab,
- * and to save the description over it. Leaving with edits not saved asks first.
+ * The form of a base of the library: a new one at `/knowledge/new`, an edit of its description at
+ * `/knowledge/:name/edit`, where the name is text. Every field is sent as typed and the server says each problem under
+ * its field. After a refused stale save what was typed stays and the base as it is now is offered in a new tab.
  */
 const props = defineProps<{ name?: string }>()
 

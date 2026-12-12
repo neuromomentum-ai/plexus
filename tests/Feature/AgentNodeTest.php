@@ -601,7 +601,7 @@ class AgentNodeTest extends TestCase
         );
         $node = $this->node();
 
-        // Listing only cut leaves a refusal failing as before.
+        // Listing only cut leaves a refusal to fail the step.
         try {
             $node->run(['instructions' => 'x', 'output' => self::SCHEMA, 'stops' => ['cut']], $this->context());
             $this->fail('The refusal should have failed the step.');
@@ -609,7 +609,7 @@ class AgentNodeTest extends TestCase
             $this->assertSame('structure', $error->kind);
         }
 
-        // Listing only refused leaves a cut-off failing as before.
+        // Listing only refused leaves a cut-off to fail the step.
         try {
             $node->run(['instructions' => 'x', 'output' => self::SCHEMA, 'stops' => ['refused']], $this->context());
             $this->fail('The cut-off should have failed the step.');
@@ -649,7 +649,7 @@ class AgentNodeTest extends TestCase
         $this->assertSame(['text' => '', 'finish' => 'content_filter'], $refused->output);
         $this->assertSame(5, $refused->usage->output);
 
-        // Without stops, a node with no schema leaves a refusal by out, as it always has.
+        // Without stops, a node with no schema leaves a refusal by out.
         $this->assertSame('out', $node->run(['instructions' => 'x'], $this->context())->port);
     }
 

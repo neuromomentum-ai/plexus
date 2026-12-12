@@ -10,7 +10,7 @@ class InvalidCases extends \RuntimeException
         parent::__construct('Invalid cases: '.implode('; ', $problems));
     }
 
-    /** What the console and the dashboard say of a flow whose stored cases no longer validate here, before the problems. */
+    /** What the console and the dashboard say of a flow whose stored cases do not validate, before the problems. */
     public static function unreadable(string $slug): string
     {
         return "The flow {$slug}'s stored cases no longer validate here:";

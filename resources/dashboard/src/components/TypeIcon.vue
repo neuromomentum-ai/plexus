@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A small drawn mark of a node's type, as the mockup draws them: one for each built-in type and one for any other (a
+ * A small drawn mark of a node's type: one for each built-in type and one for any other (a
  * host's). It only repeats the type's words beside it, so it is hidden from assistive technology. The types that call a
  * model are drawn in the accent, the rest in ink.
  */
@@ -25,7 +25,7 @@ defineProps<{ type: string }>()
       <path d="M6.5 9h5" class="stroke-ink" />
     </template>
     <path v-else-if="type === 'trigger.chat'" d="M5 3.5l9 5.5l-9 5.5z" class="fill-ink stroke-none" />
-    <!-- The mockup draws no manual trigger: the chat trigger's mark, outlined, so the two triggers read as kin. -->
+    <!-- A manual trigger: the chat trigger's mark, outlined, so the two read as kin. -->
     <path v-else-if="type === 'trigger.manual'" d="M5.5 4l8 5l-8 5z" class="stroke-ink [stroke-linejoin:round]" />
     <!-- A clock for the times that start a run, and an arrow that meets a bar for a call that comes in from outside. -->
     <template v-else-if="type === 'trigger.schedule'">

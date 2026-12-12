@@ -5,7 +5,7 @@ import type { Registry } from '../types'
 import TypeEntry from './TypeEntry.vue'
 
 /**
- * The list of node types a node is added from, as the mockup's left column has it: a search field, then each group of
+ * The list of node types a node is added from: a search field, then each group of
  * types under its heading, each type a button. `registry` is null while it is read: the list is then empty and says
  * nothing. Pressing a type asks the page to add a node of it (`add`).
  */

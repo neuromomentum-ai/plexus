@@ -44,7 +44,7 @@ class ImportFlow extends Command
 
             return self::FAILURE;
         } catch (InvalidCases $error) {
-            // The flow here holds cases that no longer validate (a check the host stopped registering): the file's are fine.
+            // The flow's own cases do not validate (a check was unregistered here); the file's are fine.
             return $this->unreadableCases($file['flow']['slug'], $error);
         }
 

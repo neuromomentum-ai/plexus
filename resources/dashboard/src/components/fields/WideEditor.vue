@@ -4,10 +4,8 @@ import { areaWide, borderOf, errorClass, noteClass } from './style'
 import { counted } from './wide'
 
 /**
- * One text, opened in a dialog as wide and as high as the window allows. It holds nothing: the field it belongs to owns
- * the text and what an edit of it means, and is told of every keystroke in `input`; so the dialog and the field show
- * one value, and closing the dialog loses nothing. `open()` shows it and, when it closes (Done, Escape, a click beside
- * it, or the field being drawn again), the focus goes back to what had it.
+ * One text, opened in a dialog. It holds nothing: the field owns the text and is told of every keystroke in `input`, so
+ * closing the dialog loses nothing. When it closes, the focus goes back to what had it.
  */
 const props = defineProps<{
   heading: string

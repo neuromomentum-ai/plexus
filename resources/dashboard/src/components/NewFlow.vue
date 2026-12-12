@@ -7,11 +7,9 @@ import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fie
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The dialog that makes a flow: a name and a slug, sent as typed. The slug follows the name until the person edits the
- * slug; then it is theirs until the dialog is opened again. The server says what is wrong, field by field; the browser
- * holds none of its rules. While the request is in flight the dialog cannot be closed (Escape and Cancel wait for the
- * answer), so a flow that is made is never lost to a dismissed dialog. `open()` shows it; closing returns focus to
- * what had it, and a flow made takes the page to its canvas.
+ * The dialog that makes a flow: a name and a slug, sent as typed. The slug follows the name until the person edits
+ * it. The server says what is wrong, field by field. While the request is in flight Escape and Cancel wait, so a
+ * flow that is made is never lost to a dismissed dialog.
  */
 const router = useRouter()
 const ids = useId()

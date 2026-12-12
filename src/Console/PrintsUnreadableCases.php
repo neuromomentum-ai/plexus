@@ -4,7 +4,7 @@ namespace NeuroMomentum\Plexus\Console;
 
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 
-/** What the commands say when a flow's stored cases no longer validate here, instead of ending in a trace. */
+/** What the commands say when a flow's stored cases do not validate here, instead of ending in a trace. */
 trait PrintsUnreadableCases
 {
     /** The flow named, then each problem on a line of its own. */

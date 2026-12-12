@@ -13,17 +13,9 @@ use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Registry;
 
 /**
- * For the demo and the browser tests only, never for an application: a Caller that answers every spec from the spec
- * alone, so that an evaluation started from the dashboard is really played, with no model, no network and no key. A
- * question that begins "Ignore" is declined, any other is answered with the same sentence; a structured answer is
- * shaped from the schema it is asked for; a judge (asked for a verdict) always finds the reply clean. Each call reports
- * the same tokens, so the demo's prices give each play a cost, and takes a fixed short time, so that a browser test
- * can see an evaluation being played.
- *
- * The model `demo-agent` plays as an agent would: it loads each skill the spec holds that an earlier turn has not
- * loaded, calls each tool the spec names once through the registered tool, and then answers, each a turn of the same
- * tokens, none beyond the spec's maxSteps and the last one always the answer. Every other model answers in one call
- * and counts no turns.
+ * For the demo and the browser tests only: a Caller that answers every spec from the spec alone, without model or key.
+ * A question beginning "Ignore" is declined, any other gets one sentence; a judge finds every reply clean. Each turn
+ * takes fixed tokens. `demo-agent` loads each unloaded skill and calls each named tool, within maxSteps, then answers.
  */
 final class DemoCaller implements Caller
 {

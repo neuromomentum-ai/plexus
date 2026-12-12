@@ -14,8 +14,8 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * The guard: the hashes versions and flow files have today, written down as constants. A version that holds no skill
- * hashes byte for byte as it did before skills; a change here is a change of every evaluation's tie to its version.
+ * The guard: the hashes versions and flow files have, written down as constants. Holding no skill adds nothing to what
+ * is hashed. A change here is a change of every evaluation's tie to its version.
  */
 class HashesHeldTest extends TestCase
 {
@@ -23,8 +23,8 @@ class HashesHeldTest extends TestCase
 
     /** Every flow file under tests/fixtures (a *.cases.json is a case set, not a flow file): [version hash, file hash]. */
     private const FIXTURES = [
-        // classify.json's own words were changed once, on purpose (its labels and instructions name no visitor), and these two with them; decide.json and stops.json did not move in that commit.
-        // Those two keep their words on purpose (a company's document that says to write to the owner, an agent told to answer a visitor): the other held hashes and the demo rest on them.
+        // classify.json names no visitor. decide.json and stops.json keep their words on purpose (a document that says
+        // to write to the owner, an agent told to answer a visitor): other hashes and the demo rest on them.
         'classify.json' => ['9d9a072b329c64c635c343e6fd2bc63e1fbb16162b9e36db963450c6dc69ca1d', 'd5f6e8f6e5947cafe196f1010006d107ad9453791918b2f28ebb64c15f49fc9a'],
         'decide.json' => ['83bcc214141499ee40dc32d33c89c32974a1662e28809e2814c7487d1419e06a', 'b95e8210ed882e1a030edbdd47c4aba54c1c631df4f0c2f01cddb4ad901b71f1'],
         'stops.json' => ['ffda8ad3791179cd875de010d8a7e942e561e7e3d04a9ca14bed752456939731', '0535e2c36ce3d7f6c02b679119845f56a30529584d1ac9f416d95d888b96ec44'],

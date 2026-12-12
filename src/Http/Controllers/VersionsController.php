@@ -184,7 +184,7 @@ class VersionsController
         } catch (CannotActivate $error) {
             return response()->json(['message' => $error->getMessage(), 'notes' => $this->settled($version)], 409);
         } catch (InvalidGraph $error) {
-            // The stored graph no longer validates here: a node type, tool or guard it names is not registered.
+            // The stored graph does not validate here: a node type, tool or guard it names is not registered.
             return response()->json([
                 'message' => "This application cannot run version {$version->number}, so it cannot be activated here.",
                 'problems' => $error->problems(),
@@ -196,7 +196,7 @@ class VersionsController
         $was = $before === null || (int) $before === (int) $version->getKey() ? null : Version::query()->find($before);
 
         $notes = $this->settled($version);
-        // Said, not refused: cases are in no hash, and whether a pass on the old set still speaks is the owner's call.
+        // Said, not refused: cases are in no hash, so whether to rely on a pass of the old set is the person's call.
         $played = $version->evaluation['cases_hash'] ?? null;
         if ($played !== null && $played !== $flow->cases_hash) {
             $notes[] = 'The flow\'s case set has been replaced since the evaluation that passed this version.';

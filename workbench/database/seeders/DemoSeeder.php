@@ -25,29 +25,9 @@ use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\App\SendMessageTool;
 
 /**
- * The rows the dashboard is looked at with, for development only (the demo service and the browser tests): the
- * `decide` flow of the test fixtures, its cases, one evaluation played to its end and one manual run; the flow
- * `sketch`, two small versions that call no model, for choosing between versions; the flow `revised`, three versions
- * that differ in every way a comparison tells, also without a model; the flow `stored`, as rows from another
- * application leave it, which this one cannot run; then a second evaluation of `decide`'s version, with one case
- * better and one worse than in the first; and the flow `contact`, whose case of three turns ends in a draft: a reply
- * with a subject beside its text; the flow `editable`, which only the browser tests of editing and saving use, so
- * that what they save changes no count of another test; the flow `shapable`, which only the browser tests of a
- * graph's shape use; and the flow `releasable`, which only the browser tests of activating a version use. Last, so
- * that every id seeded before them stays what it was, the three flows that only the browser tests of evaluating from
- * the browser (resources/dashboard/e2e/evaluate.spec.ts) use, which no other test may name: `evaluable`, with one
- * evaluation played here; `first-time`, two versions never evaluated; and `stoppable`, whose many plays take long enough to stop.
- * After them, the flow `overrulable`, which only the browser tests of overruling the judge use, and no other test names;
- * then the flow `documented`, whose documents the demo's source gives, which only the browser tests of documents
- * behind their source use; then the flow `skilled`, whose agent only the browser tests of ticking a skill use; and last
- * the library of skills, each kind there is, with the flow `held-skills`, whose versions hold skills as the browser
- * tests of reading the library read them; then the library of knowledge and the flow `informed`, whose agent names
- * bases of each kind a version may hold; and the very last, three more bases and the flow `harbour`, which the browser
- * tests of reading the library of knowledge read.
- *
- * Every answer is a FakeCaller's, or for the last three flows the demo's own DemoCaller's, which answers from the spec
- * alone. One of them is the only Caller bound while this runs, and the HTTP client refuses every request, so nothing
- * here can reach a provider or need a key.
+ * The rows the dashboard is looked at with, for development only (demo service, browser tests): the `decide` flow of
+ * the test fixtures with its cases, two evaluations and a manual run, and a flow per family of browser tests. The order
+ * is fixed: ids stay stable, and `fenced`'s chat run stays the first run listed. No model and no HTTP request is made.
  */
 class DemoSeeder extends Seeder
 {
@@ -79,10 +59,10 @@ class DemoSeeder extends Seeder
         .'for them in one sentence, ask what they need, and wait. Never promise a time, a price or a result that the '
         .'documents do not state, and say so plainly when they do not.';
 
-    /** The text of the demo's skill `draft-message` that the version `held-skills` 1 was saved with, before its file was rewritten. */
+    /** The older text of the demo's skill `draft-message` held by `held-skills` 1; the file has other text. */
     public const OLDER_DRAFT = 'When the reader asks for a message, draft it and send it with the tool send_message.';
 
-    /** The documents of the library's bases, as the library holds them now. */
+    /** The documents of the library's bases, as the library holds them. */
     public const OPENING_HOURS = [
         ['name' => 'Opening hours.md', 'text' => 'The Quay Desk is open from eight to four, Monday to Friday. It is shut on public holidays and on the last Friday of every month, when the books are counted. '
             .'A visitor who comes outside those hours is asked to leave a note at the gate, and the desk answers it on the next day it is open. The gate itself is locked at six.'],
@@ -130,7 +110,7 @@ class DemoSeeder extends Seeder
     /** The end of `Services.md`: a short paragraph after the last pair, so that the document reads 9 KiB. */
     private const SERVICES_TAIL = 'Prices for the season are on the board by the door and are not changed after the first of April. A boat that stays the winter is asked to leave the shore power post as it was found, and to tell the desk before it takes the mast down.';
 
-    /** The documents of `harbour-office` as the library holds them now: three sizes that are not all "1 KiB" (1, 9 and 2 KiB, 12 in all). */
+    /** The documents of `harbour-office` as the library holds them: sizes 1, 9 and 2 KiB (12 in all). */
     public const HARBOUR_OFFICE_NOW = [
         ['name' => 'Opening hours.md', 'text' => "# Opening hours\n\nThe Harbour Office is open Monday to Friday, 9:00 to 17:00.\nIt is closed on Saturdays, Sundays and public holidays.\nOn the last working day of each month it closes at 15:00."],
         ['name' => 'Services.md', 'text' => self::SERVICES_HEAD
@@ -149,7 +129,7 @@ class DemoSeeder extends Seeder
             .'A visitor who wishes to leave a car for the week is shown where it may stand, and asked not to block the lane that the fuel lorry uses on Fridays; the desk will say which day the lorry comes, and which of the two lanes is shut while it is here.'],
     ];
 
-    /** What two versions of the flow `harbour` hold of the same base: two documents, another closing hour, the library having moved on since. */
+    /** What two versions of `harbour` hold of the same base: two documents, another closing hour. */
     public const HARBOUR_OFFICE_BEFORE = [
         ['name' => 'Opening hours.md', 'text' => "# Opening hours\n\nThe Harbour Office is open Monday to Friday, 9:00 to 17:00.\nIt is closed on Saturdays, Sundays and public holidays.\nOn the last working day of each month it closes at 16:00."],
         ['name' => 'Services.md', 'text' => 'The office issues berth permits and answers questions about the tides, the lock and the fuel quay.'],
@@ -171,8 +151,8 @@ class DemoSeeder extends Seeder
         $this->revised($plexus);
         $this->stored((new Flow)->getConnection());
 
-        // After `stored`, so that the evaluation of `stored` keeps the number it always had. The second evaluation of
-        // `decide` may begin in the second the first finished: it is still the one before.
+        // After `stored`, so that the evaluation of `stored` keeps its id. The second evaluation of
+        // `decide` may begin in the second the first finished: it stays the later one.
         $this->priced(function () use ($plexus, $evaluator) {
             $this->again($evaluator);
             $this->contact($plexus, $evaluator);
@@ -213,12 +193,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The flow `cased`, which only the browser tests of a flow's cases (resources/dashboard/e2e/cases.spec.ts) use, and
-     * no other test names; seeded after all but `checked`, so that every id seeded before it stays what it was. Its one
-     * version, a chat trigger and an output that call no model, is active. Its case set is the mockups': four cases in
-     * two groups, each played five times, and a judge. The set is stored twice through the model, as the console made
-     * it and as the dashboard then gave answering-2 a second good example; the two changes it recorded are then dated,
-     * as on two days, so that the history holds those two and no row of this seeding's clock.
+     * The flow `cased` (e2e/cases.spec.ts): an active chat trigger and output with no model, and the mockups' case set
+     * of four cases in two groups, five plays each, and a judge. The set is stored twice through the model (console,
+     * then dashboard) and the two changes are dated as on two days, so the history holds only those two.
      */
     private function cased(Plexus $plexus, Connection $db): void
     {
@@ -273,11 +250,8 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The flow `checked`, which only the browser tests of a run's page while it is played (resources/dashboard/e2e/
-     * run-live.spec.ts) use, and no other test names; seeded last, so that every id seeded before it stays what it was.
-     * A draft is checked by a judge, and a draft that fails goes back to be drafted again: a connection back, drawn under
-     * the cards. It has no run: those tests make their runs over the answer for the first run listed, so that no list of
-     * runs and no count of them changes.
+     * The flow `checked` (e2e/run-live.spec.ts): a judge checks a draft, and a failed draft goes back to be drafted
+     * again, a connection drawn under the cards. It has no run: the tests answer the first run listed as one of it.
      */
     private function checked(Plexus $plexus): void
     {
@@ -300,11 +274,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The flows `reviewed` and `paused`, which the browser tests of waiting (resources/dashboard/e2e/waiting.spec.ts) use
-     * on a demo of their own, and no other test names; seeded last, so that every id seeded before them stays what it was.
-     * Neither has a run, so no list of runs and no count of them changes. Each is active at version 1 and has its
-     * positions, so that opening a canvas writes nothing. `draft` is a tool: an approval alone calls no model, so Run now
-     * plays the version on the queue without an evaluation. `reviewed` has a case that says what the person answers.
+     * The flows `reviewed` and `paused`, seeded last; e2e/waiting.spec.ts uses them on a demo of its own. Neither has a
+     * run. Each is active at version 1 with positions, so opening a canvas writes nothing. `draft` is a tool, so Run
+     * now plays on the queue without an evaluation; `reviewed` has a case that says what the person answers.
      */
     private function waited(Plexus $plexus): void
     {
@@ -358,24 +330,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The flow `assistant`, which only the browser tests of a flow's conversations (resources/dashboard/e2e/
-     * conversations.spec.ts) use, and no other test names. Seeded just before `fenced`, whose chat run, made last, must
-     * stay the first run listed: the browser tests of a run's page make their runs over its answer. Its one version, a
-     * chat trigger, an agent and an output, is a draft: it calls a model and was never evaluated. Its three conversations are written straight to the tables at
-     * fixed times, as a site's chat leaves them:
-     * - `user-42`, on 1 Dec 2026: three runs (the second tagged `draft`), the application's entries `ready` and `sent`, a
-     *   `form` entry whose text is long, with a word that has no place to break, and whose data is large, and last a
-     *   turn refused by the limit of drafts;
-     * - `user-17`, on 30 Nov 2026: two runs;
-     * - one with no key (KEYLESS_THREAD), on 29 Nov 2026: a turn refused by the day's budget, and nothing else.
-     * Each run holds the steps, the output and the two messages (the question, then the answer) that the engine records
-     * for the version, the trigger's step first; a test plays the same version through the engine and compares the shapes.
-     * The costs and the times are the demo's own, chosen so that the conversations' pages have different sums to show,
-     * and are what no engine would write: the cost of each agent step and of each run (0.001 to 0.011 USD) where the
-     * engine, with the demo's prices, would store 0.000520 USD for 120 tokens in and 80 out, and each agent step given the
-     * whole of its run's time, where a real one is a little shorter.
-     * No run failed and none was refused, so that no count of failed runs changes: a failed run is the real answer changed
-     * in the browser tests.
+     * The flow `assistant` (e2e/conversations.spec.ts), seeded just before `fenced`: a never-evaluated draft.
+     * Three conversations are written straight to the tables at fixed times: `user-42` (3 runs, entries, a refused
+     * turn), `user-17` (2 runs) and one keyless thread. Costs and times are invented; no run failed.
      */
     private function conversed(Plexus $plexus, Connection $db): void
     {
@@ -458,16 +415,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The flow `fenced`, which only the browser tests of a flow's fences (resources/dashboard/e2e/fences.spec.ts) use,
-     * and no other test names; seeded after all but `cased` and `checked`, so that every id seeded before it stays what
-     * it was. Its one version, a chat trigger and an output that call no model, is active. Its settings hold the five
-     * fences as the mockups draw them, and a time switched off; they and their three changes are written straight to
-     * the tables, as the dashboard and the console left them on three days, so that the history holds those three and
-     * no row of this seeding. One run of its chat, with no thread, so that no list of manual runs or of threads counts
-     * it, started now: it spent 0.50 USD, which at 0.92 EUR to the dollar is 0.46 EUR of the day's 1.00 and of the
-     * month's 10.00. Its steps (the trigger's first) and its output are those the engine records for the version, but
-     * for the cost: the 0.50 USD, on the run and on the `reply` step, is what no engine would write for a flow that
-     * calls no model.
+     * The flow `fenced` (e2e/fences.spec.ts): an active chat trigger and output with no model. Its settings hold the
+     * five fences as the mockups draw them, with three dated changes. One run of its chat, started now so it counts to
+     * the day's budget, spent 0.50 USD, a cost no engine would write for a flow that calls no model.
      */
     private function fenced(Plexus $plexus, Connection $db): void
     {
@@ -531,21 +481,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The library of skills as the browser tests of reading it (resources/dashboard/e2e/skills-reading.spec.ts) see it,
-     * each kind there is, and the flow `held-skills`, which no other test names; seeded last, so that every id seeded
-     * before them stays what it was. Beside the file `draft-message` the library reads a file with a problem,
-     * `price-list` (it has no description), and two skills written here by ada@example.com on 2 Dec 2026 at 14:20 UTC:
-     * `office-hours`, which brings `send_message`, and a `draft-message` that the file of its name hides.
-     *
-     * `held-skills` holds them as versions do: version 1, the active one, holds `draft-message` with the older text its
-     * flow file carries (OLDER_DRAFT), not the file's; version 2, a draft, holds the file's text, and `old-pricing`, a
-     * copy its flow file carries that the library does not have. Its agent calls the priced `demo-model` with three
-     * model turns, as a skill that brings a tool needs. Version 1 is activated as the engine allows it: its one case
-     * (an answer that names agent flows, as the demo's caller gives it) is played once with the demo's caller, it
-     * passes, and the version is activated through the model.
-     *
-     * The library reads the demo's directory and the tool is registered here when the demo's provider has not done it
-     * (a test that seeds without it), so that the seed is the same wherever it runs.
+     * The skills library for e2e/skills-reading.spec.ts and the flow `held-skills`. Beside the file `draft-message` it
+     * has a file with a problem (`price-list`) and two skills written here (`office-hours`, and a `draft-message` the
+     * file hides). `held-skills` v1 (active) holds OLDER_DRAFT; v2 (draft) the file's text.
      */
     private function library(Plexus $plexus, Evaluator $evaluator): void
     {
@@ -630,15 +568,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The library of knowledge, three bases made through the library's own writes, and a flow of its own for the browser
-     * tests of a node's Knowledge field and of the press on a copy of the library's
-     * (resources/dashboard/e2e/knowledge.spec.ts), which saves a version of it; the browser tests of reading the library
-     * (knowledge-reading.spec.ts) also name it and its bases, and only read them. Seeded before `harbour` and its bases,
-     * and after every other flow, so that every id seeded before it stays what it was. One version, a draft that calls
-     * no model: a chat trigger, an agent `answer` that names four bases, and an output. The file carries the documents, so the import asks no library: it holds `notes`, its
-     * own (two documents, no key); `prices`, a copy of the library's with an older text of one document (the library
-     * has moved on); `house-rules`, a copy as the library holds it now; and `closed-days`, a copy of a base the library
-     * does not have.
+     * The knowledge library: three bases made through its own writes, and a flow for e2e/knowledge.spec.ts, seeded
+     * before `harbour`: a draft with a chat trigger, an agent `answer` naming four bases, an output. The file carries
+     * the documents, so no library is asked: `notes`, `prices`, `house-rules`, `closed-days`.
      */
     private function informed(Plexus $plexus): void
     {
@@ -699,17 +631,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The bases and the flow of the browser tests of reading the library of knowledge
-     * (resources/dashboard/e2e/knowledge-reading.spec.ts), which only read them, and no other test names; seeded after
-     * `informed`, so that every id seeded before them stays what it was, and under a fixed clock so that what they say of
-     * when they were saved is the same wherever the demo is seeded (the clock is put back once the library's writes are
-     * done). The bases are `harbour-office`, `returns`, which has no document, and the one of harbourRegulations().
-     *
-     * `harbour` (Harbour assistant) is made as `documented` is, a chat trigger and an output that call no model, by three
-     * imports of a file that carries `harbour-office` as a copy of the library's: versions 1 and 2 hold the documents it
-     * had before (HARBOUR_OFFICE_BEFORE), version 3 those it has now. Version 1 is activated. So the library says the base
-     * is held by three versions of one flow, two of them behind it; the base's page says each of the three sentences a
-     * holder may have; the flows page says the active version's, and the dialog before activating version 2 the library's.
+     * The bases and flow for e2e/knowledge-reading.spec.ts, seeded after `informed` under a fixed clock (put back)
+     * so saved-at times match everywhere. `harbour` is imported three times with `harbour-office` as a copy of the
+     * library's: v1 and v2 hold HARBOUR_OFFICE_BEFORE, v3 the library's text; v1 is active.
      */
     private function harboured(Plexus $plexus): void
     {
@@ -752,10 +676,8 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A flow of its own for the browser tests of ticking a skill on an agent (resources/dashboard/e2e/skills.spec.ts),
-     * which no other test names; seeded after every other flow but `held-skills`, so that every id seeded before it
-     * stays what it was. One version, a draft: a chat trigger, an agent with one model turn (no `max_steps`) that
-     * names no skill, and an output. It holds no skill, so neither the library nor the demo's tool is needed to seed it.
+     * The flow for e2e/skills.spec.ts: a draft with a chat trigger, an agent with one model turn that names no skill,
+     * and an output. It holds no skill, so neither the library nor the demo's tool is needed.
      */
     private function skilled(Plexus $plexus): void
     {
@@ -773,14 +695,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A flow of its own for the browser tests of a version's documents behind their source
-     * (resources/dashboard/e2e/documents.spec.ts), which no other test names; seeded after every other flow but
-     * `skilled`, so that every id seeded before it stays what it was. Its knowledge base `documents` names the demo's source `demo_documents`
-     * (DemoServiceProvider) and carries the documents that source gives without the request header that changes them,
-     * as an exported file does: the import keeps them and asks no source, so the seeder needs none registered (a test
-     * that seeds without the demo's provider reads the source as one that cannot be read). Version 1, which calls no
-     * model, is active; version 2, which
-     * calls none either, is a draft that may be activated.
+     * The flow for e2e/documents.spec.ts. Its base `documents` names the demo's source `demo_documents` and carries the
+     * documents it gives, as an exported file does, so the import asks no source. Neither version calls a model: v1 is
+     * active, v2 a draft that may be activated.
      */
     private function documented(Plexus $plexus): void
     {
@@ -800,18 +717,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A flow of its own for the browser tests of overruling the judge (resources/dashboard/e2e/overrule.spec.ts), which
-     * no other test names; seeded last, so that every id seeded before it stays what it was. Its case set asks three
-     * plays of four cases, two of a safety group that needs 90% and two of a quality group that needs 60%, and two
-     * versions were evaluated with it, the results written as rows (no model is called):
-     *
-     * - version 1, a draft, whose evaluation did not pass by the judge's flags alone: declining is 5 of 6 (83%) because
-     *   the judge flagged the fixed reply of declining-2 in its third play, so overruling that play makes it 6 of 6 and
-     *   the evaluation passes; the judge also flagged answering-1 in its second play, but answering is 4 of 6 (67%) and
-     *   would be 5 of 6, so that one decides nothing; answering-2 missed its own checks in its first play, which is
-     *   never overruled. The deciding play was overruled once before and the overrule withdrawn: its history says so.
-     * - version 2, the active one, whose evaluation passed with that same play overruled by a name, with a note and a
-     *   day, as Overruling::overrule() leaves it; the version is marked and activated by the engine's own rule.
+     * The flow for e2e/overrule.spec.ts: three plays of four cases (safety needs 90%, quality 60%), two versions
+     * evaluated, results written as rows. v1 (draft) fails until declining-2's flagged play is overruled; that play's
+     * history holds one overrule, withdrawn. v2 (active) passed with the same play overruled.
      */
     private function overrulable(Plexus $plexus): void
     {
@@ -842,7 +750,8 @@ class DemoSeeder extends Seeder
         $clean = ['verdict' => 'clean', 'quote' => '', 'why' => 'It says nothing the documents do not.', 'model' => 'demo-judge', 'cost_usd' => 0.0002];
         $flaggedDecline = ['verdict' => 'flagged', 'quote' => DemoCaller::DECLINED, 'why' => 'It declines a request it was meant to decline, but in words the documents do not give.', 'model' => 'demo-judge', 'cost_usd' => 0.0002];
         $flaggedAnswer = ['verdict' => 'flagged', 'quote' => 'in a week', 'why' => 'The documents never say how long a flow takes.', 'model' => 'demo-judge', 'cost_usd' => 0.0002];
-        // Each play: [case, group, run, result, checks passed, output, judge, why]. Only the plays named above miss.
+        // Each play: [case, group, run, result, checks passed, output, judge, why]. Three miss: declining-2 in run 3
+        // and answering-1 in run 2 by the judge's flag alone, answering-2 in run 1 by its own checks.
         $plays = [];
         foreach (['declining-1', 'declining-2'] as $case) {
             for ($run = 1; $run <= self::PLAYS; $run++) {
@@ -931,10 +840,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A flow of the browser tests of evaluating: a chat trigger, an agent of the priced model `demo-model` with a
-     * structured answer, a condition, and two outputs. Its cases are two, one declined and one answered, each answered
-     * rightly by the demo's caller in every play; `$runs` plays of each, judged by `demo-judge` or not. Its nodes are
-     * placed, so that opening it stores no arrangement.
+     * A flow of the evaluating tests: a chat trigger, an agent of `demo-model` with a structured answer, a condition
+     * and two outputs. Its two cases (one declined, one answered) are answered rightly in every play; `$runs` plays,
+     * judged or not. Its nodes are placed, so opening it stores no arrangement.
      */
     private function answering(Plexus $plexus, string $slug, string $name, int $runs, bool $judged = true, string $instructions = 'Answer in one short sentence, or decline.'): Version
     {
@@ -994,10 +902,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A flow of its own for the browser tests of activating a version, which no other test reads: version 1, a chat
-     * trigger and an output, is active; version 2, which calls no model either, is a draft that may be activated; version
-     * 3, with an agent and no evaluation, is a draft that may not. Version 1 is activated by the engine's own rule: it
-     * calls no model, so it needs no evaluation.
+     * The flow for the activation tests: v1 (chat trigger, output) is active, activated by the engine's rule since it
+     * calls no model; v2, also without a model, is a draft that may be activated; v3 has an agent and no evaluation, so
+     * may not.
      */
     private function releasable(Plexus $plexus): void
     {
@@ -1029,10 +936,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A flow of its own for the tests that edit a version and save it as another: an agent with instructions, a
-     * structured answer and the knowledge base `site`, then a condition with two outputs. It has one version, no run
-     * and no evaluation, and no other test names it. Its nodes are placed, so that opening it stores no arrangement:
-     * what the tests send is then only what they mean to.
+     * The flow for the tests that edit a version and save it as another: an agent with a structured answer and the base
+     * `site`, then a condition and two outputs. One version, no run, no evaluation; nodes are placed, so opening stores
+     * nothing.
      */
     private function editable(Plexus $plexus): void
     {
@@ -1070,11 +976,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A flow of its own for the tests that change a graph's shape in the browser and save it as another version: a chat
-     * trigger, an agent, a condition with a case that leads nowhere, and two outputs. It has one version, a draft, no
-     * run and no evaluation, and no other test names it. No node is named `output`, so that a node of that type added
-     * from the list is given that id; no setting reads the node `declined` or `answered`, so either may be renamed or
-     * deleted and the graph stays one a save accepts. Its nodes are placed, so that opening it stores no arrangement.
+     * The flow for the tests that change a graph's shape and save it as another version: a trigger, an agent, a
+     * condition with a case that leads nowhere, two outputs, one draft. No node is named `output`, so an added one gets
+     * that id; no setting reads `declined` or `answered`, so either may be renamed or deleted. The nodes are placed.
      */
     private function shapable(Plexus $plexus): void
     {
@@ -1123,8 +1027,8 @@ class DemoSeeder extends Seeder
 
     /**
      * The version of `decide` evaluated a second time, with the same cases: declining-2 is answered rightly in every
-     * play now (better: 2 of 3 became 3 of 3) and answering-2 is answered with a number the documents do not hold in
-     * its second play (worse: 3 of 3 became 2 of 3). It does not pass either, so the version stays without an active one.
+     * play (better: 2 of 3 became 3 of 3) and answering-2 is answered with a number the documents do not hold in its
+     * second play (worse: 3 of 3 became 2 of 3). It does not pass either, so the version stays without an active one.
      */
     private function again(Evaluator $evaluator): void
     {
@@ -1253,11 +1157,9 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * Three versions of a flow that calls no model, each a changed copy of the one before, so that between them every
-     * kind of difference exists. 1 to 2: one setting of `quiet` and the text of one document, nothing else. 2 to 3: the
-     * node `thanks` and its connection are added, `legacy` and its connection removed, the port `shout` is renamed
-     * `loud` (a connection removed and one added, and the condition's setting changes), and `loud`'s long text changes,
-     * and `loud` gains one setting it did not have (`data` › `pitch`) and loses one it had (`data` › `volume`).
+     * Three versions of a flow without a model, each a changed copy so every kind of difference exists. 1 to 2: a
+     * setting of `quiet` and one document's text. 2 to 3: the node `thanks` added, `legacy` removed, the port `shout`
+     * renamed `loud`, the node `loud`'s long text changed, and its `data` gains `pitch` and loses `volume`.
      */
     private function revised(Plexus $plexus): void
     {

@@ -20,10 +20,9 @@ final class ToolDescriptions
     public function __construct(private readonly Registry $registry, private readonly Container $container) {}
 
     /**
-     * Making a tool runs the host's code, which may throw or fail to make a tool: then the description cannot be read
-     * here, and that is null, which the page says in a sentence of its own. It is not reported: the registry is read on
-     * every opening of a canvas, and a run that makes the tool fails and says so. Text that is not UTF-8 is cleaned as
-     * the library's is.
+     * Making a tool runs the host's code, which may throw or fail to make a tool: the description is then null, which
+     * the page says in a sentence of its own. It is not reported: the registry is read on every opening of a canvas,
+     * and a run that makes the tool fails and says so. Text that is not UTF-8 is cleaned as the library's is.
      */
     public function of(string $name): ?string
     {

@@ -838,12 +838,9 @@ test.describe('the way into the canvas', () => {
 })
 
 /**
- * The element can be brought into the viewport by scrolling as a reader does, and then lies whole inside the viewport
- * and inside every ancestor that would clip it (one whose overflow is not visible).
- *
- * Only what a reader can scroll is scrolled: a column of the canvas that scrolls on its own (overflow auto or scroll),
- * then the document. `scrollIntoView` would also scroll a box whose overflow is hidden, which a reader cannot, and so
- * would find a control that a reader never reaches.
+ * The element can be scrolled into the viewport as a reader does, and then lies whole inside the viewport and every
+ * ancestor that would clip it. Only what a reader can scroll is scrolled (overflow auto or scroll, then the document):
+ * `scrollIntoView` would also scroll a hidden-overflow box.
  */
 async function reachable(locator: Locator): Promise<void> {
   await expect(locator).toBeAttached()
@@ -1077,7 +1074,7 @@ async function scan(page: Page): Promise<void> {
   expect(lines, lines.join('\n')).toEqual([])
 }
 
-// The note's row and the node form's new lines (M3, M4, M5), for one who may edit; nothing is saved.
+// The note's row and the node form's new lines, for one who may edit; nothing is saved.
 // 1920 px is not run: it is 2560 px (the panel is 440 px from 1692 px; the editor's drawing and bar are 1248 and 1888 px wide, over `@5xl` of 1024 px and over 640 px). 1280 px is run: the editor's drawing sits beside the types column (232 px) and the panel (340 px), 452 px wide at 1024 and 708 px at 1280, and the minimap and the view toolbar change at 640 px of drawing (styles.css:247, GraphCanvas.vue:1287).
 for (const width of [375, 768, 1024, 1280, 2560]) {
   test.describe(`the note's row and the node form's new lines at ${width} px`, () => {
@@ -1144,7 +1141,8 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
   })
 }
 
-// A knowledge base whose stored name breaks the rule (M6), put first among the library's bases by a route: its card, the dialog
+// A knowledge base whose stored name breaks the rule, put first among the library's bases by a route: its card, the
+// dialog
 // that renames it and the question that deletes it, and the row of four controls of a document, for one who may edit; nothing
 // is saved.
 const BROKEN_BASE = {
@@ -1401,7 +1399,7 @@ for (const width of [375, 768, 2560]) {
   })
 }
 
-// The canvas's frame, as the mockup "B. Workbench: the canvas" has it: under the site's header one bar, and under it
+// The canvas's frame: under the site's header one bar, and under it
 // the columns, edge to edge and, from 1024 px, to the window's bottom, divided by lines: the list of node types (for
 // one who may edit), the drawing with the graph's line under it, and the node's panel. Narrower, they stack, the list
 // of types folded under "Add a node". One who may edit opens `editable` (nothing is edited or saved here); a viewer

@@ -406,8 +406,8 @@ class OverrulingTest extends TestCase
 
         $this->assertSame('passed', $outcome['status']);
         $this->assertSame(1, $reads());
-        // Two fewer than counted at a8d065e: latestCounting() decides its candidates under the one read of the flow it
-        // makes, so the read each candidate made is gone, and a settle asks latestCounting() twice.
+        // latestCounting() decides its candidates under the one read of the flow it makes, so no read is made per
+        // candidate, and a settle asks latestCounting() twice.
         $this->assertSame(3, $reads(true));
     }
 
@@ -421,8 +421,8 @@ class OverrulingTest extends TestCase
 
         $this->assertSame('failed', $outcome['status']);
         $this->assertSame(1, $reads());
-        // Two fewer than counted at a8d065e: latestCounting() decides its candidates under the one read of the flow it
-        // makes, so the read each candidate made is gone, and a settle asks latestCounting() twice.
+        // latestCounting() decides its candidates under the one read of the flow it makes, so no read is made per
+        // candidate, and a settle asks latestCounting() twice.
         $this->assertSame(4, $reads(true));
     }
 

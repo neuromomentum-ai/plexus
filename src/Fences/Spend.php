@@ -21,9 +21,9 @@ final class Spend
     private const PLAY_HOURS = 24;
 
     /**
-     * US dollars spent by the flow's steps from $from on, an evaluation's runs apart. A step counts to the day
-     * it started in, so a run that crosses midnight or waits is split by day. Steps are summed, not runs.
-     * {@see partial()} says if a step called an unpriced model. $from is bound in the application's zone.
+     * US dollars spent by the flow's steps from $from on, an evaluation's runs apart. Steps are summed, not runs, each
+     * to the day it started in; {@see partial()} says if one called an unpriced model. $from is bound in the
+     * application's zone, the one started_at is written in: a bound Carbon is formatted without conversion.
      */
     public static function of(Flow $flow, CarbonInterface $from): float
     {

@@ -212,7 +212,7 @@ class RunsKeepJsonTest extends TestCase
         $this->assertSame('x', $output->text);
         $this->assertSame('ask', $output->kind);
 
-        // The same row as an earlier release wrote it: a nested empty list and the booleans are stored alike by both.
+        // The same row in the older form: a nested empty list and the booleans are stored alike by both.
         $this->assertSame([], $this->writeAsEarlier('plexus_runs', $hosts->getKey(), ['input']), 'The host shape holds nothing an earlier release wrote differently.');
         $this->assertSameStored($given, $hosts->fresh()->input);
         $this->assertSame([], $this->stored('plexus_runs', $hosts->getKey(), 'input')->ready);
@@ -241,7 +241,7 @@ class RunsKeepJsonTest extends TestCase
         $this->assertTrue(is_array($given->messages));
         $this->assertSame([], $given->messages);
 
-        // An answer with no tool call and no structure: what the node writes today is an empty list and a null.
+        // An answer with no tool call and no structure: what the node writes is an empty list and a null.
         $version = $this->asking();
         $thread = Thread::create(['flow_id' => $version->flow_id]);
         $this->answered(null, []);

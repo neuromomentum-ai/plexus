@@ -5,7 +5,7 @@ import { expect, test, type Page, type Request, type Response } from '@playwrigh
 //   1 to 2: one setting of `quiet` ("Hello." to "Hello there.") and the text of the document Hours.txt; nothing else.
 //   2 to 3: `thanks` added with its connection, `legacy` removed with its connection, the port `shout` renamed `loud`
 //           (so the condition `check` changes, one connection is removed and one added), and of `loud` the long `text`
-//           changed, `data › pitch` set and `data › volume` no longer set. Its first sentence is SENTENCE below.
+//           changed, `data › pitch` set and `data › volume` unset. Its first sentence is SENTENCE below.
 // Nothing here writes: the one test that opens a canvas does so as a viewer, whose canvas saves no layout. So the
 // tests share the database without an order.
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
@@ -25,10 +25,9 @@ const said = (page: Page, text: string) => panelOf(page).getByText(text, { exact
 const APPLIED = '/plexus/api/flows?applied'
 
 /**
- * A request of the page that no route matches, awaited to its answer, and two frames: the demo answers one request at a
- * time, so when it is back any request the page made before it has been sent and answered, and the page has drawn what
- * it made of the answers. The proof that nothing was sent by an action that sends at once, in place of a wait: a page
- * of this file has no timer that sends after one.
+ * A request of the page that no route matches, awaited to its answer, and two frames: the demo answers one request at
+ * a time, so when it is back any earlier request is answered and drawn. Proves an action sent nothing, in place of a
+ * wait: no page of this file has a timer that sends.
  */
 async function applied(page: Page): Promise<void> {
   await page.evaluate(async (address) => {

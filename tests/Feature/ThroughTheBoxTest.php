@@ -15,10 +15,9 @@ use NeuroMomentum\Plexus\Tests\Support\ThroughTheBoxOnGemini;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * The six journeys of tests/Support/ThroughTheBox.php with Gemini's HTTP faked: the real gateway, the real Caller and the
- * real worker, and no model. What a journey needs of a model is a reply in Gemini's own shape for each request it
- * expects, so a journey that sends one request more than it should finds no reply and fails. Its live twin,
- * tests/Live/ThroughTheBoxLiveTest.php, plays the same journeys on the real Gemini.
+ * The six journeys of tests/Support/ThroughTheBox.php with Gemini's HTTP faked: the real gateway, Caller and worker, no
+ * model. Each expected request gets a reply in Gemini's shape, so a journey that sends one request more finds none and
+ * fails. Its live twin, tests/Live/ThroughTheBoxLiveTest.php, plays the same journeys on the real Gemini.
  */
 class ThroughTheBoxTest extends TestCase
 {
@@ -58,7 +57,7 @@ class ThroughTheBoxTest extends TestCase
 
                 continue;
             }
-            // A load may ask for a file the skill does not bundle, as the real model once did: its `path` is then an argument.
+            // A load may ask for a file the skill does not bundle, as the real model may: its `path` is an argument.
             $steps = isset($reply['load'])
                 ? [['type' => 'function_call', 'id' => 'call_'.$this->made, 'name' => FlowAgent::loader(), 'arguments' => ['name' => $reply['load']] + (isset($reply['path']) ? ['path' => $reply['path']] : [])]]
                 : [['type' => 'model_output', 'content' => [['type' => 'text', 'text' => $reply['say']]]]];
@@ -136,7 +135,7 @@ class ThroughTheBoxTest extends TestCase
         $this->test_journey_e_a_kept_skill_over_two_turns();
         $this->test_journey_f_a_skill_given_at_once();
 
-        // The live twin is said to expect eight answers, eleven at most, as the owner is told before he pays for it; this fake sends exactly eight.
+        // The live twin expects eight answers, eleven at most; this fake sends exactly eight.
         Http::assertSentCount(8);
         $this->assertSame(8, array_sum(self::REQUESTS));
 
@@ -152,8 +151,8 @@ class ThroughTheBoxTest extends TestCase
         $this->assertLessThanOrEqual(self::CEILING, Http::recorded()->count());
         $this->assertTrue(Http::recorded()->every(fn (array $pair) => $pair[0] instanceof Request && str_contains($pair[0]->url(), 'generativelanguage.googleapis.com')));
 
-        // The two promises the owner pays on, over every request sent: each answer is capped at 512 tokens, and the key
-        // travels in a header and nowhere else (never in the address, where a log would keep it).
+        // Over every request sent: each answer is capped at 512 tokens, and the key travels in a header and nowhere
+        // else (never in the address, where a log would keep it).
         // Fails without: max_tokens in flowOf() (no generation_config.max_output_tokens), and the key in a header.
         foreach (Http::recorded() as [$request]) {
             $this->assertSame(512, json_decode($request->body(), true)['generation_config']['max_output_tokens'] ?? null);
@@ -168,10 +167,9 @@ class ThroughTheBoxTest extends TestCase
     private mixed $keptThread = null;
 
     /**
-     * Gemini's two replies of the first turn of journey e in the paid run of 2026-12-11 (a load that asks the skill for a
-     * file it does not bundle, then a load by name), and the signed answer it would have given a third step. Run on a flow
-     * whose agent is given $maxSteps. The fake replays the calls, not the shape: the real model answered `requires_action`
-     * with a thought step, the fake answers `completed` without one.
+     * Gemini's two replies of journey e's first turn (a load for a file the skill does not bundle, then a load by
+     * name), and the signed answer a third step would give, on a flow whose agent has $maxSteps. The fake replays the
+     * calls, not the shape: the real model answered `requires_action` with a thought step, the fake `completed`.
      */
     private function playTheModelThatAsksForAFile(int $maxSteps): Run
     {
@@ -196,7 +194,7 @@ class ThroughTheBoxTest extends TestCase
 
     public function test_a_model_that_asks_the_skill_for_a_file_it_does_not_bundle_spends_a_step_and_with_two_steps_never_gets_the_instructions(): void
     {
-        // A pin: what the paid run hit. The loader answers the file asked for with its own sentence, and the second call,
+        // A pin: the loader answers the file asked for with its own sentence, and the second call,
         // by name, is the last step's: it never runs.
         // Fails without: the `blank($call->arguments['path'] ?? null)` clause in LaravelAiCaller::toolCalls() (the first
         // call's result would read `Loaded the skill "draft-message".`).
@@ -235,7 +233,7 @@ class ThroughTheBoxTest extends TestCase
         $this->assertSame(sprintf(FlowAgent::LOADED, 'draft-message'), $calls[1]['result']);
 
         // Turn 2, on the same thread: the wasted call is not replayed as a load; the load by name is, once, with its text.
-        // A pin: no change of `Loads::of` that I tried fails it (matching by name only still gives one pair, as names are
+        // A pin: no change of `Loads::of` tried fails it (matching by name only still gives one pair, as names are
         // kept once); it holds the paid run's second turn to what the thread replays.
         $this->reach([['say' => 'Dear Bob, your order has shipped too. '.self::SIGNATURE]]);
         $before = $this->sent();

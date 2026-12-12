@@ -29,15 +29,9 @@ class Fences
     }
 
     /**
-     * Asks check() and, when nothing refuses, stores the run by $store; when the flow has a limit, both under the
-     * flow's lock, so that of runs asked for at once each counts those stored before it, and a limit holds to the run.
-     * The lock is let go once the row is stored, before anything is played. A flow with no limit takes no lock:
-     * nothing else it is asked counts runs being stored, since a budget counts what was spent, which a run being
-     * played has not stored yet. A host's own check() is asked here as it is anywhere.
-     *
-     * Asked inside a transaction of your own, on MariaDB, MySQL and SQLite the count reads that transaction's snapshot:
-     * runs others stored after its first read are not counted. (On PostgreSQL's default READ COMMITTED each statement
-     * reads afresh, but the flow's lock then lasts until your transaction commits.) Ask for runs outside a transaction.
+     * Asks check() and, when nothing refuses, stores the run by $store; with a limit, both under the flow's lock, so
+     * runs asked for at once count each other. Ask outside a transaction of your own: in one, MariaDB, MySQL and SQLite
+     * count from its snapshot and miss runs stored since, and PostgreSQL holds the lock until it commits, play and all.
      */
     public function admit(Flow $flow, Version $version, ?Thread $thread, ?string $caller, ?string $tag, \Closure $store): Refusal|Run
     {
@@ -87,7 +81,7 @@ class Fences
             return null;
         }
 
-        // A stored graph that no longer validates here is not this fence's to judge: the run fails on it and is
+        // A stored graph that does not validate here is not this fence's to judge: the run fails on it and is
         // recorded, as it is without a budget.
         try {
             $nodes = $version->graph($this->registry)->nodes();
@@ -117,10 +111,8 @@ class Fences
 
     /**
      * Refuses a run when the calendar day's or month's spend (UTC), in the budget's currency, has reached its limit.
-     *
-     * The spend is read under no lock of its own, and a step's cost is stored only when its model call returns: every run
-     * already playing when the limit is reached is finished and counted (a waiting run is asked again when its job
-     * takes it, again()), so a budget holds within the runs in flight, not to the cent.
+     * No lock guards the spend: a step's cost is stored only when its model call returns, so a budget holds within the
+     * runs in flight, not to the cent.
      */
     protected function budget(Flow $flow): ?Refusal
     {
@@ -142,7 +134,7 @@ class Fences
     }
 
     /**
-     * Refuses a run when a limit of the flow holds its maximum; a tagged limit counts only runs of that tag.
+     * Refuses a run when a limit of the flow is full; a tagged limit counts, and holds back, only runs of that tag.
      * A failed run and an evaluation's run never count; a running or queued run counts until abandoned or expired,
      * a waiting run as done. By admit() the count is read under the flow's lock; by check() alone it is not.
      */
@@ -170,10 +162,9 @@ class Fences
     }
 
     /**
-     * What each of the flow's limits has used and has left for this caller and thread, in the settings' order, by the
-     * same count rate() refuses by. It is a reading: no lock is taken and nothing is stored, so what it says can be
-     * one run behind runs being asked for at once. A limit with no one to count (no caller, or no thread) has no
-     * used or left and does not apply; nor does a limit whose tag is not the one asked about.
+     * What each limit has used and has left for this caller and thread, counted as rate() does, in the settings' order.
+     * A reading with no lock: it can be one run behind runs being asked for at once. A limit with no one to count has
+     * no used or left and does not apply; one of another tag than asked about has its counts and does not apply.
      *
      * @return list<array{name: string, by: string, tag: ?string, max: int, per_hours: int, used: ?int, left: ?int, applies: bool}>
      */

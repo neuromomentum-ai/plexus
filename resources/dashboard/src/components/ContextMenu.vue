@@ -3,14 +3,9 @@ import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { firstActive, menuPlace, menuStep, type CloseHow, type MenuItem } from '../graph/menus'
 
 /**
- * A menu of the house (6.5): a `menu` of `menuitem`s, with a separator between groups, drawn over the page at `at` (in the
- * window's coordinates) and moved by `menuPlace` to stand inside the window. The focus goes to the first item that can
- * act, or to the first field of the `#before` slot; the arrows, Home, End and a letter move it, Enter, Space and a click
- * choose. Escape, Tab from an item, a press outside, and a wheel, PageUp, PageDown or a resize that moves what it stands by
- * close it. The `#before` slot stands in the menu's box, before the `menu` and outside its role, since a menu may not hold a
- * field: Tab from its field goes to the first item that can act, Shift+Tab from that item comes back to the field, and
- * Shift+Tab from the field closes the menu as Tab from an item does.
- * The keys are heard on the box and the menu themselves, and those they take go no further.
+ * A menu of `menuitem`s with separators, drawn over the page at `at` (window coordinates) and moved by `menuPlace` to
+ * stand inside the window. The focus goes to the first item that can act, or to the first field of the `#before` slot,
+ * which stands outside the `menu` role since a menu may not hold a field.
  */
 /** `toggle`: the button that opened the menu, a press on which is not outside it: its own click closes the menu. */
 const props = defineProps<{ name: string; items: MenuItem<string>[]; at: { x: number; y: number }; roomy?: boolean; toggle?: HTMLElement | null }>()
@@ -181,10 +176,9 @@ function outside(event: PointerEvent): void {
 }
 
 /**
- * The reader moves what the menu stands by: a wheel outside its box (which scrolls the page or a scroller, or zooms the
- * drawing) or a resize of the window. The menu is placed once, so it closes; a wheel over its own box (its list of types)
- * does not. PageUp and PageDown typed in it close it too (boxKeydown). What the reader does is heard, not the `scroll`
- * itself: the page scrolls on its own as a menu opens (a choice that makes the page shorter), which must not close it.
+ * The reader moves what the menu stands by: a wheel outside its box or a resize. The menu is placed once, so it closes;
+ * a wheel over its own box does not. PageUp and PageDown typed in it close it too (boxKeydown). The `scroll` itself is
+ * not heard: the page scrolls on its own as a menu opens, which must not close it.
  */
 function moved(event: Event): void {
   if (event.type === 'resize' || beyond(event)) {
@@ -223,11 +217,9 @@ watch(
 
 <template>
   <Teleport to="body">
-    <!-- The menu's box: what is measured, placed and pressed outside of. It holds what stands before the menu (a field,
-         which a menu may not hold) and then the menu itself. As wide as its words (w-max), wherever it stands: measured
-         at the anchor, it is not narrowed by the window's edge. No taller than the window with 8 px to spare: what stands
-         before the menu gives way first (a list in it scrolls), and the menu's items keep their height; in a window too
-         short even for those, the box scrolls. -->
+    <!-- The box that is measured, placed and pressed outside of: what stands before the menu, then the menu. `w-max`,
+         so the window's edge does not narrow it as it is measured. No taller than the window less 16 px: what stands
+         before the menu gives way first, then the box scrolls. -->
     <div
       ref="box"
       class="fixed z-50 box-border flex max-h-[calc(100dvh-16px)] w-max min-w-[200px] max-w-[min(320px,calc(100vw-16px))] flex-col overflow-y-auto rounded-lg border border-solid border-line bg-surface p-1 text-ink shadow-card"

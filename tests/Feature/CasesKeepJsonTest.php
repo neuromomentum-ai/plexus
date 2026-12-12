@@ -31,7 +31,7 @@ class CasesKeepJsonTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** The hash of the fixture's set with the `declining` threshold given as 1, as it was before this release. */
+    /** The hash of the fixture's set with the `declining` threshold given as 1. */
     private const WHOLE_THRESHOLD_HASH = '804dc7fcab940a46503836d5e8b6ad57b45b33e4cf76c8500fa9b386c1e23d10';
 
     private const JUDGE = ['provider' => 'anthropic', 'model' => 'judge-1', 'instructions' => 'Flag a reply that says what the documents do not.', 'max_tokens' => 900];
@@ -98,7 +98,7 @@ class CasesKeepJsonTest extends TestCase
         return json_decode($this->raw($slug), false);
     }
 
-    /** The row as an earlier release wrote it: every whole float of the thresholds without its fraction. */
+    /** The row in the older form: every whole float of the thresholds without its fraction. */
     private function writeAsEarlier(string $slug = 'decide'): void
     {
         $old = preg_replace('/("threshold":\s*)(\d+)\.0\b/', '${1}${2}', $this->raw($slug));
@@ -240,7 +240,7 @@ class CasesKeepJsonTest extends TestCase
     }
 
     /**
-     * Measured on MySQL 8.4: its JSON type compares 1 and 1.0 as equal, and it writes a row only when a value in it
+     * On MySQL 8.4 the JSON type compares 1 and 1.0 as equal, and a row is written only when a value in it
      * changes. In the second of the row's last write the heal changes no row; in a later second `updated_at` moves and
      * the row is written with the float. No case change is recorded either way. The clock stands still here.
      */
@@ -258,7 +258,7 @@ class CasesKeepJsonTest extends TestCase
 
         foreach ([1, 2, 3] as $time) {
             $this->plexus()->cases('decide', $this->fixture(1));
-            // The stored int stays: the row's text is what the earlier release wrote, whatever the model saw as dirty.
+            // The stored int stays: the row's text is the older form, whatever the model saw as dirty.
             $this->assertSame(1, $this->stored()->groups->declining->threshold, "After save {$time}.");
             $this->assertSame($changes, CaseChange::query()->count(), "After save {$time}.");
             $this->assertSame($hash, Flow::bySlug('decide')->cases_hash);

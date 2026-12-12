@@ -32,10 +32,9 @@ class ShellController
     }
 
     /**
-     * The way back the host names (`plexus.back`), or null: a label and an address, both said. The address is a path
-     * of the application, put under its own base, or a whole http or https address; anything else (a scheme a browser
-     * would run, an address that starts as a path and leaves the host) names no way back, so the page never links
-     * where the host did not plainly say.
+     * The way back the host names (`plexus.back`), or null: a label and an address. The address is a path of the
+     * application, put under its own base, or a whole http or https address; anything else (a scheme a browser would
+     * run, a path that leaves the host) names no way back.
      *
      * @return array{label: string, url: string}|null
      */

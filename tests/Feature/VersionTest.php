@@ -258,7 +258,7 @@ class VersionTest extends TestCase
     {
         $version = Version::draft($this->flow(), $this->modelGraph());
         $version->markPassed(['hash' => $version->hash, 'passed' => true]);
-        // A host that no longer registers the node type: a fresh registry has only the built-in ones.
+        // A host that does not register the node type: a fresh registry has only the built-in ones.
         $this->app->forgetInstance(Registry::class);
 
         try {
@@ -1025,8 +1025,8 @@ class VersionTest extends TestCase
 
     public function test_a_version_that_uses_an_agent_or_a_classifier_carries_that_node_types_version()
     {
-        // What these two send a model changed (a schema's order, the reason before the labels), so a version
-        // made with them is another version than one made before, as with a host's own node type.
+        // What these two send a model (a schema's order, the reason before the labels) is part of the version, as
+        // with a host's own node type.
         $this->assertSame(['engine' => '0.1.0', 'node:agent' => '2'], Version::draft($this->flow('a'), $this->builtInModelGraph('agent'))->host);
         $this->assertSame(['engine' => '0.1.0', 'node:classify' => '3'], Version::draft($this->flow('c'), $this->builtInModelGraph('classify'))->host);
         $this->assertSame(['engine' => '0.1.0'], Version::draft($this->flow('o'), $this->graph())->host);

@@ -4,14 +4,14 @@ namespace NeuroMomentum\Plexus\Tests\Support;
 
 use NeuroMomentum\Plexus\Models\Version;
 
-/** A version made while a tool its skill brings was registered, read where that tool no longer is. */
+/** A version made while a tool its skill brings was registered, read where that tool is not registered. */
 trait HoldsAToolGone
 {
     /** The problem the version is told by. */
     private const TOOL_GONE = 'decide: skill "draft-message" brings the tool "gone", which is not registered.';
 
     /**
-     * Writes the stored row past the frozen guard, as an earlier save would have left it: the agent `decide` names the
+     * Writes the stored row past the frozen guard, as another writer would leave it: the agent `decide` names the
      * skill `draft-message` with the turns it needs, and the version holds its copy, which brings the tool `gone`.
      */
     private function holdingAToolGone(Version $version): Version

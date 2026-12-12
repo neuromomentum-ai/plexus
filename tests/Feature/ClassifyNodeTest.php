@@ -198,9 +198,9 @@ class ClassifyNodeTest extends TestCase
             'required' => ['reason', 'intent', 'language'],
             'additionalProperties' => false,
         ], $spec->schema);
-        // Word for word the sentence that gave no wrong language in 1,455 calls on a live host's 485 stored messages: the
-        // reason comes first and is written in the language of the message. Written in English, it pulled the
-        // language label after it ("Pridėkite, kad naudojame SAP." read as `en`, five times of five).
+        // Word for word the sentence that gave no wrong language on a live host's messages: the reason comes first
+        // and is written in the language of the message. Written in English, it pulled the language label after it
+        // ("Pridėkite, kad naudojame SAP." read as `en`, five times of five).
         $this->assertStringContainsString(
             'Write the reason first: in reason, say in one short sentence, written in the language of the message itself, what the message is. Then, for each class, choose the one label whose meaning fits the message best: choose exactly one label for every class, written exactly as it is above. When two labels both fit, choose the more specific one.',
             $spec->instructions,
@@ -499,10 +499,8 @@ class ClassifyNodeTest extends TestCase
     }
 
     /**
-     * Names that look like numbers: a name only of digits ("9", "10") is refused, so no stored graph holds one; a name
-     * such as "1e3" is a numeric string, which a version stores in byte order ("1e3" before "2e1"), as every other
-     * name. The prompt keeps the order the stored graph's text has, byte for byte, wherever the database keeps that
-     * text's order; on MySQL it is the same order, not the database's.
+     * A name only of digits ("9", "10") is refused, so no stored graph holds one; a name such as "1e3" is a numeric
+     * string a version stores in byte order ("1e3" before "2e1"). The prompt keeps the stored graph text's byte order.
      */
     public function test_numeric_looking_classes_and_labels_keep_the_stored_graphs_order()
     {
@@ -560,9 +558,8 @@ class ClassifyNodeTest extends TestCase
     }
 
     /**
-     * A version stored before byte order wrote "2e1" before "1e3", as numbers; where the database keeps its text's
-     * order, its prompt keeps that order, byte for byte. MySQL gives the keys back length-first, and they are sorted
-     * by bytes.
+     * A stored version may hold "2e1" before "1e3", sorted as numbers. Where the database keeps its text's order the
+     * prompt keeps it too, byte for byte. MySQL gives the keys back length-first, and they are sorted by bytes.
      */
     public function test_a_version_stored_with_number_like_classes_in_the_old_order_keeps_its_prompt()
     {
@@ -582,7 +579,7 @@ class ClassifyNodeTest extends TestCase
             ],
         ], $this->registry);
         $version = Version::draft($this->flow(), $graph);
-        // The text as it was written then: the classes and the labels in the old order.
+        // The text with the classes and the labels in the old order.
         $written = $version->graph;
         foreach ($written['nodes'] as $index => $node) {
             if ($node['id'] === 'sort') {

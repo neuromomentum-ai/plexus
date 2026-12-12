@@ -5,11 +5,9 @@ import { boxLine, boxWarning, NO_READ } from '../cases/words'
 import type { CasesBox } from '../types'
 
 /**
- * "Its cases" on a flow's page, after its fences, for every reader: how many cases in how many groups, each played how
- * often. One who may read the set (`exportPlexus` or `casePlexus`) is given the filled button that opens it; anyone else
- * the sentence of the permission it needs. A flow with no cases says it cannot be evaluated, and one who may change its
- * cases is led to start the set, whose runs and groups come first. A check of the set that threw is said here as the
- * cases' page says it, and a set that no longer reads here for another reason says so.
+ * "Its cases" on a flow's page, for every reader: how many cases in how many groups, each played how often. One who may
+ * read the set (`exportPlexus` or `casePlexus`) gets the button that opens it, anyone else the permission it needs. It
+ * says when a flow has no cases, when a check of the set threw, and when the set cannot be read here.
  */
 const props = defineProps<{ box: CasesBox; slug: string }>()
 

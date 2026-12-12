@@ -11,11 +11,9 @@ import { useResource } from '../resource'
 import type { CasesAnswer, FlowShown } from '../types'
 
 /**
- * The cases of a flow, G1, at `/flows/:slug/cases`, for one who may read them: the lead, which warns that a change makes
- * the evaluations made before it stop counting; "Add a case" and "Edit runs, groups and judge" for one who may change
- * them; the set's groups, judge and hash; its cases, filtered by a group kept in the address (`?group=`), a table that is
- * a list under 640 px as G5 draws it; and its last changes. A set that no longer reads here says each fault and why
- * nothing can be saved, and its buttons are not drawn; its cases are listed as stored.
+ * The cases of a flow, at `/flows/:slug/cases`, for one who may read them: the lead, which warns that a change makes
+ * the evaluations made before it stop counting; the set's groups, judge and hash; its cases, filtered by `?group=`;
+ * its last changes. A set that cannot be read here says each fault, and its change buttons are not drawn.
  */
 const props = defineProps<{ slug: string }>()
 
@@ -61,7 +59,6 @@ const headingClass = 'm-0 text-base font-semibold leading-6'
 </script>
 
 <template>
-  <!-- The page keeps to G1's measure (1120 px) from the frame's left edge. -->
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
@@ -90,7 +87,7 @@ const headingClass = 'm-0 text-base font-semibold leading-6'
 
     <PageState :state="state" :forbidden="NO_READ" :done="said">
       <template v-if="data">
-        <!-- A set that no longer reads here: each fault in a line, and why nothing is saved from here. -->
+        <!-- A set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
         <div v-if="!readable" class="flex min-w-0 flex-col gap-1 rounded-xl border border-warn-line bg-warn-tint px-5 py-4 text-warn-ink">
           <p v-for="(problem, at) in data.problems" :key="at" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ problem }}</p>
           <p class="m-0 max-w-[80ch] font-medium">{{ CASES.unreadable }}</p>

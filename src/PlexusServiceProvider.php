@@ -93,13 +93,9 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new ConditionNode);
             $registry->node(new GuardNode($registry));
             // Resolved at each call, so a Caller bound later (or in a test) is the one used.
-            // A built-in type's version is raised when what it sends a model changes, as a host raises its own:
-            // every version that uses the type is then another version and asks for an evaluation of its own.
-            // 2: a schema's properties go out in the order of its `required` list, and a classifier is asked for
-            // its reason before its labels. 3, the classifier alone: its reason is asked for in the language of
-            // the message. The judge's 1: the heading of the input in its prompt was reworded to "The input's text:".
-            // The types that wait, the delay and the approval, start at 1, raised when what they wait for or how they
-            // go on changes.
+            // A built-in type's version is raised when what it sends a model changes, so every version that uses the
+            // type is another version and asks for an evaluation of its own. The types that wait (delay, approval)
+            // are raised when what they wait for or how they go on changes.
             $registry->node(new AgentNode($registry, fn () => $app->make(Caller::class)), '2');
             $registry->node(new JudgeNode(fn () => $app->make(Caller::class)), '1');
             $registry->node(new ClassifyNode($registry, fn () => $app->make(Caller::class)), '3');

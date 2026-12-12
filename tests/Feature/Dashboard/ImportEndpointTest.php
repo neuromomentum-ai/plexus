@@ -114,7 +114,7 @@ class ImportEndpointTest extends TestCase
         ]);
         $flow = Flow::query()->sole();
         $this->assertSame(['time_limit' => 30], $flow->settings);
-        // Stored as the case set normalizes it, as an import has always stored it.
+        // Stored as the case set normalizes it, as an import stores it.
         $this->assertSameStored(CaseSet::fromArray($file['cases'], $this->app->make(Registry::class))->toArray(), $flow->cases);
         $this->assertNotNull($flow->cases_hash);
         $this->assertSame('ann@example.test', $version->author);

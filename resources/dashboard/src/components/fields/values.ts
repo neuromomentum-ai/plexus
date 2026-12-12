@@ -39,10 +39,8 @@ export function textShown(value: unknown): string {
 }
 
 /**
- * A text as a text box holds it: a text box reads every line ending back as a single newline, so a text stored with
- * `\r\n` is shown with `\n`. Shown as stored, it would differ from what the box holds after every keystroke, the box
- * would be filled again each time, and the caret would jump to the end. What is typed is written with the stored line
- * endings again where the field is set (`withStoredLineEndings`).
+ * A text as a text box holds it: every line ending read back as `\n`. Shown as stored, `\r\n` would differ from the box
+ * after each keystroke and the caret would jump to the end. `withStoredLineEndings` restores the stored endings.
  */
 export function areaText(value: unknown): string {
   return textShown(value).replace(/\r\n?/g, '\n')
@@ -100,9 +98,8 @@ export function givenAtOnce(config: Config): string[] {
 }
 
 /**
- * A skill left unticked is no longer given at once: the config without its name in `preload`, and without the key when
- * none is left, so a node that never used it is saved as it was. The same config when nothing is taken out, and when
- * `preload` is no list (the person sees what is stored).
+ * The config without the unticked skill's name in `preload`, and without the key when none is left, so a node that
+ * never used it is saved as it was. The same config when `preload` is no list.
  */
 export function withGivenKept(config: Config): Config {
   if (!Array.isArray(config.preload)) {
@@ -485,10 +482,9 @@ export function rowsAfter(rows: number, fits: (rows: number) => boolean): number
 const asTyped = (text: string): string => text.replace(/\r\n/g, '\n')
 
 /**
- * What a long text field's typed text is stored as, given the text the stored version has. A text area holds `\n`
- * only, so a stored text with `\r\n` would lose every `\r` at the first keystroke: when the typed text is the stored
- * one read that way, the stored text itself is the value; when the stored text has `\r\n` and no bare `\n`, the typed
- * text is written with `\r\n`, so an unrelated edit does not rewrite every line.
+ * What a long text field's typed text is stored as, given the stored text. A text area holds `\n` only: when the typed
+ * text is the stored one read that way, the stored text is the value; when the stored text has `\r\n` and no bare `\n`,
+ * the typed text is written with `\r\n`, so an unrelated edit does not rewrite every line.
  */
 function withStoredLineEndings(typed: string, was: { set: boolean; value: unknown }): string {
   if (!was.set || typeof was.value !== 'string' || !was.value.includes('\r\n')) {

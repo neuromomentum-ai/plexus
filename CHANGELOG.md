@@ -47,7 +47,9 @@ A flow can now stop to wait for a person's yes or no, or for a time, and go on l
 - Each visible tab reads that count about every 30 seconds, whether or not a flow waits. The reads show in your access logs and keep a session with a sliding lifetime alive. If you rely on an idle sign-out, set an absolute limit too.
 - The runs list can be filtered by Waiting, and a flow's card counts its waiting runs.
 - The canvas has both nodes under "People and time", the form of a case asks "What the person answers", and the Settings page has the field "A wait for a person is mailed to".
+- On a phone, a run's page shows how each step was left and its time without scrolling. The step's panel says its type and its cost.
 - Fixed: a node you were dragging on the canvas could jump back, and lose its move, when the check of the graph answered before you let it go.
+- Fixed: on a touch screen, the canvas could go on moving by itself after the node you were dragging was taken away.
 - The API lists what waits (`GET api/waits`), answers a wait (`POST api/waits/{id}/answer`) and stops a waiting run (`POST api/runs/{id}/stop`). `GET api/runs` takes `status=waiting`, and the answers about runs and flows have new fields. See [What waits](docs/guides/dashboard.md#what-waits).
 
 ### Documentation

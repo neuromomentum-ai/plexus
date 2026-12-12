@@ -330,7 +330,8 @@ const tokens = (step: RunStep): [string, number][] => [
   ['Output tokens', step.output_tokens],
 ]
 
-const cell = 'px-2 py-[7px]'
+const cell = 'px-2 py-[7px] max-sm:px-1.5'
+const firstCell = 'pl-[18px] max-sm:pl-3.5'
 const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 </script>
 
@@ -487,6 +488,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           :running="running"
           :flowing="flowing"
           :visits="visitCounts"
+          low
           @select="chooseNode"
           @read="(versionId, read) => (held = { versionId, graph: read })"
         />
@@ -520,15 +522,16 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
       <div v-else class="@container/steps flex flex-wrap items-start gap-5">
         <section aria-label="Steps of this run" tabindex="0" class="relative min-w-0 flex-[1_1_560px] overflow-x-auto rounded-xl border border-line bg-surface">
           <table class="w-full border-collapse text-sm leading-5">
-            <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6">{{ stepsTitle }}</caption>
+            <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6 max-sm:px-3.5 max-sm:pb-1.5 max-sm:pt-3">{{ stepsTitle }}</caption>
             <thead>
               <tr class="text-left text-[13px] text-muted">
-                <th scope="col" :class="cell" class="pl-[18px] font-semibold">Step</th>
+                <th scope="col" :class="[cell, firstCell]" class="font-semibold">Step</th>
                 <th scope="col" :class="cell" class="font-semibold">Node</th>
-                <th scope="col" :class="cell" class="font-semibold">Type</th>
+                <!-- The type and the cost are left out on a phone, where they would push the time out of sight: the step's panel says both. -->
+                <th scope="col" :class="cell" class="font-semibold max-sm:hidden">Type</th>
                 <th scope="col" :class="cell" class="font-semibold">Left by</th>
-                <th scope="col" :class="cell" class="text-right font-semibold">Time</th>
-                <th scope="col" :class="cell" class="pr-[18px] text-right font-semibold">USD</th>
+                <th scope="col" :class="cell" class="text-right font-semibold max-sm:pr-3.5">Time</th>
+                <th scope="col" :class="cell" class="pr-[18px] text-right font-semibold max-sm:hidden">USD</th>
               </tr>
             </thead>
             <tbody v-for="step in steps" :key="step.sequence" class="border-t border-line">
@@ -542,7 +545,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
                       : 'bg-fail-tint shadow-[inset_0_0_0_2px_var(--color-accent)]'
                 "
               >
-                <td :class="[cell, step === waitingStep ? 'text-ink' : 'text-muted']" class="pl-[18px]">{{ step.sequence }}</td>
+                <td :class="[cell, firstCell, step === waitingStep ? 'text-ink' : 'text-muted']">{{ step.sequence }}</td>
                 <td :class="cell">
                   <button
                     type="button"
@@ -557,7 +560,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
                     <span v-if="calls(step)" class="sr-only">, calls a model</span>
                   </button>
                 </td>
-                <td :class="cell" class="text-muted">{{ step.type }}</td>
+                <td :class="cell" class="text-muted max-sm:hidden">{{ step.type }}</td>
                 <td :class="cell" class="break-words">
                   <span v-if="step === working" class="inline-flex items-center gap-1.5 font-semibold text-accent">
                     <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="plexus-at-work flex-none"><circle cx="5" cy="5" r="4" class="fill-accent" /></svg>
@@ -566,12 +569,12 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
                   <span v-else-if="step === waitingStep" class="inline-flex items-center gap-1.5 font-semibold text-warn-ink"><WaitMark :size="12" />{{ WAIT.waitingMark }}</span>
                   <span v-else :class="leftBy(step) === 'ends the run' ? 'text-muted' : ''">{{ leftBy(step) }}</span>
                 </td>
-                <td v-if="step === working" :class="cell" class="whitespace-nowrap text-right font-mono text-[13px]">{{ workingMs === null ? '' : elapsed(workingMs) }}</td>
-                <td v-else :class="cell" class="whitespace-nowrap text-right text-muted">{{ timeWords(step) }}</td>
-                <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px]">{{ stepCost(step) }}</td>
+                <td v-if="step === working" :class="cell" class="whitespace-nowrap text-right font-mono text-[13px] max-sm:pr-3.5">{{ workingMs === null ? '' : elapsed(workingMs) }}</td>
+                <td v-else :class="cell" class="whitespace-nowrap text-right text-muted max-sm:pr-3.5">{{ timeWords(step) }}</td>
+                <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px] max-sm:hidden">{{ stepCost(step) }}</td>
               </tr>
               <tr v-if="step.failure" :class="step === selected ? 'bg-fail-tint' : ''">
-                <td colspan="6" class="px-[18px] pb-[7px] pt-0 text-fail-ink">Failed: {{ failureWords(step.failure) }}</td>
+                <td colspan="6" :class="firstCell" class="pb-[7px] pr-[18px] pt-0 text-fail-ink max-sm:pr-3.5">Failed: {{ failureWords(step.failure) }}</td>
               </tr>
             </tbody>
           </table>
@@ -595,6 +598,10 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
             <div v-for="[label, number] in tokens(selected)" :key="label" class="flex flex-col rounded-lg bg-ground px-2.5 py-2">
               <dt class="text-[13px] text-muted">{{ label }}</dt>
               <dd class="m-0 text-base font-semibold leading-6">{{ number.toLocaleString('en-US') }}</dd>
+            </div>
+            <div class="flex flex-col rounded-lg bg-ground px-2.5 py-2 sm:hidden">
+              <dt class="text-[13px] text-muted">Cost</dt>
+              <dd class="m-0 text-base font-semibold leading-6">{{ money(selected.cost_usd) }}</dd>
             </div>
           </dl>
 

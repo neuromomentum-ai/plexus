@@ -3,9 +3,9 @@ import type { PaletteType } from '../graph/palette'
 import TypeIcon from './TypeIcon.vue'
 
 /**
- * What a type to add is drawn as, wherever one is offered (the list of types, the canvas's search): its icon, its words,
- * and its line under them. The line is said once, as the description of the element that holds this (a button, an
- * option), by the id `lineId`, and not again as a part of its name. A host's type, which has no line, is shown by its name.
+ * What a type to add is drawn as, wherever one is offered: its icon, its words, and its line under them. The line is
+ * said once, as the description of the element that holds this, by the id `lineId`, and not again in its name. A host's
+ * type has no line and is shown by its name.
  */
 defineProps<{ type: PaletteType; lineId: string }>()
 </script>

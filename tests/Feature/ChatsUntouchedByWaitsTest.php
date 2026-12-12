@@ -9,8 +9,8 @@ use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /**
- * A chat turn of a flow with no fences, on a host that has run the waits' migration, sends what it sent before waits
- * were built: no statement names the table plexus_waits or a run's resumed_at.
+ * A chat turn of a flow with no fences, on a host that has run the waits' migration, sends nothing of waits: no
+ * statement names the table plexus_waits or a run's resumed_at.
  */
 class ChatsUntouchedByWaitsTest extends TestCase
 {

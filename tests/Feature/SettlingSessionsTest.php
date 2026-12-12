@@ -107,9 +107,8 @@ class SettlingSessionsTest extends TestCase
         $this->assertSame('draft', Version::find($version->getKey())->state);
     }
 
-    // Fails at 36df86a, where reconcile() took no lock on the row (the settle ran at once, in milliseconds, read the
-    // later evaluation as running, and left the mark): at the tip it fails without the locking read, and without the
-    // read of the evaluations after the row is held (a snapshot taken before the wait would read it as running).
+    // Fails without: the locking read in reconcile() (the settle would run at once and read the later evaluation as
+    // running), and without the read of the evaluations after the row is held (an earlier snapshot would too).
     public function test_a_settle_that_waited_for_the_row_reads_the_change_the_other_committed_meanwhile(): void
     {
         $version = $this->passedThenFailed();

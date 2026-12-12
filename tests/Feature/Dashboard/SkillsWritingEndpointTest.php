@@ -1185,7 +1185,7 @@ class SkillsWritingEndpointTest extends TestCase
     #[DataProvider('bodiesThatAreNoObject')]
     public function test_a_delete_with_json_that_is_no_object_deletes_as_before(string $body): void
     {
-        // A guard: this passes on the code before the refusal of text that does not parse; JSON that is no object is still read as a body without an id.
+        // A guard: this passes at once; JSON that is no object is still read as a body without an id.
         $this->row('draft-message');
 
         $this->send('DELETE', '/plexus/api/skills/draft-message', $body)->assertOk()->assertExactJson(['deleted' => true]);
@@ -1210,7 +1210,8 @@ class SkillsWritingEndpointTest extends TestCase
 
     public function test_a_delete_with_a_body_that_cannot_be_read_is_refused_before_the_table_is_asked(): void
     {
-        // A guard: this passes on the code as it stands; the body is judged before the table is asked and before the name's length is, so neither the 409 of the missing table nor the 404 of a long name is answered.
+        // A guard: this passes at once; the body is judged before the table is asked and before the name's length is,
+        // so neither the 409 of the missing table nor the 404 of a long name is answered.
         $message = ['message' => 'The body could not be read as JSON: nothing was deleted.'];
 
         $this->withoutSkillsMigration(fn () => $this->send('DELETE', '/plexus/api/skills/draft-message', '{"id": 5'))

@@ -6,13 +6,9 @@ use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * A row whose parent is gone, made one way on every database: the closure runs with the package's connection not
- * checking its foreign keys, and the check is put back afterwards, whatever the closure does.
- *
- * SQLite defers them (its PRAGMA foreign_keys does nothing inside a transaction, and the tests live in one), MariaDB
- * and MySQL switch FOREIGN_KEY_CHECKS off, PostgreSQL's foreign keys are not deferrable and are triggers, which the
- * replica role does not fire (it needs a superuser, which the test database's user is). On PostgreSQL `SET LOCAL`
- * needs an open transaction (the test's); outside one PostgreSQL warns and ignores it.
+ * A row whose parent is gone, made one way on every database: the closure runs with foreign keys unchecked, restored
+ * afterwards. SQLite defers them (PRAGMA foreign_keys does nothing in a transaction), MariaDB and MySQL switch
+ * FOREIGN_KEY_CHECKS off, PostgreSQL's replica role skips the triggers (`SET LOCAL` needs the test's open transaction).
  */
 trait WithoutForeignKeys
 {

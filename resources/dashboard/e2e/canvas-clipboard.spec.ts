@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 
-// Copy and Paste (slice 4 of the canvas editor): Ctrl+C, the edit bar, a node's menu, the list's ⋯ and the panel for several
+// Copy and Paste on the canvas editor: Ctrl+C, the edit bar, a node's menu, the list's ⋯ and the panel for several
 // copy; Ctrl+V, the edit bar, a node's menu, the list's ⋯ and the canvas's menu paste into the version copied from. Against
 // the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php): `start` leads to `answer`, which leads to
 // `route`, whose `declined` port leads to `declined` and whose `else` port to `answered`. A copy is kept in the tab's
@@ -574,7 +574,7 @@ test.describe('as one who may only view', () => {
   })
 
   // Fails without: Copy 3 nodes of nodeMenu() for one who may only view (tried by hand in menus.ts: no menu `3 nodes`, the card
-  // chosen alone, as slice 3 had it); `was.ids` given to copyNodes() by nodeAction() in Canvas.vue (tried by hand with `[was.id]`:
+  // chosen alone); `was.ids` given to copyNodes() by nodeAction() in Canvas.vue (tried by hand with `[was.id]`:
   // `declined copied.`).
   test('with three chosen a right-click opens 3 nodes holding Copy 3 nodes alone, and the choice stays', async ({ page }) => {
     await layoutsOf(page)
@@ -759,7 +759,7 @@ test.describe('Ctrl+V', () => {
     await scan(page)
   })
 
-  // A pin of Task 1's pastedInto() and pastedWords(), here on the page: route reads `nodes.answer.structured.kind` (the API's
+  // A pin of pastedInto() and pastedWords(), here on the page: route reads `nodes.answer.structured.kind` (the API's
   // `reads` of a condition name `answer`), and the reading is not rewritten.
   test('on answer and route copied says route-2 still reads answer, not answer-2', async ({ page }) => {
     await layoutsOf(page)
@@ -773,8 +773,8 @@ test.describe('Ctrl+V', () => {
     await expect(saidOf(page)).toHaveText('Pasted 2 nodes as answer-2 and route-2. route-2 still reads answer, not answer-2.')
   })
 
-  // A pin of Task 2's paste() in canvasEdits.ts, which says a trigger left out and records nothing for a trigger alone (its tests
-  // hold those lines); here the page reaches it by the key, whose `paste` branch of onKey() the first test tried.
+  // A pin of paste() in canvasEdits.ts, which says a trigger left out and records nothing for a trigger alone (its
+  // tests hold those lines); here the page reaches it by the key, whose `paste` branch of onKey() the first test tried.
   test('on start alone copied says start was not pasted and records nothing; on start and answer pastes answer-2 and says so of start', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -829,7 +829,7 @@ test.describe('Ctrl+V', () => {
     await expect(page.locator('li li').filter({ hasText: /leads to declined$/ })).toHaveCount(0)
   })
 
-  // A pin of 6.7: Duplicate leaves the clipboard as it was (Task 3's duplicate never writes it).
+  // A pin: Duplicate leaves the clipboard as it was (duplicate never writes it).
   test('after route copied and answered duplicated pastes route-2', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -886,7 +886,8 @@ test.describe('Ctrl+V', () => {
     await expect(saidOf(page)).toHaveText('answer chosen')
   })
 
-  // A pin of a second paste in a row (M7). Fails without the graph as shown, `shownGraph.value`, given to pastedInto() by pasteAt()
+  // A pin of a second paste in a row. Fails without the graph as shown, `shownGraph.value`, given to pastedInto() by
+  // pasteAt()
   // in Canvas.vue (tried by hand with the stored graph, `version.value!.graph`: the second paste is made as route-2 again, the
   // command refuses it, and the line still says `Pasted route as route-2.`). That route-3 does not lie on route-2 is reasoned: it
   // is placed right of the chosen route-2, and moved down while it would overlap any card drawn.
@@ -1392,7 +1393,7 @@ async function copyCheckAndShout(page: Page): Promise<void> {
 }
 
 test.describe('what is copied', () => {
-  // A pin (Task 3's review): Fails without the flow's name given to clipOf() by copyNodes() in Canvas.vue (tried by hand with
+  // A pin: Fails without the flow's name given to clipOf() by copyNodes() in Canvas.vue (tried by hand with
   // `props.slug` for it: the stored name is `editable`).
   test('a copy stores where it comes from: the flow\'s slug and name, and the version\'s id and number', async ({ page }) => {
     await layoutsOf(page)
@@ -1409,7 +1410,7 @@ test.describe('what is copied', () => {
     await scan(page)
   })
 
-  // A pin (Task 3's review): Fails without the graph as shown, `shownGraph.value`, given to clipOf() by copyNodes() in Canvas.vue
+  // A pin: Fails without the graph as shown, `shownGraph.value`, given to clipOf() by copyNodes() in Canvas.vue
   // (tried by hand with the stored graph, `open.graph`: the copy of done says `Choose a node first.`).
   test('is the graph as shown: answered renamed done and not saved, the copy and the paste carry done', async ({ page }) => {
     await layoutsOf(page)
@@ -1512,7 +1513,7 @@ test.describe('another version, another flow, a reload', () => {
     await scan(page)
   })
 
-  // A pin of 6.7's knowledge: the config is pasted as it is, and the check of the target answers for it. Fails without sourceOf()'s
+  // A pin: the config is pasted as it is, and the check of the target answers for it. Fails without sourceOf()'s
   // answer in Canvas.vue (tried by hand with null: `Pasted answer as answer-2.`); `stored(storage)` of useClipboard() in
   // clipboard.ts (tried by hand with the memory alone: `Nothing is copied yet: …`). The save is read, never pressed.
   test('answer copied in editable pastes into shapable as answer-2, from Editable, version 1; the check names the knowledge base site as its problem, and the save waits', async ({ page }) => {

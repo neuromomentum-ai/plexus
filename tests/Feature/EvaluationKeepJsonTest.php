@@ -188,10 +188,10 @@ class EvaluationKeepJsonTest extends TestCase
         $nowApi = $api();
         $nowExport = $export();
 
-        // The text of the earlier release: a whole float without its fraction, written past the cast.
+        // The text in the older form: a whole float without its fraction, written past the cast.
         $earlier = json_encode($evaluation->fresh()->gate);
         $this->assertStringContainsString('"rate":1,', $earlier);
-        // Emptied first: MySQL's native JSON compares 1 and 1.0 as equal, so an update that only differs so is sent but the stored number keeps its old type (measured in stage B).
+        // Emptied first: MySQL's JSON compares 1 and 1.0 as equal, so such an update keeps the old type.
         DB::table('plexus_evaluations')->where('id', $id)->update(['gate' => null]);
         DB::table('plexus_evaluations')->where('id', $id)->update(['gate' => $earlier]);
         $this->assertIsInt($this->column('plexus_evaluations', $id, 'gate')->groups->{array_key_first((array) $this->column('plexus_evaluations', $id, 'gate')->groups)}->rate);

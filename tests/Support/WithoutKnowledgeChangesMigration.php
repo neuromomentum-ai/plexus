@@ -5,10 +5,8 @@ namespace NeuroMomentum\Plexus\Tests\Support;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * A host that has the code of the record of the library's deletes and has not run its migration: no table
- * plexus_knowledge_changes. As for the skills' helper, a dropped table commits at once on MariaDB and MySQL, so the table
- * is put back and the package's tables emptied whatever the result; the emptying is that helper's, which holds the list
- * of tables.
+ * A host that has the code of the library's delete record and has not run its migration: no table
+ * plexus_knowledge_changes. As in WithoutSkillsMigration, the table is put back and the package's tables emptied after.
  */
 trait WithoutKnowledgeChangesMigration
 {

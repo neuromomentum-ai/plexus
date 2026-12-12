@@ -58,11 +58,9 @@ class Plexus
     }
 
     /**
-     * Register an assertion an evaluation makes about a run's output. The closure is called with
-     * (output, case, options, turns, earlier) and returns null (it holds), a string (a plain miss) or a
-     * `NeuroMomentum\Plexus\Evaluation\Fatal` (fails the evaluation outright). One that declares four parameters is still called.
-     * Every check of a case is asked until one answers Fatal, so a check must not assume the ones before it passed,
-     * and it must not throw.
+     * Register an assertion about a run's output; the closure gets (output, case, options, turns, earlier) and returns
+     * null (it holds), a string (a miss) or a `NeuroMomentum\Plexus\Evaluation\Fatal` (fails the evaluation outright).
+     * Every check is asked until one answers Fatal, so do not assume earlier ones passed; a check must not throw.
      */
     public function check(string $name, Closure $check, array $requires = [], ?Closure $validator = null): void
     {
@@ -75,10 +73,9 @@ class Plexus
     }
 
     /**
-     * Say who is acting when someone changes a flow in the dashboard (the name saved versions are credited to). The
-     * closure is called with the request and answers a non-empty string, or null for nobody; any other answer is
-     * nobody, and the request's user is not asked after it. Without one, the user's email, then its name, then its key.
-     * A resolver that throws is not caught: the exception is let out as it is, to whoever handles the request.
+     * Say who acts when someone changes a flow in the dashboard (the name versions are credited to). The closure gets
+     * the request and answers a non-empty string; anything else is nobody. With no closure registered it is the user's
+     * email, name or key. A closure that throws is not caught; the exception goes to whoever handles the request.
      */
     public function actor(Closure $resolver): void
     {
@@ -86,17 +83,11 @@ class Plexus
     }
 
     /**
-     * Add a check of a flow's settings of the host's own. It is called with (settings, flow): the whole of the settings
-     * about to be stored (null as []), and the flow being saved, whose slug is always set and whose
-     * getOriginal('settings') holds the settings before. Read the settings from the first argument, not from
-     * $flow->settings: at an import's validation the flow is one of the file's slug that is not stored, and holds none.
-     * It answers a list of sentences, empty when it has nothing against them; any other answer is an
-     * \UnexpectedValueException that says what it was. Every check is asked, in the order added, whenever a flow's settings change and the package's own
-     * rules found nothing wrong: a flow made with settings that are neither null nor empty, or one whose settings differ
-     * from those stored. That is every save, plexus:settings, the dashboard's writes, an import that makes a flow and a
-     * host's own update() among them; an import that makes a flow asks in its validation and again at the flow's save.
-     * Any sentence refuses the save with HostRefusedSettings and nothing is stored. A check that throws is not caught. A
-     * check that refuses every save locks the flow's settings, its times included.
+     * Add a check of a flow's settings: called with (settings, flow), the whole settings about to be stored and the
+     * flow. Read settings from the first argument: at an import's validation the flow is unsaved and holds none. Answer
+     * a list of sentences, empty when fine; any sentence refuses the save (HostRefusedSettings). Every check is asked,
+     * in the order added, when the settings change and the package's own rules passed. A check that throws is not
+     * caught.
      *
      * @param  Closure(array, Flow): list<string>  $check
      */
@@ -116,11 +107,9 @@ class Plexus
     }
 
     /**
-     * Say when this host cannot queue a run from the dashboard's "Run now", such as when no queue worker is running:
-     * the closure is called with no argument and answers the reason as a non-empty string, or anything else when it
-     * can. The dashboard then says the reason in place of the button, and its route starts nothing. Asked by "Run now"
-     * alone: Plexus::queue(), the console, the schedules and the webhooks never ask it. A closure that throws is not
-     * caught by the route; the read of a flow's page reports it.
+     * Say when this host cannot queue a run from the dashboard's "Run now": the closure takes no argument and answers
+     * the reason as a non-empty string, or anything else when it can. Only "Run now" asks it, not queue(), the console,
+     * schedules or webhooks. A closure that throws is not caught by the route.
      */
     public function unableToQueue(Closure $why): void
     {
@@ -128,11 +117,9 @@ class Plexus
     }
 
     /**
-     * Register what masks a run step's stored input and error while config('plexus.redact_steps') is on: a Redactor, or
-     * a callable called with a text that answers it masked. It is bound in the container in place of the default
-     * PatternRedactor (e-mail addresses and phone numbers), and the last registered is the one used. It is handed every
-     * string of what a node was given, at any depth, and the step's error; one that throws fails no run: the step then
-     * keeps no input, its error is masked by the PatternRedactor, and the exception is reported.
+     * Register what masks a run step's stored input and error while plexus.redact_steps is on: a Redactor, or a
+     * callable that answers a text masked; the last registered replaces the default PatternRedactor. If it throws, the
+     * step keeps no input, its error is masked by the PatternRedactor, and the exception is reported.
      */
     public function redactUsing(Redactor|callable $redactor): void
     {
@@ -168,15 +155,14 @@ class Plexus
     }
 
     /**
-     * Like importReport(), with the choice of whether a carried evaluation is taken, and an author for a version it
-     * makes; a fourth item says whether this call made the flow. The dashboard's import asks it, and import() and
-     * importReport() go through it, so an application that binds its own subclass and overrides it is asked by the
-     * browser, by `plexus:import` and by both methods. What it answers and throws is {@see Portable::importWith()}'s.
+     * Like importReport(), choosing whether a carried evaluation is taken and the author of a version it makes; a
+     * fourth item says whether this call made the flow. import() and importReport() go through it, so a subclass
+     * overriding it is asked by every import path. What it answers and throws is {@see Portable::importWith()}'s.
      *
      * @return array{0: Version, 1: ?string, 2: list<string>, 3: bool}
      *
      * @throws InvalidGraph with every problem of the file; nothing is stored then
-     * @throws InvalidCases when $carry is true, the file carries an evaluation, and the cases the flow holds here no longer validate
+     * @throws InvalidCases when $carry is true, the file has an evaluation and the flow's cases do not validate
      * @throws UniqueConstraintViolationException when another import made the same flow or version at the same moment; nothing is stored
      */
     public function importWith(array $file, bool $carry = true, ?string $author = null): array
@@ -204,7 +190,7 @@ class Plexus
     {
         $flow = $this->flow($flow);
         // The model reads a changed set itself, but a set equal to the one stored leaves `cases` clean and is not read
-        // there: read here, a set the rules refuse is refused even then, as it always was.
+        // there: read here, a set the rules refuse is refused even then.
         $cases = CaseSet::fromArray($set, $this->registry);
 
         $flow->update(['cases' => $cases->toArray(), 'cases_hash' => $cases->hash()]);
@@ -247,7 +233,7 @@ class Plexus
 
         // A flow with a limit has its row stored under its lock and played after the lock is let go. Its deadline is
         // reckoned before the lock is asked, as a flow with none reckons it before its row, so the wait for the lock
-        // counts against the time limit. A flow with none takes no lock and plays as it always did, in one call.
+        // counts against the time limit. A flow with none takes no lock and plays in one call.
         $fences = app(Fences::class);
         $limited = $fences->locks($flow);
         $due = $limited ? $deadline() : null;
@@ -293,9 +279,9 @@ class Plexus
 
     /**
      * Adds an entry of the host's own to a stored thread, written at once: what was asked and answered (either may be
-     * null) and its data, an object (an empty one is stored as null). The kind is 1 to 32 of a-z, 0-9, `_` and `-`,
-     * and not `refused` or `run`, which are the package's. An entry is never sent to a model by the package; a
-     * history builder may read it (the thread's entries()).
+     * null) and its data, an object (empty is stored as null). The kind is 1 to 32 of a-z, 0-9, `_` and `-`, not
+     * `refused` or `run`. The package never sends an entry to a model; a history builder may read it (the thread's
+     * entries()).
      *
      * @param  array<string, mixed>  $data
      *
@@ -344,12 +330,9 @@ class Plexus
     }
 
     /**
-     * Whether a run of this flow, thread, caller and tag would be admitted now, and if not why, with what each limit
-     * of the flow has used and left (see Admission). The verdict is the bound Fences::check()'s, so it is the reason
-     * run() would give. It is a reading: it stores nothing, takes no lock, touches no thread and tells the breaker
-     * nothing, so it holds no slot, and a run stored a moment later can make the answer differ by one. A run asked
-     * for after it is asked again, under the flow's lock when it has a limit, and that answer is the one that holds.
-     * It takes run()'s thread, caller, tag and version, in this order, and no input; named arguments are safer.
+     * Whether a run of this flow, thread, caller and tag would be admitted now, else why, with each limit's use (see
+     * Admission); Fences::check()'s verdict. A reading only: no lock, no thread touched, so a run stored a moment later
+     * can change it. Takes run()'s thread, caller, tag and version in that order, no input; named arguments are safer.
      *
      * @throws UnknownFlow|NoActiveVersion|NotOfThisFlow
      */
@@ -382,24 +365,11 @@ class Plexus
     }
 
     /**
-     * Asks for a run of the flow's active version to be played on the application's queue, and returns its row at
-     * once: status `queued`, and `triggered_by` manual, on no thread. $caller and $tag are as run()'s are. With a
-     * $key (1 to 191 characters) the same key asked again for the same flow is the same run, answered as it stands
-     * with nothing queued; `wasRecentlyCreated` is true for a run this call made and false for one answered.
-     * Like run(), a run a fence refuses is returned unsaved with status refused, and nothing is queued. With a queue
-     * that plays at once (the sync driver) the run returned has ended.
-     *
-     * A run asked for inside the host's own transaction may be come for before it is committed, on a queue that is
-     * not the database's own; inside such a transaction on MariaDB a key another asking has just stored may not be
-     * readable yet, in which case the database's exception is let out and nothing is queued. On a queue connection
-     * the host set to hand jobs over after the commit (`after_commit`), the one `plexus.queue.connection` names or,
-     * with none named, the default, a call made inside the host's transaction hands its job over when that
-     * transaction commits: a failure to hand it over then surfaces at the commit, not here, and the run is closed
-     * then as not handed over, its event raised. Where that connection does not itself wait, a failover connection
-     * whose member waits, or a queue route to a connection that waits, is the queue's own waiting, as it was: a failure
-     * at the commit leaves the run to expire.
-     * A rollback leaves neither the row nor a job when Plexus is on the connection of that transaction
-     * (`plexus.connection` null or the same), and on a connection of its own the row stays and expires.
+     * Queues a run of the flow's active version, on no thread, and returns its row, `queued`; a run a fence refuses is
+     * returned unsaved, `refused`, with nothing queued. The same $key (1 to 191 characters) for the same flow is one
+     * run, answered as it stands; `wasRecentlyCreated` tells a new one. Call it outside a transaction of your own: in
+     * one, an `after_commit` connection hands the job over at the commit (a failure then closes the run as not handed
+     * over), and on another the job may come before the row is committed, which leaves the run to expire.
      *
      * @throws UnknownFlow|NoActiveVersion before anything is stored; \InvalidArgumentException for a key out of
      *                                     bounds; and whatever the queue throws when the job cannot be handed over,

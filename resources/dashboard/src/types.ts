@@ -69,7 +69,7 @@ export interface PassedBy {
 export interface DocumentsAgainst {
   behind: string[]
   unreadable: string[]
-  /** Where the version's copies of the library's bases stand: those it has moved on from, and those it no longer holds. Absent in an answer that does not say. */
+  /** The library's bases: `behind`, the library has moved on; `gone`, it lacks them. Absent in an older answer. */
   library?: { behind: string[]; gone: string[] }
 }
 
@@ -114,7 +114,7 @@ export interface HeldSkill {
 
 /**
  * A knowledge base a version holds, as its detail says it: how many documents, how many bytes, and how the copy stands
- * to the library: `same`, `behind` (the library has moved on), `gone` (the library no longer holds it), or null for a
+ * to the library: `same`, `behind` (the library has moved on), `gone` (the library dropped it), or null for a
  * base that is not the library's.
  */
 export interface HeldBase {
@@ -126,7 +126,7 @@ export interface HeldBase {
 
 /** A version as the list of a flow's versions and its own address give it: with the pass an Activate button stands on. */
 export interface ListedVersion extends VersionSummary {
-  /** The pass the version's mark rests on; null when it is not marked, or that evaluation no longer passes. */
+  /** The pass the version's mark rests on; null when it is not marked, or that evaluation does not pass. */
   passed_by: PassedBy | null
   /**
    * The skills the version holds its own copy of, sorted by name, each with how it stands to the library's: on each
@@ -209,10 +209,9 @@ export interface EvaluationMonth {
 }
 
 /**
- * What `GET versions/{id}/evaluation-estimate` and `GET evaluations/{id}/replay-estimate` answer, and what a 409 of a start
- * or a replay carries beside its message. For a replay `plays` is the plays missing. `plays`, `cases` and `runs` are null
- * when the flow's cases cannot be read (`runs` stays a replay's own). With a `refusal` nothing can be started; `problems`
- * and `running` come only with the refusal that names them.
+ * What `GET versions/{id}/evaluation-estimate` and `GET evaluations/{id}/replay-estimate` answer, and a 409 of a start
+ * or a replay beside its message. `plays` (of a replay, those missing), `cases` and a version's `runs` are null when
+ * the cases cannot be read. A `refusal` stops any start; only one that names them brings `problems` and `running`.
  */
 export interface EvaluationEstimate {
   plays: number | null
@@ -236,7 +235,6 @@ export interface StartedEvaluation {
   evaluation: { id: number; status: string }
 }
 
-/** What a listed run that waits says of its wait. */
 export interface RunListWait {
   kind: string
   round: number
@@ -423,13 +421,13 @@ export interface EvaluationDetail extends EvaluationSummary {
    * those that stood when it was made, as this one ended. Null when there is no stored comparison to count.
    */
   compared_overruled: { with: number; own: number } | null
-  /** The plays the evaluation is to hold; null when the flow's case set is no longer the one it plays. */
+  /** The plays the evaluation is to hold; null when the flow's case set is not the one it plays. */
   due: number | null
   /** The plays it lacks of those due; null when that is not known. */
   missing: number | null
   /**
    * Of a pass with overrules, whether it would have passed without them; null when it cannot be weighed again (the
-   * flow's cases are no longer those it played, or cannot be read), and for any evaluation that is not such a pass.
+   * flow's cases differ from those it played, or cannot be read), and for any evaluation that is not such a pass.
    */
   stands_without_overrules: boolean | null
   /** Against the flow's latest evaluation finished before this one started; null until this one ends passed or failed, or when none is before it. */
@@ -716,7 +714,6 @@ export interface KnowledgeAnswer {
   actor?: string | null
 }
 
-/** A document of a base, in its place, with its text. */
 export interface BaseDocument {
   id: number
   name: string
@@ -1149,7 +1146,6 @@ export interface ProviderStatus {
   models: number
 }
 
-/** The application's wiring, read only. */
 export interface Wiring {
   path: string | null
   connection: string | null

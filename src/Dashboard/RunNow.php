@@ -71,9 +71,8 @@ final class RunNow
 
     /**
      * What the flow's page reads of "Run now" for one who may press it: the active version, whether it calls a model,
-     * what a press would meet (as {@see refusal()} says it), and the day's spend. A host's closure that throws is
-     * reported and read as its own reason (`host`), and any other fault of the read (the fences' database, say) as `fault`:
-     * a read is never refused for either, as one is never refused for who reads.
+     * what a press would meet (as {@see refusal()} says it) and the day's spend. A host closure that throws is
+     * reported and read as the reason `host`, any other fault as `fault`; a read is never refused for either.
      *
      * @return array{version: ?int, calls_model: ?bool, refusal: ?string, reason: ?string, spent: array{amount: string, currency: string, day: ?string}}
      */

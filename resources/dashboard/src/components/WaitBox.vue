@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, useId, watch
 import { ApiError, post } from '../api'
 import { STOP_LIMIT_MS } from '../evaluation'
 import { shortDate, timeLeft } from '../format'
-import { answerProblem, closedWords, noted, noteNotKept, refusalOf, roundWords, stopProblem, WAIT, type Does, type Refusal } from '../runs/waits'
+import { answerProblem, closedWords, noted, noteNotKept, refusalOf, roundWords, stopNoteNotKept, stopProblem, WAIT, type Does, type Refusal } from '../runs/waits'
 import type { RunAnswer, RunWait } from '../types'
 import WaitMark from './WaitMark.vue'
 
@@ -136,7 +136,7 @@ function sayFault(at: Does, said: string): void {
 }
 
 /** A press: its note's fault is said and nothing is sent, or it is sent. */
-async function press(does: Does, problem: string | null, path: string, body: object): Promise<void> {
+async function press(does: Does, problem: string | null, path: string, body: { note?: string; [key: string]: unknown }): Promise<void> {
   emit('pressed')
   fault.value = null
 
@@ -155,7 +155,8 @@ async function press(does: Does, problem: string | null, path: string, body: obj
 
   try {
     const taken = await post<RunAnswer>(path, body, controller.signal)
-    refusal = does === 'answer' ? noteNotKept(note.value, taken.run.waits?.find((one) => one.id === wait.id)) : null
+    const stored = taken.run.waits?.find((one) => one.id === wait.id)
+    refusal = (does === 'answer' ? noteNotKept : stopNoteNotKept)(body.note ?? '', stored)
   } catch (error) {
     refusal = refusalOf(error, does)
     ofTheNote = error instanceof ApiError && error.status === 422

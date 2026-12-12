@@ -82,10 +82,9 @@ async function opened(page: Page, change: Row): Promise<void> {
 }
 
 /**
- * A run's page whose nth read of the run is answered by the nth change over a waiting run (the last answers every read
- * after it), and how many reads the page itself made of the run: its own `fetch` calls for the run's address, counted in
- * the page, so that no wait for an answer to reach a route stands between the clock and the count. The test installs its
- * clock before it calls this.
+ * A run's page whose nth read of the run is answered by the nth change over a waiting run (the last answers every
+ * read after it). Counts the page's own `fetch` calls for the run's address, in the page, so no route wait stands
+ * between the clock and the count. The test installs its clock first.
  */
 async function readAgain(page: Page, reads: Row[]): Promise<{ id: number; count: () => Promise<number> }> {
   const id = await firstRun(page)

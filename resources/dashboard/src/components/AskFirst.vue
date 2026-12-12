@@ -3,11 +3,9 @@ import { computed, nextTick, ref, useId } from 'vue'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The question before a delete, in the pattern DeleteKnowledge has, of any thing. `open()` takes the words (heading, text,
- * the button that does it and the one that keeps) and what it sends: that answers whether it is done, or the sentence to say.
- * The focus starts on the keep button. While the send is in flight both buttons are `aria-disabled` and Escape does nothing,
- * so a delete is never lost to a dismissed dialog. An alert is said inside, focused, and the dialog stays; done closes it and
- * emits `done`, and the page moves the focus where it goes on. Keeping it gives the focus back to what opened it.
+ * The question before a delete of any thing. `open()` takes the words and what it sends, which answers whether it is
+ * done or the sentence to say. The focus starts on the keep button. While the send is in flight both buttons are
+ * `aria-disabled` and Escape does nothing. An alert is said inside; done closes it and emits `done`.
  */
 export interface AskWords {
   heading: string

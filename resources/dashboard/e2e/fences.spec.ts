@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test'
 
-// A flow's fences, as the mockups of row F draw them: the box "Its fences" on the flow's page (F1, F4), the form behind
-// "Edit the fences" (F2), a save it refuses (F3) and the changes of the flow's settings (F5). They read the demo's flow
+// A flow's fences: the box "Its fences" on the flow's page, the form behind
+// "Edit the fences", a save it refuses and the changes of the flow's settings. They read the demo's flow
 // `fenced` (workbench/database/seeders/DemoSeeder.php), which no other test names: three limits, a budget of 1.00 EUR a
 // day and 10.00 a month, of which a run of its chat started at seeding spent 0.46, a breaker, a time limit of 30 seconds,
 // three refused words and a time switched off, and the three changes that led there. The states the demo has no row for

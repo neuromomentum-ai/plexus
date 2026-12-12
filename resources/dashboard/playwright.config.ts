@@ -36,7 +36,7 @@ import { defineConfig } from '@playwright/test'
 //   export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>
 // (the `export` clears a database handed over by an earlier `make demo DB=…`, as `make ui-e2e` does, which a
 // `demo-<project>` would else serve with no `jobs` table; `--no-deps` keeps `demo`, which the browser service would otherwise start beside it, from starting: it publishes
-// 127.0.0.1:8010, which a running `make demo` holds. It no longer orders anything: no project waits for another.) A
+// 127.0.0.1:8010, which a running `make demo` holds. No project waits for another.) A
 // `dashboard` file is run the same way, with `demo` in place of `demo-<project>`, no `--no-deps` and `--project=dashboard`.
 const ci = !!process.env.CI
 

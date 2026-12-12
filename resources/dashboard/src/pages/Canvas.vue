@@ -556,8 +556,8 @@ function boxed(ids: string[]): void {
 }
 
 /**
- * A row of the list: chosen alone, with the focus sent to the panel as before; with `add` (a Shift-, Ctrl- or Meta-click)
- * added to the choice or taken out, the focus left on the row, so that more rows may be added.
+ * A row of the list: chosen alone, with the focus sent to the panel; with `add` (a Shift-, Ctrl- or Meta-click) added
+ * to the choice or taken out, the focus left on the row, so that more rows may be added.
  */
 function chooseRow(id: string, add: boolean): void {
   if (add) {
@@ -574,10 +574,9 @@ function chooseRow(id: string, add: boolean): void {
 const ADDED_SIZE = { width: CARD_WIDTH, height: CARD_BASE + CARD_PORT_ROW }
 
 /**
- * Adds a node of the type: it gets the next free id, is placed right of the chosen node (or, with none chosen, in the
- * middle of what the drawing shows) clear of the other cards, and is chosen; the drawing brings it into view, and the
- * fold of the list of types, on a narrow screen, closes. It starts with the settings `startingConfig` gives its type (the
- * default model, for a type with the Model field). Nothing is saved: its place travels with the save of the version.
+ * Adds a node of the type with the next free id, right of the chosen node (or in the middle of what the drawing shows),
+ * clear of the other cards, and chooses it. It starts with the settings `startingConfig` gives its type. Nothing is
+ * saved: its place travels with the save of the version.
  */
 function addNode(type: string): void {
   if (!editing.value) {
@@ -588,8 +587,8 @@ function addNode(type: string): void {
 }
 
 /**
- * Adds a node of the type with its card's middle at the point of the drawing, moved down until clear of the other cards
- * (6.6): the canvas's "Add a node here", and a type dropped on the drawing. Then as `addNode`.
+ * Adds a node of the type with its card's middle at the point of the drawing, moved down until clear of the other
+ * cards: the canvas's "Add a node here", and a type dropped on the drawing. Then as `addNode`.
  */
 function addAt(type: string, point: { x: number; y: number }): void {
   if (!editing.value) {
@@ -704,11 +703,9 @@ function readersOfAll(ids: readonly string[]): string[] {
 }
 
 /**
- * Deletes the chosen nodes (or those given: a menu's) at once, without a question: the status line says what went with them
- * and that Undo brings them back, and nothing is chosen. The focus: from the bar it stays on Delete; from the panel or a node's
- * menu it goes to the drawing (its active card the first left after the first lost along the route, which the drawing keeps),
- * where the key the status line names acts; from a key it stays where it was, and where the element that held it is gone goes
- * the same way. With no drawing (the list is shown) it goes to that row, else to the heading of the panel that takes their place.
+ * Deletes the chosen nodes (or a menu's) without a question; the status line says Undo brings them back. The focus
+ * stays on the bar's Delete, and after a key where it was unless that element is gone. Else it goes to the card, or in
+ * the list the row, left after the first lost along the route, else to the heading of the panel that takes their place.
  */
 function deleteChosen(from: 'bar' | 'panel' | 'menu' | 'key', ids: readonly string[] = edits.chosen.value): void {
   const lost = [...ids]
@@ -763,7 +760,7 @@ function boxOf(ids: readonly string[]): { x: number; y: number; width: number; h
 }
 
 /**
- * Where the copies of a group go (6.6): the box of the nodes that are copied (a trigger is not) is placed right of the chosen
+ * Where the copies of a group go: the box of the nodes that are copied (a trigger is not) is placed right of the chosen
  * group's box, clear of the other cards (`placeAdded`), and its top-left is where `edits.duplicate` puts the copied group's.
  */
 function groupPlace(ids: readonly string[]): { x: number; y: number } {
@@ -776,10 +773,9 @@ function groupPlace(ids: readonly string[]): { x: number; y: number } {
 }
 
 /**
- * Copies the nodes beside them and chooses the copies (`edits.duplicate`; a trigger is left out there and said): one node of
- * its own card's size right of it, several as a group right of the group. The copies are brought into view together; from the
- * menu or a key the drawing has the focus with the last copy active (with the list shown, its row), from the bar the focus
- * stays on Duplicate, as on Delete.
+ * Copies the nodes beside them and chooses the copies (`edits.duplicate`; a trigger is left out and said): one node
+ * right of it at its card's size, several as a group. The copies are shown; from the bar the focus stays on Duplicate,
+ * as on Delete, else the drawing has it with the last copy active.
  */
 function duplicateNodes(ids: readonly string[], from: 'bar' | 'menu' | 'key'): void {
   if (!editing.value || ids.length === 0) {
@@ -854,10 +850,9 @@ function renameChosen(): void {
 const clipboard = useClipboard()
 
 /**
- * Copies the nodes (6.1: everyone who may view copies): the graph as shown, unsaved edits included, and the cards' places as
- * they are, with the flow and the open version they come from; the status line says what was copied. Nothing is edited and
- * nothing is sent. The focus stays where it was; from a menu `nodeAction` gives it back as Escape does. With none of the
- * nodes found (nothing chosen) Ctrl+C says to choose one; the bar's and the panel's Copy are inert then.
+ * Copies the chosen nodes as shown, unsaved edits and the cards' places included, with the flow and version they come
+ * from. Nothing is edited or sent. The focus stays; from a menu `nodeAction` gives it back as Escape does. With nothing
+ * chosen Ctrl+C says to choose one.
  */
 function copyNodes(ids: readonly string[], from: 'bar' | 'menu' | 'key' | 'panel'): void {
   const open = version.value
@@ -881,14 +876,9 @@ function sourceOf(clip: Clip): string | null {
 }
 
 /**
- * Pastes what is copied (6.7), for one who may edit, as one edit (`edits.paste`): the nodes and the connections among them,
- * with new ids where theirs are taken, a trigger left out and said. The group keeps its shape and is moved down until clear
- * of the other cards (`placeAdded`): with its middle at `point` (the canvas's menu, as Add a node here); else right of the box
- * of the nodes `beside` (the choice, or a node's menu's nodes), or with none in the middle of what the drawing shows. The
- * pasted are chosen and brought into view together; from a menu or a key the drawing has the focus with the last pasted card
- * active (with the list shown, its row), from the bar the focus stays on Paste. With nothing copied Ctrl+V says how to copy,
- * and the bar and the menus, inert, do nothing. Answers whether anything was pasted: a trigger alone is said and pastes
- * nothing, and then the caller keeps or gives back the focus.
+ * Pastes what is copied, for one who may edit, as one edit (`edits.paste`): new ids where theirs are taken, a trigger
+ * left out and said. The group is moved down until clear of the other cards (`placeAdded`): its middle at `point`,
+ * else right of `beside`, else mid-drawing. The pasted are chosen. Answers whether anything was pasted.
  */
 function pasteAt(where: { point: { x: number; y: number } } | { beside: readonly string[] }, from: 'bar' | 'menu' | 'key' | 'canvas'): boolean {
   const clip = clipboard.clip.value
@@ -956,7 +946,7 @@ const deleteSaid = computed(() => (chosenCount.value > 1 ? barName('Delete', cho
 const duplicateSaid = computed(() => (chosenCount.value > 1 ? barName('Duplicate', chosenCount.value) : duplicateTip(selected.value, selectedNode.value?.trigger === true)))
 const copySaid = computed(() => (chosenCount.value > 1 ? barName('Copy', chosenCount.value) : copyTip(selected.value)))
 
-// The menus (6.5): one open at a time, a node's or the canvas's. `from` says what opened a node's (the drawing, or a row
+// The menus: one open at a time, a node's or the canvas's. `from` says what opened a node's (the drawing, or a row
 // of the list) and `opener` what had the focus, given back on Escape and Tab; the canvas's gives it to the drawing. The
 // canvas's `point` is where the drawing was right-clicked, in the drawing's own coordinates. A node's `id` is the node it was
 // opened on, `ids` the nodes it acts on: that node alone, or the whole choice of several it was opened on.
@@ -965,7 +955,7 @@ type MenuState =
   | { kind: 'canvas'; at: { x: number; y: number }; point: { x: number; y: number }; opener: HTMLElement | null }
 
 const menu = ref<MenuState | null>(null)
-/** Who reads the page, as 6.1 says: one who may edit, one who may only arrange, one who may only look. */
+/** Who reads the page: one who may edit, one who may only arrange, one who may only look. */
 const reader = computed<Reader>(() => (editing.value ? 'edit' : canChange.value ? 'arrange' : 'view'))
 const menuNode = computed(() => {
   const open = menu.value
@@ -983,8 +973,8 @@ function itemsOf(ids: readonly string[]): ReturnType<typeof nodeMenu> {
 const menuItems = computed(() => (menu.value?.kind === 'node' && menuNode.value !== null ? itemsOf(menu.value.ids) : []))
 
 /**
- * A node's menu (6.3). Opened on a card of a choice of several, it keeps the choice and is the menu of all of it, for every
- * reader: each has Copy of the group (6.1). Opened on a card outside the choice, it chooses that card alone first. The
+ * A node's menu. Opened on a card of a choice of several, it keeps the choice and is the menu of all of it, for every
+ * reader: each has Copy of the group. Opened on a card outside the choice, it chooses that card alone first. The
  * canvas's menu leaves the choice as it is.
  */
 function openMenu(request: MenuRequest): void {
@@ -1000,10 +990,9 @@ function openMenu(request: MenuRequest): void {
 }
 
 /**
- * The nodes a node's menu opened on `id` acts on (6.3): the whole choice, when `id` is one of a choice of several, since every
- * reader's menu of several holds Copy (6.1); else `id` alone, which is then chosen alone (a card outside the choice). One who
- * may edit is read as one who may only arrange until the registry has come: a card of several then has the arranger's menu of
- * the group, Copy alone, which closes when the registry comes, and the choice stays.
+ * The nodes a node's menu opened on `id` acts on: the whole choice when `id` is one of several, else `id` alone, chosen
+ * alone. One who may edit is read as one who may only arrange until the registry has come, so a menu of several is then
+ * Copy alone and closes when the registry comes.
  */
 function menuIds(id: string): string[] {
   const chosen = edits.chosen.value
@@ -1017,10 +1006,9 @@ function menuIds(id: string): string[] {
 }
 
 /**
- * A row's ⋯ asks for its node's menu: it stands under the button, its left edge at the button's (menuPlace moves it left to
- * lie inside the window, so at 375 px it ends at the right edge), and the node is chosen without the focus moving; on a chosen
- * row of several it is the menu of all of them, and the choice stays, as on the drawing (`menuIds`). Pressed
- * again while its menu is open, the ⋯ closes it, as a menu button does, and has the focus (Safari gives none to a button pressed).
+ * A row's ⋯ asks for its node's menu: under the button, moved left by `menuPlace` to lie inside the window. The node is
+ * chosen without the focus moving; on a chosen row of several it is the menu of all of them (`menuIds`). Pressed again
+ * while open it closes the menu and takes the focus, since Safari gives none to a pressed button.
  */
 function openListMenu(id: string, opener: HTMLElement): void {
   if (menu.value?.kind === 'node' && menu.value.from === 'list' && menu.value.opener === opener) {
@@ -1067,7 +1055,7 @@ function nodeAction(action: NodeAction): void {
 
   menu.value = null
 
-  // A menu of several offers neither Open settings nor Rename (6.5); its other items act on every node it was opened on.
+  // A menu of several offers neither Open settings nor Rename; its other items act on every node it was opened on.
   if (action === 'open') {
     choose(was.id)
   } else if (action === 'rename') {
@@ -1185,9 +1173,9 @@ function done(entry: Entry<unknown> | null): void {
 }
 
 /**
- * The keys of the graph's column (Delete, Backspace, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y), heard on its section only and never in a
- * field, a menu or a dialog (graph/keys.ts), F2, Ctrl+D and Ctrl+C on the chosen nodes, and Ctrl+V beside them. One refused
- * says why, in the status line, as the reader may see. Ctrl+C is the browser's while text of the page is selected.
+ * The keys of the graph's column, heard on its section only and never in a field, a menu or a dialog (graph/keys.ts):
+ * Delete, Backspace, undo, redo, F2, Ctrl+D, Ctrl+C and Ctrl+V. One refused says why in the status line, as the reader
+ * may see. Ctrl+C is the browser's while text of the page is selected.
  */
 function onKey(event: KeyboardEvent): void {
   const selection = (window.getSelection()?.toString() ?? '') !== ''
@@ -1302,7 +1290,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
 </script>
 
 <template>
-  <!-- The page's one bar, as the mockup has it: the breadcrumb and heading, the version picker with its state, where the
+  <!-- The page's one bar: the breadcrumb and heading, the version picker with its state, where the
        flow stands, and at the right what saving says and its buttons; it wraps when it must. -->
   <div class="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-line bg-surface px-gutter py-2.5 lg:px-5">
     <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
@@ -1385,10 +1373,9 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
   <!-- What the page says while it reads, or why it cannot show the version, stands in the bar's gutter. -->
   <div class="flex min-w-0 flex-col lg:min-h-0 lg:flex-1" :class="state === 'ready' ? '' : 'px-gutter py-5 lg:px-5'">
     <PageState :state="state" :message="list.state.value === 'ready' ? detail.message.value : list.message.value">
-      <!-- The columns, as the mockup has them: from edge to edge, divided by lines and not framed as cards. From 1024 px
-           they fill what the window leaves under the bar, to its bottom, and each scrolls on its own: the list of node
-           types (for one who may edit), the drawing with the graph's line under it, and the node's panel. Narrower they
-           stack in that order, the list of types folded under a button, and the document scrolls. -->
+      <!-- The columns: node types (for one who may edit), the drawing, the node's panel. From 1024 px they fill the
+           window under the bar and each scrolls on its own; narrower they stack in that order, the types folded under a
+           button, and the document scrolls. -->
       <div v-if="version" class="flex min-w-0 flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
         <!-- The list of node types: there from the start for one who may edit, while the registry is read, so the drawing
              beside it does not change its width once it has opened; gone if the registry cannot be read. -->
@@ -1452,7 +1439,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
             @paste="pasteAt({ beside: edits.chosen.value }, 'bar')"
           />
 
-          <!-- The mockup does not show it: said with the drawing, above it. -->
+          <!-- Said with the drawing, above it. -->
           <div v-if="!version.readable" class="flex-none border-b border-line px-4 py-2.5">
             <Unreadable :problems="version.problems" />
           </div>
@@ -1531,7 +1518,6 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
             @choose="nodeAction($event as NodeAction)"
             @close="closeMenu"
           />
-          <!-- The canvas's menu, from a right-click on bare ground or on a connection. -->
           <CanvasMenu
             v-if="menu !== null && menu.kind === 'canvas'"
             :key="`canvas:${menu.at.x}:${menu.at.y}`"
@@ -1590,10 +1576,8 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           </div>
         </section>
 
-        <!-- On a wide screen the panel is the column at the window's right, as high as the drawing's, that scrolls on its
-             own; it is then in the tab order, so a keyboard can scroll it. Its content does not count towards the
-             page's height (contain: size), so a long panel never makes the page scroll. Narrower it stands under the
-             drawing. -->
+        <!-- On a wide screen the panel is a column that scrolls on its own, so it is in the tab order for a keyboard.
+             Its content does not count towards the page's height (contain: size). Narrower it is under the drawing. -->
         <NodePanel
           v-if="selectedNode"
           ref="panel"

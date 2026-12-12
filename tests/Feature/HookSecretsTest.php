@@ -277,8 +277,8 @@ class HookSecretsTest extends TestCase
     {
         Gate::define('viewPlexus', fn ($user = null) => true);
         $this->hooked();
-        // Slice 4 gave the show a `trigger`, which lists the tokens without their secrets: the list and the show's `flow`
-        // are compared whole, and the `trigger` by its tokens.
+        // The show's `trigger` lists the tokens without secrets: the list and the show's `flow` are compared whole, the
+        // `trigger` by its tokens.
         $shape = fn () => [
             $this->getJson('/plexus/api/flows')->assertOk()->json(),
             $this->getJson('/plexus/api/flows/decide')->assertOk()->json('flow'),

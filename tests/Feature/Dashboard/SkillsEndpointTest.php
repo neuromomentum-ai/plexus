@@ -676,7 +676,7 @@ class SkillsEndpointTest extends TestCase
         Gate::define('editPlexus', fn (?Authenticatable $user) => false);
         $this->getJson('/plexus/api/skills')->assertOk()->assertJsonPath('can', ['edit' => false]);
         $this->getJson('/plexus/api/skills/draft-message')->assertOk()->assertJsonPath('can', ['edit' => false]);
-        // A name not found is answered as before, with nothing besides.
+        // A name not found is answered with nothing besides.
         $this->getJson('/plexus/api/skills/plain-words')->assertNotFound()->assertExactJson(['message' => 'Not found.']);
     }
 
@@ -696,7 +696,7 @@ class SkillsEndpointTest extends TestCase
         $this->app->make(Plexus::class)->actor(fn () => '   ');
         $this->getJson('/plexus/api/skills')->assertOk()->assertJsonPath('actor', null);
 
-        // A name not found is answered as before, with nothing besides.
+        // A name not found is answered with nothing besides.
         $this->app->make(Plexus::class)->actor(fn () => 'ada@example.com');
         $this->getJson('/plexus/api/skills/plain-words')->assertNotFound()->assertExactJson(['message' => 'Not found.']);
     }

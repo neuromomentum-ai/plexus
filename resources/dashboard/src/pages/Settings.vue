@@ -37,12 +37,9 @@ import {
 import type { CatalogEntry, PlexusSettings, SettingKey } from '../types'
 
 /**
- * The application's settings, J1, at `/settings`: its providers and their keys (read only), the catalog of models with
- * their prices, the limits, keeping and mail, and the wiring (read only). The values are saved together with the stamp
- * the page read; each action of the catalog is saved at once. A save made by another meanwhile is said with "Read them
- * again", which reads the page anew and keeps nothing typed; a save that succeeds reads it anew too. One whom the
- * configurePlexus gate does not allow, and every reader while the settings' tables are missing, reads it all and
- * changes nothing. Below `lg` the catalog is a list and below `md` the providers are lines, as J4 draws the phone.
+ * The application's settings, at `/settings`. The values are saved with the stamp the page read; each catalog action
+ * is saved at once. A stale save is said with "Read them again", which keeps nothing typed. Without the
+ * configurePlexus gate the page only reads.
  */
 const ids = useId()
 const { data, state, reload } = useResource<PlexusSettings>(() => 'settings')
@@ -315,7 +312,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
           </div>
           <p v-if="data.providers.length === 0" class="m-0 text-muted">{{ SETTINGS.noProvider }}</p>
           <template v-else>
-            <!-- From md, a table; narrower, a line for each provider, as J4 draws it. -->
+            <!-- From md, a table; narrower, a line for each provider. -->
             <table class="w-full border-collapse text-left max-md:hidden">
               <thead>
                 <tr>
@@ -373,7 +370,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
 
           <p v-if="data.models.length === 0" class="m-0 text-muted">{{ SETTINGS.noModel }}</p>
           <template v-else>
-            <!-- From lg, a table; narrower, a list, as J4 draws the phone. -->
+            <!-- From lg, a table; narrower, a list. -->
             <table class="w-full border-collapse text-left max-lg:hidden">
               <thead>
                 <tr>

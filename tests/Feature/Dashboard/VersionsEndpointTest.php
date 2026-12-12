@@ -502,7 +502,7 @@ class VersionsEndpointTest extends TestCase
     public function test_a_pass_whose_cases_cannot_be_read_here_cannot_be_weighed_again(): void
     {
         [$version, $evaluation] = $this->weighed([2, 3]);
-        // A check no longer registered: the stored set does not validate, its hash unchanged.
+        // A check that is not registered: the stored set does not validate, its hash unchanged.
         $flow = Flow::findOrFail($version->flow_id);
         $cases = $flow->cases;
         $cases['cases'][0]['checks'][] = ['use' => 'gone_check'];

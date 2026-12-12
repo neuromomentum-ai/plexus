@@ -59,11 +59,9 @@ final class CaseSet
     }
 
     /**
-     * A case tried as the rules would read it in the stored set, by the code that plays a set's examples, and nothing
-     * stored: its group is judged against the stored set's groups, and its id against the stored cases other than the
-     * one at $originalId. Each example is played once the case is sound, whatever an earlier one did; one does what it
-     * should when a good one passes its checks or a bad one fails them, and why is the checks' reason when it fails
-     * them, or PROVES_NOTHING for a bad one that passes. The set may be one that no longer reads here.
+     * A case tried as the rules would read it in the stored set, storing nothing: its group against the stored
+     * groups, its id against the stored cases other than the one at $originalId. Examples are played once the case is
+     * sound; `why` is the checks' reason, or PROVES_NOTHING for a bad one that passes.
      *
      * @param  array<array-key, mixed>|null  $set  the flow's stored set, or null when it has none
      * @return array{problems: object, examples: list<array{kind: string, index: int, does: bool, why: ?string}>}
@@ -270,7 +268,7 @@ final class CaseSet
             if ($answer !== null && ! is_string($answer) && ! $answer instanceof Fatal) {
                 // The contract is ?string|Fatal: anything else is no verdict, and a cast would turn true into "1". An
                 // evaluation is refused, naming the check; a set's example so answered is a fault of the set, so that
-                // stored cases a check now answers so read as no longer valid here, told and never thrown.
+                // stored cases with such an answer read as invalid: told, never thrown.
                 if ($reading) {
                     return "{$check['use']} answered ".get_debug_type($answer).', which is neither null, a string nor a Fatal';
                 }

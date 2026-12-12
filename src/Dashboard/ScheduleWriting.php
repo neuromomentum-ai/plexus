@@ -71,10 +71,9 @@ final class ScheduleWriting
     }
 
     /**
-     * The list sent, with each entry that is a stored entry as the page was given it ({@see TriggerResource::asRead()})
-     * replaced by that stored entry, byte for byte as PHP holds it: the page reads JSON in JavaScript, which rounds a
-     * whole number above 2^53 and puts an object's integer-like keys first, so what it sends back of an entry it did not
-     * change is not what is stored. Each stored entry stands for at most one sent; any other entry is kept as sent.
+     * The list sent, each entry equal to a stored one as the page was given it ({@see TriggerResource::asRead()})
+     * replaced by that stored entry: JavaScript rounds a whole number above 2^53 and puts an object's integer-like
+     * keys first, so an untouched entry may come back different. A stored entry stands for at most one.
      *
      * @param  list<array<mixed>>  $stored
      */

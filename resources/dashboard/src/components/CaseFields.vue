@@ -8,12 +8,9 @@ import FieldFaults from './FieldFaults.vue'
 import { borderOf } from './fields/style'
 
 /**
- * The fields of a case, as G2 draws them: its id and group, its turns, what the person answers when the flow's version
- * asks one, its checks with the options each asks for, and its good and bad examples, each marked by the last try. The
- * form is the page's, changed in place; the page says what the server answered by field (`faults`, by the form's own
- * paths) and the field's id (`idOf`), so its summary leads here.
- * A field typed in again, or a row added, is told to the page (`typed`), and a row removed or a check chosen anew
- * (`moved`), whose places then move.
+ * The fields of a case: id and group, turns, the answers the flow's version asks for, checks with their options, and
+ * good and bad examples. The form is the page's, changed in place; the page says what the server answered by field
+ * (`faults`, `idOf`). `typed` and `moved` tell the page of a field typed, a row added or removed, a check chosen anew.
  */
 const props = defineProps<{
   form: CaseForm

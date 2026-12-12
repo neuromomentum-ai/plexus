@@ -90,7 +90,7 @@ class ThreadEntriesTest extends TestCase
 
             $run = $this->plexus()->run('decide', ['text' => 'Hi'], $thread, caller: 'user-42', tag: 'draft');
 
-            // The run comes back exactly as it did before entries.
+            // The run comes back exactly as it does without entries.
             $this->assertFalse($run->exists);
             $this->assertSame('refused', $run->status);
             $this->assertSame($reason, $run->failure);
@@ -313,7 +313,7 @@ class ThreadEntriesTest extends TestCase
         $this->assertTrue(ThreadEntry::first()->thread->is($other));
     }
 
-    // A host that pulled the code and has not run the entries' migration: a refused turn is refused as before, and the
+    // A host that pulled the code and has not run the entries' migration: a refused turn is still refused, and the
     // entry that could not be written is reported. The entry is written apart (a savepoint inside a transaction), so a
     // host's own transaction is left usable even where a failed statement would end it (PostgreSQL).
     public function test_a_host_that_has_not_run_the_entries_migration_is_refused_as_before_and_the_cause_reported()

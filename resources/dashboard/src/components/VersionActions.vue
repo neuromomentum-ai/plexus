@@ -16,7 +16,7 @@ import type { VersionDetail } from '../types'
  */
 const props = defineProps<{
   slug: string
-  /** The address's number: what is said is taken back when it changes, as the page did. */
+  /** The address's number: what is said is taken back when it changes. */
   number: string
   version: VersionDetail | null
   flowName: string
@@ -54,7 +54,6 @@ function evaluateNow(): void {
   void evaluateDialog.value?.open({ version: { id: shown.id, number: shown.number }, flow: props.slug })
 }
 
-/** An evaluation started: its page is where it is watched. */
 function wasStarted(id: number): void {
   void router.push({ name: 'evaluation', params: { id: String(id) } })
 }
@@ -119,13 +118,9 @@ function draftNow(): Promise<void> {
 </script>
 
 <template>
-  <!-- The group of the version's actions, and of what saving draws in the slot: drawn for one who may edit a version
-       this application can run. Drawn for one who may activate even once the version is the active one: the status
-       line that says it was activated is in here, and one who may not edit would otherwise lose it with the save
-       button. Drawn as well for one who may only evaluate. Drawn too while the page has words about an activation:
-       one who lost every right meanwhile is told so here, though nothing else in the group is left to draw. Kept
-       through Activate's read too: the read may take every right away before those words are set, and a status line
-       drawn anew already holding its words is not heard as one that was there when they came. -->
+  <!-- The version's actions, and what saving draws in the slot. Drawn while the reader may do any of them, and while
+       the page speaks of an activation or reads for one, though every right is gone: the status line is in here, and
+       one drawn anew already holding its words is not heard. -->
   <div v-if="mayEdit || version?.can.activate || mayEvaluate || draftSaid !== null || activated !== '' || reading" class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-5 gap-y-2">
     <p role="status" :class="activated === '' && said === '' && otherAnswer === null ? 'sr-only' : ['m-0 min-w-0 break-words text-[13px]', activated === '' && saidFailing ? 'text-fail-ink' : 'text-muted']">
       {{ activated === '' ? said : activated }}
@@ -133,11 +128,9 @@ function draftNow(): Promise<void> {
         Open version {{ otherAnswer }}
       </RouterLink>
     </p>
-    <!-- Each reason stands with its own button, in a group that wraps as one: the reason, then the button, so that
-         a narrow bar puts the reason directly above its button and never beside the other. The groups stand farther
-         apart than a reason from its button. Evaluate and Activate share one group: unsaved edits are said once,
-         before both. Activate's own reason stands between the two, in a group of its own with Activate that stands
-         farther from Evaluate than from its reason, so that it reads as Activate's and never as Evaluate's. -->
+    <!-- Each reason stands with its own button, in a group that wraps as one. Evaluate and Activate share a group:
+         unsaved edits are said once, before both. Activate's own reason stands between them, farther from Evaluate than
+         from Activate, so that it is never read as Evaluate's. -->
     <div v-if="mayEvaluate || mayActivate" class="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
       <p v-if="editsWhy !== null" :id="editsReasonId" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ editsWhy }}</p>
       <button

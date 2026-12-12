@@ -140,9 +140,9 @@ class PortableTest extends TestCase
     }
 
     /**
-     * A file exported before byte order carries the hash of its content with the keys sorted as ksort() sorted them by
-     * default. Where a level holds two numeric keys, here knowledge named "9" and "10", that hash is not the one taken
-     * now; the file still verifies, and the same file changed behind that hash is still refused.
+     * A file hashed with its keys sorted by ksort()'s default. Where a level holds two numeric keys, here knowledge
+     * named "9" and "10", that hash is not the one taken now; the file still verifies, and the same file changed behind
+     * that hash is still refused.
      */
     public function test_a_file_hashed_in_the_old_key_order_still_verifies_and_a_tampered_one_is_refused()
     {
@@ -178,14 +178,13 @@ class PortableTest extends TestCase
     }
 
     /**
-     * A file as the export wrote it before byte order (caba984), where a level of the graph and of the knowledge holds a
-     * cycle under ksort()'s default ("2e1" before "1e3" as numbers, "1e3" before "1f" before "2e1" as text) and a tie
-     * ("0e2" and "0e1" are equal as numbers). Such a level's old order depends on the order it was sorted from, so the
-     * old hash is reproduced only from the file's own order; it still verifies, and a tampered file is still refused.
+     * A file exported under ksort()'s default order, where a level holds a cycle ("2e1" before "1e3" as numbers, "1e3"
+     * before "1f" before "2e1" as text) and a tie ("0e2" and "0e1"). The hash is reproduced only from the file's own
+     * order; it verifies, and a tampered file is refused.
      */
     public function test_a_file_the_old_export_wrote_with_a_cycle_and_a_tie_of_numeric_keys_still_verifies()
     {
-        // Canonical::sorted() and Canonical::json() at caba984: ksort()'s default at every level.
+        // Canonical::sorted() and Canonical::json() as they sorted: ksort()'s default at every level.
         $old = function (array $value) use (&$old): array {
             foreach ($value as $key => $item) {
                 if (is_array($item)) {

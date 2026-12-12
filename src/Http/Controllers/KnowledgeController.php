@@ -13,12 +13,9 @@ use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 
 /**
- * The library of knowledge, for the dashboard: read by everyone who may view, whole, every text in it, as a node's
- * prompt is, and written behind `editPlexus` by the other methods, each one call of a write of {@see KnowledgeLibrary},
- * whose rules are the only rules: its refusal is turned into a status and a sentence in {@see refused()}. A write
- * changes the library's two tables, and a delete its record in plexus_knowledge_changes under the dashboard's mark, and
- * nothing else. The library is one instance a request, and one made anew for the answer after a write, which says what it
- * wrote (the base's head, and the document or documents it touched), not the base.
+ * The library of knowledge, for the dashboard: read whole by everyone who may view, and written behind `editPlexus`,
+ * each write one call of {@see KnowledgeLibrary}, whose rules are the only rules. A write changes the library's two
+ * tables; a delete, or a rename of a name that breaks the rule, is also recorded in plexus_knowledge_changes.
  */
 class KnowledgeController
 {
@@ -357,7 +354,7 @@ class KnowledgeController
     /**
      * A body whose JSON holds half of a character (an escaped UTF-16 surrogate with no partner, which `JSON.stringify` writes
      * for a stray one) cannot be read; it is said in its own sentence, so a page does not hear its filled fields called blank.
-     * Any other body that is not a JSON object is read by `body()` as one of no fields, as before.
+     * Any other body that is not a JSON object is read by `body()` as one of no fields.
      */
     private function undecodable(Request $request): ?JsonResponse
     {
@@ -408,7 +405,7 @@ class KnowledgeController
 
     /**
      * The body's `id` as the engine takes it: the id of the base the page read, when it sent one. Any value that is not
-     * an integer is one no base has, which the engine finds stale; left out or null it asks nothing, as before.
+     * an integer is one no base has, which the engine finds stale; left out or null it asks nothing.
      */
     private function idOf(array $body): ?int
     {
@@ -419,7 +416,7 @@ class KnowledgeController
 
     /**
      * The `stamp` of a delete's body as the engine takes it: read as {@see stampOf()} reads it when the body has one, and
-     * false when it has none, which asks no stamp, so a delete sent with no body deletes as it always has.
+     * false when it has none, which asks no stamp, so a delete sent with no body deletes.
      *
      * @return array{int|false|null, bool}
      */
@@ -478,10 +475,9 @@ class KnowledgeController
     }
 
     /**
-     * A refusal of the library as a status and its sentence: a field's problems are a 422, a base's name taken a 409 as
-     * is a stamp gone stale, a base or a document that is not there a 404, and the tables not there a 409 with their
-     * sentence. When the page's stamp was not one, the refusal that would have asked it says that instead, with the
-     * other fields' problems.
+     * A refusal of the library as a status and its sentence: a field's problems, or a document's name taken, are a 422;
+     * a base's name taken, a stale stamp and missing tables a 409; a base or document not there a 404. When the page's
+     * stamp was not one, the refusal that would have asked it says that instead, with the other fields' problems.
      *
      * @param  bool  $stamped  whether the body's stamp was one; false adds the problem of it to those the library found
      */

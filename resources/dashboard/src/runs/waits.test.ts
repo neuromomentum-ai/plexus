@@ -18,6 +18,7 @@ import {
   nowWaitingWords,
   refusalOf,
   roundWords,
+  stopNoteNotKept,
   stopProblem,
   stoppedLine,
   waitOfStep,
@@ -48,7 +49,7 @@ function wait(change: Partial<RunWait> = {}): RunWait {
 describe('the sentences of a refused answer', () => {
   // Fails without: the page would say another sentence than the server's.
   it('keep the server\'s own words for a no without a note and a note too long', () => {
-    expect(NO_NOTE).toBe('A no needs a note that says why.')
+    expect(NO_NOTE).toBe('A no needs a note that says what should change.')
     expect(NOTE_TOO_LONG).toBe('The note is too long: 2000 characters at most.')
   })
 })
@@ -196,6 +197,25 @@ describe('noteNotKept', () => {
     expect(noteNotKept('\tShorter. ', stored)).toBeNull()
     expect(noteNotKept(' ', stored)).toBeNull()
     expect(noteNotKept('Longer.', undefined)).toBeNull()
+  })
+})
+
+describe('stopNoteNotKept', () => {
+  // Fails without: the words for a stop's note the server dropped, which say what closed the wait and that the run was stopped.
+  it.each<[string, Partial<RunWait>, string]>([
+    ['a yes', { answer: 'yes', answered_by: 'bob@example.com' }, 'The wait was already answered yes by bob@example.com.'],
+    ['a no with the very same note', { answer: 'no', answered_by: null, note: 'Not this week.' }, 'The wait was already answered no.'],
+    ['the limit', { answer: 'none' }, 'The wait had already ended with no answer.'],
+    ['its time', { kind: 'time', answer: 'passed' }, 'The wait had already ended: its time had come.'],
+  ])('says that the run was stopped all the same when %s closed the wait first', (_, closed, first) => {
+    expect(stopNoteNotKept('Not this week.', wait(closed))).toEqual({ sentence: `${first} The run was stopped all the same. Your note was not kept.`, readAgain: true, kept: false })
+  })
+
+  // Fails without: a stop whose note was kept, or that had none, said as any other.
+  it('says nothing when the stop closed the wait, when no note was sent, and of a wait not read', () => {
+    expect(stopNoteNotKept('Not this week.', wait({ answer: 'stopped', note: 'Not this week.' }))).toBeNull()
+    expect(stopNoteNotKept(' ', wait({ answer: 'yes' }))).toBeNull()
+    expect(stopNoteNotKept('Not this week.', undefined)).toBeNull()
   })
 })
 

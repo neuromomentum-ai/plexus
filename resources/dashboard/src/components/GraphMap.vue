@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { place } from '../graph/place'
 import { useResource } from '../resource'
 import type { VersionDetail } from '../types'
@@ -16,6 +16,8 @@ const props = defineProps<{
   flowing?: string | null
   /** The nodes the run visited more than once, with how many times. */
   visits?: Map<string, number>
+  /** On a phone the box is as low as its drawing needs, in place of its one height. */
+  low?: boolean
 }>()
 const emit = defineEmits<{
   select: [id: string]
@@ -29,6 +31,8 @@ const version = computed(() => (state.value === 'ready' ? (data.value?.version ?
 
 // What is not placed is placed here and never saved: a map only reads, whoever is reading.
 const positions = computed(() => (version.value === null ? {} : place(version.value.graph.nodes, version.value.graph.edges, version.value.positions)))
+
+const drawing = ref<InstanceType<typeof GraphCanvas> | null>(null)
 
 watch(
   [state, version],
@@ -45,20 +49,30 @@ watch(
   <p v-if="state === 'loading'" class="m-0 text-muted">Reading the graph…</p>
   <p v-else-if="version === null" class="m-0 text-muted">The graph of this version cannot be shown.</p>
   <!-- A picture of what the page says in words: hidden from a screen reader, with no tab stop; Vue Flow draws nothing in a box of no height. -->
-  <div v-else aria-hidden="true" class="h-[clamp(220px,30vh,380px)] w-full overflow-hidden rounded-lg border border-line bg-surface">
-    <GraphCanvas
-      :graph="version.graph"
-      :positions="positions"
-      mode="map"
-      :movable="false"
-      :connectable="false"
-      :chosen="chosen"
-      :lit="lit"
-      :running="running"
-      :flowing="flowing"
-      :visits="visits"
-      :open-key="null"
-      @select="(id) => emit('select', id)"
-    />
+  <div
+    v-else
+    aria-hidden="true"
+    class="relative h-[clamp(220px,30vh,380px)] w-full overflow-hidden rounded-lg border border-line bg-surface"
+    :class="low ? 'max-sm:h-auto max-sm:max-h-[380px] max-sm:min-h-20' : ''"
+    :style="{ aspectRatio: low ? drawing?.shape : undefined }"
+  >
+    <!-- Held by its edges: to WebKit a height of 100% here is the height before the least and the most are applied. -->
+    <div class="absolute inset-0">
+      <GraphCanvas
+        ref="drawing"
+        :graph="version.graph"
+        :positions="positions"
+        mode="map"
+        :movable="false"
+        :connectable="false"
+        :chosen="chosen"
+        :lit="lit"
+        :running="running"
+        :flowing="flowing"
+        :visits="visits"
+        :open-key="null"
+        @select="(id) => emit('select', id)"
+      />
+    </div>
   </div>
 </template>

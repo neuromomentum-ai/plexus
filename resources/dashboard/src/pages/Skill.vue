@@ -47,7 +47,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 </script>
 
 <template>
-  <!-- The ways into writing stand at the head's right, as S2 has them, within the page's measure; under it when narrow. -->
+  <!-- The ways into writing stand at the head's right, within the page's measure; under it when narrow. -->
   <div class="flex w-full max-w-[1120px] flex-wrap items-start gap-x-6 gap-y-3">
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
@@ -85,7 +85,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 
   <PageState :state="state" :missing="UNKNOWN_SKILL" :done="said">
     <!-- The instructions beside the tools and the versions, each column at least 420 px; one column below that. The
-         whole is kept to the mockups' measure (1120 px) from the frame's left edge, as the library's list is. -->
+         whole is kept to the 1120 px measure from the frame's left edge, as the library's list is. -->
     <div v-if="skill" class="grid w-full max-w-[1120px] grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-5">
       <section v-if="skill.instructions !== ''" aria-labelledby="skill-text" :class="section">
         <div :class="sectionHead">

@@ -93,7 +93,7 @@ function slot(field: Field, index: number): { id: string; help: string | null; c
 }
 
 /**
- * What stands under a skill's tick (S4): what the library's skill brings, or its line when it is not ticked, and of the
+ * What stands under a skill's tick: what the library's skill brings, or its line when it is not ticked, and of the
  * copy the version holds, that it has changed in the library since or that the library lacks it, and whether a save
  * keeps it: unticked here, it does while another node of the graph as edited names it.
  */
@@ -108,7 +108,7 @@ const skillLines = (name: string, ticked: boolean) =>
   })
 
 /**
- * What stands under a knowledge base's tick (K5): what the version holds of it, or what a save would take of the
+ * What stands under a knowledge base's tick: what the version holds of it, or what a save would take of the
  * library's, and of a copy of the library's that a save would leave out (unticked here and named by no other node of
  * the graph as edited, as the skills' are) that it does.
  */
@@ -195,7 +195,7 @@ watch(config, () => {
 function set(field: Field, value: unknown): void {
   const next = withField(config.value, field, value, wasOf(field.key))
 
-  // A skill left unticked is no longer given at once, in the same edit.
+  // A skill left unticked is dropped from what is given at once, in the same edit.
   // What is given at once is written in the order of the skills, so two agents set alike are one version.
   send(field.key === 'skills' ? withGivenKept(next) : isGiven(field) ? withGivenInOrder(next) : next)
 }

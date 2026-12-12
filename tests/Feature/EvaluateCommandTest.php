@@ -484,8 +484,8 @@ class EvaluateCommandTest extends TestCase
     }
 
     // A guard, passing at once: plexus:eval reads the stored set at its start, before the question and any play, and
-    // lets a check's exception out as it is, as the play does (Console\Evaluate keeps its behaviour under B-24). It
-    // breaks if that read is made to tell the throw as cases that do not read, or if anything is played or stored first.
+    // lets a check's exception out as it is, as the play does. It breaks
+    // if that read is made to tell the throw as cases that do not read, or if anything is played or stored first.
     public function test_a_check_that_throws_as_the_command_reads_the_stored_set_at_its_start_is_let_out_before_anything_is_played()
     {
         $this->store($this->cases(['runs' => 1]));

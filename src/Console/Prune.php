@@ -36,7 +36,7 @@ class Prune extends Command
 
     public function handle(Registry $registry): int
     {
-        // Only a database that has run the queued migration can hold a run a queue made; one that has not is swept as it was.
+        // Only a database that has run the queued migration can hold a run a queue made.
         $queued = PlexusConfig::schema()->hasColumn('plexus_runs', 'queued_at');
 
         $this->closeAbandonedRuns($queued);
@@ -278,7 +278,7 @@ class Prune extends Command
     private function deleteEntries(CarbonInterface $line): bool
     {
         // An entry of a thread goes by its own time, before the thread is judged. A database that has not run the
-        // entries' migration holds none, and a thread is judged by its runs and messages as it was.
+        // entries' migration holds none, and a thread is judged by its runs and messages alone.
         $entried = PlexusConfig::schema()->hasTable('plexus_thread_entries');
         if ($entried) {
             $entries = $this->deleteInChunks(ThreadEntry::query()->where('created_at', '<', $line));
@@ -370,16 +370,9 @@ class Prune extends Command
     }
 
     /**
-     * The evaluations a person decided a play of: one of their results holds an overrule that stands, or the history
-     * of one withdrawn. That decision, and its withdrawal, are not removed by age. With them, the latest counting
-     * evaluation of each version one of them passed: kept alone, an old overruled pass would outlive the later
-     * failure that took its mark, and the next reconcile would mark the version by it again.
-     *
-     * That one is the latest that counts under the flow's case set as it stands. When the flow's set has been replaced
-     * (or removed) since an overruled pass was played, nothing of that pass's own set counts, and the later failure
-     * would go by age while the pass stays, to count again, with the failure gone, the day the old set is given back:
-     * so for an overruled pass whose cases hash is not its flow's now, every evaluation of the same version, version
-     * hash and cases hash that ended at or after it is kept too. Compared as stored; no set is read for it.
+     * The evaluations a person decided a play of (an overrule that stands, or one withdrawn), and the latest counting
+     * one of each version one of them passed: with a later failure gone, the old pass would mark the version again.
+     * endedLaterOnAReplacedSet() keeps the same for a pass on a case set the flow has since replaced.
      *
      * @param  array<int, array{0: Flow, 1: array{0: ?CaseSet, 1: ?list<string>}}>  $reads
      * @return list<int>

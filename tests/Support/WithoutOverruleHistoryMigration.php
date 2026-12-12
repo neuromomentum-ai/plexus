@@ -6,9 +6,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * A host that has the code of the overrules' history and has not run its migration: no column
- * plexus_evaluation_results.overrule_history. As for the other helpers, a dropped column commits at once on MariaDB
- * and MySQL, so the column is put back and the package's tables emptied whatever the result; the emptying is the
- * skills' helper's, which holds the list of tables.
+ * plexus_evaluation_results.overrule_history. As in WithoutSkillsMigration, the column is put back, the tables emptied.
  */
 trait WithoutOverruleHistoryMigration
 {

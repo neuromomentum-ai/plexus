@@ -6,7 +6,7 @@ import { fenceSentences, limitTag, recentLine, tagShown } from '../fences/words'
 import type { FlowFences } from '../types'
 
 /**
- * "Its fences" on a flow's page, as F1 draws it and F4 at a phone's width: the limits, the budget with the day's and the
+ * "Its fences" on a flow's page: the limits, the budget with the day's and the
  * month's spend, the breaker and the time, the refused words and the flow's last changes of its settings, for every
  * reader. One whom `fencePlexus` allows is given the way into the form; anyone else is told where they are changed.
  */
@@ -75,7 +75,7 @@ const headingClass = 'm-0 text-sm font-semibold leading-[22px]'
       </RouterLink>
     </div>
 
-    <!-- Settings that no longer validate here: each fault in a line, and where they are set right. -->
+    <!-- Settings that do not validate here: each fault in a line, and where they are set right. -->
     <div v-if="fences.problems.length > 0" class="flex min-w-0 flex-col gap-1 text-warn-ink">
       <p v-for="(problem, at) in fences.problems" :key="at" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ problem }}</p>
       <p class="m-0 max-w-[80ch]">{{ FENCES.setRight }}</p>

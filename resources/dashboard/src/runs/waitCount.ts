@@ -68,8 +68,8 @@ async function read(signal: AbortSignal): Promise<void> {
     }
   } catch (error) {
     // Nothing is shown of a read that cannot succeed, and nothing sent by itself after it: a 4xx, or a page that is not the
-    // API's, as a sign-in page answered as a success. A read that failed otherwise changes nothing.
-    if (!signal.aborted && (error instanceof UnreadAnswer || (error instanceof ApiError && error.status < 500))) {
+    // API's, as a sign-in page answered as a success. A read that failed otherwise, as an answer cut off, changes nothing.
+    if (!signal.aborted && ((error instanceof UnreadAnswer && !error.cut) || (error instanceof ApiError && error.status < 500))) {
       count.value = null
       newest.value = null
       open.value = []

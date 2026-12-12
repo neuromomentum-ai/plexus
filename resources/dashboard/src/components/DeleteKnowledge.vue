@@ -5,14 +5,9 @@ import { deleteBody, deleteFailure, deleteOutcome, deletePath, deleteQuestion, W
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The question before a base of the library, or one of its documents, is deleted, in the pattern DeleteSkill has. `open()`
- * takes what is deleted (a base with how many documents and versions it has, a document with its id and its base) and the
- * stamp the page read of it, which the delete sends; the focus starts on Cancel. While the request is in flight Cancel and
- * Escape do nothing, so a delete is never lost to a dismissed dialog. A refusal is said inside and the dialog stays; a
- * delete closes it and says `deleted` (the answer carries no base: the page reads what it shows again), and the page moves
- * the focus where it goes on (the dialog gives none back). What
- * another deleted meanwhile (a 404) counts as deleted. A delete refused as stale offers "Read it again" in place of the
- * delete: it closes the dialog, giving the focus back, and says `reread`, and the page reads what it shows again.
+ * The question before a base of the library, or one of its documents, is deleted. `open()` takes what is deleted and
+ * the stamp the page read; the focus starts on Cancel. While the request is in flight Cancel and Escape do nothing.
+ * A delete (or a 404) says `deleted`; a stale refusal offers "Read it again", which says `reread`.
  */
 const emit = defineEmits<{ deleted: [target: DeleteTarget]; reread: [] }>()
 

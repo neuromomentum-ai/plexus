@@ -9,12 +9,9 @@ import { useResource } from '../resource'
 import type { ConversationAnswer } from '../types'
 
 /**
- * A conversation, I3, at `/conversations/:id`: words first, what the user said on the left and what was answered on the
- * right, in the order it happened. A run's answer carries its run (a link), version, end, tag and cost; a failed run says
- * so with its failure; a refused turn is drawn in the warning's look with the limit's line; an entry of the application
- * is dashed. The head says the thread, its span, its counts and its cost, with "Its runs", and the housekeeping's rule
- * when a retention is set. The newest fifty turns are read first; "Earlier turns" reads the fifty before, in place. At a
- * phone's width the bubbles take the whole width (I4).
+ * A conversation, at `/conversations/:id`: what the user said on the left and what was answered on the right, in order.
+ * A run's answer carries its run, version, end, tag and cost; a refused turn is drawn in the warning's look; an entry
+ * of the application is dashed. The newest fifty turns are read first; "Earlier turns" reads the fifty before.
  */
 const props = defineProps<{ id: string }>()
 
@@ -92,7 +89,6 @@ const smallClass = 'm-0 text-[13px] leading-5'
 </script>
 
 <template>
-  <!-- The page keeps to I3's measure (960 px) from the frame's left edge. -->
   <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav v-if="thread" aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">

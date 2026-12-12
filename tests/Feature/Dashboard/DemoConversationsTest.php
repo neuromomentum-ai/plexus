@@ -24,10 +24,9 @@ use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\Database\Seeders\DemoSeeder;
 
 /**
- * The demo's flow `assistant`, which the browser tests of a flow's conversations (resources/dashboard/e2e/
- * conversations.spec.ts) stand on: three conversations, one with runs, the application's entries and a refused turn,
- * one of two runs, and one with no key that was refused alone. Seeded so that the first run listed is still `fenced`'s
- * and no run failed, which other browser tests count on.
+ * The demo's flow `assistant`, which resources/dashboard/e2e/conversations.spec.ts stands on: three conversations (one
+ * with runs, the application's entries and a refused turn; one of two runs; one with no key, refused alone). Seeded so
+ * the first run listed is `fenced`'s and no run failed, which other browser tests count on.
  */
 class DemoConversationsTest extends TestCase
 {

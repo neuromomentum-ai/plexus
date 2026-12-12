@@ -34,12 +34,9 @@ import {
 import type { Registry, SkillAnswer, SkillsAnswer } from '../types'
 
 /**
- * The form of a skill of the library, as S3 draws it: a new one at `/skills/new` (no `name`), an edit at
- * `/skills/:name/edit`. Every field is sent as typed, but for a description read with line breaks, which the one-line
- * field holds flattened (each run of breaks one space) from the start; the server holds the rules and says each problem,
- * which is said under its field. An edit sends the time the page read the skill, so a save after another's is refused
- * and what was typed stays: the form then offers the skill as it is now, in a new tab, and to save the text over it.
- * Leaving with edits not saved asks first, on a link, the browser's back and closing the tab.
+ * The form of a skill of the library: a new one at `/skills/new`, an edit at `/skills/:name/edit`. Every field is
+ * sent as typed, but a description with line breaks is held flattened (each run one space) from the start. The server
+ * says each problem under its field. After a refused stale save what was typed stays. Leaving with edits asks first.
  */
 const props = defineProps<{ name?: string }>()
 
@@ -266,7 +263,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
 </script>
 
 <template>
-  <!-- The form keeps to S3's measure (880 px) from the frame's left edge, as the library keeps to its own. -->
+  <!-- The form keeps to the 880 px measure from the frame's left edge, as the library keeps to its own. -->
   <div class="flex w-full max-w-[880px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">

@@ -2,7 +2,7 @@ import type { CaseChange, CaseData } from '../types'
 import { CASE_WORDS, refusalList } from './outcome'
 import { recentLine, whenWho } from './words'
 
-/** What the pages of a flow's cases say: the box on the flow's page, G1's cases, G2's case, G3's runs, groups and judge, G6's history. */
+/** What the pages of a flow's cases say: the box, the cases, a case, the runs, groups and judge, and the history. */
 export const CASES = {
   heading: 'Its cases',
   open: 'Open the cases',
@@ -185,11 +185,9 @@ const JUDGE_FIELDS = ['model', 'instructions', 'asked', 'not_asked']
 const GROUP_FIELDS = ['name', 'kind', 'threshold']
 
 /**
- * The field a fault the server names stands under, by the form's own paths: a fault of the answers as a whole leads to
- * their part, one of an answer to its row, a check as a whole to its choice, an option the check does not ask for to "Its
- * other options", an example's key the form does not show to "More of the output", a model field of the judge to its other
- * fields. Null for a fault of no field (the set, the stamp), said in the summary alone. `requires` is what each check of
- * the form asks for, by its place.
+ * The field a fault the server names stands under, by the form's own paths: one of all the answers at their part, of
+ * one answer at its row, of a whole check at its choice, of a key the form does not show at "Its other options" or
+ * "More of the output". Null for a fault of no field. `requires` is what each check asks for, by its place.
  */
 export function fieldFor(path: string, requires: (at: number) => readonly string[] = () => []): string | null {
   const parts = path.split('.')
@@ -240,7 +238,7 @@ const ended = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`
 
 const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
-/** A fault in G4's list: the words of its link (none for a fault of no field), its sentence, and the field it leads to. */
+/** A fault in the list: the words of its link (none for a fault of no field), its sentence, and its field. */
 export interface PlacedFault {
   label: string | null
   text: string
@@ -248,7 +246,7 @@ export interface PlacedFault {
 }
 
 /**
- * The server's faults as the form says them: G4's list in the form's order, each linked to the field it is of, and each
+ * The server's faults as the form says them: the list in the form's order, each linked to the field it is of, and each
  * field's sentences under it, by the form's own paths ({@see fieldFor}).
  */
 export function placed(fields: Record<string, string[]>, requires: (at: number) => readonly string[] = () => []): { items: PlacedFault[]; byField: Record<string, string[]> } {
@@ -267,14 +265,14 @@ export function placed(fields: Record<string, string[]>, requires: (at: number) 
   return { items, byField }
 }
 
-/** The refusal's own sentence above G4's list: not that the case or the set has problems while the list says which. */
+/** The refusal's own sentence above the list: not that the case or the set has problems while the list says which. */
 export function alertShown(alert: string | null, listed: number): string | null {
   const general = alert === CASE_WORDS.caseProblems || alert === CASE_WORDS.setProblems
 
   return general && listed > 0 ? null : alert
 }
 
-// G1 says a save or a delete once, when it is opened by it: carried here, as the fences' save is.
+// The cases page says a save or a delete once, when it is opened by it: carried here, as the fences' save is.
 let announced: { slug: string; words: string } | null = null
 
 export function announceCases(slug: string, words: string): void {

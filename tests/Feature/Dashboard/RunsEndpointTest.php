@@ -808,7 +808,7 @@ class RunsEndpointTest extends TestCase
         $this->assertFalse($detail['abandoned']);
         $this->assertSame(899000, $detail['running_ms']);
 
-        // The rule of Run::scopeInFlight(), to the second: a run started the abandoned minutes ago is no longer in flight.
+        // The rule of Run::scopeInFlight(), to the second: a run started the abandoned minutes ago is not in flight.
         $this->travelTo('2026-11-28 08:15:00');
         $detail = $this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk()->json('run');
         $this->assertTrue($detail['abandoned']);

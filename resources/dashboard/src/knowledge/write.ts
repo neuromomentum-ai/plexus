@@ -44,7 +44,6 @@ export const WRITE = {
   baseGoneWithDocument: 'This knowledge base has been deleted since you opened it, with its documents: your text is kept here; copy it.',
 } as const
 
-/** The words of a document's form: the second of the two forms, after K3. */
 export const DOCUMENT = {
   newHeading: 'New document',
   editHeading: 'Edit a document',
@@ -470,9 +469,9 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
 }
 
 /**
- * What a form's page shows in place of the form, from the states of what it read, whether the reader may edit and why the
- * address offers no form: reading, failing, a base that is not there or a refusal; the form once all is read. A read that
- * says its 404 is of the document (`gone`) says there is no such document, whether or not the reader may write.
+ * What a form's page shows in place of the form, from the states of what it read, whether the reader may edit and why
+ * the address offers no form; the form once all is read. A read whose 404 is of the document (`gone`) says there is no
+ * such document, whether or not the reader may write.
  */
 export function formPlace(input: {
   reads: readonly ResourceState[]
@@ -568,7 +567,7 @@ export function sentPreview(name: string, text: string): string | null {
   return [`=== ${shown} ===`, ...kept, ...(lines.length > PREVIEW_LINES ? ['…'] : [])].join('\n')
 }
 
-/** The words of the upload's dialog (K4) and of the documents' order (K2). */
+/** The words of the upload's dialog and of the documents' order. */
 export const UPLOAD = {
   open: 'Upload files',
   heading: (base: string): string => `Upload files to ${base}`,
@@ -587,8 +586,8 @@ export const ORDER = { up: 'Move up', down: 'Move down' } as const
 export const named = (word: string, name: string): string => `${word} ${name}`
 
 /**
- * What the upload says of the files it lists: the button, which counts them, and the alert while some cannot be read, which
- * says that nothing is added. The alert is K4's for several files, and says "it" for one of several and "this file" for one.
+ * What the upload says of the files it lists: the button, which counts them, and the alert while some cannot be read,
+ * which says that nothing is added. The alert says "it" for one of several files and "this file" for one alone.
  */
 export function uploadWords(chosen: number, refused: number): { alert: string | null; add: string } {
   // The button is drawn only once a file is listed: before that there is no sentence to say.

@@ -199,7 +199,7 @@ const bands: Record<Verdict['tone'], string> = {
                 </svg>
                 <span class="min-w-0">{{ unattendedWords(flow.unattended_unwell, since) }}</span>
               </p>
-              <!-- 44 px tall below sm, as M2 draws it; above, a plain text link, as "Read the evaluation" is. -->
+              <!-- 44 px tall below sm; above, a plain text link, as "Read the evaluation" is. -->
               <RouterLink :to="unwellRuns(flow.slug)" :aria-label="`Show these runs of ${flow.name}`" class="self-start font-medium text-ink underline max-sm:flex max-sm:min-h-11 max-sm:items-center">
                 Show these runs
               </RouterLink>

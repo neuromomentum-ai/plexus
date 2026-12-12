@@ -5,7 +5,7 @@ namespace NeuroMomentum\Plexus\Tests\Support;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Reads what a JSON column holds as the database keeps it, writes a row as an earlier release did, and counts the
+ * Reads what a JSON column holds as the database keeps it, writes a row in the older form, and counts the
  * statements a step sends: the helpers of the tests that pin the stored JSON of the chat path.
  */
 trait ReadsStoredJson
@@ -45,13 +45,12 @@ trait ReadsStoredJson
     }
 
     /**
-     * The columns as an earlier release wrote them, past the cast: each decoded as arrays and encoded again by plain
-     * json_encode with no flag, which is what the `array` cast did, so every empty object is [] and a whole float has no
-     * fraction. Another value is written first, so that the earlier text is stored whatever the database compares as
-     * equal (MySQL keeps a number's old type on an update that only changes it).
+     * The columns in the older form, past the cast: decoded as arrays and encoded by plain json_encode with no flag, so
+     * an empty object is [] and a whole float has no fraction. Another value is written first so the text is stored
+     * whatever the database compares as equal (MySQL keeps a number's type on an update that only changes it).
      *
      * @param  list<string>  $columns
-     * @return list<string> the columns whose text an earlier release wrote differently
+     * @return list<string> the columns whose text differs in the older form
      */
     private function writeAsEarlier(string $table, int|string $id, array $columns): array
     {

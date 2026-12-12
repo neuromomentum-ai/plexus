@@ -19,11 +19,9 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
- * The playing of queued runs. Not a singleton: Fences, Breaker and the interpreter are resolved at each call, as
- * Plexus::run() resolves them, so one bound later or in a test is the one used.
- *
- * What makes one player of a row the only one is a conditional write on the row, never the queue; and the event is
- * raised by whoever's write ended the row.
+ * The playing of queued runs. Not a singleton: Fences, Breaker and the interpreter are resolved at each call, so one
+ * bound later or in a test is the one used. A conditional write on the row makes one player the only one, never the
+ * queue; the event is raised by whoever's write ended the row.
  */
 class QueuedRuns
 {
@@ -37,19 +35,9 @@ class QueuedRuns
     }
 
     /**
-     * Asks for a run of the flow's active version and hands its job to the queue, in this order: the kind of start
-     * and the key are checked; a run that holds the key is answered as it stands (closed as expired first, and the
-     * event raised, when it waited the minutes and no job came), and nothing is asked, stored or queued; the active
-     * version; the fences. The fences are asked, and the row stored, under the flow's lock when the flow has a limit
-     * (Fences::admit()). A refusal is returned unsaved, as Plexus::run() returns it, unless $keepRefused, and then it
-     * is stored as refuse() stores it. Otherwise the row is stored `queued` (a key is held by the unique index, so of
-     * two askings at once one row is stored and the other is answered with it) and its job is dispatched. A job that
-     * cannot be handed over closes the row at once, and the exception of the queue is let out as it is. On the
-     * connection Plexus names (or the default, when it names none) that hands jobs over after the commit, called inside
-     * a transaction, the job is handed over when that transaction commits, and a failure then closes the row and comes
-     * out of the commit; where the queue itself waits (a failover member, a route to a connection that waits) a failure
-     * at the commit leaves the row `queued` to expire. The run is returned read afresh: with a driver that plays at
-     * once it has ended. A run this call made has wasRecentlyCreated true; a holder answered has it false.
+     * Asks for a run of the flow's active version and queues its job. The run that holds the key is answered: the
+     * unique index makes one row of two askings. A refusal is returned unsaved unless $keepRefused. A failed hand-over
+     * closes the row and is thrown; one at a commit the queue itself waits for leaves the row `queued` to expire.
      *
      * @throws \InvalidArgumentException|NoActiveVersion
      */
@@ -199,11 +187,9 @@ class QueuedRuns
     }
 
     /**
-     * Plays the run a job carries, once: closes it as expired when the job was asked for the minutes ago or more, by
-     * the seconds the job carries and whatever the row's own clock says; otherwise takes it, or closes it as expired by
-     * the row's clock, or finds it taken or closed and does nothing; asks the fences that speak of the flow again,
-     * since what they said when it was asked for may no longer hold; then plays it and ends it, for the flow's seconds
-     * or the job's $timeout less the slack, whichever is the less. A row that is not there is nothing.
+     * Plays the run a job carries, once: closes it as expired when its minutes have passed, by the job's clock or the
+     * row's, leaves a row taken or closed alone, and otherwise takes it, asks the fences that speak of the flow again
+     * and plays it for the flow's seconds or the job's $timeout less the slack, whichever is less.
      */
     public function play(int $run, int $asked, int $timeout): void
     {

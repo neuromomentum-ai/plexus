@@ -8,7 +8,7 @@ type Tip = { what: string; reach: string | null }
 const props = defineProps<{
   /** One who may edit or arrange: Undo and Redo are drawn. */
   history: boolean
-  /** One who may edit or arrange: Copy is drawn in a group of its own, after a separator (6.1). */
+  /** One who may edit or arrange: Copy is drawn in a group of its own, after a separator. */
   copies: boolean
   /** One who may edit: Delete, Duplicate and Paste are drawn. */
   edits: boolean
@@ -26,8 +26,8 @@ const props = defineProps<{
   /** Whether something is copied, for Paste to paste. */
   canPaste: boolean
   /**
-   * How many nodes Delete, Duplicate and Copy act on: with several, the number is drawn after the word (E4: `Delete 3`) and
-   * the button is named `Delete 3 nodes`; with one or none, the button is `Delete` as it was. With none, Copy is inert.
+   * How many nodes Delete, Duplicate and Copy act on: with several, the number is drawn after the word (`Delete 3`) and
+   * the button is named `Delete 3 nodes`; with one or none it is `Delete`. With none, Copy is inert.
    */
   count: number
   said: string
@@ -40,12 +40,9 @@ const emit = defineEmits<{ undo: []; redo: []; delete: []; duplicate: []; copy: 
 const ids = useId()
 const toolbar = ref<HTMLElement | null>(null)
 /**
- * The tooltip shown: by the pointer, or by the focus; the pointer's wins, and only one stands. Escape puts both away. A
- * press of a button that acts puts its own away (`pressed`), so that it does not cover what the press has just said; where
- * the pointer rests on that button, the focused button's tooltip is shown instead, unless it is that same one. It stays away
- * while the pointer rests on that button and the focus stays on it, and comes back when the pointer enters it again or the
- * focus comes back to it (`enter`, `focusOn`), or a press finds it cannot act now. A press of a button that cannot act puts
- * nothing away and shows its tooltip, the reason, though a press had put it away.
+ * The tooltip shown: by the pointer or by the focus; the pointer's wins, and only one stands. Escape puts both away.
+ * A press of a button that acts puts its own away (`pressed`) so it does not cover what the press said; it returns
+ * with the pointer or the focus (`enter`, `focusOn`). A press of a button that cannot act shows its reason.
  */
 const hovered = ref<Way | null>(null)
 const focused = ref<Way | null>(null)
@@ -98,11 +95,9 @@ const EDGE = 16
 const bar = ref<HTMLElement | null>(null)
 
 /**
- * Each tooltip hangs under its own button, so the bar may wrap onto a second row and the pointer still goes straight down
- * from the button onto its tooltip (WCAG 1.4.13). It is shown whole inside the bar's own box: it starts at the button's
- * left edge and is moved left, in whole pixels, just as far as it must to end inside the bar's right edge and 16 px inside
- * the window; never so far that it starts left of the bar or less than 16 px inside the window. A tooltip is 248 px wide
- * at most, and the bar is never narrower, so both hold.
+ * Each tooltip hangs under its own button, so the pointer goes straight down onto it (WCAG 1.4.13). It starts at the
+ * button's left edge and is moved left, in whole pixels, just far enough to end inside the bar's right edge and 16 px
+ * inside the window. It is 248 px wide at most and the bar is never narrower, so it never starts left of the bar.
  */
 const shift = ref(0)
 
@@ -162,10 +157,9 @@ interface Icon {
 }
 
 /**
- * The buttons that act on the chosen nodes, in their order on the bar: each with its word, its icon, its tooltip, whether it
- * can act now and its key, drawn and said. `group` is the group it stands in: a separator stands before a group, and before
- * the first when Undo and Redo are drawn. `counted` draws the number chosen after the word, and names the button by it
- * (`nameOf`); Paste brings what is copied, not what is chosen, and is not counted. Only the buttons the reader is offered are in it.
+ * The buttons that act on the chosen nodes, in their order on the bar, each with its word, icon, tooltip, whether it
+ * can act now and its key. A separator stands before each `group`. `counted` draws the number chosen after the word
+ * and names the button by it (`nameOf`); Paste is not counted. Only the buttons the reader is offered are in it.
  */
 const nodeButtons = computed(() => {
   const all: {
@@ -302,16 +296,9 @@ const button =
 </script>
 
 <template>
-  <!-- The edit bar (E3): Undo and Redo for one who may edit or arrange, Delete and Duplicate for one who may edit, Copy for
-       one who may edit or arrange and Paste beside it for one who may edit, then what the last edit said. One who may only view has the status line alone. The
-       buttons are never `disabled`: one that cannot act says so and does nothing.
-       The status line is one line high at least. A sentence longer than its row wraps, and the bar grows by a line for each
-       line more: a paste that also says stale readings or a trigger left out can be that long at 1280 px. A sentence names
-       three ids at most, so that an ordinary edit's sentence fits its row from 768 px. The bar is a size container: narrower than its threshold
-       the status line has a row of its own under the buttons, one line high when it is empty; from it the line stands at
-       the right of their row, takes the room left and wraps inside it, two lines being no taller than a button. The
-       threshold follows the buttons: 64rem where Delete, Duplicate or Paste stands, 48rem where Undo, Redo and Copy stand
-       alone (`wide`). With no buttons it is placed as it always was. -->
+  <!-- The edit bar: the buttons this reader is offered, never `disabled` (one that cannot act says so), then what the
+       last edit said, which wraps when long. Below the threshold (64rem, or 48rem with Undo, Redo and Copy alone) the
+       status line has its own row; from it, it stands right of the buttons. -->
   <div ref="bar" class="@container flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2">
     <div v-if="history || edits || copies" ref="toolbar" role="toolbar" aria-label="Edit the drawing" class="flex flex-wrap items-center gap-2 max-sm:basis-full" :class="toolbarClass" @keydown="keydown">
       <template v-if="history">

@@ -6,12 +6,9 @@ import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
 /**
- * The dialog that activates a version, used by the canvas and by the list of versions. `open()` takes the version (its
- * id, number, the pass its mark rests on, whose overrules are named under the question, and its documents, said
- * under the question when their source gives others now), the flow's name and
- * the number of the version that answers now (null when none does). While the request
- * is in flight Cancel and Escape do nothing, so an activation is never lost to a dismissed dialog. A refusal is said
- * inside, with the server's notes, and the dialog stays; the page reads again on either answer.
+ * The dialog that activates a version. `open()` takes the version, the flow's name and the number of the version that
+ * answers now. While the request is in flight Cancel and Escape do nothing. A refusal is said inside, with the
+ * server's notes; the page reads again on either answer.
  */
 const emit = defineEmits<{ activated: [answer: ActivatedVersion]; refused: [] }>()
 

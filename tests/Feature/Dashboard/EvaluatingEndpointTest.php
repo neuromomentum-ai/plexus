@@ -1522,7 +1522,7 @@ class EvaluatingEndpointTest extends TestCase
 
         $replay = $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
 
-        // The InvalidCases' own message, as before the change: the reading made again held no refusal to put in its place.
+        // The InvalidCases' own message: the reading made again held no refusal to put in its place.
         $replay->assertStatus(409);
         $this->assertStringStartsWith('Invalid cases: declining-1: good example 1 fails: ends_at: It ended elsewhere.', (string) $replay->json('message'));
         $this->assertSame('error', $failed->fresh()->status);

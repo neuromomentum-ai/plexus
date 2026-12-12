@@ -92,9 +92,8 @@ async function settled<T>(sent: T[]): Promise<T[]> {
 
 /**
  * The page opened, and it knows who reads it. Until the registry has come, Canvas.vue's `editing` is false and one who may
- * edit is read as one who may only arrange: a node's menu opened then is an arranger's, without Duplicate, and closes when
- * the registry comes (the flake of 'Duplicate copies route as route-2' under load). So for one who may edit this waits
- * until the list of node types holds its types; one who may not edit has no list, and waits for nothing.
+ * edit reads as one who may only arrange: a node's menu opened then lacks Duplicate and closes when the registry comes.
+ * So for one who may edit this waits until the list of node types holds its types.
  */
 async function opened(page: Page, path = PATH): Promise<void> {
   await page.goto(path)
@@ -744,7 +743,7 @@ async function listShown(page: Page): Promise<void> {
 const dots = (page: Page, id: string) => page.getByRole('button', { name: `Actions for ${id}`, exact: true })
 const rowOf = (page: Page, id: string) => page.locator(`button[data-row="${id}"]`)
 
-// The ⋯ of each row of the list (E6): the menu stands under its row, roomy, at every width. `route` stands for the design's `decide`.
+// The ⋯ of each row of the list: the menu stands under its row, roomy, at every width.
 test.describe('the list\'s ⋯', () => {
   test.describe('at 375 px', () => {
     test.use({ viewport: { width: 375, height: 800 } })
@@ -921,7 +920,7 @@ test.describe('the list\'s ⋯', () => {
   })
 })
 
-// The canvas's menu (E2): a right-click on bare ground or on a connection. For one who may edit it holds the search "Add a
+// The canvas's menu: a right-click on bare ground or on a connection. For one who may edit it holds the search "Add a
 // node here", a combobox controlling the listbox of the types it finds, then the menu Canvas with Fit to view and Tidy up.
 const searchOf = (page: Page) => page.getByRole('combobox', { name: 'Add a node here', exact: true })
 const foundOf = (page: Page) => page.getByRole('listbox', { name: 'Node types found', exact: true })
@@ -930,13 +929,9 @@ const zoomShown = (page: Page) => page.getByRole('toolbar', { name: 'View' }).ge
 const zoomWords = async (page: Page) => (await zoomShown(page).getAttribute('aria-label')) ?? ''
 
 /**
- * A point of the drawing, in the window, where a right-click lands on bare ground: inside the drawing's box, on nothing
- * but the pane itself (no card, toolbar or button), and so far from every card's box (0.65 of the widest card drawn
- * sideways, the tallest card's height up and down) that a card added with its middle at the point is clear of the others
- * by the gap placeAdded keeps (half a card's width and 32 px sideways), and is not moved; and so far from the drawing's
- * edges that such a card is wholly shown, so the view is not moved to reveal it. Read once the view is still: after the
- * status line says the choice the version opened with. `near`: one smaller margin, in pixels, for a right-click that adds
- * nothing.
+ * A point of the drawing where a right-click lands on bare ground: so far from every card (0.65 of the widest, the
+ * tallest's height) that a card added there is not moved by placeAdded, and so far from the edges that it is wholly
+ * shown. Read once the view is still. `near`: a smaller margin, in pixels, for a point where nothing is added.
  */
 async function emptyPoint(page: Page, near?: number): Promise<{ x: number; y: number }> {
   await expect(saidOf(page)).toHaveText(/ chosen$/)
@@ -1019,7 +1014,7 @@ test.describe('the canvas\'s menu', () => {
       await expect(search).toHaveAttribute('aria-activedescendant', (await foundOf(page).getByRole('option').first().getAttribute('id'))!)
       await expect(foundOf(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
 
-      // Paste stands first since slice 4, inert with nothing copied (canvas-clipboard.spec.ts tests it).
+      // Paste stands first, inert with nothing copied (canvas-clipboard.spec.ts tests it).
       await expect(menuOf(page, 'Canvas').getByRole('menuitem')).toHaveText([/^Paste\s*Nothing is copied yet\.\s*Ctrl\+V$/, 'Fit to view', 'Tidy up'])
       await insideViewport(page, menuOf(page, 'Canvas'))
       await scan(page)
@@ -1307,7 +1302,8 @@ test.describe('the canvas\'s menu', () => {
   }
 })
 
-// The panel with nothing chosen (E2): one who may edit is told how a node is added; the viewer and the arranger are not, which
+// The panel with nothing chosen: one who may edit is told how a node is added; the viewer and the arranger are not,
+// which
 // canvas-history.spec.ts holds ("one who may only arrange sees the panel with nothing chosen", and "…only view…": their lines and
 // their count of lines; seen failing with that paragraph drawn for every reader).
 const ADD = 'To add a node, drag it in from Add a node, or right-click the canvas where it should go.'
@@ -1332,7 +1328,8 @@ test('the panel with nothing chosen, for one who may edit, says how a node is ad
   ])
 })
 
-// A type of Add a node dragged onto the drawing (6.6). `editable` already holds an `agent`, so the node added is told by the status
+// A type of Add a node dragged onto the drawing. `editable` already holds an `agent`, so the node added is told by the
+// status
 // line (`… chosen`), never assumed. The drag is made with `page.mouse` in steps from boxes measured after the drawing opened, and
 // waits for what the page says; its keyboard twin is pressing the type.
 const typeOf = (page: Page, words: string) => page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: words, exact: true })
@@ -1418,10 +1415,9 @@ test.describe('a type dragged in', () => {
   })
 
   /**
-   * A native drag of the test's own: a draggable element fixed in the window's bottom left corner, outside the drawing, carrying
-   * `mime` (and text/plain) from its `dragstart`, dragged with `page.mouse` in steps onto `point`. A listener of the test's on the
-   * window, in the bubble phase after every listener of the page, records each `dragover` over the drawing and each `drop` with
-   * whether its default was prevented. The browser fires `drop` only after a `dragover` whose default was prevented.
+   * A native drag of the test's own: a draggable element in the window's bottom left corner, carrying `mime` (and
+   * text/plain), dragged with `page.mouse` onto `point`. Records whether the page prevented the default of each
+   * `dragover` and `drop` over the drawing: the browser drops only where a `dragover`'s default was prevented.
    */
   async function foreignDrag(page: Page, mime: string, point: { x: number; y: number }): Promise<{ over: boolean[]; drop: boolean[] }> {
     await page.evaluate((type) => {

@@ -111,7 +111,7 @@ async function reread(): Promise<void> {
   <PageState :state="state" :done="said">
     <p v-if="data && data.bases.length === 0" class="m-0 text-muted">{{ EMPTY_LIBRARY }}</p>
 
-    <!-- One card a row, kept to the mockups' measure (1120 px) from the frame's left edge, as the skills' list is. -->
+    <!-- One card a row, kept to the 1120 px measure from the frame's left edge, as the skills' list is. -->
     <ul v-if="rows.length > 0" role="list" class="m-0 flex w-full max-w-[1120px] list-none flex-col gap-3 p-0">
       <li v-for="{ base, terms, opens: openable } in rows" :key="base.name" class="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
         <div class="flex flex-wrap items-start gap-x-6 gap-y-3 px-6 py-[18px]">

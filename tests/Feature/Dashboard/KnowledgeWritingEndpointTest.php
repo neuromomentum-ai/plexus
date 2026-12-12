@@ -611,7 +611,7 @@ class KnowledgeWritingEndpointTest extends TestCase
         $taken = $this->take('faq', $now[0]['id'])->assertOk();
         $this->assertSame(['written' => $this->headOf('faq'), 'deleted' => true], $taken->json());
 
-        // None carries `base`, `can` or `actor`: a page built before reads the base again; the base's delete is as it was.
+        // None carries `base`, `can` or `actor`: a page reads the base again; a base's delete answers `deleted` alone.
         foreach ([$made, $described, $added, $saved, $ordered, $taken] as $answer) {
             $this->assertSame([], array_intersect(['base', 'can', 'actor'], array_keys($answer->json())));
         }
@@ -915,13 +915,13 @@ class KnowledgeWritingEndpointTest extends TestCase
 
     public function test_half_of_a_character_is_said_after_the_415_and_the_addresss_404_and_a_whole_pair_or_other_broken_json_is_read_as_before(): void
     {
-        // A pin: the 415 and a malformed address's 404 come first, as they did; tried by moving the check above them.
+        // A pin: the 415 and a malformed address's 404 come first; tried by moving the check above them.
         $this->base('faq');
         $this->send('PUT', '/plexus/api/knowledge/faq', '{"description":"\ud800","stamp":1}', 'text/plain')->assertStatus(415)->assertExactJson(self::NOT_JSON);
         $this->send('PUT', '/plexus/api/knowledge/Not_A_Name', '{"description":"\ud800","stamp":1}')->assertNotFound()->assertExactJson(self::NOT_FOUND);
         $this->send('PUT', '/plexus/api/knowledge/faq/documents/abc', '{"name":"\ud800","text":"x","stamp":1}')->assertNotFound()->assertExactJson(self::NOT_FOUND);
 
-        // A pair whole is a character; another body that is not JSON is read, as before, as one with no fields.
+        // A pair whole is a character; another body that is not JSON is read as one with no fields.
         $this->send('POST', '/plexus/api/knowledge', '{"name":"pair","description":"😀"}')->assertCreated();
         $this->send('POST', '/plexus/api/knowledge/faq/documents', '{"documents":')
             ->assertStatus(422)->assertExactJson(['message' => 'The knowledge has problems.', 'problems' => ['documents' => ['documents must be a list of at least one document']]]);
@@ -1938,7 +1938,7 @@ class KnowledgeWritingEndpointTest extends TestCase
             foreach ($this->nineWrites() as [$method, $uri, $body]) {
                 $this->send($method, $uri, $body)->assertStatus(409)->assertExactJson(['message' => KnowledgeLibrary::NO_TABLES]);
             }
-            // The two reads are as slice 2 left them, with what a page needs to write.
+            // The two reads still answer, with what a page needs to write.
             $this->getJson('/plexus/api/knowledge')->assertOk()->assertExactJson(['bases' => [], 'can' => ['edit' => true], 'actor' => null]);
             $this->getJson('/plexus/api/knowledge/faq')->assertNotFound()->assertExactJson(self::NOT_FOUND);
         });

@@ -18,10 +18,9 @@ final class EvaluationComparison
     private const CHUNK = 20;
 
     /**
-     * What moved from $base to $evaluation, case by case. `before` says whether $base had finished by the time
-     * $evaluation began; null when either moment cannot be read. An overruled play counts as passed in the lists, so
-     * each side says how many of its plays are overruled now (`with.overruled`, and `overruled` of $evaluation),
-     * read with the lists, in one query: a count, no note.
+     * What moved from $base to $evaluation, case by case. `before` says whether $base finished before $evaluation
+     * began; null when either moment cannot be read. An overruled play counts as passed in the lists, so each side
+     * says how many of its plays are overruled (`with.overruled`, `overruled`).
      *
      * @return array{with: array<string, mixed>, same_version: bool, same_cases: bool|null, before: bool|null, better: list<array<string, string>>, worse: list<array<string, string>>, overruled: int}
      */

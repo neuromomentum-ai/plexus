@@ -102,7 +102,7 @@ function activate(version: VersionSummary): Promise<void> {
   return data.value === null ? Promise.resolve() : activateVersion(version, version.why_not_activatable)
 }
 
-/** A file imported from this page: the list is read again, and what was said of an activation before no longer stands. */
+/** A file imported from this page: the list is read again, and what was said of an activation is dropped. */
 function wasImported(): void {
   forgetActivation()
   void readAgain()
@@ -505,11 +505,8 @@ const rows = computed(() =>
               <p v-if="bare" class="m-0 text-muted">{{ bare }}</p>
             </template>
           </div>
-          <!-- Evaluate and Activate, in a row of their own under the other actions, in the same place on every card:
-               Evaluate first, for one who may evaluate, on every version this application can run; then Activate, for
-               one who may activate, on every version but the one that answers now, with its reason beside it (under it
-               where the card is narrow), so that the reason is never read as another action's and nothing stands
-               between the two. -->
+          <!-- Evaluate and Activate, in a row of their own in the same place on every card. Activate's reason stands
+               beside it (under it where the card is narrow), so that it is never read as another action's. -->
           <div v-if="mayEvaluate(version) || mayActivate(version)" class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <button
               v-if="mayEvaluate(version)"

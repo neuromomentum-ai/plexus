@@ -23,6 +23,8 @@ Before a version that calls a model can be switched on, you test it. You write a
 
 When your code, the queue, a schedule or a webhook starts a flow, Plexus first checks the limits you set. You can limit how many runs one caller or one conversation may start, and how much the flow may spend in a day and a month. You can also have the flow pause for a while when its provider keeps failing. Each run that starts is stored with its steps, so you can read what the model was given, what it answered and what it cost.
 
+A flow can also stop and wait for a person's yes or no, or for a set time, and go on later. Use it when someone should approve a draft before it is published, for example. See [Waiting](docs/guides/waiting.md).
+
 ## What it does not do yet
 
 - Answers are not streamed word by word. They arrive in one piece.

@@ -72,7 +72,7 @@ Gate::define('viewPlexus', fn ($user = null) => app()->environment('local') || $
 
 <!-- sample: quick-start -->
 ```bash
-# 2. bring in the example flow that ships with the package
+# 2. bring in an example flow that ships with the package
 php artisan plexus:import vendor/neuromomentum/plexus/examples/hello.json
 php artisan plexus:activate hello 1
 

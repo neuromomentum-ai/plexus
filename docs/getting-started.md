@@ -16,7 +16,7 @@ php artisan plexus:install
 php artisan migrate
 ```
 
-The service provider and the `Plexus` facade are found by themselves. `plexus:install` publishes `config/plexus.php` and copies the dashboard's built files to `public/vendor/plexus`: without them the dashboard has no files. `migrate` makes Plexus's tables, each prefixed `plexus_`. Run both again after every update of the package. What Plexus needs from PHP, Laravel and the database is in [Installation](reference/installation.md).
+Laravel finds the service provider and the `Plexus` facade by itself. `plexus:install` publishes `config/plexus.php` and copies the dashboard's built files to `public/vendor/plexus`: without them the dashboard has no files. `migrate` makes Plexus's tables, each prefixed `plexus_`. Run both again after every update of the package. What Plexus needs from PHP, Laravel and the database is in [Installation](reference/installation.md).
 
 ## 2. Let someone open the dashboard
 
@@ -39,11 +39,11 @@ Gate::define('runPlexus', fn ($user = null) => app()->environment('local') || $u
 Gate::define('editPlexus', fn ($user = null) => app()->environment('local') || $user?->email === 'you@example.com');
 ```
 
-A gate you define decides in every environment, `local` included. So each of these lets everyone in while `APP_ENV` is `local`, and you can try the dashboard before your application has a sign-in. Anywhere else, only the address it names gets in. A gate that is not defined lets everyone in while the environment is `local`, and nobody anywhere else, so on a server this step is what opens the dashboard. The other gates, and whom each should be given to, are in [Who may open it](guides/dashboard.md#who-may-open-it).
+A gate you define decides in every environment, `local` included. These three let everyone in while `APP_ENV` is `local`, so you can try the dashboard before your application has a sign-in. Anywhere else, only the address they name gets in. A gate that is not defined lets everyone in while the environment is `local`, and nobody anywhere else, so on a server this step is what opens the dashboard. The other gates, and whom each should be given to, are in [Who may open it](guides/dashboard.md#who-may-open-it).
 
 ## 3. Bring in a flow
 
-Plexus ships one example flow, `examples/hello.json`. Import it and activate its version 1:
+Plexus ships two example flows. Start with `examples/hello.json`: import it and activate its version 1.
 
 <!-- sample: getting-started -->
 ```bash
@@ -72,9 +72,9 @@ Hello from Plexus.
 php artisan queue:work
 ```
 
-With the worker running, open `/plexus`, go to the Versions of the flow `hello`, and press "Run now" at the head of the box "How this flow is started". Type a text, press "Run now" in the dialog, and the page takes you to the run. A queue worker for a real application is set up as [A queue worker for Plexus](guides/background-runs.md#a-queue-worker-for-plexus) says.
+With the worker running, open `/plexus`, go to the Versions of the flow `hello`, and press "Run now" at the head of the box "How this flow is started". Type a text, press "Run now" in the dialog, and the page takes you to the run. [A queue worker for Plexus](guides/background-runs.md#a-queue-worker-for-plexus) says how to set up a worker for a real application.
 
-On a connection that plays a job inside the request that hands it over, such as `sync`, the dashboard refuses the run and says "Nothing can be run from here: this host's queue would play the run inside the request." The console is different: `plexus:run` needs no worker, as the command above showed, since it plays the run in its own process.
+On a connection that plays a job inside the request that hands it over, such as `sync`, the dashboard refuses the run and says "Nothing can be run from here: this host's queue would play the run inside the request." On the console `plexus:run` needs no worker, since it plays the run in its own process.
 
 **From code.** `Plexus::run()` runs the flow's active version in the process that calls it, as the console did:
 
@@ -98,7 +98,7 @@ Open "Runs" in the dashboard's head: every run of `hello` is there, newest first
 
 ![A run's page in the Plexus dashboard: what was asked and answered, the route on the graph from start through reply to answered, the table of its three steps, and what the reply step was given and returned.](images/run.png)
 
-The picture is a run from the repository's demo data, of a flow whose step `reply` is an agent. Your run of `hello` has two steps, `start` and `end`, and no tokens or cost; a trigger and an output record nothing as given, so each says "Nothing recorded." there and shows only what it returned. What a run stores is described in [What a run records](reference/run-records.md).
+The picture shows a run from the repository's demo data, of a flow whose step `reply` is an agent. Your run of `hello` has two steps, `start` and `end`, and no tokens or cost; a trigger and an output record nothing as given, so each says "Nothing recorded." there and shows only what it returned. What a run stores is described in [What a run records](reference/run-records.md).
 
 ## 6. Add a model
 
@@ -113,7 +113,7 @@ The flow `hello` calls no model. To give it one:
 php artisan plexus:run hello 2 --input="Hi"
 ```
 
-Version 2 cannot be activated yet. A version whose graph calls a model goes live only after an evaluation of that exact version has passed. An evaluation runs your own example questions, the flow's cases, against that version and checks the answers. Until one passes, `plexus:activate hello 2` refuses with "A version that calls a model needs a passed evaluation." and the version runs only as a draft. Write the flow's cases and evaluate the version as [Evaluating a flow](guides/evaluating.md) describes.
+Version 2 cannot be activated yet. A version whose graph calls a model goes live only after an evaluation of that exact version has passed. An evaluation runs your own example questions, the flow's cases, against that version and checks the answers. Until one passes, `plexus:activate hello 2` refuses with "A version that calls a model needs a passed evaluation." and the version runs only as a draft. [Evaluating a flow](guides/evaluating.md) describes how to write the cases and run the evaluation. For a finished set of cases, look in the second example flow, `examples/decide.json`.
 
 ## Next
 

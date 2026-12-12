@@ -1,10 +1,10 @@
 # The ideas
 
-This page names the parts a flow is made of, and the two rules the design follows. The first rule: the model decides and the graph acts. The second: an agent's instructions never change between calls. If you are new to Plexus, read this page before the others.
+This page names the parts a flow is made of and the two rules behind the design: the model decides and the graph acts, and an agent's instructions never change between calls. If you are new to Plexus, read it before the others.
 
 Plexus is a Laravel package for building AI agent flows as graphs of nodes. A node can be an agent with tools and documents, a classifier, a condition, a guard or a judge. A flow is stored as versioned data in your database. It runs inside your Laravel application, with no second server, on top of the official `laravel/ai` SDK.
 
-Plexus is not a library for writing one agent as a class, and not a visual workflow service you run beside your application: an agent is one node of a flow, and the flow runs inside your application.
+An agent library has you write an agent as a class. In Plexus an agent is one node of a flow. A visual workflow service runs beside your application. A Plexus flow runs inside your application.
 
 What Plexus does with a flow:
 
@@ -12,10 +12,10 @@ What Plexus does with a flow:
 - It stores each version of the flow, hashed.
 - It runs the flow in the process that calls it, or on the application's queue. A run can be started by a chat, a schedule or a webhook.
 - It records every step of a run, with what its node was given (the step's `input`).
-- It evaluates a version that calls a model, and activates the version that passed.
+- It evaluates a version that calls a model, and lets you activate the version that passed.
 - It exports a version to a file again.
 
-## The ideas
+## The parts of a flow
 
 A **flow** is a named thing you want done, such as answering a question in a chat or sorting an incoming request. It has a slug. A flow holds **versions**.
 
@@ -25,7 +25,7 @@ A **version** is one graph, together with:
 - its own copies of the skills its agents name (see [Skills](guides/skills.md));
 - the versions of the host components it relies on ([Extending](reference/extending.md#extending)).
 
-A version is immutable. Its graph, documents, skills, host components, hash, number and flow cannot change after it is stored; changing one raises an exception. Its hash is the SHA-256 of that content. So importing the same content twice gives the same version, whatever its note.
+A version is immutable. Its graph, documents, skills, host components, hash, number and flow cannot change after it is stored; changing one raises an exception. Its hash is the SHA-256 of that content, so importing the same content twice gives the same version, whatever its note.
 
 Where the nodes are drawn is not content. A version keeps it apart, as its `layout`, outside the hash. Importing the same content with the nodes moved updates the layout of the version it already is.
 
@@ -54,20 +54,20 @@ Nodes read the run through templates:
 
 A list or an object becomes JSON, and a missing value becomes an empty string.
 
-### Decide, then act
+## Decide, then act
 
-An agent that answers freely may say anything. What it says word for word cannot be guaranteed. Plexus is built around a different shape:
+An agent that answers freely may say anything, and you cannot guarantee its exact words. Plexus is built so that a flow can split the work:
 
 1. An agent node answers with a structured decision (a kind, a language, a text).
 2. A condition node routes on that decision.
-3. Whatever must be said word for word is said by an output node that holds fixed text, so the model never has the chance to rephrase it.
+3. Whatever must be said word for word is said by an output node that holds fixed text, so the model cannot rephrase it.
 
-The model decides, and the graph acts. The [worked example](a-worked-example.md) does exactly this: the model decides whether to answer or to decline, and the refusal is a fixed sentence in an output node.
+In the [worked example](a-worked-example.md) the model decides whether to answer or to decline, and the refusal is a fixed sentence in an output node.
 
-What a message is (its language, its intent, its kind) is decided the same way: by a model, in a step of its own. That step is the `classify` node. It chooses one label per class from the list you wrote, and its answer is checked against that list. Code then carries the decision out, by the port that the label names.
+What a message is (its language, its intent, its kind) is decided the same way, by a model in a step of its own, the `classify` node. It chooses one label per class from the list you wrote, and its answer is checked against that list. Code then carries the decision out, by the port that the label names.
 
 Plexus does not read what a message means with a keyword list, a count of letters or a regular expression. A `condition` acts on a value that an earlier node already put out, such as a decision's `kind` or a number. Its `matches` operator is for such values, not for working out what a user meant.
 
-### The cache rule
+## The cache rule
 
-An agent's instructions are the node's own `instructions`, followed by every document of the knowledge it names. They are the same on every call of a version: nothing of a run is ever put into them. The conversation history, the run's input and a judge's feedback travel as messages instead. So a provider that caches the start of a request can reuse the instructions on every call.
+An agent's instructions are the node's own `instructions`, followed by every document of the knowledge it names. They are the same on every call of a version, because nothing of a run is ever put into them. The conversation history, the run's input and a judge's feedback travel as messages instead, so a provider that caches the start of a request can reuse the instructions on every call.

@@ -4195,7 +4195,7 @@ class DocumentationTest extends TestCase
         $this->assertSame(1, preg_match($pattern, 'an n8n-style engine'));
 
         // Its neighbours are still told apart, by kind.
-        $this->assertStringContainsString('Plexus is not a library for writing one agent as a class', $this->page('docs/the-ideas.md'));
+        $this->assertStringContainsString('An agent library has you write an agent as a class. In Plexus an agent is one node of a flow. A visual workflow service runs beside your application. A Plexus flow runs inside your application.', $this->page('docs/the-ideas.md'));
     }
 
     public function test_the_front_page_says_whom_plexus_is_for_what_it_does_what_it_does_not_do_yet_and_who_does_not_need_it()
@@ -4268,12 +4268,12 @@ class DocumentationTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/^\*\*/m', $page);
 
         // Fails without: the fair word for the agent library, the export on the roadmap, the one tool shipped
-        $this->assertStringContainsString('For one agent that chats with your users, it, or `laravel/ai` alone, is the simpler choice.', $page);
-        $this->assertStringContainsString('An export of runs to such services is on the [roadmap](../ROADMAP.md).', $page);
-        $this->assertStringContainsString('it ships one tool, which reads a feed', $page);
+        $this->assertStringContainsString('If all you need is one agent that chats with your users, one of these, or `laravel/ai` alone, is simpler.', $page);
+        $this->assertStringContainsString('Exporting runs to such services is on the [roadmap](../ROADMAP.md).', $page);
+        $this->assertStringContainsString('Plexus ships one tool, which reads a feed; other tools are your application\'s own code.', $page);
         $this->assertStringNotContainsString('every run', $page);
         // Fails without: the limits said per caller or conversation, and nothing said of what another kind of tool costs a reader.
-        $this->assertStringContainsString('limits on how many runs one caller or one conversation may start', $page);
+        $this->assertStringContainsString('limits, checked before a run starts, on how many runs one caller or one conversation may start', $page);
         $this->assertStringNotContainsString('your data goes to it', $page);
 
         // Fails without: the page linked from the front page's answer to "Do you need it?" and from the index's Start
@@ -4314,8 +4314,8 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the owner's two rules for comments (2026-12-12), in CONTRIBUTING.md, after "Sending a change"
         $comments = $this->between('## Comments', "\n## ", 'CONTRIBUTING.md');
-        $this->assertStringContainsString('A comment does not tell the code\'s history', $comments);
-        $this->assertStringContainsString('A docblock is written only where the name and the types do not say it, in three lines at most.', $comments);
+        $this->assertStringContainsString('Do not write the code\'s history in a comment', $comments);
+        $this->assertStringContainsString('Write a docblock only where the name and the types do not say it, in three lines at most.', $comments);
         $this->assertLessThan(strpos($this->page('CONTRIBUTING.md'), '## Comments'), strpos($this->page('CONTRIBUTING.md'), '## Sending a change'));
     }
 
@@ -4365,7 +4365,7 @@ class DocumentationTest extends TestCase
 
         $samples = $this->markedIn('sample', ['README.md' => $this->page('README.md')]);
         $this->assertStringContainsString("\n// 1. app/Providers/AppServiceProvider.php: who may open the dashboard\n", $samples['quick-start-gate'][1]);
-        $this->assertStringStartsWith("# 2. bring in the example flow that ships with the package\nphp artisan plexus:import ", $samples['quick-start'][1]);
+        $this->assertStringStartsWith("# 2. bring in an example flow that ships with the package\nphp artisan plexus:import ", $samples['quick-start'][1]);
         $this->assertStringContainsString("\n\n# 3. run it from the console\nphp artisan plexus:run hello ", $samples['quick-start'][1]);
         $this->assertStringContainsString(");\n```\n\n<!-- sample: quick-start -->\n```bash\n# 2. ", $quick);
 
@@ -4408,9 +4408,14 @@ class DocumentationTest extends TestCase
         $this->assertSame(1, substr_count($bring, 'the one the flow runs'));
         $this->assertStringContainsString('It calls no model, so it needs no key, and may be activated at once, without an evaluation.', $bring);
 
+        // Fails without: the page counting the example flows the package ships, hello first.
+        $this->assertCount(2, glob(__DIR__.'/../../examples/*.json'));
+        $this->assertStringContainsString('Plexus ships two example flows. Start with `examples/hello.json`', $bring);
+        $this->assertStringContainsString('For a finished set of cases, look in the second example flow, `examples/decide.json`.', $page);
+
         // Step 1 says what P2 says of it and the page did not.
         $install = $this->between('## 1. Install', "\n## ", 'docs/getting-started.md');
-        $this->assertStringContainsString('The service provider and the `Plexus` facade are found by themselves.', $install);
+        $this->assertStringContainsString('Laravel finds the service provider and the `Plexus` facade by itself.', $install);
         $this->assertStringContainsString('Run both again after every update of the package.', $install);
         $discovered = json_decode(file_get_contents(__DIR__.'/../../composer.json'), true)['extra']['laravel'];
         $this->assertNotEmpty($discovered['providers']);
@@ -4634,7 +4639,7 @@ class DocumentationTest extends TestCase
         // Fails without: the sentence under the picture saying it comes from the package's demo data (a reader has no "demo"), and naming the two steps of the reader's own run, which the picture's table of steps does not show (docs/getting-started.md)
         $read = $this->between('## 5. Read the run', "\n## ", 'docs/getting-started.md');
 
-        $this->assertStringContainsString("](images/run.png)\n\nThe picture is a run from the repository's demo data, of a flow whose step `reply` is an agent. Your run of `hello` has two steps, `start` and `end`, and no tokens or cost; a trigger and an output record nothing as given, so each says \"Nothing recorded.\" there and shows only what it returned. What a run stores", $read);
+        $this->assertStringContainsString("](images/run.png)\n\nThe picture shows a run from the repository's demo data, of a flow whose step `reply` is an agent. Your run of `hello` has two steps, `start` and `end`, and no tokens or cost; a trigger and an output record nothing as given, so each says \"Nothing recorded.\" there and shows only what it returned. What a run stores", $read);
         // The sentence is the page's own, and the front page promises of this run only what it shows.
         $this->assertStringContainsString("'Nothing recorded.'", file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Run.vue'));
         $this->assertStringContainsString('a trigger and an output store null', $this->page('docs/reference/run-records.md'));

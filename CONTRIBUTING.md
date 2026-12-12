@@ -46,6 +46,6 @@ Work on a branch of your own. Write the test first and see it fail for the reaso
 
 ## Comments
 
-A comment does not tell the code's history: no "before", "used to", dates or the numbers of tasks and issues. Git and `CHANGELOG.md` hold that.
+Do not write the code's history in a comment: no "before", no "used to", no dates, no task or issue numbers. That belongs in Git and `CHANGELOG.md`.
 
-A docblock is written only where the name and the types do not say it, in three lines at most. A longer explanation belongs on a page of `docs/`, and the comment links to it.
+Write a docblock only where the name and the types do not say it, in three lines at most. Put a longer explanation on a page of `docs/` and link to it from the comment.

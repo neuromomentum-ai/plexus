@@ -4653,4 +4653,23 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('and its run is under Runs, with its two steps and what each returned.', $this->between('## Quick start', "\n## "));
         $this->assertStringNotContainsString("the demo's flow", $read);
     }
+
+    public function test_the_roadmap_plans_one_page_of_every_schedule_after_v0_4_0()
+    {
+        $next = $this->between('## Next', '### v0.5.0: ', 'ROADMAP.md');
+
+        // Fails without: the version's own heading, first under Next, since it is built right after v0.4.0.
+        $this->assertStringStartsWith("## Next\n\n### v0.4.1: Every schedule on one page\n", $next);
+        // Fails without: the list of every flow's times, and where a time is still set.
+        $this->assertStringContainsString('- **A Schedules page in the dashboard.** It is planned as one list of every flow\'s times:', $next);
+        $this->assertStringContainsString('Today each flow\'s page shows that flow\'s times alone. You will still add and change a time there, and the list is to link to it.', $next);
+        // Fails without: the record of the minute the command ran, and what the dashboard can say today, as the schedules' page has it.
+        $this->assertStringContainsString('- **A sign that the scheduler runs.** `php artisan plexus:schedule` is planned to record each minute it runs', $next);
+        $this->assertStringContainsString('Today the dashboard cannot see whether the scheduler runs.', $next);
+        // Fails without: the schedules' page saying the same of today, so that the roadmap's "Today" is changed with it.
+        $this->assertStringContainsString('It cannot see the tick itself.', $this->page('docs/guides/schedules.md'));
+        $this->assertStringContainsString('a heartbeat written by `plexus:schedule` would close this; it is not written', $this->page('docs/guides/schedules.md'));
+        // Fails without: what the page leaves out, so that nobody reads it as a list of the host's own scheduler.
+        $this->assertStringContainsString('The page is planned to list only the times Plexus keeps. The other lines of your application\'s scheduler stay where `php artisan schedule:list` shows them.', $next);
+    }
 }

@@ -3,6 +3,9 @@ contact_links:
   - name: Documentation
     url: https://github.com/neuromomentum-ai/plexus/tree/main/docs
     about: Read the documentation before opening an issue.
+  - name: Ask a question
+    url: https://github.com/neuromomentum-ai/plexus/discussions/categories/q-a
+    about: Ask how something works, or for help with a flow.
   - name: Report a vulnerability
     url: https://github.com/neuromomentum-ai/plexus/security/advisories/new
     about: Report a security problem privately. Do not open a public issue for it.

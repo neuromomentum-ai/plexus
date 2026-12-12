@@ -4640,15 +4640,16 @@ class DocumentationTest extends TestCase
 
     public function test_the_front_page_says_whom_plexus_is_for_what_it_does_what_it_does_not_do_yet_and_who_does_not_need_it()
     {
-        // Fails without: the short opening above the picture: whom it is for, where it sits beside `laravel/ai`, why it was made (README.md)
-        $top = $this->between('[![MIT license]', '![A version of the flow decide');
+        // Fails without: the banner under the badges, and the short opening after it: whom it is for, where it sits beside `laravel/ai`, why it was made (README.md)
+        $this->assertMatchesRegularExpression('/\]\(LICENSE\)\n\n!\[Plexus: [^\]]+\]\(docs\/images\/banner\.png\)\n\nPlexus helps /', $this->page('README.md'));
+        $top = $this->between('](docs/images/banner.png)', 'The picture above shows a flow');
         $this->assertStringContainsString("\n\nPlexus helps you add AI to the Laravel application you already have, without first building a stack around it. That could be an assistant that answers from your documents, or something that sorts incoming requests.", $top);
         $this->assertStringContainsString('The official `laravel/ai` SDK makes the call to a model.', $top);
-        // Under 150 words before the picture, badges and title aside.
+        // Under 150 words before the walk through the picture.
         $this->assertLessThan(150, str_word_count(substr($top, strpos($top, "\n\n"))));
 
-        // Fails without: the walk through the picture under it, which shows the decide-then-act shape instead of listing it.
-        $this->assertStringContainsString('A refusal goes out through `declined`, which always uses the same fixed words', $this->between('![A version of the flow decide', '## What it does'));
+        // Fails without: the walk through the picture, which shows the decide-then-act shape instead of listing it.
+        $this->assertStringContainsString('A refusal goes out through `declined`, which always uses the same fixed words', $this->between('The picture above shows a flow on the dashboard\'s canvas.', '## What it does'));
 
         // Fails without: "evaluation" said in the reader's words where it first appears, and the gate as Version::activate() keeps it, for a version that calls a model only (README.md)
         $does = $this->between('## What it does', '## What it does not do yet');

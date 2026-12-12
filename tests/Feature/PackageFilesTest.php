@@ -91,4 +91,21 @@ class PackageFilesTest extends TestCase
             $this->assertStringContainsString($field, $form);
         }
     }
+
+    // Fails without: CODE_OF_CONDUCT.md with a contact in place of the template's placeholder.
+    public function test_the_code_of_conduct_names_a_contact(): void
+    {
+        $conduct = $this->read('CODE_OF_CONDUCT.md');
+
+        $this->assertStringContainsString('gediminas@neuromomentum.biz', $conduct);
+        $this->assertStringNotContainsString('[INSERT', $conduct);
+    }
+
+    // Fails without: the link to the discussions in .github/ISSUE_TEMPLATE/config.yml.
+    public function test_the_issue_chooser_sends_a_question_to_the_discussions(): void
+    {
+        $config = $this->read('.github/ISSUE_TEMPLATE/config.yml');
+
+        $this->assertStringContainsString(self::REPOSITORY.'/discussions/categories/q-a', $config);
+    }
 }

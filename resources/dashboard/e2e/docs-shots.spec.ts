@@ -4,10 +4,9 @@ import { expect, test, type Page } from '@playwright/test'
 // The viewport is 1440 x 900; run.png is the whole page, taller than that, waiting.png ends under the box it shows, and
 // schedules.png is the clip of one box.
 // It is not part of `make ui-e2e`: the project `docs-shots` of playwright.config.ts exists only when DOCS_SHOTS is set,
-// which `make docs-shots` does. It writes no row of the demo: the pages are only read, but the canvas sends a layout save
-// of its own when it is opened ("Layout saved."), which is the one write a picture can make. Two pictures, flows.png and
-// evaluation.png, print the time the demo was seeded, so they differ from one demo to the next: take all eight in one run,
-// so that their times agree. Animations are disabled, and every picture waits for a heading of its page, then for the
+// which `make docs-shots` does. It writes no row of the demo: the pages are only read. The front page's banner.png is
+// drawn by hand and not taken here. Two pictures, flows.png and evaluation.png, print the time the demo was seeded, so
+// they differ from one demo to the next: take all seven in one run, so that their times agree. Animations are disabled, and every picture waits for a heading of its page, then for the
 // network to be idle, before it is taken. The pictures are re-taken by hand when the dashboard changes.
 // Relative on purpose: tsconfig has no node types, so no node:path here. Playwright resolves a relative `path` against the
 // process's working directory, which is resources/dashboard (/package/resources/dashboard in the browser service, and in CI).
@@ -22,27 +21,7 @@ async function shoot(page: Page, url: string, heading: string | RegExp, file: st
   await page.screenshot({ path: `${DIR}/${file}`, animations: 'disabled', caret: 'hide' })
 }
 
-// The front page's picture, a version of the flow `decide` (a trigger, an agent, a condition and more) on its canvas,
-// and Getting started's, the page of a run with its steps.
-test.describe('the canvas, at two pixels to one', () => {
-  // At fit view the canvas is drawn at about 63%, so at one pixel to a CSS pixel its labels are about 8 px high and its
-  // type labels faint. Two pixels to one keep the same layout and make them sharp; the picture stays under 300 KB.
-  test.use({ deviceScaleFactor: 2 })
-
-  test('canvas.png', async ({ page }) => {
-    // The drawing alone is taken, so that GitHub shows it at its own width and not scaled down with the page around it;
-    // the whole graph is in it (at 100% its ends are cut), with the node `decide` selected: the trigger's inspector would
-    // show an empty box and a button that deletes.
-    await page.goto('/plexus/flows/decide/versions/1')
-    await expect(page.locator('.vue-flow__node').first()).toBeVisible()
-    await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view' }).click()
-    await page.locator('.vue-flow__node[data-id="decide"]').click()
-    await page.waitForLoadState('networkidle')
-    await page.getByLabel('The drawing', { exact: true }).screenshot({ path: `${DIR}/canvas.png`, animations: 'disabled', caret: 'hide' })
-  })
-})
-
-// A run of the flow `assistant` that no evaluation played: a chat that was answered normally, in three steps, the trigger's first. The whole page
+// The front page's and Getting started's: a run of the flow `assistant` that no evaluation played: a chat that was answered normally, in three steps, the trigger's first. The whole page
 // is taken, so that the steps' table is in the picture.
 test('run.png', async ({ page }) => {
   await page.goto('/plexus/runs')

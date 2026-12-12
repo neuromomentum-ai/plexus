@@ -98,11 +98,9 @@ class Prune extends Command
     }
 
     /**
-     * Closes, with the run's ending, the step a run taken on after a wait and closed as abandoned left open at its
-     * latest wait (a step already completed is left as it is), then clears that wait's snapshot: the step first, since
-     * it reads its time from the snapshot, so a failed run holds no open step. A run with no wait is left as it is. A
-     * wait that cannot be read, or a snapshot that cannot be cleared, is reported: the run has ended, and its event is
-     * still to be raised.
+     * Closes, with the run's ending, the step left open at the latest wait of a run taken on after a wait,
+     * then clears that wait's snapshot, the step first since it reads its time from the snapshot.
+     * A wait or snapshot that cannot be handled is reported; the run has ended and its event is still raised.
      */
     private function closeWaitingStep(Run $run): void
     {
@@ -161,11 +159,9 @@ class Prune extends Command
     }
 
     /**
-     * Deletes the runs older than the line with their steps, waits and messages; returns the messages deleted with them.
-     * A run that waits is kept at any age, one taken on after a wait goes only once that too is older than the line,
-     * and one stopped (only a run that waits is stopped) only once its stop, its finished_at, is: the stop writes it on
-     * the run's own row, in the transaction that ends the run, where the wait's answered_at is an answer's time when
-     * the run was stopped after an answer.
+     * Deletes the runs older than the line with their steps, waits and messages; returns the messages deleted.
+     * A run that waits is kept at any age; one taken on after a wait goes once that is older too, a stopped
+     * run once its finished_at is (the stop writes it in the transaction that ends the run).
      */
     private function deleteRuns(CarbonInterface $line): int
     {

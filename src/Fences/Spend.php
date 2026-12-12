@@ -21,18 +21,9 @@ final class Spend
     private const PLAY_HOURS = 24;
 
     /**
-     * US dollars spent by the flow's steps that started at or after $from, an evaluation's runs apart: each step counts
-     * to the day and the month it started in, so a run that crosses midnight counts each side to its own day, and a run
-     * that waits counts each step after the wait to the day that step started; what the node it waited at spends as it
-     * goes on is added to that node's step, so it counts to the day that step started, before the wait. It sums steps,
-     * not runs: a run that died while running never wrote its own total, but its steps kept what they spent. A step
-     * with no cost adds nothing; {@see partial()} says whether one of them called a model that had no price.
-     *
-     * It is one statement. Where the waits' migration has run, the steps of the runs taken on after a wait are found
-     * by a subquery on plexus_waits in it; where it has not, the statement names only the steps and the runs.
-     *
-     * $from may be in any zone; it is bound in the application's own, because that is the zone the
-     * started_at values were written in and a bound Carbon is formatted without conversion.
+     * US dollars spent by the flow's steps from $from on, an evaluation's runs apart. A step counts to the day
+     * it started in, so a run that crosses midnight or waits is split by day. Steps are summed, not runs.
+     * {@see partial()} says if a step called an unpriced model. $from is bound in the application's zone.
      */
     public static function of(Flow $flow, CarbonInterface $from): float
     {

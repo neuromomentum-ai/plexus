@@ -411,10 +411,9 @@ class Plexus
     }
 
     /**
-     * The waits still open, of the flow named or of all, each with its run, in the order they were stored: what a
-     * host lists for someone to answer. A wait closed by an answer, a stop, the limit or the time is not among them.
-     * Each has a `kind`: `person` (until its `due_at`) or `time` (the time it waits for); only a person's wait can be
-     * answered, and a run waiting for a time can be stopped. On a database the waits' migration has not reached, none.
+     * The waits still open, of the flow named or of all, each with its run, in the order stored. `kind` is `person`
+     * (until its `due_at`) or `time`; only a person's wait can be answered, and a run waiting for a time can be
+     * stopped. None on a database the waits' migration has not reached.
      *
      * @return Collection<int, Wait>
      *
@@ -426,15 +425,9 @@ class Plexus
     }
 
     /**
-     * Answers a wait for a person, yes or no, as $by (a name, trimmed; blanks alone are refused), with a note of at
-     * most 2000 characters once trimmed, which a no must have. The first answer wins: it is stored, and the job that
-     * takes the run on goes to the application's queue (the one `plexus.queue.connection` names) once the transaction
-     * the call is made in has committed, so the run never goes on inside this call; the run is returned as it stands,
-     * still `waiting`. The same answer given again returns the run and queues nothing; another answer, or one given
-     * after a stop, the limit or the time closed the wait, throws WaitAnswered, which says what closed it, who and
-     * when. The limit is applied by `plexus:schedule`: until a tick closes the wait, an answer is still taken. Where no
-     * queue plays jobs later (the sync driver) the answer is stored and nothing is queued; a job that cannot be handed
-     * to the queue is reported, and the answer kept.
+     * Answers a person's wait, yes or no, as $by, with a note, which a no must have. The first answer wins: the same
+     * one again queues nothing, another throws WaitAnswered. Its job goes to the queue once the caller's transaction
+     * has committed; the run is returned as it stands, `waiting` until a job takes it on. See docs/guides/waiting.md.
      *
      * @throws \InvalidArgumentException for a wait that is not a person's, no name, a note too long, or a no
      *                                   without a note, before anything is stored; WaitAnswered when another answer
@@ -449,15 +442,9 @@ class Plexus
     }
 
     /**
-     * Stops a run that waits, as $by (a name, trimmed; blanks alone are refused), with a note of at most 2000
-     * characters once trimmed: the run fails with the failure `stopped` and the error "The run was stopped by
-     * {name}.", its open wait is closed `stopped`, and RunEnded is raised once the transaction the call is made in has
-     * committed. A run whose wait was answered, or closed by its limit or its time, and not yet taken on by a job (no
-     * queue has played the job yet, or none plays it) is stopped too: its wait keeps that answer, and the note is not
-     * kept. A stop and an answer given at one moment take effect once: the one that comes second to the open wait
-     * throws WaitAnswered; and of a stop and the job that takes the run on, the second finds the run no longer waiting:
-     * a job after the stop takes nothing, and a stop after the job is refused. Nothing is queued. The run is returned
-     * as it was ended.
+     * Stops a run that waits, as $by, with a note: it fails as `stopped`; RunEnded is raised once the caller's
+     * transaction has committed. One answered and not yet taken on can be stopped too: its wait keeps the answer, not
+     * the note. A stop too late throws WaitAnswered or InvalidArgumentException. See docs/guides/background-runs.md.
      *
      * @throws \InvalidArgumentException for a run that does not wait, no name, or a note too long, before anything
      *                                   is stored; WaitAnswered when its wait was stopped or taken on by a job

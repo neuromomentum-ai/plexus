@@ -4640,15 +4640,16 @@ class DocumentationTest extends TestCase
 
     public function test_the_front_page_says_whom_plexus_is_for_what_it_does_what_it_does_not_do_yet_and_who_does_not_need_it()
     {
-        // Fails without: the short opening above the picture: whom it is for, where it sits beside `laravel/ai`, why it was made (README.md)
-        $top = $this->between('[![MIT license]', '![A version of the flow decide');
+        // Fails without: the banner under the badges, and the short opening after it: whom it is for, where it sits beside `laravel/ai`, why it was made (README.md)
+        $this->assertMatchesRegularExpression('/\]\(LICENSE\)\n\n!\[Plexus: [^\]]+\]\(docs\/images\/banner\.png\)\n\nPlexus helps /', $this->page('README.md'));
+        $top = $this->between('](docs/images/banner.png)', 'The picture above shows a flow');
         $this->assertStringContainsString("\n\nPlexus helps you add AI to the Laravel application you already have, without first building a stack around it. That could be an assistant that answers from your documents, or something that sorts incoming requests.", $top);
         $this->assertStringContainsString('The official `laravel/ai` SDK makes the call to a model.', $top);
-        // Under 150 words before the picture, badges and title aside.
+        // Under 150 words before the walk through the picture.
         $this->assertLessThan(150, str_word_count(substr($top, strpos($top, "\n\n"))));
 
-        // Fails without: the walk through the picture under it, which shows the decide-then-act shape instead of listing it.
-        $this->assertStringContainsString('A refusal goes out through `declined`, which always uses the same fixed words', $this->between('![A version of the flow decide', '## What it does'));
+        // Fails without: the walk through the picture, which shows the decide-then-act shape instead of listing it.
+        $this->assertStringContainsString('A refusal goes out through `declined`, which always uses the same fixed words', $this->between('The picture above shows a flow on the dashboard\'s canvas.', '## What it does'));
 
         // Fails without: "evaluation" said in the reader's words where it first appears, and the gate as Version::activate() keeps it, for a version that calls a model only (README.md)
         $does = $this->between('## What it does', '## What it does not do yet');
@@ -5093,9 +5094,13 @@ class DocumentationTest extends TestCase
 
         // Fails without: the version's own heading, first under Next, since it is built right after v0.4.0.
         $this->assertStringStartsWith("## Next\n\n### v0.4.1: Every schedule on one page\n", $next);
-        // Fails without: the list of every flow's times, and where a time is still set.
+        // Fails without: the list of every flow's times.
         $this->assertStringContainsString('- **A Schedules page in the dashboard.** It is planned as one list of every flow\'s times:', $next);
-        $this->assertStringContainsString('Today each flow\'s page shows that flow\'s times alone. You will still add and change a time there, and the list is to link to it.', $next);
+        $this->assertStringContainsString('Today each flow\'s page shows that flow\'s times alone.', $next);
+        // Fails without: where a time is set: on the page itself, for a flow a schedule starts, the flow's page keeping its box.
+        $this->assertStringContainsString('- **Times set on that page.** For a flow that starts at a schedule trigger, you are to add a time there, and to change one, switch it on or off, or delete it, with the form a flow\'s page has today.', $next);
+        $this->assertStringContainsString('A flow\'s page keeps its own box, and both write the same setting.', $next);
+        $this->assertStringNotContainsString('You will still add and change a time there', $next);
         // Fails without: the record of the minute the command ran, and what the dashboard can say today, as the schedules' page has it.
         $this->assertStringContainsString('- **A sign that the scheduler runs.** `php artisan plexus:schedule` is planned to record each minute it runs', $next);
         $this->assertStringContainsString('Today the dashboard cannot see whether the scheduler runs.', $next);
@@ -5104,5 +5109,9 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('a heartbeat written by `plexus:schedule` would close this; it is not written', $this->page('docs/guides/schedules.md'));
         // Fails without: what the page leaves out, so that nobody reads it as a list of the host's own scheduler.
         $this->assertStringContainsString('The page is planned to list only the times Plexus keeps. The other lines of your application\'s scheduler stay where `php artisan schedule:list` shows them.', $next);
+        // Fails without: where a waiting run is listed, and a run started once as a release of its own.
+        $this->assertStringContainsString('A run that waits on a delay (v0.4.0) is not planned for this page: the Runs page lists what waits.', $next);
+        $this->assertStringContainsString('A run started once, at a day and hour you set, is planned as a release of its own after this one.', $next);
+        $this->assertStringNotContainsString('is still open', $next);
     }
 }

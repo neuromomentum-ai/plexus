@@ -7,13 +7,13 @@
 [![Laravel 12 or 13](https://img.shields.io/badge/Laravel-12%20%7C%2013-FF2D20)](https://laravel.com)
 [![MIT license](https://img.shields.io/packagist/l/neuromomentum/plexus)](LICENSE)
 
+![Plexus: visual AI agent flows for Laravel, installed with composer require neuromomentum/plexus. Below, the flow decide on the dashboard's canvas: a chat trigger, the agent decide, the condition route, and the two outputs answered and declined.](docs/images/banner.png)
+
 Plexus helps you add AI to the Laravel application you already have, without first building a stack around it. That could be an assistant that answers from your documents, or something that sorts incoming requests. The official `laravel/ai` SDK makes the call to a model. Plexus adds what you need around those calls: a flow you can see, a test on your own examples before it goes live, limits on what it may spend, and a record of what each run did.
 
 We built it for our own Laravel site, where it runs the site's assistant and collects news from RSS feeds in production. It is still young (version 0.x).
 
-![A version of the flow decide on the dashboard's canvas: a chat trigger, the agent decide, the condition route, and the two outputs answered and declined.](docs/images/canvas.png)
-
-This is a flow on the dashboard's canvas. A question comes in at `start`, the agent `decide` chooses whether to answer it, and the condition `route` follows that choice. An answer goes out through `answered`. A refusal goes out through `declined`, which always uses the same fixed words, so the model cannot rephrase it.
+The picture above shows a flow on the dashboard's canvas. A question comes in at `start`, the agent `decide` chooses whether to answer it, and the condition `route` follows that choice. An answer goes out through `answered`. A refusal goes out through `declined`, which always uses the same fixed words, so the model cannot rephrase it.
 
 ## What it does
 

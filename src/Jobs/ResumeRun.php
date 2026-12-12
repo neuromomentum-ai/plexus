@@ -9,19 +9,9 @@ use Illuminate\Queue\InteractsWithQueue;
 use NeuroMomentum\Plexus\Queued\WaitingRuns;
 
 /**
- * Takes a run on once its wait is answered, and plays it on. It holds two integers, not a model: the wait and its run
- * are read afresh when it runs.
- *
- * What makes one taker of a wait the only one is the conditional write a job makes on the wait and on its run before it
- * plays, never the queue: no unique lock, no cache, no middleware, no retry. A copy of a job, or a job of a wait whose
- * run has waited again since, takes nothing and raises nothing.
- *
- * failed() closes the run as abandoned when the queue gives the job up, and the step the run left open at its wait
- * with it, only when the wait was taken on and is still the run's latest: a run that still waits is left for the sweep,
- * and a late job of an earlier round leaves the round that plays alone. A copy of the job for the same wait, given up
- * after the other copy took the run on, cannot be told from it: the run is then closed once, as abandoned, while that
- * copy plays, which stores nothing of its ending and raises nothing; its steps are kept, as with RunQueued when the
- * queue's retry_after is shorter than the job's timeout.
+ * Takes a run on once its wait is answered, and plays it on. A conditional write on the wait and its run lets one copy
+ * take it, so a second delivery takes nothing. failed() closes the run as abandoned only for a wait taken on and still
+ * the run's latest; with retry_after below the timeout the playing copy then stores no ending.
  */
 class ResumeRun implements ShouldQueue
 {

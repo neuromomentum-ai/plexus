@@ -12,7 +12,7 @@ test:
 # A copy of all the suite reads, under the container's /tmp, and the shell moved into it: vendor/ and composer.lock are
 # not in it, so an install there leaves them as they are. $(1) names the copy.
 copy = rm -rf /tmp/$(1) && mkdir /tmp/$(1) \
-		&& cp -r composer.json phpunit.xml README.md .gitattributes SECURITY.md CHANGELOG.md CONTRIBUTING.md ROADMAP.md LICENSE THIRD-PARTY-NOTICES.md Makefile docker-compose.yml .docker .github config database dist docs examples routes src tests workbench /tmp/$(1)/ && mkdir -p /tmp/$(1)/resources/dashboard && cp -r resources/views resources/models /tmp/$(1)/resources/ && cp -r resources/dashboard/src resources/dashboard/playwright.config.ts resources/dashboard/package.json resources/dashboard/package-lock.json /tmp/$(1)/resources/dashboard/ && cd /tmp/$(1)
+		&& cp -r composer.json phpunit.xml README.md .gitattributes SECURITY.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md ROADMAP.md LICENSE THIRD-PARTY-NOTICES.md Makefile docker-compose.yml .docker .github config database dist docs examples routes src tests workbench /tmp/$(1)/ && mkdir -p /tmp/$(1)/resources/dashboard && cp -r resources/views resources/models /tmp/$(1)/resources/ && cp -r resources/dashboard/src resources/dashboard/playwright.config.ts resources/dashboard/package.json resources/dashboard/package-lock.json /tmp/$(1)/resources/dashboard/ && cd /tmp/$(1)
 
 # The suite against Laravel 12 (Testbench 10), in a copy under the container's /tmp: vendor/ and composer.lock stay as they are.
 test-l12:

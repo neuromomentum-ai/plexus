@@ -21,6 +21,13 @@ Its design plans this: a run your application starts and waits for in the same c
 
 ## Next
 
+### v0.4.1: Every schedule on one page
+
+- **A Schedules page in the dashboard.** It is planned as one list of every flow's times: the flow, the time's name, when it runs (in words, with its timezone), whether it is on, its last run and how that ended, and its next time. Today each flow's page shows that flow's times alone. You will still add and change a time there, and the list is to link to it.
+- **A sign that the scheduler runs.** `php artisan plexus:schedule` is planned to record each minute it runs, so that the page can say when it last did. Today the dashboard cannot see whether the scheduler runs. What it shows is a time that came and started no run, so a stopped scheduler is noticed only after a time is missed.
+
+The page is planned to list only the times Plexus keeps. The other lines of your application's scheduler stay where `php artisan schedule:list` shows them. Whether a run that waits on a delay (v0.4.0) belongs on the same page is still open; it will be decided when v0.4.1 is designed.
+
 ### v0.5.0: Flows start flows
 
 - **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences are to apply. Which version of the called flow runs, and how the evaluation gate covers it, are still open; both will be decided when v0.5.0 is designed.

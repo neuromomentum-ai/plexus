@@ -4327,6 +4327,34 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- Documentation: the README says whom Plexus is for, what it does, what it does not do yet and who does not need it;', $this->page('CHANGELOG.md'));
     }
 
+    public function test_the_quick_start_shows_the_gate_with_the_example_that_calls_a_model()
+    {
+        // Fails without: the quick start's step 4, which imports examples/decide.json and asks to activate it (README.md)
+        $samples = $this->markedIn('sample', ['README.md' => $this->page('README.md')]);
+        $this->assertSame('bash', $samples['quick-start-gate-refused'][0] ?? null);
+        $this->assertSame(
+            "# 4. a flow that calls a model cannot go live untested\nphp artisan plexus:import vendor/neuromomentum/plexus/examples/decide.json\nphp artisan plexus:activate decide 1",
+            $samples['quick-start-gate-refused'][1],
+        );
+        $this->assertFileExists(__DIR__.'/../../examples/decide.json');
+
+        // Fails without: the refusal quoted as Version::whyNotActivatableAsStoredWith() says it, and the way through with a key.
+        $quick = $this->between('## Quick start', "\n## ");
+        $refusal = 'A version that calls a model needs a passed evaluation.';
+        $this->assertStringContainsString("'{$refusal}'", (string) file_get_contents(__DIR__.'/../../src/Models/Version.php'));
+        $this->assertStringContainsString("The second command refuses with \"{$refusal}\" Nothing is called and no key is needed for it.", $quick);
+        // Fails without: what a reader with a key meets: which provider's key, the question before it spends, how much it runs, and a gate that may fail.
+        $this->assertStringContainsString('put a key for `laravel/ai`\'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env` and run `php artisan plexus:eval decide 1`.', $quick);
+        $this->assertSame('openai', (require __DIR__.'/../../vendor/laravel/ai/config/ai.php')['default'] ?? null);
+        $example = json_decode((string) file_get_contents(__DIR__.'/../../examples/decide.json'), true);
+        $this->assertSame([3, 4], [$example['cases']['runs'], count($example['cases']['cases'])]);
+        $this->assertStringContainsString('It shows an estimate and asks before it spends: each of the four example questions, the flow\'s cases, is run three times.', $quick);
+        $this->assertStringContainsString('If the evaluation passes, `plexus:activate decide 1` goes through; if not, version 1 stays a draft.', $quick);
+
+        // Fails without: the changelog's line for the shipped example (CHANGELOG.md)
+        $this->assertStringContainsString('- `examples/decide.json` ships with the package:', $this->between('## [Unreleased]', '## [0.3.2]', 'CHANGELOG.md'));
+    }
+
     public function test_the_front_pages_quick_start_is_three_numbered_steps_under_one_sentence()
     {
         // Fails without: the quick start as mockup P1 shapes it: the sentence that says no key is needed, then the three numbered steps with no prose between its two blocks (README.md)

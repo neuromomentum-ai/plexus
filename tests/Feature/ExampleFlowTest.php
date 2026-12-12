@@ -3,8 +3,11 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use NeuroMomentum\Plexus\Agents\Caller;
+use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class ExampleFlowTest extends TestCase
@@ -62,5 +65,41 @@ class ExampleFlowTest extends TestCase
         $this->artisan('plexus:import', ['file' => $this->file()])->assertExitCode(0);
 
         $this->assertNull(Flow::where('slug', 'hello')->first()->versions()->where('number', 1)->first()->whyNotActivatable());
+    }
+
+    private function gate(): string
+    {
+        return __DIR__.'/../../examples/decide.json';
+    }
+
+    // Fails without: examples/decide.json (the quick start's step 4 imports it from vendor/neuromomentum/plexus/examples).
+    public function test_the_gate_example_imports_on_its_own_and_its_activation_is_refused_without_a_key_or_a_call()
+    {
+        // A caller with no answer: any model call would throw, and none is recorded.
+        $caller = new FakeCaller;
+        $this->app->instance(Caller::class, $caller);
+
+        $this->artisan('plexus:import', ['file' => $this->gate()])->assertExitCode(0);
+        $this->artisan('plexus:activate', ['flow' => 'decide', 'version' => 1])
+            ->expectsOutputToContain('A version that calls a model needs a passed evaluation.')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $caller->specs);
+        $flow = Flow::where('slug', 'decide')->first();
+        $this->assertNull($flow->active_version_id);
+        // Its cases come with it and read as a set, so that with a key `plexus:eval decide 1` has four to play.
+        $this->assertCount(4, $flow->caseSet($this->app->make(Registry::class))->cases());
+    }
+
+    // Fails without: the example being the worked example's flow and its cases, so the pages and the file stay one flow.
+    public function test_the_gate_example_is_the_worked_examples_flow_with_its_cases()
+    {
+        $example = json_decode(file_get_contents($this->gate()), true);
+        $flow = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true);
+        $cases = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.cases.json'), true);
+
+        $this->assertSame($flow['flow'], $example['flow']);
+        $this->assertSame($flow['version'], $example['version']);
+        $this->assertSame($cases, $example['cases']);
     }
 }

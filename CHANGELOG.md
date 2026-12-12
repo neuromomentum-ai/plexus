@@ -7,6 +7,7 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 ## [Unreleased]
 
 - Documentation: the README says whom Plexus is for, what it does, what it does not do yet and who does not need it; a new page, [Why Plexus](docs/why-plexus.md), says why it was built and how it sits beside tools you may already have; Getting started, The ideas and A worked example say the same in plainer words. The README no longer says the fences stand in front of every run: an evaluation's plays do not ask them.
+- `examples/decide.json` ships with the package: a flow that calls a model, with its example questions (cases). The README's quick start gains a step 4 that imports it and shows `plexus:activate` refusing it until an evaluation has passed, which needs no key and calls no model.
 
 ## [0.3.2] - 2026-12-11
 

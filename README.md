@@ -90,6 +90,17 @@ The last command prints `Hello from Plexus.`. Open `/plexus` in your browser: th
 
 The picture is a run from the repository's demo data, of a flow whose step `reply` is an agent. A run of `hello` has two steps, `start` and `end`, and calls no model.
 
+<!-- sample: quick-start-gate-refused -->
+```bash
+# 4. a flow that calls a model cannot go live untested
+php artisan plexus:import vendor/neuromomentum/plexus/examples/decide.json
+php artisan plexus:activate decide 1
+```
+
+The second command refuses with "A version that calls a model needs a passed evaluation." Nothing is called and no key is needed for it.
+
+To get it through, put a key for `laravel/ai`'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env` and run `php artisan plexus:eval decide 1`. It shows an estimate and asks before it spends: each of the four example questions, the flow's cases, is run three times. If the evaluation passes, `plexus:activate decide 1` goes through; if not, version 1 stays a draft. [Evaluating a flow](docs/guides/evaluating.md) says how cases and the gate work.
+
 ## Documentation
 
 <table>

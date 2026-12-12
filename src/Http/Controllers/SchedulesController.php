@@ -5,18 +5,23 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\Resources\SchedulesResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\NextTimes;
 
-/** The times of a flow: the save of the whole list, and the check of a time as it is typed. */
+/** The times of every flow in one read, the save of one flow's whole list, and the check of a time as it is typed. */
 class SchedulesController
 {
-    private const FORMAT = 'Y-m-d\\TH:i:sP';
-
     private const STAMP = 'stamp must be the stamp the page read';
+
+    public function index(Request $request, SchedulesResource $resource): JsonResponse
+    {
+        return response()->json($resource->of($request));
+    }
 
     /**
      * Saves the whole list of times from the stamp the page read. A list is handed to the check as it was sent, a
@@ -87,7 +92,7 @@ class SchedulesController
             try {
                 $words = CronWords::of($entry['cron']);
                 $next = array_map(
-                    fn (\DateTimeImmutable $at) => $at->format(self::FORMAT),
+                    fn (\DateTimeImmutable $at) => $at->format(TriggerResource::FORMAT),
                     NextTimes::after($entry, now(), 3),
                 );
             } catch (\Throwable) {

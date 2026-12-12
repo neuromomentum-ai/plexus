@@ -13,7 +13,7 @@ describe('the words of a time', () => {
     expect(TIME.edit).toBe('Edit')
     expect(TIME.heading('decide')).toBe('A time of decide')
     expect(TIME.name).toBe('Name')
-    expect(TIME.nameHelp).toBe('Letters, digits, - and _. The box shows its last run by this name.')
+    expect(TIME.nameHelp).toBe('Letters, digits, - and _. Its last run is shown by this name.')
     expect(TIME.repeats).toBe('Repeats')
     expect([TIME.every.day, TIME.every.week, TIME.every.month, TIME.every.cron]).toEqual(['Every day', 'Every week', 'Every month', 'As a cron expression'])
     expect(TIME.at).toBe('At')

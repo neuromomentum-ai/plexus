@@ -97,7 +97,8 @@ ui-check: ui-build
 	test -z "$$(git status --porcelain -- dist)"
 
 # The demos of the browser test: `demo` for the `dashboard` project and the eleven that each have a demo of their own, one
-# per file that writes rows others read (docker-compose.yml; resources/dashboard/playwright.config.ts says which file).
+# per project whose files write rows others read (docker-compose.yml; resources/dashboard/playwright.config.ts says which
+# files).
 BROWSER_DEMOS = demo demo-overruling demo-evaluating demo-documents demo-skills demo-writing demo-knowledge demo-knowledge-writing demo-triggers-writing demo-settings demo-journey demo-waiting
 
 # The browser test (Playwright, in the browser service) against the twelve demo services, which it reaches by name inside

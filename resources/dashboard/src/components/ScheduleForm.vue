@@ -10,12 +10,14 @@ import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fie
 import { DIALOG_CLASS, useModal } from './modal'
 
 /**
- * The form of a time of a flow's schedule: a dialog opened by `open()` with the time to edit, or none for a new one.
- * The server says the expression in words 300 ms after the last change, an older asking dropped. A save sends the
- * page's whole list with this entry put in, from the stamp the page read. While it is in flight Escape does nothing.
+ * The form of a time: `open()` takes the time to edit or none, and `flows` when it asks first which flow it is for.
+ * The server says the expression in words 300 ms after the last change, an older asking dropped. A save sends the whole
+ * list the page gives for that flow, from its stamp. While it is in flight Escape does nothing.
  */
 const props = defineProps<{ entries: Entry[]; stamp: string }>()
-const emit = defineEmits<{ saved: [name: string]; stale: [] }>()
+const emit = defineEmits<{ saved: [name: string, slug: string]; stale: []; flow: [slug: string] }>()
+
+type FlowChoice = { slug: string; name: string }
 
 type Field = 'name' | 'cron' | 'timezone' | 'input' | 'on'
 const FIELDS: readonly Field[] = ['name', 'cron', 'timezone', 'input', 'on']
@@ -66,6 +68,7 @@ const modal = useModal({
 })
 // The contents exist only while the dialog is open, so each opening starts from what the page read.
 const { dialog, shown, busy } = modal
+const flowSelect = ref<HTMLSelectElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
 const atInput = ref<HTMLInputElement | null>(null)
 const dayInput = ref<HTMLInputElement | null>(null)
@@ -77,6 +80,8 @@ const applicationBox = ref<HTMLElement | null>(null)
 const runInput = ref<InstanceType<typeof RunInput> | null>(null)
 
 const slug = ref('')
+const flows = ref<FlowChoice[]>([])
+const note = ref('')
 const original = ref<string | null>(null)
 const stored = ref<string | null>(null)
 const picked = ref<Picked>(pickedOf('0 8 * * *'))
@@ -100,7 +105,7 @@ let closingOk = false
 /** When the reader last answered the question of closing: Escape in a time field is told to the dialog twice, and is asked once. */
 let questionedAt = Number.NEGATIVE_INFINITY
 
-const snapshot = (): string => JSON.stringify([name.value, picked.value, zone.value, typed.value, on.value])
+const snapshot = (): string => JSON.stringify([slug.value, name.value, picked.value, zone.value, typed.value, on.value])
 const edited = computed(() => shown.value && snapshot() !== openedAs.value)
 
 useLeaving(() => (edited.value && !closingOk ? TIME.leaveQuestion : null))
@@ -257,6 +262,27 @@ function typedIn(field: Field): void {
   }
 }
 
+/** Takes back what the last save said. */
+function forgetSave(): void {
+  problems.value = { name: [], cron: [], timezone: [], input: [], on: [] }
+  alert.value = null
+  application.value = []
+  inputProblem.value = null
+}
+
+/** Another flow: what is typed stays, and what a save said of the other one goes. Not while a save is in flight. */
+function chooseFlow(to: string): void {
+  if (busy.value) {
+    flowSelect.value!.value = slug.value
+
+    return
+  }
+
+  slug.value = to
+  forgetSave()
+  emit('flow', to)
+}
+
 function repeat(to: Repeats): void {
   const now = picked.value
 
@@ -287,8 +313,10 @@ const browserZone = (): string => {
   }
 }
 
-async function open(what: { slug: string; entry: Entry | null }): Promise<void> {
+async function open(what: { slug: string; entry: Entry | null; flows?: FlowChoice[]; note?: string }): Promise<void> {
   slug.value = what.slug
+  flows.value = what.flows ?? []
+  note.value = what.note ?? ''
   original.value = what.entry?.name ?? null
   stored.value = what.entry?.cron ?? null
   name.value = what.entry?.name ?? ''
@@ -299,14 +327,11 @@ async function open(what: { slug: string; entry: Entry | null }): Promise<void> 
   zoneKnown.value = what.entry !== null
   typed.value = modeOf(what.entry === null ? {} : what.entry.input)
   on.value = what.entry?.on ?? true
-  problems.value = { name: [], cron: [], timezone: [], input: [], on: [] }
-  alert.value = null
-  application.value = []
-  inputProblem.value = null
+  forgetSave()
   checked.value = null
   closingOk = false
   openedAs.value = snapshot()
-  await modal.show(() => nameInput.value)
+  await modal.show(() => flowSelect.value ?? nameInput.value)
   stopAsking()
   void sendCheck()
 }
@@ -338,11 +363,9 @@ async function submit(): Promise<void> {
     return
   }
 
-  problems.value = { name: [], cron: [], timezone: [], input: [], on: [] }
-  alert.value = null
-  application.value = []
-  inputProblem.value = null
+  forgetSave()
 
+  const to = slug.value
   const cron = cronFor(picked.value, stored.value)
   const given = inputOf(typed.value.mode, typed.value.text)
 
@@ -369,7 +392,7 @@ async function submit(): Promise<void> {
   let outcome: ReturnType<typeof saveOutcome>
 
   try {
-    await put<unknown>(`flows/${encodeURIComponent(slug.value)}/schedules`, scheduleBody(list, props.stamp))
+    await put<unknown>(`flows/${encodeURIComponent(to)}/schedules`, scheduleBody(list, props.stamp))
     outcome = saveOutcome(200, { saved: true }, place)
   } catch (error) {
     const fault = failureOf(error)
@@ -381,7 +404,7 @@ async function submit(): Promise<void> {
   if (outcome.saved) {
     closingOk = true
     modal.close()
-    emit('saved', entry.name)
+    emit('saved', entry.name, to)
 
     return
   }
@@ -404,7 +427,7 @@ async function submit(): Promise<void> {
 
 onBeforeUnmount(stopAsking)
 
-// `isOpen` holds the page's background reads while the form is open: it saves the list and the stamp the page read.
+// `isOpen` says that the form is open: the page makes no read of its own meanwhile.
 defineExpose({ open, isOpen: computed(() => shown.value) })
 
 const fieldClass = [controlClass, 'box-border']
@@ -421,7 +444,7 @@ const helpClass = [noteClass, 'text-muted']
     @close="modal.closed"
   >
     <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ TIME.heading(slug) }}</h2>
+      <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ flows.length > 0 ? TIME.add : TIME.heading(slug) }}</h2>
 
       <!-- The application's own check refused the save: its message, then each of its sentences, above every field. -->
       <div
@@ -435,6 +458,21 @@ const helpClass = [noteClass, 'text-muted']
         <ul class="m-0 flex list-disc flex-col gap-0.5 pl-5">
           <li v-for="(line, at) in application" :key="at" class="[overflow-wrap:anywhere]">{{ line }}</li>
         </ul>
+      </div>
+
+      <div v-if="flows.length > 0" class="flex min-w-0 flex-col gap-1">
+        <label :for="idOf('flow')" :class="labelClass">{{ TIME.flow }}</label>
+        <select
+          :id="idOf('flow')"
+          ref="flowSelect"
+          :value="slug"
+          :aria-describedby="idOf('flow-help')"
+          :class="[fieldClass, borderOf(false)]"
+          @change="chooseFlow(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="flow in flows" :key="flow.slug" :value="flow.slug">{{ flow.name }}</option>
+        </select>
+        <p :id="idOf('flow-help')" :class="helpClass">{{ note }}</p>
       </div>
 
       <div class="flex min-w-0 flex-col gap-1">

@@ -1,13 +1,13 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Locator, type Page, type Request, type Route } from '@playwright/test'
 
-// The tokens of a flow's webhook, on the flow's page: "Make a token", the dialog that asks a name and shows the token once,
-// each token's "Delete" and its question, and "Copy the address". They are made and deleted for real on the demo's flow
-// `decide`, each token named `e2e-…` and deleted through the API after each test, also when a test fails, so this file runs
-// in a project of its own, on a demo and a database of its own, `demo-triggers-writing`. What the demo has no row for
-// (an active version started at a webhook, an address) is the real answer changed, never the HTML; the tokens the box
-// lists are the real ones. The demo is not a secure context, so its clipboard is given a stand-in that keeps what it
-// was given in `window.__copied`.
+// The tokens of a flow's webhook, on the flow's page: "Make a token", the dialog that asks a name and shows the token
+// once, each token's "Delete" and its question, and "Copy the address". They are made and deleted for real on the
+// demo's flow `decide`, each token named `e2e-…` and deleted through the API after each test, also when a test fails,
+// so this file runs on the demo `demo-triggers-writing`, which only schedules-setting.spec.ts shares, and that one
+// touches no token. What the demo has no row for (an active version started at a webhook, an address) is the real
+// answer changed, never the HTML; the tokens the box lists are the real ones. The demo is not a secure context, so its
+// clipboard is given a stand-in that keeps what it was given in `window.__copied`.
 
 declare global {
   interface Window {

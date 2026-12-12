@@ -66,12 +66,12 @@ async function tops(page: Page, locators: Locator[]): Promise<number[]> {
 }
 
 test.describe('the head', () => {
-  test('at 1280 px the seven sections share one row with the brand, and Skills is marked on its pages', async ({ page }) => {
+  test('at 1280 px the eight sections share one row with the brand, and Skills is marked on its pages', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await library(page)
 
     const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-    await expect(sections).toHaveText(['Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+    await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
     await expect(sections.filter({ hasText: 'Skills' })).toHaveAttribute('aria-current', 'page')
     const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus' }).boundingBox())!
     for (const link of await sections.all()) {
@@ -86,7 +86,7 @@ test.describe('the head', () => {
     await expect(page).toHaveTitle('draft-message · Plexus')
   })
 
-  test('at 375 px the seven sections wrap in two rows under the brand, as J4 draws them, each at least 44 px high, and the current one is marked', async ({ page }) => {
+  test('at 375 px the eight sections stand three to a row under the brand, as X4 draws them, each at least 44 px high, and the current one is marked', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Back': 'Admin panel|/admin' })
     await library(page)
@@ -95,7 +95,7 @@ test.describe('the head', () => {
     const brand = (await head.getByRole('link', { name: 'Plexus' }).boundingBox())!
     const back = (await head.getByRole('link', { name: 'Admin panel' }).boundingBox())!
     const boxes = await Promise.all(
-      ['Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'].map(async (name) => (await head.getByRole('link', { name, exact: true }).boundingBox())!),
+      ['Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'].map(async (name) => (await head.getByRole('link', { name, exact: true }).boundingBox())!),
     )
     // The brand's row holds the way back; the sections stand beneath it.
     expect(Math.abs(back.y + back.height / 2 - (brand.y + brand.height / 2))).toBeLessThanOrEqual(4)
@@ -104,17 +104,20 @@ test.describe('the head', () => {
       expect(box.height).toBeGreaterThanOrEqual(44)
       expect(box.x + box.width).toBeLessThanOrEqual(375)
     }
-    // Flows to Knowledge on the first row, left to right, and Components and Settings on the second,
-    // from Flows' left, each one beside the one before it.
-    const [first, second] = [boxes.slice(0, 5), boxes.slice(5)]
-    for (const row of [first, second]) {
-      for (let at = 1; at < row.length; at += 1) {
-        expect(row[at]!.y).toBe(row[0]!.y)
-        expect(row[at]!.x).toBeGreaterThanOrEqual(row[at - 1]!.x + row[at - 1]!.width - 1)
+    // Three to a row, left to right, each row from Flows' left: three, three and two.
+    const rows = [boxes.slice(0, 3), boxes.slice(3, 6), boxes.slice(6)]
+    for (const [at, row] of rows.entries()) {
+      for (const [i, box] of row.entries()) {
+        expect(box.y).toBe(row[0]!.y)
+        expect(box.x).toBe(rows[0]![i]!.x)
+        if (i > 0) {
+          expect(box.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width - 1)
+        }
+      }
+      if (at > 0) {
+        expect(row[0]!.y).toBeGreaterThanOrEqual(rows[at - 1]![0]!.y + rows[at - 1]![0]!.height - 1)
       }
     }
-    expect(second[0]!.y).toBeGreaterThanOrEqual(first[0]!.y + first[0]!.height - 1)
-    expect(second[0]!.x).toBe(first[0]!.x)
     await expect(head.getByRole('link', { name: 'Skills', exact: true })).toHaveAttribute('aria-current', 'page')
     expect(await sideways(page)).toBeLessThanOrEqual(0)
   })

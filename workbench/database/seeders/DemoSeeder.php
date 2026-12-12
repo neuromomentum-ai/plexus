@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Skill;
+use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
@@ -190,6 +191,8 @@ class DemoSeeder extends Seeder
         $this->checked($plexus);
 
         $this->waited($plexus);
+
+        $this->timed($plexus, (new Flow)->getConnection());
     }
 
     /**
@@ -274,7 +277,7 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The flows `reviewed` and `paused`, seeded last; e2e/waiting.spec.ts uses them on a demo of its own. Neither has a
+     * The flows `reviewed` and `paused`; e2e/waiting.spec.ts uses them on a demo of its own. Neither has a
      * run. Each is active at version 1 with positions, so opening a canvas writes nothing. `draft` is a tool, so Run
      * now plays on the queue without an evaluation; `reviewed` has a case that says what the person answers.
      */
@@ -327,6 +330,38 @@ class DemoSeeder extends Seeder
             ]],
         ]]);
         Version::findOrFail($paused->getKey())->activate();
+    }
+
+    /**
+     * Four flows for the Schedules page (e2e/schedules-page.spec.ts), seeded last and without a run: a time that was
+     * missed, one to come, one off, one asleep, and a flow with a schedule trigger and no time. The scheduler's tick is
+     * twelve minutes old, so the page warns: no scheduler runs on the demo.
+     */
+    private function timed(Plexus $plexus, Connection $db): void
+    {
+        $time = fn (string $name, string $cron, string $timezone, bool $on = true) => ['name' => $name, 'cron' => $cron, 'timezone' => $timezone, 'input' => [], 'on' => $on];
+        // A time is missed when it came since its flow last changed and started no run: an hour holds four of `poll`.
+        foreach ([
+            ['request-sorter', 'Request sorter', 'trigger.schedule', [$time('poll', '*/15 * * * *', 'UTC')], now()->subHour()],
+            ['daily-news', 'Daily news', 'trigger.schedule', [$time('morning', '0 7 * * *', 'Europe/Vilnius'), $time('month-end', '0 7 1 * *', 'Europe/Vilnius', false)], now()],
+            ['old-report', 'Old report', 'trigger.manual', [$time('nightly', '0 2 * * *', 'UTC')], now()],
+            ['stock-check', 'Stock check', 'trigger.schedule', [], now()],
+        ] as [$slug, $name, $trigger, $times, $changed]) {
+            $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
+                'note' => 'Says it is done.',
+                'graph' => ['schema' => 1, 'nodes' => [
+                    ['id' => 'start', 'type' => $trigger, 'position' => ['x' => 0, 'y' => 80]],
+                    ['id' => 'done', 'type' => 'output', 'position' => ['x' => 320, 'y' => 80], 'config' => ['text' => 'Done.']],
+                ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'done']]],
+            ]]);
+            Version::findOrFail($version->getKey())->activate();
+            $db->table('plexus_flows')->where('slug', $slug)->update([
+                'settings' => $times === [] ? null : json_encode(['schedules' => $times]),
+                'updated_at' => $changed,
+            ]);
+        }
+
+        Tick::record(Tick::SCHEDULE, now()->subMinutes(12));
     }
 
     /**

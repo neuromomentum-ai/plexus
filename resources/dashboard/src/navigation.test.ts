@@ -41,6 +41,7 @@ describe('pageTitle', () => {
     [at('conversations', { slug: 'assistant' }), 'The conversations of assistant · Plexus'],
     [at('conversation', { id: '8f3cb2aa-0000-4000-8000-000000000a91' }), 'A conversation · Plexus'],
     [at('runs'), 'Runs · Plexus'],
+    [at('schedules'), 'Schedules · Plexus'],
     [at('run', { id: '12' }), 'Run 12 · Plexus'],
     [at('evaluations'), 'Evaluations · Plexus'],
     [at('evaluation', { id: '3' }), 'Evaluation 3 · Plexus'],

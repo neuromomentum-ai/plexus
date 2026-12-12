@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use NeuroMomentum\Plexus\Dashboard\Resources\FlowResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -218,17 +219,17 @@ class FlowTriggerEndpointTest extends TestCase
 
         $this->scheduled($two, trigger: 'trigger.chat', slug: 'chat');
         $trigger = $this->trigger('chat');
-        $this->assertSame(['This flow holds 2 times, and none of them runs: its active version, 1, is started by a chat, not by a schedule.'], $trigger['asleep']);
+        $this->assertSame(['Version 1 of this flow does not start at a schedule trigger, so these 2 times start nothing.'], $trigger['asleep']);
         $this->assertSame([null, null], array_column($trigger['schedules'], 'next'));
 
         $this->scheduled([$this->entry('one')], trigger: 'trigger.manual', slug: 'manual');
-        $this->assertSame(['This flow holds 1 time, and it does not run: its active version, 1, is started by hand, not by a schedule.'], $this->trigger('manual')['asleep']);
+        $this->assertSame(['Version 1 of this flow does not start at a schedule trigger, so this time starts nothing.'], $this->trigger('manual')['asleep']);
 
         // Two times and two tokens at a webhook: only the times sleep.
         $this->scheduled($two, trigger: 'trigger.webhook', slug: 'hook');
         $this->token('a');
         $this->token('b');
-        $this->assertSame(['This flow holds 2 times, and none of them runs: its active version, 1, is started by a webhook, not by a schedule.'], $this->trigger('hook')['asleep']);
+        $this->assertSame(['Version 1 of this flow does not start at a schedule trigger, so these 2 times start nothing.'], $this->trigger('hook')['asleep']);
 
         $this->scheduled([], trigger: 'trigger.schedule', slug: 'timed');
         $this->token('a');
@@ -250,7 +251,7 @@ class FlowTriggerEndpointTest extends TestCase
         $this->flow->update(['active_version_id' => null]);
         $trigger = $this->trigger();
         $this->assertNull($trigger['kind']);
-        $this->assertSame(['This flow holds 2 times, and none of them runs: it has no active version.'], $trigger['asleep']);
+        $this->assertSame(['This flow has no active version, so these 2 times start nothing.'], $trigger['asleep']);
 
         $this->app->make(Registry::class)->node(new class('trigger.custom', fn () => null) extends ClosureNode
         {
@@ -262,10 +263,10 @@ class FlowTriggerEndpointTest extends TestCase
         $this->scheduled([$this->entry('one'), $this->entry('two')], trigger: 'trigger.custom', slug: 'host');
         $trigger = $this->trigger('host');
         $this->assertSame('trigger.custom', $trigger['kind']);
-        $this->assertSame(['This flow holds 2 times, and none of them runs: its active version, 1, does not start at a schedule trigger.'], $trigger['asleep']);
+        $this->assertSame(['Version 1 of this flow does not start at a schedule trigger, so these 2 times start nothing.'], $trigger['asleep']);
         $this->token();
         $this->assertSame(
-            ['This flow holds 2 times, and none of them runs: its active version, 1, does not start at a schedule trigger.', 'This flow holds 1 token, and its address answers nobody: its active version, 1, does not start at a webhook trigger.'],
+            ['Version 1 of this flow does not start at a schedule trigger, so these 2 times start nothing.', 'This flow holds 1 token, and its address answers nobody: its active version, 1, does not start at a webhook trigger.'],
             $this->trigger('host')['asleep'],
         );
 
@@ -312,9 +313,10 @@ class FlowTriggerEndpointTest extends TestCase
         $schedules = $this->trigger()['schedules'];
         $this->assertCount(3, $schedules);
 
-        $sentence = 'This time cannot be read on this host, so it never runs.';
-        $this->assertSame([$sentence, null, 'Every Monday at 08:00'], [$schedules[0]['fault'], $schedules[0]['next'], $schedules[0]['words']]);
-        $this->assertSame([$sentence, null, null], [$schedules[1]['fault'], $schedules[1]['next'], $schedules[1]['words']]);
+        $zone = 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.';
+        $cron = 'This time cannot be read on this host, so it starts nothing: its cron expression, 0 8 * *, cannot be read here. Edit it or delete it.';
+        $this->assertSame([$zone, null, 'Every Monday at 08:00'], [$schedules[0]['fault'], $schedules[0]['next'], $schedules[0]['words']]);
+        $this->assertSame([$cron, null, null], [$schedules[1]['fault'], $schedules[1]['next'], $schedules[1]['words']]);
         $this->assertNull($schedules[2]['fault']);
         $this->assertNotNull($schedules[2]['next']);
     }
@@ -328,10 +330,103 @@ class FlowTriggerEndpointTest extends TestCase
         $schedules = $this->trigger()['schedules'];
 
         $this->assertCount(2, $schedules);
-        $this->assertSame(['This time cannot be read on this host, so it never runs.', null], [$schedules[0]['fault'], $schedules[0]['next']]);
+        $this->assertSame(['This time cannot be read on this host, so it starts nothing: its timezone, Europe/Vilniusx, is not one PHP lists here. Edit it or delete it.', null], [$schedules[0]['fault'], $schedules[0]['next']]);
         $this->assertStringEndsWith('+00:00', $schedules[0]['last']['at']);
         $this->assertNull($schedules[1]['fault']);
         $this->assertNotNull($schedules[1]['next']);
+    }
+
+    /** The fault of the one time stored past the check with these, read from the flow's answer. */
+    private function faultOf(string $cron, mixed $timezone): ?string
+    {
+        DB::table('plexus_flows')->update(['settings' => json_encode(['schedules' => [['cron' => $cron, 'timezone' => $timezone] + $this->entry()]])]);
+
+        return $this->trigger()['schedules'][0]['fault'];
+    }
+
+    // Fails without: the timezone tried before the expression in TriggerResource::fault()
+    public function test_a_fault_names_the_timezone_first_then_the_expression(): void
+    {
+        $this->scheduled([]);
+
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.', $this->faultOf('61 * * * *', 'Mars/Olympus'));
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its cron expression, 61 * * * *, cannot be read here. Edit it or delete it.', $this->faultOf('61 * * * *', 'Europe/Vilnius'));
+        $this->assertNull($this->faultOf('0 8 * * 1', 'Europe/Vilnius'));
+    }
+
+    // Fails without: the control characters and line separators removed and the cut at 64 in TriggerResource::quoted()
+    public function test_a_fault_quotes_a_stored_value_cut_and_without_control_characters(): void
+    {
+        $this->scheduled([]);
+
+        $zone = "Ma\0rs/\n\u{1b}[31m\u{202e}\u{2028}\u{2029}".str_repeat('ž', 300);
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars/[31m'.str_repeat('ž', 55).', is not one PHP lists here. Edit it or delete it.', $this->faultOf('0 8 * * 1', $zone));
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its cron expression, '.str_repeat('9', 64).', cannot be read here. Edit it or delete it.', $this->faultOf("\t".str_repeat('9', 300), 'UTC'));
+    }
+
+    // Fails without: the sentences that quote nothing, for a value that is empty or that, as quoted, this host does read
+    public function test_a_fault_quotes_no_value_that_is_empty_or_that_would_be_read_as_quoted(): void
+    {
+        $this->scheduled([]);
+        $zone = 'This time cannot be read on this host, so it starts nothing: it holds no timezone that can be read here. Edit it or delete it.';
+        $cron = 'This time cannot be read on this host, so it starts nothing: it holds no cron expression that can be read here. Edit it or delete it.';
+
+        foreach (['', "\0\n", 7, null, "Europe/Vilnius\0"] as $stored) {
+            $this->assertSame($zone, $this->faultOf('0 8 * * 1', $stored), var_export($stored, true));
+        }
+        foreach (['', "\0\n", "0 8 * * 1\0"] as $stored) {
+            $this->assertSame($cron, $this->faultOf($stored, 'UTC'), var_export($stored, true));
+        }
+    }
+
+    // Fails without: an unchanged value always quoted in TriggerResource::quoted(), and a changed one read as NextTimes reads it
+    public function test_a_fault_quotes_an_expression_that_is_taken_and_cannot_be_counted(): void
+    {
+        $sentence = 'This time cannot be read on this host, so it starts nothing: its cron expression, 0 22-2 * * *, cannot be read here. Edit it or delete it.';
+
+        // An ordinary save stores it: the library refuses it only when its next date is counted.
+        $this->scheduled([$this->entry(cron: '0 22-2 * * *')]);
+        $this->assertSame($sentence, $this->trigger()['schedules'][0]['fault']);
+
+        $this->assertSame($sentence, $this->faultOf("0 22-2 * * *\0", 'UTC'), 'Cleaned, it still cannot be counted.');
+
+        // Stored as it is quoted, it is quoted whatever a second reading says: the first one threw.
+        $fault = (new \ReflectionMethod(TriggerResource::class, 'fault'))->invoke($this->app->make(TriggerResource::class), ['cron' => '0 8 * * 1', 'timezone' => 'UTC']);
+        $this->assertStringContainsString('its cron expression, 0 8 * * 1, cannot be read here', $fault);
+    }
+
+    // Fails without: a timezone left out only when what cleaning made of it would be read
+    public function test_a_fault_quotes_a_timezone_unless_cleaning_made_it_one_that_is_read(): void
+    {
+        $this->scheduled([]);
+        $sentence = fn (string $zone) => "This time cannot be read on this host, so it starts nothing: its timezone, {$zone}, is not one PHP lists here. Edit it or delete it.";
+
+        $this->assertSame($sentence('Europe/Vilnius?'), $this->faultOf('0 8 * * 1', 'Europe/Vilnius?'));
+        $this->assertSame($sentence('Mars/Olympus'), $this->faultOf('0 8 * * 1', "Mars/Olympus\0"));
+        $this->assertStringContainsString('it holds no timezone that can be read here', $this->faultOf('0 8 * * 1', "Europe/\0Vilnius"));
+    }
+
+    // Fails without: "Edit it or delete it." in TriggerResource::fault(); the save refuses a timezone PHP does not know, on or off
+    public function test_a_time_that_cannot_be_read_can_be_deleted_as_its_fault_says_and_not_switched_off(): void
+    {
+        Gate::define('triggerPlexus', fn (?Authenticatable $user) => true);
+        $this->scheduled([]);
+        $this->assertStringEndsWith(' Edit it or delete it.', $this->faultOf('0 8 * * 1', 'Mars/Olympus'));
+        $stamp = $this->trigger()['stamp'];
+        $off = $this->entry(timezone: 'Mars/Olympus', on: false);
+
+        $this->putJson('/plexus/api/flows/decide/schedules', ['schedules' => [$off], 'stamp' => $stamp])->assertUnprocessable();
+        $this->putJson('/plexus/api/flows/decide/schedules', ['schedules' => [], 'stamp' => $stamp])->assertOk();
+        $this->assertSame([], $this->trigger()['schedules']);
+    }
+
+    // Fails without: mb_scrub() in TriggerResource::quoted(); preg_replace() answers null for text that is not UTF-8
+    public function test_a_fault_of_a_value_that_is_not_utf_8_is_still_json(): void
+    {
+        $fault = (new \ReflectionMethod(TriggerResource::class, 'fault'))->invoke($this->app->make(TriggerResource::class), ['cron' => '0 8 * * 1', 'timezone' => "Mars\xff/Olympus"]);
+
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars?/Olympus, is not one PHP lists here. Edit it or delete it.', $fault);
+        $this->assertIsString(json_encode($fault));
     }
 
     public function test_hooks_off_with_no_path_names_none(): void
@@ -505,7 +600,10 @@ class FlowTriggerEndpointTest extends TestCase
         $this->travelTo('2026-12-14 06:10:00');
         $schedules = $this->trigger()['schedules'];
         $this->assertSame([null, null], array_column($schedules, 'missed'));
-        $this->assertSame(['This time cannot be read on this host, so it never runs.', 'This time cannot be read on this host, so it never runs.'], array_column($schedules, 'fault'));
+        $this->assertSame([
+            'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.',
+            'This time cannot be read on this host, so it starts nothing: its cron expression, 0 7 * *, cannot be read here. Edit it or delete it.',
+        ], array_column($schedules, 'fault'));
     }
 
     public function test_a_time_added_or_switched_on_after_its_last_time_came_says_none_missed(): void
@@ -596,6 +694,55 @@ class FlowTriggerEndpointTest extends TestCase
         $this->assertSame(['2026-12-07T07:00:00+02:00', '2026-12-07T07:00:00+02:00', '2026-12-07T07:00:00+02:00'], array_column($this->trigger()['schedules'], 'missed'));
         $this->assertSame(1, $this->named($statements, 'plexus_runs" where "id" in') + $this->named($statements, 'plexus_runs` where `id` in'));
         $this->assertSame(1, count(array_filter($statements, fn (string $sql) => str_starts_with(strtolower($sql), 'select') && str_contains($sql, 'plexus_options') && ! str_contains($sql, 'exists'))));
+    }
+
+    // Fails without: times() as of() has them, and no read of the tokens in it
+    public function test_the_times_asked_for_alone_are_those_of_the_flows_answer_and_read_no_token(): void
+    {
+        $this->morning();
+        $this->ran(['queued_at' => '2026-12-06 05:00:00', 'started_at' => '2026-12-06 05:01:00']);
+        $this->token();
+        $this->travelTo('2026-12-07 05:10:00');
+        $trigger = $this->trigger();
+        $this->assertSame(['2026-12-07T07:00:00+02:00', 'done'], [$trigger['schedules'][0]['missed'], $trigger['schedules'][0]['last']['status']]);
+
+        $sql = [];
+        DB::listen(function (QueryExecuted $query) use (&$sql) {
+            $sql[] = $query->sql;
+        });
+        $times = $this->app->make(TriggerResource::class)->times(Flow::bySlug('decide'), true);
+
+        $this->assertSame(['kind', 'schedules', 'asleep', 'stamp'], array_keys($times));
+        $this->assertSame([$trigger['kind'], $trigger['schedules'], null, $trigger['stamp']], [$times['kind'], json_decode(json_encode($times['schedules']), true), $times['asleep'], $times['stamp']]);
+        $this->assertSame([1, 0], [$this->named($sql, 'plexus_flows'), $this->named($sql, 'plexus_hook_tokens')]);
+    }
+
+    public function test_the_times_asked_for_alone_say_why_one_of_them_sleeps(): void
+    {
+        $resource = $this->app->make(TriggerResource::class);
+        $this->scheduled([$this->entry('one'), $this->entry('two')], trigger: 'trigger.manual');
+        $this->assertSame('Version 1 of this flow does not start at a schedule trigger, so this time starts nothing.', $resource->times($this->flow, true)['asleep']);
+        $this->assertTrue($resource->holdsTimes($this->flow));
+
+        $this->flow->update(['active_version_id' => null]);
+        $this->assertSame('This flow has no active version, so this time starts nothing.', $resource->times($this->flow->fresh(), true)['asleep']);
+
+        $this->scheduled([], trigger: 'trigger.manual');
+        $this->assertNull($resource->times($this->flow, true)['asleep']);
+        $this->assertFalse($resource->holdsTimes($this->flow));
+    }
+
+    // Fails without: the $queued that times() is given; a time that the queue would play inside the scheduler has no next
+    public function test_the_times_of_a_host_whose_queue_would_play_inside_the_scheduler_have_no_next_time(): void
+    {
+        $resource = $this->app->make(TriggerResource::class);
+        $this->scheduled([$this->entry()]);
+        $this->assertNull($resource->scheduleQueue());
+        $this->assertNotNull($resource->times($this->flow, true)['schedules'][0]['next']);
+
+        config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
+        $this->assertSame('The times cannot run on this host: its queue would play a run inside the scheduler.', $resource->scheduleQueue());
+        $this->assertNull($resource->times($this->flow, false)['schedules'][0]['next']);
     }
 
     public function test_the_summary_is_what_it_was(): void

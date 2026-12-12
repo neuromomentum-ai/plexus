@@ -37,10 +37,10 @@ async function withBack(page: Page, back: { label: string; url: string }): Promi
 
 const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
-test('a host that names no way back gets none: the head holds the brand and the seven sections', async ({ page }) => {
+test('a host that names no way back gets none: the head holds the brand and the eight sections', async ({ page }) => {
   await page.goto('/plexus/flows')
   await expect(page.getByRole('heading', { name: 'Flows', level: 1 })).toBeVisible()
-  await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+  await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
 })
 
 test('the way back a host names is one link at the head\'s far end, after the sections, and leaves the dashboard', async ({ page }) => {
@@ -52,9 +52,9 @@ test('the way back a host names is one link at the head\'s far end, after the se
   const back = head.getByRole('link', { name: 'Admin panel', exact: true })
   await expect(back).toHaveCount(1)
   await expect(back).toHaveAttribute('href', '/admin')
-  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', 'Admin panel'])
+  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', 'Admin panel'])
   // It is no section of the dashboard, and stands at the far end of the head's row.
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveCount(7)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveCount(8)
   const last = (await head.getByRole('link', { name: 'Settings', exact: true }).boundingBox())!
   const at = (await back.boundingBox())!
   expect(at.x).toBeGreaterThan(last.x + last.width)
@@ -79,7 +79,7 @@ test('at the width of a phone the way back stands beside the brand, before the s
     const back = head.getByRole('link', { name: label, exact: true })
     await expect(back).toHaveCount(1)
     await expect(back).toHaveAttribute('href', 'https://example.com/admin')
-    await expect(head.getByRole('link')).toHaveText(['Plexus', label, 'Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+    await expect(head.getByRole('link')).toHaveText(['Plexus', label, 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
     const brand = (await head.getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!
     const at = (await back.boundingBox())!
     const first = (await head.getByRole('link', { name: 'Flows', exact: true }).boundingBox())!
@@ -100,7 +100,7 @@ test('at 640 px, the narrowest width past a phone\'s, a long way back scrolls no
 
   expect(await sideways(page)).toBeLessThanOrEqual(0)
   const head = page.getByRole('banner')
-  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', label])
+  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', label])
   // Every link inside the window; the sections and the way back at least 44 px high (the brand is a word of its own).
   const links = await head.getByRole('link').all()
   for (const [at, link] of links.entries()) {
@@ -113,11 +113,11 @@ test('at 640 px, the narrowest width past a phone\'s, a long way back scrolls no
   }
   // Each is reached by the keyboard, in the order it is read.
   const reached: string[] = []
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 10; i++) {
     await page.keyboard.press('Tab')
     reached.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''))
   }
-  expect(reached).toEqual(['Plexus', 'Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', label])
+  expect(reached).toEqual(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', label])
   await head.getByRole('link', { name: 'Components', exact: true }).click()
   await expect(page).toHaveURL(/\/plexus\/components$/)
 })
@@ -138,6 +138,7 @@ test('the section a page is under is marked: as the page on its own page, as the
     ['/plexus/flows/decide/versions/1', 'Flows', 'true'],
     ['/plexus/runs', 'Runs', 'page'],
     [`/plexus/runs/${runs.runs[0]!.id}`, 'Runs', 'true'],
+    ['/plexus/schedules', 'Schedules', 'page'],
     ['/plexus/evaluations', 'Evaluations', 'page'],
     ['/plexus/evaluations/1', 'Evaluations', 'true'],
     [`/plexus/evaluations/1/plays/${play}`, 'Evaluations', 'true'],

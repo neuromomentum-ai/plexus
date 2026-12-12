@@ -33,6 +33,7 @@ use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Http\Middleware\Authorize;
 use NeuroMomentum\Plexus\Http\Middleware\CreditsSettings;
 use NeuroMomentum\Plexus\Mail\MailWaits;
+use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\AgentNode;
 use NeuroMomentum\Plexus\Nodes\ApprovalNode;
@@ -80,6 +81,7 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(ToolDescriptions::class);
         // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
         $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
+        $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
         Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);
         $this->app->singleton(Assets::class, fn () => new Assets(__DIR__.'/../dist', public_path('vendor/plexus')));
 

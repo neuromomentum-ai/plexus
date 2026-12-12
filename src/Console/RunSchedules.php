@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Queued\WaitingRuns;
@@ -23,6 +24,17 @@ class RunSchedules extends Command
     {
         // One instant for the whole tick, so every flow is asked about the same minute however long the tick takes.
         $now = now()->toDateTimeImmutable();
+
+        // Before any flow is read, so the sign of the scheduler is true however the tick goes on. What it cannot write
+        // is reported and changes neither a line nor the exit code.
+        if (Tick::migrated()) {
+            try {
+                Tick::record(Tick::SCHEDULE, $now);
+            } catch (\Throwable $error) {
+                report($error);
+            }
+        }
+
         $any = false;
         $failed = false;
         $works = null;

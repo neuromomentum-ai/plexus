@@ -79,6 +79,9 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::put('api/flows/{slug}/fences', [FencesController::class, 'save'])
         ->middleware(['plexus.can:fencePlexus', 'plexus.credits'])
         ->name('plexus.api.flows.fences.update');
+    // Every flow's times, when the scheduler last ran and what keeps the times from running; every reader may read
+    // them, and its `can` says who may set them.
+    Route::get('api/schedules', [SchedulesController::class, 'index'])->name('plexus.api.schedules');
     // Says a typed time in words with its next three times, or what is wrong with it; writes nothing.
     Route::post('api/schedules/check', [SchedulesController::class, 'check'])
         ->middleware('plexus.can:triggerPlexus')

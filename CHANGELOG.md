@@ -6,6 +6,29 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+The dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.
+
+After updating, run `php artisan plexus:install` and `php artisan migrate`. The first copies the dashboard's new files. The second makes one small table, `plexus_ticks`, and alters none. Until it has run, the page says that it cannot tell when the scheduler last ran. Everything else works, and `plexus:schedule` runs as before. If you cache your routes, run `php artisan route:cache` again too. [Updating to 0.4.1](docs/reference/installation.md#updating-to-041) says what to do if you roll the migration back.
+
+### Added
+
+- A Schedules page, after Runs in the dashboard's head. It lists the times of every flow with when each runs, its next time and its last run. Everyone who may view the dashboard can read it. A person whom `triggerPlexus` allows can also add, edit, switch and delete times there. A time that sleeps is still changed on its flow's page. See [The Schedules page](docs/guides/dashboard.md#the-schedules-page).
+- The page says when the scheduler last ran, and warns when that was more than three minutes ago. A flow's page can only say that a time came and started no run.
+- `plexus:schedule` records when it last started. If the record cannot be written, the fault is reported and the command goes on as before, with the same exit code.
+- `GET api/schedules` answers with what the page shows, under `viewPlexus`.
+
+### Changed
+
+- A flow's page has new words for a time that sleeps: "Version 1 of this flow does not start at a schedule trigger, so this time starts nothing." It used to say that the flow holds a time that does not run, and how its active version is started.
+- A time this host cannot read now says what is wrong with it, as in "This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it." It used to say only that the time cannot be read and never runs.
+- After a save, a switch or a delete, the buttons of the times on a flow's page do nothing until the page has read the times again.
+- The dashboard's head has eight sections. On a phone they stand three to a row.
+
+### Fixed
+
+- On a flow's page, when two people changed the same flow's times, one could save over the other's change with no refusal. This happened when the form was opened while the page was still reading the times again, for example by pressing "Cancel" and then "Edit" right after a refused save. The form now saves from the times the page had when it opened, so such a save is refused. A delete could also take away a time that the other person had just changed, when the page read the times again while it asked you to confirm. Now such a delete is refused too, and the page shows the times as they are.
+- On a flow's page, a refused switch or delete of a time was still said after a time had been saved. The message now goes when you save.
+
 ## [0.4.0] - 2026-12-12
 
 A flow can now stop to wait for a person's yes or no, or for a time, and go on later.

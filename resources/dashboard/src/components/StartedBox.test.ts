@@ -112,7 +112,7 @@ describe('StartedBox: a time that came and started no run', () => {
   })
 })
 
-const ASLEEP_TIME = 'This flow holds 1 time, and it does not run: its active version, 5, is started by a chat, not by a schedule.'
+const ASLEEP_TIME = 'Version 5 of this flow does not start at a schedule trigger, so this time starts nothing.'
 const ASLEEP_TOKEN = 'This flow holds 1 token, and its address answers nobody: its active version, 5, is started by a chat, not by a webhook.'
 const TIMES_ASLEEP = 'A time is changed here at once, with no new version. It runs once a version that starts at a schedule trigger is active.'
 const TIMES_ASLEEP_CONSOLE = 'A time is changed at once, with no new version, by php artisan plexus:settings. It runs once a version that starts at a schedule trigger is active.'

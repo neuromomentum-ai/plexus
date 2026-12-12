@@ -20,7 +20,7 @@ import VersionHash from '../components/VersionHash.vue'
 import Unreadable from '../components/Unreadable.vue'
 import WhatChanged from '../components/WhatChanged.vue'
 import AskFirst, { type AskSend } from '../components/AskFirst.vue'
-import { apiUrl, failureOf, put, remove } from '../api'
+import { apiUrl, failureOf, remove } from '../api'
 import { changedSince, fileWithout, TONE_INK, verdict } from '../evaluation'
 import { history } from '../evaluations/against'
 import { VERSION_STATE } from '../evaluations/names'
@@ -32,9 +32,10 @@ import { date } from '../format'
 import { graphButton } from '../graph/map'
 import { useResource } from '../resource'
 import { FLOW_UNREAD } from '../runNow'
-import { type Entry, entriesOf, scheduleBody, TIME } from '../schedules/write'
+import { type TimesRead, useTimeChanges } from '../schedules/change'
+import { useHeld } from '../schedules/held'
+import { entriesOf, TIME } from '../schedules/write'
 import { deleteOutcome, TOKEN } from '../tokens'
-import { deleteTimeWords, saidOf, switched, without, writeOutcome } from '../triggerWrite'
 import { heldSkillsLines } from '../skills/words'
 import { useActivate } from '../versions/activate'
 import { behindLibraryWords, behindWords, DRAFT_BUTTON, goneWords, mayDraft as documentsBehind, unreadableWords } from '../versions/documents'
@@ -185,106 +186,56 @@ function wasAsked(run: number): void {
   void router.push(`/runs/${run}`)
 }
 
-// The times are set by one who may set them: the form is mounted for no one else, and reads the list and its stamp from the flow's answer.
+// The times are set by one who may set them: the form is mounted for no one else, and saves from the list and the stamp
+// the page had when it opened.
 const scheduleForm = ref<InstanceType<typeof ScheduleForm> | null>(null)
 const scheduleEntries = computed(() => (shown.value === null ? [] : entriesOf(shown.value.trigger)))
+const { held, hold, holdAgain } = useHeld<TimesRead>(
+  () => ({ entries: scheduleEntries.value, stamp: shown.value?.trigger.stamp ?? '' }),
+  () => reloadShown(true),
+)
 const timeSaid = ref<string | null>(null)
 const sayTime = useSay(timeSaid)
 
 function addTime(): void {
-  void scheduleForm.value?.open({ slug: props.slug, entry: null })
+  if (!busy.value) {
+    hold()
+    void scheduleForm.value?.open({ slug: props.slug, entry: null })
+  }
 }
 
 function editTime(name: string): void {
   const entry = scheduleEntries.value.find((one) => one.name === name)
 
-  if (entry !== undefined) {
+  if (!busy.value && entry !== undefined) {
+    hold()
     void scheduleForm.value?.open({ slug: props.slug, entry })
   }
 }
 
-/** A time saved: the flow is read again, quietly, and the page says so. */
+/** A time saved: an old refusal goes, the flow is read again, quietly, and the page says so. */
 async function timeSaved(name: string): Promise<void> {
-  await reloadShown(true)
+  boxAlert.value = null
+  await settle(() => reloadShown(true))
   sayTime(TIME.saved(name))
 }
 
-// A switch and a delete from the box save the whole list with the stamp the page read, one write at a time. After any of
-// them, done or stale, the flow is read again; done says what was done; stale and a refused switch say their alert in the box.
+// A switch and a delete from the box: after one that is done or stale the flow is read again, and a refusal is said in
+// the box.
 const askDelete = ref<InstanceType<typeof AskFirst> | null>(null)
-const writing = ref(false)
-const boxAlert = ref<string | null>(null)
-
-/** Saves `list`; `said` is what the page says once it is done. A stale answer reads the flow again and counts as finished for a question that asked. */
-async function writeTimes(list: Entry[], said: string): Promise<{ done: boolean; stale: boolean; alert: string | null }> {
-  const stamp = shown.value?.trigger.stamp
-
-  if (writing.value || stamp === undefined) {
-    return { done: false, stale: false, alert: null }
-  }
-
-  writing.value = true
-  boxAlert.value = null
-  let outcome: ReturnType<typeof writeOutcome>
-
-  try {
-    outcome = writeOutcome(200, await put<unknown>(`flows/${encodeURIComponent(props.slug)}/schedules`, scheduleBody(list, stamp)))
-  } catch (error) {
-    const fault = failureOf(error)
-    outcome = writeOutcome(fault.status, fault.body)
-  }
-
-  writing.value = false
-
-  if (outcome.done || outcome.stale) {
-    await reloadShown(true)
-  }
-
-  if (outcome.done) {
-    sayTime(said)
-  }
-
-  return outcome
-}
-
-async function switchTime(name: string): Promise<void> {
-  const entry = scheduleEntries.value.find((one) => one.name === name)
-
-  if (entry === undefined || writing.value) {
-    return
-  }
-
-  const outcome = await writeTimes(switched(scheduleEntries.value, name), saidOf(entry.on ? 'off' : 'on', name))
-
-  if (!outcome.done) {
-    boxAlert.value = outcome.alert
-  }
-}
-
-function deleteTime(name: string): void {
-  if (writing.value) {
-    return
-  }
-
-  const send: AskSend = async () => {
-    const outcome = await writeTimes(without(scheduleEntries.value, name), saidOf('deleted', name))
-
-    if (outcome.stale) {
-      boxAlert.value = outcome.alert
-    }
-
-    return { done: outcome.done || outcome.stale, alert: outcome.alert }
-  }
-
-  void askDelete.value?.open(deleteTimeWords(name), send)
-}
+const { writing, busy, alert: boxAlert, settle, switchTime, deleteTime } = useTimeChanges({
+  timesOf: () => (shown.value === null ? null : { entries: scheduleEntries.value, stamp: shown.value.trigger.stamp }),
+  reread: () => reloadShown(true),
+  say: sayTime,
+  ask: (words, send) => void askDelete.value?.open(words, send),
+})
 
 // A webhook's tokens are made and deleted by one who may set how the flow is started. The token itself never reaches the page:
 // the dialog holds it, and says only the name when it closes.
 const makeToken = ref<InstanceType<typeof MakeToken> | null>(null)
 
-// The box is read again quietly after its earliest next time, and when the tab is seen again after a while; not while the
-// time form or a question is open, for a read then would move the list and the stamp they save: one held is made when it closes.
+// The box is read again quietly after its earliest next time, and when the tab is seen again after a while. A read due
+// while the time form or a question is open is made when it closes.
 useRefresh({
   entries: () => (shown.value?.trigger.kind === 'trigger.schedule' ? shown.value.trigger.schedules : []),
   read: () => reloadShown(true),
@@ -302,7 +253,7 @@ async function tokenMade(): Promise<void> {
 }
 
 function deleteToken(token: ListedToken): void {
-  if (writing.value) {
+  if (busy.value) {
     return
   }
 
@@ -406,13 +357,13 @@ const rows = computed(() =>
     :run-now="shown.run_now"
     @run="askToRun"
     @add="addTime"
-    :busy="writing"
+    :busy="busy"
     :alert="boxAlert"
     :read-at="shownReadAt"
     :failed-at="quietFailedAt"
     @edit="editTime"
-    @switch="switchTime"
-    @remove="deleteTime"
+    @switch="(name) => switchTime(slug, name)"
+    @remove="(name) => deleteTime(slug, name)"
     @make-token="addToken"
     @remove-token="deleteToken"
   />
@@ -589,7 +540,7 @@ const rows = computed(() =>
 
   <EvaluateVersion v-if="data?.can.evaluate" ref="evaluateDialog" @started="wasStarted" />
 
-  <ScheduleForm v-if="shown?.can.trigger" ref="scheduleForm" :entries="scheduleEntries" :stamp="shown.trigger.stamp" @saved="timeSaved" @stale="reloadShown(true)" />
+  <ScheduleForm v-if="shown?.can.trigger" ref="scheduleForm" :entries="held?.entries ?? []" :stamp="held?.stamp ?? ''" @saved="timeSaved" @stale="holdAgain" />
 
   <MakeToken v-if="shown?.can.trigger || makeToken?.isOpen" ref="makeToken" :slug="slug" @made="tokenMade" @failed="reloadShown(true)" />
   <AskFirst v-if="shown?.can.trigger" ref="askDelete" />

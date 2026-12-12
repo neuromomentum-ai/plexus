@@ -215,22 +215,23 @@ test.describe('at the width of a phone', () => {
     })
   })
 
-  test('the header holds the brand, and the seven sections beneath it in two rows, as J4 draws them', async ({ page }) => {
+  test('the header holds the brand, and the eight sections beneath it three to a row, as X4 draws them', async ({ page }) => {
     await page.goto('/plexus/flows')
     const links = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-    await expect(links).toHaveCount(7)
+    await expect(links).toHaveCount(8)
     const boxes = await links.evaluateAll((all) => all.map((link) => ({ top: link.getBoundingClientRect().top, left: link.getBoundingClientRect().left })))
     const tops = boxes.map((one) => one.top)
-    // Flows to Knowledge on the first row, Components and Settings on the second.
-    expect(new Set(tops.slice(0, 5)).size).toBe(1)
-    expect(new Set(tops.slice(5)).size).toBe(1)
-    expect(tops[5]!).toBeGreaterThan(tops[0]!)
-    // Left to right in each row, the second starting under the first's first.
-    const lefts = boxes.map((one) => one.left)
-    for (const at of [1, 2, 3, 4, 6]) {
-      expect(lefts[at]!).toBeGreaterThan(lefts[at - 1]!)
+    // Three, three and two.
+    for (const row of [tops.slice(0, 3), tops.slice(3, 6), tops.slice(6)]) {
+      expect(new Set(row).size).toBe(1)
     }
-    expect(lefts[5]!).toBe(lefts[0]!)
+    expect(tops[3]!).toBeGreaterThan(tops[0]!)
+    expect(tops[6]!).toBeGreaterThan(tops[3]!)
+    // Left to right in each row, and each column under the first row's.
+    const lefts = boxes.map((one) => one.left)
+    expect(lefts[1]!).toBeGreaterThan(lefts[0]!)
+    expect(lefts[2]!).toBeGreaterThan(lefts[1]!)
+    expect(lefts).toEqual(lefts.map((_, at) => lefts[at % 3]!))
     const brand = await page.getByRole('link', { name: 'Plexus' }).boundingBox()
     expect(brand!.y + brand!.height).toBeLessThanOrEqual(tops[0]!)
   })

@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\NextTimes;
 use NeuroMomentum\Plexus\Queued\Schedules;
@@ -28,31 +29,66 @@ use NeuroMomentum\Plexus\Support\PositiveInt;
  */
 final class TriggerResource
 {
-    private const FORMAT = 'Y-m-d\TH:i:sP';
+    public const FORMAT = 'Y-m-d\TH:i:sP';
 
-    private const FAULT = 'This time cannot be read on this host, so it never runs.';
+    /** The most characters of a stored value that a sentence quotes. */
+    private const QUOTED = 64;
 
-    private const BY = ['trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.webhook' => 'a webhook', 'trigger.schedule' => 'a schedule'];
+    private const BY = ['trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.schedule' => 'a schedule'];
 
     public function __construct(private readonly Registry $registry, private readonly Tokens $tokens) {}
 
     /** @return array<string, mixed> */
     public function of(Flow $flow): array
     {
-        $version = $flow->active_version_id === null ? null : $flow->activeVersion;
-        $kind = $version?->startsAt($this->registry);
-        $queue = $this->queue($kind);
-        $entries = $this->entries($flow);
+        $times = $this->times($flow, $this->scheduleQueue() === null);
         $rows = $this->tokenRows($flow);
 
         return [
-            'kind' => $kind,
-            'schedules' => $this->schedules($flow, $entries, $kind, $queue),
+            'kind' => $times['kind'],
+            'schedules' => $times['schedules'],
             'hooks' => $this->hooks($flow, $rows),
-            'asleep' => $this->asleep($kind, $version?->number, count($entries), count($rows)),
-            'queue' => $queue,
+            'asleep' => $this->asleep($times['kind'], $this->activeVersion($flow)?->number, count($times['schedules']), count($rows)),
+            'queue' => $this->queue($times['kind']),
+            'stamp' => $times['stamp'],
+        ];
+    }
+
+    /**
+     * The flow's times as its own page has them, with why one of them sleeps; no token is read. $queued is whether the
+     * queue plays a run elsewhere (scheduleQueue() is null), which one answer of many flows asks once.
+     *
+     * @return array{kind: string|null, schedules: list<array<string, mixed>>, asleep: string|null, stamp: string}
+     */
+    public function times(Flow $flow, bool $queued): array
+    {
+        $version = $this->activeVersion($flow);
+        $kind = $version?->startsAt($this->registry);
+        $entries = $this->entries($flow);
+
+        return [
+            'kind' => $kind,
+            'schedules' => $this->schedules($flow, $entries, $queued && $kind === Schedules::TRIGGER),
+            'asleep' => $this->timesAsleep($kind, $version?->number, min(1, count($entries))),
             'stamp' => self::stamp($flow),
         ];
+    }
+
+    /** Whether times() has any time of this flow; it makes no statement. */
+    public function holdsTimes(Flow $flow): bool
+    {
+        return $this->entries($flow) !== [];
+    }
+
+    /** What keeps every time of this host from running, or null when its queue plays a run outside the scheduler. */
+    public function scheduleQueue(): ?string
+    {
+        return Worker::works(RunQueued::class) ? null : 'The times cannot run on this host: its queue would play a run inside the scheduler.';
+    }
+
+    private function activeVersion(Flow $flow): ?Version
+    {
+        return $flow->active_version_id === null ? null : $flow->activeVersion;
     }
 
     /**
@@ -114,23 +150,24 @@ final class TriggerResource
 
     /**
      * @param  list<array{name: string, cron: string, timezone: string, on: bool, input: mixed}>  $entries
+     * @param  bool  $awake  whether an entry that is on would run: the flow starts at a schedule and the queue plays it
      * @return list<array<string, mixed>>
      */
-    private function schedules(Flow $flow, array $entries, ?string $kind, ?string $queue): array
+    private function schedules(Flow $flow, array $entries, bool $awake): array
     {
         $since = [];
         $last = $this->lastRuns($flow, $entries, $since);
 
-        return array_map(function (array $entry) use ($flow, $last, $since, $kind, $queue) {
+        return array_map(function (array $entry) use ($flow, $last, $since, $awake) {
             $fault = null;
             $next = null;
-            $runs = $entry['on'] && $kind === 'trigger.schedule' && $queue === null;
+            $runs = $entry['on'] && $awake;
             try {
                 $found = NextTimes::after($entry, now(), 1);
                 $next = $runs && $found !== [] ? $found[0]->format(self::FORMAT) : null;
             } catch (\Throwable) {
                 // A stored value is never trusted: a zone with a NUL byte throws a ValueError, which is no Exception.
-                $fault = self::FAULT;
+                $fault = $this->fault($entry);
             }
 
             return [
@@ -141,6 +178,49 @@ final class TriggerResource
                 'missed' => $runs && $fault === null ? $this->missed($flow, $entry, $since[strtolower($entry['name'])] ?? null) : null,
             ];
         }, $entries);
+    }
+
+    /**
+     * Why an entry cannot be read here, its timezone tried first as the tick tries it.
+     *
+     * @param  array{cron: string, timezone: string, ...}  $entry
+     */
+    private function fault(array $entry): string
+    {
+        $zone = fn (string $value) => new \DateTimeZone($value);
+        $cron = fn (string $value) => NextTimes::after(['cron' => $value, 'timezone' => 'UTC'], now());
+
+        if (! self::reads($zone, $entry['timezone'])) {
+            $value = self::quoted($entry['timezone'], $zone);
+            $cause = $value === null ? 'it holds no timezone that can be read here' : "its timezone, {$value}, is not one PHP lists here";
+        } else {
+            $value = self::quoted($entry['cron'], $cron);
+            $cause = $value === null ? 'it holds no cron expression that can be read here' : "its cron expression, {$value}, cannot be read here";
+        }
+
+        return "This time cannot be read on this host, so it starts nothing: {$cause}. Edit it or delete it.";
+    }
+
+    private static function reads(\Closure $read, string $value): bool
+    {
+        try {
+            $read($value);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * A stored value that cannot be read, as a sentence may quote it: valid UTF-8 without control, formatting or line
+     * separator characters, cut short. Null when that leaves nothing, or makes of it a value that $read does read.
+     */
+    private static function quoted(string $stored, \Closure $read): ?string
+    {
+        $value = mb_substr(preg_replace('/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/u', '', mb_scrub($stored, 'UTF-8')) ?? '', 0, self::QUOTED, 'UTF-8');
+
+        return trim($value) === '' || ($value !== $stored && self::reads($read, $value)) ? null : $value;
     }
 
     /**
@@ -276,39 +356,43 @@ final class TriggerResource
     /** The sentences of what is held and not used: the times first, then the tokens. */
     private function asleep(?string $kind, ?int $number, int $times, int $tokens): array
     {
-        $asleep = [];
-        if ($times > 0 && $kind !== 'trigger.schedule') {
-            $asleep[] = 'This flow holds '.$times.($times === 1 ? ' time, and it does not run: ' : ' times, and none of them runs: ')
-                .$this->why($kind, $number, 'schedule');
-        }
+        $sentence = $this->timesAsleep($kind, $number, $times);
+        $asleep = $sentence === null ? [] : [$sentence];
         if ($tokens > 0 && $kind !== 'trigger.webhook') {
             $asleep[] = 'This flow holds '.$tokens.($tokens === 1 ? ' token' : ' tokens').', and its address answers nobody: '
-                .$this->why($kind, $number, 'webhook');
+                .$this->why($kind, $number);
         }
 
         return $asleep;
     }
 
-    private function why(?string $kind, ?int $number, string $wanted): string
+    /** The sentence of times that start nothing where they are, or null when they are awake or there are none. */
+    private function timesAsleep(?string $kind, ?int $number, int $times): ?string
+    {
+        if ($times === 0 || $kind === Schedules::TRIGGER) {
+            return null;
+        }
+
+        return ($number === null ? 'This flow has no active version, so ' : "Version {$number} of this flow does not start at a schedule trigger, so ")
+            .($times === 1 ? 'this time starts nothing.' : "these {$times} times start nothing.");
+    }
+
+    private function why(?string $kind, ?int $number): string
     {
         if ($number === null) {
             return 'it has no active version.';
         }
 
         return isset(self::BY[$kind])
-            ? "its active version, {$number}, is started by ".self::BY[$kind].", not by a {$wanted}."
-            : "its active version, {$number}, does not start at a {$wanted} trigger.";
+            ? "its active version, {$number}, is started by ".self::BY[$kind].', not by a webhook.'
+            : "its active version, {$number}, does not start at a webhook trigger.";
     }
 
     private function queue(?string $kind): ?string
     {
-        if (Worker::works(RunQueued::class)) {
-            return null;
-        }
-
         return match ($kind) {
-            'trigger.schedule' => 'The times cannot run on this host: its queue would play a run inside the scheduler.',
-            'trigger.webhook' => 'The address cannot start a run on this host: its queue would play the run inside the request.',
+            Schedules::TRIGGER => $this->scheduleQueue(),
+            'trigger.webhook' => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
             default => null,
         };
     }

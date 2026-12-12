@@ -99,13 +99,13 @@ test.afterEach(async ({ page }) => {
 })
 
 test.describe('the head', () => {
-  test('at 1280 px the seven sections share one row with the brand, Knowledge is marked on its pages, and the library leads to a base with focus on its heading', async ({ page }) => {
+  test('at 1280 px the eight sections share one row with the brand, Knowledge is marked on its pages, and the library leads to a base with focus on its heading', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await library(page)
 
-    await test.step('at 1280 px the seven sections share one row with the brand, and Knowledge is marked on its pages', async () => {
+    await test.step('at 1280 px the eight sections share one row with the brand, and Knowledge is marked on its pages', async () => {
       const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-      await expect(sections).toHaveText(['Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+      await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
       await expect(sections.filter({ hasText: 'Knowledge' })).toHaveAttribute('aria-current', 'page')
       await expect(sections.and(page.locator('[aria-current]'))).toHaveCount(1)
       const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus' }).boundingBox())!
@@ -133,35 +133,34 @@ test.describe('the head', () => {
     })
   })
 
-  test('at 375 px the seven sections wrap in two rows under the brand, as J4 draws them, each at least 44 px high', async ({ page }) => {
+  test('at 375 px the eight sections stand three to a row under the brand, as X4 draws them, each at least 44 px high', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Back': 'Admin panel|/admin' })
     await library(page)
 
     const head = page.getByRole('banner')
     const brand = (await head.getByRole('link', { name: 'Plexus' }).boundingBox())!
-    const names = ['Flows', 'Runs', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings']
+    const names = ['Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings']
     const boxes = await Promise.all(names.map(async (name) => (await head.getByRole('link', { name, exact: true }).boundingBox())!))
     for (const box of boxes) {
       expect(box.y).toBeGreaterThanOrEqual(brand.y + brand.height - 1)
       expect(box.height).toBeGreaterThanOrEqual(44)
       expect(box.x + box.width).toBeLessThanOrEqual(375)
     }
-    // Flows to Knowledge on the first row, left to right; Components and Settings on the second, from Flows' left.
-    const [first, second] = [boxes.slice(0, 5), boxes.slice(5)]
-    for (const box of first) {
-      expect(box.y).toBe(first[0]!.y)
-    }
-    for (const box of second) {
-      expect(box.y).toBe(second[0]!.y)
-    }
-    expect(second[0]!.y).toBeGreaterThanOrEqual(first[0]!.y + first[0]!.height - 1)
-    for (const row of [first, second]) {
-      for (let at = 1; at < row.length; at += 1) {
-        expect(row[at]!.x).toBeGreaterThan(row[at - 1]!.x)
+    // Three to a row, left to right, each row from Flows' left: three, three and two.
+    const rows = [boxes.slice(0, 3), boxes.slice(3, 6), boxes.slice(6)]
+    for (const [at, row] of rows.entries()) {
+      for (const [i, box] of row.entries()) {
+        expect(box.y).toBe(row[0]!.y)
+        expect(box.x).toBe(rows[0]![i]!.x)
+        if (i > 0) {
+          expect(box.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width - 1)
+        }
+      }
+      if (at > 0) {
+        expect(row[0]!.y).toBeGreaterThanOrEqual(rows[at - 1]![0]!.y + rows[at - 1]![0]!.height - 1)
       }
     }
-    expect(second[0]!.x).toBe(first[0]!.x)
     await expect(head.getByRole('link', { name: 'Knowledge', exact: true })).toHaveAttribute('aria-current', 'page')
     expect(await sideways(page)).toBeLessThanOrEqual(0)
   })

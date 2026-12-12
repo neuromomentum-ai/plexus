@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\Schedules;
@@ -97,10 +98,11 @@ class ScheduleCommandTest extends TestCase
         $this->scheduled([], [], 'trigger.schedule', 'empty');
         $this->scheduled([$this->entry('yearly', '0 0 1 1 *')], [], 'trigger.schedule', 'yearly');
         $before = Flow::query()->orderBy('id')->get()->map->getAttributes()->all();
-        // A host that has seen the waits' table: the cache remembers it. Each tick is a process of its own, so what
-        // Wait::migrated() answered is forgotten before each, and the cache is read again (with the `database` cache
-        // store, one select on `cache` a tick more; the suite's `array` store asks no statement).
+        // A host that has seen both tables: the cache remembers them. Each tick is a process of its own, so what
+        // Wait::migrated() and Tick::migrated() answered is forgotten before each, and the cache is read again (with
+        // the `database` cache store, two selects on `cache` a tick more; the suite's `array` store asks no statement).
         Wait::migrated();
+        Tick::migrated();
         $statements = [];
         DB::listen(function (QueryExecuted $query) use (&$statements) {
             $statements[] = strtolower($query->sql);
@@ -108,14 +110,20 @@ class ScheduleCommandTest extends TestCase
 
         foreach (['2026-12-07 06:00:00', '2026-12-07 06:01:00', '2026-03-29 01:30:00'] as $instant) {
             $this->app->forgetInstance(Wait::MIGRATED);
+            $this->app->forgetInstance(Tick::MIGRATED);
             $this->assertSame([0, ['No schedule was due.']], $this->tick($instant));
         }
 
         $flows = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_flows'));
         $waits = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_waits'));
-        $this->assertCount(6, $statements, 'Two statements a tick.');
+        $ticks = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_ticks'));
+        $this->assertCount(9, $statements, 'Three statements a tick.');
+        $this->assertCount(3, $ticks, 'One statement of the ticks a tick, the write.');
         $this->assertCount(3, $flows, 'One statement of the flows a tick.');
         $this->assertCount(3, $waits, 'One statement of the waits a tick.');
+        foreach ($ticks as $sql) {
+            $this->assertStringStartsWith('insert', $sql);
+        }
         foreach ($flows as $sql) {
             $this->assertStringStartsWith('select', $sql);
             $this->assertStringNotContainsString('cases', $sql);
@@ -132,8 +140,8 @@ class ScheduleCommandTest extends TestCase
         Queue::assertNothingPushed();
         Event::assertNotDispatched(RunEnded::class);
 
-        // On a host that has not run the waits' migration: the flows' one statement, and the schema asked whether the
-        // waits' table is there, in each tick, since a no is never remembered.
+        // On a host that has not run the waits' migration: the ticks' write, the flows' one statement, and the schema
+        // asked whether the waits' table is there, in each tick, since a no is never remembered.
         $unmigrated = $this->withoutWaitsMigration(function () use (&$statements) {
             $statements = [];
             foreach (['2026-12-07 06:02:00', '2026-12-07 06:03:00'] as $instant) {
@@ -143,7 +151,7 @@ class ScheduleCommandTest extends TestCase
 
             return $statements;
         });
-        $this->assertCount(4, $unmigrated, 'Two statements a tick.');
+        $this->assertCount(6, $unmigrated, 'Three statements a tick: the ticks\' write, the flows and the schema\'s question.');
         $this->assertCount(2, array_filter($unmigrated, fn (string $sql) => str_contains($sql, 'plexus_flows')), 'One statement of the flows a tick.');
         // The schema's question names the table as a quoted string, on each engine.
         $this->assertCount(2, array_filter($unmigrated, fn (string $sql) => str_contains($sql, "'plexus_waits'")), 'The schema asked a tick.');

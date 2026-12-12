@@ -44,6 +44,7 @@ const items = computed(() => {
           <button
             type="button"
             :aria-label="`${TIME.edit} the time ${entry.name}`"
+            :aria-disabled="busy ? 'true' : undefined"
             class="h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
             @click="$emit('edit', entry.name)"
           >

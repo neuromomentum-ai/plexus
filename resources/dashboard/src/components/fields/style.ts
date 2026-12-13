@@ -13,3 +13,9 @@ export const wideButtonClass = 'h-6 flex-none cursor-pointer rounded-md border b
 
 /** The border's colour: one of two classes, never both, so the order of the stylesheet decides nothing. */
 export const borderOf = (refused: boolean): string => (refused ? 'border-fail' : 'border-line-strong')
+
+/** The same parts in a larger form (the form of a time): controls 36 px high, the text in the page's own size. */
+export const roomyLabelClass = 'font-semibold text-ink'
+export const roomyControlClass = 'h-9 w-full min-w-0 rounded-lg border bg-surface px-2.5 text-ink'
+export const roomyAreaClass = 'block w-full min-w-0 resize-y rounded-lg border bg-surface px-2.5 py-2 text-ink'
+export const roomyNoteClass = 'm-0 min-w-0 [overflow-wrap:anywhere]'

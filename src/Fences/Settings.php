@@ -18,6 +18,9 @@ final class Settings
 
     private const SCHEDULE_KEYS = ['name', 'cron', 'timezone', 'input', 'on'];
 
+    /** The most characters of an entry's expression, and of the timezone of one that is off. */
+    private const MAX_TEXT = 100;
+
     private const REASONS = ['rate', 'budget', 'resting', 'unpriced'];
 
     /** @return list<string> every fault, none when the settings are sound */
@@ -99,16 +102,8 @@ final class Settings
                 $names[strtolower($name)] = $index;
             }
 
-            $cron = $entry['cron'] ?? null;
-            if (! is_string($cron) || strlen($cron) > 100 || preg_match('/\A\S+(?: \S+){4}\z/', $cron) !== 1) {
-                $problems[] = "{$at}.cron must be five fields with one space between them, at most 100 characters";
-            } elseif (! self::accepts($cron)) {
-                $problems[] = "{$at}.cron is not a cron expression the cron library accepts";
-            }
-
-            $zone = $entry['timezone'] ?? null;
-            if (! is_string($zone) || ! in_array($zone, \DateTimeZone::listIdentifiers(), true)) {
-                $problems[] = "{$at}.timezone must be a timezone identifier, as Europe/Vilnius or UTC";
+            foreach (($entry['on'] ?? null) === false ? self::texts($entry) : self::times($entry) as $problem) {
+                $problems[] = "{$at}.{$problem}";
             }
 
             $input = $entry['input'] ?? null;
@@ -118,6 +113,40 @@ final class Settings
 
             if (! is_bool($entry['on'] ?? null)) {
                 $problems[] = "{$at}.on must be true or false";
+            }
+        }
+
+        return $problems;
+    }
+
+    /** @return list<string> what keeps this host from reading the expression and the timezone of an entry */
+    private static function times(array $entry): array
+    {
+        $problems = [];
+
+        $cron = $entry['cron'] ?? null;
+        if (! is_string($cron) || mb_strlen($cron, 'UTF-8') > self::MAX_TEXT || preg_match('/\A\S+(?: \S+){4}\z/', $cron) !== 1) {
+            $problems[] = 'cron must be five fields with one space between them, at most '.self::MAX_TEXT.' characters';
+        } elseif (! self::accepts($cron)) {
+            $problems[] = 'cron is not a cron expression the cron library accepts';
+        }
+
+        $zone = $entry['timezone'] ?? null;
+        if (! is_string($zone) || ! in_array($zone, \DateTimeZone::listIdentifiers(), true)) {
+            $problems[] = 'timezone must be a timezone identifier, as Europe/Vilnius or UTC';
+        }
+
+        return $problems;
+    }
+
+    /** @return list<string> what is wrong in `cron` and `timezone` of an off entry, which this host need not read */
+    private static function texts(array $entry): array
+    {
+        $problems = [];
+        foreach (['cron', 'timezone'] as $key) {
+            $text = $entry[$key] ?? null;
+            if (! is_string($text) || ! mb_check_encoding($text, 'UTF-8') || mb_strlen($text, 'UTF-8') > self::MAX_TEXT) {
+                $problems[] = "{$key} must be a UTF-8 string of at most ".self::MAX_TEXT.' characters';
             }
         }
 

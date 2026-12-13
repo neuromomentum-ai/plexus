@@ -187,11 +187,8 @@ class ScheduleCommandTest extends TestCase
     public function test_an_entry_that_is_off_starts_nothing()
     {
         Queue::fake();
-        $this->scheduled([$this->entry(on: false), $this->entry('broken', '* * * * *', on: false)]);
-        // Written past the model's check: an entry that is off and holds what the library refuses is no fault.
-        $settings = $this->flow->settings;
-        $settings['schedules'][1]['cron'] = 'nonsense';
-        $this->flow->getConnection()->table($this->flow->getTable())->where('id', $this->flow->getKey())->update(['settings' => json_encode($settings)]);
+        // An entry that is off and holds what this host cannot read is no fault.
+        $this->scheduled([$this->entry(on: false), $this->entry('broken', 'nonsense', 'Mars/Olympus', on: false)]);
 
         $this->assertSame([0, ['No schedule was due.']], $this->tick('2026-12-07 06:00:00'));
 

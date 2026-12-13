@@ -224,6 +224,24 @@ class SchedulesWritingEndpointTest extends TestCase
         $this->assertSame($before, [$this->stored(), $this->rowsBut('plexus_flows')], 'Nothing is written.');
     }
 
+    // Fails without: an off time checked as one that is on in ScheduleWriting::problems(); the model takes it as it is
+    public function test_a_time_typed_off_that_cannot_be_read_is_refused_as_one_that_is_on(): void
+    {
+        $this->scheduled([$this->entry('monday-morning')]);
+        $before = $this->stored();
+        $typed = $this->entry('month-end', '61 * * * *', 'Mars/Olympus', on: false);
+
+        foreach ([$this->stamp(), 'abc'] as $stamp) {
+            $answer = $this->save(['schedules' => [$this->entry('monday-morning'), $typed], 'stamp' => $stamp])->assertStatus(422);
+
+            $this->assertSame([
+                'cron' => ['settings.schedules.1.cron is not a cron expression the cron library accepts'],
+                'timezone' => ['settings.schedules.1.timezone must be a timezone identifier, as Europe/Vilnius or UTC'],
+            ], $answer->json('problems.1'));
+        }
+        $this->assertSame($before, $this->stored());
+    }
+
     public function test_a_stamp_that_is_no_stamp_is_named_beside_the_lists_problems_and_the_row_is_not_read_for_update(): void
     {
         $this->scheduled([$this->entry('monday-morning')]);
@@ -520,5 +538,120 @@ class SchedulesWritingEndpointTest extends TestCase
 
         $this->assertSameStored(json_encode(['schedules' => [$upper, json_decode($renamed, true)]]), $this->stored());
         $this->assertMatchesRegularExpression('/"name":\s*"Account".*"n":\s*12345678901234567\b/', $this->stored());
+    }
+
+    /** The times as a write past every check leaves them. */
+    private function storedPast(array ...$times): void
+    {
+        $this->scheduled([]);
+        DB::table('plexus_flows')->where('slug', 'decide')->update(['settings' => json_encode(['schedules' => $times])]);
+    }
+
+    // Fails without: the stored time found with `on` turned in ScheduleWriting::keep(); a switch-off is refused as typed
+    public function test_a_stored_time_that_cannot_be_read_is_switched_off_when_nothing_else_of_it_is_changed(): void
+    {
+        $input = '{"2":2,"n":12345678901234568,"b":1}';
+        foreach ([['61 * * * *', 'Europe/Vilnius'], ['0 8 * * 1', 'Mars/Olympus'], ['0 8 * * 1', "Europe/Vilnius\0x"], ['', '']] as [$cron, $zone]) {
+            $far = $this->entry('far', $cron, $zone, ['n' => 12345678901234567, 'b' => 1, '2' => 2]);
+            $this->storedPast($this->entry(), $far);
+            $sent = substr(json_encode(['on' => false, 'input' => 0] + $far), 0, -1);
+            $sent = str_replace('"input":0', '"input":'.$input, $sent).'}';
+
+            $this->raw('{"schedules":['.json_encode($this->entry()).','.$sent.'],"stamp":"'.$this->stamp().'"}')->assertOk();
+
+            $stored = $this->flow->fresh()->settings['schedules'][1];
+            $this->assertSame([$cron, $zone, false], [$stored['cron'], $stored['timezone'], $stored['on']]);
+        }
+    }
+
+    // Fails without: the stored input put back in ScheduleWriting::keep(); the browser's rounding would be stored with the switch
+    public function test_a_time_switched_off_keeps_its_input_as_it_is_stored(): void
+    {
+        foreach (['Europe/Vilnius', 'Mars/Olympus'] as $zone) {
+            $this->storedPast($this->entry('monday', timezone: $zone, input: ['n' => 0]));
+            $stored = preg_replace('/"n":\s*0/', '"f":1.0,"n":12345678901234567', $this->stored());
+            $this->assertNotSame($stored, $this->stored());
+            DB::table('plexus_flows')->where('slug', 'decide')->update(['settings' => $stored]);
+
+            $sent = '{"name":"monday","cron":"0 8 * * 1","timezone":"'.$zone.'","input":{"n":12345678901234568,"f":1},"on":false}';
+            $this->raw('{"schedules":['.$sent.'],"stamp":"'.$this->stamp().'"}')->assertOk();
+
+            $this->assertSame(['f' => 1.0, 'n' => 12345678901234567], $this->flow->fresh()->settings['schedules'][0]['input'], $zone);
+            $this->assertFalse($this->flow->fresh()->settings['schedules'][0]['on']);
+        }
+    }
+
+    // Fails without: the rest of the time compared, its input too; a time changed in the form would be stored unreadable
+    public function test_a_stored_time_that_cannot_be_read_is_not_switched_off_with_anything_else_changed(): void
+    {
+        $far = $this->entry('far', timezone: 'Mars/Olympus');
+        $this->storedPast($far);
+        $before = $this->stored();
+        $zone = ['settings.schedules.0.timezone must be a timezone identifier, as Europe/Vilnius or UTC'];
+
+        foreach ([['name' => 'near'], ['cron' => '0 9 * * 1'], ['timezone' => 'Mars/Elysium'], ['input' => ['text' => 'x']], ['note' => 'x']] as $change) {
+            $answer = $this->save(['schedules' => [['on' => false] + $change + $far], 'stamp' => $this->stamp()])->assertStatus(422);
+            $this->assertSame($zone, $answer->json('problems.0.timezone'), json_encode($change));
+        }
+        $this->save(['schedules' => [['on' => false, 'cron' => '61 * * * *'] + $far], 'stamp' => $this->stamp()])->assertStatus(422)
+            ->assertJsonPath('problems.0.cron', ['settings.schedules.0.cron is not a cron expression the cron library accepts']);
+        $this->assertSame($before, $this->stored());
+
+        $this->save(['schedules' => [['on' => false, 'timezone' => 'UTC'] + $far], 'stamp' => $this->stamp()])->assertOk();
+    }
+
+    // Fails without: a time that is on asked to be readable; off and on again, it would be stored so that every tick fails
+    public function test_a_time_that_cannot_be_read_is_not_switched_on_and_stays_off(): void
+    {
+        $far = $this->entry('far', timezone: 'Mars/Olympus');
+        $this->storedPast($far);
+        $this->save(['schedules' => [['on' => false] + $far], 'stamp' => $this->stamp()])->assertOk();
+        $off = $this->stored();
+
+        $answer = $this->save(['schedules' => [$far], 'stamp' => $this->stamp()])->assertStatus(422);
+
+        $this->assertSame(['timezone' => ['settings.schedules.0.timezone must be a timezone identifier, as Europe/Vilnius or UTC']], $answer->json('problems.0'));
+        $this->assertSame($off, $this->stored());
+    }
+
+    // Fails without: a stored time sent back as it was left out of what a typed one is asked
+    public function test_a_stored_time_that_is_off_and_cannot_be_read_holds_no_other_time(): void
+    {
+        $far = $this->entry('far', '61 * * * *', 'Mars/Olympus', on: false);
+        $this->storedPast($far, $this->entry());
+
+        $times = [$far, $this->entry(cron: '0 9 * * 1'), $this->entry('new')];
+        $this->save(['schedules' => $times, 'stamp' => $this->stamp()])->assertOk();
+        $this->assertSameStored(json_encode(['schedules' => $times]), $this->stored());
+
+        $this->save(['schedules' => [$this->entry(), $far], 'stamp' => $this->stamp()])->assertOk();
+        $this->save(['schedules' => [$far], 'stamp' => $this->stamp()])->assertOk();
+    }
+
+    // Fails if a stored time that is on were let through with the one switched off
+    public function test_two_times_that_are_on_and_cannot_be_read_hold_each_other(): void
+    {
+        $far = $this->entry('far', timezone: 'Mars/Olympus');
+        $odd = $this->entry('odd', '61 * * * *');
+        $this->storedPast($far, $odd);
+        $before = $this->stored();
+
+        $answer = $this->save(['schedules' => [['on' => false] + $far, $odd], 'stamp' => $this->stamp()])->assertStatus(422);
+        $this->assertSame([1 => ['cron' => ['settings.schedules.1.cron is not a cron expression the cron library accepts']]], $answer->json('problems'));
+        $this->assertSame($before, $this->stored());
+
+        $this->save(['schedules' => [['on' => false] + $far, ['on' => false] + $odd], 'stamp' => $this->stamp()])->assertOk();
+    }
+
+    // Fails if a stored time is let through unasked: the model would refuse it as a fault of the flow's other settings
+    public function test_a_stored_time_longer_than_the_setting_takes_is_refused_by_its_place(): void
+    {
+        $long = $this->entry('long', timezone: str_repeat('z', 101));
+        $this->storedPast($long);
+
+        $answer = $this->save(['schedules' => [['on' => false] + $long], 'stamp' => $this->stamp()])->assertStatus(422);
+
+        $this->assertSame('The times have problems.', $answer->json('message'));
+        $this->assertSame(['timezone' => ['settings.schedules.0.timezone must be a UTF-8 string of at most 100 characters']], $answer->json('problems.0'));
     }
 }

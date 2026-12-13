@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ScheduleEntry, SchedulesFlow } from '../types'
-import { agoWords, countsWords, LATE_MS, lastAt, notOfferedWords, offered, REREAD_MS, rowMissedWords, rowNextWords, rowsOf, signOf, unread } from './page'
+import type { ScheduleEntry, ScheduleLast, SchedulesFlow } from '../types'
+import { agoWords, countsWords, LATE_MS, lastAt, lastReason, noteWords, notOfferedWords, offered, REREAD_MS, rowMissedWords, rowNextWords, rowsOf, signOf, unread } from './page'
 
 const RAN = '2026-12-12T17:48:00+00:00'
 const at = (ms: number) => new Date(Date.parse(RAN) + ms).toISOString().replace('.000Z', '+00:00')
@@ -262,19 +262,19 @@ describe('offered and unread', () => {
 })
 
 describe('rowNextWords', () => {
-  const said = (change: Partial<ScheduleEntry>, over: Partial<SchedulesFlow> = {}, plays = true) => rowNextWords(rowsOf([flow('f', 'F', [entry('t', change)], over)], plays)[0]!, plays)
+  const said = (change: Partial<ScheduleEntry>, over: Partial<SchedulesFlow> = {}, plays = true, said = false) => rowNextWords(rowsOf([flow('f', 'F', [entry('t', change)], over)], plays)[0]!, plays, said)
 
   it("says the next time by the clock of the time's own zone", () => {
     expect(said({ next: '2026-12-13T07:00:00+02:00' })).toEqual({ words: '13 Dec 2026, 07:00', tone: 'plain' })
   })
 
-  it('says why there is none: asleep first, then off, then not read', () => {
+  it('says why there is none, asleep first and then off, and no reason of a time that cannot be read: the fault beside it is one', () => {
     const asleep = { kind: null, asleep: 'x' }
 
     expect(said({ next: null }, asleep)).toEqual({ words: 'None while it is asleep', tone: 'muted' })
     expect(said({ next: null, on: false }, asleep).words).toBe('None while it is asleep')
     expect(said({ next: null, on: false, fault: 'x' })).toEqual({ words: 'None while it is off', tone: 'muted' })
-    expect(said({ next: null, fault: 'x' })).toEqual({ words: 'None while it cannot be read', tone: 'muted' })
+    expect(said({ next: null, fault: 'x' })).toEqual({ words: 'None', tone: 'muted' })
   })
 
   // Fails without: `plays`, by which a time that never comes is told from one the queue keeps from running.
@@ -282,12 +282,18 @@ describe('rowNextWords', () => {
     expect(said({ next: null })).toEqual({ words: 'This time never comes, so it never runs.', tone: 'warn' })
     expect(said({ next: null }, {}, false)).toEqual({ words: 'None while the times cannot run', tone: 'muted' })
   })
+
+  // Fails without: the reason left to the sign only while the sign gives it; "None" alone would stand under a sign that says something else.
+  it('says that the times cannot run unless the sign above says it', () => {
+    expect(said({ next: null }, {}, false, true)).toEqual({ words: 'None', tone: 'muted' })
+    expect(said({ next: null, on: false }, {}, false, true).words).toBe('None while it is off')
+  })
 })
 
 describe('rowMissedWords', () => {
   // Fails without: the sentence ended before a cause; the sign above may say that the scheduler runs.
   it('says a time that came and started no run by the clock of its own zone, and names no cause', () => {
-    expect(rowMissedWords(entry('t', { missed: '2026-12-12T20:30:00+02:00' }))).toBe('Its time of 12 Dec 2026, 20:30 came and started no run.')
+    expect(rowMissedWords(entry('t', { missed: '2026-12-12T20:30:00+02:00' }))).toBe('A time came and started no run: 12 Dec 2026, 20:30.')
   })
 
   it('says nothing when the server names none, or no time', () => {
@@ -301,5 +307,28 @@ describe('lastAt', () => {
   it("says the day and the time by the digits of the time's own zone, without the year", () => {
     expect(lastAt('2026-12-12T07:00:00+02:00')).toBe('12 Dec, 07:00')
     expect(lastAt(null)).toBe('')
+  })
+})
+
+describe('lastReason', () => {
+  const said = (change: Partial<ScheduleLast>) => lastReason({ id: 1, status: 'done', failure: null, expired: false, at: null, cost_usd: null, called_model: false, ...change })
+
+  it('says why a run failed or was refused, and nothing of any other', () => {
+    expect(said({ status: 'refused', failure: 'budget' })).toBe('its budget was spent')
+    expect(said({ status: 'failed', failure: 'provider' })).toBe("the model's provider")
+    expect(said({ status: 'failed' })).toBe('')
+    expect(said({})).toBe('')
+  })
+
+  // Fails without: an expired run told apart; its status says Expired, and the reason would say it twice.
+  it('says none of a run that reads expired', () => {
+    expect(said({ status: 'failed', failure: 'expired', expired: true })).toBe('')
+  })
+})
+
+describe('noteWords', () => {
+  it('says the order of the list, and to one who may set times that a change works at once', () => {
+    expect(noteWords(false)).toBe('Times that need you stand first, then the soonest.')
+    expect(noteWords(true)).toBe('Times that need you stand first, then the soonest. A change made here works at once, with no new version.')
   })
 })

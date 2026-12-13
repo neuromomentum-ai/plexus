@@ -419,7 +419,7 @@ test.describe('a conversation', () => {
 
     await expect(page.getByText('Thread 8f3c2d10, from 29 Nov 2026, 22:15 to 22:15 UTC: 0 runs, 1 refused.', { exact: true })).toBeVisible()
     const bubbles = bubblesOf(page)
-    expect(await heads(bubbles)).toEqual(['The user · 22:15', 'Refused · 22:15 · the budget'])
+    expect(await heads(bubbles)).toEqual(['The user · 22:15', 'Refused · 22:15 · its budget was spent'])
     await expect(bubbles.nth(1).getByText("The flow's refusal: We have reached today's limit. Please come back tomorrow.", { exact: true })).toBeVisible()
     await expect(bubbles.nth(1).getByText("The flow's budget for the day was spent: no model was called, nothing was paid.", { exact: true })).toBeVisible()
     await scan(page)

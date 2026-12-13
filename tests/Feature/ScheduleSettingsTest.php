@@ -134,6 +134,67 @@ class ScheduleSettingsTest extends TestCase
         }
     }
 
+    // Fails without: the branch of an entry whose `on` is false in Settings::schedules()
+    public function test_a_time_that_is_off_need_not_be_one_this_host_reads()
+    {
+        foreach (['61 * * * *', '@daily', '', "0 8 * * 1\0", str_repeat('9', 100)] as $cron) {
+            $this->assertSame([], $this->problemsOf(['cron' => $cron, 'on' => false]), var_export($cron, true));
+        }
+        foreach (['Mars/Olympus', 'europe/vilnius', '', "Europe/Vilnius\0x", str_repeat('z', 100)] as $zone) {
+            $this->assertSame([], $this->problemsOf(['timezone' => $zone, 'on' => false]), var_export($zone, true));
+        }
+        $this->assertSame([], $this->problemsOf(['cron' => '61 * * * *', 'timezone' => 'Mars/Olympus', 'on' => false]));
+
+        $this->assertSame([
+            'settings.schedules.0.cron is not a cron expression the cron library accepts',
+            'settings.schedules.0.timezone must be a timezone identifier, as Europe/Vilnius or UTC',
+        ], $this->problemsOf(['cron' => '61 * * * *', 'timezone' => 'Mars/Olympus']));
+    }
+
+    // Fails without: the check of an off entry's text, its characters counted; 100 of ž are 200 bytes
+    public function test_a_time_that_is_off_holds_texts_of_at_most_100_characters()
+    {
+        foreach (['cron', 'timezone'] as $field) {
+            $sentence = "settings.schedules.0.{$field} must be a UTF-8 string of at most 100 characters";
+            $this->assertSame([], $this->problemsOf([$field => str_repeat('ž', 100), 'on' => false]), $field);
+
+            foreach ([null, 7, ['UTC'], str_repeat('z', 101), str_repeat('ž', 101), "Mars\xff/Olympus"] as $value) {
+                $this->assertSame([$sentence], $this->problemsOf([$field => $value, 'on' => false]), $field.' '.var_export($value, true));
+            }
+            $this->assertSame([$sentence], Flow::settingsProblems(['schedules' => [array_diff_key($this->entry(['on' => false]), [$field => 1])]]));
+        }
+    }
+
+    // Fails without: the characters of an on entry's expression counted in Settings::times(); 60 of ž are 120 bytes
+    public function test_the_expression_of_a_time_that_is_on_is_counted_in_characters()
+    {
+        $this->assertSame(
+            ['settings.schedules.0.cron is not a cron expression the cron library accepts'],
+            $this->problemsOf(['cron' => '* * * * '.str_repeat('ž', 60)]),
+        );
+        $this->assertSame(
+            ['settings.schedules.0.cron must be five fields with one space between them, at most 100 characters'],
+            $this->problemsOf(['cron' => '* * * * '.str_repeat('ž', 93)]),
+        );
+    }
+
+    // Fails without: only a false `on` taken as off; a time whose switch is no boolean would be let through unread
+    public function test_every_other_rule_holds_for_a_time_that_is_off()
+    {
+        $this->assertSame([
+            'settings.schedules.0.note is not a known key',
+            'settings.schedules.0.name must be 1 to 64 letters, digits, - or _',
+            'settings.schedules.0.input must be an object',
+        ], $this->problemsOf(['name' => 'a b', 'timezone' => 'Mars/Olympus', 'input' => null, 'on' => false, 'note' => 'x']));
+
+        foreach ([0, null, 'false'] as $on) {
+            $this->assertSame([
+                'settings.schedules.0.timezone must be a timezone identifier, as Europe/Vilnius or UTC',
+                'settings.schedules.0.on must be true or false',
+            ], $this->problemsOf(['timezone' => 'Mars/Olympus', 'on' => $on]), var_export($on, true));
+        }
+    }
+
     public function test_input_is_an_object_and_on_is_a_boolean()
     {
         foreach ([[1, 2], 'text', null, 5, true] as $input) {
@@ -281,6 +342,42 @@ class ScheduleSettingsTest extends TestCase
         $this->assertStringContainsString('settings.schedules.0.cron must be five fields', $output);
         $this->assertStringContainsString('settings.schedules.0.on must be true or false', $output);
         $this->assertSame([], Flow::first()->settings);
+    }
+
+    // Fails without: an off entry that this host cannot read let through where the model, the console and an import ask
+    public function test_a_time_this_host_cannot_read_is_saved_off_and_refused_on_by_the_model_the_console_and_an_import()
+    {
+        $problems = ['settings.schedules.0.timezone must be a timezone identifier, as Europe/Vilnius or UTC'];
+        $off = ['schedules' => [$this->entry(['timezone' => 'Mars/Olympus', 'on' => false])]];
+        $on = ['schedules' => [$this->entry(['timezone' => 'Mars/Olympus'])]];
+        $flow = $this->app->make(Plexus::class)->import($this->decideFile())->flow;
+
+        $flow->update(['settings' => $off]);
+        $this->assertSameStored($off, $flow->fresh()->settings);
+        try {
+            $flow->update(['settings' => $on]);
+            $this->fail('The update should have been refused.');
+        } catch (InvalidSettings $error) {
+            $this->assertSame($problems, $error->problems());
+        }
+        $this->assertSameStored($off, $flow->fresh()->settings);
+
+        $flow->fresh()->update(['settings' => []]);
+        $this->assertSame(1, Artisan::call('plexus:settings', ['flow' => 'decide', 'file' => $this->tmp(json_encode($on))]));
+        $this->assertStringContainsString($problems[0], Artisan::output());
+        $this->assertSame([], $flow->fresh()->settings);
+        $this->assertSame(0, Artisan::call('plexus:settings', ['flow' => 'decide', 'file' => $this->tmp(json_encode($off))]));
+        $this->assertSameStored($off, $flow->fresh()->settings);
+
+        $file = ['flow' => ['slug' => 'other', 'name' => 'Other', 'settings' => $on]] + $this->decideFile();
+        try {
+            $this->app->make(Plexus::class)->import($file);
+            $this->fail('The import should have been refused.');
+        } catch (InvalidGraph $error) {
+            $this->assertSame($problems, $error->problems());
+        }
+        $file['flow']['settings'] = $off;
+        $this->assertSameStored($off, $this->app->make(Plexus::class)->import($file)->flow->fresh()->settings);
     }
 
     public function test_settings_are_written_as_a_file_writes_them()

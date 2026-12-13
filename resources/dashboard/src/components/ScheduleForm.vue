@@ -6,7 +6,7 @@ import { inputOf, modeOf, type InputMode } from '../runInput'
 import { cronFor, cronOf, nextWords, pickedOf, type Picked, type Repeats } from '../schedules/cron'
 import { checkOutcome, type Entry, saveOutcome, scheduleBody, type ScheduleCheck, TIME, withEntry } from '../schedules/write'
 import RunInput from './RunInput.vue'
-import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
+import { borderOf, errorClass, roomyControlClass, roomyLabelClass, roomyNoteClass } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
 
 /**
@@ -430,8 +430,10 @@ onBeforeUnmount(stopAsking)
 // `isOpen` says that the form is open: the page makes no read of its own meanwhile.
 defineExpose({ open, isOpen: computed(() => shown.value) })
 
-const fieldClass = [controlClass, 'box-border']
-const helpClass = [noteClass, 'text-muted']
+const fieldClass = [roomyControlClass, 'box-border']
+const helpClass = [roomyNoteClass, 'text-muted']
+const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
+const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid font-semibold'
 </script>
 
 <template>
@@ -443,8 +445,8 @@ const helpClass = [noteClass, 'text-muted']
     @cancel="modal.cancel"
     @close="modal.closed"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ flows.length > 0 ? TIME.add : TIME.heading(slug) }}</h2>
+    <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 px-6 py-[22px]" novalidate @submit.prevent="submit">
+      <h2 :id="idOf('heading')" class="m-0 text-lg font-bold leading-[26px] [overflow-wrap:anywhere]">{{ flows.length > 0 ? TIME.add : TIME.heading(slug) }}</h2>
 
       <!-- The application's own check refused the save: its message, then each of its sentences, above every field. -->
       <div
@@ -461,7 +463,7 @@ const helpClass = [noteClass, 'text-muted']
       </div>
 
       <div v-if="flows.length > 0" class="flex min-w-0 flex-col gap-1">
-        <label :for="idOf('flow')" :class="labelClass">{{ TIME.flow }}</label>
+        <label :for="idOf('flow')" :class="roomyLabelClass">{{ TIME.flow }}</label>
         <select
           :id="idOf('flow')"
           ref="flowSelect"
@@ -476,7 +478,7 @@ const helpClass = [noteClass, 'text-muted']
       </div>
 
       <div class="flex min-w-0 flex-col gap-1">
-        <label :for="idOf('name')" :class="labelClass">{{ TIME.name }}</label>
+        <label :for="idOf('name')" :class="roomyLabelClass">{{ TIME.name }}</label>
         <input
           :id="idOf('name')"
           ref="nameInput"
@@ -487,7 +489,7 @@ const helpClass = [noteClass, 'text-muted']
           autocapitalize="off"
           :aria-describedby="described(idOf('name-help'), problems.name.length > 0 ? idOf('name-error') : '')"
           :aria-invalid="problems.name.length > 0 ? 'true' : undefined"
-          :class="[fieldClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
+          :class="[fieldClass, borderOf(problems.name.length > 0), codeClass]"
           @input="typedIn('name')"
         />
         <p :id="idOf('name-help')" :class="helpClass">{{ TIME.nameHelp }}</p>
@@ -496,7 +498,7 @@ const helpClass = [noteClass, 'text-muted']
 
       <div class="flex min-w-0 flex-wrap gap-3">
         <div class="flex min-w-0 flex-[1_1_200px] flex-col gap-1">
-          <label :for="idOf('repeats')" :class="labelClass">{{ TIME.repeats }}</label>
+          <label :for="idOf('repeats')" :class="roomyLabelClass">{{ TIME.repeats }}</label>
           <select
             :id="idOf('repeats')"
             :value="picked.repeats"
@@ -511,7 +513,7 @@ const helpClass = [noteClass, 'text-muted']
           </select>
         </div>
         <div v-if="picked.repeats !== 'cron'" class="flex min-w-0 flex-[0_1_120px] flex-col gap-1">
-          <label :for="idOf('at')" :class="labelClass">{{ TIME.at }}</label>
+          <label :for="idOf('at')" :class="roomyLabelClass">{{ TIME.at }}</label>
           <input
             :id="idOf('at')"
             ref="atInput"
@@ -525,7 +527,7 @@ const helpClass = [noteClass, 'text-muted']
       </div>
 
       <fieldset v-if="picked.repeats === 'week'" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" :aria-describedby="described(rowLines.length > 0 ? idOf('row-error') : '')">
-        <legend :class="[labelClass, 'p-0']">{{ TIME.on }}</legend>
+        <legend :class="[roomyLabelClass, 'p-0']">{{ TIME.on }}</legend>
         <div class="flex flex-wrap gap-x-3.5 gap-y-1.5">
           <label v-for="(label, i) in TIME.days" :key="label" class="flex min-h-7 cursor-pointer items-center gap-1.5">
             <input
@@ -540,7 +542,7 @@ const helpClass = [noteClass, 'text-muted']
       </fieldset>
 
       <div v-if="picked.repeats === 'month'" class="flex min-w-0 flex-col gap-1">
-        <label :for="idOf('day')" :class="labelClass">{{ TIME.dayOfMonth }}</label>
+        <label :for="idOf('day')" :class="roomyLabelClass">{{ TIME.dayOfMonth }}</label>
         <input
           :id="idOf('day')"
           ref="dayInput"
@@ -559,7 +561,7 @@ const helpClass = [noteClass, 'text-muted']
       <Problems :id="idOf('row-error')" :lines="rowLines" />
 
       <div v-if="picked.repeats === 'cron'" class="flex min-w-0 flex-col gap-1">
-        <label :for="idOf('cron')" :class="labelClass">{{ TIME.cron }}</label>
+        <label :for="idOf('cron')" :class="roomyLabelClass">{{ TIME.cron }}</label>
         <input
           :id="idOf('cron')"
           ref="cronInput"
@@ -570,7 +572,7 @@ const helpClass = [noteClass, 'text-muted']
           autocapitalize="off"
           :aria-describedby="described(idOf('cron-help'), cronLines.length > 0 ? idOf('cron-error') : '')"
           :aria-invalid="cronLines.length > 0 ? 'true' : undefined"
-          :class="[fieldClass, borderOf(cronLines.length > 0), 'font-mono text-[13px]']"
+          :class="[fieldClass, borderOf(cronLines.length > 0), codeClass]"
           @input="typedIn('cron')"
         />
         <p :id="idOf('cron-help')" :class="helpClass">{{ TIME.cronHelp }}</p>
@@ -578,7 +580,7 @@ const helpClass = [noteClass, 'text-muted']
       </div>
 
       <div class="flex min-w-0 flex-col gap-1">
-        <label :for="idOf('zone')" :class="labelClass">{{ TIME.zone }}</label>
+        <label :for="idOf('zone')" :class="roomyLabelClass">{{ TIME.zone }}</label>
         <select
           :id="idOf('zone')"
           ref="zoneSelect"
@@ -594,11 +596,11 @@ const helpClass = [noteClass, 'text-muted']
       </div>
 
       <!-- What the time says once it is saved, as it is typed: said by a screen reader when it changes. -->
-      <div role="status" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line bg-badge px-3 py-2.5" :class="said.kind === 'none' ? 'sr-only' : ''">
+      <div role="status" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line bg-ground px-3 py-2.5" :class="said.kind === 'none' ? 'sr-only' : ''">
         <template v-if="said.kind === 'ok'">
           <p class="m-0 min-w-0 [overflow-wrap:anywhere]">
             <b v-if="said.words !== null" class="font-semibold">{{ sentence(said.words) }}</b>{{ ' ' }}<span class="text-muted">{{ TIME.keptAs }}</span>{{ ' ' }}
-            <span class="font-mono text-[13px]">{{ said.cron }}</span>
+            <span :class="codeClass">{{ said.cron }}</span>
           </p>
           <p class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ nextWords(said.next) }}</p>
         </template>
@@ -606,7 +608,7 @@ const helpClass = [noteClass, 'text-muted']
         <p v-else-if="said.kind === 'unread'" class="m-0 text-muted">{{ TIME.unread }}</p>
       </div>
 
-      <RunInput :id="ids" ref="runInput" v-model="typed" :problem="inputProblem" />
+      <RunInput :id="ids" ref="runInput" v-model="typed" :problem="inputProblem" roomy />
 
       <div class="flex min-w-0 flex-col gap-1">
         <label class="flex min-h-7 cursor-pointer items-center gap-2">
@@ -627,11 +629,11 @@ const helpClass = [noteClass, 'text-muted']
       <div v-if="alert !== null && application.length === 0" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ alert }}</div>
 
       <div class="flex flex-wrap items-center gap-2.5">
-        <button type="submit" :aria-disabled="busy ? 'true' : undefined" class="primary-action h-8 px-3">{{ busy ? TIME.saving : TIME.save }}</button>
+        <button type="submit" :aria-disabled="busy ? 'true' : undefined" :class="[buttonClass, 'border-accent bg-accent px-4 text-surface']">{{ busy ? TIME.saving : TIME.save }}</button>
         <button
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="[buttonClass, 'border-line-strong bg-surface px-3.5 text-ink']"
           @click="dismiss"
         >
           {{ TIME.cancel }}

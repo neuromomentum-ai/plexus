@@ -105,7 +105,7 @@ test('a schedule: its times in words, each with its zone, whether it is on, its 
   const second = region.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'month-end' }) })
   await expect(second.getByText('Off', { exact: true })).toBeVisible()
   await expect(second.getByText('Refused', { exact: true })).toBeVisible()
-  await expect(second.getByText('the budget', { exact: true })).toBeVisible()
+  await expect(second.getByText('its budget was spent', { exact: true })).toBeVisible()
   await expect(second.getByText('While it is off it has no next time.')).toBeVisible()
   await expect(second.getByText(/Next:/)).toHaveCount(0)
 
@@ -136,10 +136,10 @@ test('a schedule with no time says so', async ({ page }) => {
 })
 
 test('an entry that cannot be read says why in place of its next time', async ({ page }) => {
-  await shown(page, { kind: 'trigger.schedule', schedules: [{ ...odd, on: true, next: null, fault: 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.' }] })
+  await shown(page, { kind: 'trigger.schedule', schedules: [{ ...odd, on: true, next: null, fault: 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.' }] })
 
   const region = box(page, 'How this flow is started: by a schedule')
-  await expect(region.getByText('This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.')).toBeVisible()
+  await expect(region.getByText('This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.')).toBeVisible()
   await expect(region.getByText(/Next:/)).toHaveCount(0)
   await scan(page)
 })

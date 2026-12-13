@@ -4236,7 +4236,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.4.2...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.4.3...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.4.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.3\n", $text);
         $this->assertStringContainsString("\n[0.4.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.2\n", $text);
         $this->assertStringContainsString("\n[0.4.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.1\n", $text);
         $this->assertStringContainsString("\n[0.4.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.0\n", $text);
@@ -4258,7 +4259,7 @@ class DocumentationTest extends TestCase
 
     public function test_the_changelog_says_what_is_new_on_the_schedules_page_and_what_a_time_that_is_off_may_hold()
     {
-        $part = $this->between('## [Unreleased]', "\n## [0.4.2]", 'CHANGELOG.md');
+        $part = $this->between('## [0.4.3]', "\n## [0.4.2]", 'CHANGELOG.md');
         // Fails without: the one command an update asks for.
         $this->assertStringContainsString('run `php artisan plexus:install`', $part);
         $this->assertStringContainsString('There is no migration.', $part);
@@ -4275,18 +4276,23 @@ class DocumentationTest extends TestCase
         }
     }
 
-    public function test_the_changelog_dates_0_4_2_and_the_roadmap_goes_on_from_v0_4_3()
+    public function test_the_changelog_dates_0_4_3_and_the_roadmap_goes_on_from_v0_5_0()
+    {
+        // Fails without: 0.4.3's own heading, with what is new first under it.
+        $this->assertStringContainsString("\n\n## [0.4.3] - 2026-12-13\n\nThe Schedules page keeps its table in a narrower window", $this->page('CHANGELOG.md'));
+        // Fails without: the roadmap's part of v0.4.3 taken away, v0.5.0 alone under Now and v0.5.1 first under Next.
+        $this->assertStringNotContainsString('### v0.4.3: ', $this->page('ROADMAP.md'));
+        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
+        $this->assertStringStartsWith("## Now\n\n### v0.5.0: Events start flows\n", $now);
+        $this->assertSame(1, substr_count($now, "\n### "));
+        $this->assertStringStartsWith("## Next\n\n### v0.5.1: ", $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
+    }
+
+    public function test_the_changelog_dates_0_4_2_and_the_roadmap_names_it_no_more()
     {
         // Fails without: 0.4.2's own heading, with what is new first under it.
         $this->assertStringContainsString("\n\n## [0.4.2] - 2026-12-13\n\nThe dashboard fits a phone.", $this->page('CHANGELOG.md'));
-        // Fails without: the roadmap's part of v0.4.2 taken away, v0.4.3 alone under Now and v0.5.0 first under Next.
         $this->assertStringNotContainsString('### v0.4.2: ', $this->page('ROADMAP.md'));
-        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
-        $this->assertStringStartsWith("## Now\n\n### v0.4.3: The Schedules page, easier to use\n", $now);
-        $this->assertSame(1, substr_count($now, "\n### "));
-        $this->assertStringStartsWith("## Next\n\n### v0.5.0: ", $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
-        // Fails without: the one rule that v0.4.3 loosens.
-        $this->assertStringContainsString('- **A time that cannot be read can be switched off.** Today it can only be edited or deleted.', $now);
     }
 
     public function test_the_changelog_dates_0_4_1_and_the_roadmap_names_it_no_more()

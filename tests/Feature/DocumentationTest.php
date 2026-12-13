@@ -1240,8 +1240,8 @@ class DocumentationTest extends TestCase
         // Fails without: what mends two times stored with a fault past the check.
         $this->assertStringContainsString('with two or more such times only `php artisan plexus:settings` mends them', $this->started());
         // Fails without: the rules a time that is on keeps, which are the check's: they are neither more nor less than what this host can read.
-        $this->assertCount(1, $off(['cron' => '0 8 * * 1', 'timezone' => 'US/Eastern', 'on' => true]));
-        $this->assertSame('US/Eastern', (new \DateTimeZone('US/Eastern'))->getName());
+        $this->assertCount(1, $off(['cron' => '0 8 * * 1', 'timezone' => '+02:00', 'on' => true]));
+        $this->assertSame('+02:00', (new \DateTimeZone('+02:00'))->getName());
         $this->assertSame([], $off(['cron' => '0 22-2 * * *', 'timezone' => 'UTC', 'on' => true]));
         $this->assertStringContainsString('it cannot be switched on until it keeps those rules', $this->started());
         $this->assertStringContainsString('A time typed in the form must keep the setting\'s rules whether it is on or off.', $this->started());

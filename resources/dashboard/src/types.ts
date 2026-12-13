@@ -1257,3 +1257,25 @@ export interface ConversationAnswer {
   earlier: string | null
   retention_days: number | null
 }
+
+/** One flow of `GET api/schedules`. An empty `stamp`, with no times, marks one whose times could not be read. */
+export interface SchedulesFlow {
+  slug: string
+  name: string
+  active: number | null
+  kind: string | null
+  asleep: string | null
+  stamp: string
+  schedules: ScheduleEntry[]
+}
+
+/**
+ * What `GET api/schedules` answers: when the scheduler last ran (by the server's clock), the queue's sentence, the
+ * reader's ability and the flows with times.
+ */
+export interface SchedulesRead {
+  scheduler: { known: boolean; ran_at: string | null; now: string }
+  queue: string | null
+  can: { trigger: boolean }
+  flows: SchedulesFlow[]
+}

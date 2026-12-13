@@ -9,6 +9,7 @@ const PAGES: Record<string, string> = {
   flows: 'Flows',
   versions: 'Versions',
   runs: 'Runs',
+  schedules: 'Schedules',
   evaluations: 'Evaluations',
   skills: 'Skills',
   knowledge: 'Knowledge',

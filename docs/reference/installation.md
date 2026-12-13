@@ -1,6 +1,6 @@
 # Installation
 
-This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what an update to 0.4.0 asks of you. Read it before you install Plexus in an application, and again before you update it.
+This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what the updates to 0.4.1 and 0.4.0 ask of you. Read it before you install Plexus in an application, and again before you update it.
 
 ## Requirements and install
 
@@ -20,7 +20,7 @@ php artisan migrate
 
 `plexus:install` publishes `config/plexus.php` and copies the dashboard's built files to `public/vendor/plexus`; run it again after each update of the package (see [Where it lives](../guides/dashboard.md#where-it-lives)). To work on Plexus itself, install it from a checkout: see [Installing from a checkout](../../CONTRIBUTING.md#installing-from-a-checkout).
 
-The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-one tables, all prefixed `plexus_`. They are fifteen, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
+The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-two tables, all prefixed `plexus_`. They are sixteen, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
 
 - `2026_11_27_000001_create_plexus_tables` makes the eight tables `plexus_flows`, `plexus_versions`, `plexus_threads`, `plexus_runs`, `plexus_messages`, `plexus_steps`, `plexus_evaluations` and `plexus_evaluation_results`.
 - `2026_12_01_000001_add_limit_reason_and_turn_to_plexus_evaluations` adds the columns `limit_usd`, `ended_because` and `turn` to `plexus_evaluations`.
@@ -37,10 +37,28 @@ The service provider and the `Plexus` facade are discovered automatically. The m
 - `2026_12_09_000001_create_plexus_version_copies` makes the table `plexus_version_copies`, one row for each copy a version holds of a skill or of a base of the library, by name, which the library's pages read to say which versions hold a skill or a base; it fills it from the versions there, reading each version's JSON once, 25 at a time, and alters nothing that exists. Running it again completes a fill that was stopped before the migration was recorded, as by a start killed during the fill. A group of versions whose rows cannot be written is reported to the application's exception handler and passed over, and the migration still ends: run `php artisan plexus:copies` then. Until it has run, those pages say no version holds a skill or a base.
 - `2026_12_10_000001_add_flow_trigger_status_index_to_plexus_runs` adds one index to `plexus_runs`, of `flow_id`, `triggered_by` and `status`, and alters no column and no row. The dashboard counts the runs of the flows it lists from it; until it has run, every page answers the same and that count reads every run row those flows keep. On a table of many runs the index takes time to build. MariaDB and MySQL go on writing runs while they build it, but the build begins and ends by waiting for the transactions open on the table, and every read and write of the table waits behind it while it waits. PostgreSQL holds every write to the table until the index is built, and SQLite every write to the database. So migrate at a quiet hour where the table holds many runs.
 - `2026_12_11_000001_create_plexus_waits_and_add_resumed_at_to_plexus_runs` makes the table `plexus_waits`, one row for each wait of a run at a node, and adds the columns `resumed_at`, `origin_run_id` and `origin_depth` to `plexus_runs`. Until it has run, runs do as they did, and a run that reaches a wait fails there. It locks `plexus_runs` and `plexus_flows` for a while: see [The migration and its locks](#the-migration-and-its-locks).
+- `2026_12_12_000001_create_plexus_ticks` makes the table `plexus_ticks`, one row for each command that records when it last started, and alters nothing that exists. Only `plexus:schedule` writes one. Until it has run, the command records nothing and works as before, and the dashboard's Schedules page says that it cannot tell when the scheduler last ran.
 
 A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or that the model would see under the name `LoadSkill`, is refused wherever an agent's tools are made, before any model is asked, with "The tool "loader" is laravel/ai's skill loader: Plexus gives an agent its skills itself, so it cannot be registered as a tool." or "The tool "loader" is named LoadSkill, as the tool that loads a skill is: give it another name." (see [Running](../guides/skills.md#running)). The models, the facade and the console commands are the surface of the package, and the dashboard (see [The dashboard](../guides/dashboard.md)) is the one thing it routes by default: the address `plexus` and what lies beneath it. Where a host names a path for hooks it routes one address more, the webhook's (see [Webhooks](../guides/webhooks.md)). A second publish tag, `plexus-views`, copies the view of the digest mail into your application (see [Housekeeping](housekeeping.md#housekeeping)).
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
+
+## Updating to 0.4.1
+
+0.4.1 adds a Schedules page to the dashboard (see [The Schedules page](../guides/dashboard.md#the-schedules-page)). If you come from 0.3, read [Updating to 0.4.0](#updating-to-040) first. After updating, run:
+
+```bash
+php artisan plexus:install
+php artisan migrate
+```
+
+The first copies the dashboard's new files. Without it the old pages stay, with no Schedules section.
+
+The second makes one small table, `plexus_ticks`, and alters none. `plexus:schedule` records there when it last started. Until the migration has run, the Schedules page says that it cannot tell when the scheduler last ran. Everything else on the page works, and the command does what it did before.
+
+If your application caches its routes, run `php artisan route:cache` again too. With the old cache the Schedules page says `There is no such thing here.`, because the cache lacks the address the page reads.
+
+To roll this migration back alone, run `php artisan migrate:rollback --step=1` while no later migration has run. Then run `php artisan cache:forget plexus:ticks-table`. Until you do, the cache says that the table is there, and each run of `plexus:schedule` and each read of the Schedules page reports a database error to your application's exception handler. Apart from that report, the command and the page do what they did before the migration ran.
 
 ## Updating to 0.4.0
 

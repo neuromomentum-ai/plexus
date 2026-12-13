@@ -691,8 +691,28 @@ test('the head counts the runs that wait for a person and leads to them', async 
   await expect(page.getByText(/^Status: /)).toHaveCount(0)
 
   await sections(page).filter({ hasText: 'Flows' }).click()
-  await expect(sections(page)).toHaveCount(7)
+  await expect(sections(page)).toHaveCount(8)
 })
+
+// Fails without: the sections side by side with no room between them under 1024 px; the last would go to a row of its own
+// whenever a run waits. At 640 px they stand under the brand, and a count of two digits may wrap there.
+for (const [width, total] of [[640, 3], [768, 3], [768, 12]] as const) {
+  test(`at ${width} px the eight sections stand in one row with a count of ${total} beside Runs`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await counted(page, () => total)
+    await page.goto('/plexus/flows')
+    await expect(page.getByRole('link', { name: `${total} runs wait for a person`, exact: true })).toBeVisible()
+
+    await expect(sections(page)).toHaveCount(9)
+    const tops = await sections(page).evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)))
+    expect(new Set(tops).size, tops.join(', ')).toBe(1)
+    if (width === 768) {
+      const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!
+      expect(tops[0]).toBeLessThan(brand.y + brand.height)
+    }
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+  })
+}
 
 // Fails without: the filter's words for a word that is no status of a run.
 test('the list says the status it is filtered by in the words of its filter', async ({ page }) => {
@@ -768,7 +788,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
     }
   })
   await expect(page.getByText('Running', { exact: true }).first()).toBeVisible()
-  await expect(sections(page)).toHaveCount(7)
+  await expect(sections(page)).toHaveCount(8)
 
   playing = false
   total = 1
@@ -777,7 +797,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
 
   await page.clock.runFor(1_000)
   await page.getByRole('button', { name: 'Yes', exact: true }).click()
-  await expect(sections(page)).toHaveCount(7)
+  await expect(sections(page)).toHaveCount(8)
 })
 
 const listed = (id: number, run: number, change: Row = {}): Row => wait(id, 1, { step: 3, waiting_since: null, run_id: run, flow: { slug: 'daily-news', name: 'Daily news' }, ...change })
@@ -911,7 +931,7 @@ test('the Runs link takes the focus of the count when nothing waits any more', a
   const next = await withWaits(page, '/plexus/flows')
   await page.getByRole('link', { name: '1 run waits for a person', exact: true }).focus()
   await next([])
-  await expect(sections(page)).toHaveCount(7)
+  await expect(sections(page)).toHaveCount(8)
   await expect(sections(page).filter({ hasText: 'Runs' })).toBeFocused()
 })
 

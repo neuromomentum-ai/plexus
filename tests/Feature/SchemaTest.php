@@ -12,9 +12,11 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Models\Evaluation;
+use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\WithoutCopiesMigration;
+use NeuroMomentum\Plexus\Tests\Support\WithoutTicksMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\VersionCopies;
@@ -23,6 +25,7 @@ class SchemaTest extends TestCase
 {
     use RefreshDatabase;
     use WithoutCopiesMigration;
+    use WithoutTicksMigration;
     use WithoutWaitsMigration;
 
     /** @return list<array{list<string>, bool}> each index of the table as its columns and whether it is unique */
@@ -706,7 +709,7 @@ class SchemaTest extends TestCase
         $source = file_get_contents($path);
         $mine = ['plexus_options', 'plexus_catalog_models', 'plexus_option_changes'];
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && ! in_array($name, $mine, true))->sort()->values()->all();
-        $this->assertCount(18, $others);
+        $this->assertCount(19, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -772,7 +775,7 @@ class SchemaTest extends TestCase
         $migration = require $path;
         $source = file_get_contents($path);
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_version_copies')->sort()->values()->all();
-        $this->assertCount(20, $others);
+        $this->assertCount(21, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -1099,5 +1102,38 @@ class SchemaTest extends TestCase
         foreach (['->change(', 'renameColumn', 'statement(', 'unprepared(', '->update(', 'DB::'] as $forbidden) {
             $this->assertStringNotContainsString($forbidden, $source);
         }
+    }
+
+    // Fails without: the table and its unique name each asked for first in the ticks migration's up(), and the delete
+    public function test_the_ticks_migration_run_again_after_a_kill_leaves_one_row_a_command()
+    {
+        [$whole, $half, $mended, $kept, $rows] = $this->withoutTicksMigration(function () {
+            $shape = fn () => [$this->indexes('plexus_ticks'), Schema::getColumns('plexus_ticks')];
+            $this->ticksMigration()->up();
+            $whole = $shape();
+
+            // As a start killed between the table and its unique name leaves it on MariaDB and MySQL, after two ticks.
+            Schema::table('plexus_ticks', fn ($table) => $table->dropUnique(['name']));
+            $half = $this->indexes('plexus_ticks');
+            foreach (['2026-12-14 08:00:30', '2026-12-14 08:01:30'] as $at) {
+                DB::table('plexus_ticks')->insert(['name' => Tick::SCHEDULE, 'ran_at' => $at]);
+            }
+            $this->ticksMigration()->up();
+            $mended = [...$shape(), DB::table('plexus_ticks')->count()];
+
+            // As one killed after it and before the migration was recorded leaves it, with a tick since.
+            Tick::record(Tick::SCHEDULE, new \DateTimeImmutable('2026-12-14 08:02:30 UTC'));
+            $this->ticksMigration()->up();
+            $kept = Tick::lastRan(Tick::SCHEDULE)?->format('Y-m-d H:i:s');
+            Tick::record(Tick::SCHEDULE, new \DateTimeImmutable('2026-12-14 08:03:30 UTC'));
+
+            return [$whole, $half, $mended, $kept, DB::table('plexus_ticks')->count()];
+        });
+
+        $this->assertContains([['name'], true], $whole[0]);
+        $this->assertNotContains([['name'], true], $half);
+        $this->assertSame([...$whole, 0], $mended);
+        $this->assertSame('2026-12-14 08:02:30', $kept);
+        $this->assertSame(1, $rows);
     }
 }

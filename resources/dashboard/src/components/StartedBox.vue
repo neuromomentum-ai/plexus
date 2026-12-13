@@ -64,7 +64,7 @@ watch(
       <p v-if="trigger.schedules.length === 0" class="m-0 max-w-[80ch] text-warn-ink">{{ NO_TIME }}</p>
       <StartedTimeList v-else :entries="trigger.schedules" :may="can.trigger" :busy="busy" awake :queued="trigger.queue !== null" @edit="(name) => $emit('edit', name)" @switch="(name) => $emit('switch', name)" @remove="(name) => $emit('remove', name)" />
       <p v-if="can.trigger" class="m-0">
-        <button type="button" class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink" @click="$emit('add')">
+        <button type="button" :aria-disabled="busy ? 'true' : undefined" class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink" @click="$emit('add')">
           {{ TIME.add }}
         </button>
       </p>

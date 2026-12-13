@@ -24,6 +24,7 @@ const full = computed(() => frameOf(route.meta) === 'full')
 const sections = [
   { to: '/flows', label: 'Flows' },
   { to: '/runs', label: 'Runs' },
+  { to: '/schedules', label: 'Schedules' },
   { to: '/evaluations', label: 'Evaluations' },
   { to: '/skills', label: 'Skills' },
   { to: '/knowledge', label: 'Knowledge' },
@@ -66,7 +67,8 @@ watch(count, async (now) => {
   <div class="flex min-h-screen flex-col bg-ground text-ink" :class="{ 'lg:h-dvh lg:min-h-0': full }">
     <!-- The header's content stands in the page's frame, with its gutter, so the brand lines up with the page. -->
     <header class="flex-none border-b border-line bg-surface">
-      <!-- Under 640 px the brand has its own row and the seven sections wrap beneath it (two rows at 375 px); wider, one. -->
+      <!-- Under 640 px the brand has its own row and the eight sections stand beneath it three to a row; wider, they
+           share its row where they fit. -->
       <div
         class="mx-auto flex w-full flex-col px-gutter sm:min-h-14 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 md:gap-x-7"
         :class="full ? 'lg:px-5' : 'max-w-frame'"
@@ -75,7 +77,7 @@ watch(count, async (now) => {
         <div class="flex items-center justify-between gap-4 sm:contents">
           <!-- A custom link: the navigation item below is the current page, and the brand must not claim it too. -->
           <RouterLink v-slot="{ href, navigate }" to="/" custom>
-            <a :href="href" class="flex flex-none items-center gap-2 self-start py-3 text-[17px] font-bold text-ink no-underline sm:self-auto sm:py-0" @click="navigate">
+            <a :href="href" class="flex flex-none items-center gap-2 self-start py-3 text-[17px] font-bold text-ink no-underline sm:min-h-12 sm:self-auto sm:py-0" @click="navigate">
             <svg
               aria-hidden="true"
               width="22"
@@ -95,7 +97,7 @@ watch(count, async (now) => {
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ back.label }}</span>
           </a>
         </div>
-        <nav aria-label="Sections" class="-mx-2 flex flex-wrap gap-x-0.5 sm:mx-0 sm:gap-1 sm:self-stretch">
+        <nav aria-label="Sections" class="-mx-2 grid grid-cols-3 sm:mx-0 sm:flex sm:flex-wrap sm:gap-0 sm:self-stretch lg:gap-1">
           <div v-for="item in sections" :key="item.to" class="flex">
             <RouterLink v-slot="{ href, navigate }" :to="item.to" custom>
               <a
@@ -104,7 +106,7 @@ watch(count, async (now) => {
                 class="flex min-h-11 items-center no-underline sm:min-h-12"
                 :class="[
                   marked(item.to) ? 'font-semibold text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-muted',
-                  item.to === '/runs' && count ? 'pl-2 pr-1.5 md:pl-3' : 'px-2 md:px-3',
+                  item.to === '/runs' && count ? 'pl-2 pr-1.5 lg:pl-2.5' : 'px-2 max-sm:flex-1 lg:px-2.5',
                 ]"
                 @click="navigate"
               >

@@ -21,6 +21,7 @@ import KnowledgeDocumentForm from './pages/KnowledgeDocumentForm.vue'
 import NotFound from './pages/NotFound.vue'
 import Run from './pages/Run.vue'
 import Runs from './pages/Runs.vue'
+import Schedules from './pages/Schedules.vue'
 import Settings from './pages/Settings.vue'
 import SettingsChanges from './pages/SettingsChanges.vue'
 import SettingsHistory from './pages/SettingsHistory.vue'
@@ -53,6 +54,7 @@ export const router = createRouter({
     { path: '/flows/:slug/versions/:number', name: 'canvas', component: Canvas, props: true, meta: { frame: 'full' } },
     { path: '/runs', name: 'runs', component: Runs },
     { path: '/runs/:id', name: 'run', component: Run, props: true },
+    { path: '/schedules', name: 'schedules', component: Schedules },
     { path: '/evaluations', name: 'evaluations', component: Evaluations },
     // One component for both: choosing another play leaves the evaluation as it is, so it is not read again.
     { path: '/evaluations/:id', name: 'evaluation', component: Evaluation, props: true },

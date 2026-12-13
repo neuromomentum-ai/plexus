@@ -170,6 +170,12 @@ test('the Evaluation of a flow this application cannot run', async ({ page }) =>
   await scan(page)
 })
 
+test('Schedules', async ({ page }) => {
+  await page.goto('/plexus/schedules')
+  await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+  await scan(page)
+})
+
 test('Components', async ({ page }) => {
   await page.goto('/plexus/components')
   await expect(page.getByRole('heading', { name: 'Node types' })).toBeVisible()
@@ -506,6 +512,12 @@ test.describe('at the width of a phone', () => {
   // Fails without: the rows of the answers folded to the width of a phone, each choice and note with its label.
   test('the case of a flow that waits', async ({ page }) => {
     await caseThatWaits(page)
+    await scan(page)
+  })
+
+  test('Schedules', async ({ page }) => {
+    await page.goto('/plexus/schedules')
+    await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
     await scan(page)
   })
 

@@ -79,6 +79,7 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
+use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Outcome;
@@ -677,10 +678,12 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('resources/dashboard/test-results/demo.log', $development);
         $this->assertStringContainsString('demo.log', $makefile);
 
-        // `make ui-e2e` starts twelve demos: `demo` and a `demo-<project>` for each of the eleven files that write rows others read. No file waits for another; one of the eleven alone is run with its own demo and `--no-deps`, which keeps `demo` from starting.
+        // `make ui-e2e` starts twelve demos: `demo` and a `demo-<project>` for each of the eleven projects whose files
+        // write rows others read. No file waits for another; one of those files alone is run with the demo of its
+        // project and `--no-deps`, which keeps `demo` from starting.
         // Fails without: the row naming the eleven demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
         $byHand = 'export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>';
-        $this->assertStringContainsString('a `demo-<project>` for each of the eleven files that write rows others read', $development);
+        $this->assertStringContainsString('a `demo-<project>` for each of the eleven projects whose files write rows others read', $development);
         $this->assertStringContainsString($byHand, $development);
         $this->assertStringContainsString($byHand, $playwright);
         // `make docs-shots` starts `demo` alone, as the row says, and not "as `make ui-e2e` does", which starts twelve.
@@ -1823,9 +1826,9 @@ class DocumentationTest extends TestCase
     public function test_the_documentation_counts_the_tables_and_names_every_migration_with_what_it_makes()
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
-        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen'];
-        $this->assertCount(21, $tables);
+        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen'];
+        $this->assertCount(22, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
         $this->assertContains('plexus_case_changes', $tables);
@@ -1836,6 +1839,7 @@ class DocumentationTest extends TestCase
         $this->assertContains('plexus_option_changes', $tables);
         $this->assertContains('plexus_version_copies', $tables);
         $this->assertContains('plexus_waits', $tables);
+        $this->assertContains('plexus_ticks', $tables);
 
         $install = $this->page('docs/reference/installation.md');
         $this->assertStringContainsString("The migrations create {$words[count($tables)]} tables, all prefixed `plexus_`.", $install);
@@ -1847,7 +1851,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(15, $migrations);
+        $this->assertCount(16, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -1863,6 +1867,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('the tables `plexus_options`, `plexus_catalog_models` and `plexus_option_changes`', $install);
         $this->assertStringContainsString('the table `plexus_version_copies`', $install);
         $this->assertStringContainsString('the table `plexus_waits`', $install);
+        $this->assertStringContainsString('the table `plexus_ticks`', $install);
 
         // The sentences the code answers with where a migration has not run, quoted as the code holds them.
         $this->assertStringContainsString('"'.Overruling::UNMIGRATED.'"', $install);
@@ -1897,6 +1902,8 @@ class DocumentationTest extends TestCase
                 }
             }
         }
+        // plexus_ticks.ran_at is a DATETIME, which no server gives that clause; SQLite reports both types alike.
+        unset($first['plexus_ticks']);
         ksort($first);
         $this->assertSame(['plexus_evaluations' => 'started_at', 'plexus_runs' => 'started_at', 'plexus_steps' => 'started_at'], $first);
 
@@ -1942,17 +1949,21 @@ class DocumentationTest extends TestCase
         $this->app->make(Tokens::class)->make($this->flow, 'github', 'tests');
         $answer = $this->getJson('/plexus/api/flows/decide')->assertOk()->json('trigger');
         $this->assertSame([
-            'This flow holds 1 time, and it does not run: its active version, 1, is started by a chat, not by a schedule.',
+            'Version 1 of this flow does not start at a schedule trigger, so this time starts nothing.',
             'This flow holds 1 token, and its address answers nobody: its active version, 1, is started by a chat, not by a webhook.',
         ], $answer['asleep']);
         foreach ($answer['asleep'] as $sentence) {
             $this->assertStringContainsString('`'.$sentence.'`', $part);
         }
         $this->flow->update(['active_version_id' => null]);
-        $this->assertSame('This flow holds 1 time, and it does not run: it has no active version.', $this->getJson('/plexus/api/flows/decide')->json('trigger.asleep.0'));
+        $none = $this->getJson('/plexus/api/flows/decide')->json('trigger.asleep.0');
+        $this->assertSame('This flow has no active version, so this time starts nothing.', $none);
+        $this->assertStringContainsString('`'.$none.'`', $part);
+        $this->assertStringContainsString('these {$times} times start nothing.', $resource);
+        $this->assertStringContainsString('`so these 2 times start nothing.`', $part);
         $this->assertStringContainsString('`it has no active version.`', $part);
-        $this->assertStringContainsString('does not start at a {$wanted} trigger.', $resource);
-        $this->assertStringContainsString('`does not start at a schedule trigger.`', $part);
+        $this->assertStringContainsString('does not start at a webhook trigger.', $resource);
+        $this->assertStringContainsString('`its active version, 1, does not start at a webhook trigger.`', $part);
 
         // The queue that would play a run in the scheduler or in the request.
         $this->scheduled([$this->entry()], [], 'trigger.schedule');
@@ -1970,8 +1981,23 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('`'.$off.'`', $part);
         $this->assertStringContainsString("'its cached routes hold none; cache them again.'", $resource);
         $this->assertStringContainsString('`No address answers on this host: its cached routes hold none; cache them again.`', $part);
-        $this->assertStringContainsString("'This time cannot be read on this host, so it never runs.'", $resource);
-        $this->assertStringContainsString('`This time cannot be read on this host, so it never runs.`', $part);
+
+        // A time whose timezone, and one whose expression, this host cannot read; each quoted, or nothing of it.
+        $this->scheduled([], [], 'trigger.schedule');
+        DB::table('plexus_flows')->where('slug', 'decide')->update(['settings' => json_encode(['schedules' => [
+            $this->entry(timezone: 'Mars/Olympus'), $this->entry(cron: '61 * * * *'), $this->entry(timezone: ''), $this->entry(cron: ''),
+        ]])]);
+        $faults = array_column($this->getJson('/plexus/api/flows/decide')->json('trigger.schedules'), 'fault');
+        $this->assertSame([
+            'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.',
+            'This time cannot be read on this host, so it starts nothing: its cron expression, 61 * * * *, cannot be read here. Edit it or delete it.',
+            'This time cannot be read on this host, so it starts nothing: it holds no timezone that can be read here. Edit it or delete it.',
+            'This time cannot be read on this host, so it starts nothing: it holds no cron expression that can be read here. Edit it or delete it.',
+        ], $faults);
+        $this->assertStringContainsString('`'.$faults[0].'`', $part);
+        $this->assertStringContainsString('`'.$faults[1].'`', $part);
+        $this->assertStringContainsString('`it holds no timezone that can be read here.`', $part);
+        $this->assertStringContainsString('`it holds no cron expression that can be read here.`', $part);
     }
 
     public function test_the_dashboard_part_quotes_the_words_of_the_dashboard_that_say_how_a_flow_is_started()
@@ -3092,10 +3118,10 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("'plexus:waits-table'", file_get_contents(__DIR__.'/../../src/Models/Wait.php'));
 
         // The overview and the head name the page, and the stores count it under its gate.
-        $this->assertStringContainsString('seven sections, Flows, Runs, Evaluations, Skills, Knowledge, Components and Settings', $dashboard);
+        $this->assertStringContainsString('eight sections, Flows, Runs, Schedules, Evaluations, Skills, Knowledge, Components and Settings', $dashboard);
         $this->assertStringContainsString('- **Settings**', $dashboard);
         $this->assertStringContainsString('(`configurePlexus`, see [Settings](settings.md))', $dashboard);
-        $this->assertStringNotContainsString('six sections', $this->documentation());
+        $this->assertDoesNotMatchRegularExpression('/\b(six|seven) sections/', $this->documentation());
         $this->assertStringContainsString("{ to: '/settings', label: 'Settings' }", file_get_contents(__DIR__.'/../../resources/dashboard/src/App.vue'));
     }
 
@@ -4150,7 +4176,7 @@ class DocumentationTest extends TestCase
     public function test_the_changelog_dates_0_4_0_and_the_pages_speak_of_it_as_released()
     {
         // Fails without: 0.4.0's own heading, with what to do before updating first under it.
-        $this->assertStringContainsString("## [Unreleased]\n\n## [0.4.0] - 2026-12-12\n\nA flow can now stop to wait for a person's yes or no, or for a time, and go on later.\n\n### Before you update\n", $this->page('CHANGELOG.md'));
+        $this->assertStringContainsString("\n\n## [0.4.0] - 2026-12-12\n\nA flow can now stop to wait for a person's yes or no, or for a time, and go on later.\n\n### Before you update\n", $this->page('CHANGELOG.md'));
         // Fails without: the roadmap's part of v0.4.0 taken away, since the page says what comes next, and its one other line on loops.
         $this->assertStringNotContainsString('### v0.4.0: ', $this->page('ROADMAP.md'));
         $this->assertStringContainsString('Today a graph goes back only where a judge or an approval sends the work to be done again.', $this->page('ROADMAP.md'));
@@ -4346,8 +4372,9 @@ class DocumentationTest extends TestCase
         foreach (['`approval`', '`delay`'] as $type) {
             $this->assertStringContainsString($type, $unreleased);
         }
-        $this->assertStringContainsString('A tick with nothing due asks one statement more than it did before the waits.', $housekeeping);
-        $this->assertStringContainsString('With the `database` cache store it asks a second one', $housekeeping);
+        // Fails without: what a tick costs a host each minute, the record of its start among it, as ScheduleCommandTest counts it.
+        $this->assertStringContainsString('A tick with nothing due makes three statements. It records in `plexus_ticks` when it started,', $housekeeping);
+        $this->assertStringContainsString('With the `database` cache store it makes two statements more', $housekeeping);
 
         // The interface a node type waits by, where a host reads how to write one and in the changelog.
         foreach ([$this->page('docs/reference/extending.md'), $unreleased] as $text) {
@@ -4560,7 +4587,7 @@ class DocumentationTest extends TestCase
         $this->assertLessThan(strpos($updating, 'import its file again'), strpos($updating, 'First register your type with a version of its own'));
         $line = 'A component this version uses has changed since it was made';
         $this->assertStringStartsWith($line, ComponentsChanged::SENTENCE);
-        foreach ([$updating, $this->between('### Changed', "\n### ", 'CHANGELOG.md')] as $text) {
+        foreach ([$updating, $this->between('## [0.4.0]', '## [0.3.3]', 'CHANGELOG.md')] as $text) {
             $this->assertStringContainsString($line, $text);
             $this->assertStringContainsString('named `approval` or `delay`', $text);
         }
@@ -5141,17 +5168,205 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- **Times set on that page.** For a flow that starts at a schedule trigger, you are to add a time there, and to change one, switch it on or off, or delete it, with the form a flow\'s page has today.', $next);
         $this->assertStringContainsString('A flow\'s page keeps its own box, and both write the same setting.', $next);
         $this->assertStringNotContainsString('You will still add and change a time there', $next);
-        // Fails without: the record of the minute the command ran, and what the dashboard can say today, as the schedules' page has it.
+        // Fails without: the record of the minute the command ran, and what the dashboard can say today.
         $this->assertStringContainsString('- **A sign that the scheduler runs.** `php artisan plexus:schedule` is planned to record each minute it runs', $next);
         $this->assertStringContainsString('Today the dashboard cannot see whether the scheduler runs.', $next);
-        // Fails without: the schedules' page saying the same of today, so that the roadmap's "Today" is changed with it.
-        $this->assertStringContainsString('It cannot see the tick itself.', $this->page('docs/guides/schedules.md'));
-        $this->assertStringContainsString('a heartbeat written by `plexus:schedule` would close this; it is not written', $this->page('docs/guides/schedules.md'));
         // Fails without: what the page leaves out, so that nobody reads it as a list of the host's own scheduler.
         $this->assertStringContainsString('The page is planned to list only the times Plexus keeps. The other lines of your application\'s scheduler stay where `php artisan schedule:list` shows them.', $next);
         // Fails without: where a waiting run is listed, and a run started once as a release of its own.
         $this->assertStringContainsString('A run that waits on a delay (v0.4.0) is not planned for this page: the Runs page lists what waits.', $next);
         $this->assertStringContainsString('A run started once, at a day and hour you set, is planned as a release of its own after this one.', $next);
         $this->assertStringNotContainsString('is still open', $next);
+    }
+
+    public function test_the_dashboard_page_has_a_part_of_the_schedules_page_with_the_signs_five_readings()
+    {
+        $dashboard = $this->page('docs/guides/dashboard.md');
+        $sources = __DIR__.'/../../resources/dashboard/src/';
+
+        // Fails without: the section in the head's list, in the place App.vue gives it, and the page in the list of the pages.
+        preg_match_all("/\{ to: '[^']+', label: '([^']+)' \}/", file_get_contents($sources.'App.vue'), $sections);
+        $named = $sections[1];
+        $this->assertCount(8, $named);
+        $last = array_pop($named);
+        $this->assertStringContainsString('eight sections, '.implode(', ', $named)." and {$last}", $dashboard);
+        $this->assertStringContainsString('its eight sections ('.implode(', ', $sections[1]).';', $dashboard);
+        $this->assertStringContainsString('(see [The Schedules page](#the-schedules-page))', $this->between('- **Schedules** ', "\n", 'docs/guides/dashboard.md'));
+
+        $part = $this->between('### The Schedules page', "\n### ", 'docs/guides/dashboard.md');
+
+        // Fails without: the picture of the page under its heading, taken by the spec of the pictures.
+        $this->assertStringContainsString('](../images/schedules-page.png)', $part);
+        // The Laravel 12 copy of the suite holds no browser specs, so the spec is read only where the directory is.
+        if (is_dir(__DIR__.'/../../resources/dashboard/e2e')) {
+            $this->assertStringContainsString("'schedules-page.png'", file_get_contents(__DIR__.'/../../resources/dashboard/e2e/docs-shots.spec.ts'));
+        }
+
+        // Fails without: the sign's five readings as a numbered list, in the order signOf() tries them, each in the page's words.
+        $sign = $this->between('**The scheduler\'s sign.**', '**The list.**', 'docs/guides/dashboard.md');
+        $this->assertSame(1, preg_match('/^1\. (.+)\n2\. (.+)\n3\. (.+)\n4\. (.+)\n5\. (.+)$/m', $sign, $readings));
+        $component = file_get_contents($sources.'components/SchedulerSign.vue');
+        foreach ([
+            1 => ['This page cannot say when the scheduler last ran.', 'This page cannot say when the scheduler last ran.'],
+            2 => ['The scheduler has not run on this host yet.', 'The scheduler has not run on this host yet.'],
+            3 => ['The scheduler last ran 12 minutes ago, on 12 Dec 2026 at 17:48 UTC.', 'The scheduler last ran <span aria-live="off">{{ sign.ago }} ago</span>, on {{ sign.at }}.'],
+            5 => ['The scheduler ran 40 seconds ago.', 'The scheduler ran {{ sign.ago }} ago.'],
+        ] as $at => [$said, $source]) {
+            $this->assertStringStartsWith("`{$said}`", $readings[$at]);
+            $this->assertStringContainsString($source, $component);
+        }
+        config(['queue.default' => 'sync', 'plexus.queue.connection' => null]);
+        $this->assertStringStartsWith('`'.app(TriggerResource::class)->scheduleQueue().'`', $readings[4]);
+        $this->assertStringContainsString('`php artisan migrate`', $readings[1]);
+        $this->assertStringContainsString('`routes/console.php`', $readings[2]);
+        $this->assertStringContainsString('more than three minutes ago', $readings[3]);
+        $this->assertStringContainsString('export const LATE_MS = 180_000', file_get_contents($sources.'schedules/page.ts'));
+        $this->assertStringContainsString('export const REREAD_MS = 60_000', file_get_contents($sources.'schedules/page.ts'));
+        // Fails without: whose clock counts the age, and when the page reads.
+        $this->assertStringContainsString('The age is counted by the server\'s clock', $part);
+        $this->assertStringContainsString('once a minute while its tab is visible, and at once when a hidden tab is shown again', $part);
+        // Fails without: the order while no time has a next one, and how many flows the form's note names.
+        $this->assertStringContainsString('While the queue cannot play the times, those that are on are ordered by flow and then by name.', $part);
+        $this->assertStringContainsString('names the flows with times that it leaves out, at most five, and counts the rest', $part);
+        $this->assertStringContainsString('const NAMED = 5', file_get_contents($sources.'schedules/page.ts'));
+        // Fails without: the wait of the buttons for the read after a write, told where a switch and a delete are.
+        $this->assertStringContainsString('After a save, a switch or a delete the buttons of the times do nothing until the page has read the times again, here and on the Schedules page.', $this->started());
+
+        // Fails without: who reads the page, who sets a time there, for which flows, and where a sleeping time is set.
+        $this->assertStringContainsString('Everyone whom `viewPlexus` allows may read it.', $part);
+        $this->assertStringContainsString('One whom `triggerPlexus` allows also adds, edits, switches and deletes times there.', $part);
+        $this->assertStringContainsString('It offers the flows whose active version starts at a schedule trigger', $part);
+        $this->assertStringContainsString('An asleep time has "Open the flow" instead', $part);
+        // Fails without: a save made from an old list, which is refused.
+        $this->assertStringContainsString('`PUT api/flows/{slug}/schedules`', $part);
+        $this->assertStringContainsString('When another person has changed the flow\'s times meanwhile, the save is refused', $part);
+
+        // Fails without: the page's own sentence of a time that started no run, and why it names no cause.
+        $this->assertStringContainsString('return at === \'\' ? null : `Its time of ${at} came and started no run.`', file_get_contents($sources.'schedules/page.ts'));
+        $this->assertStringContainsString('`Its time of 12 Dec 2026, 20:30 came and started no run.`', $part);
+        $this->assertStringContainsString('the sign above the list says whether it runs now', $part);
+
+        // Fails without: what stands in the place of a next time, and the width under which each time is a card.
+        $why = file_get_contents($sources.'schedules/page.ts');
+        $this->assertStringContainsString('`None while it is ${state}`', $why);
+        foreach (['None while it is off', 'None while it is asleep', 'None while it cannot be read', 'None while the times cannot run'] as $words) {
+            $this->assertStringContainsString("`{$words}`", $part);
+        }
+        $this->assertStringContainsString("'None while it cannot be read'", $why);
+        $this->assertStringContainsString("'None while the times cannot run'", $why);
+        $this->assertStringContainsString("export const NEVER_WORDS = 'This time never comes, so it never runs.'", file_get_contents($sources.'trigger.ts'));
+        $this->assertStringContainsString('`This time never comes, so it never runs.`', $part);
+        $this->assertStringContainsString('narrower than 1100 px', $part);
+        $this->assertStringContainsString('@min-[1100px]/times:block', file_get_contents($sources.'components/TimesOfFlows.vue'));
+    }
+
+    public function test_the_dashboard_page_says_what_the_read_of_every_flows_times_answers()
+    {
+        Gate::define('viewPlexus', fn ($user = null) => true);
+        $this->scheduled([$this->entry()], [], 'trigger.schedule');
+        $read = $this->getJson('/plexus/api/schedules')->assertOk()->json();
+        $part = $this->between('**The read.**', "\n### ", 'docs/guides/dashboard.md');
+
+        // Fails without: the route and the keys of its answer, of the scheduler and of a flow, as the server writes them.
+        $this->assertStringContainsString('`GET api/schedules`', $part);
+        foreach ([$read, $read['scheduler'], $read['flows'][0]] as $keyed) {
+            $this->assertStringContainsString('`{'.implode(', ', array_keys($keyed)).'}`', $part);
+        }
+        $this->assertSame(['trigger'], array_keys($read['can']));
+        $this->assertStringContainsString('`can.trigger`', $part);
+    }
+
+    public function test_the_dashboard_page_says_that_the_form_of_a_time_saves_from_what_the_page_had_when_it_opened()
+    {
+        $part = $this->started();
+
+        // Fails without: the list and the stamp a save is made from (schedules/held.ts), in the parts of the box's reads and of a save.
+        $this->assertStringContainsString('A save sends the whole list the page had when the form opened, with this time put in, where it stood or last, and that list\'s stamp (`trigger.stamp`)', $part);
+        $this->assertStringContainsString('The form saves from the list and the stamp the page had when it opened, and a delete from those it had when its question was asked.', $part);
+        $this->assertStringNotContainsString('so a read under them would move what they save', $part);
+    }
+
+    public function test_the_schedules_page_says_what_the_record_of_a_tick_tells_and_what_stays_unseen()
+    {
+        $schedules = $this->page('docs/guides/schedules.md');
+        $part = $this->between('**Whether the scheduler runs.**', '**Telling someone of a run', 'docs/guides/schedules.md');
+
+        // Fails without: the record of a tick, made at its start and shown on the Schedules page, and the old words taken away.
+        $this->assertStringNotContainsString('It cannot see the tick itself.', $schedules);
+        $this->assertStringNotContainsString('it is not written', $schedules);
+        $this->assertStringContainsString('`php artisan plexus:schedule` records when it last started, in the table `plexus_ticks`. It does so at the start of the tick, before it reads any flow.', $part);
+        $this->assertStringContainsString('[The Schedules page](dashboard.md#the-schedules-page)', $part);
+        $this->assertStringContainsString('more than three minutes ago', $part);
+        // Fails without: what a record that cannot be written changes, and what the command does before the migration has run.
+        $this->assertStringContainsString('A record that cannot be written is passed to Laravel\'s `report()`, and changes neither the lines nor the exit code.', $part);
+        $this->assertStringContainsString('Until the migration `2026_12_12_000001_create_plexus_ticks` has run, the command records nothing and works as before', $part);
+        // Fails without: what ends the fault of an entry that cannot be read; a save refuses to switch one off.
+        $this->assertStringContainsString('not only the minutes it would have been due, until it is mended or deleted.', $schedules);
+        // Fails without: what stays unseen, with the note of a missed time, whose limits the record does not lift.
+        $this->assertStringContainsString('A tick that starts and then fails is recorded like one that ends well.', $part);
+        $this->assertStringContainsString('The page tells two such faults, the queue\'s and that of an entry that cannot be read.', $part);
+        $this->assertStringContainsString('any save of the flow after a missed time hides it until the next one', $part);
+        $this->assertStringContainsString('- A fault in waking the runs that wait is not on the Schedules page.', $part);
+        $this->assertStringContainsString('- A flow whose stored `schedules` are not a list, which only a write past the check can leave, shows no time on the Schedules page.', $part);
+
+        // The record as the command makes it.
+        $this->freezeTime();
+        $this->artisan('plexus:schedule')->assertExitCode(0);
+        $this->assertSame(now()->getTimestamp(), Tick::lastRan(Tick::SCHEDULE)?->getTimestamp());
+    }
+
+    public function test_the_installation_page_says_what_the_table_of_ticks_is_and_what_works_without_it()
+    {
+        // Fails without: the migration's line saying what the Schedules page says until it has run.
+        $page = $this->page('docs/reference/installation.md');
+        $this->assertStringContainsString('- `2026_12_12_000001_create_plexus_ticks` makes the table `plexus_ticks`, one row for each command that records when it last started, and alters nothing that exists.', $page);
+        $this->assertStringContainsString('Until it has run, the command records nothing and works as before, and the dashboard\'s Schedules page says that it cannot tell when the scheduler last ran.', $page);
+
+        // Fails without: the part on the update: both commands, what the old pages lack, and the key to forget after a rollback.
+        $updating = $this->between('## Updating to 0.4.1', "\n## ", 'docs/reference/installation.md');
+        $this->assertStringContainsString("```bash\nphp artisan plexus:install\nphp artisan migrate\n```", $updating);
+        $this->assertStringContainsString('Without it the old pages stay, with no Schedules section.', $updating);
+        $this->assertStringContainsString('php artisan cache:forget plexus:ticks-table', $updating);
+        // Fails without: what the page does before the migration has run, and the rollback of this migration alone.
+        $this->assertStringContainsString('Everything else on the page works, and the command does what it did before.', $updating);
+        $this->assertStringContainsString('`php artisan migrate:rollback --step=1` while no later migration has run', $updating);
+        // Fails without: what a host with cached routes does, whose new page would answer as the dashboard's catch-all does.
+        $this->assertStringContainsString('If your application caches its routes, run `php artisan route:cache` again too.', $updating);
+        $this->assertStringContainsString('`There is no such thing here.`', $updating);
+        $this->assertStringContainsString("missing: 'There is no such thing here.'", file_get_contents(__DIR__.'/../../resources/dashboard/src/components/PageState.vue'));
+        $this->assertStringContainsString("'plexus:ticks-table'", file_get_contents(__DIR__.'/../../src/Models/Tick.php'));
+        $this->assertStringContainsString('what the updates to 0.4.1 and 0.4.0 ask of you', $page);
+    }
+
+    public function test_the_changelog_says_what_to_run_for_the_schedules_page_and_what_a_flows_page_says_anew()
+    {
+        // Fails without: what is new in one sentence, then the two commands and what works until the migration has run.
+        $new = $this->between('## [Unreleased]', '## [0.4.0]', 'CHANGELOG.md');
+        $this->assertStringContainsString("\n\nThe dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.\n\nAfter updating, run `php artisan plexus:install` and `php artisan migrate`.", $new);
+        $this->assertStringContainsString('The second makes one small table, `plexus_ticks`, and alters none. Until it has run, the page says that it cannot tell when the scheduler last ran. Everything else works, and `plexus:schedule` runs as before. If you cache your routes, run `php artisan route:cache` again too.', $new);
+        $this->assertStringContainsString('(docs/reference/installation.md#updating-to-041)', $new);
+
+        // Fails without: the command's record and the route of the read.
+        $this->assertStringContainsString('- `plexus:schedule` records when it last started', $new);
+        $this->assertStringContainsString('`GET api/schedules`', $new);
+
+        // Fails without: the two sentences of a flow's page reworded, quoted as the server writes them.
+        Gate::define('viewPlexus', fn ($user = null) => true);
+        $this->scheduled([$this->entry()], [], 'trigger.manual');
+        $this->assertStringContainsString('"'.$this->getJson('/plexus/api/flows/decide')->json('trigger.asleep.0').'"', $new);
+        $this->scheduled([], [], 'trigger.schedule');
+        DB::table('plexus_flows')->where('slug', 'decide')->update(['settings' => json_encode(['schedules' => [$this->entry(timezone: 'Mars/Olympus')]])]);
+        $this->assertStringContainsString('"'.$this->getJson('/plexus/api/flows/decide')->json('trigger.schedules.0.fault').'"', $new);
+
+        // Fails without: the buttons of a flow's page that wait for the read after a write.
+        $this->assertStringContainsString('- After a save, a switch or a delete, the buttons of the times on a flow\'s page do nothing until the page has read the times again.', $new);
+
+        // Fails without: the save that could write over another person's change.
+        $this->assertStringContainsString('one could save over the other\'s change with no refusal', $new);
+        $this->assertStringContainsString('A delete could also take away a time that the other person had just changed', $new);
+        // Fails without: the refusal that goes when a time is saved.
+        $this->assertStringContainsString('- On a flow\'s page, a refused switch or delete of a time was still said after a time had been saved.', $new);
+        // Fails without: where a time that sleeps is changed, since the page gives it no button.
+        $this->assertStringContainsString('A time that sleeps is still changed on its flow\'s page.', $new);
     }
 }

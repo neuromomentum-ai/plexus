@@ -1,9 +1,10 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test'
 
-// How a flow is started, on the flow's page (the Versions page): the box and the flow's latest runs, read only. The demo's
-// seed holds no schedule and no token, so what it holds none for is the real answer changed in the test, never the HTML.
-// It writes nothing. The buttons that run or set are not drawn here: run-now.spec.ts and the specs after it test them.
+// How a flow is started, on the flow's page (the Versions page): the box and the flow's latest runs, read only. The
+// demo's `decide` holds no schedule and no token, so what it holds none for is the real answer changed in the test,
+// never the HTML. It writes nothing. The buttons that run or set are not drawn here: run-now.spec.ts and the specs
+// after it test them.
 
 /** Answers a request with the real answer, changed. */
 async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
@@ -135,10 +136,10 @@ test('a schedule with no time says so', async ({ page }) => {
 })
 
 test('an entry that cannot be read says why in place of its next time', async ({ page }) => {
-  await shown(page, { kind: 'trigger.schedule', schedules: [{ ...odd, on: true, next: null, fault: 'This time cannot be read on this host, so it never runs.' }] })
+  await shown(page, { kind: 'trigger.schedule', schedules: [{ ...odd, on: true, next: null, fault: 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.' }] })
 
   const region = box(page, 'How this flow is started: by a schedule')
-  await expect(region.getByText('This time cannot be read on this host, so it never runs.')).toBeVisible()
+  await expect(region.getByText('This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.')).toBeVisible()
   await expect(region.getByText(/Next:/)).toHaveCount(0)
   await scan(page)
 })
@@ -171,7 +172,7 @@ test('where the host cannot run the times, the lead does not say that the times 
 })
 
 test('what is asleep, and a host whose queue would play the run in the scheduler, are said', async ({ page }) => {
-  const asleep = ['This flow holds 2 times, and none of them runs: its active version, 5, is started by a chat, not by a schedule.']
+  const asleep = ['Version 5 of this flow does not start at a schedule trigger, so these 2 times start nothing.']
   const queue = 'The times cannot run on this host: its queue would play a run inside the scheduler.'
   await shown(page, { kind: 'trigger.chat', schedules: [monday, odd], asleep, queue })
 
@@ -414,7 +415,7 @@ const ASLEEP_STAMP = 'a'.repeat(64)
 const asleepTime = { name: 'monday-morning', cron: '0 8 * * 1', timezone: 'Europe/Vilnius', input: {}, on: true }
 const asleepToken = { id: 11, name: 'crm', last_four: 'k2Qd', author: 'ada@example.com', created_at: '2026-12-04T10:00:00Z', last_used_at: null }
 const ASLEEP_SENTENCES = [
-  'This flow holds 1 time, and it does not run: its active version, 5, is started by a chat, not by a schedule.',
+  'Version 5 of this flow does not start at a schedule trigger, so this time starts nothing.',
   'This flow holds 1 token, and its address answers nobody: its active version, 5, is started by a chat, not by a webhook.',
 ]
 
@@ -1117,7 +1118,7 @@ async function activateTwo(page: Page): Promise<void> {
 }
 
 test('after an activation on the Versions page the box says how the flow is started now: a chat version replaced by a schedule one', async ({ page }) => {
-  const asleep = ['This flow holds 1 time, and it does not run: its active version, 1, is started by a chat, not by a schedule.']
+  const asleep = ['Version 1 of this flow does not start at a schedule trigger, so this time starts nothing.']
   await activatedWithAnswer(page, { kind: 'trigger.chat', schedules: [monday], asleep }, { kind: 'trigger.schedule', schedules: [monday], asleep: [] }, 1, 2)
 
   await expect(box(page, 'How this flow is started: by a chat').getByText(asleep[0]!)).toBeVisible()
@@ -1132,7 +1133,7 @@ test('after an activation on the Versions page the box says how the flow is star
 })
 
 test('after an activation on the Versions page no "Next:" stays for a time that no longer runs: a schedule version replaced by a chat one', async ({ page }) => {
-  const asleep = ['This flow holds 1 time, and it does not run: its active version, 2, is started by a chat, not by a schedule.']
+  const asleep = ['Version 2 of this flow does not start at a schedule trigger, so this time starts nothing.']
   await activatedWithAnswer(page, { kind: 'trigger.schedule', schedules: [monday] }, { kind: 'trigger.chat', schedules: [monday], asleep }, 1, 2)
 
   await expect(box(page, 'How this flow is started: by a schedule').getByText('Next: 14 Dec 2026, 08:00.')).toBeVisible()
@@ -1144,7 +1145,7 @@ test('after an activation on the Versions page no "Next:" stays for a time that 
 })
 
 test('after an activation that is refused on the Versions page the box is read again with the list', async ({ page }) => {
-  const asleep = ['This flow holds 1 time, and it does not run: its active version, 1, is started by a chat, not by a schedule.']
+  const asleep = ['Version 1 of this flow does not start at a schedule trigger, so this time starts nothing.']
   await activatedWithAnswer(page, { kind: 'trigger.chat', schedules: [monday], asleep }, { kind: 'trigger.schedule', schedules: [monday], asleep: [] }, 1, 2, true)
 
   await expect(page.getByText('How this flow is started: by a chat')).toBeVisible()

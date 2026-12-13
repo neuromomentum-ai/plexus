@@ -3,11 +3,12 @@ import { expect, test, type Page } from '@playwright/test'
 // The pictures of the documentation (docs/images/), taken from the seeded demo (workbench/database/seeders/DemoSeeder.php).
 // The viewport is 1440 x 900; run.png is the whole page, taller than that, waiting.png ends under the box it shows, and
 // schedules.png is the clip of one box.
-// It is not part of `make ui-e2e`: the project `docs-shots` of playwright.config.ts exists only when DOCS_SHOTS is set,
-// which `make docs-shots` does. It writes no row of the demo: the pages are only read. The front page's banner.png is
-// drawn by hand and not taken here. Two pictures, flows.png and evaluation.png, print the time the demo was seeded, so
-// they differ from one demo to the next: take all seven in one run, so that their times agree. Animations are disabled, and every picture waits for a heading of its page, then for the
-// network to be idle, before it is taken. The pictures are re-taken by hand when the dashboard changes.
+// This file is not part of `make ui-e2e`: the project `docs-shots` of playwright.config.ts exists only when DOCS_SHOTS
+// is set, which `make docs-shots` does. It writes no row of the demo: the pages are only read. The front page's
+// banner.png is drawn by hand and not taken here. Two pictures, flows.png and evaluation.png, print the time the demo
+// was seeded, so they differ from one demo to the next: take all eight in one run, so that their times agree.
+// Animations are disabled, and every picture waits for a heading or a line of its page, then for the network to be
+// idle, before it is taken. The pictures are re-taken by hand when the dashboard changes.
 // Relative on purpose: tsconfig has no node types, so no node:path here. Playwright resolves a relative `path` against the
 // process's working directory, which is resources/dashboard (/package/resources/dashboard in the browser service, and in CI).
 const DIR = '../../docs/images'
@@ -46,7 +47,7 @@ test('fences.png', async ({ page }) => {
   await shoot(page, '/plexus/flows/fenced/fences', /fences/i, 'fences.png')
 })
 
-// The demo has no flow whose active version is started by a schedule, so the answer about `decide` is made one with an
+// The version of `decide` is started by a chat and none is active, so the answer about it is made one with an
 // active version started by a schedule and two times, as schedules-writing.spec.ts makes it; nothing is written.
 test('schedules.png', async ({ page }) => {
   const time = (name: string, cron: string, words: string, input: object, on: boolean, next: string | null) => ({
@@ -75,6 +76,32 @@ test('schedules.png', async ({ page }) => {
   await expect(box.getByText('monday-morning')).toBeVisible()
   await page.waitForLoadState('networkidle')
   await box.screenshot({ path: `${DIR}/schedules.png`, animations: 'disabled', caret: 'hide' })
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+// The demo's scheduler last ran twelve minutes before the seed and started no time, so the answer about the times is
+// made one of a scheduler that ran forty seconds ago, with fixed times and two last runs; nothing is written.
+test('schedules-page.png', async ({ page }) => {
+  const last = (id: number, at: string, cost: string) => ({ id, status: 'done', failure: null, expired: false, at, cost_usd: cost, called_model: true })
+  const shown: Record<string, { next: string | null; last: object | null }> = {
+    poll: { next: '2026-12-12T18:00:00+00:00', last: last(2064, '2026-12-12T17:45:00+00:00', '0.01') },
+    morning: { next: '2026-12-13T07:00:00+02:00', last: last(2061, '2026-12-12T07:00:00+02:00', '0.06') },
+  }
+
+  // The age on the page is counted on by the browser's clock: one that stands still keeps it at forty seconds.
+  await page.clock.setFixedTime(new Date('2026-12-12T17:48:40Z'))
+  await page.route('**/plexus/api/schedules', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { scheduler: object; flows: { schedules: { name: string }[] }[] }
+    body.scheduler = { known: true, ran_at: '2026-12-12T17:48:00+00:00', now: '2026-12-12T17:48:40+00:00' }
+    body.flows.flatMap((flow) => flow.schedules).forEach((time) => Object.assign(time, { missed: null, next: null, last: null }, shown[time.name]))
+    await route.fulfill({ response: answer, json: body })
+  })
+  await page.goto('/plexus/schedules')
+  await expect(page.getByText('The scheduler ran 40 seconds ago.', { exact: true })).toBeVisible()
+  await expect(page.getByText('5 times in 4 flows: 2 on, 1 off, 2 asleep.', { exact: true })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.screenshot({ path: `${DIR}/schedules-page.png`, animations: 'disabled', caret: 'hide' })
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 

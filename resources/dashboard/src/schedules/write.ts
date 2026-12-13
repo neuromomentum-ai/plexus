@@ -8,9 +8,10 @@ import type { FlowTrigger } from '../types'
 export const TIME = {
   add: 'Add a time',
   edit: 'Edit',
+  flow: 'Flow',
   heading: (slug: string): string => `A time of ${slug}`,
   name: 'Name',
-  nameHelp: 'Letters, digits, - and _. The box shows its last run by this name.',
+  nameHelp: 'Letters, digits, - and _. Its last run is shown by this name.',
   repeats: 'Repeats',
   every: { day: 'Every day', week: 'Every week', month: 'Every month', cron: 'As a cron expression' },
   at: 'At',
@@ -41,8 +42,8 @@ export const TIME = {
 /** A time as it is saved: the five keys the server keeps, in order. */
 export type Entry = { name: string; cron: string; timezone: string; input: Record<string, unknown> | null; on: boolean }
 
-export function entriesOf(trigger: FlowTrigger): Entry[] {
-  return trigger.schedules.map((entry) => ({ name: entry.name, cron: entry.cron, timezone: entry.timezone, input: entry.input, on: entry.on }))
+export function entriesOf(read: Pick<FlowTrigger, 'schedules'>): Entry[] {
+  return read.schedules.map((entry) => ({ name: entry.name, cron: entry.cron, timezone: entry.timezone, input: entry.input, on: entry.on }))
 }
 
 /** The list with an entry put in: the one whose name (lowered) is `original` (lowered) is replaced where it stands; none, or no original, appends. */

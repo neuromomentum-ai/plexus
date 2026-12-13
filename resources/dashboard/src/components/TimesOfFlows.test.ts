@@ -1,0 +1,263 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createApp, defineComponent, h, nextTick, ref, shallowRef, type App } from 'vue'
+import TimesOfFlows from './TimesOfFlows.vue'
+import { labelsOf, rowsOf } from '../schedules/page'
+import type { ScheduleEntry, ScheduleLast, SchedulesFlow } from '../types'
+
+const SLEEPS = 'Version 3 of this flow does not start at a schedule trigger, so this time starts nothing.'
+const MISSED = 'Its time of 12 Dec 2026, 17:45 came and started no run.'
+const FAULT = 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.'
+
+const last = (id: number, at: string, change: Partial<ScheduleLast> = {}): ScheduleLast => ({
+  id, status: 'done', failure: null, expired: false, at, cost_usd: null, called_model: false, ...change,
+})
+const time = (name: string, cron: string, words: string | null, timezone: string, change: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
+  name, cron, words, timezone, on: true, last: null, next: null, fault: null, input: {}, missed: null, ...change,
+})
+const flow = (slug: string, name: string, schedules: ScheduleEntry[], change: Partial<SchedulesFlow> = {}): SchedulesFlow => ({
+  slug, name, active: 3, kind: 'trigger.schedule', asleep: null, stamp: 'a', schedules, ...change,
+})
+
+/** The flows of the approved mockup X1, in the order of their ids. */
+const FLOWS = [
+  flow('daily-news', 'Daily news', [
+    time('month-end', '0 7 1 * *', 'On day 1 of the month at 07:00', 'Europe/Vilnius', {
+      on: false, last: last(1987, '2026-12-01T07:00:00+02:00', { status: 'refused', failure: 'budget' }),
+    }),
+    time('morning', '0 7 * * *', 'Every day at 07:00', 'Europe/Vilnius', {
+      next: '2026-12-13T07:00:00+02:00', last: last(2061, '2026-12-12T07:00:00+02:00', { cost_usd: '0.06', called_model: true }),
+    }),
+  ]),
+  flow('weekly-summary', 'Weekly summary', [
+    time('monday-morning', '0 8 * * 1', 'Every Monday at 08:00', 'Europe/Vilnius', {
+      next: '2026-12-14T08:00:00+02:00', last: last(2031, '2026-12-07T08:00:00+02:00', { status: 'failed' }),
+    }),
+  ]),
+  flow('old-report', 'Old report', [time('nightly', '0 2 * * *', 'Every day at 02:00', 'UTC')], { kind: 'trigger.manual', asleep: SLEEPS }),
+  flow('request-sorter', 'Request sorter', [
+    time('poll', '*/15 * * * *', 'Every 15 minutes', 'UTC', {
+      next: '2026-12-12T18:15:00+00:00', missed: '2026-12-12T17:45:00+00:00', last: last(2064, '2026-12-12T18:00:00+00:00', { cost_usd: '0.01', called_model: true }),
+    }),
+  ]),
+]
+
+let app: App | null = null
+
+afterEach(() => {
+  app?.unmount()
+  app = null
+  document.body.innerHTML = ''
+})
+
+/** The list as a table and as cards, both drawn and one hidden by the width, with the events it sent. */
+function draw(flows: SchedulesFlow[], { may = false, busy = false, plays = true } = {}) {
+  const sent: string[][] = []
+  const held = shallowRef(flows)
+  const list = ref<InstanceType<typeof TimesOfFlows> | null>(null)
+  const root = document.createElement('div')
+  document.body.append(root)
+  app = createApp({
+    render: () =>
+      h(TimesOfFlows, {
+        ref: list,
+        rows: rowsOf(held.value, plays), labels: labelsOf(held.value), may, busy, plays,
+        onEdit: (...of: string[]) => sent.push(['edit', ...of]),
+        onSwitch: (...of: string[]) => sent.push(['switch', ...of]),
+        onRemove: (...of: string[]) => sent.push(['remove', ...of]),
+      }),
+  })
+  app.component('RouterLink', defineComponent({ props: { to: { type: String, required: true } }, setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()) }))
+  app.mount(root)
+
+  /** Draws the list again with other flows, as a new read does. */
+  const redraw = (of: SchedulesFlow[]): Promise<void> => {
+    held.value = of
+
+    return nextTick()
+  }
+
+  return { root, sent, redraw, list: () => list.value!, rows: [...root.querySelectorAll('tbody tr')], cards: [...root.querySelectorAll('ul > li')] }
+}
+
+/** The words as they are read: each piece of text apart from the next, whatever box holds it. */
+function words(of: Element | null | undefined): string {
+  const pieces = (node: Node): string[] => (node instanceof Text ? [node.data] : [...node.childNodes].flatMap(pieces))
+
+  return (of ? pieces(of) : [])
+    .map((piece) => piece.replace(/\s+/g, ' ').trim())
+    .filter((piece) => piece !== '')
+    .join(' ')
+}
+
+const cells = (row: Element) => [...row.querySelectorAll('td')].map(words)
+const linksOf = (of: Element) => [...of.querySelectorAll('a')].map((link) => [words(link), link.getAttribute('href')])
+
+describe("TimesOfFlows: the mockup's five rows", () => {
+  it('is a table with its caption and the five headers, in the order of the page', () => {
+    const { root, rows } = draw(FLOWS)
+
+    expect(words(root.querySelector('table caption'))).toBe('Times of every flow, the soonest first')
+    expect([...root.querySelectorAll('th[scope="col"]')].map(words)).toEqual(['Flow', 'Time', 'When', 'Next', 'Last run', 'Actions'])
+    expect(rows.map((row) => cells(row).slice(0, 5))).toEqual([
+      ['Request sorter', 'poll On', `Every 15 minutes UTC · */15 * * * * ${MISSED}`, '12 Dec 2026, 18:15', 'Run 2064 Done 12 Dec, 18:00 · 0.01 USD'],
+      ['Daily news', 'morning On', 'Every day at 07:00 Europe/Vilnius · 0 7 * * *', '13 Dec 2026, 07:00', 'Run 2061 Done 12 Dec, 07:00 · 0.06 USD'],
+      ['Weekly summary', 'monday-morning On', 'Every Monday at 08:00 Europe/Vilnius · 0 8 * * 1', '14 Dec 2026, 08:00', 'Run 2031 Failed 7 Dec, 08:00'],
+      ['Daily news', 'month-end Off', 'On day 1 of the month at 07:00 Europe/Vilnius · 0 7 1 * *', 'None while it is off', 'Run 1987 Refused the budget 1 Dec, 07:00'],
+      ['Old report', 'nightly Asleep', `Every day at 02:00 UTC · 0 2 * * * ${SLEEPS}`, 'None while it is asleep', 'No run yet'],
+    ])
+  })
+
+  // Fails without: the cards drawn from the same rows as the table.
+  it('is a card for each time where the window is narrow, in the same order and with the same words', () => {
+    const { root, cards } = draw(FLOWS)
+
+    // One width of the list itself shows the one and hides the other.
+    const list = root.querySelector('ul')!
+    const section = root.querySelector('table')!.closest('section')!
+    const width = /(?:^| )(@min-\[\d+px\]\/times):hidden(?: |$)/.exec(list.className)?.[1]
+    expect(width).toBeDefined()
+    expect([...section.classList]).toEqual(expect.arrayContaining(['hidden', `${width}:block`]))
+    expect(list.parentElement?.classList.contains('@container/times')).toBe(true)
+    expect(list.getAttribute('aria-label')).toBe('Times of every flow, the soonest first')
+    expect(cards.map(words)).toEqual([
+      `Request sorter poll On Every 15 minutes UTC ${MISSED} Next: 12 Dec 2026, 18:15 Last: Run 2064 Done 12 Dec, 18:00 · 0.01 USD`,
+      'Daily news morning On Every day at 07:00 Europe/Vilnius Next: 13 Dec 2026, 07:00 Last: Run 2061 Done 12 Dec, 07:00 · 0.06 USD',
+      'Weekly summary monday-morning On Every Monday at 08:00 Europe/Vilnius Next: 14 Dec 2026, 08:00 Last: Run 2031 Failed 7 Dec, 08:00',
+      'Daily news month-end Off On day 1 of the month at 07:00 Europe/Vilnius Next: None while it is off Last: Run 1987 Refused the budget 1 Dec, 07:00',
+      `Old report nightly Asleep Every day at 02:00 UTC ${SLEEPS} Next: None while it is asleep Last: No run yet Open the flow`,
+    ])
+  })
+
+  it("leads to the flow's page and to the last run", () => {
+    const { rows, cards } = draw(FLOWS)
+
+    for (const row of [rows[1]!, cards[1]!]) {
+      expect(linksOf(row)).toEqual([['Daily news', '/flows/daily-news/versions'], ['Run 2061', '/runs/2061']])
+    }
+  })
+})
+
+describe('TimesOfFlows: what a row says besides', () => {
+  it("says the server's fault, marked as a warning, and that there is no next time while it cannot be read", () => {
+    const { rows, cards } = draw([flow('weekly-summary', 'Weekly summary', [time('quarter', '0 8 1 1 *', null, 'Mars/Olympus', { fault: FAULT })])])
+
+    // An expression with no words stands in their place, once.
+    expect(cells(rows[0]!).slice(2, 4)).toEqual([`0 8 1 1 * Mars/Olympus ${FAULT}`, 'None while it cannot be read'])
+    for (const row of [rows[0]!, cards[0]!]) {
+      const note = [...row.querySelectorAll('.text-warn-ink')].find((one) => words(one) === FAULT)
+      expect(note?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    }
+  })
+
+  // Fails without: the joined signs of the code face held off; `*/15` or a name with `--` would not be drawn as it is typed.
+  it('draws a name and an expression sign by sign, as they are typed', () => {
+    const { rows, cards } = draw([flow('a', 'A', [time('a--b', '*/15 * * * *', 'Every 15 minutes', 'UTC', { on: false }), time('c->d', '*/7 * * * *', null, 'UTC', { on: false })])])
+    const typed = (of: Element) => [...of.querySelectorAll('.font-mono')].map((one) => [one.textContent, one.classList.contains('[font-variant-ligatures:none]')])
+
+    expect(rows.flatMap(typed)).toEqual([['a--b', true], ['*/15 * * * *', true], ['c->d', true], ['*/7 * * * *', true]])
+    expect(cards.flatMap(typed)).toEqual([['a--b', true], ['c->d', true], ['*/7 * * * *', true]])
+  })
+
+  // Fails without: `plays` handed on to the words of the next time.
+  it('tells a time that never comes from one the queue keeps from running', () => {
+    const never = [flow('a', 'A', [time('never', '0 0 30 2 *', null, 'UTC')])]
+
+    expect(cells(draw(never).rows[0]!)[3]).toBe('This time never comes, so it never runs.')
+    expect(cells(draw(never, { plays: false }).rows[0]!)[3]).toBe('None while the times cannot run')
+  })
+
+  // Fails without: the cost said only when it is money; a run being played would end in a dot and nothing.
+  it('says the cost of a last run only when it is known money', () => {
+    const { rows } = draw([
+      flow('a', 'A', [
+        time('free', '0 1 * * *', null, 'UTC', { next: '2026-12-13T01:00:00+00:00', last: last(1, '2026-12-12T01:00:00+00:00') }),
+        time('playing', '0 2 * * *', null, 'UTC', { next: '2026-12-13T02:00:00+00:00', last: last(2, '2026-12-12T02:00:00+00:00', { status: 'running' }) }),
+      ]),
+    ])
+
+    expect(rows.map((row) => cells(row)[4])).toEqual(['Run 1 Done 12 Dec, 01:00', 'Run 2 Running 12 Dec, 02:00'])
+  })
+
+  // Fails without: the count in the key of a name that is there twice; a row that moves would leave one of them drawn twice.
+  it('draws each of two times of one flow that hold the same name, also when another time changes its place', async () => {
+    const twice = [time('', '0 2 * * *', null, 'UTC', { next: '2026-12-13T02:00:00+00:00' }), time('', '0 3 * * *', null, 'UTC', { next: '2026-12-13T03:00:00+00:00' })]
+    const other = (next: string) => time('other', '0 1,4 * * *', null, 'UTC', { next })
+    const expressions = (root: HTMLElement, row: string) => [...root.querySelectorAll(row)].map((one) => one.querySelector('.font-mono.font-semibold')?.textContent)
+
+    const { root, redraw } = draw([flow('a', 'A', [other('2026-12-13T01:00:00+00:00'), ...twice])])
+    expect(expressions(root, 'tbody tr')).toEqual(['0 1,4 * * *', '0 2 * * *', '0 3 * * *'])
+
+    await redraw([flow('a', 'A', [other('2026-12-13T04:00:00+00:00'), ...twice])])
+    for (const row of ['tbody tr', 'ul > li']) {
+      expect(expressions(root, row)).toEqual(['0 2 * * *', '0 3 * * *', '0 1,4 * * *'])
+    }
+  })
+})
+
+describe('TimesOfFlows: what may be done', () => {
+  it('has no button for one who may not set times, and for an asleep time only the way to its flow', () => {
+    for (const may of [false, true]) {
+      const { root, rows, cards } = draw(FLOWS, { may })
+
+      expect(root.querySelectorAll('button')).toHaveLength(may ? 4 * 3 * 2 : 0)
+      for (const row of [rows[4]!, cards[4]!]) {
+        expect(row.querySelectorAll('button')).toHaveLength(0)
+        const open = [...row.querySelectorAll('a')].find((link) => words(link) === 'Open the flow')
+        expect([open?.getAttribute('href'), open?.getAttribute('aria-label')]).toEqual(['/flows/old-report/versions', 'Open the flow Old report'])
+      }
+    }
+  })
+
+  // Fails without: the flow in a button's name; two flows may hold a time of one name.
+  it("names each button by its time and its flow, after the flow page's words, and sends the flow and the time", () => {
+    const { rows, cards, sent } = draw(FLOWS, { may: true })
+
+    for (const row of [rows[3]!, cards[3]!]) {
+      const buttons = [...row.querySelectorAll('button')]
+      expect(buttons.map(words)).toEqual(['Edit', 'Switch on', 'Delete'])
+      expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+        'Edit the time month-end of Daily news', 'Switch on the time month-end of Daily news', 'Delete the time month-end of Daily news',
+      ])
+      buttons.forEach((button) => button.click())
+    }
+    const once = [['edit', 'daily-news', 'month-end'], ['switch', 'daily-news', 'month-end'], ['remove', 'daily-news', 'month-end']]
+    expect(sent).toEqual([...once, ...once])
+  })
+
+  it('says while a write is on its way that no button does anything', () => {
+    const buttons = [...draw(FLOWS, { may: true, busy: true }).rows[0]!.querySelectorAll('button')]
+
+    expect(buttons.map((button) => button.getAttribute('aria-disabled'))).toEqual(['true', 'true', 'true'])
+  })
+})
+
+describe('TimesOfFlows: the focus', () => {
+  const focused = () => document.activeElement?.getAttribute('aria-label')
+
+  it("goes to the first button of a time's row, to the link of a time that has no button, and nowhere for a time that is not there", () => {
+    const { list, root } = draw(FLOWS, { may: true })
+
+    expect(list().focusTime('daily-news', 'morning')).toBe(true)
+    expect(focused()).toBe('Edit the time morning of Daily news')
+    expect(list().focusTime('old-report', 'nightly')).toBe(true)
+    expect(document.activeElement?.getAttribute('href')).toBe('/flows/old-report/versions')
+    expect(list().focusTime('old-report', 'morning')).toBe(false)
+    expect(root.contains(document.activeElement)).toBe(true)
+  })
+
+  // Fails without: the next of the two tried when the first takes no focus; a narrow window hides the table.
+  it('goes to the card where the table takes none', () => {
+    const { list, rows, cards } = draw(FLOWS, { may: true })
+    rows.forEach((row) => row.querySelectorAll('button').forEach((button) => (button.disabled = true)))
+
+    expect(list().focusTime('daily-news', 'morning')).toBe(true)
+    expect(cards[1]!.contains(document.activeElement)).toBe(true)
+  })
+
+  it('goes to the list itself when it is asked to', () => {
+    const { list, root } = draw(FLOWS)
+
+    list().focusList()
+    expect(document.activeElement).toBe(root.querySelector('section'))
+  })
+})

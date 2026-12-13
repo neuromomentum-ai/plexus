@@ -8,10 +8,12 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.4.2: The dashboard on a narrow screen
+### v0.4.3: The Schedules page, easier to use
 
-- **A menu that folds.** In a window narrower than 768 px the dashboard's head is planned to be one row: the brand, the count of the runs that wait for a person when there are any, and a "Menu" button. The button opens the sections under the head and closes them again. Both ways are animated, except where the device asks for reduced motion. Today, in a window narrower than 640 px, the sections stand under the brand in rows that cannot be hidden. From 768 px the head stays as it is.
-- **Tables that fit.** In a narrow window some of the dashboard's tables scroll sideways inside their box, so a column can be out of sight. The list of runs, the list of evaluations, an evaluation's gate, a flow's latest runs on its page and the tables of "What changed" between two versions are planned to be shown as a list of rows where the table does not fit its window, and as the table where it does. A row is to say everything the table's row says. Each changes at the width where its table stops fitting. The list of runs is the widest of them, so it is the first to become rows as a window narrows.
+- **Three actions in one menu.** Editing a time, switching it and deleting it are three buttons in each row today. Where the list is too narrow for them, they are planned to stand in a menu behind one button, so that the times stay a table in a narrower window.
+- **Cards side by side.** Where the table does not fit, each time is a card. Two cards are planned to stand beside each other where there is room.
+- **Clearer words.** The page is planned to say more plainly that a time was missed, cannot be read or has no next run. A last run that failed or was refused is to say why.
+- **A time that cannot be read can be switched off.** Today it can only be edited or deleted.
 
 ## Next
 

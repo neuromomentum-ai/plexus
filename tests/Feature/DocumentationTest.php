@@ -4185,7 +4185,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.4.1...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.4.2...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.4.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.2\n", $text);
         $this->assertStringContainsString("\n[0.4.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.1\n", $text);
         $this->assertStringContainsString("\n[0.4.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.0\n", $text);
         $this->assertStringContainsString("\n[0.3.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.3\n", $text);
@@ -4197,14 +4198,28 @@ class DocumentationTest extends TestCase
     // Fails without: the changelog's part on the head's menu and the rows of a narrow window, with the one command an update asks for.
     public function test_the_changelog_says_what_a_narrow_window_shows_and_what_to_run()
     {
-        $part = $this->between("\nThe dashboard fits a phone.", "\n## [0.4.1]", 'CHANGELOG.md');
+        $part = $this->between('## [0.4.2]', "\n## [0.4.1]", 'CHANGELOG.md');
         $this->assertStringContainsString('run `php artisan plexus:install`', $part);
         $this->assertStringContainsString('There is no migration.', $part);
         $this->assertStringContainsString('a "Menu" button that opens the sections', $part);
         $this->assertStringContainsString('rows in place of a table scrolled sideways', $part);
     }
 
-    public function test_the_changelog_dates_0_4_1_and_the_roadmap_goes_on_from_v0_4_2()
+    public function test_the_changelog_dates_0_4_2_and_the_roadmap_goes_on_from_v0_4_3()
+    {
+        // Fails without: 0.4.2's own heading, with what is new first under it.
+        $this->assertStringContainsString("\n\n## [0.4.2] - 2026-12-13\n\nThe dashboard fits a phone.", $this->page('CHANGELOG.md'));
+        // Fails without: the roadmap's part of v0.4.2 taken away, v0.4.3 alone under Now and v0.5.0 first under Next.
+        $this->assertStringNotContainsString('### v0.4.2: ', $this->page('ROADMAP.md'));
+        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
+        $this->assertStringStartsWith("## Now\n\n### v0.4.3: The Schedules page, easier to use\n", $now);
+        $this->assertSame(1, substr_count($now, "\n### "));
+        $this->assertStringStartsWith("## Next\n\n### v0.5.0: ", $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
+        // Fails without: the one rule that v0.4.3 loosens.
+        $this->assertStringContainsString('- **A time that cannot be read can be switched off.** Today it can only be edited or deleted.', $now);
+    }
+
+    public function test_the_changelog_dates_0_4_1_and_the_roadmap_names_it_no_more()
     {
         // Fails without: 0.4.1's own heading, with what is new first under it.
         $this->assertStringContainsString("\n\n## [0.4.1] - 2026-12-13\n\nThe dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.\n", $this->page('CHANGELOG.md'));
@@ -5166,35 +5181,6 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('a trigger and an output store null', $this->page('docs/reference/run-records.md'));
         $this->assertStringContainsString('and its run is under Runs, with its two steps and what each returned.', $this->between('## Quick start', "\n## "));
         $this->assertStringNotContainsString("the demo's flow", $read);
-    }
-
-    public function test_the_roadmap_plans_a_head_that_folds_and_tables_that_fit_on_a_narrow_screen()
-    {
-        $narrow = $this->between('### v0.4.2: ', '### v0.5.0: ', 'ROADMAP.md');
-
-        // Fails without: the version's heading.
-        $this->assertStringStartsWith("### v0.4.2: The dashboard on a narrow screen\n", $narrow);
-        // Fails without: its place, alone under Now.
-        $this->assertStringStartsWith("## Now\n\n### v0.4.2: ", $this->between('## Now', '## Next', 'ROADMAP.md'));
-        $this->assertStringStartsWith("## Next\n\n### v0.5.0: ", $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
-        // Fails without: the head as one row under 768 px, with the count only when a run waits.
-        $this->assertStringContainsString('- **A menu that folds.** In a window narrower than 768 px the dashboard\'s head is planned to be one row: the brand, the count of the runs that wait for a person when there are any, and a "Menu" button.', $narrow);
-        // Fails without: the motion, and where there is none.
-        $this->assertStringContainsString('Both ways are animated, except where the device asks for reduced motion.', $narrow);
-        // Fails without: what the head does today, and under which width.
-        $this->assertStringContainsString('Today, in a window narrower than 640 px, the sections stand under the brand in rows that cannot be hidden.', $narrow);
-        // Fails without: what the tables do today.
-        $this->assertStringContainsString('- **Tables that fit.** In a narrow window some of the dashboard\'s tables scroll sideways inside their box, so a column can be out of sight.', $narrow);
-        // Fails without: the five lists that are to be rows where their table does not fit.
-        $this->assertStringContainsString('The list of runs, the list of evaluations, an evaluation\'s gate, a flow\'s latest runs on its page and the tables of "What changed" between two versions are planned to be shown as a list of rows where the table does not fit its window, and as the table where it does.', $narrow);
-        // Fails without: a row that says all its table's row says.
-        $this->assertStringContainsString('A row is to say everything the table\'s row says.', $narrow);
-        // Fails without: the rule for where each list changes, and which changes first.
-        $this->assertStringContainsString('Each changes at the width where its table stops fitting. The list of runs is the widest of them, so it is the first to become rows as a window narrows.', $narrow);
-        // Fails without: a bullet on tables that names no width.
-        $this->assertDoesNotMatchRegularExpression('/\d\s*(px|pixels?)\b/', $this->between('- **Tables that fit.**', '### v0.5.0: ', 'ROADMAP.md'));
-        // Fails without: the width from which nothing changes.
-        $this->assertStringContainsString("rows that cannot be hidden. From 768 px the head stays as it is.\n", $narrow);
     }
 
     public function test_the_dashboard_page_has_a_part_of_the_schedules_page_with_the_signs_five_readings()

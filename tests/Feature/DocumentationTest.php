@@ -5183,6 +5183,30 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString("the demo's flow", $read);
     }
 
+    // Fails without: the roadmap's six releases of the stage, in order, with what was decided of each.
+    public function test_the_roadmap_plans_flows_start_flows_as_six_releases()
+    {
+        $stage = $this->between('### v0.5.0: ', '### v0.6.0: ', 'ROADMAP.md');
+
+        // Fails without: the six headings, in this order, and none between them.
+        preg_match_all('/^### (v\d+\.\d+\.\d+): (.+)$/m', $stage, $found);
+        $this->assertSame(['v0.5.0', 'v0.5.1', 'v0.5.2', 'v0.5.3', 'v0.5.4', 'v0.5.5'], $found[1]);
+        $this->assertSame(['Events start flows', 'Conditions on a trigger', 'Every trigger on one page', 'Chains', 'Flows call flows', 'A mail starts a flow'], $found[2]);
+
+        // Fails without: the trigger that only watches until a person turns it on.
+        $this->assertStringContainsString('- **A new trigger only watches.** When a version with such a trigger first becomes active, the trigger is planned to record what it would have started, with the fields, and to start nothing until a person turns it on.', $this->between('### v0.5.0: ', '### v0.5.1: ', 'ROADMAP.md'));
+        // Fails without: the fields named in the application's code.
+        $this->assertStringContainsString('The dashboard chooses among the registered names, and no other field goes into a run.', $this->between('### v0.5.0: ', '### v0.5.1: ', 'ROADMAP.md'));
+        // Fails without: the rule as conditions, coalescing and a watching trigger leave it true.
+        $this->assertStringContainsString('- one event makes at most one run of a flow;', $this->between('### v0.5.0: ', '### v0.5.1: ', 'ROADMAP.md'));
+        // Fails without: the pin, which the earlier text left open.
+        $calls = $this->between('### v0.5.4: ', '### v0.5.5: ', 'ROADMAP.md');
+        $this->assertStringContainsString('- **The called version is pinned.** The caller\'s version holds the exact version of the called flow and runs only that one.', $calls);
+        $this->assertStringNotContainsString('still open', $stage);
+        // Fails without: the mail handed over by the application.
+        $this->assertStringContainsString('Plexus itself is not planned to receive mail.', $this->between('### v0.5.5: ', '### v0.6.0: ', 'ROADMAP.md'));
+    }
+
     public function test_the_dashboard_page_has_a_part_of_the_schedules_page_with_the_signs_five_readings()
     {
         $dashboard = $this->page('docs/guides/dashboard.md');

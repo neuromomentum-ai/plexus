@@ -17,22 +17,47 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Next
 
-### v0.5.0: Flows start flows
+### v0.5.0: Events start flows
 
-- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences are to apply. Which version of the called flow runs, and how the evaluation gate covers it, are still open; both will be decided when v0.5.0 is designed.
-- **A model event starts a flow:** created, updated or deleted.
+- **A record's event starts a flow.** A record is an Eloquent model, and its events are created, updated and deleted.
 - **Any Laravel event starts a flow.**
-- **An incoming mail starts a flow.**
+- **Sources are named in your code.** Your application registers which record or event may be listened to, and which fields may go into a run's input. The dashboard chooses among the registered names, and no other field goes into a run.
+- **A new trigger only watches.** When a version with such a trigger first becomes active, the trigger is planned to record what it would have started, with the fields, and to start nothing until a person turns it on. It watches again when the trigger itself changes.
+- **A run knows what started it.** A run that another run started is planned to hold its starter, also when a tool starts it from your code. A chain of runs is stopped at a set depth. A start that a trigger made and the depth stopped is stored as a refused run.
 
 Every trigger is planned to keep the same rules:
 
-- one event makes one run;
+- one event makes at most one run of a flow;
 - a run starts only after the database transaction that raised the event has committed;
 - only the fields you name go into the run's input;
 - a trigger belongs to a version of the flow and goes live with it through the same gate;
-- a flow cannot set itself off without end.
+- a flow cannot set itself off without end;
+- an evaluation starts no run of another flow.
 
-The last rule is planned to hold for a sub-flow too: a flow that calls a flow that calls the first is to be stopped at a set depth.
+### v0.5.1: Conditions on a trigger
+
+- **Conditions.** A trigger starts a run only when a field you name has changed, or holds a value you set.
+- **Coalescing.** Several events of one record within a time you set make one run.
+
+### v0.5.2: Every trigger on one page
+
+- **A Triggers page** in the dashboard. For each flow that starts by a trigger it shows what the trigger listens to, whether it is on, when it last started a run, and how many runs it started and how many were refused in the last 24 hours.
+
+### v0.5.3: Chains
+
+- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
+- **A chain on one page.** A run's page shows what started it and what it started.
+- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
+
+### v0.5.4: Flows call flows
+
+- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences apply, and the called run is a run of its own.
+- **The called version is pinned.** The caller's version holds the exact version of the called flow and runs only that one. An evaluation of the caller plays the called version too, so the gate proves what runs. A new version of the called flow reaches a caller through a new version of the caller and its evaluation.
+- **Who is affected.** Before a new version of a called flow is activated, the dashboard lists the flows that call it and the version each of them runs.
+
+### v0.5.5: A mail starts a flow
+
+- **An incoming mail starts a flow.** Your application receives the mail and hands it to Plexus with one call. The sender, the recipient, the subject and the text go into the run's input. Plexus itself is not planned to receive mail. The trigger keeps the triggers' rules.
 
 ### v0.6.0: Flow control
 

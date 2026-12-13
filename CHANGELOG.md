@@ -6,6 +6,15 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+The dashboard fits a phone. Its sections fold into a menu, and the lists that had to be scrolled sideways are shown as rows.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. There is no migration.
+
+### Changed
+
+- Under 768 px the dashboard's head is one row: the brand, the count of the runs that wait for a person and a "Menu" button that opens the sections. If you name a way back (`back` in `config/plexus.php`), it is the last row of the open menu.
+- In a narrow window these are rows in place of a table scrolled sideways: the runs (under 1280 px), the evaluations, a flow's latest runs, the comparison of two versions (all under 768 px) and an evaluation's gate (where its box is too narrow for the table). Nothing a table says is left out.
+
 ## [0.4.1] - 2026-12-13
 
 The dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // A word in a table's cell (a node's id, the node a run ended at, a case's id) is never broken inside: at any width the
-// cell is as wide as its longest word, and a table wider than the screen scrolls in its own box, as the runs list does.
+// cell is as wide as its longest word, and a table wider than its box scrolls in it or is shown as rows, as the runs list is.
 
 /** How many lines the text of an element is laid out on. */
 async function lines(cell: Locator): Promise<number> {
@@ -47,7 +47,7 @@ for (const width of [375, 1280]) {
 
       await test.step('the runs list says the node a run ended at on one line', async () => {
         const region = page.getByRole('region', { name: 'The runs' })
-        const ended = region.locator('td.font-mono').filter({ hasText: /\w/ })
+        const ended = region.locator('td.font-mono').or(region.getByText(/^ended at /).locator('.font-mono')).filter({ hasText: /\w/, visible: true })
         await expect(ended.first()).toBeVisible()
 
         for (const cell of (await ended.all()).slice(0, 10)) {
@@ -77,10 +77,11 @@ for (const width of [375, 1280]) {
     test("an evaluation's cases name each case on one line", async ({ page }) => {
       const body = (await (await page.request.get('/plexus/api/evaluations')).json()) as { evaluations: { id: number }[] }
       await page.goto(`/plexus/evaluations/${body.evaluations[0]!.id}`)
-      const cases = page.getByRole('table').getByRole('rowheader')
-      await expect(cases.first()).toBeVisible()
+      // The evaluation listed first missed no case: its cases are shown once they are asked for.
+      await page.getByRole('button', { name: /^Show all \d+ cases$/ }).click()
+      await expect(page.getByRole('region', { name: 'Cases with a miss' }).getByRole('rowheader').first()).toBeVisible()
 
-      for (const cell of await cases.all()) {
+      for (const cell of await page.getByRole('table').getByRole('rowheader').all()) {
         expect(await lines(cell), await cell.innerText()).toBe(1)
       }
       expect(await sideways(page)).toBeLessThanOrEqual(0)

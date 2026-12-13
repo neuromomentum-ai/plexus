@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { menuOf, openSections, sectionsOf } from './head'
 
 // Against the demo's seeded database (workbench/database/seeders/DemoSeeder.php): the flow `decide`, with two
 // evaluations of its version played to their end that did not pass (evaluation 1, and evaluation 3 after it), and one manual run whose text is markup that must be shown as text;
@@ -58,8 +59,8 @@ test('the flow\'s band leads to its evaluation, whose first miss opens with the 
   await expect(gate.getByRole('rowheader')).toHaveText(['answering', 'declining'])
   await expect(gate.getByRole('row', { name: /answering.*5 of 6/ })).toBeVisible()
   await expect(gate.getByRole('row', { name: /declining.*5 of 6/ })).toBeVisible()
-  await expect(gate.getByText('needs 90%')).toBeVisible()
-  await expect(gate.getByText('needs 95%')).toBeVisible()
+  await expect(gate.getByText('needs 90%').filter({ visible: true })).toBeVisible()
+  await expect(gate.getByText('needs 95%').filter({ visible: true })).toBeVisible()
 
   // The first miss, in the order the cases are listed, is open without a click: only the judge flagged it.
   const panel = page.getByRole('region', { name: 'The selected play' })
@@ -215,30 +216,25 @@ test.describe('at the width of a phone', () => {
     })
   })
 
-  test('the header holds the brand, and the eight sections beneath it three to a row, as X4 draws them', async ({ page }) => {
+  // Fails without: the sections folded under the head's one row, and every one of them in its menu.
+  test('the header is one row of the brand and the Menu button, and the menu holds the sections', async ({ page }) => {
     await page.goto('/plexus/flows')
-    const links = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-    await expect(links).toHaveCount(8)
-    const boxes = await links.evaluateAll((all) => all.map((link) => ({ top: link.getBoundingClientRect().top, left: link.getBoundingClientRect().left })))
-    const tops = boxes.map((one) => one.top)
-    // Three, three and two.
-    for (const row of [tops.slice(0, 3), tops.slice(3, 6), tops.slice(6)]) {
-      expect(new Set(row).size).toBe(1)
-    }
-    expect(tops[3]!).toBeGreaterThan(tops[0]!)
-    expect(tops[6]!).toBeGreaterThan(tops[3]!)
-    // Left to right in each row, and each column under the first row's.
-    const lefts = boxes.map((one) => one.left)
-    expect(lefts[1]!).toBeGreaterThan(lefts[0]!)
-    expect(lefts[2]!).toBeGreaterThan(lefts[1]!)
-    expect(lefts).toEqual(lefts.map((_, at) => lefts[at % 3]!))
-    const brand = await page.getByRole('link', { name: 'Plexus' }).boundingBox()
-    expect(brand!.y + brand!.height).toBeLessThanOrEqual(tops[0]!)
+    await expect(menuOf(page)).toBeVisible()
+    await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus'])
+    const brand = (await page.getByRole('link', { name: 'Plexus' }).boundingBox())!
+    const button = (await menuOf(page).boundingBox())!
+    expect(button.y).toBeLessThan(brand.y + brand.height)
+    expect(button.y + button.height).toBeGreaterThan(brand.y)
+
+    await openSections(page)
+    await expect(sectionsOf(page).first()).toHaveText('Flows')
+    await expect(sectionsOf(page).last()).toHaveText('Settings')
+    await noScrollOfThePage(page)
   })
 
   test('the run\'s page does not scroll sideways', async ({ page }) => {
     await page.goto('/plexus/runs')
-    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: MARKUP }) })
+    const row = page.getByRole('region', { name: 'The runs' }).getByRole('listitem').filter({ hasText: MARKUP })
     await row.getByRole('link', { name: /^Run \d+$/ }).click()
     await expect(page.getByRole('region', { name: 'Steps of this run' })).toBeVisible()
     await noScrollOfThePage(page)

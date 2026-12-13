@@ -19,7 +19,7 @@ import { compareWords, judgeLine } from '../compare'
 import { countedOverruled } from '../evaluations/against'
 import { EVALUATION_STATUS, PLAY_MARK } from '../evaluations/names'
 import { endedLine, endWords, missingLine, overruledLine, progressLine, readsOn, resultWords, settles, spentLine, stillSaid, STORED, TONE_INK, type Figures } from '../evaluation'
-import { count, date, money } from '../format'
+import { count, date, evaluationCost, money } from '../format'
 import { gateSentence } from '../gate'
 import { focusHeading } from '../navigation'
 import { holds, playTurns, replyHeading, replyOf, type LoneRun } from '../output'
@@ -439,8 +439,6 @@ const played = computed(() => {
   return `${count(one.cases.length, 'case', 'cases')}, ${count(one.results, 'play', 'plays')}`
 })
 
-const cost = (usd: string | null, partial: boolean) => `${money(usd)}${partial ? ' (not whole)' : ''}`
-
 const words = computed(() =>
   compareWords(evaluation.value?.compared, evaluation.value?.cases_hash ?? null, evaluation.value?.flow.name ?? '', evaluation.value?.status ?? ''),
 )
@@ -547,7 +545,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
         <span class="text-muted">{{ played }}</span>
         <span v-if="when" class="text-muted">{{ when }}</span>
         <!-- Said once: where the banner says what was spent, this row does not say it again. -->
-        <span v-if="!spending" class="font-mono text-[13px]">{{ cost(evaluation.cost_usd, evaluation.cost_partial) }}</span>
+        <span v-if="!spending" class="font-mono text-[13px]">{{ evaluationCost(evaluation.cost_usd, evaluation.cost_partial) }}</span>
       </div>
       <!-- Who set each flag aside, and why, is on the play's own panel; of a pass, whether it would hold without them. -->
       <p v-if="overruledLine(evaluation) !== null" class="m-0 text-muted">{{ overruledLine(evaluation) }}</p>

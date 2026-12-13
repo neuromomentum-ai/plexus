@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import EvaluationMark from '../components/EvaluationMark.vue'
+import EvaluationResult from '../components/EvaluationResult.vue'
+import FlowVersion from '../components/FlowVersion.vue'
 import PageState from '../components/PageState.vue'
-import VersionHash from '../components/VersionHash.vue'
-import { resultWords, TONE_INK } from '../evaluation'
+import RowFacts from '../components/RowFacts.vue'
+import { resultWords } from '../evaluation'
 import { EVALUATION_STATUS } from '../evaluations/names'
-import { date, money } from '../format'
+import { date, evaluationCost } from '../format'
 import { useResource } from '../resource'
+import { ROW } from '../rows'
 import type { EvaluationSummary, FlowSummary } from '../types'
 
 const route = useRoute()
@@ -57,8 +59,14 @@ const rows = computed(() =>
   (data.value?.evaluations ?? []).map((evaluation) => ({ evaluation, result: resultWords(evaluation.status, evaluation.abandoned, evaluation.overruled), note: note(evaluation) })),
 )
 
+const ids = useId()
+const caption = 'Evaluations, newest first'
+
 const control = 'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'
 const cell = 'px-2 py-[7px]'
+const captionClass = 'px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6'
+const evaluationLink = 'font-medium text-ink underline'
+const mono = 'font-mono text-[13px]'
 </script>
 
 <template>
@@ -85,43 +93,56 @@ const cell = 'px-2 py-[7px]'
       {{ given() === '' ? 'No evaluations yet.' : 'No evaluations of this flow.' }}
     </p>
 
-    <section v-if="rows.length > 0" aria-label="The evaluations" tabindex="0" class="relative overflow-x-auto rounded-xl border border-line bg-surface">
-      <table class="w-full border-collapse text-sm leading-5">
-        <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6">Evaluations, newest first</caption>
-        <thead>
-          <tr class="text-left text-[13px] text-muted">
-            <th scope="col" :class="cell" class="pl-[18px] font-semibold">Evaluation</th>
-            <th scope="col" :class="cell" class="font-semibold">Flow and version</th>
-            <th scope="col" :class="cell" class="font-semibold">Started</th>
-            <th scope="col" :class="cell" class="font-semibold">Result</th>
-            <th scope="col" :class="cell" class="text-right font-semibold">Plays</th>
-            <th scope="col" :class="cell" class="pr-[18px] text-right font-semibold">Cost</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" class="border-t border-line align-top">
-            <td :class="cell" class="pl-[18px]">
-              <RouterLink :to="`/evaluations/${evaluation.id}`" class="font-medium text-ink underline">Evaluation {{ evaluation.id }}</RouterLink>
-            </td>
-            <td :class="cell">
-              {{ evaluation.flow.name }}, version {{ evaluation.version.number }}
-              <VersionHash :hash="evaluation.version.hash" />
-            </td>
-            <td :class="cell" class="whitespace-nowrap text-muted">{{ date(evaluation.started_at) }}</td>
-            <td :class="cell">
-              <span class="inline-flex items-center gap-[7px] font-medium" :class="TONE_INK[result.tone]">
-                <EvaluationMark :tone="result.tone" />
-                {{ result.words }}
-              </span>
-              <span v-if="why" class="block max-w-[36ch] pt-0.5 text-[13px] text-muted [overflow-wrap:anywhere]">{{ why }}</span>
-            </td>
-            <td :class="cell" class="text-right">{{ evaluation.results.toLocaleString('en-US') }}</td>
-            <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px]">
-              {{ money(evaluation.cost_usd) }}<template v-if="evaluation.cost_partial"> (not whole)</template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <!-- From md the box holds a table, which scrolls in a tab stop of its own; narrower, a list. -->
+    <section v-if="rows.length > 0" aria-label="The evaluations" class="relative rounded-xl border border-line bg-surface">
+      <div role="group" :aria-labelledby="`${ids}-table`" tabindex="0" class="relative overflow-x-auto rounded-xl max-md:hidden">
+        <table class="w-full border-collapse text-sm leading-5">
+          <caption :id="`${ids}-table`" :class="captionClass">{{ caption }}</caption>
+          <thead>
+            <tr class="text-left text-[13px] text-muted">
+              <th scope="col" :class="cell" class="pl-[18px] font-semibold">Evaluation</th>
+              <th scope="col" :class="cell" class="font-semibold">Flow and version</th>
+              <th scope="col" :class="cell" class="font-semibold">Started</th>
+              <th scope="col" :class="cell" class="font-semibold">Result</th>
+              <th scope="col" :class="cell" class="text-right font-semibold">Plays</th>
+              <th scope="col" :class="cell" class="pr-[18px] text-right font-semibold">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" class="border-t border-line align-top">
+              <td :class="cell" class="pl-[18px]">
+                <RouterLink :to="`/evaluations/${evaluation.id}`" :class="evaluationLink">Evaluation {{ evaluation.id }}</RouterLink>
+              </td>
+              <td :class="cell"><FlowVersion :flow="evaluation.flow" :version="evaluation.version" /></td>
+              <td :class="cell" class="whitespace-nowrap text-muted">{{ date(evaluation.started_at) }}</td>
+              <td :class="cell">
+                <EvaluationResult :result="result" />
+                <span v-if="why" class="block max-w-[36ch] pt-0.5 text-[13px] text-muted [overflow-wrap:anywhere]">{{ why }}</span>
+              </td>
+              <td :class="cell" class="text-right">{{ evaluation.results.toLocaleString('en-US') }}</td>
+              <td :class="[cell, mono]" class="whitespace-nowrap pr-[18px] text-right">{{ evaluationCost(evaluation.cost_usd, evaluation.cost_partial) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="md:hidden">
+        <h2 :id="`${ids}-rows`" :class="captionClass" class="m-0">{{ caption }}</h2>
+        <ul role="list" :aria-labelledby="`${ids}-rows`" class="m-0 flex list-none flex-col p-0">
+          <li v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" class="flex min-w-0 flex-col gap-0.5 border-t border-line px-[18px] py-3 [overflow-wrap:anywhere]">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <RouterLink :to="`/evaluations/${evaluation.id}`" :class="evaluationLink">Evaluation {{ evaluation.id }}</RouterLink>
+              <EvaluationResult :result="result" class="ml-auto" />
+            </div>
+            <div><FlowVersion :flow="evaluation.flow" :version="evaluation.version" /></div>
+            <div v-if="why" class="text-[13px] leading-[18px] text-muted">{{ why }}</div>
+            <RowFacts>
+              <span v-if="evaluation.started_at">{{ date(evaluation.started_at) }}</span>
+              <span>{{ ROW.plays(evaluation.results) }}</span>
+              <span><span :class="mono" class="text-ink">{{ evaluationCost(evaluation.cost_usd, evaluation.cost_partial) }}</span></span>
+            </RowFacts>
+          </li>
+        </ul>
+      </div>
     </section>
   </PageState>
 </template>

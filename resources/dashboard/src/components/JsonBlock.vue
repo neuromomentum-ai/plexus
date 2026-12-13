@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { cut } from '../json'
 
 const LIMIT = 2000
 
 const props = defineProps<{ value: unknown }>()
 
-const all = ref(false)
+/** Whether a cut text is shown whole: the block's own, or the caller's where it is bound. */
+const all = defineModel<boolean>('all', { default: false })
 const cutResult = computed(() => cut(props.value, LIMIT))
 // Text in a <pre>, never markup: what a run stored is data and is shown as it is.
 const text = computed(() => JSON.stringify(all.value ? props.value : cutResult.value.value, null, 2) ?? 'null')

@@ -1,14 +1,27 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { count, needs, rate } from '../format'
+import { ROW } from '../rows'
 import type { Gate } from '../types'
+import GateBar from './GateBar.vue'
+import GateResult from './GateResult.vue'
 
 const props = defineProps<{ gate: Gate }>()
 
 const kind = (value: string | null) => (value === null || value === '' ? 'Unknown' : value.charAt(0).toUpperCase() + value.slice(1))
-const percent = (value: number) => `${Math.min(100, Math.max(0, value * 100))}%`
 
-/** What the table does not show: plays counted in no group, and plays that failed outright. */
+/** Each group with its facts in the words that the table and the rows say. */
+const groups = computed(() =>
+  props.gate.groups.map((group) => ({
+    group,
+    kind: kind(group.kind),
+    passed: `${group.passed} of ${group.total}`,
+    rate: rate(group.rate),
+    needs: `needs ${needs(group.threshold)}`,
+  })),
+)
+
+/** What neither shows: plays counted in no group, and plays that failed outright. */
 const counts = computed(() => {
   const sentences: string[] = []
 
@@ -23,65 +36,70 @@ const counts = computed(() => {
   return sentences
 })
 
+const ids = useId()
+const caption = 'The gate, group by group'
+const noGroup = 'The gate holds no group.'
+
 const head = 'px-2 py-1.5 text-[13px] font-semibold'
 const cell = 'px-2 py-[9px]'
+const captionClass = 'px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6'
+const nameClass = 'font-mono text-[13px] font-medium'
 </script>
 
 <template>
-  <section aria-label="The gate" tabindex="0" class="relative min-w-0 flex-[2_1_620px] overflow-x-auto rounded-xl border border-line bg-surface">
-    <table class="w-full border-collapse">
-      <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6">The gate, group by group</caption>
-      <thead>
-        <tr class="text-left text-muted">
-          <th scope="col" :class="head" class="pl-[18px]">Group</th>
-          <th scope="col" :class="head">Kind</th>
-          <th scope="col" :class="head" class="text-right">Passed</th>
-          <th scope="col" :class="head">Rate, and the rate it needs</th>
-          <th scope="col" :class="head" class="pr-[18px]">Result</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="group in gate.groups" :key="group.name" class="border-t border-line">
-          <th scope="row" :class="cell" class="break-words pl-[18px] text-left font-mono text-[13px] font-medium">{{ group.name }}</th>
-          <td :class="cell" class="text-muted">{{ kind(group.kind) }}</td>
-          <td :class="cell" class="whitespace-nowrap text-right">{{ group.passed }} of {{ group.total }}</td>
-          <td :class="cell">
-            <span class="flex items-center gap-2.5">
-              <span aria-hidden="true" class="relative h-2 w-[150px] flex-none rounded bg-line">
-                <span
-                  class="absolute left-0 top-0 h-2 rounded"
-                  :class="group.ok ? 'bg-pass' : 'bg-fail'"
-                  :style="{ width: percent(group.rate) }"
-                />
-                <span class="absolute -top-1 h-4 w-0.5 bg-ink" :style="{ left: percent(group.threshold) }" />
+  <!-- The box holds its groups as a table, in a scroller of its own, where it is wide enough for one; narrower, as a list. -->
+  <section aria-label="The gate" class="@container/groups relative min-w-0 flex-[2_1_620px] rounded-xl border border-line bg-surface">
+    <div role="group" :aria-labelledby="`${ids}-table`" tabindex="0" class="relative overflow-x-auto rounded-xl @max-2xl/groups:hidden">
+      <table class="w-full border-collapse">
+        <caption :id="`${ids}-table`" :class="captionClass">{{ caption }}</caption>
+        <thead>
+          <tr class="text-left text-muted">
+            <th scope="col" :class="head" class="pl-[18px]">Group</th>
+            <th scope="col" :class="head">Kind</th>
+            <th scope="col" :class="head" class="text-right">Passed</th>
+            <th scope="col" :class="head">Rate, and the rate it needs</th>
+            <th scope="col" :class="head" class="pr-[18px]">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="said in groups" :key="said.group.name" class="border-t border-line">
+            <th scope="row" :class="[cell, nameClass]" class="break-words pl-[18px] text-left">{{ said.group.name }}</th>
+            <td :class="cell" class="text-muted">{{ said.kind }}</td>
+            <td :class="cell" class="whitespace-nowrap text-right">{{ said.passed }}</td>
+            <td :class="cell">
+              <span class="flex items-center gap-2.5">
+                <GateBar :group="said.group" class="w-[150px] flex-none" />
+                <span class="whitespace-nowrap"><b class="font-semibold">{{ said.rate }}</b>, {{ said.needs }}</span>
               </span>
-              <span class="whitespace-nowrap"><b class="font-semibold">{{ rate(group.rate) }}</b>, needs {{ needs(group.threshold) }}</span>
+            </td>
+            <td :class="cell" class="pr-[18px]"><GateResult :ok="said.group.ok" /></td>
+          </tr>
+          <tr v-if="groups.length === 0" class="border-t border-line">
+            <td colspan="5" :class="cell" class="px-[18px] text-muted">{{ noGroup }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="@2xl/groups:hidden">
+      <h2 :id="`${ids}-rows`" :class="captionClass" class="m-0">{{ caption }}</h2>
+      <p v-if="groups.length === 0" class="m-0 border-t border-line px-[18px] py-[9px] text-muted">{{ noGroup }}</p>
+      <ul v-else role="list" :aria-labelledby="`${ids}-rows`" class="m-0 flex list-none flex-col p-0">
+        <li v-for="said in groups" :key="said.group.name" class="flex min-w-0 flex-col gap-1.5 border-t border-line px-[18px] py-3 [overflow-wrap:anywhere]">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <span class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <span :class="nameClass" class="min-w-0">{{ said.group.name }}</span>
+              <span class="min-w-0 text-muted">{{ said.kind }}</span>
             </span>
-          </td>
-          <td :class="cell" class="pr-[18px]">
-            <span class="inline-flex items-center gap-1.5" :class="group.ok ? 'text-pass-ink' : 'font-semibold text-fail-ink'">
-              <svg
-                v-if="group.ok"
-                aria-hidden="true"
-                width="14"
-                height="14"
-                viewBox="0 0 14 14"
-                class="flex-none fill-none stroke-pass stroke-2 [stroke-linecap:round] [stroke-linejoin:round]"
-              >
-                <path d="M2.5 7.5l3 3 6-7" />
-              </svg>
-              <svg v-else aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="flex-none">
-                <rect x="1.5" y="1.5" width="11" height="11" rx="2" class="fill-fail" />
-              </svg>
-              {{ group.ok ? 'Passed' : 'Under' }}
-            </span>
-          </td>
-        </tr>
-        <tr v-if="gate.groups.length === 0" class="border-t border-line">
-          <td colspan="5" :class="cell" class="px-[18px] text-muted">The gate holds no group.</td>
-        </tr>
-      </tbody>
-    </table>
+            <GateResult :ok="said.group.ok" class="ml-auto" />
+          </div>
+          <GateBar :group="said.group" />
+          <div class="flex flex-wrap justify-between gap-x-3">
+            <span><b class="font-semibold">{{ said.rate }}</b>, {{ said.needs }}</span>
+            <span class="text-muted">{{ said.passed }} {{ ROW.passed }}</span>
+          </div>
+        </li>
+      </ul>
+    </div>
     <div v-if="counts.length > 0" class="flex flex-col gap-0.5 border-t border-line px-[18px] py-3">
       <p v-for="sentence in counts" :key="sentence" class="m-0">{{ sentence }}</p>
     </div>

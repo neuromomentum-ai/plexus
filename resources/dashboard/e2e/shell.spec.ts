@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { atRest, menuOf, openSections, sectionsOf } from './head'
 
 // The demo is seeded (workbench/database/seeders/DemoSeeder.php): its flow `decide` is listed on Flows.
 test('the dashboard opens on Flows, which lists the seeded flow', async ({ page }) => {
@@ -68,62 +69,120 @@ test('the way back a host names is one link at the head\'s far end, after the se
   await expect(page).toHaveURL(/\/admin$/)
 })
 
-test('at the width of a phone the way back stands beside the brand, before the sections, and a long label scrolls nothing sideways', async ({ page }) => {
+// Fails without: the way back as the menu's last row under 768 px, its long label wrapped there.
+test('at the width of a phone the way back is the last row of the menu, and a long label and a long count scroll nothing sideways', async ({ page }) => {
   const label = 'Administration of the harbour office and its workshop'
   await withBack(page, { label, url: 'https://example.com/admin' })
+  await page.route('**/plexus/api/waits?kind=person', (route) =>
+    route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 12345, can: { approve: true } } }),
+  )
   await page.setViewportSize({ width: 375, height: 800 })
 
   for (const address of ['/plexus/flows', '/plexus/flows/decide/versions/1']) {
     await page.goto(address)
     const head = page.getByRole('banner')
+    await expect(menuOf(page)).toBeVisible()
+    await expect(head.getByRole('link'), address).toHaveText(['Plexus', '12,345'])
+    expect(await sideways(page), address).toBeLessThanOrEqual(0)
+
+    await openSections(page)
     const back = head.getByRole('link', { name: label, exact: true })
-    await expect(back).toHaveCount(1)
     await expect(back).toHaveAttribute('href', 'https://example.com/admin')
-    await expect(head.getByRole('link')).toHaveText(['Plexus', label, 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
-    const brand = (await head.getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!
+    const sections = (await sectionsOf(page).allTextContents()).map((text) => text.trim())
+    await expect(head.getByRole('link'), address).toHaveText(['Plexus', ...sections, label])
+    const last = (await sectionsOf(page).last().boundingBox())!
     const at = (await back.boundingBox())!
-    const first = (await head.getByRole('link', { name: 'Flows', exact: true }).boundingBox())!
-    expect(at.x).toBeGreaterThan(brand.x + brand.width)
-    expect(at.x + at.width).toBeLessThanOrEqual(375)
-    expect(at.y + at.height).toBeLessThanOrEqual(first.y + 1)
+    expect(at.y).toBeGreaterThanOrEqual(last.y + last.height)
     expect(at.height).toBeGreaterThanOrEqual(44)
+    expect(at.x).toBeGreaterThanOrEqual(0)
+    expect(at.x + at.width).toBeLessThanOrEqual(375)
     expect(await sideways(page), address).toBeLessThanOrEqual(0)
   }
 })
 
-test('at 640 px, the narrowest width past a phone\'s, a long way back scrolls nothing sideways and every link of the head is reached', async ({ page }) => {
+// Fails without: the brand, the count, the button and the rows of the menu it opens in the keyboard's reach in that order, the way back last.
+test('at 640 px every link of the head is inside the window and reached by the keyboard, the way back last in the open menu', async ({ page }) => {
   const label = 'Administration of the harbour office and its workshop'
   await withBack(page, { label, url: '/admin' })
+  await page.route('**/plexus/api/waits?kind=person', (route) =>
+    route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 2, can: { approve: true } } }),
+  )
   await page.setViewportSize({ width: 640, height: 800 })
   await page.goto('/plexus/skills')
   await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
-
+  await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', '2'])
   expect(await sideways(page)).toBeLessThanOrEqual(0)
-  const head = page.getByRole('banner')
-  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', label])
-  // Every link inside the window; the sections and the way back at least 44 px high (the brand is a word of its own).
-  const links = await head.getByRole('link').all()
-  for (const [at, link] of links.entries()) {
-    const box = (await link.boundingBox())!
-    expect(box.x).toBeGreaterThanOrEqual(0)
-    expect(box.x + box.width).toBeLessThanOrEqual(640)
-    if (at > 0) {
-      expect(box.height).toBeGreaterThanOrEqual(44)
-    }
-  }
-  // Each is reached by the keyboard, in the order it is read.
+
+  // From the page's start: the brand, the count, then the button, which opens the menu.
   const reached: string[] = []
-  for (let i = 0; i < 10; i++) {
+  const tab = async () => {
     await page.keyboard.press('Tab')
     reached.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''))
   }
-  expect(reached).toEqual(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', label])
+  await tab()
+  await tab()
+  await tab()
+  expect(reached).toEqual(['Plexus', '2', 'Menu'])
+  await page.keyboard.press('Enter')
+  await expect(sectionsOf(page).last()).toBeVisible()
+  await atRest(page)
+
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
+  const head = page.getByRole('banner')
+  for (const link of await head.getByRole('link').all()) {
+    const box = (await link.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(640)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+  }
+  const links = (await head.getByRole('link').allTextContents()).map((text) => text.trim())
+  expect(links.at(-1)).toBe(label)
+  for (let i = 1; i < links.length; i++) {
+    await tab()
+  }
+  expect(reached).toEqual(['Plexus', '2', 'Menu', ...links.slice(1)])
+  await head.getByRole('link', { name: 'Components', exact: true }).click()
+  await expect(page).toHaveURL(/\/plexus\/components$/)
+})
+
+// Fails without: the wide head's links in the keyboard's reach, where the focus is not handed to the menu's button, and a long way back
+// that wraps in place of widening the head.
+test('at 768 px every link of the head is inside the window and reached by the keyboard, with a count and a long way back', async ({ page }) => {
+  const label = 'Administration of the harbour office and its workshop'
+  await withBack(page, { label, url: '/admin' })
+  await page.route('**/plexus/api/waits?kind=person', (route) =>
+    route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 12, can: { approve: true } } }),
+  )
+  await page.setViewportSize({ width: 768, height: 800 })
+  await page.goto('/plexus/skills')
+  await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
+  await expect(menuOf(page)).toBeHidden()
+
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
+  const head = page.getByRole('banner')
+  await expect(head.getByRole('link', { name: '12 runs wait for a person', exact: true })).toBeVisible()
+  for (const link of await head.getByRole('link').all()) {
+    const box = (await link.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(768)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+  }
+
+  const links = (await head.getByRole('link').allTextContents()).map((text) => text.trim())
+  expect(links[0]).toBe('Plexus')
+  expect(links.at(-1)).toBe(label)
+  const reached: string[] = []
+  for (let i = 0; i < links.length; i++) {
+    await page.keyboard.press('Tab')
+    reached.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''))
+  }
+  expect(reached).toEqual(links)
   await head.getByRole('link', { name: 'Components', exact: true }).click()
   await expect(page).toHaveURL(/\/plexus\/components$/)
 })
 
 // A section is marked on its own page, as the current page, and on every page under it, as the current place: one
-// section only, with the same underline either way.
+// section only, with the same line of the accent either way.
 test('the section a page is under is marked: as the page on its own page, as the place on a page under it', async ({ page }) => {
   const runs = (await (await page.request.get('/plexus/api/runs')).json()) as { runs: { id: number }[] }
   const evaluation = ((await (await page.request.get('/plexus/api/evaluations/1')).json()) as {

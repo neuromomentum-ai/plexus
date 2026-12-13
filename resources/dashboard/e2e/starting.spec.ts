@@ -365,7 +365,7 @@ test.describe('at 375 px', () => {
     await shown(page, { kind: 'trigger.schedule', schedules: [long, monthEnd, odd], queue: 'The times cannot run on this host: its queue would play a run inside the scheduler.' })
 
     await expect(box(page, 'How this flow is started: by a schedule')).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Its latest runs' }).getByRole('row')).toHaveCount(6)
+    await expect(page.getByRole('region', { name: 'Its latest runs' }).getByRole('listitem')).toHaveCount(5)
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)
   })

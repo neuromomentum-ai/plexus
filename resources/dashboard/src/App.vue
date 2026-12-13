@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import WaitMark from './components/WaitMark.vue'
 import WaitNotice from './components/WaitNotice.vue'
 import { config } from './config'
+import { useHeadMenu } from './headMenu'
 import { frameOf, markOf } from './navigation'
 import { RUN_STATUS } from './runs/names'
 import { useWaitCount, useWaitPace } from './runs/waitCount'
@@ -11,8 +13,8 @@ import { countLabel } from './runs/waits'
 const route = useRoute()
 
 // The way back to a place of the host's own, when its config names one: an ordinary link out of the dashboard, not a
-// page of it. It is drawn twice and shown once: on a phone beside the brand, wider at the head's far end after the
-// sections, so that at each width the one shown stands in the order a keyboard reaches it.
+// page of it nor a section. It stands after the sections: the last row of their panel under 768 px, wider at the head's
+// far end.
 const back = config().back
 
 // Every page shares one fluid frame, bounded at 1760 px, with a gutter at each side. A route whose meta asks for it
@@ -34,9 +36,36 @@ const sections = [
 
 /**
  * The section a page belongs to is marked on its own page and on every page under it (a run, a skill, a version's
- * canvas, a flow's conversation), with one underline: as the current page on its own, as the current place under it.
+ * canvas, a flow's conversation), with one line of the accent: as the current page on its own, as the current place under it.
  */
 const marked = (to: string) => markOf(route.path, to)
+
+// Under 768 px the sections are a panel the head's button unfolds. A closed panel keeps no focus: it goes to the button,
+// which from 768 px is not displayed and so takes none.
+const { open, toggle, close, onKeydown } = useHeadMenu(route)
+const menuButton = ref<HTMLButtonElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+
+function handFocus(): void {
+  if (!open.value && panel.value?.contains(document.activeElement)) {
+    menuButton.value?.focus()
+    // The browser scrolls the closing panel to that link: it goes back, so the next opening starts from the first one.
+    panel.value.firstElementChild?.scrollTo(0, 0)
+  }
+}
+
+watch(open, handFocus)
+
+/**
+ * Closes the menu at the press of a link that the router takes: one with Ctrl or Cmd opens a tab and leaves the menu as it is.
+ * A link of the menu gives the button for the focus: Safari gives a pressed link none, so there is none to hand on.
+ */
+function choose(event: MouseEvent, button?: HTMLElement | null): void {
+  if (event.defaultPrevented) {
+    close()
+    button?.focus()
+  }
+}
 
 // How many runs wait for a person, read at each page opened and every 30 seconds, and the waits to tell of: a run's own
 // page shows what it waits for, so a wait is not told of there, nor once that page has been opened.
@@ -45,39 +74,43 @@ useWaitPace()
 watch(() => (route.name === 'run' ? Number(route.params.id) : null), lookAt, { immediate: true })
 watch(() => route.path, () => void refresh(), { immediate: true })
 
-// The count's link goes when nothing waits any more: the Runs link beside it takes the focus it had.
+// The count stands beside Runs and, under 768 px while the sections are folded, beside the button: one of the two is shown.
+// Its link goes when nothing waits any more: what it stands beside takes the focus it had.
 const countLink = ref<HTMLElement[]>([])
+const rowCountLink = ref<HTMLElement | null>(null)
 watch(count, async (now) => {
-  const link = countLink.value[0]
+  const link = document.activeElement
 
-  if (now || link === undefined || link !== document.activeElement) {
+  if (now || link === null || (link !== countLink.value[0] && link !== rowCountLink.value)) {
     return
   }
 
-  const runs = link.previousElementSibling
+  const beside = link === rowCountLink.value ? menuButton.value : link.previousElementSibling
   await nextTick()
 
-  if (runs instanceof HTMLElement) {
-    runs.focus({ preventScroll: true })
+  if (beside instanceof HTMLElement) {
+    beside.focus({ preventScroll: true })
   }
 })
+
+const pillClass =
+  'box-border flex h-[22px] min-w-[22px] items-center justify-center gap-1 rounded-full border border-warn-ink bg-wait-tint px-[7px] text-xs font-semibold text-warn-ink'
 </script>
 
 <template>
   <div class="flex min-h-screen flex-col bg-ground text-ink" :class="{ 'lg:h-dvh lg:min-h-0': full }">
     <!-- The header's content stands in the page's frame, with its gutter, so the brand lines up with the page. -->
-    <header class="flex-none border-b border-line bg-surface">
-      <!-- Under 640 px the brand has its own row and the eight sections stand beneath it three to a row; wider, they
-           share its row where they fit. -->
+    <header class="head-menu flex-none border-b border-line bg-surface" :class="{ 'is-open': open }" @keydown="onKeydown($event, menuButton)">
+      <!-- Under 768 px the brand and the button share a row, and the sections unfold beneath it; wider, all stand in one. -->
       <div
-        class="mx-auto flex w-full flex-col px-gutter sm:min-h-14 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 md:gap-x-7"
+        class="mx-auto flex w-full flex-col px-gutter md:min-h-14 md:flex-row md:flex-wrap md:items-center md:gap-x-7"
         :class="full ? 'lg:px-5' : 'max-w-frame'"
       >
-        <!-- On a phone the brand and the way back share the first row; wider, this row is not a box of its own. -->
-        <div class="flex items-center justify-between gap-4 sm:contents">
+        <!-- From 768 px this row is not a box of its own. -->
+        <div class="flex min-h-12 items-center justify-between gap-3 md:contents">
           <!-- A custom link: the navigation item below is the current page, and the brand must not claim it too. -->
           <RouterLink v-slot="{ href, navigate }" to="/" custom>
-            <a :href="href" class="flex flex-none items-center gap-2 self-start py-3 text-[17px] font-bold text-ink no-underline sm:min-h-12 sm:self-auto sm:py-0" @click="navigate">
+            <a :href="href" class="flex min-h-12 flex-none items-center gap-2 text-[17px] font-bold text-ink no-underline max-md:-ml-1.5 max-md:px-1.5 max-md:-outline-offset-2" @click="navigate($event); choose($event)">
             <svg
               aria-hidden="true"
               width="22"
@@ -90,45 +123,79 @@ watch(count, async (now) => {
             <span>Plexus</span>
             </a>
           </RouterLink>
-          <a v-if="back" :href="back.url" class="flex min-h-12 min-w-0 items-center gap-1.5 text-muted no-underline hover:text-ink sm:hidden">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
-              <path d="M6.5 3.5 2 8l4.5 4.5M2 8h12" />
-            </svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ back.label }}</span>
-          </a>
-        </div>
-        <nav aria-label="Sections" class="-mx-2 grid grid-cols-3 sm:mx-0 sm:flex sm:flex-wrap sm:gap-0 sm:self-stretch lg:gap-1">
-          <div v-for="item in sections" :key="item.to" class="flex">
-            <RouterLink v-slot="{ href, navigate }" :to="item.to" custom>
-              <a
-                :href="href"
-                :aria-current="marked(item.to)"
-                class="flex min-h-11 items-center no-underline sm:min-h-12"
-                :class="[
-                  marked(item.to) ? 'font-semibold text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-muted',
-                  item.to === '/runs' && count ? 'pl-2 pr-1.5 lg:pl-2.5' : 'px-2 max-sm:flex-1 lg:px-2.5',
-                ]"
-                @click="navigate"
-              >
-                {{ item.label }}
+          <div class="flex flex-none items-center gap-1.5 md:hidden">
+            <RouterLink v-if="count" v-slot="{ href, navigate }" :to="{ name: 'runs', query: { status: RUN_STATUS.waiting } }" custom>
+              <a ref="rowCountLink" :href="href" :aria-label="countLabel(count)" class="flex min-h-11 items-center px-1 no-underline outline-offset-0" :class="{ invisible: open }" @click="navigate">
+                <span class="head-count" :class="pillClass"><WaitMark :size="14" />{{ count.toLocaleString('en-US') }}</span>
               </a>
             </RouterLink>
-            <!-- Pressed over the whole height of the head's links; the pill is what is seen. -->
-            <RouterLink v-if="item.to === '/runs' && count" v-slot="{ href, navigate }" :to="{ name: 'runs', query: { status: RUN_STATUS.waiting } }" custom>
-              <a ref="countLink" :href="href" :aria-label="countLabel(count)" class="flex min-h-11 items-center pl-0.5 pr-1.5 no-underline sm:min-h-12" @click="navigate">
-                <span class="box-border flex h-[22px] min-w-[22px] items-center justify-center rounded-full border border-warn-ink bg-wait-tint px-[7px] text-xs font-semibold text-warn-ink">
-                  {{ count.toLocaleString('en-US') }}
-                </span>
-              </a>
-            </RouterLink>
+            <!-- Pressed over more than 44 px of height; the box is what is seen. -->
+            <button
+              ref="menuButton"
+              type="button"
+              :aria-expanded="open"
+              aria-controls="head-sections"
+              class="relative box-border flex h-9 flex-none cursor-pointer items-center gap-2 rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink after:absolute after:inset-x-0 after:-inset-y-[5px]"
+              @click="toggle"
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="head-lines flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round]">
+                <line x1="2.5" y1="4" x2="13.5" y2="4" class="origin-center [transform-box:fill-box]" :class="{ 'translate-y-[4px] rotate-45': open }" />
+                <line x1="2.5" y1="8" x2="13.5" y2="8" :class="{ 'opacity-0': open }" />
+                <line x1="2.5" y1="12" x2="13.5" y2="12" class="origin-center [transform-box:fill-box]" :class="{ '-translate-y-[4px] -rotate-45': open }" />
+              </svg>
+              Menu
+            </button>
           </div>
-        </nav>
-        <a v-if="back" :href="back.url" class="hidden min-h-12 min-w-0 items-center gap-1.5 text-muted no-underline hover:text-ink sm:ml-auto sm:flex">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
-            <path d="M6.5 3.5 2 8l4.5 4.5M2 8h12" />
-          </svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ back.label }}</span>
-        </a>
+        </div>
+        <!-- The panel grows from a row of no height to one of the sections' own; from 768 px neither box is there. -->
+        <div ref="panel" class="head-panel -mx-gutter grid md:contents" :class="open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'" @focusin="handFocus">
+          <div class="head-rows min-h-0 overflow-hidden md:contents" :class="{ 'max-md:invisible': !open }">
+            <nav id="head-sections" aria-label="Sections" class="flex max-md:flex-col max-md:border-t max-md:border-line max-md:pb-2 md:flex-wrap md:self-stretch lg:gap-1">
+              <!-- In the panel a section is pressed over its whole row, and its ring goes round it: Runs' too, round the count beside it. -->
+              <div v-for="(item, at) in sections" :key="item.to" class="flex max-md:relative" :style="{ '--row': at + 1 }">
+                <RouterLink v-slot="{ href, navigate }" :to="item.to" custom>
+                  <a
+                    :href="href"
+                    :aria-current="marked(item.to)"
+                    class="flex min-h-11 items-center no-underline max-md:pl-gutter max-md:-outline-offset-2 md:min-h-12"
+                    :class="[
+                      marked(item.to)
+                        ? 'font-semibold text-ink shadow-[inset_3px_0_0_var(--color-accent)] md:shadow-[inset_0_-2px_0_var(--color-accent)]'
+                        : 'text-muted',
+                      item.to === '/runs' && count ? 'pr-1.5 max-md:after:absolute max-md:after:inset-0 max-md:after:-outline-offset-2 max-md:after:outline-ink max-md:focus-visible:outline-none max-md:focus-visible:after:outline-2 md:pl-2 lg:pl-2.5' : 'max-md:grow max-md:pr-gutter md:px-2 lg:px-2.5',
+                    ]"
+                    @click="navigate($event); choose($event, menuButton)"
+                  >
+                    {{ item.label }}
+                  </a>
+                </RouterLink>
+                <!-- Pressed over the whole height of the head's links; the pill is what is seen. -->
+                <RouterLink v-if="item.to === '/runs' && count" v-slot="{ href, navigate }" :to="{ name: 'runs', query: { status: RUN_STATUS.waiting } }" custom>
+                  <a
+                    ref="countLink"
+                    :href="href"
+                    :aria-label="countLabel(count)"
+                    class="flex min-h-11 items-center pl-0.5 pr-1.5 no-underline max-md:relative max-md:-outline-offset-2 md:min-h-12"
+                    @click="navigate($event); choose($event, menuButton)"
+                  >
+                    <span :class="pillClass">{{ count.toLocaleString('en-US') }}</span>
+                  </a>
+                </RouterLink>
+              </div>
+            </nav>
+            <a
+              v-if="back"
+              :href="back.url"
+              :style="{ '--row': sections.length + 1 }"
+              class="flex min-h-[45px] min-w-0 items-center gap-1.5 text-muted no-underline hover:text-ink max-md:border-t max-md:border-line max-md:px-gutter max-md:-outline-offset-2 md:ml-auto md:min-h-12"
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+                <path d="M6.5 3.5 2 8l4.5 4.5M2 8h12" />
+              </svg>
+              <span class="min-w-0 [overflow-wrap:anywhere]">{{ back.label }}</span>
+            </a>
+          </div>
+        </div>
       </div>
     </header>
     <main

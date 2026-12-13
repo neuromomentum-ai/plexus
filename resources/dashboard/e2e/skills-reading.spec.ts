@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { openSections, sectionsOf } from './head'
 
 // Reading the library of skills and one skill, and a version's skills where a version is shown, against the demo's seed (workbench/database/seeders/DemoSeeder.php): the
 // file `draft-message`, which brings `send_message`; a `draft-message` written here that the file hides; `office-hours`,
@@ -86,40 +87,19 @@ test.describe('the head', () => {
     await expect(page).toHaveTitle('draft-message · Plexus')
   })
 
-  test('at 375 px the eight sections stand three to a row under the brand, as X4 draws them, each at least 44 px high, and the current one is marked', async ({ page }) => {
+  // Fails without: Skills in the head's menu, marked there on the page it leads to.
+  test('at 375 px the head\'s menu leads to Skills, which is marked in it there', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
-    await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Back': 'Admin panel|/admin' })
-    await library(page)
+    await page.goto('/plexus/runs')
+    await openSections(page)
+    await sectionsOf(page).filter({ hasText: 'Skills' }).click()
+    await expect(page).toHaveURL(/\/plexus\/skills$/)
+    await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
 
-    const head = page.getByRole('banner')
-    const brand = (await head.getByRole('link', { name: 'Plexus' }).boundingBox())!
-    const back = (await head.getByRole('link', { name: 'Admin panel' }).boundingBox())!
-    const boxes = await Promise.all(
-      ['Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'].map(async (name) => (await head.getByRole('link', { name, exact: true }).boundingBox())!),
-    )
-    // The brand's row holds the way back; the sections stand beneath it.
-    expect(Math.abs(back.y + back.height / 2 - (brand.y + brand.height / 2))).toBeLessThanOrEqual(4)
-    for (const box of boxes) {
-      expect(box.y).toBeGreaterThanOrEqual(Math.max(brand.y + brand.height, back.y + back.height) - 1)
-      expect(box.height).toBeGreaterThanOrEqual(44)
-      expect(box.x + box.width).toBeLessThanOrEqual(375)
-    }
-    // Three to a row, left to right, each row from Flows' left: three, three and two.
-    const rows = [boxes.slice(0, 3), boxes.slice(3, 6), boxes.slice(6)]
-    for (const [at, row] of rows.entries()) {
-      for (const [i, box] of row.entries()) {
-        expect(box.y).toBe(row[0]!.y)
-        expect(box.x).toBe(rows[0]![i]!.x)
-        if (i > 0) {
-          expect(box.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width - 1)
-        }
-      }
-      if (at > 0) {
-        expect(row[0]!.y).toBeGreaterThanOrEqual(rows[at - 1]![0]!.y + rows[at - 1]![0]!.height - 1)
-      }
-    }
-    await expect(head.getByRole('link', { name: 'Skills', exact: true })).toHaveAttribute('aria-current', 'page')
-    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await openSections(page)
+    const marked = sectionsOf(page).and(page.locator('[aria-current]'))
+    await expect(marked).toHaveText('Skills')
+    await expect(marked).toHaveAttribute('aria-current', 'page')
   })
 })
 

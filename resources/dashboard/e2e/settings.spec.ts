@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from '@playwright/test'
+import { openSections } from './head'
 
 // The application's settings: the page, the dialog of a model, the changes
 // and the page at the width of a phone. They read the demo (workbench/app/Providers/DemoServiceProvider.php),
@@ -482,6 +483,7 @@ test.describe('at 375 px, as J4 draws it', () => {
     const changes = (await page.getByRole('link', { name: 'Changes', exact: true }).boundingBox())!
     expect(changes.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1)
     expect(Math.abs(changes.x - heading.x)).toBeLessThanOrEqual(1)
+    await openSections(page)
     await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page')
     await scan(page)
   })

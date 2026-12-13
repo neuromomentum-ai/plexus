@@ -94,6 +94,13 @@ return [
         'queue' => env('PLEXUS_RUNS_QUEUE'),
     ],
 
+    // How deep a chain of runs may be, where one run starts another: a run started by another run is one deeper than
+    // its starter, and a start deeper than `max_depth` is refused with the reason `chain`. A whole number from 1 to 20:
+    // one outside them is read as the nearest of them, and a value that is no whole number, such as 5.5 or '7.0', as 5.
+    'chain' => [
+        'max_depth' => 5,
+    ],
+
     // The public address another service starts a flow at (POST {path}/{slug}, with a token the flow's owner made): it
     // is off, and registers no route, until `path` names one. `path` is a URL prefix of segments of letters, digits, -
     // and _ (it may not be the dashboard's path or lie under it); `domain` limits the address to one domain; `middleware`

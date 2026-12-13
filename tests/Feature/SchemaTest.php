@@ -12,9 +12,13 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Models\Evaluation;
+use NeuroMomentum\Plexus\Models\Firing;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutCopiesMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutTicksMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
@@ -24,6 +28,7 @@ use NeuroMomentum\Plexus\VersionCopies;
 class SchemaTest extends TestCase
 {
     use RefreshDatabase;
+    use WithoutChainMigration;
     use WithoutCopiesMigration;
     use WithoutTicksMigration;
     use WithoutWaitsMigration;
@@ -710,7 +715,7 @@ class SchemaTest extends TestCase
         $source = file_get_contents($path);
         $mine = ['plexus_options', 'plexus_catalog_models', 'plexus_option_changes'];
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && ! in_array($name, $mine, true))->sort()->values()->all();
-        $this->assertCount(19, $others);
+        $this->assertCount(21, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -776,7 +781,7 @@ class SchemaTest extends TestCase
         $migration = require $path;
         $source = file_get_contents($path);
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_version_copies')->sort()->values()->all();
-        $this->assertCount(21, $others);
+        $this->assertCount(23, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -1103,6 +1108,244 @@ class SchemaTest extends TestCase
         foreach (['->change(', 'renameColumn', 'statement(', 'unprepared(', '->update(', 'DB::'] as $forbidden) {
             $this->assertStringNotContainsString($forbidden, $source);
         }
+    }
+
+    // Fails without: the chain migration's columns, each with its type and null rule, its keys and its indexes
+    public function test_a_listener_and_a_firing_have_their_tables_and_a_run_its_chain_column()
+    {
+        // Each column as [name, kind of type, length or null, nullable]; the kinds are read across the five databases.
+        $kinds = ['int' => '/int/i', 'string' => '/char|text/i', 'time' => '/date|time/i', 'json' => '/json|text/i'];
+        $expected = [
+            'plexus_listeners' => [
+                ['id', 'int', null, false], ['flow_id', 'int', null, false], ['kind', 'string', 16, false], ['source', 'string', 64, false],
+                ['watched', 'int', null, false], ['watched_since', 'time', null, true],
+            ],
+            'plexus_firings' => [
+                ['id', 'int', null, false], ['flow_id', 'int', null, false], ['version_id', 'int', null, false], ['kind', 'string', 16, false],
+                ['source', 'string', 64, false], ['event', 'string', 16, true], ['subject', 'string', 191, true], ['input', 'json', null, false],
+                ['state', 'string', 16, false], ['due_at', 'time', null, true], ['pending_key', 'string', 191, true],
+                ['origin_run_id', 'int', null, true], ['origin_depth', 'int', null, false], ['chain_run_id', 'int', null, true],
+                ['created_at', 'time', null, true],
+            ],
+            'plexus_runs' => [['chain_run_id', 'int', null, true]],
+        ];
+        foreach ($expected as $table => $columns) {
+            $present = collect(Schema::getColumns($table))->keyBy('name');
+            foreach ($columns as [$name, $kind, $length, $nullable]) {
+                $column = $present->get($name);
+                $this->assertNotNull($column, "{$table}.{$name} is there.");
+                $this->assertMatchesRegularExpression($kinds[$kind], $column['type_name'], "{$table}.{$name}");
+                $this->assertSame($nullable, $column['nullable'], "{$table}.{$name} null rule");
+                if ($length !== null && preg_match('/\((\d+)\)/', $column['type'], $found) === 1) {
+                    $this->assertSame($length, (int) $found[1], "{$table}.{$name} length");
+                }
+            }
+            if ($table !== 'plexus_runs') {
+                $this->assertSame(array_column($columns, 0), array_column(Schema::getColumns($table), 'name'), "{$table} holds these columns and no more");
+            }
+        }
+
+        // Written as 0, '0' or '0'::bigint, as the database reports a default.
+        foreach ([['plexus_listeners', 'watched'], ['plexus_firings', 'origin_depth']] as [$table, $name]) {
+            $this->assertMatchesRegularExpression("/^'?0'?(::[a-z ]+)?$/", (string) collect(Schema::getColumns($table))->firstWhere('name', $name)['default'], "{$table}.{$name} default");
+        }
+
+        $listeners = $this->indexes('plexus_listeners');
+        $this->assertContains([['flow_id'], true], $listeners);
+        $this->assertContains([['kind', 'source'], false], $listeners);
+        $firings = $this->indexes('plexus_firings');
+        $this->assertContains([['pending_key'], true], $firings);
+        $this->assertContains([['flow_id', 'state', 'id'], false], $firings);
+        $this->assertContains([['state', 'due_at'], false], $firings);
+        $this->assertContains([['chain_run_id'], false], $this->indexes('plexus_runs'));
+        $this->assertContains('plexus_runs_chain_run_id_index', array_column(Schema::getIndexes('plexus_runs'), 'name'));
+        $this->assertNotContains([['origin_run_id'], false], $this->indexes('plexus_runs'));
+        foreach (['plexus_listeners', 'plexus_firings'] as $table) {
+            foreach (Schema::getIndexes($table) as $index) {
+                $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+            }
+        }
+
+        $keys = fn (string $table) => collect(Schema::getForeignKeys($table))
+            ->map(fn (array $key) => [$key['columns'], preg_replace('/^.*\./', '', $key['foreign_table']), strtolower($key['on_delete'])])->sort()->values()->all();
+        $this->assertSame([[['flow_id'], 'plexus_flows', 'cascade']], $keys('plexus_listeners'));
+        $this->assertSame([[['flow_id'], 'plexus_flows', 'cascade'], [['version_id'], 'plexus_versions', 'cascade']], $keys('plexus_firings'));
+        $this->assertSame([], array_filter($keys('plexus_runs'), fn (array $key) => $key[0] === ['chain_run_id']));
+        $this->assertTrue(Listener::migrated());
+    }
+
+    // Fails without: the chain migration's up() leaving stored rows as they were and its down() dropping what it made
+    public function test_the_chain_migration_runs_over_a_database_that_holds_runs()
+    {
+        $this->assertTrue(Listener::migrated());
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        [$gone, $inside, $before, $after, $left] = $this->withoutChainMigration(function () use ($version) {
+            $gone = [Schema::hasTable('plexus_listeners'), Schema::hasTable('plexus_firings'), Schema::hasColumn('plexus_runs', 'chain_run_id')];
+            $inside = Listener::migrated();
+            $ids = [];
+            foreach (['done', 'failed'] as $status) {
+                $ids[] = DB::table('plexus_runs')->insertGetId([
+                    'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'manual',
+                    'status' => $status, 'input' => '{"text":"Hi"}', 'started_at' => now(),
+                ]);
+            }
+            $columns = Schema::getColumnListing('plexus_runs');
+            $rows = fn () => DB::table('plexus_runs')->whereIn('id', $ids)->orderBy('id')->get($columns)->map(fn ($row) => (array) $row)->all();
+            $before = $rows();
+
+            $this->chainMigration()->up();
+            $after = [$rows(), DB::table('plexus_runs')->whereIn('id', $ids)->pluck('chain_run_id')->all()];
+            $this->chainMigration()->down();
+            $this->chainMigration()->down();
+            $left = [Schema::hasTable('plexus_listeners'), Schema::hasTable('plexus_firings'), Schema::hasColumn('plexus_runs', 'chain_run_id'), Schema::hasIndex('plexus_runs', 'plexus_runs_chain_run_id_index')];
+
+            return [$gone, $inside, $before, $after, $left];
+        });
+
+        $this->assertSame([false, false, false], $gone);
+        $this->assertFalse($inside);
+        $this->assertSame($before, $after[0]);
+        $this->assertSame([null, null], $after[1]);
+        $this->assertSame([false, false, false, false], $left);
+        $this->assertTrue(Schema::hasTable('plexus_listeners'));
+        $this->assertTrue(Schema::hasTable('plexus_firings'));
+        $this->assertTrue(Schema::hasColumn('plexus_runs', 'chain_run_id'));
+        $this->assertTrue(Listener::migrated());
+    }
+
+    // Fails without: the chain migration asking for each table, column, index and foreign key before it makes it
+    public function test_the_chain_migration_run_again_after_a_kill_adds_what_is_missing()
+    {
+        $shape = fn () => [
+            collect(Schema::getIndexes('plexus_firings'))->sortBy('name')->map(fn (array $index) => [$index['name'], $index['columns'], $index['unique']])->values()->all(),
+            collect(Schema::getForeignKeys('plexus_firings'))->sortBy('columns')->map(fn (array $key) => [$key['columns'], $key['foreign_table'], $key['on_delete']])->values()->all(),
+            Schema::getColumns('plexus_firings'),
+            collect(Schema::getIndexes('plexus_runs'))->sortBy('name')->map(fn (array $index) => [$index['name'], $index['columns'], $index['unique']])->values()->all(),
+        ];
+        $whole = $shape();
+
+        [$withoutTable, $withoutIndex, $bare, $fromBare, $again] = $this->withoutChainMigration(function () use ($shape) {
+            $this->chainMigration()->up();
+
+            // A kill after the column and before the rest.
+            Schema::drop('plexus_firings');
+            Schema::drop('plexus_listeners');
+            Schema::table('plexus_runs', fn ($table) => $table->dropIndex('plexus_runs_chain_run_id_index'));
+            $this->chainMigration()->up();
+            $withoutTable = $shape();
+            $this->assertTrue(Schema::hasTable('plexus_listeners'));
+            $this->assertTrue(Schema::hasIndex('plexus_runs', 'plexus_runs_chain_run_id_index'));
+
+            // A kill after the index and before the table: the column alone.
+            Schema::drop('plexus_firings');
+            Schema::drop('plexus_listeners');
+            Schema::table('plexus_runs', fn ($table) => $table->dropIndex('plexus_runs_chain_run_id_index'));
+            Schema::table('plexus_runs', fn ($table) => $table->dropColumn('chain_run_id'));
+            $this->chainMigration()->up();
+            $withoutIndex = $shape();
+
+            // A kill right after CREATE TABLE: the firings without their keys and indexes.
+            Schema::table('plexus_firings', function ($table) {
+                $table->dropForeign(['flow_id']);
+                $table->dropForeign(['version_id']);
+            });
+            Schema::table('plexus_firings', function ($table) {
+                $table->dropUnique(['pending_key']);
+                $table->dropIndex(['flow_id', 'state', 'id']);
+                $table->dropIndex(['state', 'due_at']);
+            });
+            $bare = [count(Schema::getForeignKeys('plexus_firings')), count(Schema::getIndexes('plexus_firings'))];
+            $this->chainMigration()->up();
+            $fromBare = $shape();
+
+            $again = [];
+            DB::listen(function (QueryExecuted $query) use (&$again) {
+                if (preg_match('/^\s*(create|alter|drop|insert|update|delete)\b/i', $query->sql) === 1) {
+                    $again[] = $query->sql;
+                }
+            });
+            $this->chainMigration()->up();
+
+            return [$withoutTable, $withoutIndex, $bare, $fromBare, $again];
+        });
+
+        $this->assertSame($whole, $withoutTable);
+        $this->assertSame($whole, $withoutIndex);
+        $this->assertSame($whole, $fromBare);
+        // The primary key alone; on MariaDB and MySQL also the index a foreign key brought for version_id.
+        $this->assertSame([0, DB::connection() instanceof MySqlConnection ? 2 : 1], $bare);
+        $this->assertSame([], $again);
+    }
+
+    // Fails without: pending_key nullable under its unique index, so a firing not waiting for a time holds none
+    public function test_two_firings_with_no_pending_key_are_both_stored()
+    {
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $row = ['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'kind' => 'record', 'source' => 'App\\Models\\Order', 'input' => '{}', 'state' => 'due', 'pending_key' => null];
+
+        DB::table('plexus_firings')->insert([$row, $row]);
+
+        $this->assertSame(2, DB::table('plexus_firings')->count());
+        $this->assertSame(0, (int) DB::table('plexus_firings')->first()->origin_depth);
+    }
+
+    // Fails without: catch (Throwable $e) { report($e); return false; } (Listener::tableThere)
+    public function test_a_check_of_the_listeners_table_that_throws_is_reported_and_reads_as_not_migrated()
+    {
+        Cache::forget('plexus:listeners-table');
+        Exceptions::fake();
+        DB::listen(function (QueryExecuted $query) {
+            if (str_contains($query->sql, "'plexus_listeners'") || in_array('plexus_listeners', $query->bindings, true)) {
+                throw new \RuntimeException('The schema cannot be read.');
+            }
+        });
+
+        $this->assertFalse(Listener::migrated());
+        $this->assertFalse(Cache::has('plexus:listeners-table'));
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The schema cannot be read.');
+        Exceptions::assertReportedCount(1);
+    }
+
+    // Fails without: the scoped memo of Listener::migrated(), which asks the cache once a request or queued job, a no included
+    public function test_whether_the_chain_migration_ran_is_asked_once_a_request()
+    {
+        $reads = 0;
+        Event::listen(RetrievingKey::class, function (RetrievingKey $event) use (&$reads) {
+            $reads += $event->key === 'plexus:listeners-table' ? 1 : 0;
+        });
+
+        $seen = [Listener::migrated(), Listener::migrated(), $reads];
+        $this->app->forgetScopedInstances();
+        Listener::migrated();
+        $next = $reads;
+
+        $unmigrated = $this->withoutChainMigration(function () use (&$reads) {
+            $reads = 0;
+
+            return [Listener::migrated(), Listener::migrated(), $reads];
+        });
+
+        $this->assertSame([true, true, 1], $seen);
+        $this->assertSame(2, $next, 'The next request asks again.');
+        $this->assertSame([false, false, 1], $unmigrated);
+    }
+
+    // Fails without: the cascading foreign keys of plexus_listeners and plexus_firings to plexus_flows
+    public function test_a_flow_deleted_takes_its_listener_and_its_firings_with_it()
+    {
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $other = Flow::create(['slug' => 'other', 'name' => 'Other']);
+        foreach ([$version->flow_id, $other->getKey()] as $flow) {
+            Listener::create(['flow_id' => $flow, 'kind' => 'record', 'source' => 'App\\Models\\Order']);
+        }
+        Firing::create(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'kind' => 'record', 'source' => 'App\\Models\\Order', 'input' => ['id' => 1], 'state' => 'due']);
+
+        $this->assertSame(0, Listener::first()->watched);
+        Flow::find($version->flow_id)->delete();
+
+        $this->assertSame([$other->getKey()], Listener::pluck('flow_id')->all());
+        $this->assertSame(0, Firing::count());
     }
 
     // Fails without: the table and its unique name each asked for first in the ticks migration's up(), and the delete

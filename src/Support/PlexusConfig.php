@@ -14,6 +14,12 @@ use Illuminate\Support\Facades\Schema;
  */
 final class PlexusConfig
 {
+    /** The bound of a chain of runs when none is set. */
+    public const CHAIN_DEPTH = 5;
+
+    /** The deepest a chain may be bound to. */
+    public const CHAIN_DEEPEST = 20;
+
     /** The connection Plexus's tables are on: plexus.connection as written; null names the application's default. */
     public static function connection(): ?string
     {
@@ -132,6 +138,20 @@ final class PlexusConfig
     public static function digestMails(): int
     {
         return (int) config('plexus.digest.mails');
+    }
+
+    /** config('plexus.chain.max_depth') as a whole number from 1 to 20; 5 when it is absent or no whole number. */
+    public static function chainMaxDepth(): int
+    {
+        $written = config('plexus.chain.max_depth');
+        if (is_string($written) && preg_match('/^\s*-?\d+\s*$/', $written) === 1) {
+            $written = (int) $written;
+        }
+        if (is_float($written) && is_finite($written) && floor($written) === $written) {
+            $written = (int) max(-1.0, min(21.0, $written));
+        }
+
+        return is_int($written) ? max(1, min(self::CHAIN_DEEPEST, $written)) : self::CHAIN_DEPTH;
     }
 
     /** config("plexus.{$key}") as written, for a key of Options::OVERRIDABLE: what Options falls back to and the settings page shows. */

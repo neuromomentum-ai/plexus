@@ -57,6 +57,7 @@ use NeuroMomentum\Plexus\Exceptions\HostRefusedSettings;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
 use NeuroMomentum\Plexus\Fences\Breaker;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Fences\Settings;
@@ -88,9 +89,11 @@ use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
@@ -353,8 +356,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_config_table_says_what_the_queued_key_holds_and_the_count_of_keys_is_right()
     {
-        $this->assertCount(21, config('plexus'));
-        $this->assertStringContainsString('`config/plexus.php` holds twenty-one keys:', $this->page('docs/reference/configuration.md'));
+        $this->assertCount(22, config('plexus'));
+        $this->assertStringContainsString('`config/plexus.php` holds twenty-two keys:', $this->page('docs/reference/configuration.md'));
 
         preg_match('/^\| `queued` \| `([^|]*)` \| `([^|]*)` \| (.+) \|$/m', $this->page('docs/reference/configuration.md'), $row);
         $this->assertNotEmpty($row, 'The config table has no row for queued.');
@@ -364,6 +367,20 @@ class DocumentationTest extends TestCase
         );
         $this->assertSame(['expire_minutes' => 15, 'time_limit' => 240, 'queue' => null], config('plexus.queued'));
         $this->assertStringContainsString('[Running a flow in the background](../guides/background-runs.md#running-a-flow-in-the-background)', $row[0]);
+    }
+
+    // Fails without: the row of `chain` in configuration.md, with the default 5 and the bounds 1 to 20 of PlexusConfig
+    public function test_the_config_table_says_what_the_chain_key_holds()
+    {
+        preg_match('/^\| `chain` \| `array` \| `([^|]*)` \| (.+) \|$/m', $this->page('docs/reference/configuration.md'), $row);
+        $this->assertNotEmpty($row, 'The config table has no row for chain.');
+        $this->assertSame("['max_depth' => 5]", $row[1]);
+        $this->assertSame(['max_depth' => PlexusConfig::CHAIN_DEPTH], config('plexus.chain'));
+        $this->assertStringContainsString('`chain.max_depth`', $row[2]);
+        $this->assertStringContainsString('one deeper than its starter', $row[2]);
+        $this->assertStringContainsString('with the reason `chain`', $row[2]);
+        $this->assertStringContainsString('1 to 20', $row[2]);
+        $this->assertSame(20, PlexusConfig::CHAIN_DEEPEST);
     }
 
     public function test_the_source_cache_is_documented_as_the_code_reads_it()
@@ -1340,7 +1357,7 @@ class DocumentationTest extends TestCase
 
         // The library and the framework ask for the same range, as the package's own requirement says.
         $this->assertStringContainsString('`dragonmantank/cron-expression` (`^3.4`)', $this->page('docs/reference/installation.md'));
-        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule` or `webhook`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
+        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record` or `event`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
     }
 
     /** A flow row written as raw text, the way a stored row stands. */
@@ -1869,9 +1886,9 @@ class DocumentationTest extends TestCase
     public function test_the_documentation_counts_the_tables_and_names_every_migration_with_what_it_makes()
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
-        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen'];
-        $this->assertCount(22, $tables);
+        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen'];
+        $this->assertCount(24, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
         $this->assertContains('plexus_case_changes', $tables);
@@ -1883,6 +1900,8 @@ class DocumentationTest extends TestCase
         $this->assertContains('plexus_version_copies', $tables);
         $this->assertContains('plexus_waits', $tables);
         $this->assertContains('plexus_ticks', $tables);
+        $this->assertContains('plexus_listeners', $tables);
+        $this->assertContains('plexus_firings', $tables);
 
         $install = $this->page('docs/reference/installation.md');
         $this->assertStringContainsString("The migrations create {$words[count($tables)]} tables, all prefixed `plexus_`.", $install);
@@ -1894,7 +1913,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(16, $migrations);
+        $this->assertCount(17, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -1911,6 +1930,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('the table `plexus_version_copies`', $install);
         $this->assertStringContainsString('the table `plexus_waits`', $install);
         $this->assertStringContainsString('the table `plexus_ticks`', $install);
+        $this->assertStringContainsString('the tables `plexus_listeners` and `plexus_firings`', $install);
 
         // The sentences the code answers with where a migration has not run, quoted as the code holds them.
         $this->assertStringContainsString('"'.Overruling::UNMIGRATED.'"', $install);
@@ -2550,7 +2570,7 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('offers `running`, `done` and `failed` only', $this->documentation());
         $this->getJson('/plexus/api/runs?status=expired')->assertOk();
         $trigger = $this->getJson('/plexus/api/runs?triggered_by=nothing')->assertStatus(422)->json('message');
-        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook or unattended.', $trigger);
+        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event or unattended.', $trigger);
         $this->assertStringContainsString('`'.$trigger.'`', $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md'));
         $this->getJson('/plexus/api/runs?status=unwell&triggered_by=unattended')->assertOk();
     }
@@ -5505,5 +5525,101 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('- On a flow\'s page, a refused switch or delete of a time was still said after a time had been saved.', $new);
         // Fails without: where a time that sleeps is changed, since the page gives it no button.
         $this->assertStringContainsString('A time that sleeps is still changed on its flow\'s page.', $new);
+    }
+
+    /** The row of $failure in the run records page's table. */
+    private function failureRow(string $failure): string
+    {
+        $this->assertSame(1, preg_match('/^\| `'.$failure.'` \|.*$/m', $this->page('docs/reference/run-records.md'), $found), "The failure table has no row {$failure}.");
+
+        return $found[0];
+    }
+
+    /** The sentence of a start refused inside an evaluation, as Plexus::run() and Plexus::queue() answer it. */
+    private function evaluatingSentence(): string
+    {
+        $this->assertSame(1, preg_match("/RunFailure::EVALUATING, '([^']+)'/", file_get_contents(__DIR__.'/../../src/Plexus.php'), $found));
+
+        return $found[1];
+    }
+
+    // Fails without: the run records page's table of the three columns and its part on what links two runs
+    public function test_the_run_records_page_says_what_a_run_another_run_started_holds()
+    {
+        $records = $this->page('docs/reference/run-records.md');
+        foreach (array_keys((new Origin(1, 0, 1))->columns()) as $column) {
+            $this->assertStringContainsString("\n| `{$column}` | ", $records);
+        }
+        $this->assertStringContainsString('null, 0 and null', $records);
+        $this->assertStringNotContainsString('nothing in the package writes them', $records);
+
+        $started = $this->between('**A run that another run started.**', "\n\n**", 'docs/reference/run-records.md');
+        foreach (['`Plexus::run()`', '`Plexus::queue()`', '`RunEnded`', '`RunWaiting`', 'in another process, is not linked', '`2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs`'] as $said) {
+            $this->assertStringContainsString($said, $started);
+        }
+    }
+
+    // Fails without: the pages on failures, tools, fences and background runs naming the chain's refusal
+    public function test_the_documentation_names_the_chain_refusal_and_its_setting()
+    {
+        $sentence = Chain::refusal(new Origin(1, PlexusConfig::CHAIN_DEPTH, 1))->text;
+        $row = $this->failureRow(RunFailure::CHAIN);
+        $this->assertStringContainsString('`plexus.chain.max_depth`', $row);
+        $this->assertStringContainsString($sentence, $row);
+
+        $tool = $this->between('### A tool that starts a flow', "\n### ", 'docs/reference/extending.md');
+        foreach (['`Plexus::run()`', '`Plexus::queue()`', 'the chain of the run that called the tool', '`plexus.chain.max_depth`', $sentence, 'unsaved', '`status`'] as $said) {
+            $this->assertStringContainsString($said, $tool);
+        }
+
+        $refused = $this->between('### A refused run', "\n### ", 'docs/guides/fences.md');
+        $this->assertStringContainsString('before any fence', $refused);
+        $this->assertStringContainsString('`chain`', $refused);
+        $this->assertStringContainsString('reads the flow\'s fences alone', $this->between('### Asking before a run', "\n### ", 'docs/guides/fences.md'));
+        $this->assertStringContainsString('`chain`', $this->between('**Asking.**', "\n", 'docs/guides/background-runs.md'));
+    }
+
+    // Fails without: the `evaluating` row and the evaluating guide's part on a flow that a tool or a check starts
+    public function test_the_evaluating_guide_says_that_an_evaluation_starts_no_run()
+    {
+        $sentence = $this->evaluatingSentence();
+        $this->assertStringContainsString($sentence, $this->failureRow(RunFailure::EVALUATING));
+
+        $playing = $this->between('### Playing an evaluation', "\n### ", 'docs/guides/evaluating.md');
+        foreach ([$sentence, '`evaluating`', '`Plexus::run()`', '`Plexus::queue()`', '`Plexus::evaluating()`', 'a run that the check asks for is a real run'] as $said) {
+            $this->assertStringContainsString($said, $playing);
+        }
+        $this->assertStringContainsString('`evaluating`', $this->between('### A refused run', "\n### ", 'docs/guides/fences.md'));
+        $this->assertStringContainsString('`evaluating`', $this->between('**Asking.**', "\n", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('While an evaluation plays a run it is refused', $this->between('**The key.**', "\n", 'docs/guides/background-runs.md'));
+    }
+
+    // Fails without: the migration's line on what holds until it has run, its index's cost and the key to forget
+    public function test_the_installation_page_says_what_the_chains_migration_costs_and_how_to_roll_it_back()
+    {
+        $line = $this->between('- `2026_12_14_000001_', "\n", 'docs/reference/installation.md');
+        foreach (['one nullable column, `chain_run_id`, with an index', 'stores no starter', 'the index takes time to build', 'migrate at a quiet hour', 'Nothing writes to the two tables yet'] as $said) {
+            $this->assertStringContainsString($said, $line);
+        }
+        // The evaluation's refusal asks nothing of the migration.
+        $this->assertStringContainsString('Inside an evaluation such a start is refused all the same', $line);
+
+        $this->assertSame(1, preg_match("/RememberedTables::there\('([^']+)'/", file_get_contents(__DIR__.'/../../src/Models/Listener.php'), $key));
+        $this->assertStringContainsString("`php artisan cache:forget {$key[1]}`", $line);
+        $this->assertStringContainsString("`{$key[1]}`", $this->between('**The table of waits.**', "\n", 'docs/guides/settings.md'));
+    }
+
+    // Fails without: the changelog's lines on the migration, the chain, its bound and the refusal in an evaluation
+    public function test_the_changelog_says_what_a_host_whose_tools_start_runs_must_know()
+    {
+        $new = $this->between('## [Unreleased]', '## [0.4.3]', 'CHANGELOG.md');
+        $said = [
+            '`php artisan migrate`', '`plexus_listeners`', '`plexus_firings`', 'Until it has run, runs play as before',
+            '`origin_run_id`', '`origin_depth`', '`chain_run_id`', '`Plexus::evaluating()`', '`evaluating`',
+            '`Plexus::run()` or `Plexus::queue()`', '`RunEnded` or `RunWaiting`', '`chain`', "`'chain' => ['max_depth' => 10]`", 'up to '.PlexusConfig::CHAIN_DEEPEST, 'deeper than '.PlexusConfig::CHAIN_DEPTH,
+        ];
+        foreach ($said as $words) {
+            $this->assertStringContainsString($words, $new);
+        }
     }
 }

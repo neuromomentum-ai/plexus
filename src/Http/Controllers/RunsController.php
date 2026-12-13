@@ -171,7 +171,7 @@ class RunsController
             'evaluation' => 'evaluation must be a whole number.',
             'thread' => 'thread must be a thread id.',
             'status' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook or unattended.',
+            'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event or unattended.',
             'from', 'to', 'page' => ListParameters::sentence($name),
             default => 'version must be a whole number.',
         };

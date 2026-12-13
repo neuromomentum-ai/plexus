@@ -31,6 +31,7 @@ final class RunNamesTest extends TestCase
         $this->assertSame('node', RunFailure::NODE);
         $this->assertSame('queue', RunFailure::QUEUE);
         $this->assertSame('stopped', RunFailure::STOPPED);
+        $this->assertSame('chain', RunFailure::CHAIN);
     }
 
     public function test_a_runs_kind_of_start_is_the_word_its_row_holds(): void
@@ -40,9 +41,11 @@ final class RunNamesTest extends TestCase
         $this->assertSame('schedule', StartedBy::SCHEDULE);
         $this->assertSame('webhook', StartedBy::WEBHOOK);
         $this->assertSame('evaluation', StartedBy::EVALUATION);
-        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook'], StartedBy::ALL);
-        $this->assertSame(['manual', 'schedule', 'webhook'], StartedBy::QUEUED);
-        $this->assertSame(['schedule', 'webhook'], StartedBy::UNATTENDED);
+        $this->assertSame('record', StartedBy::RECORD);
+        $this->assertSame('event', StartedBy::EVENT);
+        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event'], StartedBy::ALL);
+        $this->assertSame(['manual', 'schedule', 'webhook', 'record', 'event'], StartedBy::QUEUED);
+        $this->assertSame(['schedule', 'webhook', 'record', 'event'], StartedBy::UNATTENDED);
     }
 
     // Fails without: a wait's kind and answer equal to the words its row holds, and the answers after which the run goes on.

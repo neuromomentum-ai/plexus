@@ -30,9 +30,9 @@ final class FlowResource
     }
 
     /**
-     * The runs a schedule or a webhook asked for that did not end well, since the day, of each flow: one grouped
-     * query for the whole list, none for no flow. The bound is the one the runs list applies for `from`, so a
-     * card's number and the list its link opens are one.
+     * The runs a schedule, a webhook, a record or an event asked for that did not end well, since the day, of each
+     * flow: one grouped query for the whole list, none for no flow. The bound is the one the runs list applies for
+     * `from`, so a card's number and the list its link opens are one.
      *
      * @param  list<int>  $flowIds
      * @return array<int, int> the count by flow id; a flow with none is absent

@@ -6,6 +6,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Events\RunEnded;
@@ -317,7 +318,7 @@ class Prune extends Command
                 }
                 $written++;
                 try {
-                    event(new RunEnded($run));
+                    app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
                 } catch (\Throwable $error) {
                     report($error);
                 }

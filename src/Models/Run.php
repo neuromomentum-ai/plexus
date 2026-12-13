@@ -143,7 +143,7 @@ class Run extends Model
             && ($resumed === null || $this->asDateTime($resumed)->lessThanOrEqualTo($edge));
     }
 
-    /** Runs a schedule or a webhook asked for, that no one was watching. */
+    /** Runs a schedule, a webhook, a record or an event asked for, that no one was watching. */
     public function scopeUnattended(Builder $query): void
     {
         $query->whereIn('triggered_by', StartedBy::UNATTENDED);

@@ -105,22 +105,24 @@ class Interpreter
      */
     private function execute(Run $run, ?Version $version, array $input, ?Thread $thread, ?float $deadline, bool $budgeted, int $started, bool $stored, ?CaseAnswers $answers = null): bool
     {
-        $costs = [];
+        return app(Playing::class)->during($run, function () use ($run, $version, $input, $thread, $deadline, $budgeted, $started, $stored, $answers): bool {
+            $costs = [];
 
-        try {
-            // A stored row's version is read here: the row may be gone, and a play never throws.
-            $version ??= $run->version;
-            $graph = $version->graph($this->registry);
-            $context = new RunContext($input);
-            $context->thread = $thread;
-            $context->version = $version;
-            $context->deadline = $deadline;
-            $max = (int) app(Options::class)->get('max_steps');
+            try {
+                // A stored row's version is read here: the row may be gone, and a play never throws.
+                $version ??= $run->version;
+                $graph = $version->graph($this->registry);
+                $context = new RunContext($input);
+                $context->thread = $thread;
+                $context->version = $version;
+                $context->deadline = $deadline;
+                $max = (int) app(Options::class)->get('max_steps');
 
-            return $this->walk($run, $graph, $context, $graph->trigger()['id'], 0, [], [], null, $costs, $max, $input, $thread, $deadline, $budgeted, $started, $stored, $answers);
-        } catch (\Throwable $error) {
-            return $this->fail($run, $error::class.': '.$error->getMessage(), $costs, $started, RunFailure::NODE, $stored);
-        }
+                return $this->walk($run, $graph, $context, $graph->trigger()['id'], 0, [], [], null, $costs, $max, $input, $thread, $deadline, $budgeted, $started, $stored, $answers);
+            } catch (\Throwable $error) {
+                return $this->fail($run, $error::class.': '.$error->getMessage(), $costs, $started, RunFailure::NODE, $stored);
+            }
+        });
     }
 
     /**
@@ -130,94 +132,96 @@ class Interpreter
      */
     public function resume(Run $run, Wait $wait, ?float $deadline = null, bool $budgeted = false): bool
     {
-        $snapshot = $wait->context;
-        // The run's duration is the time played: the clock is set back by what was played before the wait.
-        $started = hrtime(true) - (int) ($snapshot['played_ms'] ?? 0) * 1_000_000;
-        $costs = $snapshot['costs'] ?? [];
-        // The step's time is its node's before the wait and this call's: its clock is set back by the first.
-        $stepStarted = hrtime(true) - (int) ($snapshot['step_ms'] ?? 0) * 1_000_000;
-
-        try {
-            // The open step, which the answer completes.
-            $step = $run->steps()->where('sequence', $wait->step)->firstOrFail();
-
-            // The snapshot is cleared whatever comes of the going on.
-            $this->clearSnapshot($wait);
-
-            $version = $run->version;
-            $graph = $version->graph($this->registry);
-            $node = $graph->node($wait->node_id);
-            $type = $this->registry->nodeType($node['type']);
-            $failed = function (string $message, string $failure = RunFailure::NODE, ?Usage $usage = null) use ($run, $step, $started, $stepStarted, &$costs): bool {
-                $step->update(['error' => $this->stored([], $message)['error'], 'failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spentAgain($step, $usage, $costs));
-
-                return $this->fail($run, $message, $costs, $started, $failure, true);
-            };
-
-            if (! is_array($snapshot)) {
-                return $failed("The wait {$wait->getKey()} holds no snapshot to go on from.");
-            }
-            if ($wait->due_at === null) {
-                return $failed("The wait {$wait->getKey()} holds no time it was due.");
-            }
-            if (! $type instanceof Waits) {
-                return $failed("The node {$wait->node_id} is no longer of a type that waits.");
-            }
-
-            $context = RunContext::restore($snapshot['data']);
-            $context->version = $version;
-            $context->deadline = $deadline;
-            $context->nodeId = $wait->node_id;
-            $max = (int) app(Options::class)->get('max_steps');
-            $answer = new Answer(
-                $wait->answer,
-                $wait->note,
-                $wait->answered_by,
-                $wait->answered_at === null ? null : CarbonImmutable::instance($wait->answered_at),
-                $wait->round,
-                CarbonImmutable::instance($wait->due_at),
-            );
+        return app(Playing::class)->during($run, function () use ($run, $wait, $deadline, $budgeted): bool {
+            $snapshot = $wait->context;
+            // The run's duration is the time played: the clock is set back by what was played before the wait.
+            $started = hrtime(true) - (int) ($snapshot['played_ms'] ?? 0) * 1_000_000;
+            $costs = $snapshot['costs'] ?? [];
+            // The step's time is its node's before the wait and this call's: its clock is set back by the first.
+            $stepStarted = hrtime(true) - (int) ($snapshot['step_ms'] ?? 0) * 1_000_000;
 
             try {
-                $outcome = $type->resume($node['config'], $context, $answer);
-            } catch (\Throwable $error) {
-                // A model call that failed may still have been billed; budgets must see what it spent.
-                return $failed($error::class.': '.$error->getMessage(), $error instanceof AgentFailed ? $error->kind : RunFailure::NODE, $error instanceof AgentFailed ? $error->usage : null);
-            }
+                // The open step, which the answer completes.
+                $step = $run->steps()->where('sequence', $wait->step)->firstOrFail();
 
-            if ($budgeted && $outcome->usage !== null && Prices::cost($outcome->usage) === null) {
-                return $failed("A model call could not be priced: {$outcome->usage->model}.", RunFailure::NODE, $outcome->usage);
-            }
-            if ($outcome->wait !== null) {
-                return $failed('A node cannot wait again as it goes on.', RunFailure::NODE, $outcome->usage);
-            }
-
-            $step->update([
-                'port' => $outcome->port,
-                'output' => $outcome->output,
-                'finished_at' => now(),
-                'duration_ms' => self::since($stepStarted),
-            ] + $this->spentAgain($step, $outcome->usage, $costs));
-
-            $context->put($wait->node_id, $outcome->output);
-            $route = $snapshot['route'];
-            $route[] = ['node' => $wait->node_id, 'port' => $outcome->port];
-
-            return $this->walk($run, $graph, $context, $graph->next($wait->node_id, $outcome->port), $snapshot['sequence'], $route, $outcome->output, $wait->node_id, $costs, $max, $run->input ?? [], null, $deadline, $budgeted, $started, true);
-        } catch (\Throwable $error) {
-            $message = $error::class.': '.$error->getMessage();
-            // A waiting step still open faulted before its completion was written: closed as failed, so a failed run
-            // holds no open step. Closed by query: $step may still hold what a completion that failed gave it.
-            $this->closeWaitingStep($wait, $message, RunFailure::NODE, self::since($stepStarted));
-            // The fault may have come before the snapshot was cleared, or from its clearing.
-            try {
+                // The snapshot is cleared whatever comes of the going on.
                 $this->clearSnapshot($wait);
-            } catch (\Throwable $clearing) {
-                Reporting::quietly($clearing);
-            }
 
-            return $this->fail($run, $message, $costs, $started, RunFailure::NODE, true);
-        }
+                $version = $run->version;
+                $graph = $version->graph($this->registry);
+                $node = $graph->node($wait->node_id);
+                $type = $this->registry->nodeType($node['type']);
+                $failed = function (string $message, string $failure = RunFailure::NODE, ?Usage $usage = null) use ($run, $step, $started, $stepStarted, &$costs): bool {
+                    $step->update(['error' => $this->stored([], $message)['error'], 'failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spentAgain($step, $usage, $costs));
+
+                    return $this->fail($run, $message, $costs, $started, $failure, true);
+                };
+
+                if (! is_array($snapshot)) {
+                    return $failed("The wait {$wait->getKey()} holds no snapshot to go on from.");
+                }
+                if ($wait->due_at === null) {
+                    return $failed("The wait {$wait->getKey()} holds no time it was due.");
+                }
+                if (! $type instanceof Waits) {
+                    return $failed("The node {$wait->node_id} is no longer of a type that waits.");
+                }
+
+                $context = RunContext::restore($snapshot['data']);
+                $context->version = $version;
+                $context->deadline = $deadline;
+                $context->nodeId = $wait->node_id;
+                $max = (int) app(Options::class)->get('max_steps');
+                $answer = new Answer(
+                    $wait->answer,
+                    $wait->note,
+                    $wait->answered_by,
+                    $wait->answered_at === null ? null : CarbonImmutable::instance($wait->answered_at),
+                    $wait->round,
+                    CarbonImmutable::instance($wait->due_at),
+                );
+
+                try {
+                    $outcome = $type->resume($node['config'], $context, $answer);
+                } catch (\Throwable $error) {
+                    // A model call that failed may still have been billed; budgets must see what it spent.
+                    return $failed($error::class.': '.$error->getMessage(), $error instanceof AgentFailed ? $error->kind : RunFailure::NODE, $error instanceof AgentFailed ? $error->usage : null);
+                }
+
+                if ($budgeted && $outcome->usage !== null && Prices::cost($outcome->usage) === null) {
+                    return $failed("A model call could not be priced: {$outcome->usage->model}.", RunFailure::NODE, $outcome->usage);
+                }
+                if ($outcome->wait !== null) {
+                    return $failed('A node cannot wait again as it goes on.', RunFailure::NODE, $outcome->usage);
+                }
+
+                $step->update([
+                    'port' => $outcome->port,
+                    'output' => $outcome->output,
+                    'finished_at' => now(),
+                    'duration_ms' => self::since($stepStarted),
+                ] + $this->spentAgain($step, $outcome->usage, $costs));
+
+                $context->put($wait->node_id, $outcome->output);
+                $route = $snapshot['route'];
+                $route[] = ['node' => $wait->node_id, 'port' => $outcome->port];
+
+                return $this->walk($run, $graph, $context, $graph->next($wait->node_id, $outcome->port), $snapshot['sequence'], $route, $outcome->output, $wait->node_id, $costs, $max, $run->input ?? [], null, $deadline, $budgeted, $started, true);
+            } catch (\Throwable $error) {
+                $message = $error::class.': '.$error->getMessage();
+                // A waiting step still open faulted before its completion was written: closed as failed, so a failed
+                // run holds no open step. Closed by query: $step may still hold what a completion that failed gave it.
+                $this->closeWaitingStep($wait, $message, RunFailure::NODE, self::since($stepStarted));
+                // The fault may have come before the snapshot was cleared, or from its clearing.
+                try {
+                    $this->clearSnapshot($wait);
+                } catch (\Throwable $clearing) {
+                    Reporting::quietly($clearing);
+                }
+
+                return $this->fail($run, $message, $costs, $started, RunFailure::NODE, true);
+            }
+        });
     }
 
     /**
@@ -468,7 +472,7 @@ class Interpreter
         // transaction open, is caught here, and reported: the run is stored waiting, and nothing of it is to be undone.
         // Inside a host's transaction a listener that throws does so at the host's commit.
         try {
-            $connection->afterCommit(fn () => event(new RunWaiting($run, $wait)));
+            $connection->afterCommit(fn () => app(Playing::class)->during($run, fn () => event(new RunWaiting($run, $wait))));
         } catch (\Throwable $listener) {
             Reporting::quietly($listener);
         }

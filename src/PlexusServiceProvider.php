@@ -26,6 +26,7 @@ use NeuroMomentum\Plexus\Console\RunSchedules;
 use NeuroMomentum\Plexus\Dashboard\Address;
 use NeuroMomentum\Plexus\Dashboard\Assets;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Checks;
 use NeuroMomentum\Plexus\Events\RunWaiting;
 use NeuroMomentum\Plexus\Fences\Fences;
@@ -33,6 +34,7 @@ use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Http\Middleware\Authorize;
 use NeuroMomentum\Plexus\Http\Middleware\CreditsSettings;
 use NeuroMomentum\Plexus\Mail\MailWaits;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\AgentNode;
@@ -79,9 +81,12 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(ModelCatalog::class);
         // Scoped: a registered tool is made at most once a request to read its description, and again in the next.
         $this->app->scoped(ToolDescriptions::class);
+        // Scoped: a request and a queued job each begin with no run being played.
+        $this->app->scoped(Playing::class);
         // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
         $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
         $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
+        $this->app->scoped(Listener::MIGRATED, fn () => Listener::tableThere());
         Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);
         $this->app->singleton(Assets::class, fn () => new Assets(__DIR__.'/../dist', public_path('vendor/plexus')));
 

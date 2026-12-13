@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
@@ -14,10 +15,12 @@ use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Fences\Admission;
 use NeuroMomentum\Plexus\Fences\Breaker;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
@@ -28,6 +31,8 @@ use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Redaction\CallbackRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
+use NeuroMomentum\Plexus\Runs\Origin;
+use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /** The package's one entry point; the facade is this class. */
@@ -210,8 +215,8 @@ class Plexus
 
     /**
      * $caller is whoever the host counts by (an address, a user id); $tag names the sort of run a limit may single out.
-     * A run a fence refuses is returned unsaved with status refused, and nothing has been called; on a thread it leaves
-     * one entry of kind `refused` (what was asked, the flow's words, and the reason, period, caller and tag).
+     * A refused run is returned unsaved, `refused`, and nothing has been called. On a thread, a refusal by a fence
+     * or by the chain's bound leaves an entry `refused`; one made because an evaluation plays a run leaves none.
      *
      * @throws UnknownFlow|NoActiveVersion|NotOfThisFlow before a run starts; a run that fails is returned, never thrown
      */
@@ -228,8 +233,14 @@ class Plexus
         $limit = $thread === null ? null : $flow->setting('time_limit');
         $deadline = fn () => $limit === null ? null : microtime(true) + $limit;
         $trigger = $thread === null ? StartedBy::MANUAL : StartedBy::CHAT;
-        $attributes = ['caller' => $caller, 'tag' => $tag];
+        $origin = $this->origin();
+        $starter = $origin?->columns() ?? [];
+        $attributes = ['caller' => $caller, 'tag' => $tag] + $starter;
         $budgeted = $flow->setting('budget') !== null;
+
+        if ($this->evaluating()) {
+            return $this->refusedWhileEvaluating($flow, $version, $thread, $trigger, $caller, $tag, $input, $starter);
+        }
 
         // A flow with a limit has its row stored under its lock and played after the lock is let go. Its deadline is
         // reckoned before the lock is asked, as a flow with none reckons it before its row, so the wait for the lock
@@ -237,14 +248,14 @@ class Plexus
         $fences = app(Fences::class);
         $limited = $fences->locks($flow);
         $due = $limited ? $deadline() : null;
-        $admitted = $fences->admit(
+        $admitted = Chain::refusal($origin) ?? $fences->admit(
             $flow, $version, $thread, $caller, $tag,
             $limited
                 ? fn () => $this->interpreter->begin($version, $input, $thread, $trigger, $attributes)
                 : fn () => $this->interpreter->run($version, $input, $thread, $trigger, $deadline(), $attributes, $budgeted),
         );
         if ($admitted instanceof Refusal) {
-            $refused = Run::refusedUnsaved(Run::refusedColumns($flow, $version, $thread, $trigger, $caller, $tag, $input, $admitted));
+            $refused = Run::refusedUnsaved(Run::refusedColumns($flow, $version, $thread, $trigger, $caller, $tag, $input, $admitted) + $starter);
 
             // On a thread the refused turn is kept as an entry, so the conversation reads whole. The refusal is the
             // answer all the same: an entry that cannot be written is reported, never thrown.
@@ -365,7 +376,7 @@ class Plexus
     }
 
     /**
-     * Queues a run of the flow's active version, on no thread, and returns its row, `queued`; a run a fence refuses is
+     * Queues a run of the flow's active version, on no thread, and returns its row, `queued`; a refused run is
      * returned unsaved, `refused`, with nothing queued. The same $key (1 to 191 characters) for the same flow is one
      * run, answered as it stands; `wasRecentlyCreated` tells a new one. Call it outside a transaction of your own: in
      * one, an `after_commit` connection hands the job over at the commit (a failure then closes the run as not handed
@@ -377,7 +388,44 @@ class Plexus
      */
     public function queue(string $flow, array $input, ?string $caller = null, ?string $tag = null, ?string $key = null): Run
     {
-        return app(QueuedRuns::class)->ask($this->flow($flow), $input, StartedBy::MANUAL, $caller, $tag, $key);
+        $flow = $this->flow($flow);
+
+        if ($this->evaluating()) {
+            QueuedRuns::assertKey($key);
+            $version = $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
+
+            return $this->refusedWhileEvaluating($flow, $version, null, StartedBy::MANUAL, $caller, $tag, $input, $this->origin()?->columns() ?? []);
+        }
+
+        return app(QueuedRuns::class)->ask($flow, $input, StartedBy::MANUAL, $caller, $tag, $key, origin: $this->origin());
+    }
+
+    /** Whether an evaluation is playing a run in this process; a tool that must leave a side effect out asks it. */
+    public function evaluating(): bool
+    {
+        return app(Playing::class)->evaluating();
+    }
+
+    /**
+     * The refused run, unsaved, of a start asked for while an evaluation plays a run. Nothing is stored, queued or
+     * raised, and no fence is asked.
+     *
+     * @param  array<string, mixed>  $starter  the origin's columns, empty for none
+     */
+    private function refusedWhileEvaluating(Flow $flow, Version $version, ?Thread $thread, string $trigger, ?string $caller, ?string $tag, array $input, array $starter): Run
+    {
+        $refusal = new Refusal(RunFailure::EVALUATING, 'An evaluation starts no run: this call was made while an evaluation played a run.');
+
+        return Run::refusedUnsaved(Run::refusedColumns($flow, $version, $thread, $trigger, $caller, $tag, $input, $refusal) + $starter);
+    }
+
+    /** The run being played, which starts the one asked for; null for none, or where Listener::migrated() says no. */
+    private function origin(): ?Origin
+    {
+        $origin = app(Playing::class)->origin();
+
+        // The schema is asked only once there is an origin: a start that no run made asks nothing of it.
+        return $origin !== null && Listener::migrated() ? $origin : null;
     }
 
     /**

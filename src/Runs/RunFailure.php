@@ -16,4 +16,10 @@ final class RunFailure
     public const string QUEUE = 'queue';
 
     public const string STOPPED = 'stopped';
+
+    /** A run refused because it would be deeper than the chain's bound. */
+    public const string CHAIN = 'chain';
+
+    /** A run refused because it was asked for while an evaluation played a run. */
+    public const string EVALUATING = 'evaluating';
 }

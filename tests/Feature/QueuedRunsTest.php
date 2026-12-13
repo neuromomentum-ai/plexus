@@ -340,7 +340,7 @@ class QueuedRunsTest extends TestCase
                 $runs->ask($this->flow, ['text' => 'Hi'], $by);
                 $this->fail('Another kind of start was accepted.');
             } catch (\InvalidArgumentException $error) {
-                $this->assertSame('A queued run is manual, schedule or webhook.', $error->getMessage());
+                $this->assertSame('A queued run is manual, schedule, webhook, record or event.', $error->getMessage());
             }
         }
 

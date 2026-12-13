@@ -267,6 +267,19 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([$overlap->getKey()], $this->ids('?triggered_by=unattended&status=unwell'));
     }
 
+    // Fails without: StartedBy::UNATTENDED and StartedBy::ALL holding `record` and `event`, which the filter reads.
+    public function test_unattended_lists_a_records_and_an_events_runs_and_record_lists_the_records_alone(): void
+    {
+        $version = $this->decide();
+        $this->addRun($version, ['triggered_by' => 'manual']);
+        $record = $this->addRun($version, ['triggered_by' => 'record']);
+        $event = $this->addRun($version, ['triggered_by' => 'event']);
+
+        $this->assertSame([$event->getKey(), $record->getKey()], $this->ids('?triggered_by=unattended'));
+        $this->assertSame([$record->getKey()], $this->ids('?triggered_by=record'));
+        $this->assertSame([$event->getKey()], $this->ids('?triggered_by=event'));
+    }
+
     public function test_the_filter_and_the_detail_of_an_expired_run_close_nothing(): void
     {
         $version = $this->decide();
@@ -422,8 +435,8 @@ class RunsEndpointTest extends TestCase
             '?status[]=done' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status[]=expired' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status=Unwell' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook or unattended.',
-            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook or unattended.',
+            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event or unattended.',
+            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event or unattended.',
             '?from=yesterday' => 'from must be a date as YYYY-MM-DD.',
             '?from=2026-02-30' => 'from must be a date as YYYY-MM-DD.',
             '?to=2026-13-01' => 'to must be a date as YYYY-MM-DD.',

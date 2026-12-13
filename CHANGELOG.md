@@ -6,6 +6,20 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A run that another run started now stores which run that was, and a chain of such runs may be 5 deep unless you set another bound.
+
+After updating, run `php artisan migrate`, at a quiet hour where `plexus_runs` holds many runs. The migration makes two tables, `plexus_listeners` and `plexus_firings`, and adds one nullable column with an index, `chain_run_id`, to `plexus_runs`. It changes no column and no row that exists. Until it has run, runs play as before: a run that another run starts stores no starter and meets no bound. The refusal inside an evaluation, below, does not wait for the migration. [Installing](docs/reference/installation.md#installing) says what the migration locks and what to do if you roll it back.
+
+### Added
+
+- A run that another run started stores its starter in `origin_run_id`, its depth in `origin_depth` and the first run of its chain in `chain_run_id`. A run that no run started, such as a user's chat turn, stores null, 0 and null. See [What a run records](docs/reference/run-records.md#what-a-run-records).
+- `Plexus::evaluating()` tells your tool whether an evaluation is playing the run that called it, so that the tool can leave out a mail or answer from a fixture.
+
+### Changed
+
+- A run that your code asks for with `Plexus::run()` or `Plexus::queue()` while another run is being played, as a tool does, or in a listener of that run's `RunEnded` or `RunWaiting`, now belongs to that run's chain. The first run of a chain is at depth 0 and each other run is one deeper than its starter. A run that would be deeper than 5 is refused with the reason `chain`: it comes back unsaved, with the status `refused`. If your runs start one another deeper than that, set `'chain' => ['max_depth' => 10]` in `config/plexus.php`, with a number up to 20. One run may still start as many runs as it did. See [A tool that starts a flow](docs/reference/extending.md#a-tool-that-starts-a-flow).
+- While an evaluation plays a run, `Plexus::run()` and `Plexus::queue()` start nothing and answer a refused run with the reason `evaluating`. Such a call used to start a real run, which could spend money. If a tool of yours uses the answer of the flow it starts, its evaluation may now go differently: let the tool ask `Plexus::evaluating()` and answer from a fixture there. See [Playing an evaluation](docs/guides/evaluating.md#playing-an-evaluation).
+
 ## [0.4.3] - 2026-12-13
 
 The Schedules page keeps its table in a narrower window and says more plainly what is wrong with a time, and a time that this host cannot read can be switched off.

@@ -4,15 +4,18 @@ namespace NeuroMomentum\Plexus\Queued;
 
 use Illuminate\Contracts\Bus\Dispatcher;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Fences\Breaker;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -39,16 +42,16 @@ class QueuedRuns
      * unique index makes one row of two askings. A refusal is returned unsaved unless $keepRefused. A failed hand-over
      * closes the row and is thrown; one at a commit the queue itself waits for leaves the row `queued` to expire.
      *
+     * @param  Origin|null  $origin  the run that starts this one; given only where Listener::migrated()
+     *
      * @throws \InvalidArgumentException|NoActiveVersion
      */
-    public function ask(Flow $flow, array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false): Run
+    public function ask(Flow $flow, array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null): Run
     {
         if (! in_array($by, StartedBy::QUEUED, true)) {
-            throw new \InvalidArgumentException('A queued run is manual, schedule or webhook.');
+            throw new \InvalidArgumentException('A queued run is manual, schedule, webhook, record or event.');
         }
-        if ($key !== null && (mb_strlen($key) < 1 || mb_strlen($key) > 191)) {
-            throw new \InvalidArgumentException('A key is 1 to 191 characters.');
-        }
+        self::assertKey($key);
 
         if ($key !== null && ($held = $this->holder($flow, $key)) !== null) {
             return $held;
@@ -56,7 +59,8 @@ class QueuedRuns
 
         $version = $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
 
-        $admitted = app(Fences::class)->admit($flow, $version, null, $caller, $tag, function () use ($flow, $version, $input, $by, $caller, $tag, $key) {
+        $starter = $origin?->columns() ?? [];
+        $admitted = Chain::refusal($origin) ?? app(Fences::class)->admit($flow, $version, null, $caller, $tag, function () use ($flow, $version, $input, $by, $caller, $tag, $key, $starter) {
             $now = now();
             $attributes = [
                 'flow_id' => $flow->getKey(),
@@ -68,7 +72,7 @@ class QueuedRuns
                 'input' => $input,
                 'queued_at' => $now,
                 'started_at' => $now,
-            ];
+            ] + $starter;
 
             return $key === null
                 ? Run::create($attributes)
@@ -76,10 +80,10 @@ class QueuedRuns
         });
         if ($admitted instanceof Refusal) {
             if ($keepRefused) {
-                return $this->refuse($flow, $version, $input, $by, $caller, $tag, $key, $admitted);
+                return $this->refuse($flow, $version, $input, $by, $caller, $tag, $key, $admitted, $origin);
             }
 
-            return Run::refusedUnsaved(Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $admitted));
+            return Run::refusedUnsaved(Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $admitted) + $starter);
         }
 
         $run = $admitted;
@@ -111,6 +115,14 @@ class QueuedRuns
 
         // wasRecentlyCreated survives the refresh: it is the one thing that says this call made the run.
         return $run->refresh();
+    }
+
+    /** @throws \InvalidArgumentException when a key is given and is not 1 to 191 characters */
+    public static function assertKey(?string $key): void
+    {
+        if ($key !== null && (mb_strlen($key) < 1 || mb_strlen($key) > 191)) {
+            throw new \InvalidArgumentException('A key is 1 to 191 characters.');
+        }
     }
 
     private function handOver(Run $run, RunQueued $job): void
@@ -170,11 +182,14 @@ class QueuedRuns
     /**
      * Stores a run that was asked for and refused, `refused` at once, and raises the event for it. With a key that is
      * held, the holder is answered and nothing is raised.
+     *
+     * @param  Origin|null  $origin  the run that started it; given only where Listener::migrated()
      */
-    public function refuse(Flow $flow, Version $version, array $input, string $by, ?string $caller, ?string $tag, ?string $key, Refusal $refusal): Run
+    public function refuse(Flow $flow, Version $version, array $input, string $by, ?string $caller, ?string $tag, ?string $key, Refusal $refusal, ?Origin $origin = null): Run
     {
         $now = now();
-        $attributes = Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $refusal) + ['queued_at' => $now, 'started_at' => $now, 'finished_at' => $now];
+        $attributes = Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $refusal) + ['queued_at' => $now, 'started_at' => $now, 'finished_at' => $now]
+            + ($origin?->columns() ?? []);
         $run = $key === null
             ? Run::create($attributes)
             : Run::query()->createOrFirst(['flow_id' => $flow->getKey(), 'request_key' => $key], $attributes);
@@ -264,6 +279,6 @@ class QueuedRuns
 
     private function ended(Run $run): void
     {
-        event(new RunEnded($run));
+        app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
     }
 }

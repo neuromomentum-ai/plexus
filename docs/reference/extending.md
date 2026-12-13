@@ -240,6 +240,14 @@ Plexus::history('with_entries', function (Thread $thread, RunContext $context): 
 
 An entry is never sent to a model by the package. The default `thread` history is unchanged: it is the thread's messages, as before, so a flow that names no builder sends what it always sent. A host's builder may read the record and make messages of it, as above, and then an agent that names it sees what the builder chose. The text of an entry is yours to keep free of what must not be shown: the dashboard shows it, to everyone who may view, on the conversation's page (see [Its conversations](../guides/dashboard.md)), and a builder like the one above sends it to a model. `plexus:prune` deletes an entry after `retention_days` (see [Housekeeping](housekeeping.md)). `$thread->entries()` lists them by id.
 
+### A tool that starts a flow
+
+A tool of yours may start a flow with `Plexus::run()` or `Plexus::queue()`. The run it starts belongs to the chain of the run that called the tool: its row holds the starter, its depth and the first run of the chain (see [What a run records](run-records.md#what-a-run-records)). The same holds for a node type, a guard or a history builder of yours that starts one.
+
+A run that no run started is at depth 0, and each run is one deeper than its starter. `plexus.chain.max_depth` is the deepest a run may be: 5 unless you set another number, from 1 to 20 (see [Configuration](configuration.md)). Only the depth is bounded. One run may start sixty others, and all sixty are at the same depth. A start that would go deeper is refused with the reason `chain`, and its `output['text']` is, where the bound is 5, "A chain of runs may be 5 deep here, and this run would be at depth 6. The bound is plexus.chain.max_depth."
+
+A refused run comes back unsaved and nothing is thrown, whether a fence, this bound or an evaluation refused it. So look at the `status` of the run you get before you use its `output`: when it is `refused`, the reason is in `failure`. While an evaluation plays the run that calls the tool, both calls are refused (see [Playing an evaluation](../guides/evaluating.md#playing-an-evaluation)).
+
 ### Tools Plexus gives
 
 `read_feed` is the only tool Plexus ships. It reads the news feeds (RSS 2.0 and Atom 1.0) a host names and gives a model their newest items as plain text, so an agent can write about what happened today without a host writing a tool for it. A host registers it as it registers a tool of its own, with a version:

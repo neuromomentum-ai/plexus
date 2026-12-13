@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\WaitAnswered;
@@ -407,7 +408,7 @@ class WaitingRuns
     {
         DB::connection($run->getConnectionName())->afterCommit(function () use ($run, $reporting) {
             try {
-                event(new RunEnded($run));
+                app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
             } catch (\Throwable $error) {
                 $reporting ? Reporting::quietly($error) : throw $error;
             }

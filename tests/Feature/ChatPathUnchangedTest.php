@@ -3,13 +3,11 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Contracts\Auth\Authenticatable;
-use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Laravel\Ai\Contracts\Tool;
-use Laravel\Ai\Tools\Request;
 use NeuroMomentum\Plexus\Agents\AgentResult;
+use NeuroMomentum\Plexus\Agents\AgentSpec;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Usage;
@@ -20,20 +18,31 @@ use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
-use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\KeptFlow;
 use NeuroMomentum\Plexus\Tests\Support\ReadsStoredJson;
+use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * What the chat path reads does not change with the form its rows were stored in (a float and {}, an integer, or []
- * and an integer): the next request to the model, the dashboard's run and the thread's record read the same.
+ * and an integer): the next request to the model, the dashboard's run and the thread's record read the same. Nor does a
+ * turn that no run started store or ask anything of a chain of runs.
  */
 class ChatPathUnchangedTest extends TestCase
 {
+    use KeptFlow;
     use ReadsStoredJson;
     use RefreshDatabase;
+    use WithoutChainMigration;
 
     private const LOADED_DRAFT = ['name' => 'LoadSkill', 'arguments' => ['name' => 'draft-message'], 'result' => 'Loaded the skill "draft-message".'];
+
+    /** What the agent is sent before the second prompt of a thread whose first turn was "Write to Ann." and "First." */
+    private const AFTER_THE_FIRST_TURN = [
+        ['role' => 'user', 'text' => 'Write to Ann.'],
+        ['role' => 'assistant', 'text' => 'First.', 'loaded' => ['draft-message']],
+    ];
 
     private Plexus $plexus;
 
@@ -49,42 +58,8 @@ class ChatPathUnchangedTest extends TestCase
     {
         parent::setUp();
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
-        $this->app->make(Registry::class)->tool('quiet', fn () => new class implements Tool
-        {
-            public function description(): string
-            {
-                return 'Takes no arguments.';
-            }
-
-            public function handle(Request $request): string
-            {
-                return 'ok';
-            }
-
-            public function schema(JsonSchema $schema): array
-            {
-                return [];
-            }
-        });
         $this->plexus = $this->app->make(Plexus::class);
-        $this->version = $this->plexus->import([
-            'plexus' => 1,
-            'flow' => ['slug' => 'kept', 'name' => 'Kept'],
-            'version' => [
-                'graph' => [
-                    'schema' => 1,
-                    'nodes' => [
-                        ['id' => 'start', 'type' => 'trigger.chat'],
-                        ['id' => 'answer', 'type' => 'agent', 'config' => [
-                            'instructions' => 'Be brief.', 'max_steps' => 3, 'tools' => ['quiet'], 'skills' => ['draft-message'],
-                            'output' => ['type' => 'object', 'properties' => ['score' => ['type' => 'number']]],
-                        ]],
-                    ],
-                    'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'answer']],
-                ],
-                'skills' => ['draft-message' => ['description' => 'Draft a message to a customer.', 'instructions' => 'Write it short and kind.', 'tools' => []]],
-            ],
-        ]);
+        $this->version = $this->kept();
     }
 
     private function answer(float|int $score, string $text): AgentResult
@@ -171,10 +146,7 @@ class ChatPathUnchangedTest extends TestCase
         $this->assertCount(6, $fake->specs);
         [$specA, $specB, $specC] = [$fake->specs[3], $fake->specs[4], $fake->specs[5]];
         // Not empty: the history holds both turns and the skill the first one loaded, the node's tool and skill and its schema.
-        $this->assertSame([
-            ['role' => 'user', 'text' => 'Write to Ann.'],
-            ['role' => 'assistant', 'text' => 'First.', 'loaded' => ['draft-message']],
-        ], $specA->messages);
+        $this->assertSame(self::AFTER_THE_FIRST_TURN, $specA->messages);
         $this->assertSame('And to Bob?', $specA->prompt);
         $this->assertSame(['quiet'], $specA->tools);
         $this->assertNotNull($specA->schema);
@@ -218,6 +190,54 @@ class ChatPathUnchangedTest extends TestCase
             $sent[] = [$query->sql, $query->bindings];
         });
         $step();
+    }
+
+    /** @return array<string, array{0: array<string, mixed>, 1: list<string>}> the settings; the turn in the record */
+    public static function turnsNoRunStarted(): array
+    {
+        $limit = fn (int $max) => ['limits' => [['name' => 'each', 'by' => 'thread', 'max' => $max, 'per_hours' => 1]], 'refused' => ['rate' => 'Come back later.']];
+
+        return [
+            'admitted' => [[], ['run', 'And to Bob?', 'Second.']],
+            'admitted under a limit' => [$limit(2), ['run', 'And to Bob?', 'Second.']],
+            'refused by a limit' => [$limit(1), ['refused', 'And to Bob?', 'Come back later.']],
+        ];
+    }
+
+    // Fails without: Plexus::origin() answering null for no run being played, before Listener::migrated() is asked
+    #[DataProvider('turnsNoRunStarted')]
+    public function test_a_turn_that_no_run_started_stores_no_origin_and_asks_nothing_new(array $settings, array $turn)
+    {
+        $this->version->flow->update(['settings' => $settings]);
+        $fake = new FakeCaller($this->answer(1.0, 'First.'), $this->answer(1.0, 'Second.'));
+        $this->app->instance(Caller::class, $fake);
+        $thread = $this->plexus->thread('kept', 'a');
+        $this->say($thread, 'Write to Ann.');
+        // Once the listeners' table is remembered, a start that asks for it sends no statement.
+        $this->forgetTheListenersTableSeen();
+        $run = null;
+        $sent = [];
+
+        $this->statementsOfWithBindings(function () use ($thread, &$run) {
+            $run = $this->plexus->run('kept', ['text' => 'And to Bob?'], $thread, $this->version);
+        }, $sent);
+
+        $this->assertNotEmpty($sent);
+        $this->assertSame([], array_values(preg_grep('/plexus_listeners|plexus_firings/', array_column($sent, 0))));
+        $this->assertSame(
+            array_fill(0, $turn[0] === 'run' ? 2 : 1, [null, 0, null]),
+            DB::table('plexus_runs')->get(['origin_run_id', 'origin_depth', 'chain_run_id'])->map(fn (\stdClass $row) => array_values((array) $row))->all(),
+        );
+        // The run as answered: a refused one has no row.
+        $this->assertSame([], array_intersect_key($run->getAttributes(), ['origin_run_id' => 1, 'origin_depth' => 1, 'chain_run_id' => 1]));
+        $this->assertSame(
+            [['run', 'Write to Ann.', 'First.'], $turn],
+            array_map(fn (array $entry) => [$entry['kind'], $entry['asked'], $entry['answered']], History::record($thread)),
+        );
+        $this->assertSame(
+            $turn[0] === 'run' ? [[[], 'Write to Ann.'], [self::AFTER_THE_FIRST_TURN, 'And to Bob?']] : [[[], 'Write to Ann.']],
+            array_map(fn (AgentSpec $spec) => [$spec->messages, $spec->prompt], $fake->specs),
+        );
     }
 
     public function test_the_dashboards_json_of_a_run_is_the_same_bytes()

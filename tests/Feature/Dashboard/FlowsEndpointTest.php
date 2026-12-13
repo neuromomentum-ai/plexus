@@ -99,6 +99,20 @@ class FlowsEndpointTest extends TestCase
         $this->assertNull($this->getJson('/plexus/api/flows/decide')->assertOk()->json('flow.unattended_unwell'));
     }
 
+    // Fails without: StartedBy::UNATTENDED holding `record` and `event`, which Run::scopeUnattended() reads.
+    public function test_a_records_and_an_events_run_that_did_not_end_well_is_counted_among_the_unattended(): void
+    {
+        $this->travelTo('2026-12-08 12:00:00');
+        $decide = $this->decide();
+        foreach ([['record', 'failed'], ['event', 'refused'], ['record', 'done'], ['event', 'running']] as [$trigger, $status]) {
+            $this->ranAt($decide, $trigger, $status, '2026-12-05 08:00:00');
+        }
+
+        $answer = $this->getJson('/plexus/api/flows')->assertOk();
+
+        $this->assertSame(2, $answer->json('flows.0.unattended_unwell'));
+    }
+
     public function test_the_window_begins_at_the_first_utc_second_six_days_before_the_utc_today_whatever_the_applications_timezone(): void
     {
         // Fails without: the UTC date of FlowResource::unattendedSince() (the application's date, 8 Dec in Vilnius, would begin the window a day later).

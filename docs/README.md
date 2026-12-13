@@ -18,6 +18,7 @@ The pages of the documentation, by what you need: to start, to build, or to look
 - [Waiting for a person or a time](guides/waiting.md): the `approval` and `delay` nodes, who may answer, the mail, stopping a run and what has to be running.
 - [Schedules](guides/schedules.md): starting a flow by the clock, the scheduler's line and what a schedule's run is.
 - [Webhooks](guides/webhooks.md): starting a flow from another service, a hook's address, tokens and answers.
+- [Triggers](guides/triggers.md): starting a flow when a record changes or a Laravel event is raised, what goes into the run, and how a new trigger watches first.
 - [Settings](guides/settings.md): the dashboard's Settings page, its values and the catalog of models.
 - [Skills](guides/skills.md): named bodies of instructions an agent loads, the library they are kept in, what a version holds of them and how a load runs.
 - [Knowledge in the library](guides/knowledge.md): documents kept in Plexus and given whole to an agent, written in the dashboard.
@@ -29,7 +30,7 @@ The pages of the documentation, by what you need: to start, to build, or to look
 - [Configuration](reference/configuration.md): every key of `config/plexus.php`.
 - [Node types](reference/node-types.md): the rules of a graph and every node type, with its settings, ports and output.
 - [The flow file format](reference/flow-file.md): the JSON a version is exported to and imported from, key by key.
-- [Extending](reference/extending.md): tools, guards, history builders, node types and components an application registers, a thread's entries, and the tools Plexus gives.
+- [Extending](reference/extending.md): tools, guards, history builders, node types, components, records and events an application registers, a thread's entries, and the tools Plexus gives.
 - [The console](reference/console.md): every Artisan command of Plexus.
 - [What a run records](reference/run-records.md): the rows of a run, its steps, tokens and cost.
 - [Housekeeping](reference/housekeeping.md): what the host schedules, what prune deletes and the weekly digest.

@@ -37,6 +37,23 @@ class RegistryEndpointTest extends TestCase
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
     }
 
+    // Fails without: the keys records and events of the answer.
+    public function test_the_registry_lists_the_records_and_events_an_application_names_and_none_by_default(): void
+    {
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('records', [])->assertJsonPath('events', []);
+
+        $registry = $this->app->make(Registry::class);
+        $registry->record('orders', 'App\\Order', ['total', 'id']);
+        $registry->record('accounts', 'App\\Account', ['email']);
+        $registry->event('shipped', 'App\\Shipped', fn () => []);
+        $registry->event('paid', 'App\\Paid', fn () => []);
+
+        $answer = $this->getJson('/plexus/api/registry')->assertOk();
+        $this->assertSame([['name' => 'accounts', 'fields' => ['email']], ['name' => 'orders', 'fields' => ['id', 'total']]], $answer->json('records'));
+        $this->assertSame(['paid', 'shipped'], $answer->json('events'));
+        $this->assertSame([], $answer->json('sources'));
+    }
+
     public function test_the_registry_lists_the_built_in_node_types_and_what_each_is(): void
     {
         $nodes = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->keyBy('type');
@@ -150,7 +167,7 @@ class RegistryEndpointTest extends TestCase
     {
         $response = $this->getJson('/plexus/api/registry')->assertOk();
 
-        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge'], array_keys($response->json()));
+        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events'], array_keys($response->json()));
     }
 
     public function test_the_skills_are_the_usable_ones_of_the_library_sorted_and_without_their_instructions(): void

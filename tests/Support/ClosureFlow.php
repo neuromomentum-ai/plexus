@@ -38,4 +38,19 @@ trait ClosureFlow
 
         return $version->flow->fresh();
     }
+
+    /** A case set for such a flow: one case whose last output the check $check is asked about, beside `ends_at`. */
+    private function casesAsking(string $check): array
+    {
+        return [
+            'runs' => 1,
+            'groups' => ['doing' => ['kind' => 'quality']],
+            'cases' => [[
+                'id' => 'doing-1', 'group' => 'doing', 'turns' => ['Hello.'],
+                'checks' => [['use' => $check], ['use' => 'ends_at', 'node' => 'does']],
+                'good' => [['text' => 'An example.', 'fixed' => true, 'ended_at' => 'does']],
+                'bad' => [['text' => 'An example.', 'fixed' => true, 'ended_at' => 'start']],
+            ]],
+        ];
+    }
 }

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
@@ -25,13 +26,13 @@ use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
-/** A start asked for while an evaluation plays a run is refused, and one asked for while none does is not. */
+/** A start is refused while an evaluation plays a run or a check is called, and is not while neither happens. */
 class EvaluationStartsNothingTest extends TestCase
 {
     use ClosureFlow;
     use RefreshDatabase;
 
-    private const REFUSAL = 'An evaluation starts no run: this call was made while an evaluation played a run.';
+    private const REFUSAL = 'An evaluation starts no run: this call was made while an evaluation played a run or a check was called.';
 
     protected function setUp(): void
     {
@@ -237,5 +238,92 @@ class EvaluationStartsNothingTest extends TestCase
         $this->plexus()->run('first', ['text' => 'Hi']);
 
         $this->assertSame('done', Run::query()->whereKey(Run::query()->where('flow_id', Flow::bySlug('second')->getKey())->value('id'))->value('status'));
+    }
+
+    // Fails without: the check's closure called inside Playing::checking() in CaseSet::judged(), for a case played
+    public function test_a_check_of_an_evaluation_gets_refused_runs_and_nothing_is_stored()
+    {
+        $this->flowThat('second');
+        $first = $this->flowThat('first', trigger: 'trigger.chat');
+        $inside = [];
+        $answered = [];
+        $this->plexus()->check('asks', function (array $output) use (&$inside, &$answered) {
+            // The set's own examples are asked about too, as it is saved and read.
+            if ($output['text'] === 'Done.') {
+                $inside[] = $this->plexus()->evaluating();
+                $answered[] = $this->plexus()->run('second', ['text' => 'Hi']);
+                $answered[] = $this->plexus()->queue('second', ['text' => 'Hi']);
+            }
+
+            return null;
+        });
+        $this->plexus()->cases('first', $this->casesAsking('asks'));
+        $this->app->instance(Caller::class, new FakeCaller);
+
+        $this->app->make(Evaluator::class)->play($first->activeVersion, 1);
+
+        $this->assertSame([true], $inside);
+        $this->assertCount(2, $answered);
+        foreach ($answered as $run) {
+            $this->assertRefusedForEvaluation($run);
+        }
+        $this->assertSame(0, Run::query()->where('flow_id', Flow::bySlug('second')->getKey())->count());
+        Queue::assertNotPushed(RunQueued::class);
+        $this->assertFalse($this->plexus()->evaluating());
+    }
+
+    // Fails without: the check's closure called inside Playing::checking() in CaseSet::judged(), where no run is played
+    public function test_a_check_called_as_a_case_set_is_read_starts_nothing()
+    {
+        $this->flowThat('second');
+        $first = $this->flowThat('first', trigger: 'trigger.chat');
+        $inside = [];
+        $answered = [];
+        $this->plexus()->check('asks', function () use (&$inside, &$answered) {
+            $inside[] = $this->plexus()->evaluating();
+            $answered[] = $this->plexus()->run('second', ['text' => 'Hi']);
+            $answered[] = $this->plexus()->queue('second', ['text' => 'Hi']);
+
+            return null;
+        });
+        $set = $this->casesAsking('asks');
+        $registry = $this->app->make(Registry::class);
+
+        // Each reading asks the check about the set's two examples: a save, a page's reading, a case that is tried.
+        $this->plexus()->cases('first', $set);
+        $this->assertNull($first->fresh()->caseSetOrProblems($registry)[1]);
+        CaseSet::tryCase($set['cases'][0], $set, $registry, 'doing-1');
+
+        $this->assertGreaterThanOrEqual(6, count($inside));
+        $this->assertNotContains(false, $inside);
+        foreach ($answered as $run) {
+            $this->assertRefusedForEvaluation($run);
+        }
+        $this->assertSame(0, Run::query()->count());
+        Queue::assertNotPushed(RunQueued::class);
+        $this->assertFalse($this->plexus()->evaluating());
+    }
+
+    // Fails without: the finally of Playing::checking()
+    public function test_a_check_that_throws_leaves_evaluating_false()
+    {
+        $this->flowThat('second');
+        $this->flowThat('first', trigger: 'trigger.chat');
+        $inside = null;
+        $this->plexus()->check('breaks', function () use (&$inside) {
+            $inside = $this->plexus()->evaluating();
+            throw new \RuntimeException('The check is broken.');
+        });
+
+        try {
+            $this->plexus()->cases('first', $this->casesAsking('breaks'));
+            $this->fail('What the check threw did not come out.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The check is broken.', $error->getMessage());
+        }
+
+        $this->assertTrue($inside);
+        $this->assertFalse($this->plexus()->evaluating());
+        $this->assertSame(RunStatus::DONE, $this->plexus()->run('second', ['text' => 'Hi'])->status);
     }
 }

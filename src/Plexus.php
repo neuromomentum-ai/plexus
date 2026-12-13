@@ -34,6 +34,8 @@ use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Triggers\Firings;
+use NeuroMomentum\Plexus\Triggers\Listening;
 
 /** The package's one entry point; the facade is this class. */
 class Plexus
@@ -75,6 +77,47 @@ class Plexus
     public function source(string $name, Closure $documents): void
     {
         $this->registry->source($name, $documents);
+    }
+
+    /**
+     * Name an Eloquent model a flow may start at: $fields are all of it that may go into a run, each read as the
+     * application reads it. Call it in a service provider; the same name again replaces the first.
+     *
+     * @param  class-string  $class  this class alone, not those that extend it
+     * @param  list<string>  $fields
+     * @param  ?string  $version  enters the hash of every version that listens to it, after the class and the fields
+     *
+     * @throws \InvalidArgumentException when the name or a field does not fit, or no field is given
+     */
+    public function record(string $name, string $class, array $fields, ?string $version = null): void
+    {
+        $this->registry->record($name, $class, $fields, $version);
+        app(Listening::class)->record($class);
+    }
+
+    /**
+     * Name a Laravel event a flow may start at: $fields gets the event and answers, as an array, all of it that may go
+     * into a run. A closure that throws is reported and starts nothing; the event goes on to its other listeners.
+     *
+     * @param  class-string  $class
+     * @param  Closure(object): array<string, mixed>  $fields
+     * @param  ?string  $version  enters the hash of every version that listens to it
+     *
+     * @throws \InvalidArgumentException when the name does not fit
+     */
+    public function event(string $name, string $class, Closure $fields, ?string $version = null): void
+    {
+        $this->registry->event($name, $class, $fields, $version);
+        app(Listening::class)->event($class);
+    }
+
+    /**
+     * Runs $work, an import or a seeder that touches many rows: no record's or event's firing raised inside it is
+     * heard. Answers what $work answers.
+     */
+    public function withoutTriggers(Closure $work): mixed
+    {
+        return app(Firings::class)->without($work);
     }
 
     /**
@@ -216,7 +259,7 @@ class Plexus
     /**
      * $caller is whoever the host counts by (an address, a user id); $tag names the sort of run a limit may single out.
      * A refused run is returned unsaved, `refused`, and nothing has been called. On a thread, a refusal by a fence
-     * or by the chain's bound leaves an entry `refused`; one made because an evaluation plays a run leaves none.
+     * or by the chain's bound leaves an entry `refused`; one made while evaluating() is true leaves none.
      *
      * @throws UnknownFlow|NoActiveVersion|NotOfThisFlow before a run starts; a run that fails is returned, never thrown
      */
@@ -400,21 +443,24 @@ class Plexus
         return app(QueuedRuns::class)->ask($flow, $input, StartedBy::MANUAL, $caller, $tag, $key, origin: $this->origin());
     }
 
-    /** Whether an evaluation is playing a run in this process; a tool that must leave a side effect out asks it. */
+    /**
+     * Whether an evaluation is playing a run, or a check is being called, in this process. A tool or a check that must
+     * leave a side effect out asks it.
+     */
     public function evaluating(): bool
     {
         return app(Playing::class)->evaluating();
     }
 
     /**
-     * The refused run, unsaved, of a start asked for while an evaluation plays a run. Nothing is stored, queued or
-     * raised, and no fence is asked.
+     * The refused run, unsaved, of a start asked for while an evaluation plays a run or a check is called. Nothing is
+     * stored, queued or raised, and no fence is asked.
      *
      * @param  array<string, mixed>  $starter  the origin's columns, empty for none
      */
     private function refusedWhileEvaluating(Flow $flow, Version $version, ?Thread $thread, string $trigger, ?string $caller, ?string $tag, array $input, array $starter): Run
     {
-        $refusal = new Refusal(RunFailure::EVALUATING, 'An evaluation starts no run: this call was made while an evaluation played a run.');
+        $refusal = new Refusal(RunFailure::EVALUATING, 'An evaluation starts no run: this call was made while an evaluation played a run or a check was called.');
 
         return Run::refusedUnsaved(Run::refusedColumns($flow, $version, $thread, $trigger, $caller, $tag, $input, $refusal) + $starter);
     }

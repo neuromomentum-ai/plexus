@@ -339,6 +339,7 @@ class SettingsKeepJsonTest extends TestCase
             'budget' => [['budget' => []], '{"budget":{}}'],
             'breaker' => [['breaker' => []], '{"breaker":{}}'],
             'refused' => [['refused' => []], '{"refused":{}}'],
+            'trigger' => [['trigger' => []], '{"trigger":{}}'],
             'limits.*' => [['limits' => [[]]], '{"limits":[{}]}'],
             'schedules.*' => [['schedules' => [[]]], '{"schedules":[{}]}'],
             'schedules.*.input' => [['schedules' => [['input' => []]]], '{"schedules":[{"input":{}}]}'],
@@ -346,9 +347,9 @@ class SettingsKeepJsonTest extends TestCase
     }
 
     /**
-     * Each position the model declares is pinned alone: removing any one of the seven from Flow::JSON_MAPS fails its own
-     * case. The shapes are ones the rules refuse, so they are written with the model's events off; the cast and the
-     * history's cast are what is under test.
+     * Each position the model declares is pinned alone: removing any one of the eight from Flow::JSON_MAPS fails its
+     * own case. The shapes are ones the rules refuse, so they are written with the model's events off; the cast and
+     * the history's cast are what is under test.
      */
     #[DataProvider('emptyMaps')]
     public function test_every_declared_map_is_stored_as_an_object_in_the_row_and_in_the_history_and_written_as_one(array $settings, string $text)

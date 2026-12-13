@@ -6,9 +6,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * The guards of a settings write's body, the times' and the fences' alike, with the same answers: not sent as JSON
- * (415), over the bound (413), nested deeper than 32 levels, not a JSON object, or holding a number that is not finite
- * (each a 422).
+ * The guards of a write's body, alike for a flow's times, its fences, its cases and its trigger's mode, the settings'
+ * page and a wait's answer: not sent as JSON (415), over the bound (413), nested deeper than 32 levels, not a JSON
+ * object, or holding a number that is not finite (each a 422).
  */
 final class JsonBody
 {

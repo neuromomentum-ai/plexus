@@ -23,9 +23,9 @@ use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PositiveInt;
 
 /**
- * How a flow is started, as the dashboard reads it: what its active version starts at, its schedules with their last
- * run and next time, its hook's address and tokens (never a token's hash), and what of it sleeps. A read: nothing is
- * closed, expired or marked used. Two statements at most run, plus one settings read for missed().
+ * How a flow is started, as the dashboard reads it: what its active version starts at, its schedules, its hook's
+ * address and tokens (never a token's hash), what of it sleeps, and its listening trigger. A read: nothing is closed,
+ * expired or marked used. Two statements at most run, one settings read for missed(), and those of ListenerResource.
  */
 final class TriggerResource
 {
@@ -34,9 +34,16 @@ final class TriggerResource
     /** The most characters of a stored value that a sentence quotes. */
     private const QUOTED = 64;
 
-    private const BY = ['trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.schedule' => 'a schedule'];
+    private const BY = [
+        'trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.schedule' => 'a schedule',
+        'trigger.record' => "a record's event", 'trigger.event' => 'an event',
+    ];
 
-    public function __construct(private readonly Registry $registry, private readonly Tokens $tokens) {}
+    public function __construct(
+        private readonly Registry $registry,
+        private readonly Tokens $tokens,
+        private readonly ListenerResource $listener,
+    ) {}
 
     /** @return array<string, mixed> */
     public function of(Flow $flow): array
@@ -51,6 +58,7 @@ final class TriggerResource
             'asleep' => $this->asleep($times['kind'], $this->activeVersion($flow)?->number, count($times['schedules']), count($rows)),
             'queue' => $this->queue($times['kind']),
             'stamp' => $times['stamp'],
+            'listener' => $this->listener->of($flow),
         ];
     }
 
@@ -396,6 +404,7 @@ final class TriggerResource
         return match ($kind) {
             Schedules::TRIGGER => $this->scheduleQueue(),
             'trigger.webhook' => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
+            'trigger.record', 'trigger.event' => Worker::works(RunQueued::class) ? null : 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.',
             default => null,
         };
     }

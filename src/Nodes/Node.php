@@ -52,9 +52,9 @@ abstract class Node implements NodeType
     }
 
     /**
-     * How the dashboard lets a person edit this type's config: fields of kind text, long_text, number, choice, names,
-     * toggle, json or schema. `options` (choice and names only) is a source (models, tools, guards, histories,
-     * knowledge, skills) or a fixed list; `also` adds fixed values to a source. With no fields it is edited as JSON.
+     * The dashboard's form of this type's config, of kind text, long_text, number, choice, names, toggle, json, schema.
+     * `options` (choice, names) is a source (models, tools, guards, histories, knowledge, skills, records, events) or a
+     * fixed list; `also` adds fixed values to a source. With no fields the config is edited as JSON.
      *
      * @return list<array{key: string, label: string, kind: string, help?: string, options?: string|list<string>|array<string, string>, also?: list<string>|array<string, string>}>
      */

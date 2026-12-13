@@ -11,13 +11,13 @@ class NodeFormsTest extends TestCase
 {
     private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema'];
 
-    private const SOURCES = ['models', 'tools', 'skills', 'guards', 'histories', 'knowledge'];
+    private const SOURCES = ['models', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events'];
 
     /** @return array<string, array{0: string}> */
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'output'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'output'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -97,6 +97,11 @@ class NodeFormsTest extends TestCase
             'trigger.chat' => [],
             'trigger.schedule' => [],
             'trigger.webhook' => [],
+            'trigger.record' => [
+                'record' => ['choice', 'Record', 'records', null],
+                'on' => ['names', 'Events', ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted'], null],
+            ],
+            'trigger.event' => ['event' => ['choice', 'Event', 'events', null]],
             'agent' => [
                 'instructions' => ['long_text', 'Instructions', null, null],
                 'prompt' => ['long_text', 'Prompt', null, null],

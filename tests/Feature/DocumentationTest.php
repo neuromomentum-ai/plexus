@@ -43,6 +43,7 @@ use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
 use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Engine\Template;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
@@ -73,7 +74,9 @@ use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Mail\Digest;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Message;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Skill;
@@ -91,15 +94,23 @@ use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\Order;
+use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Tools\ReadFeed;
+use NeuroMomentum\Plexus\Triggers\Fired;
+use NeuroMomentum\Plexus\Triggers\Firings;
+use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 use NeuroMomentum\Plexus\VersionCopies;
 use PHPUnit\Framework\AssertionFailedError;
 
@@ -107,6 +118,7 @@ use PHPUnit\Framework\AssertionFailedError;
 class DocumentationTest extends TestCase
 {
     use ApprovalFlow;
+    use ListeningFlow;
     use RefreshDatabase;
     use ScheduledFlow;
 
@@ -341,6 +353,269 @@ class DocumentationTest extends TestCase
         foreach ($registered as $type) {
             $this->assertStringContainsString("### `{$type}`", $this->page('docs/reference/node-types.md'), "{$type} has no section.");
         }
+    }
+
+    // Fails without: the two sections of the node types page quoting the sentences the nodes write and naming the input's keys.
+    public function test_the_trigger_sections_quote_the_problems_and_name_the_inputs_keys()
+    {
+        $registry = $this->app->make(Registry::class);
+        $record = $this->between('### `trigger.record`', '### `trigger.event`', 'docs/reference/node-types.md');
+        $event = $this->between('### `trigger.event`', '### `agent`', 'docs/reference/node-types.md');
+
+        [$unknownRecord, $badOn] = $registry->nodeType('trigger.record')->problems(['record' => 'orders']);
+        [$unknownEvent] = $registry->nodeType('trigger.event')->problems(['event' => 'order-paid']);
+
+        $this->assertStringContainsString("`{$unknownRecord}`", $record);
+        $this->assertStringContainsString("`{$badOn}`", $record);
+        $this->assertStringContainsString("`{$unknownEvent}`", $event);
+        foreach (['record', 'event', 'key', 'fields', 'changed'] as $key) {
+            $this->assertStringContainsString("\"{$key}\":", $record, "The record section does not show {$key}.");
+        }
+        foreach (['event', 'fields'] as $key) {
+            $this->assertStringContainsString("\"{$key}\":", $event, "The event section does not show {$key}.");
+        }
+    }
+
+    // Fails without: the guide's samples, inputs, nodes and turn, and each argument of the two calls named in it
+    public function test_the_triggers_guide_registers_a_record_and_an_event_as_the_code_takes_them()
+    {
+        // The application the samples speak of.
+        $this->makeOrdersTable();
+        if (! class_exists('App\Models\Order')) {
+            eval('namespace App\Models; class Order extends \\'.Order::class.' {}');
+            eval('namespace App\Events; class OrderPaid { public function __construct(public \App\Models\Order $order, public float $total) {} }');
+        }
+        eval($this->sample('name-a-record'));
+        eval($this->sample('name-an-event'));
+
+        $heard = new \ArrayObject;
+        $this->app->extend(Firings::class, fn () => new class($heard) extends Firings
+        {
+            public function __construct(private readonly \ArrayObject $heard) {}
+
+            public function handle(Fired $fired): void
+            {
+                $this->heard[] = $fired->input;
+            }
+        });
+        $order = \App\Models\Order::create(['id' => 4711, 'status' => 'new', 'total' => 129.5]);
+        $order->update(['status' => 'paid']);
+        event(new \App\Events\OrderPaid($order, 129.5));
+        $order->update(['note' => 'Call first']);
+
+        $shown = fn (string $kind) => array_map(fn (array $block) => json_decode($block[1], true, flags: JSON_THROW_ON_ERROR), $this->marked($kind));
+        $inputs = $shown('input');
+        $this->assertSame([$inputs['record'], $inputs['event']], [$heard[1], $heard[2]]);
+        // The turn is that input with the empty text every live run has, and a case set takes it.
+        $turn = $shown('turn')['record'];
+        $this->assertSame(['text' => ''] + $inputs['record'], $turn);
+        $set = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.cases.json'), true);
+        $set['cases'][0]['turns'] = [$turn];
+        $this->assertSame([$turn], CaseSet::fromArray($set, $this->app->make(Registry::class))->toArray()['cases'][0]['turns']);
+        // The guide's condition: a new order goes on, one whose status changed too, one whose note changed does not.
+        $this->assertSame(['updated', []], [$heard[3]['event'], $heard[3]['changed']]);
+        $condition = $shown('node')['changed'];
+        foreach ([0 => 'new', 1 => 'changed', 3 => 'else'] as $at => $port) {
+            $this->assertSame($port, $this->app->make(Registry::class)->nodeType('condition')->run($condition['config'], new RunContext($heard[$at]))->port);
+        }
+
+        $nodes = $shown('node');
+        $this->assertSame(['record', 'event', 'changed'], array_keys($nodes));
+        foreach ($nodes as $node) {
+            $this->assertSame([], $this->app->make(Registry::class)->nodeType($node['type'])->problems($node['config']));
+        }
+
+        // The sample gives its event a version, as the guide tells the reader to from the start.
+        $this->assertSame('1', $this->app->make(Registry::class)->eventSource('order-paid')->version());
+
+        $naming = $this->between('### Naming a record and an event', "\n### ", 'docs/guides/triggers.md');
+        foreach (['record', 'event'] as $method) {
+            foreach ((new \ReflectionMethod(Plexus::class, $method))->getParameters() as $argument) {
+                $this->assertStringContainsString("`{$argument->getName()}`", $naming, "The guide does not say what {$argument->getName()} of Plexus::{$method}() is.");
+            }
+        }
+    }
+
+    // Fails without: the guide and both sections saying which templates read the `text` that a trigger's run lacks
+    public function test_the_pages_say_that_a_triggers_run_has_no_text()
+    {
+        $input = json_decode($this->marked('input')['record'][1], true);
+        $this->assertArrayNotHasKey('text', $input);
+        $pages = [
+            $this->between('### The trigger in a flow', "\n### ", 'docs/guides/triggers.md'),
+            $this->between('### `trigger.record`', "\n### ", 'docs/reference/node-types.md'),
+            $this->between('### `trigger.event`', "\n### ", 'docs/reference/node-types.md'),
+        ];
+
+        foreach (['agent' => 'prompt', 'classify' => 'input'] as $type => $setting) {
+            $this->assertSame(['input.text'], $this->app->make(Registry::class)->nodeType($type)->reads([]));
+            foreach ($pages as $page) {
+                $this->assertStringContainsString('no `text`', $page);
+                $this->assertMatchesRegularExpression("/`{$type}`[^.]*`{$setting}`/", $page);
+            }
+        }
+
+        $this->assertStringContainsString('Give a judge the fields in its `subject`', $pages[0]);
+
+        // The template the guide gives for them says something of the run it shows.
+        $this->assertSame(1, preg_match('/`(Order \{\{.+?\}\}\.)`/', $pages[0], $template));
+        $this->assertSame('Order 4711 is paid.', Template::render($template[1], new RunContext($input)));
+    }
+
+    // Fails without: the guide quoting what a wrong name, field, relation or answer says, and the nodes' three problems
+    public function test_the_triggers_guide_quotes_the_sentences_of_a_source_as_the_code_writes_them()
+    {
+        $plexus = $this->app->make(Plexus::class);
+        $refused = function (string $name, array $fields) use ($plexus): string {
+            try {
+                $plexus->record($name, Order::class, $fields);
+            } catch (\InvalidArgumentException $fault) {
+                return $fault->getMessage();
+            }
+            $this->fail('The record was registered.');
+        };
+        $sentences = [$refused('paid orders', ['id']), $refused('orders', []), $refused('orders', ['first name'])];
+
+        $registry = $this->app->make(Registry::class);
+        array_push($sentences, ...$registry->nodeType('trigger.record')->problems(['record' => 'orders']), ...$registry->nodeType('trigger.event')->problems(['event' => 'order-paid']));
+
+        $this->makeOrdersTable();
+        Exceptions::fake();
+        $plexus->record('orders', Order::class, ['customer']);
+        $plexus->event('order-paid', OrderPaid::class, fn () => 'paid');
+        $order = (new Order(['status' => 'new', 'total' => 1]))->setRelation('customer', new Order);
+        $order->save();
+        event(new OrderPaid($order, 1.0));
+        array_push($sentences, ...array_map(fn (\Throwable $fault) => $fault->getMessage(), Exceptions::reported()));
+
+        $this->assertCount(8, $sentences);
+        $guide = $this->page('docs/guides/triggers.md');
+        foreach ([...$sentences, Listener::NOT_MIGRATED] as $sentence) {
+            $this->assertStringContainsString("`{$sentence}`", $guide);
+        }
+    }
+
+    // Fails without: the guide's modes, the number kept, the command, the cost and the gate of `on`, and its refusal
+    public function test_the_triggers_guide_says_what_a_firing_does_in_each_mode_and_how_the_mode_is_set()
+    {
+        $modes = $this->between('### A new trigger only watches', "\n### ", 'docs/guides/triggers.md');
+
+        preg_match_all('/^\| `(\w+)` \|/m', $modes, $rows);
+        $this->assertEqualsCanonicalizing(Mode::ALL, $rows[1]);
+        foreach (['`settings.trigger`', '`php artisan plexus:settings follow-up --trigger='.Mode::ON.'`', '`retention_days`', 'costs money', '`triggerPlexus`', 'a firing'] as $said) {
+            $this->assertStringContainsString($said, $modes);
+        }
+
+        $this->assertStringContainsString('The newest '.Firing::KEPT.' recorded events of each flow are kept.', $modes);
+        $this->assertStringContainsString('the newest '.Firing::KEPT.' events', $this->between("\n### Added\n", "\n### ", 'CHANGELOG.md'));
+
+        $again = $this->between('### When it watches again', "\n### ", 'docs/guides/triggers.md');
+        $this->assertStringContainsString('`'.Mode::FIXED.'`', $again);
+        $this->assertStringContainsString('An event is compared by its `version` alone.', $again);
+        // Other fields under an active version: what each mode given to its trigger does then.
+        foreach (['A trigger that was on goes back to watching', 'A trigger that was off stays off and records nothing'] as $said) {
+            $this->assertStringContainsString($said, $again);
+        }
+    }
+
+    // Fails without: the guide's counts as the code sends them, and the second and the length as its constants say
+    public function test_the_triggers_guide_counts_what_an_event_sends_as_the_code_sends_it()
+    {
+        $this->makeOrdersTable();
+        foreach (['orders' => ['id'], 'totals' => ['total']] as $name => $fields) {
+            $this->app->make(Plexus::class)->record($name, Order::class, $fields);
+        }
+        Listener::migrated();
+        DB::enableQueryLog();
+        // What one new order sends, its own insert aside.
+        $sent = function (): int {
+            DB::flushQueryLog();
+            Order::create(['status' => 'new', 'total' => 1]);
+
+            return count(DB::getQueryLog()) - 1;
+        };
+
+        $names = $sent();
+        $version = $this->listening(mode: 'off')->activeVersion;
+        $flow = $sent() - $names;
+        $this->giveMode($version, 'trial');
+        $trial = $sent() - $names - $flow;
+        for ($kept = 1; $kept < Firing::KEPT; $kept++) {
+            Order::create(['status' => 'new', 'total' => 1]);
+        }
+        $full = $sent() - $names - $flow;
+
+        $this->assertSame([2, 2, 3, 4], [$names, $flow, $trial, $full]);
+        $cost = $this->between('### What an event costs', "\n### ", 'docs/guides/triggers.md');
+        foreach (['one query for each name its class has', 'two queries more', 'three or four statements more'] as $count) {
+            $this->assertStringContainsString($count, $cost);
+        }
+
+        $this->assertSame(1, (new \ReflectionClassConstant(QueuedRuns::class, 'LOCK_SECONDS'))->getValue());
+        $this->assertStringContainsString('at most one second', $cost);
+        $this->assertStringContainsString('longer than '.Lengths::KEY.' characters', $this->page('docs/guides/triggers.md'));
+    }
+
+    // Fails without: the guide's part on what an event costs, how waits for a lock add up and a queue that is down
+    public function test_the_triggers_guide_says_what_an_event_costs_and_what_a_queue_that_is_down_leaves()
+    {
+        $cost = $this->between('### What an event costs', "\n### ", 'docs/guides/triggers.md');
+        foreach (['in the process that saved the record', '`limits`', '`'.RunFailure::QUEUE.'`', '`RunEnded`', 'not held to one a minute', 'again for each record saved and each such flow', '`Plexus::withoutTriggers()`', 'at every event it hears', '`innodb_lock_wait_timeout`', '`lock_timeout`'] as $said) {
+            $this->assertStringContainsString($said, $cost);
+        }
+    }
+
+    // Fails without: the guide's part on what is not heard, the bound's depth and what a job does to the chain
+    public function test_the_triggers_guide_says_what_is_not_heard()
+    {
+        $silent = $this->between('### What is not heard', "\n### ", 'docs/guides/triggers.md');
+        foreach (['`Plexus::withoutTriggers()`', '`Order::withoutEvents()`', '`saveQuietly()`', 'foreign key', 'subclass', '`restored`', '`forceDeleted`', 'while it is played'] as $said) {
+            $this->assertStringContainsString($said, $silent);
+        }
+
+        $chain = $this->between('### The fences and the chain', "\n### ", 'docs/guides/triggers.md');
+        foreach (['A run that failed is not counted', 'A job that a tool or a listener puts on the queue', 'a chain may be '.PlexusConfig::CHAIN_DEPTH.' deep', 'Only the depth is bounded'] as $said) {
+            $this->assertStringContainsString($said, $chain);
+        }
+    }
+
+    // Fails without: each section saying that a new trigger only watches, with the way to the guide
+    public function test_the_trigger_sections_say_that_a_new_trigger_only_watches()
+    {
+        foreach (['### `trigger.record`' => '### `trigger.event`', '### `trigger.event`' => '### `agent`'] as $section => $next) {
+            $text = $this->between($section, $next, 'docs/reference/node-types.md');
+            $this->assertStringContainsString('A new trigger only watches', $text);
+            $this->assertStringContainsString('(../guides/triggers.md', $text);
+        }
+    }
+
+    // Fails without: `skills`, `records` and `events` among the lists a field's `options` may name
+    public function test_the_extending_page_names_every_list_that_a_fields_options_take()
+    {
+        $registry = $this->app->make(Registry::class);
+        $lists = [];
+        foreach ($registry->types() as $type) {
+            array_push($lists, ...array_filter(array_column($registry->nodeType($type)->form(), 'options'), is_string(...)));
+        }
+        $named = $this->between('it is the name of a list the application holds (', ')', 'docs/reference/extending.md');
+
+        $this->assertContains('records', $lists);
+        foreach (array_unique($lists) as $list) {
+            $this->assertStringContainsString("`{$list}`", $named);
+        }
+    }
+
+    // Fails without: the part of extending.md on records and events: its three calls and what each version is made of
+    public function test_the_extending_page_says_how_a_record_and_an_event_are_named_and_what_their_versions_are()
+    {
+        $part = $this->between('### A record or an event that starts a flow', "\n### ", 'docs/reference/extending.md');
+
+        foreach (['record', 'event', 'withoutTriggers'] as $method) {
+            $arguments = array_map(fn (\ReflectionParameter $argument) => '$'.$argument->getName(), (new \ReflectionMethod(Plexus::class, $method))->getParameters());
+            $this->assertStringContainsString("`Plexus::{$method}(".implode(', ', $arguments).')`', $part);
+        }
+        $this->assertStringContainsString('An event\'s is the `version` you give and nothing else.', $part);
+        $this->assertStringContainsString('(../guides/triggers.md', $part);
     }
 
     public function test_the_config_table_lists_the_packages_keys()
@@ -1385,7 +1660,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('A flow\'s cases and the history of their changes, an evaluation\'s gate, comparison and results, the catalog\'s prices, and the options and the history of their changes are kept the same way.', $page);
         $this->assertStringContainsString('A version keeps its empty maps the same way, and a whole float\'s fraction only in its layout and in its mark (see [The flow file](../reference/flow-file.md)).', $page);
         $this->assertStringContainsString('Runs, steps, messages, threads and entries are kept the same way (see [What a run records](../reference/run-records.md#what-a-run-records)).', $page);
-        // Sixteen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a message, a thread, a thread's entry, a skill and a wait.
+        // Seventeen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a message, a thread, a thread's entry, a skill, a wait and a firing.
         $users = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(__DIR__.'/../../src', \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() === 'php' && preg_match('/^[ \t]+use\s[^;]*\bKeepsJson\b/m', (string) file_get_contents($file->getPathname())) === 1) {
@@ -1393,10 +1668,10 @@ class DocumentationTest extends TestCase
             }
         }
         sort($users);
-        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Flow', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'Version', 'Wait'], $users);
+        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Firing', 'Flow', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'Version', 'Wait'], $users);
 
-        // The maps the page names are the ones the model declares, and the lists are not among them.
-        $this->assertSame(['$', 'budget', 'breaker', 'refused', 'limits.*', 'schedules.*', 'schedules.*.input'], Flow::JSON_MAPS['settings']);
+        // The maps the page names are the ones the model declares but `trigger`, and the lists are not among them.
+        $this->assertSame(['$', 'budget', 'breaker', 'refused', 'trigger', 'limits.*', 'schedules.*', 'schedules.*.input'], Flow::JSON_MAPS['settings']);
         $this->assertSame(['judge.options', 'cases.*.good.*.earlier.*', 'cases.*.bad.*.earlier.*'], Flow::JSON_MAPS['cases']);
 
         // What it says is what a save does: a float kept, each empty map an object, a nested empty object a list, the lists lists.
@@ -2521,6 +2796,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('Fences::admit()', $limits);
         $this->assertStringContainsString('`GET_LOCK`', $limits);
         $this->assertStringContainsString('`pg_advisory_xact_lock`', $limits);
+        $this->assertStringContainsString('A run that a saved record or an event asks for waits one second at most', $limits);
         $this->assertStringContainsString('`time_limit`', $limits);
         $this->assertStringContainsString("that transaction's snapshot", $limits);
         $this->assertStringNotContainsString('read without a lock', $limits);
@@ -3150,7 +3426,7 @@ class DocumentationTest extends TestCase
     public function test_the_run_records_page_says_a_refused_run_is_stored_though_the_first_migration_says_otherwise()
     {
         $page = $this->page('docs/reference/run-records.md');
-        $this->assertStringContainsString('A refused run is stored when it is refused as a queued run starts or as a schedule asks for it: its row has the status `refused`, and its `failure` names the reason.', $page);
+        $this->assertStringContainsString('A refused run is stored when it is refused as a queued run starts, or as a schedule or a trigger asks for it: its row has the status `refused`, and its `failure` names the reason.', $page);
         $this->assertStringContainsString('The comment of the first migration on the column `failure`, which says a refused run is never stored, stays as it was written, because a migration is not edited.', $page);
 
         // A migration is not edited: the first one still says so, and the later one that stores a refused run says it cannot be edited to say otherwise.
@@ -3386,6 +3662,21 @@ class DocumentationTest extends TestCase
         }
 
         $this->artisan('plexus:prune')->expectsOutput('Deleted 0 entry(ies).')->assertExitCode(0);
+    }
+
+    // Fails without: the paragraph of the kept firings in housekeeping.md
+    public function test_the_housekeeping_part_says_prune_deletes_the_kept_firings_by_the_retention_and_quotes_its_lines()
+    {
+        $part = $this->between('## Housekeeping', "\n## ", 'docs/reference/housekeeping.md');
+        $leftOut = 'Left out the kept firings until the migrations are run.';
+
+        foreach (['prune deletes the kept firings older than `retention_days`', '`Deleted N kept firings.`', "`{$leftOut}`"] as $words) {
+            $this->assertStringContainsString($words, $part);
+        }
+
+        // Both lines are the command's own.
+        $this->assertStringContainsString("'{$leftOut}'", file_get_contents(__DIR__.'/../../src/Console/Prune.php'));
+        $this->artisan('plexus:prune')->expectsOutput('Deleted 0 kept firings.')->assertExitCode(0);
     }
 
     public function test_the_dashboard_page_says_the_flows_sign_in_the_words_the_card_uses()
@@ -3842,7 +4133,7 @@ class DocumentationTest extends TestCase
             'Start' => ['Why Plexus' => 'docs/why-plexus.md', 'Getting started' => 'docs/getting-started.md', 'The ideas' => 'docs/the-ideas.md', 'A worked example' => 'docs/a-worked-example.md'],
             'Guides' => [
                 'The dashboard' => 'docs/guides/dashboard.md', 'Building a flow' => 'docs/guides/building-a-flow.md', 'Evaluating a flow' => 'docs/guides/evaluating.md',
-                'Running in the background' => 'docs/guides/background-runs.md', 'Waiting' => 'docs/guides/waiting.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md',
+                'Running in the background' => 'docs/guides/background-runs.md', 'Waiting' => 'docs/guides/waiting.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md', 'Triggers' => 'docs/guides/triggers.md',
                 'Skills' => 'docs/guides/skills.md', 'Knowledge' => 'docs/guides/knowledge.md', 'Fences' => 'docs/guides/fences.md', 'Settings' => 'docs/guides/settings.md',
             ],
             'Reference' => [
@@ -4396,7 +4687,7 @@ class DocumentationTest extends TestCase
         $worker = $this->between('### A queue worker for Plexus', 'Run a worker for that connection and queue:', 'docs/guides/background-runs.md');
         $this->assertStringContainsString('an empty `PLEXUS_QUEUE_CONNECTION` included', $worker);
         $this->assertStringContainsString('a flow that calls a model spends money', $worker);
-        $this->assertStringContainsString('To keep them off, take the schedule or the webhook\'s tokens away.', $worker);
+        $this->assertStringContainsString('To keep them off, take the schedule or the webhook\'s tokens away, or turn the trigger off', $worker);
         $this->assertStringContainsString('Setting the variable to a connection no worker plays does not keep them off safely. The runs your own code asks for with `Plexus::queue()` go to that connection too', $worker);
         $this->assertStringNotContainsString('or set the variable to a connection no worker plays', $worker);
     }
@@ -4867,7 +5158,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('Each change you save to the graph is a new version', $does);
         $this->assertStringContainsString('Changing a flow needs no deploy.', $does);
         // Fails without: the limits said in front of the runs that ask them; an evaluation's plays do not, so "every run" was untrue.
-        $this->assertStringContainsString('When your code, the queue, a schedule or a webhook starts a flow, Plexus first checks the limits you set.', $does);
+        $this->assertStringContainsString('When your code, the queue, a schedule, a webhook or an event in your application starts a flow, Plexus first checks the limits you set.', $does);
         // Fails without: a rate limit counted per caller or per conversation, as Fences::who() counts it; there is no cap for the whole flow.
         $this->assertStringContainsString('how many runs one caller or one conversation may start', $does);
         $this->assertStringNotContainsString('every run', $this->page('README.md'));
@@ -4902,6 +5193,16 @@ class DocumentationTest extends TestCase
         $front = $this->between('# ', '## Requirements');
         $this->assertStringNotContainsString('<table>', $front);
         $this->assertDoesNotMatchRegularExpression('/^\*\*/m', $front);
+    }
+
+    // Fails without: the front page's paragraph on the two events, and the two in the ideas' list of what starts a run
+    public function test_the_readme_names_a_records_event_and_a_laravel_event_among_what_starts_a_flow()
+    {
+        $does = $this->between('## What it does', '## What it does not do yet');
+        foreach (['a record (an Eloquent model) is created, updated or deleted', 'a Laravel event', 'A new trigger only watches', '[Triggers](docs/guides/triggers.md)'] as $said) {
+            $this->assertStringContainsString($said, $does);
+        }
+        $this->assertStringContainsString('a schedule, a webhook, a record that changes or a Laravel event (see [Triggers](guides/triggers.md))', $this->page('docs/the-ideas.md'));
     }
 
     public function test_why_plexus_says_why_it_was_built_how_it_sits_beside_what_a_reader_has_and_when_it_is_not_needed()
@@ -5579,26 +5880,68 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('`chain`', $this->between('**Asking.**', "\n", 'docs/guides/background-runs.md'));
     }
 
-    // Fails without: the `evaluating` row and the evaluating guide's part on a flow that a tool or a check starts
+    // Fails without: the two callers of a trigger's run on both pages, and the refusal that is stored and not answered
+    public function test_the_pages_say_what_a_triggers_run_is_and_that_its_refusal_is_stored()
+    {
+        $asked = $this->between('**From a record or an event.**', "\n", 'docs/guides/background-runs.md');
+        $parts = ['(triggers.md)' => $asked, '(../guides/triggers.md)' => $this->between('Every run is a row in `plexus_runs`', "\n", 'docs/reference/run-records.md')];
+        foreach ($parts as $link => $part) {
+            foreach ([...array_map(fn (string $kind) => "`{$kind}:<name>`", Trigger::KINDS), $link] as $said) {
+                $this->assertStringContainsString($said, $part);
+            }
+        }
+
+        // A run that is asked for has no key; one refused at the asking has one.
+        foreach ($parts as $part) {
+            $this->assertStringContainsString('no key, unless it was refused as the trigger asked for it', $part);
+        }
+        $counted = $this->between('It refuses a run, reason `rate`,', "\n", 'docs/guides/fences.md');
+        foreach (Trigger::KINDS as $kind) {
+            $this->assertStringContainsString("`{$kind}:<name>`", $counted);
+        }
+        $this->assertStringContainsString('what a watching trigger recorded, `plexus_firings.input`', $this->between('**Privacy.**', "\n", 'docs/reference/run-records.md'));
+
+        $row = $this->failureRow(RunFailure::CHAIN);
+        $this->assertStringContainsString('From `Plexus::run()` and `Plexus::queue()` it comes back unsaved.', $row);
+        foreach ([$row, $asked] as $refusal) {
+            $this->assertStringContainsString('at most one for each flow, reason and minute', $refusal);
+        }
+    }
+
+    // Fails without: the `evaluating` row and the guide's part on what a tool or a late commit starts
     public function test_the_evaluating_guide_says_that_an_evaluation_starts_no_run()
     {
         $sentence = $this->evaluatingSentence();
         $this->assertStringContainsString($sentence, $this->failureRow(RunFailure::EVALUATING));
 
         $playing = $this->between('### Playing an evaluation', "\n### ", 'docs/guides/evaluating.md');
-        foreach ([$sentence, '`evaluating`', '`Plexus::run()`', '`Plexus::queue()`', '`Plexus::evaluating()`', 'a run that the check asks for is a real run'] as $said) {
+        foreach ([$sentence, '`evaluating`', '`Plexus::run()`', '`Plexus::queue()`', '`Plexus::evaluating()`', '`DB::afterCommit()`', '`ShouldDispatchAfterCommit`', '[Triggers](triggers.md'] as $said) {
             $this->assertStringContainsString($said, $playing);
         }
         $this->assertStringContainsString('`evaluating`', $this->between('### A refused run', "\n### ", 'docs/guides/fences.md'));
         $this->assertStringContainsString('`evaluating`', $this->between('**Asking.**', "\n", 'docs/guides/background-runs.md'));
-        $this->assertStringContainsString('While an evaluation plays a run it is refused', $this->between('**The key.**', "\n", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('While an evaluation plays a run, or a check of a case is called, it is refused', $this->between('**The key.**', "\n", 'docs/guides/background-runs.md'));
     }
 
-    // Fails without: the migration's line on what holds until it has run, its index's cost and the key to forget
+    // Fails without: the guide's paragraph on a check, and the pages that say when `evaluating` is the reason
+    public function test_the_pages_say_that_a_check_starts_nothing_wherever_it_is_called()
+    {
+        $check = $this->between('**A check starts nothing.**', "\n\n", 'docs/guides/evaluating.md');
+        foreach (['`Plexus::check()`', '`Plexus::evaluating()` is true', '`Plexus::run()` and `Plexus::queue()`', 'no run is played', '`plexus:eval`', 'look at its `status`', '`DB::afterCommit()`', 'a job that the check puts on the queue', '`ShouldDispatchAfterCommit`', 'inside one of its own'] as $said) {
+            $this->assertStringContainsString($said, $check);
+        }
+
+        $this->assertStringContainsString('What a check of yours does while it is called is not heard either', $this->between('### What is not heard', "\n### ", 'docs/guides/triggers.md'));
+        $this->assertStringContainsString('a check of a case is called', $this->between('### A refused run', "\n### ", 'docs/guides/fences.md'));
+        $this->assertStringContainsString('a check of a case is called', $this->between('**Asking.**', "\n", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('a check of a case (`Plexus::check()`)', $this->between('### A tool that starts a flow', "\n### ", 'docs/reference/extending.md'));
+    }
+
+    // Fails without: the migration's line on what holds until it has run, its index's cost and what a rollback leaves
     public function test_the_installation_page_says_what_the_chains_migration_costs_and_how_to_roll_it_back()
     {
         $line = $this->between('- `2026_12_14_000001_', "\n", 'docs/reference/installation.md');
-        foreach (['one nullable column, `chain_run_id`, with an index', 'stores no starter', 'the index takes time to build', 'migrate at a quiet hour', 'Nothing writes to the two tables yet'] as $said) {
+        foreach (['one nullable column, `chain_run_id`, with an index', 'stores no starter', 'the index takes time to build', 'migrate at a quiet hour', '"'.Listener::NOT_MIGRATED.'"', 'no version of any flow can be activated, a chat flow\'s among them', 'answers 500', 'cannot be set to watch'] as $said) {
             $this->assertStringContainsString($said, $line);
         }
         // The evaluation's refusal asks nothing of the migration.
@@ -5609,17 +5952,91 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("`{$key[1]}`", $this->between('**The table of waits.**', "\n", 'docs/guides/settings.md'));
     }
 
-    // Fails without: the changelog's lines on the migration, the chain, its bound and the refusal in an evaluation
+    // Fails without: both pages saying that Plexus makes the mark and which command sets a mode with it
+    public function test_the_pages_say_where_the_mark_of_a_triggers_mode_comes_from()
+    {
+        foreach (['docs/reference/flow-file.md', 'docs/guides/fences.md'] as $file) {
+            $said = $this->between('Plexus makes the mark', "\n\n", $file);
+            $this->assertStringContainsString('`php artisan plexus:settings <flow> --trigger=', $said, $file);
+        }
+    }
+
+    // Fails without: the third exception of fences.md, and the key `trigger` among what a host's check is given
+    public function test_the_fences_page_says_that_a_triggers_refusal_is_stored_and_that_a_check_meets_its_mode()
+    {
+        $refused = $this->between('### A refused run', "\n### ", 'docs/guides/fences.md');
+        $this->assertStringContainsString('Three exceptions.', $refused);
+        $this->assertStringContainsString('(triggers.md#the-fences-and-the-chain)', $refused);
+        $this->assertStringContainsString('may hold `trigger`', $this->between('### A host\'s check', "\n### ", 'docs/guides/fences.md'));
+    }
+
+    // Fails without: the changelog's lines on the two triggers, the watching, the mode and what an update meets
+    public function test_the_changelog_says_what_v050s_triggers_add()
+    {
+        $parts = [
+            '## [Unreleased]' => ['a version that starts at a record or an event cannot be activated'],
+            "\n### Added\n" => ['`trigger.record`', '`trigger.event`', '`Plexus::record()`', '`Plexus::event()`', '`Plexus::withoutTriggers()`', 'A new trigger only watches', 'gives an event another `version`', '`php artisan plexus:settings <flow> --trigger=on`', '(docs/guides/triggers.md)'],
+            "\n### Changed\n" => ['One that a trigger asks for is stored', 'Plexus 0.4.3 and older refuse settings and a flow file that hold `trigger`', 'every save of its settings is refused there', '`ShouldDispatchAfterCommit`', '`Plexus::settingsCheck()`'],
+        ];
+
+        // The first of each heading in the file is the unreleased one's.
+        foreach ($parts as $heading => $said) {
+            foreach ($said as $words) {
+                $this->assertStringContainsString($words, $this->between($heading, "\n### ", 'CHANGELOG.md'));
+            }
+        }
+    }
+
+    // Fails without: the changelog's lines on the migration, the chain, its bound and the refusal in a run or a check
     public function test_the_changelog_says_what_a_host_whose_tools_start_runs_must_know()
     {
         $new = $this->between('## [Unreleased]', '## [0.4.3]', 'CHANGELOG.md');
         $said = [
             '`php artisan migrate`', '`plexus_listeners`', '`plexus_firings`', 'Until it has run, runs play as before',
             '`origin_run_id`', '`origin_depth`', '`chain_run_id`', '`Plexus::evaluating()`', '`evaluating`',
-            '`Plexus::run()` or `Plexus::queue()`', '`RunEnded` or `RunWaiting`', '`chain`', "`'chain' => ['max_depth' => 10]`", 'up to '.PlexusConfig::CHAIN_DEEPEST, 'deeper than '.PlexusConfig::CHAIN_DEPTH,
+            'a check of a case (`Plexus::check()`) is called', '`Plexus::run()` or `Plexus::queue()`', '`RunEnded` or `RunWaiting`', '`chain`', "`'chain' => ['max_depth' => 10]`", 'up to '.PlexusConfig::CHAIN_DEEPEST, 'deeper than '.PlexusConfig::CHAIN_DEPTH,
         ];
         foreach ($said as $words) {
             $this->assertStringContainsString($words, $new);
         }
+    }
+
+    // Fails without: the part of flow-file.md on settings.trigger: its keys, its problems and each kind's version
+    public function test_the_flow_file_page_says_what_the_triggers_mode_holds_and_when_it_counts()
+    {
+        $part = $this->between('**The trigger\'s mode.**', "\n\n", 'docs/reference/flow-file.md');
+
+        foreach (['`settings.trigger`', '`listens`', '`mode`', ...array_map(fn (string $mode) => "`{$mode}`", Mode::ALL)] as $named) {
+            $this->assertStringContainsString($named, $part);
+        }
+        foreach ([...Settings::problems(['trigger' => 'on']), ...Settings::problems(['trigger' => ['<key>' => 1]])] as $problem) {
+            $this->assertStringContainsString("`{$problem}`", $part);
+        }
+        $this->assertStringContainsString('A mode counts only for the trigger whose mark it holds', $part);
+        $this->assertStringContainsString('only where the active version\'s trigger has the same mark', $part);
+        $this->assertStringContainsString('A record\'s version is made of the class and the fields given to `Plexus::record()`', $part);
+        $this->assertStringContainsString('An event\'s version is only the one given to `Plexus::event()`', $part);
+        $this->assertStringContainsString('a trigger that is on goes back to trial, and one that is off stays off', $part);
+    }
+
+    // Fails without: --trigger in the row of plexus:settings, the command's sentences and what a file does to the mode
+    public function test_the_console_page_says_how_the_triggers_mode_is_set_and_what_a_file_does_to_it()
+    {
+        $this->assertSame(1, preg_match('/^\| `php artisan plexus:settings [^|]+\| (.+) \|$/m', $this->page('docs/reference/console.md'), $row));
+        $command = file_get_contents(__DIR__.'/../../src/Console/FlowSettings.php');
+        $sentences = [
+            'The trigger of {$flow->slug} is {$mode}.' => 'The trigger of <slug> is <mode>.',
+            'Give a file or --trigger, not both.' => 'Give a file or --trigger, not both.',
+            '--trigger takes on, off or trial.' => '--trigger takes on, off or trial.',
+            '{$flow->slug} has no active version that starts at a record or an event.' => '<slug> has no active version that starts at a record or an event.',
+        ];
+
+        foreach ($sentences as $written => $shown) {
+            $this->assertStringContainsString($written, $command);
+            $this->assertStringContainsString("`{$shown}`", $row[1]);
+        }
+        $this->assertStringContainsString('`'.Mode::FIXED.'`', $row[1]);
+        $this->assertStringContainsString('for an event it is only the version given to `Plexus::event()`', $row[1]);
+        $this->assertStringContainsString('The file replaces every setting, the trigger\'s mode among them, so a file written before the trigger was turned on returns it to watching.', $row[1]);
     }
 }

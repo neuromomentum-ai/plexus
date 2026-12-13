@@ -15,6 +15,7 @@ class LengthsTest extends TestCase
     {
         $this->assertSame(2000, Lengths::NOTE);
         $this->assertSame(255, Lengths::LINE);
+        $this->assertSame(191, Lengths::KEY);
         $this->assertSame(255, SkillResource::LONGEST);
         $this->assertSame('The note is too long: 2000 characters at most.', Overruling::NOTE_TOO_LONG);
     }

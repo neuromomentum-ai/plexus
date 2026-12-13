@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Dashboard\CaseWriting;
 use NeuroMomentum\Plexus\Dashboard\FenceWriting;
@@ -11,6 +12,7 @@ use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\Support\TwoSessions;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
@@ -23,6 +25,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
  */
 class FlowRowSessionsTest extends TestCase
 {
+    use ListeningFlow;
     use ScheduledFlow;
     use TwoSessions;
     use WithoutSkillsMigration;
@@ -113,6 +116,36 @@ class FlowRowSessionsTest extends TestCase
             json_encode(['time_limit' => 60, 'schedules' => $others]),
             DB::table('plexus_flows')->where('id', $flow->getKey())->value('settings'),
             'The fence is the save\'s, and the times are the other\'s, committed while the save waited.',
+        );
+    }
+
+    // Fails without the lock in plexus:settings --trigger (->lockForUpdate()): the read does not wait, sees the
+    // settings as they were, and the save writes them back over the time limit the other committed.
+    public function test_the_command_that_sets_the_mode_waits_for_the_flows_row_and_keeps_what_the_other_committed(): void
+    {
+        $flow = $this->listening(mode: 'off');
+        $trigger = $flow->setting('trigger');
+        [$process, $pipes, $first] = $this->startProcess(
+            'another-write.php', '2',
+            json_encode([['select id from plexus_flows where id = ? for update', [$flow->getKey()]]]),
+            json_encode([['update plexus_flows set settings = ? where id = ?', [json_encode(['time_limit' => 60, 'trigger' => $trigger]), $flow->getKey()]]]),
+        );
+        try {
+            $this->assertSame('held 1', $first, 'The other process: '.$this->processErrors($pipes));
+
+            $started = microtime(true);
+            $code = Artisan::call('plexus:settings', ['flow' => 'follow-up', '--trigger' => 'on']);
+            $elapsed = microtime(true) - $started;
+            $errors = $this->processErrors($pipes);
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+
+        $this->assertGreaterThanOrEqual(1.5, $elapsed, 'The command did not wait for the flow\'s row: '.$errors);
+        $this->assertSame(0, $code, $errors);
+        $this->assertSameStored(
+            json_encode(['time_limit' => 60, 'trigger' => ['listens' => $trigger['listens'], 'mode' => 'on']]),
+            DB::table('plexus_flows')->where('id', $flow->getKey())->value('settings'),
         );
     }
 

@@ -43,10 +43,12 @@ use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\ClassifyNode;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
 use NeuroMomentum\Plexus\Nodes\DelayNode;
+use NeuroMomentum\Plexus\Nodes\EventTrigger;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
 use NeuroMomentum\Plexus\Nodes\OutputNode;
+use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
@@ -55,6 +57,8 @@ use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
+use NeuroMomentum\Plexus\Triggers\Firings;
+use NeuroMomentum\Plexus\Triggers\Listening;
 
 class PlexusServiceProvider extends ServiceProvider
 {
@@ -75,14 +79,17 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->singleton(Plexus::class);
         $this->app->singleton(Fences::class);
         $this->app->singleton(SettingsAuthor::class);
+        // One for the application: a class registered again attaches no second listener.
+        $this->app->singleton(Listening::class);
         // Scoped: a request and a queued job each read the values set in the dashboard afresh.
         $this->app->scoped(Options::class);
         // Scoped: the models set there, with their prices, are read once a request and once a queued job.
         $this->app->scoped(ModelCatalog::class);
         // Scoped: a registered tool is made at most once a request to read its description, and again in the next.
         $this->app->scoped(ToolDescriptions::class);
-        // Scoped: a request and a queued job each begin with no run being played.
+        // Scoped: a request and a queued job each begin with no run being played and with the triggers heard.
         $this->app->scoped(Playing::class);
+        $this->app->scoped(Firings::class);
         // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
         $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
         $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
@@ -96,6 +103,8 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new ChatTrigger);
             $registry->node(new ScheduleTrigger);
             $registry->node(new WebhookTrigger);
+            $registry->node(new RecordTrigger($registry));
+            $registry->node(new EventTrigger($registry));
             $registry->node(new OutputNode);
             $registry->node(new ConditionNode);
             $registry->node(new GuardNode($registry));

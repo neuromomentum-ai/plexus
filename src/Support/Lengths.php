@@ -3,7 +3,7 @@
 namespace NeuroMomentum\Plexus\Support;
 
 /**
- * The two lengths the package limits text to in more than one place, each named once.
+ * The lengths the package limits text to in more than one place, each named once.
  */
 final class Lengths
 {
@@ -12,4 +12,7 @@ final class Lengths
 
     /** The longest line a varchar(255) column keeps: 255, in bytes or characters as each place counts. */
     public const int LINE = 255;
+
+    /** The longest key a varchar(191) column keeps (a request's, a record's): 191 characters. */
+    public const int KEY = 191;
 }

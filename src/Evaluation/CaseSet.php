@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Evaluation;
 
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -261,7 +262,8 @@ final class CaseSet
             $config = $check;
             unset($config['use']);
             try {
-                $answer = $registry->resolveCheck($check['use'])($output, $case, $config, $turns, $earlier);
+                $asked = $registry->resolveCheck($check['use']);
+                $answer = app(Playing::class)->checking(fn () => $asked($output, $case, $config, $turns, $earlier));
             } catch (\Throwable $thrown) {
                 throw $naming ? new CheckThrew($check['use'], $thrown) : $thrown;
             }

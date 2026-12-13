@@ -90,8 +90,8 @@ class RawSqlIsBuiltFromCodeTest extends TestCase
             }
         }
 
-        // The lock's three statements are seen, so the matcher is not passing for seeing nothing.
-        $this->assertSame(3, $scanned['sinks']['Support/Lock.php'] ?? 0);
+        // The lock's five statements are seen, so the matcher is not passing for seeing nothing.
+        $this->assertSame(5, $scanned['sinks']['Support/Lock.php'] ?? 0);
         $this->assertSame(self::REVIEWED, $found);
     }
 

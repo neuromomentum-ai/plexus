@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Events\RunEnded;
@@ -15,13 +16,16 @@ use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Plexus;
-use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PDOException;
+use RuntimeException;
 
 /** A queued run asked for inside the host's transaction, on a connection that hands jobs over after the commit. */
 class QueuedAfterCommitTest extends TestCase
 {
-    use QueuedFlow;
+    use ListeningFlow;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -104,10 +108,10 @@ class QueuedAfterCommitTest extends TestCase
         try {
             $this->inTransaction(function () {
                 $this->plexus()->queue('decide', ['text' => 'Hi']);
-                throw new \RuntimeException('rolled back');
+                throw new RuntimeException('rolled back');
             });
             $this->fail('The transaction did not throw.');
-        } catch (\RuntimeException $error) {
+        } catch (RuntimeException $error) {
             $this->assertSame('rolled back', $error->getMessage());
         }
 
@@ -190,6 +194,82 @@ class QueuedAfterCommitTest extends TestCase
         });
 
         Queue::assertPushed(RunQueued::class, 1);
+    }
+
+    /** What becomes of an order saved inside a transaction of a third connection, neither the order's nor Plexus's. */
+    private function savedInsideAThird(string $queue, \Closure $inside): mixed
+    {
+        config(['database.connections.third' => config('database.connections.'.config('database.default'))]);
+        $this->listening();
+        config(['plexus.queue.connection' => $queue]);
+
+        return DB::connection('third')->transaction(function () use ($inside) {
+            Order::create(['status' => 'open', 'total' => 1]);
+
+            return $inside();
+        });
+    }
+
+    // Fails without: Firings asking with $atOnce (put off to the third's commit, the failure comes out of it)
+    public function test_a_firings_failed_hand_over_never_comes_out_of_another_connections_commit(): void
+    {
+        Exceptions::fake();
+        $called = false;
+
+        $answer = $this->savedInsideAThird('broken', function () use (&$called) {
+            DB::connection('third')->afterCommit(function () use (&$called) {
+                $called = true;
+            });
+
+            return 'committed';
+        });
+
+        $this->assertSame(['committed', true], [$answer, $called]);
+        $this->assertSame([RuntimeException::class], array_map(fn (\Throwable $fault) => $fault::class, Exceptions::reported()));
+        $stored = Run::sole();
+        $this->assertSame(['failed', 'queue', Run::NOT_HANDED], [$stored->status, $stored->failure, $stored->error]);
+    }
+
+    // Fails without: withoutValues() around the listener's failure in notHanded(), of a firing's run alone
+    public function test_a_listener_of_a_run_not_handed_over_puts_no_field_in_the_report_where_a_firing_asked(): void
+    {
+        Exceptions::fake();
+        Event::listen(RunEnded::class, function (RunEnded $event) {
+            $input = json_encode($event->run->input);
+            throw new QueryException('testing', 'insert into "seen" ("input") values (?)', [$input], new PDOException('No such table.'));
+        });
+
+        $this->savedInsideAThird('broken', fn () => null);
+        try {
+            $this->plexus()->queue('follow-up', ['text' => 'Hi']);
+            $this->fail('The failure of the hand-over was not let out.');
+        } catch (QueryException $error) {
+            $this->assertStringContainsString('plexus_no_such_jobs', $error->getMessage());
+        }
+
+        [$listener, $handOver, $ofQueue] = Exceptions::reported();
+        $this->assertStringContainsString('insert into "seen" ("input") values (?)', $listener->getMessage());
+        $this->assertStringNotContainsString('orders', $listener->getMessage().$handOver->getMessage());
+        $this->assertInstanceOf(QueryException::class, $ofQueue);
+    }
+
+    // Fails without: ask() handing the job over at once under $atOnce, with beforeCommit() on it
+    public function test_a_firings_job_is_handed_over_at_once_and_stays_when_another_connection_rolls_back(): void
+    {
+        Queue::fake();
+
+        try {
+            $this->savedInsideAThird('late', function () {
+                Queue::assertPushed(RunQueued::class, fn (RunQueued $job) => $job->afterCommit === false);
+                throw new RuntimeException('rolled back');
+            });
+            $this->fail('The transaction did not throw.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('rolled back', $error->getMessage());
+        }
+
+        Queue::assertPushed(RunQueued::class, 1);
+        $this->assertSame('queued', Run::sole()->status);
     }
 
     /** Laravel's own table for a database queue; on MariaDB and MySQL making a table commits the test's transaction (SQLite and PostgreSQL's DDL is transactional). */

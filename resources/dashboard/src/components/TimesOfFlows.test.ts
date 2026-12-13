@@ -113,10 +113,10 @@ describe("TimesOfFlows: the mockup's five rows", () => {
 
     // One width of the list itself shows the one and hides the other.
     const list = root.querySelector('ul')!
-    const section = root.querySelector('table')!.closest('section')!
+    const box = root.querySelector('table')!.parentElement!
     const width = /(?:^| )(@min-\[\d+px\]\/times):hidden(?: |$)/.exec(list.className)?.[1]
     expect(width).toBeDefined()
-    expect([...section.classList]).toEqual(expect.arrayContaining(['hidden', `${width}:block`]))
+    expect([...box.classList]).toEqual(expect.arrayContaining(['hidden', `${width}:block`]))
     expect(list.parentElement?.classList.contains('@container/times')).toBe(true)
     expect(list.getAttribute('aria-label')).toBe('Times of every flow, the soonest first')
     expect(cards.map(words)).toEqual([

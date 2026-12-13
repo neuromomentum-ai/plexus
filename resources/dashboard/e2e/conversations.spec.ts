@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 // A flow's conversations: the box "Its conversations" on the flow's page, the list of
 // them at `/flows/{slug}/conversations`, a conversation (at a phone's width too) and the line of a run's page
 // that names its conversation. They read the demo's flow `assistant` (workbench/database/seeders/DemoSeeder.php), which
-// no other test names: `user-42` (three runs, the application's entries `ready`, `sent` and a long `form`, a turn
+// no test writes to: `user-42` (three runs, the application's entries `ready`, `sent` and a long `form`, a turn
 // refused by a limit), `user-17` (two runs) and one with no key, refused by the day's budget. What the demo has no row
 // for (no conversation, a failed run, a second page, turns before the newest fifty) is the real answer
 // changed, never the HTML. Nothing here writes.

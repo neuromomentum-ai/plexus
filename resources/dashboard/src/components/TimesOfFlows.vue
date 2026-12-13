@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import RunCost from './RunCost.vue'
 import RunStatus from './RunStatus.vue'
 import { runCost } from '../format'
+import { keepsFocus } from '../rows'
 import { lastAt, rowMissedWords, rowNextWords, type Row } from '../schedules/page'
 import { TIME } from '../schedules/write'
 import { switchWords } from '../triggerWrite'
@@ -78,7 +79,7 @@ function focusTime(slug: string, name: string): boolean {
   return focusOne(rows.map((row) => row.querySelector('button') ?? row.querySelector('a')))
 }
 
-defineExpose({ focusTime, focusList: () => focusOne(found('[tabindex="-1"]')) })
+defineExpose({ focusTime, focusList: () => focusOne([box.value]) })
 
 const head = 'px-2 py-[7px] font-semibold'
 const cell = 'px-2 py-2.5'
@@ -90,10 +91,10 @@ const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-s
 </script>
 
 <template>
-  <div ref="box" class="@container/times min-w-0">
+  <section v-bind="keepsFocus" ref="box" aria-label="The times" class="@container/times min-w-0 rounded-xl">
     <!-- A table where every column and button of it fits, by the width of the list itself; narrower, a card for each
          time, with the same words in one order. -->
-    <section aria-label="The times" tabindex="-1" class="relative hidden rounded-xl border border-line bg-surface @min-[1100px]/times:block">
+    <div class="relative hidden rounded-xl border border-line bg-surface @min-[1100px]/times:block">
       <table class="w-full border-collapse text-sm leading-5">
         <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6">{{ CAPTION }}</caption>
         <thead>
@@ -142,9 +143,9 @@ const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-s
           </tr>
         </tbody>
       </table>
-    </section>
+    </div>
 
-    <ul role="list" :aria-label="CAPTION" tabindex="-1" class="m-0 flex list-none flex-col gap-3.5 p-0 @min-[1100px]/times:hidden">
+    <ul role="list" :aria-label="CAPTION" class="m-0 flex list-none flex-col gap-3.5 p-0 @min-[1100px]/times:hidden">
       <li v-for="{ id, key, flow, called, entry, page, state, warnings, next, last, actions } in items" :key="key" :data-time="id" class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3.5">
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <RouterLink :to="page" class="min-w-0 font-semibold text-ink underline [overflow-wrap:anywhere]">{{ called }}</RouterLink>
@@ -178,5 +179,5 @@ const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-s
         <RouterLink v-if="flow.asleep !== null" :to="page" :aria-label="`${OPEN} ${called}`" class="-mb-3 flex min-h-11 items-center self-start font-medium text-ink underline">{{ OPEN }}</RouterLink>
       </li>
     </ul>
-  </div>
+  </section>
 </template>

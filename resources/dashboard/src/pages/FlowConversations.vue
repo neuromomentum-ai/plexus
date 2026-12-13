@@ -6,6 +6,7 @@ import { CONVERSATIONS, emptyListSentence, filterQuery, flowOfUnreadList, listFi
 import { keyShown, listBegan, listLast, OLDER_CONVERSATIONS, quoted, rowMeta } from '../conversations/words'
 import { flowPageTitle } from '../navigation'
 import { useResource } from '../resource'
+import { keepsFocus } from '../rows'
 import type { FlowShown, ThreadsAnswer } from '../types'
 
 /**
@@ -128,7 +129,7 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
       <PageState :state="state" :message="message">
         <template v-if="data">
           <p v-if="data.threads.length === 0" class="m-0 text-muted">{{ emptyListSentence(filters, data.total) }}</p>
-          <template v-else>
+          <div v-else v-bind="keepsFocus" role="group" :aria-labelledby="`${ids}-list`">
             <div class="max-sm:hidden">
               <table :aria-labelledby="`${ids}-list`" class="w-full border-collapse text-left">
                 <thead>
@@ -162,7 +163,7 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
                 <span v-if="row.last_said">{{ quoted(row.last_said) }}</span>
               </li>
             </ul>
-          </template>
+          </div>
 
           <nav v-if="newer || older" :aria-label="CONVERSATIONS.pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <RouterLink v-if="newer" :to="newer" class="text-ink underline">{{ CONVERSATIONS.newer }}</RouterLink>

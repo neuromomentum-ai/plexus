@@ -97,6 +97,24 @@ test('a window widened with the menu open has the wide head whole, and the one r
   await expect(page.getByRole('navigation', { name: 'Sections', includeHidden: true })).toHaveCount(1)
 })
 
+// Fails without: the focus handed on when the width hides what holds it, a section to the button and the button to the sections, with no scroll to it.
+test('a window that crosses the width leaves the focus in the head and the page where it was scrolled to', async ({ page }) => {
+  const scrolled = () => page.evaluate(() => window.scrollY)
+  await page.setViewportSize({ width: 768, height: 400 })
+  await page.goto('/plexus/flows')
+  await sectionsOf(page).nth(1).focus()
+  // The page is as long as that once its flows are read.
+  await expect.poll(() => page.evaluate(() => (window.scrollTo(0, 300), window.scrollY))).toBe(300)
+
+  await page.setViewportSize({ width: 767, height: 400 })
+  await expect(menuOf(page)).toBeFocused()
+  expect(await scrolled()).toBeGreaterThan(200)
+
+  await page.setViewportSize({ width: 768, height: 400 })
+  await expect(sectionsOf(page).first()).toBeFocused()
+  expect(await scrolled()).toBeGreaterThan(200)
+})
+
 test.describe('at 375 px', () => {
   test.use({ viewport: { width: 375, height: 812 } })
 

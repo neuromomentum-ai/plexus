@@ -1225,6 +1225,28 @@ class DocumentationTest extends TestCase
         }
     }
 
+    public function test_the_schedules_and_dashboard_parts_say_what_is_asked_of_a_time_that_is_off()
+    {
+        $off = fn (array $change) => Settings::problems(['schedules' => [$change + $this->entry(cron: '61 * * * *', timezone: 'Mars/Olympus', on: false)]]);
+        $this->assertSame([], $off([]));
+        $this->assertCount(2, $off(['on' => true]));
+        $this->assertCount(1, $off(['timezone' => str_repeat('z', 101)]));
+
+        // Fails without: the rule of an entry that is off, and what a save of the dashboard asks beyond it.
+        $this->assertStringContainsString('The rules above for `cron` and `timezone` hold for an entry that is on.', $this->between('**The setting.**', '**The scheduler\'s line.**', 'docs/guides/schedules.md'));
+        $this->assertStringContainsString('the command does not read its `cron` and `timezone`', $this->between('**The setting.**', '**The scheduler\'s line.**', 'docs/guides/schedules.md'));
+        $this->assertStringContainsString('each may be any UTF-8 text of at most 100 characters, and the entry cannot be switched on until both keep those rules.', $this->between('## Schedules', "\n## ", 'docs/guides/schedules.md'));
+        $this->assertStringContainsString('Two such times hold each other: neither can be edited, switched off or deleted alone', $this->started());
+        // Fails without: what mends two times stored with a fault past the check.
+        $this->assertStringContainsString('with two or more such times only `php artisan plexus:settings` mends them', $this->started());
+        // Fails without: the rules a time that is on keeps, which are the check's: they are neither more nor less than what this host can read.
+        $this->assertCount(1, $off(['cron' => '0 8 * * 1', 'timezone' => 'US/Eastern', 'on' => true]));
+        $this->assertSame('US/Eastern', (new \DateTimeZone('US/Eastern'))->getName());
+        $this->assertSame([], $off(['cron' => '0 22-2 * * *', 'timezone' => 'UTC', 'on' => true]));
+        $this->assertStringContainsString('it cannot be switched on until it keeps those rules', $this->started());
+        $this->assertStringContainsString('A time typed in the form must keep the setting\'s rules whether it is on or off.', $this->started());
+    }
+
     public function test_the_schedules_part_quotes_the_lines_the_command_prints()
     {
         Queue::fake();
@@ -1548,15 +1570,17 @@ class DocumentationTest extends TestCase
         $dashboard = $this->page('docs/guides/dashboard.md');
 
         $this->assertStringContainsString('`{}` is an input like another, and it is stored as `{}` and written back as `{}`; an empty object nested inside a filled input is stored as `[]` and comes out of an export and of `plexus:settings` as `[]`', $schedules);
-        $this->assertStringContainsString('a time the dashboard did not change is stored as it was, a number written `1.0` in its input kept, and a time switched or edited in its form is stored as the browser sends it, `1.0` as `1`', $schedules);
+        $this->assertStringContainsString('a time the dashboard did not change is stored as it was, a number written `1.0` in its input kept, and so is the input of a time it only switched off; a time edited in its form or switched on is stored as the browser sends it, `1.0` as `1`', $schedules);
         $this->assertStringNotContainsString('stores `1`.', $schedules);
 
-        $this->assertStringContainsString('a whole number above 2^53, a number written `1.0`, an empty input\'s `{}` and the order of an input\'s keys are kept, though the browser reads them otherwise. A time it changed is stored as the browser sends it, so a number written `1.0` in its input is stored `1`, and an empty input is still stored `{}`.', $dashboard);
-        $this->assertStringContainsString('Two things a host knows: a number written `1.0` in the input of a time switched or edited in the form is stored as `1` (JSON has the one number, and the browser sends it so; a time the page did not change keeps its `1.0`, and the console\'s file keeps what it is given)', $dashboard);
+        $this->assertStringContainsString('a whole number above 2^53, a number written `1.0`, an empty input\'s `{}` and the order of an input\'s keys are kept, though the browser reads them otherwise.', $dashboard);
+        // Fails without: the input of a time that is only switched off, kept, told apart from one edited or switched on.
+        $this->assertStringContainsString('A time that is only switched off keeps its input the same way.', $dashboard);
+        $this->assertStringContainsString('A time edited in the form or switched on is stored as the browser sends it: a number written `1.0` in its input is stored `1`', $dashboard);
         $this->assertStringNotContainsString('comes back as `1` after any save from the dashboard', $dashboard);
         $this->assertStringContainsString('A part of a fence that the form sends back unchanged is stored as it was stored, a number written `1.0` included, and a part it changed is stored as the browser sends it: a field of an object is kept by its name at any depth, and an entry of a list (a limit) is kept whole, wherever it stands in the list, or stored whole as the browser sends it, a number written `1.0` in a field of it the form does not show included.', $dashboard);
 
-        // The times: what the page did not change keeps its 1.0 and its {}, what it changed is stored as sent.
+        // The times: what the page did not change, or only switched off, keeps its 1.0 and its {}; what it edited or switched on is stored as sent.
         $times = '[{"name":"a","cron":"0 8 * * 1","timezone":"UTC","input":{"n":1.0},"on":true},{"name":"b","cron":"0 9 * * 1","timezone":"UTC","input":{},"on":true},{"name":"c","cron":"0 10 * * 1","timezone":"UTC","input":{"n":2.0},"on":true},{"name":"d","cron":"0 11 * * 1","timezone":"UTC","input":{},"on":true}]';
         $flow = $this->rawSettingsFlow('news', '{"schedules":'.$times.'}');
         $sent = json_decode(preg_replace('/\d\.0\b/', '1', $times), true);
@@ -1574,6 +1598,12 @@ class DocumentationTest extends TestCase
         $edited = Flow::bySlug('news');
         $sent[0]['on'] = false;
         $writing->save($edited, $sent, TriggerResource::stamp($edited));
+        $this->assertFalse($this->rawSettings($flow)->schedules[0]->on);
+        $this->assertSame(1.0, $this->rawSettings($flow)->schedules[0]->input->n);
+        $edited = Flow::bySlug('news');
+        $sent[0]['on'] = true;
+        $writing->save($edited, $sent, TriggerResource::stamp($edited));
+        $this->assertTrue($this->rawSettings($flow)->schedules[0]->on);
         $this->assertSame(1, $this->rawSettings($flow)->schedules[0]->input->n);
 
         // The fences: a part sent back unchanged keeps its 1.0 at any depth, a part changed is stored as sent.
@@ -1989,13 +2019,15 @@ class DocumentationTest extends TestCase
         ]])]);
         $faults = array_column($this->getJson('/plexus/api/flows/decide')->json('trigger.schedules'), 'fault');
         $this->assertSame([
-            'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.',
-            'This time cannot be read on this host, so it starts nothing: its cron expression, 61 * * * *, cannot be read here. Edit it or delete it.',
-            'This time cannot be read on this host, so it starts nothing: it holds no timezone that can be read here. Edit it or delete it.',
-            'This time cannot be read on this host, so it starts nothing: it holds no cron expression that can be read here. Edit it or delete it.',
+            'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.',
+            'This time cannot be read on this host, so it starts nothing: its cron expression, 61 * * * *, cannot be read here. Edit it or switch it off.',
+            'This time cannot be read on this host, so it starts nothing: it holds no timezone that can be read here. Edit it or switch it off.',
+            'This time cannot be read on this host, so it starts nothing: it holds no cron expression that can be read here. Edit it or switch it off.',
         ], $faults);
         $this->assertStringContainsString('`'.$faults[0].'`', $part);
         $this->assertStringContainsString('`'.$faults[1].'`', $part);
+        // Fails without: the other ending, of a time that is off or asleep.
+        $this->assertStringContainsString('For a time that is off, or of a flow that is asleep, the sentence ends `Edit it or delete it.`', $part);
         $this->assertStringContainsString('`it holds no timezone that can be read here.`', $part);
         $this->assertStringContainsString('`it holds no cron expression that can be read here.`', $part);
     }
@@ -2912,6 +2944,25 @@ class DocumentationTest extends TestCase
         ] as $words) {
             $this->assertStringContainsString($words, $part);
         }
+    }
+
+    public function test_the_settings_part_says_that_a_check_may_be_given_a_time_that_is_off_and_cannot_be_read()
+    {
+        $given = null;
+        $this->app->make(Plexus::class)->settingsCheck(function (array $settings) use (&$given) {
+            $given = $settings['schedules'][0]['timezone'];
+
+            return [];
+        });
+        $this->rawSettingsFlow('news', '{}')->update(['settings' => ['schedules' => [$this->entry(timezone: 'Mars/Olympus', on: false)]]]);
+        $this->assertSame('Mars/Olympus', $given);
+
+        // Fails without: the warning to a check that reads the timezone or the expression of every time.
+        $part = $this->between('What a check should know:', 'Where each path says it:', 'docs/guides/fences.md');
+        $this->assertStringContainsString('A time that is off may hold a `timezone` or a `cron` that this host cannot read', $part);
+        $this->assertStringContainsString('`new DateTimeZone()` throws', $part);
+        // Fails without: what a check may count on of a time that is on.
+        $this->assertStringContainsString('Those that are on have kept the package\'s own rules by the time a check is asked.', $part);
     }
 
     public function test_the_history_part_says_what_every_change_keeps_as_the_code_writes_it()
@@ -4205,6 +4256,25 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('rows in place of a table scrolled sideways', $part);
     }
 
+    public function test_the_changelog_says_what_is_new_on_the_schedules_page_and_what_a_time_that_is_off_may_hold()
+    {
+        $part = $this->between('## [Unreleased]', "\n## [0.4.2]", 'CHANGELOG.md');
+        // Fails without: the one command an update asks for.
+        $this->assertStringContainsString('run `php artisan plexus:install`', $part);
+        $this->assertStringContainsString('There is no migration.', $part);
+
+        // Fails without: the loosened rule in a line of its own: who takes such a time, when it is refused, and the host's check that may meet it.
+        $this->assertSame(1, preg_match('/^- A time that this host cannot read can now be switched off.+$/m', $part, $line));
+        foreach (['`plexus:settings`', 'flow file', 'Plexus 0.4.2 and older refuse', 'Switching it on is refused until both keep the setting\'s rules.', '(docs/guides/fences.md#a-hosts-check)'] as $said) {
+            $this->assertStringContainsString($said, $line[0]);
+        }
+
+        // Fails without: the menu and the cards by the window's width, the None alone of a time that is on, the form's button, and the focus after a switch.
+        foreach (['keeps its table in a narrower window', 'A time that is on and cannot be read says only "None"', 'while a time was being switched on or off, the keyboard focus was left on the list', 'about 950 to 1160 px', 'about 675 to 950 px', 'its budget was spent', 'A time came and started no run', 'Save the time'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+    }
+
     public function test_the_changelog_dates_0_4_2_and_the_roadmap_goes_on_from_v0_4_3()
     {
         // Fails without: 0.4.2's own heading, with what is new first under it.
@@ -5270,22 +5340,39 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('When another person has changed the flow\'s times meanwhile, the save is refused', $part);
 
         // Fails without: the page's own sentence of a time that started no run, and why it names no cause.
-        $this->assertStringContainsString('return at === \'\' ? null : `Its time of ${at} came and started no run.`', file_get_contents($sources.'schedules/page.ts'));
-        $this->assertStringContainsString('`Its time of 12 Dec 2026, 20:30 came and started no run.`', $part);
+        $this->assertStringContainsString('return at === \'\' ? null : `A time came and started no run: ${at}.`', file_get_contents($sources.'schedules/page.ts'));
+        $this->assertStringContainsString('`A time came and started no run: 12 Dec 2026, 20:30.`', $part);
         $this->assertStringContainsString('the sign above the list says whether it runs now', $part);
 
-        // Fails without: what stands in the place of a next time, and the width under which each time is a card.
+        // Fails without: where the reason of a run that ended badly stands, and the line under the counts, whose second sentence is for one who may set times.
+        $said = file_get_contents($sources.'schedules/page.ts');
+        $this->assertStringContainsString("budget: 'its budget was spent'", file_get_contents($sources.'runs/failures.ts'));
+        $this->assertStringContainsString('`1 Dec, 07:00 · its budget was spent`', $part);
+        foreach (['Times that need you stand first, then the soonest.', 'A change made here works at once, with no new version.'] as $sentence) {
+            $this->assertStringContainsString($sentence, $said);
+            $this->assertStringContainsString("`{$sentence}`", $part);
+        }
+        // Fails without: the name of the button that opens the menu, as assistive technology reads it.
+        $this->assertStringContainsString('`Actions for the time ${entry.name}${of}`', file_get_contents($sources.'components/TimesOfFlows.vue'));
+        $this->assertStringContainsString('"Actions for the time morning of Daily news"', $part);
+
+        // Fails without: the None alone told of a time that is on; one that is off says why by its state.
+        $this->assertStringContainsString('A time that is on and cannot be read says only `None`', $part);
+
+        // Fails without: what stands in the place of a next time, and the widths under which the buttons are a menu and each time is a card.
         $why = file_get_contents($sources.'schedules/page.ts');
         $this->assertStringContainsString('`None while it is ${state}`', $why);
-        foreach (['None while it is off', 'None while it is asleep', 'None while it cannot be read', 'None while the times cannot run'] as $words) {
+        foreach (['None while it is off', 'None while it is asleep', 'None while the times cannot run', 'None'] as $words) {
             $this->assertStringContainsString("`{$words}`", $part);
         }
-        $this->assertStringContainsString("'None while it cannot be read'", $why);
-        $this->assertStringContainsString("'None while the times cannot run'", $why);
+        $this->assertStringContainsString("return said ? { words: 'None', tone: 'muted' } : { words: 'None while the times cannot run', tone: 'muted' }", $why);
         $this->assertStringContainsString("export const NEVER_WORDS = 'This time never comes, so it never runs.'", file_get_contents($sources.'trigger.ts'));
         $this->assertStringContainsString('`This time never comes, so it never runs.`', $part);
-        $this->assertStringContainsString('narrower than 1100 px', $part);
-        $this->assertStringContainsString('@min-[1100px]/times:block', file_get_contents($sources.'components/TimesOfFlows.vue'));
+        $list = file_get_contents($sources.'components/TimesOfFlows.vue');
+        foreach (['narrower than 1100 px' => '@min-[1100px]/times:flex', 'narrower than 900 px' => '@min-[900px]/times:block', 'from 640 px' => '@min-[640px]/times:grid-cols-2'] as $said => $drawn) {
+            $this->assertStringContainsString($said, $part);
+            $this->assertStringContainsString($drawn, $list);
+        }
     }
 
     public function test_the_dashboard_page_says_what_the_read_of_every_flows_times_answers()
@@ -5328,8 +5415,8 @@ class DocumentationTest extends TestCase
         // Fails without: what a record that cannot be written changes, and what the command does before the migration has run.
         $this->assertStringContainsString('A record that cannot be written is passed to Laravel\'s `report()`, and changes neither the lines nor the exit code.', $part);
         $this->assertStringContainsString('Until the migration `2026_12_12_000001_create_plexus_ticks` has run, the command records nothing and works as before', $part);
-        // Fails without: what ends the fault of an entry that cannot be read; a save refuses to switch one off.
-        $this->assertStringContainsString('not only the minutes it would have been due, until it is mended or deleted.', $schedules);
+        // Fails without: what ends the fault of an entry that cannot be read.
+        $this->assertStringContainsString('not only the minutes it would have been due, until it is mended, switched off or deleted.', $schedules);
         // Fails without: what stays unseen, with the note of a missed time, whose limits the record does not lift.
         $this->assertStringContainsString('A tick that starts and then fails is recorded like one that ends well.', $part);
         $this->assertStringContainsString('The page tells two such faults, the queue\'s and that of an entry that cannot be read.', $part);
@@ -5383,7 +5470,7 @@ class DocumentationTest extends TestCase
         $this->scheduled([$this->entry()], [], 'trigger.manual');
         $this->assertStringContainsString('"'.$this->getJson('/plexus/api/flows/decide')->json('trigger.asleep.0').'"', $new);
         $this->scheduled([], [], 'trigger.schedule');
-        DB::table('plexus_flows')->where('slug', 'decide')->update(['settings' => json_encode(['schedules' => [$this->entry(timezone: 'Mars/Olympus')]])]);
+        DB::table('plexus_flows')->where('slug', 'decide')->update(['settings' => json_encode(['schedules' => [$this->entry(timezone: 'Mars/Olympus', on: false)]])]);
         $this->assertStringContainsString('"'.$this->getJson('/plexus/api/flows/decide')->json('trigger.schedules.0.fault').'"', $new);
 
         // Fails without: the buttons of a flow's page that wait for the read after a write.

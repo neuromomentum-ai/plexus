@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { fits as holds } from './tables'
 
 // The Schedules page as it is read: the scheduler's sign, the times of every flow, the buttons and the form of one who
 // may set them. What the buttons write is schedules-setting.spec.ts's, on another demo. The demo's seed
@@ -13,10 +14,16 @@ const SLEEPS = 'Version 1 of this flow does not start at a schedule trigger, so 
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 
 /** From a phone to a very wide screen. */
-const WIDTHS = [375, 640, 768, 1024, 1280, 1920, 2560]
+const WIDTHS = [375, 640, 768, 1000, 1158, 1280, 1920, 2560]
 
-/** The narrowest window whose list is 1100 px wide, where every column and button of the table fits. */
-const TABLE_FROM = 1158
+/** The narrowest window whose list is 640 px wide, where two cards stand beside each other. */
+const TWO_FROM = 674
+
+/** The narrowest window whose list is 900 px wide, where the table fits with one button for what a row can do. */
+const TABLE_FROM = 948
+
+/** The narrowest window whose list is 1100 px wide, where the table fits with every button. */
+const BUTTONS_FROM = 1158
 
 type Time = { name: string; next: string | null; missed: string | null; last: unknown }
 type Read = { scheduler: { known: boolean; ran_at: string | null; now: string }; queue: string | null; can: { trigger: boolean }; flows: { slug: string; schedules: Time[] }[] }
@@ -111,7 +118,7 @@ test('the list holds the times of every flow in order, and no button for one who
   await expect(rows).toHaveCount(5)
   for (const [at, [flow, time, when, next, last]] of (
     [
-      ['Request sorter', /^poll\s*On$/, /^Every 15 minutes\s*UTC · \*\/15 \* \* \* \*\s*Its time of .+ came and started no run\.$/, /^\d+ \w+ \d{4}, \d\d:(00|15|30|45)$/, 'No run yet'],
+      ['Request sorter', /^poll\s*On$/, /^Every 15 minutes\s*UTC · \*\/15 \* \* \* \*\s*A time came and started no run: \d+ \w+ \d{4}, \d\d:(00|15|30|45)\.$/, /^\d+ \w+ \d{4}, \d\d:(00|15|30|45)$/, 'No run yet'],
       ['Daily news', /^morning\s*On$/, /^Every day at 07:00\s*Europe\/Vilnius · 0 7 \* \* \*$/, /^\d+ \w+ \d{4}, 07:00$/, /^Run 2061\s*Done\s*12 Dec, 07:00 · 0\.06 USD$/],
       ['Daily news', /^month-end\s*Off$/, /^On day 1 of every month at 07:00\s*Europe\/Vilnius · 0 7 1 \* \*$/, 'None while it is off', 'No run yet'],
       ['Fenced', /^monday-morning\s*Asleep$/, new RegExp(`^Every Monday at 08:00\\s*Europe/Vilnius · 0 8 \\* \\* 1\\s*${SLEEPS}$`), 'None while it is asleep', 'No run yet'],
@@ -161,19 +168,13 @@ for (const [words, title, change] of [
   })
 }
 
-/** Neither the page nor the list's box scrolls sideways, and every row's last column, or card, ends inside the list. */
+/** The list is drawn as the table or as the cards, and nothing in it ends beyond its edge or scrolls sideways. */
 async function fits(page: Page, asTable: boolean): Promise<void> {
   await expect(table(page)).toHaveCount(asTable ? 1 : 0)
-  expect(await sideways(page)).toBeLessThanOrEqual(0)
-  const list = asTable ? page.getByRole('region', { name: 'The times' }) : page.getByRole('list', { name: 'Times of every flow, the soonest first' })
-  const found = await list.evaluate((box) => ({
-    over: box.scrollWidth - box.clientWidth,
-    right: box.getBoundingClientRect().right,
-    ends: [...box.querySelectorAll('tr > :last-child, li')].map((one) => one.getBoundingClientRect().right),
-  }))
-  expect(found.over).toBeLessThanOrEqual(0)
-  expect(found.ends.length).toBeGreaterThanOrEqual(5)
-  expect(Math.max(...found.ends)).toBeLessThanOrEqual(found.right)
+  await expect(cards(page)).toHaveCount(asTable ? 0 : 5)
+  await holds(page, page.getByRole('region', { name: 'The times' }))
+  // A card beside another one can spill into it inside the list's own edge.
+  expect(await page.getByRole('region', { name: 'The times' }).locator('li:visible, td:visible').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent.trim().slice(0, 40)))).toEqual([])
 }
 
 /** The pill of `monday-morning` stands at the right of its name, on the same line. */
@@ -207,8 +208,8 @@ for (const width of [1280, 1440, 1920, 2560]) {
 }
 
 // Fails without: a long name broken inside its cell; the table would be wider than its list.
-for (const width of [375, TABLE_FROM - 1, TABLE_FROM]) {
-  test(`at ${width} px names of 64 letters, the longest timezone and a time of many days wrap where they stand`, async ({ page }) => {
+for (const width of [375, TWO_FROM, TABLE_FROM - 1, TABLE_FROM, BUTTONS_FROM - 1, BUTTONS_FROM]) {
+  test(`at ${width} px names of 64 letters, the longest timezone, a time of many days, a fault and a refused run wrap where they stand`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
     await changed(page, (read) => {
       withRun(read)
@@ -217,13 +218,17 @@ for (const width of [375, TABLE_FROM - 1, TABLE_FROM]) {
         flow.schedules.forEach((time) => Object.assign(time, {
           name: 'a'.repeat(64), cron: '0 7,9,11,13,15 * * 1,2,4,6', timezone: 'America/Argentina/ComodRivadavia',
           words: 'Every Monday, Tuesday, Thursday and Saturday at 07:00, 09:00, 11:00, 13:00 and 15:00',
+          fault: time.name === 'poll' ? 'This time cannot be read on this host, so it starts nothing: its timezone, America/Argentina/ComodRivadavia, is not one PHP lists here. Edit it or switch it off.' : null,
+          last: { id: 123456789, status: 'refused', failure: 'overlap', expired: false, at: '2026-12-12T07:00:00+02:00', cost_usd: null, called_model: false },
         }))
       }
     })
     await page.goto('/plexus/schedules')
     await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
 
-    await expect(page.getByRole('main').getByRole('button', { name: /^Switch off / })).toHaveCount(2)
+    const menus = width >= TABLE_FROM && width < BUTTONS_FROM
+    await expect(page.getByRole('main').getByRole('button', { name: /^Switch off / })).toHaveCount(menus ? 0 : 2)
+    await expect(page.getByRole('main').getByRole('button', { name: /^Actions for the time / })).toHaveCount(menus ? 3 : 0)
     await fits(page, width >= TABLE_FROM)
   })
 }
@@ -241,7 +246,6 @@ for (const width of WIDTHS) {
     await fits(page, width >= TABLE_FROM)
     // The head's brand keeps its height where the eight sections stand under it.
     expect((await page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
-    await expect(cards(page)).toHaveCount(width >= TABLE_FROM ? 0 : 5)
     // The button stands beside the heading, and under it at the width of a phone, where it is as wide as the page.
     const heading = (await page.getByRole('heading', { name: 'Schedules', level: 1 }).boundingBox())!
     const add = (await addOf(page).boundingBox())!
@@ -264,6 +268,70 @@ for (const width of WIDTHS) {
     await page.screenshot({ path: `test-results/schedules/page-${width}.png`, animations: 'disabled', fullPage: true })
   })
 }
+
+// Fails without: the two columns of cards from 640 px of the list, the cards of a row as high as each other with their buttons at the bottom, and the buttons of a single column as wide as the card and 44 px high.
+for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
+  const two = width >= TWO_FROM
+  test(`at ${width} px the cards stand ${two ? 'two beside each other, as high as each other, with the buttons of the table' : 'one under another, with buttons across the card'}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    await changed(page, withRun)
+    await page.goto('/plexus/schedules')
+    await expect(cards(page)).toHaveCount(5)
+
+    const drawn = await cards(page).evaluateAll((all) => all.map((card) => {
+      const { x, y, width, height, right, bottom } = card.getBoundingClientRect()
+      const buttons = [...card.querySelectorAll('button')].map((one) => one.getBoundingClientRect())
+
+      return { x, y, width, height, buttons: buttons.map((one) => one.height), sides: buttons.length === 0 ? [] : [buttons[0]!.left - x, right - buttons.at(-1)!.right], room: buttons.length === 0 ? null : bottom - buttons[0]!.bottom }
+    }))
+    const [first, second, third] = drawn as [typeof drawn[0], typeof drawn[0], typeof drawn[0]]
+
+    expect(drawn.map((card) => card.buttons)).toEqual([...Array(3).fill(Array(3).fill(two ? 32 : 44)), [], []])
+    expect(new Set([first.room, second.room, third.room]).size).toBe(1)
+    if (two) {
+      expect([second.y, second.height, third.x]).toEqual([first.y, first.height, first.x])
+      expect(second.x).toBeCloseTo(first.x + first.width + 14, 1)
+    } else {
+      expect(new Set(drawn.map((card) => card.x)).size).toBe(1)
+      expect(first.sides).toEqual([17, 17])
+    }
+  })
+}
+
+// Fails without: the dot held to the timezone, and the expression moved to the next line whole; and room between an expression with no words and its timezone.
+test('where the line breaks the dot stays with the timezone and the expression goes on whole in the next, and one with no words stands apart from its timezone', async ({ page }) => {
+  await changed(page, (read) => {
+    withRun(read)
+    read.flows.forEach((flow) => flow.schedules.filter((time) => time.name === 'poll').forEach((time) => Object.assign(time, { words: null })))
+  })
+  await page.goto('/plexus/schedules')
+  await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+
+  let broken = 0
+  for (const width of [375, 420, TWO_FROM, 700, 730, 768, 800, 850, TABLE_FROM, 1000]) {
+    await page.setViewportSize({ width, height: 1040 })
+    const lines = await page.getByRole('region', { name: 'The times' }).getByText('Europe/Vilnius').filter({ visible: true }).evaluateAll((all) => all.map((one) => {
+      const zone = document.createRange()
+      zone.setStart(one.firstChild!, 0)
+      zone.setEnd(one.firstChild!, 'Europe/Vilnius'.length)
+      const [dot, cron] = [...one.children].map((inner) => inner.getBoundingClientRect()) as [DOMRect, DOMRect]
+
+      return { dot: dot.top - [...zone.getClientRects()].at(-1)!.top, under: cron.top > dot.top + 10, high: cron.height }
+    }))
+    expect(lines).toHaveLength(3)
+    for (const line of lines) {
+      expect(Math.abs(line.dot), `the dot at ${width} px`).toBeLessThan(5)
+      expect(line.high, `the expression at ${width} px`).toBeLessThan(25)
+    }
+    broken += lines.filter((line) => line.under).length
+  }
+  expect(broken).toBeGreaterThan(0)
+
+  await page.setViewportSize({ width: 375, height: 1040 })
+  const poll = cards(page).filter({ hasText: 'poll' })
+  const expression = (await poll.getByText('*/15 * * * *', { exact: true }).boundingBox())!
+  expect((await poll.getByText('UTC', { exact: true }).boundingBox())!.x - expression.x - expression.width).toBeGreaterThan(5)
+})
 
 test('one who may set times has the buttons of each time that is awake, named by the time and its flow, and Add a time', async ({ page }) => {
   await changed(page, withRun)
@@ -319,6 +387,119 @@ test("the minute's read leaves the keyboard where it was when the row moves, and
   await expect(page.getByRole('region', { name: 'The times' })).toBeFocused()
 })
 
+const MORNING = 'Actions for the time morning of Daily news'
+const dots = (page: Page, name: string) => table(page).getByRole('button', { name, exact: true })
+
+// Fails without: the menu placed under its button with their right edges in one line, one menu at a time, and the focus given back to the button.
+test('the menu of a row stands under its button, is walked by the keyboard, and gives the focus back', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 1040 })
+  await changed(page, withRun)
+  await page.goto('/plexus/schedules')
+  const button = dots(page, MORNING)
+  const menu = page.getByRole('menu')
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+
+  await button.click()
+  await expect(menu).toHaveAccessibleName(MORNING)
+  await expect(menu.getByRole('menuitem')).toHaveText(['Edit', 'Switch off', 'Delete'])
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  const from = (await button.boundingBox())!
+  const to = (await menu.locator('..').boundingBox())!
+  expect(to.x + to.width).toBeCloseTo(from.x + from.width, 0)
+  expect(to.y).toBeCloseTo(from.y + from.height + 4, 0)
+  await scan(page)
+
+  await button.click()
+  await expect(menu).toHaveCount(0)
+  await expect(button).toBeFocused()
+
+  for (const key of ['Escape', 'Tab']) {
+    await page.keyboard.press('Enter')
+    await expect(menu.getByRole('menuitem', { name: 'Edit', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toBeFocused()
+    await page.keyboard.press(key)
+    await expect(menu).toHaveCount(0)
+    await expect(button).toBeFocused()
+  }
+
+  await button.click()
+  await dots(page, 'Actions for the time poll of Request sorter').click()
+  await expect(menu).toHaveCount(1)
+  await expect(menu).toHaveAccessibleName('Actions for the time poll of Request sorter')
+})
+
+// Fails without: the menu closed with its width, and the focus given to the list where its button is hidden.
+for (const width of [TABLE_FROM - 1, BUTTONS_FROM]) {
+  test(`a window that becomes ${width} px wide closes the menu of a row and leaves the focus in the list`, async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 1040 })
+    await page.goto('/plexus/schedules')
+    await dots(page, MORNING).click()
+    await expect(page.getByRole('menuitem').first()).toBeFocused()
+
+    await page.setViewportSize({ width, height: 1040 })
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'The times' })).toBeFocused()
+  })
+}
+
+// Fails without: the menu closed by a read that moves its row, or takes it away; it would stand by another time's.
+test("the minute's read closes the menu of a row that it moves, with the focus on the row's button, and of one that it takes away", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 1040 })
+  await page.clock.install()
+  let change: (read: Read) => void = () => {}
+  await changed(page, (read) => {
+    withRun(read)
+    change(read)
+  })
+  await page.goto('/plexus/schedules')
+  const button = dots(page, 'Actions for the time poll of Request sorter')
+  const menu = page.getByRole('menu')
+
+  await button.click()
+  await expect(menu).toHaveCount(1)
+  await page.clock.runFor(61_000)
+  await expect(menu).toHaveCount(1)
+
+  change = (read) => read.flows.forEach((flow) => flow.schedules.forEach((time) => {
+    if (time.name === 'poll') {
+      Object.assign(time, { missed: null, on: false, next: null })
+    }
+  }))
+  await page.clock.runFor(61_000)
+  await expect(menu).toHaveCount(0)
+  await expect(button).toBeFocused()
+
+  await button.click()
+  await expect(menu).toHaveCount(1)
+  change = (read) => { read.flows = read.flows.filter((flow) => flow.slug !== 'request-sorter') }
+  await page.clock.runFor(61_000)
+  await expect(menu).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'The times' })).toBeFocused()
+})
+
+// Fails without: the menu closed when what stands above the list changes its size, with no read and no resize; it would stand by another time's row.
+test('a sign that turns to a warning closes the menu of a row that it moves', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 1040 })
+  await page.clock.install()
+  await changed(page, (read) => {
+    withRun(read)
+    read.scheduler.ran_at = new Date(Date.parse(read.scheduler.now) - 170_000).toISOString()
+  })
+  await page.goto('/plexus/schedules')
+  await expect(page.getByText(/^The scheduler ran 2 minutes ago\.$/)).toBeVisible()
+  const button = dots(page, MORNING)
+  const before = (await button.boundingBox())!
+  await button.click()
+  await expect(page.getByRole('menu')).toHaveCount(1)
+
+  await page.clock.runFor(15_000)
+  await expect(page.getByText(/^The scheduler last ran 3 minutes ago/)).toBeVisible()
+  expect((await button.boundingBox())!.y).toBeGreaterThan(before.y + 10)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(button).toBeFocused()
+})
+
 for (const width of [375, 1280]) {
   test(`at ${width} px the form of a new time asks for the flow first and stands whole in the window`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
@@ -339,6 +520,9 @@ for (const width of [375, 1280]) {
 
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     expect(await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0)
+    for (const name of ['Save the time', 'Cancel']) {
+      expect((await dialog.getByRole('button', { name, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(38)
+    }
     const box = (await dialog.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(16)
     expect(box.x + box.width).toBeLessThanOrEqual(width - 16)

@@ -104,6 +104,13 @@ describe('ScheduleForm: the flow of a new time', () => {
     expect(root.querySelector(`[id="${select.getAttribute('aria-describedby')}"]`)?.textContent).toBe(NOTE)
   })
 
+  // Fails without: `roomy` given to the input, which has four rows elsewhere.
+  it('gives what the run is given three rows', async () => {
+    const { root } = await opened({ slug: 'daily-news', entry: null, flows: FLOWS, note: NOTE })
+
+    expect(field<HTMLTextAreaElement>(root, 'What the run is given').rows).toBe(3)
+  })
+
   // Fails without: the flow the form saves to following the choice; the address would stay the first flow's.
   it('says which flow is chosen, keeps what was typed, and saves to that flow from its times and its stamp', async () => {
     const { root, sent, form } = await opened({ slug: 'daily-news', entry: null, flows: FLOWS, note: NOTE })

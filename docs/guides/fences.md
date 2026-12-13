@@ -153,6 +153,7 @@ What a check should know:
 
 - It runs inside the save's transaction, and on the times' and the fences' writes while the flow's row is held for update: keep it quick, and make no call that waits on a network. An import's first ask, at its validation, is outside any transaction; only the ask at the flow's save is inside one.
 - A check that throws is not caught: its exception goes out of the save, and nothing is stored. A check that answers anything but an array of strings is an `\UnexpectedValueException` that says what it answered, and nothing is stored either. A check that refuses every save locks the flow's settings, its times and its fences too, in the browser and the console alike, until the check is changed.
+- A time that is off may hold a `timezone` or a `cron` that this host cannot read (see [Schedules](schedules.md)), and `new DateTimeZone()` throws for such a timezone. A check that reads the times should skip those whose `on` is false, or catch what is thrown. Those that are on have kept the package's own rules by the time a check is asked.
 - An import that makes a flow asks the check twice: in its validation, before anything is written, and again at the flow's save, so that a check that lets the first through and refuses the second still stops the import. An import that does not make the flow stores no settings and asks nothing.
 
 Where each path says it:

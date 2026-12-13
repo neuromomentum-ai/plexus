@@ -148,3 +148,68 @@ test("what another tab changed is not written over: a switch and a save made fro
   await expect(rowOf(page, 'morning').getByRole('cell').nth(2)).toContainText('Every day at 06:15')
   await expect(rowOf(page, 'month-end').getByText('Off', { exact: true })).toBeVisible()
 })
+
+// Fails without: the focus on "⋯" as an act of its menu begins, and "⋯" among the buttons a row gives the focus to: it would go to "Add a time".
+test('in a narrower table a time is switched, edited and deleted from the menu of its row, and the focus stays on its button', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 1040 })
+  await page.goto('/plexus/schedules')
+  const dots = button(page, 'Actions for the time month-end of Daily news')
+
+  /** Opens the menu by the keyboard and chooses the item that begins with the letter. */
+  const choose = async (letter: string): Promise<void> => {
+    await dots.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('menu', { name: 'Actions for the time month-end of Daily news', exact: true })).toBeVisible()
+    await page.keyboard.press(letter)
+    await page.keyboard.press('Enter')
+  }
+
+  for (const [was, word] of [['Off', 'on'], ['On', 'off']] as const) {
+    await expect(rowOf(page, 'month-end').getByText(was, { exact: true })).toBeVisible()
+    await choose('s')
+    await expect(said(page, `month-end of Daily news is ${word}.`)).toBeVisible()
+    await expect(dots).toBeFocused()
+  }
+
+  const form = page.getByRole('dialog', { name: 'A time of daily-news', exact: true })
+  await dots.click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dots).toBeFocused()
+  await dots.click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await form.getByLabel('At', { exact: true }).fill('05:30')
+  await form.getByRole('button', { name: 'Save the time' }).click()
+  await expect(said(page, 'month-end of Daily news is saved.')).toBeVisible()
+  await expect(rowOf(page, 'month-end').getByRole('cell').nth(2)).toContainText('On day 1 of every month at 05:30')
+  await expect(dots).toBeFocused()
+
+  const question = page.getByRole('dialog', { name: 'Delete the time month-end of Daily news?', exact: true })
+  await choose('d')
+  await question.getByRole('button', { name: 'Keep it' }).click()
+  await expect(dots).toBeFocused()
+  await choose('d')
+  await question.getByRole('button', { name: 'Delete the time', exact: true }).click()
+  await expect(said(page, 'month-end of Daily news is deleted.')).toBeVisible()
+  await expect(dots).toHaveCount(0)
+  await expect(addOf(page)).toBeFocused()
+})
+
+// Fails without: the list's own box counted as a focus that fell; the keyboard would be left on the list, away from the time.
+test('a window that crosses a width while a time is being switched gives the focus to the row once it is written', async ({ page }) => {
+  let letGo = (): void => {}
+  const held = new Promise<void>((resolve) => (letGo = resolve))
+  await page.route('**/plexus/api/flows/daily-news/schedules', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/plexus/schedules')
+  await button(page, 'Switch on the time month-end of Daily news').click()
+  await expect(addOf(page)).toHaveAttribute('aria-disabled', 'true')
+  await page.setViewportSize({ width: 1000, height: 1040 })
+  await expect(times(page)).toBeFocused()
+
+  letGo()
+  await expect(said(page, 'month-end of Daily news is on.')).toBeVisible()
+  await expect(button(page, 'Actions for the time month-end of Daily news')).toBeFocused()
+})

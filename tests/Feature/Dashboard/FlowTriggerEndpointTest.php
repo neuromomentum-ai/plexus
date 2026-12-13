@@ -313,8 +313,8 @@ class FlowTriggerEndpointTest extends TestCase
         $schedules = $this->trigger()['schedules'];
         $this->assertCount(3, $schedules);
 
-        $zone = 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.';
-        $cron = 'This time cannot be read on this host, so it starts nothing: its cron expression, 0 8 * *, cannot be read here. Edit it or delete it.';
+        $zone = 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.';
+        $cron = 'This time cannot be read on this host, so it starts nothing: its cron expression, 0 8 * *, cannot be read here. Edit it or switch it off.';
         $this->assertSame([$zone, null, 'Every Monday at 08:00'], [$schedules[0]['fault'], $schedules[0]['next'], $schedules[0]['words']]);
         $this->assertSame([$cron, null, null], [$schedules[1]['fault'], $schedules[1]['next'], $schedules[1]['words']]);
         $this->assertNull($schedules[2]['fault']);
@@ -330,7 +330,7 @@ class FlowTriggerEndpointTest extends TestCase
         $schedules = $this->trigger()['schedules'];
 
         $this->assertCount(2, $schedules);
-        $this->assertSame(['This time cannot be read on this host, so it starts nothing: its timezone, Europe/Vilniusx, is not one PHP lists here. Edit it or delete it.', null], [$schedules[0]['fault'], $schedules[0]['next']]);
+        $this->assertSame(['This time cannot be read on this host, so it starts nothing: its timezone, Europe/Vilniusx, is not one PHP lists here. Edit it or switch it off.', null], [$schedules[0]['fault'], $schedules[0]['next']]);
         $this->assertStringEndsWith('+00:00', $schedules[0]['last']['at']);
         $this->assertNull($schedules[1]['fault']);
         $this->assertNotNull($schedules[1]['next']);
@@ -349,8 +349,8 @@ class FlowTriggerEndpointTest extends TestCase
     {
         $this->scheduled([]);
 
-        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.', $this->faultOf('61 * * * *', 'Mars/Olympus'));
-        $this->assertSame('This time cannot be read on this host, so it starts nothing: its cron expression, 61 * * * *, cannot be read here. Edit it or delete it.', $this->faultOf('61 * * * *', 'Europe/Vilnius'));
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.', $this->faultOf('61 * * * *', 'Mars/Olympus'));
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its cron expression, 61 * * * *, cannot be read here. Edit it or switch it off.', $this->faultOf('61 * * * *', 'Europe/Vilnius'));
         $this->assertNull($this->faultOf('0 8 * * 1', 'Europe/Vilnius'));
     }
 
@@ -360,16 +360,16 @@ class FlowTriggerEndpointTest extends TestCase
         $this->scheduled([]);
 
         $zone = "Ma\0rs/\n\u{1b}[31m\u{202e}\u{2028}\u{2029}".str_repeat('ž', 300);
-        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars/[31m'.str_repeat('ž', 55).', is not one PHP lists here. Edit it or delete it.', $this->faultOf('0 8 * * 1', $zone));
-        $this->assertSame('This time cannot be read on this host, so it starts nothing: its cron expression, '.str_repeat('9', 64).', cannot be read here. Edit it or delete it.', $this->faultOf("\t".str_repeat('9', 300), 'UTC'));
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars/[31m'.str_repeat('ž', 55).', is not one PHP lists here. Edit it or switch it off.', $this->faultOf('0 8 * * 1', $zone));
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its cron expression, '.str_repeat('9', 64).', cannot be read here. Edit it or switch it off.', $this->faultOf("\t".str_repeat('9', 300), 'UTC'));
     }
 
     // Fails without: the sentences that quote nothing, for a value that is empty or that, as quoted, this host does read
     public function test_a_fault_quotes_no_value_that_is_empty_or_that_would_be_read_as_quoted(): void
     {
         $this->scheduled([]);
-        $zone = 'This time cannot be read on this host, so it starts nothing: it holds no timezone that can be read here. Edit it or delete it.';
-        $cron = 'This time cannot be read on this host, so it starts nothing: it holds no cron expression that can be read here. Edit it or delete it.';
+        $zone = 'This time cannot be read on this host, so it starts nothing: it holds no timezone that can be read here. Edit it or switch it off.';
+        $cron = 'This time cannot be read on this host, so it starts nothing: it holds no cron expression that can be read here. Edit it or switch it off.';
 
         foreach (['', "\0\n", 7, null, "Europe/Vilnius\0"] as $stored) {
             $this->assertSame($zone, $this->faultOf('0 8 * * 1', $stored), var_export($stored, true));
@@ -382,7 +382,7 @@ class FlowTriggerEndpointTest extends TestCase
     // Fails without: an unchanged value always quoted in TriggerResource::quoted(), and a changed one read as NextTimes reads it
     public function test_a_fault_quotes_an_expression_that_is_taken_and_cannot_be_counted(): void
     {
-        $sentence = 'This time cannot be read on this host, so it starts nothing: its cron expression, 0 22-2 * * *, cannot be read here. Edit it or delete it.';
+        $sentence = 'This time cannot be read on this host, so it starts nothing: its cron expression, 0 22-2 * * *, cannot be read here. Edit it or switch it off.';
 
         // An ordinary save stores it: the library refuses it only when its next date is counted.
         $this->scheduled([$this->entry(cron: '0 22-2 * * *')]);
@@ -391,7 +391,7 @@ class FlowTriggerEndpointTest extends TestCase
         $this->assertSame($sentence, $this->faultOf("0 22-2 * * *\0", 'UTC'), 'Cleaned, it still cannot be counted.');
 
         // Stored as it is quoted, it is quoted whatever a second reading says: the first one threw.
-        $fault = (new \ReflectionMethod(TriggerResource::class, 'fault'))->invoke($this->app->make(TriggerResource::class), ['cron' => '0 8 * * 1', 'timezone' => 'UTC']);
+        $fault = (new \ReflectionMethod(TriggerResource::class, 'fault'))->invoke($this->app->make(TriggerResource::class), ['cron' => '0 8 * * 1', 'timezone' => 'UTC', 'on' => true], true);
         $this->assertStringContainsString('its cron expression, 0 8 * * 1, cannot be read here', $fault);
     }
 
@@ -399,33 +399,34 @@ class FlowTriggerEndpointTest extends TestCase
     public function test_a_fault_quotes_a_timezone_unless_cleaning_made_it_one_that_is_read(): void
     {
         $this->scheduled([]);
-        $sentence = fn (string $zone) => "This time cannot be read on this host, so it starts nothing: its timezone, {$zone}, is not one PHP lists here. Edit it or delete it.";
+        $sentence = fn (string $zone) => "This time cannot be read on this host, so it starts nothing: its timezone, {$zone}, is not one PHP lists here. Edit it or switch it off.";
 
         $this->assertSame($sentence('Europe/Vilnius?'), $this->faultOf('0 8 * * 1', 'Europe/Vilnius?'));
         $this->assertSame($sentence('Mars/Olympus'), $this->faultOf('0 8 * * 1', "Mars/Olympus\0"));
         $this->assertStringContainsString('it holds no timezone that can be read here', $this->faultOf('0 8 * * 1', "Europe/\0Vilnius"));
     }
 
-    // Fails without: "Edit it or delete it." in TriggerResource::fault(); the save refuses a timezone PHP does not know, on or off
-    public function test_a_time_that_cannot_be_read_can_be_deleted_as_its_fault_says_and_not_switched_off(): void
+    // Fails without: a stored time that cannot be read let through switched off
+    public function test_a_time_that_cannot_be_read_is_switched_off_and_then_deleted(): void
     {
         Gate::define('triggerPlexus', fn (?Authenticatable $user) => true);
         $this->scheduled([]);
-        $this->assertStringEndsWith(' Edit it or delete it.', $this->faultOf('0 8 * * 1', 'Mars/Olympus'));
-        $stamp = $this->trigger()['stamp'];
-        $off = $this->entry(timezone: 'Mars/Olympus', on: false);
+        $this->assertStringEndsWith(' Edit it or switch it off.', $this->faultOf('0 8 * * 1', 'Mars/Olympus'));
 
-        $this->putJson('/plexus/api/flows/decide/schedules', ['schedules' => [$off], 'stamp' => $stamp])->assertUnprocessable();
-        $this->putJson('/plexus/api/flows/decide/schedules', ['schedules' => [], 'stamp' => $stamp])->assertOk();
+        $off = $this->entry(timezone: 'Mars/Olympus', on: false);
+        $this->putJson('/plexus/api/flows/decide/schedules', ['schedules' => [$off], 'stamp' => $this->trigger()['stamp']])->assertOk();
+        $this->assertStringEndsWith(' Edit it or delete it.', $this->trigger()['schedules'][0]['fault']);
+
+        $this->putJson('/plexus/api/flows/decide/schedules', ['schedules' => [], 'stamp' => $this->trigger()['stamp']])->assertOk();
         $this->assertSame([], $this->trigger()['schedules']);
     }
 
     // Fails without: mb_scrub() in TriggerResource::quoted(); preg_replace() answers null for text that is not UTF-8
     public function test_a_fault_of_a_value_that_is_not_utf_8_is_still_json(): void
     {
-        $fault = (new \ReflectionMethod(TriggerResource::class, 'fault'))->invoke($this->app->make(TriggerResource::class), ['cron' => '0 8 * * 1', 'timezone' => "Mars\xff/Olympus"]);
+        $fault = (new \ReflectionMethod(TriggerResource::class, 'fault'))->invoke($this->app->make(TriggerResource::class), ['cron' => '0 8 * * 1', 'timezone' => "Mars\xff/Olympus", 'on' => true], true);
 
-        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars?/Olympus, is not one PHP lists here. Edit it or delete it.', $fault);
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Mars?/Olympus, is not one PHP lists here. Edit it or switch it off.', $fault);
         $this->assertIsString(json_encode($fault));
     }
 
@@ -601,8 +602,8 @@ class FlowTriggerEndpointTest extends TestCase
         $schedules = $this->trigger()['schedules'];
         $this->assertSame([null, null], array_column($schedules, 'missed'));
         $this->assertSame([
-            'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.',
-            'This time cannot be read on this host, so it starts nothing: its cron expression, 0 7 * *, cannot be read here. Edit it or delete it.',
+            'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.',
+            'This time cannot be read on this host, so it starts nothing: its cron expression, 0 7 * *, cannot be read here. Edit it or switch it off.',
         ], array_column($schedules, 'fault'));
     }
 

@@ -68,7 +68,7 @@ final class TriggerResource
 
         return [
             'kind' => $kind,
-            'schedules' => $this->schedules($flow, $entries, $queued && $kind === Schedules::TRIGGER),
+            'schedules' => $this->schedules($flow, $entries, $kind === Schedules::TRIGGER, $queued),
             'asleep' => $this->timesAsleep($kind, $version?->number, min(1, count($entries))),
             'stamp' => self::stamp($flow),
         ];
@@ -150,24 +150,25 @@ final class TriggerResource
 
     /**
      * @param  list<array{name: string, cron: string, timezone: string, on: bool, input: mixed}>  $entries
-     * @param  bool  $awake  whether an entry that is on would run: the flow starts at a schedule and the queue plays it
+     * @param  bool  $awake  whether the flow starts at a schedule
+     * @param  bool  $queued  whether the queue plays a run elsewhere, without which no entry would run
      * @return list<array<string, mixed>>
      */
-    private function schedules(Flow $flow, array $entries, bool $awake): array
+    private function schedules(Flow $flow, array $entries, bool $awake, bool $queued): array
     {
         $since = [];
         $last = $this->lastRuns($flow, $entries, $since);
 
-        return array_map(function (array $entry) use ($flow, $last, $since, $awake) {
+        return array_map(function (array $entry) use ($flow, $last, $since, $awake, $queued) {
             $fault = null;
             $next = null;
-            $runs = $entry['on'] && $awake;
+            $runs = $entry['on'] && $awake && $queued;
             try {
                 $found = NextTimes::after($entry, now(), 1);
                 $next = $runs && $found !== [] ? $found[0]->format(self::FORMAT) : null;
             } catch (\Throwable) {
                 // A stored value is never trusted: a zone with a NUL byte throws a ValueError, which is no Exception.
-                $fault = $this->fault($entry);
+                $fault = $this->fault($entry, $awake);
             }
 
             return [
@@ -181,11 +182,11 @@ final class TriggerResource
     }
 
     /**
-     * Why an entry cannot be read here, its timezone tried first as the tick tries it.
+     * Why an entry cannot be read here, its timezone tried first as the tick tries it, and what to do with it.
      *
-     * @param  array{cron: string, timezone: string, ...}  $entry
+     * @param  array{cron: string, timezone: string, on: bool, ...}  $entry
      */
-    private function fault(array $entry): string
+    private function fault(array $entry, bool $awake): string
     {
         $zone = fn (string $value) => new \DateTimeZone($value);
         $cron = fn (string $value) => NextTimes::after(['cron' => $value, 'timezone' => 'UTC'], now());
@@ -198,7 +199,9 @@ final class TriggerResource
             $cause = $value === null ? 'it holds no cron expression that can be read here' : "its cron expression, {$value}, cannot be read here";
         }
 
-        return "This time cannot be read on this host, so it starts nothing: {$cause}. Edit it or delete it.";
+        $act = $entry['on'] && $awake ? 'switch it off' : 'delete it';
+
+        return "This time cannot be read on this host, so it starts nothing: {$cause}. Edit it or {$act}.";
     }
 
     private static function reads(\Closure $read, string $value): bool

@@ -93,7 +93,7 @@ describe('entryWords', () => {
   })
 
   it('says nothing of the next time of an entry with a fault, which the box says in its place', () => {
-    expect(entryWords(entry({ next: null, fault: 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.' })).next).toBeNull()
+    expect(entryWords(entry({ next: null, fault: 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.' })).next).toBeNull()
     expect(entryWords(entry({ on: false, next: null, fault: 'x' })).next).toBeNull()
   })
 })
@@ -295,7 +295,7 @@ describe('canvasLine of a host whose queue would play a run where nobody waits',
 })
 
 describe('canvasLine of entries with a fault, which do not run', () => {
-  const faulty = (name: string) => entry({ name, next: null, fault: 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or delete it.' })
+  const faulty = (name: string) => entry({ name, next: null, fault: 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here. Edit it or switch it off.' })
 
   it('takes the first entry that runs, and counts the one with a fault as not running', () => {
     expect(canvasLine(flow({ schedules: [faulty('far'), entry({ name: 'fine' })] }), 'trigger.schedule', 4)?.rest).toBe(', Europe/Vilnius, on\nand 1 more time, off.')

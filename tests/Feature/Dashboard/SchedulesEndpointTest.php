@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\Support\WithoutTicksMigration;
@@ -159,8 +160,30 @@ class SchedulesEndpointTest extends TestCase
 
         $this->assertSame(['nul', 'text', 'fine'], array_column($flows, 'slug'));
         $this->assertSame([1, 0, 1], array_map(fn (array $flow) => count($flow['schedules']), $flows));
-        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Europe/Vilniusx, is not one PHP lists here. Edit it or delete it.', $flows[0]['schedules'][0]['fault']);
+        $this->assertSame('This time cannot be read on this host, so it starts nothing: its timezone, Europe/Vilniusx, is not one PHP lists here. Edit it or switch it off.', $flows[0]['schedules'][0]['fault']);
         $this->assertSame([null, true], [$flows[2]['schedules'][0]['fault'], $flows[2]['schedules'][0]['next'] !== null]);
+    }
+
+    // Fails without: the ending of TriggerResource::fault() told by the time's switch and the flow's trigger, the queue left out
+    public function test_the_fault_of_a_time_says_to_switch_it_off_only_where_it_is_on_in_a_flow_that_is_awake(): void
+    {
+        $fault = function (bool $on, string $trigger = 'trigger.schedule', bool $active = true, string $queue = 'database'): string {
+            $this->scheduled([], trigger: $trigger, slug: $slug = 'flow-'.Flow::query()->count());
+            DB::table('plexus_flows')->where('slug', $slug)->update(['settings' => json_encode(['schedules' => [$this->entry(timezone: 'Mars/Olympus', on: $on)]])] + ($active ? [] : ['active_version_id' => null]));
+            config(['plexus.queue.connection' => $queue]);
+
+            $listed = array_column($this->schedules()['flows'], 'schedules', 'slug')[$slug][0]['fault'];
+            $this->assertSame($this->getJson("/plexus/api/flows/{$slug}")->assertOk()->json('trigger.schedules.0.fault'), $listed, 'The two pages say the same.');
+
+            return $listed;
+        };
+        $cause = 'This time cannot be read on this host, so it starts nothing: its timezone, Mars/Olympus, is not one PHP lists here.';
+
+        $this->assertSame("{$cause} Edit it or switch it off.", $fault(true));
+        $this->assertSame("{$cause} Edit it or switch it off.", $fault(true, queue: 'sync'));
+        $this->assertSame("{$cause} Edit it or delete it.", $fault(false));
+        $this->assertSame("{$cause} Edit it or delete it.", $fault(true, 'trigger.manual'));
+        $this->assertSame("{$cause} Edit it or delete it.", $fault(true, active: false));
     }
 
     // Fails without: the times asked beside the trigger; a flow with no known trigger would not be listed

@@ -6,6 +6,26 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+The Schedules page keeps its table in a narrower window and says more plainly what is wrong with a time, and a time that this host cannot read can be switched off.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. There is no migration.
+
+### Changed
+
+- A time that this host cannot read can now be switched off, on the Schedules page and on its flow's page. Until now you could only edit or delete it. The setting `schedules` also takes a `timezone` or a `cron` that cannot be read while the time is off, from `plexus:settings` and from a flow file too. Switching it on is refused until both keep the setting's rules. While two times of one flow are on and break those rules, the dashboard can change neither, and only `plexus:settings` can. Plexus 0.4.2 and older refuse settings and a flow file that hold a time they cannot read, even one that is off. If your application checks the settings itself, its check may now be given such a time, and `new DateTimeZone()` throws for a timezone PHP does not know: see [A host's check](docs/guides/fences.md#a-hosts-check).
+- In a window of about 950 to 1160 px the times on the Schedules page stay in a table, with the three buttons of each time in a menu behind one, "⋯". They used to turn into cards there.
+- In a window of about 675 to 950 px the cards stand two beside each other. A card now always shows the time's cron expression.
+- The Schedules page has clearer words. A missed time reads "A time came and started no run: 12 Dec 2026, 20:30." The reason a last run failed or was refused follows the run's date. A time that is on and cannot be read says only "None" for its next time, since the reason stands beside it. A line under the list says how it is ordered.
+- On both pages, the sentence of a time that is on and cannot be read now ends "Edit it or switch it off." When the time is off or asleep it still ends "Edit it or delete it."
+- The dashboard says "its budget was spent" of a run that a budget refused, on every page that gives the reason. It used to say "the budget".
+- The form of a time, on the Schedules page and on a flow's page, has larger fields and text, and "Save the time" is a red button.
+
+### Fixed
+
+- Switching a time off in the dashboard no longer changes the numbers in its input. A whole number above 2^53 was rounded, and `1.0` was stored as `1`.
+- On the Schedules page, when the window's width changed enough to turn the table into cards or back while a time was being switched on or off, the keyboard focus was left on the list. It now goes back to that time.
+- In WebKit, the engine Safari uses, the next Tab skipped a list when a wider window had turned its rows into a table while the keyboard focus was in them. It now goes into the table.
+
 ## [0.4.2] - 2026-12-13
 
 The dashboard fits a phone. Its sections fold into a menu, and the lists that had to be scrolled sideways are shown as rows.

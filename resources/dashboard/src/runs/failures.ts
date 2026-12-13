@@ -8,7 +8,7 @@ const WORDS: Readonly<Record<string, string>> = Object.freeze({
   queue: 'the queue did not take it',
   expired: 'it waited too long on the queue',
   rate: 'a limit of runs',
-  budget: 'the budget',
+  budget: 'its budget was spent',
   resting: "the provider's rest",
   unpriced: 'a model with no price',
   overlap: 'the run before it had not ended',

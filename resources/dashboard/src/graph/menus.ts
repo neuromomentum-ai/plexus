@@ -26,7 +26,7 @@ export interface MenuItem<A extends string> {
   group: number
 }
 
-const item = <A extends string>(action: A, words: string, group: number, over: Partial<MenuItem<A>> = {}): MenuItem<A> => ({
+export const item = <A extends string>(action: A, words: string, group: number, over: Partial<MenuItem<A>> = {}): MenuItem<A> => ({
   action,
   words,
   key: null,

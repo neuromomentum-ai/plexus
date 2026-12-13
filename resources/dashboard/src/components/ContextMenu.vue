@@ -7,8 +7,11 @@ import { firstActive, menuPlace, menuStep, type CloseHow, type MenuItem } from '
  * stand inside the window. The focus goes to the first item that can act, or to the first field of the `#before` slot,
  * which stands outside the `menu` role since a menu may not hold a field.
  */
-/** `toggle`: the button that opened the menu, a press on which is not outside it: its own click closes the menu. */
-const props = defineProps<{ name: string; items: MenuItem<string>[]; at: { x: number; y: number }; roomy?: boolean; toggle?: HTMLElement | null }>()
+/**
+ * `toggle`: the button that opened the menu, a press on which is not outside it: its own click closes the menu.
+ * `toLeft`: the menu's right edge stands at `at`, in place of its left.
+ */
+const props = defineProps<{ name: string; items: MenuItem<string>[]; at: { x: number; y: number }; roomy?: boolean; toLeft?: boolean; toggle?: HTMLElement | null }>()
 const emit = defineEmits<{ choose: [action: string]; close: [how: CloseHow] }>()
 
 const ids = useId()
@@ -28,7 +31,8 @@ function placed(): void {
   }
 
   const root = document.documentElement
-  place.value = menuPlace(props.at, { width: element.offsetWidth, height: element.offsetHeight }, { width: root.clientWidth, height: root.clientHeight })
+  const at = { x: props.toLeft ? props.at.x - element.offsetWidth : props.at.x, y: props.at.y }
+  place.value = menuPlace(at, { width: element.offsetWidth, height: element.offsetHeight }, { width: root.clientWidth, height: root.clientHeight })
 }
 
 /** The items as drawn, in the order of `items`. */

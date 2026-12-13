@@ -425,13 +425,17 @@ async function boxOn(page: Page, path: string, role: 'group' | 'region', name: s
   return box
 }
 
-/** `rows` and `table` give what holds the focus in each drawing: the table's is the rows' where it is not given. */
+/**
+ * `rows` and `table` give what holds the focus in each drawing: the table's is the rows' where it is not given. `kept`:
+ * the width only lays one drawing out anew, so what holds the focus keeps it.
+ */
 interface Crossed {
   list: string
   widths: [number, number]
   opened: (page: Page) => Promise<Locator>
   rows?: (box: Locator) => Locator
   table?: (box: Locator) => Locator
+  kept?: true
 }
 
 const CROSSED: Crossed[] = [
@@ -469,10 +473,25 @@ const CROSSED: Crossed[] = [
     rows: (box) => box.getByRole('button', { name: 'Edit demo-model', exact: true }),
   },
   {
-    list: 'the times of every flow',
-    widths: [1157, 1158],
+    list: 'the times of every flow, whose cards become two beside each other',
+    widths: [673, 674],
     opened: (page) => boxOn(page, 'schedules', 'region', 'The times'),
     rows: (box) => box.getByRole('button', { name: /^Edit the time / }).first(),
+    kept: true,
+  },
+  {
+    list: 'the times of every flow, whose cards become a table',
+    widths: [947, 948],
+    opened: (page) => boxOn(page, 'schedules', 'region', 'The times'),
+    rows: (box) => box.getByRole('button', { name: /^Edit the time / }).first(),
+    table: (box) => box.getByRole('button', { name: /^Actions for the time / }).first(),
+  },
+  {
+    list: "the times of every flow, whose rows' menus become buttons",
+    widths: [1157, 1158],
+    opened: (page) => boxOn(page, 'schedules', 'region', 'The times'),
+    rows: (box) => box.getByRole('button', { name: /^Actions for the time / }).first(),
+    table: (box) => box.getByRole('button', { name: /^Edit the time / }).first(),
   },
   {
     list: "a flow's conversations",
@@ -489,7 +508,7 @@ const CROSSED: Crossed[] = [
 ]
 
 // Fails without: the focus handed to the box of both drawings when the width hides the one that holds it: the focus falls to the page, and the next Tab leaves the list.
-for (const { list, widths: [narrow, wide], opened, rows, table = rows } of CROSSED) {
+for (const { list, widths: [narrow, wide], opened, rows, table = rows, kept } of CROSSED) {
   test(`a window that crosses the width leaves the focus in the box of ${list}`, async ({ page }) => {
     await page.setViewportSize({ width: narrow, height: 900 })
     const box = await opened(page)
@@ -497,13 +516,13 @@ for (const { list, widths: [narrow, wide], opened, rows, table = rows } of CROSS
     if (rows !== undefined) {
       await rows(box).focus()
       await page.setViewportSize({ width: wide, height: 900 })
-      await expect(box).toBeFocused()
+      await expect(kept ? rows(box) : box).toBeFocused()
     }
 
     await page.setViewportSize({ width: wide, height: 900 })
     await table!(box).focus()
     await page.setViewportSize({ width: narrow, height: 900 })
-    await expect(box).toBeFocused()
+    await expect(kept ? table!(box) : box).toBeFocused()
   })
 }
 

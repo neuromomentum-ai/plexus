@@ -1,6 +1,8 @@
 import { wallClock } from '../format'
+import { failureWords } from '../runs/failures'
+import { RUN_STATUS } from '../runs/names'
 import { NEVER_WORDS } from '../trigger'
-import type { ScheduleEntry, SchedulesFlow, SchedulesRead } from '../types'
+import type { ScheduleEntry, ScheduleLast, SchedulesFlow, SchedulesRead } from '../types'
 
 /** After this long without a tick the scheduler is called late. */
 export const LATE_MS = 180_000
@@ -118,32 +120,44 @@ export function rowsOf(flows: SchedulesFlow[], plays: boolean): Row[] {
   })
 }
 
-/** What a row says of its next time: the time by the clock of its own zone, or why there is none. */
-export function rowNextWords({ entry, state }: Row, plays: boolean): { words: string; tone: 'plain' | 'muted' | 'warn' } {
+/**
+ * What a row says of its next time: the time by the clock of its own zone, or why there is none. `None` alone where the
+ * fault beside it says why, or the scheduler's sign does: `said`, of a queue that plays no time.
+ */
+export function rowNextWords({ entry, state }: Row, plays: boolean, said: boolean): { words: string; tone: 'plain' | 'muted' | 'warn' } {
   if (state !== 'on') {
     return { words: `None while it is ${state}`, tone: 'muted' }
   }
 
   if (entry.fault !== null) {
-    return { words: 'None while it cannot be read', tone: 'muted' }
+    return { words: 'None', tone: 'muted' }
   }
 
   if (entry.next !== null) {
     return { words: wallClock(entry.next), tone: 'plain' }
   }
 
-  return plays ? { words: NEVER_WORDS, tone: 'warn' } : { words: 'None while the times cannot run', tone: 'muted' }
+  if (plays) {
+    return { words: NEVER_WORDS, tone: 'warn' }
+  }
+
+  return said ? { words: 'None', tone: 'muted' } : { words: 'None while the times cannot run', tone: 'muted' }
 }
 
 /** What a row says of a time that came and started no run; no cause, as the sign above may say the scheduler runs. */
 export function rowMissedWords({ missed }: Pick<ScheduleEntry, 'missed'>): string | null {
   const at = wallClock(missed ?? null)
 
-  return at === '' ? null : `Its time of ${at} came and started no run.`
+  return at === '' ? null : `A time came and started no run: ${at}.`
 }
 
 /** When a last run was asked for, by the clock of its time's own zone and without the year: `12 Dec, 07:00`. */
 export const lastAt = (at: string | null): string => wallClock(at).replace(/ \d{4},/, ',')
+
+/** Why a last run failed or was refused; nothing of any other, nor of one that reads expired, whose status says it. */
+export function lastReason({ status, failure, expired }: ScheduleLast): string {
+  return !expired && (status === RUN_STATUS.failed || status === RUN_STATUS.refused) ? failureWords(failure) : ''
+}
 
 /** `5 times in 4 flows: 3 on, 1 off, 1 asleep.`; a part with no count is left out. */
 export function countsWords(rows: Row[]): string {
@@ -157,6 +171,13 @@ export function countsWords(rows: Row[]): string {
     .map(([state, count]) => `${count} ${state}`)
 
   return `${plural(rows.length, 'time')} in ${plural(new Set(rows.map((row) => row.flow.slug)).size, 'flow')}: ${parts.join(', ')}.`
+}
+
+/** The line under the counts: the order of the list, and to one who `may` set times what a change made here does. */
+export function noteWords(may: boolean): string {
+  const order = 'Times that need you stand first, then the soonest.'
+
+  return may ? `${order} A change made here works at once, with no new version.` : order
 }
 
 /** What each flow is called, by its slug: its name, and its slug too when another of these flows has the same name. */

@@ -12,7 +12,7 @@ import { usePoll, useTicker } from '../poll'
 import { QUIET_READ_LIMIT_MS, useResource } from '../resource'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
 import { useHeld } from '../schedules/held'
-import { countsWords, labelsOf, notOfferedWords, offered, REREAD_MS, rowsOf, signOf, unread, wasRead } from '../schedules/page'
+import { countsWords, labelsOf, noteWords, notOfferedWords, offered, REREAD_MS, rowsOf, signOf, unread, wasRead } from '../schedules/page'
 import { type Entry, entriesOf, TIME } from '../schedules/write'
 import type { SchedulesFlow, SchedulesRead } from '../types'
 
@@ -196,6 +196,9 @@ const alertBox = ref<HTMLElement | null>(null)
 /** The focus has fallen out of the page with the element that held it. */
 const dropped = (): boolean => document.activeElement === null || document.activeElement === document.body
 
+/** The list has the focus since a width hid what was pressed, not since the reader pressed the list. */
+const handed = (): boolean => times.value?.holdsFocus() === true && pressed?.getClientRects().length === 0
+
 function focusList(): void {
   if (times.value?.focusList() !== true) {
     void focusHeading()
@@ -203,8 +206,8 @@ function focusList(): void {
 }
 
 /**
- * After a write the focus goes to the refusal, or to the time's row, or to "Add a time" when the row is gone, or to the
- * heading; unless the reader has gone on. A dialog closed with nothing written only puts back a focus that fell.
+ * After a write the focus goes to the refusal, or the time's row, or "Add a time" when the row is gone, or the heading,
+ * unless the reader has gone on. A dialog closed with nothing written only puts back a focus that fell.
  */
 async function land(): Promise<void> {
   await nextTick()
@@ -216,7 +219,7 @@ async function land(): Promise<void> {
   const time = written
   written = null
 
-  if (!dropped() && document.activeElement !== pressed) {
+  if (!dropped() && document.activeElement !== pressed && !handed()) {
     return
   }
 
@@ -288,11 +291,14 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
     <StaleLine :state="state" :failed-at="quietFailedAt" :read-at="readAt" />
     <SchedulerSign v-if="sign" :sign="sign" />
 
-    <TimesOfFlows v-if="rows.length > 0" ref="times" :rows="rows" :labels="labels" :may="may" :busy="busy" :plays="plays" @edit="editTime" @switch="flip" @remove="askToDelete" />
+    <TimesOfFlows v-if="rows.length > 0" ref="times" :rows="rows" :labels="labels" :may="may" :busy="busy" :plays="plays" :said="sign?.kind === 'queue'" @edit="editTime" @switch="flip" @remove="askToDelete" />
     <p v-for="flow in lost" :key="flow.slug" class="m-0 text-warn-ink [overflow-wrap:anywhere]">
       The times of <RouterLink :to="`/flows/${flow.slug}/versions`" class="font-medium text-ink underline">{{ nameOf(flow.slug) }}</RouterLink> could not be read.
     </p>
-    <p v-if="rows.length > 0" class="m-0 text-muted">{{ countsWords(rows) }}</p>
+    <div v-if="rows.length > 0" class="flex flex-col gap-1.5 text-muted">
+      <p class="m-0">{{ countsWords(rows) }}</p>
+      <p class="m-0">{{ noteWords(may) }}</p>
+    </div>
 
     <div v-if="empty === 'no time'" class="flex flex-col items-start gap-2.5 rounded-xl border border-line bg-surface p-5">
       <p class="m-0 font-semibold">No flow has a time yet.</p>

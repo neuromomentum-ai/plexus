@@ -159,7 +159,7 @@ const refusal = { status: 'refused', failure: 'budget', output: { text: 'Closed 
 test('a stored refusal with no words says that none were given', async ({ page }) => {
   await opened(page, { ...refusal, output: null, answered: null })
 
-  await expect(page.getByRole('heading', { name: 'Refused: the budget (budget)' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Refused: its budget was spent (budget)' })).toBeVisible()
   await expect(page.getByText('No words were given for this refusal.')).toBeVisible()
   await expect(answered(page)).toHaveCount(0)
 })
@@ -304,7 +304,7 @@ test('a step chosen on the page of a run that runs is still the one chosen when 
 test('a run a schedule asked for that was refused says when it was asked for, under the refusal', async ({ page }) => {
   await opened(page, { ...refusal, triggered_by: 'schedule', caller: 'schedule:month-end', queued_at: '2026-12-01T07:00:00+00:00' })
 
-  await expect(page.getByRole('heading', { name: 'Refused: the budget (budget)' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Refused: its budget was spent (budget)' })).toBeVisible()
   await expect(page.getByText('Asked for on 1 Dec 2026, 07:00 UTC by the schedule month-end. No model was called and nothing was paid.')).toBeVisible()
 })
 
@@ -373,7 +373,7 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
         await expect(queued.getByText('not known yet')).toBeAttached()
         const refused = rows.nth(2)
         await expect(refused.getByText('Refused', { exact: true })).toBeVisible()
-        await expect(refused.getByText('the budget', { exact: true })).toBeVisible()
+        await expect(refused.getByText('its budget was spent', { exact: true })).toBeVisible()
         await expect(refused.getByRole('cell', { name: 'schedule', exact: true })).toBeVisible()
         await expect(rows.nth(3).getByText(/^(Queued|Refused)$/)).toHaveCount(0)
       },
@@ -400,12 +400,12 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     'the page of a refused run',
     async (page) => {
       await opened(page, refusal)
-      await expect(page.getByRole('heading', { name: 'Refused: the budget (budget)' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Refused: its budget was spent (budget)' })).toBeVisible()
     },
     {
       title: 'a stored refusal says why, and what was said to the one who asked',
       says: async (page) => {
-        const heading = page.getByRole('heading', { name: 'Refused: the budget (budget)' })
+        const heading = page.getByRole('heading', { name: 'Refused: its budget was spent (budget)' })
         await expect(heading).toBeVisible()
         await expect(page.getByText('Closed for today.').last()).toBeVisible()
         await expect(answered(page)).toHaveCount(0)

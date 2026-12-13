@@ -47,9 +47,9 @@ final class ScheduleWriting
                     return [422, ['message' => self::NO_OBJECT]];
                 }
             }
-            $schedules = self::keep($schedules, $stored);
+            [$schedules, $known] = self::keep($schedules, $stored);
 
-            $problems = self::problems($schedules);
+            $problems = self::problems($schedules, $known);
             if ($problems !== []) {
                 return [422, ['message' => self::UNSOUND, 'problems' => (object) $problems]];
             }
@@ -71,19 +71,21 @@ final class ScheduleWriting
     }
 
     /**
-     * The list sent, each entry equal to a stored one as the page was given it ({@see TriggerResource::asRead()})
-     * replaced by that stored entry: JavaScript rounds a whole number above 2^53 and puts an object's integer-like
-     * keys first, so an untouched entry may come back different. A stored entry stands for at most one.
+     * The list sent, each entry equal to a stored one as the page was given it ({@see TriggerResource::asRead()}) put
+     * back as stored, and the input of one only switched off, since JavaScript rounds big numbers and moves
+     * integer-like keys; and the places of both. A stored entry stands for at most one.
      *
      * @param  list<array<mixed>>  $stored
+     * @return array{0: mixed, 1: list<int>}
      */
-    private static function keep(mixed $schedules, array $stored): mixed
+    private static function keep(mixed $schedules, array $stored): array
     {
         if (! is_array($schedules) || ! array_is_list($schedules)) {
-            return $schedules;
+            return [$schedules, []];
         }
 
         $read = array_map(fn (array $entry) => self::canonical(TriggerResource::asRead($entry)), $stored);
+        $known = [];
         foreach ($schedules as $index => $entry) {
             if (! is_array($entry)) {
                 continue;
@@ -91,11 +93,19 @@ final class ScheduleWriting
             $at = array_search(self::canonical($entry), $read, true);
             if ($at !== false) {
                 $schedules[$index] = $stored[$at];
+            } elseif (($entry['on'] ?? null) === false) {
+                $at = array_search(self::canonical(['on' => true] + $entry), $read, true);
+                if ($at !== false) {
+                    $schedules[$index]['input'] = $stored[$at]['input'] ?? null;
+                }
+            }
+            if ($at !== false) {
+                $known[] = $index;
                 unset($read[$at]);
             }
         }
 
-        return $schedules;
+        return [$schedules, $known];
     }
 
     /**
@@ -120,13 +130,23 @@ final class ScheduleWriting
     }
 
     /**
-     * What is wrong with a list, by place and field as the library's documents' problems are: `{i: {field: [sentence]}}`,
-     * a list-level sentence under `schedules`, each sentence whole.
+     * What is wrong with a list, by place and field: `{i: {field: [sentence]}}`, a list-level sentence under
+     * `schedules`, each sentence whole. A time that is off is asked what one that is on is, save at the $known places,
+     * where it is stored so.
      *
+     * @param  list<int>  $known
      * @return array<int|string, array<string, list<string>>>
      */
-    public static function problems(mixed $schedules): array
+    public static function problems(mixed $schedules, array $known = []): array
     {
+        if (is_array($schedules)) {
+            foreach ($schedules as $index => $entry) {
+                if (is_array($entry) && ($entry['on'] ?? null) === false && ! in_array($index, $known, true)) {
+                    $schedules[$index]['on'] = true;
+                }
+            }
+        }
+
         $grouped = [];
         foreach (Settings::problems(['schedules' => $schedules]) as $sentence) {
             if (preg_match('/\Asettings\.schedules\.(\d+)( must be an object\z|\.)/', $sentence, $found) !== 1) {

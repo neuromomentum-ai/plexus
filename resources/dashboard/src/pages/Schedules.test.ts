@@ -125,11 +125,38 @@ describe('Schedules', () => {
     expect(root.querySelectorAll('tbody tr')).toHaveLength(1)
   })
 
-  it("says the queue's sentence, and gives no next time a reason of its own", async () => {
+  it("says the queue's sentence, and beside it only that there is no next time", async () => {
     await opened(read({ queue: QUEUE, flows: [flow('daily-news', 'Daily news', [entry('morning', { next: null })])] }))
 
     expect(said()).toContain(QUEUE)
-    expect(said()).toContain('None while the times cannot run')
+    expect(root.querySelector('tbody td:nth-child(4)')?.textContent?.trim()).toBe('None')
+  })
+
+  // Fails without: the sign asked whether it says the queue's sentence; nothing on the page would say why there is no next time.
+  it.each([
+    ['cannot tell when the scheduler ran', { known: false, ran_at: null }],
+    ['says that it never ran', { known: true, ran_at: null }],
+    ['says that it is late', { known: true, ran_at: '2026-12-12T17:00:00+00:00' }],
+  ])('says in the row that the times cannot run when the sign %s', async (_, scheduler) => {
+    await opened(read({ scheduler: { ...scheduler, now: '2026-12-12T18:00:40+00:00' }, queue: QUEUE, flows: [flow('daily-news', 'Daily news', [entry('morning', { next: null })])] }))
+
+    expect(said()).not.toContain(QUEUE)
+    expect(root.querySelector('tbody td:nth-child(4)')?.textContent?.trim()).toBe('None while the times cannot run')
+  })
+
+  // Fails without: the line under the counts, its second sentence kept to one who may set times, and none where no time is listed.
+  it('says under the counts how the list is ordered, and to one who may set times that a change works at once', async () => {
+    const order = 'Times that need you stand first, then the soonest.'
+    const under = () => [...root.querySelectorAll('p')].map((p) => p.textContent ?? '').filter((line) => line.startsWith('Times that need you'))
+
+    await opened(read())
+    expect(under()).toEqual([`${order} A change made here works at once, with no new version.`])
+
+    for (const [answer, lines] of [[read({ can: { trigger: false } }), [order]], [read({ flows: [flow('stock-check', 'Stock check', [])] }), []]] as const) {
+      app?.unmount()
+      await opened(answer)
+      expect(under()).toEqual(lines)
+    }
   })
 
   it('says under the list which flows could not be read, each a link to its own page', async () => {
@@ -542,6 +569,24 @@ describe('Schedules: a switch', () => {
 
     expect(said()).toContain('morning of Daily news is off.')
     expect(document.activeElement).toBe(link)
+  })
+
+  // Fails without: the list's own box counted as a focus that fell: it takes it when a width hides the button that was pressed.
+  // Fails without: the button asked whether it is still drawn; a press on the list's words gives the list the focus too.
+  it.each([
+    ['goes to the row when the list itself has the focus, for a width hid the button that was pressed', [], 'Edit the time morning of Daily news'],
+    ['stays on the list when the reader pressed its words, with the button still there', [new DOMRect(0, 0, 80, 32)], 'The times'],
+  ])('%s', async (_, drawn, to) => {
+    await opened(all())
+    buttonOf('Switch off the time morning of Daily news').getClientRects = () => drawn as unknown as DOMRectList
+    let wrote: (body: unknown) => void = () => {}
+    put.mockReturnValueOnce(new Promise((resolve) => (wrote = resolve)))
+    await press('Switch off the time morning of Daily news')
+    root.querySelector<HTMLElement>('section[aria-label="The times"]')!.focus()
+    wrote({})
+    await settled()
+
+    expect(focused()).toBe(to)
   })
 })
 

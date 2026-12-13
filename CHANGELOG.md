@@ -15,6 +15,10 @@ After updating, run `php artisan plexus:install` to copy the dashboard's new fil
 - Under 768 px the dashboard's head is one row: the brand, the count of the runs that wait for a person and a "Menu" button that opens the sections. If you name a way back (`back` in `config/plexus.php`), it is the last row of the open menu.
 - In a narrow window these are rows in place of a table scrolled sideways: the runs (under 1280 px), the evaluations, a flow's latest runs, the comparison of two versions (all under 768 px) and an evaluation's gate (where its box is too narrow for the table). Nothing a table says is left out.
 
+### Fixed
+
+- In the models on the Settings page, the times on the Schedules page, a flow's conversations and a flow's cases, the keyboard focus was lost when the window's width changed enough to turn the table into rows or back. The list now takes the focus.
+
 ## [0.4.1] - 2026-12-13
 
 The dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.

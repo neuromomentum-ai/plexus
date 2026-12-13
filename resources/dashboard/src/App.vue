@@ -56,6 +56,21 @@ function handFocus(): void {
 
 watch(open, handFocus)
 
+/** Where the width hides the closed panel or the button's row, with what held the focus there, the other of the two takes it. */
+function handOver({ target, relatedTarget }: FocusEvent): void {
+  if (relatedTarget !== null) {
+    return
+  }
+
+  if (panel.value?.contains(target as Node)) {
+    if (!open.value) {
+      menuButton.value?.focus({ preventScroll: true })
+    }
+  } else if ((target as Element).getClientRects().length === 0) {
+    panel.value?.querySelector('a')?.focus({ preventScroll: true })
+  }
+}
+
 /**
  * Closes the menu at the press of a link that the router takes: one with Ctrl or Cmd opens a tab and leaves the menu as it is.
  * A link of the menu gives the button for the focus: Safari gives a pressed link none, so there is none to hand on.
@@ -100,7 +115,7 @@ const pillClass =
 <template>
   <div class="flex min-h-screen flex-col bg-ground text-ink" :class="{ 'lg:h-dvh lg:min-h-0': full }">
     <!-- The header's content stands in the page's frame, with its gutter, so the brand lines up with the page. -->
-    <header class="head-menu flex-none border-b border-line bg-surface" :class="{ 'is-open': open }" @keydown="onKeydown($event, menuButton)">
+    <header class="head-menu flex-none border-b border-line bg-surface" :class="{ 'is-open': open }" @keydown="onKeydown($event, menuButton)" @focusout="handOver">
       <!-- Under 768 px the brand and the button share a row, and the sections unfold beneath it; wider, all stand in one. -->
       <div
         class="mx-auto flex w-full flex-col px-gutter md:min-h-14 md:flex-row md:flex-wrap md:items-center md:gap-x-7"

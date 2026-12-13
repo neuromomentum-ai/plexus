@@ -7,6 +7,7 @@ import { borderOf, errorClass } from '../components/fields/style'
 import { useLeaving } from '../leaving'
 import { focusHeading } from '../navigation'
 import { useResource } from '../resource'
+import { keepsFocus } from '../rows'
 import {
   ADDRESS_KEYS,
   backLabel,
@@ -369,7 +370,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
           </div>
 
           <p v-if="data.models.length === 0" class="m-0 text-muted">{{ SETTINGS.noModel }}</p>
-          <template v-else>
+          <div v-else v-bind="keepsFocus" role="group" :aria-labelledby="`${ids}-models`">
             <!-- From lg, a table; narrower, a list. -->
             <table class="w-full border-collapse text-left max-lg:hidden">
               <thead>
@@ -431,7 +432,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                 </span>
               </li>
             </ul>
-          </template>
+          </div>
           <p class="m-0 text-muted">{{ SETTINGS.modelsFoot }}</p>
         </section>
 

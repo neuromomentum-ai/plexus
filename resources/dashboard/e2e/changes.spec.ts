@@ -96,8 +96,10 @@ test('the versions page of revised arrives comparing version 2 with version 3: w
     await expect(showAll).toHaveCount(2)
     await expect(showAll.first()).toHaveAttribute('aria-expanded', 'false')
     await expect(showAll.last()).toHaveAttribute('aria-expanded', 'false')
-    await expect(settings.getByText(/…$/)).toHaveCount(2)
-    await expect(settings.getByRole('group')).toHaveCount(0)
+    const foldedTexts = settings.getByText(/…$/).filter({ visible: true })
+    const unfolded = settings.getByRole('group', { name: /^text of loud, version \d$/ })
+    await expect(foldedTexts).toHaveCount(2)
+    await expect(unfolded).toHaveCount(0)
 
     await showAll.first().click()
     const less = settings.getByRole('button', { name: 'Show less' })
@@ -105,13 +107,14 @@ test('the versions page of revised arrives comparing version 2 with version 3: w
     await expect(less).toHaveAttribute('aria-expanded', 'true')
     await expect(showAll).toHaveCount(1)
     await expect(showAll).toHaveAttribute('aria-expanded', 'false')
-    await expect(settings.getByRole('group', { name: 'text of loud, version 2' })).toContainText('keep the reply to a single line')
-    await expect(settings.getByText(/…$/)).toHaveCount(1)
+    await expect(unfolded).toHaveAccessibleName('text of loud, version 2')
+    await expect(unfolded).toContainText('keep the reply to a single line')
+    await expect(foldedTexts).toHaveCount(1)
 
     await less.click()
     await expect(showAll).toHaveCount(2)
     await expect(settings.getByRole('button', { name: 'Show less' })).toHaveCount(0)
-    await expect(settings.getByRole('group')).toHaveCount(0)
+    await expect(unfolded).toHaveCount(0)
   })
 
   await test.step('the summary\'s first sentence is shown once: the form\'s status line says it to a screen reader only', async () => {

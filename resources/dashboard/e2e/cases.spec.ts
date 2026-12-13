@@ -4,7 +4,7 @@ import { expect, test, type Page, type Request, type Route } from '@playwright/t
 // A flow's cases: the box "Its cases" on the flow's page, the cases' page (at a
 // phone's width too), a case read, edited and tried, the set's runs, groups and judge, a save refused and the
 // changes of the cases. They read the demo's flow `cased` (workbench/database/seeders/DemoSeeder.php), which no
-// other test names: four cases in two groups, each played five times, a judge, and the two changes that led there. The
+// other file writes to: four cases in two groups, each played five times, a judge, and the two changes that led there. The
 // states the demo has no row for (a reader who may export but not change, no set, a set that no longer reads here, a
 // check that threw, a stale save, a session ended, a second page of changes) are the real answer changed, or a made
 // answer of a write, never the HTML. A try reaches the demo, which stores nothing; so does a save the rules refuse. The

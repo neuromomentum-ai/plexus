@@ -416,6 +416,97 @@ async function comparison(page: Page, settings: Row[]): Promise<Locator> {
   return box
 }
 
+/** Opens a page and gives the box of its list. */
+async function boxOn(page: Page, path: string, role: 'group' | 'region', name: string | RegExp): Promise<Locator> {
+  await page.goto(`/plexus/${path}`)
+  const box = page.getByRole(role, { name, exact: true })
+  await expect(box).toBeVisible()
+
+  return box
+}
+
+/** `rows` and `table` give what holds the focus in each drawing: the table's is the rows' where it is not given. */
+interface Crossed {
+  list: string
+  widths: [number, number]
+  opened: (page: Page) => Promise<Locator>
+  rows?: (box: Locator) => Locator
+  table?: (box: Locator) => Locator
+}
+
+const CROSSED: Crossed[] = [
+  {
+    list: 'the evaluations',
+    widths: [640, 768],
+    opened: (page) => evaluations(page, []),
+    rows: (box) => box.getByRole('link', { name: /^Evaluation \d+$/ }).nth(1),
+    table: (box) => box.getByRole('group', { name: 'Evaluations, newest first', exact: true }),
+  },
+  {
+    list: "a flow's latest runs",
+    widths: [640, 768],
+    opened: (page) => latestRuns(page, []),
+    rows: (box) => box.getByRole('link', { name: RUN }).nth(1),
+    table: (box) => box.getByRole('region', { name: 'Rows of the runs', exact: true }),
+  },
+  {
+    list: 'what changed',
+    widths: [640, 768],
+    opened: (page) => comparison(page, []),
+    rows: (box) => box.getByRole('button', { name: /^Show all [\d,]+ characters$/ }).first(),
+    table: (box) => box.getByRole('group', { name: 'Settings of loud', exact: true }),
+  },
+  {
+    list: 'the gate, whose rows hold nothing to focus',
+    widths: [640, 768],
+    opened: (page) => gate(page, GROUPS),
+    table: (box) => box.getByRole('group', { name: 'The gate, group by group', exact: true }),
+  },
+  {
+    list: 'the models',
+    widths: [1023, 1024],
+    opened: (page) => boxOn(page, 'settings', 'group', 'Models'),
+    rows: (box) => box.getByRole('button', { name: 'Edit demo-model', exact: true }),
+  },
+  {
+    list: 'the times of every flow',
+    widths: [1157, 1158],
+    opened: (page) => boxOn(page, 'schedules', 'region', 'The times'),
+    rows: (box) => box.getByRole('button', { name: /^Edit the time / }).first(),
+  },
+  {
+    list: "a flow's conversations",
+    widths: [639, 640],
+    opened: (page) => boxOn(page, 'flows/assistant/conversations', 'group', '3 conversations'),
+    rows: (box) => box.getByRole('link', { name: 'user-42', exact: true }),
+  },
+  {
+    list: "a flow's cases",
+    widths: [639, 640],
+    opened: (page) => boxOn(page, 'flows/cased/cases', 'group', /^\d+ cases$/),
+    rows: (box) => box.getByRole('link', { name: 'answering-2', exact: true }),
+  },
+]
+
+// Fails without: the focus handed to the box of both drawings when the width hides the one that holds it: the focus falls to the page, and the next Tab leaves the list.
+for (const { list, widths: [narrow, wide], opened, rows, table = rows } of CROSSED) {
+  test(`a window that crosses the width leaves the focus in the box of ${list}`, async ({ page }) => {
+    await page.setViewportSize({ width: narrow, height: 900 })
+    const box = await opened(page)
+
+    if (rows !== undefined) {
+      await rows(box).focus()
+      await page.setViewportSize({ width: wide, height: 900 })
+      await expect(box).toBeFocused()
+    }
+
+    await page.setViewportSize({ width: wide, height: 900 })
+    await table!(box).focus()
+    await page.setViewportSize({ width: narrow, height: 900 })
+    await expect(box).toBeFocused()
+  })
+}
+
 /** A version's heading over its values: its number, and the start of its hash after the word a screen reader is given. */
 async function headings(page: Page, slug: string): Promise<(number: number) => string> {
   const { versions } = (await (await page.request.get(`/plexus/api/flows/${slug}/versions`)).json()) as { versions: { number: number; hash: string }[] }
@@ -468,7 +559,7 @@ test('a long value unfolded in one drawing of what changed is unfolded in the ot
   const text = box.getByRole('group', { name: /^text of loud, version \d$/ })
   const unfold = box.getByRole('button', { name: /^Show all [\d,]+ characters$/ })
   const fold = box.getByRole('button', { name: 'Show less', exact: true })
-  const last = box.getByText('and the last')
+  const last = box.getByText('and the last').filter({ visible: true })
 
   await unfold.first().click()
   await box.getByRole('button', { name: 'Show all', exact: true }).click()

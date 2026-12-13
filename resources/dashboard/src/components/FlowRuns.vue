@@ -5,7 +5,7 @@ import RunCost from './RunCost.vue'
 import RunStatus from './RunStatus.vue'
 import { date, runCost } from '../format'
 import { useResource } from '../resource'
-import { ROW } from '../rows'
+import { keepsFocus, ROW } from '../rows'
 import type { RunsPage } from '../types'
 
 const props = defineProps<{ slug: string }>()
@@ -26,7 +26,7 @@ defineExpose({ reload: () => reload(true) })
 </script>
 
 <template>
-  <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
+  <section v-bind="keepsFocus" :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <h2 :id="headingId" class="m-0 text-base font-semibold leading-6">Its latest runs</h2>
       <RouterLink :to="{ name: 'runs', query: { flow: slug } }" class="font-medium text-ink underline">All runs of this flow</RouterLink>

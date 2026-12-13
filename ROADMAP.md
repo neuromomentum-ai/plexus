@@ -8,15 +8,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.4.3: The Schedules page, easier to use
-
-- **Three actions in one menu.** Editing a time, switching it and deleting it are three buttons in each row today. Where the list is too narrow for them, they are planned to stand in a menu behind one button, so that the times stay a table in a narrower window.
-- **Cards side by side.** Where the table does not fit, each time is a card. Two cards are planned to stand beside each other where there is room.
-- **Clearer words.** The page is planned to say more plainly that a time was missed, cannot be read or has no next run. A last run that failed or was refused is to say why.
-- **A time that cannot be read can be switched off.** Today it can only be edited or deleted.
-
-## Next
-
 ### v0.5.0: Events start flows
 
 - **A record's event starts a flow.** A record is an Eloquent model, and its events are created, updated and deleted.
@@ -33,6 +24,8 @@ Every trigger is planned to keep the same rules:
 - a trigger belongs to a version of the flow and goes live with it through the same gate;
 - a flow cannot set itself off without end;
 - an evaluation starts no run of another flow.
+
+## Next
 
 ### v0.5.1: Conditions on a trigger
 

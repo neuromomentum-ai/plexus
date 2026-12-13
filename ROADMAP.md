@@ -8,20 +8,12 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.4.1: Every schedule on one page
-
-- **A Schedules page in the dashboard.** It is planned as one list of every flow's times: the flow, the time's name, when it runs (in words, with its timezone), whether it is on, its last run and how that ended, and its next time. Today each flow's page shows that flow's times alone.
-- **Times set on that page.** For a flow that starts at a schedule trigger, you are to add a time there, and to change one, switch it on or off, or delete it, with the form a flow's page has today. A flow's page keeps its own box, and both write the same setting.
-- **A sign that the scheduler runs.** `php artisan plexus:schedule` is planned to record each minute it runs, so that the page can say when it last did. Today the dashboard cannot see whether the scheduler runs. What it shows is a time that came and started no run, so a stopped scheduler is noticed only after a time is missed.
-
-The page is planned to list only the times Plexus keeps. The other lines of your application's scheduler stay where `php artisan schedule:list` shows them. A run that waits on a delay (v0.4.0) is not planned for this page: the Runs page lists what waits. A run started once, at a day and hour you set, is planned as a release of its own after this one.
-
-## Next
-
 ### v0.4.2: The dashboard on a narrow screen
 
 - **A menu that folds.** In a window narrower than 768 px the dashboard's head is planned to be one row: the brand, the count of the runs that wait for a person when there are any, and a "Menu" button. The button opens the sections under the head and closes them again. Both ways are animated, except where the device asks for reduced motion. Today, in a window narrower than 640 px, the sections stand under the brand in rows that cannot be hidden. From 768 px the head stays as it is.
 - **Tables that fit.** In a narrow window some of the dashboard's tables scroll sideways inside their box, so a column can be out of sight. The list of runs, the list of evaluations, an evaluation's gate, a flow's latest runs on its page and the tables of "What changed" between two versions are planned to be shown as a list of rows where the table does not fit its window, and as the table where it does. A row is to say everything the table's row says. Each changes at the width where its table stops fitting. The list of runs is the widest of them, so it is the first to become rows as a window narrows.
+
+## Next
 
 ### v0.5.0: Flows start flows
 
@@ -59,6 +51,7 @@ Tools planned to ship with Plexus, beside `read_feed`, the one tool it ships tod
 
 Planned, with no version and no order yet:
 
+- **A run started once,** at a day and hour you set.
 - **Vector knowledge.** Search over many documents with pgvector, ingestion on the queue, and optional citations.
 - **Tracing.** An OpenTelemetry export of each run and step, with redaction before anything leaves your application. Off by default.
 - **Streaming replies** for flows run on a thread (`trigger.chat`).

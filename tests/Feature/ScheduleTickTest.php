@@ -74,6 +74,7 @@ class ScheduleTickTest extends TestCase
         $this->assertTrue(Tick::lastRan(Tick::SCHEDULE)->equalTo($at));
     }
 
+    // Fails without: the null kept for no row; parsed, it would be the present moment
     public function test_no_row_has_no_last_ran()
     {
         $this->assertNull(Tick::lastRan(Tick::SCHEDULE));

@@ -717,6 +717,7 @@ class FlowTriggerEndpointTest extends TestCase
         $this->assertSame([1, 0], [$this->named($sql, 'plexus_flows'), $this->named($sql, 'plexus_hook_tokens')]);
     }
 
+    // Fails without: the sentence for one time in times(); it would count the flow's two
     public function test_the_times_asked_for_alone_say_why_one_of_them_sleeps(): void
     {
         $resource = $this->app->make(TriggerResource::class);

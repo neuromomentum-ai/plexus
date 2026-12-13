@@ -54,6 +54,7 @@ class SchedulesEndpointTest extends TestCase
         return $sql;
     }
 
+    // Fails without: the route in the group behind viewPlexus
     public function test_a_reader_without_view_plexus_is_refused(): void
     {
         Gate::define('viewPlexus', fn (?Authenticatable $user) => false);
@@ -61,6 +62,7 @@ class SchedulesEndpointTest extends TestCase
         $this->getJson('/plexus/api/schedules')->assertForbidden();
     }
 
+    // Fails without: triggerPlexus asked for this reader; the page would show its buttons to everyone
     public function test_can_says_whether_the_reader_may_set_times(): void
     {
         Gate::define('triggerPlexus', fn (?Authenticatable $user) => true);
@@ -88,6 +90,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame([$trigger['schedules'], $trigger['stamp']], [$flows[0]['schedules'], $flows[0]['stamp']]);
     }
 
+    // Fails without: the trigger asked beside the times; a flow with no time yet could be given none on the page
     public function test_a_flow_that_starts_at_a_schedule_trigger_and_holds_no_time_is_listed_with_none(): void
     {
         $this->scheduled([]);
@@ -99,6 +102,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame($this->getJson('/plexus/api/flows/decide')->json('trigger.stamp'), $flows[0]['stamp']);
     }
 
+    // Fails without: the filter; every flow would be listed
     public function test_a_flow_with_neither_is_not_listed(): void
     {
         $this->scheduled([], trigger: 'trigger.chat', slug: 'chat');
@@ -107,6 +111,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame(['timed'], array_column($this->schedules()['flows'], 'slug'));
     }
 
+    // Fails without: id as what the flows are ordered by; by name apple would come first
     public function test_the_flows_are_in_the_order_they_were_made(): void
     {
         foreach (['zebra', 'apple', 'mango'] as $slug) {
@@ -116,6 +121,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame(['zebra', 'apple', 'mango'], array_column($this->schedules()['flows'], 'slug'));
     }
 
+    // Fails without: the sentence for one time; the page says it of each, and would say these 2 times of one
     public function test_a_flow_with_times_started_by_hand_is_listed_asleep_with_its_reason(): void
     {
         $this->scheduled([$this->entry('one'), $this->entry('two')], trigger: 'trigger.manual');
@@ -126,6 +132,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame([null, null], array_column($flow['schedules'], 'next'));
     }
 
+    // Fails without: a sentence of its own for no active version; it would name a version with no number
     public function test_a_flow_with_times_and_no_active_version_is_listed_asleep(): void
     {
         $this->scheduled([$this->entry()]);
@@ -137,6 +144,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertCount(1, $flow['schedules']);
     }
 
+    // Fails without: the catch around each time; one that cannot be read would take its flow's others with it
     public function test_a_time_that_cannot_be_read_carries_its_fault_and_the_other_flows_are_answered(): void
     {
         $this->scheduled([], slug: 'nul');
@@ -155,6 +163,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame([null, true], [$flows[2]['schedules'][0]['fault'], $flows[2]['schedules'][0]['next'] !== null]);
     }
 
+    // Fails without: the times asked beside the trigger; a flow with no known trigger would not be listed
     public function test_a_flow_whose_active_version_cannot_be_read_here_is_answered_asleep_beside_the_others(): void
     {
         foreach (['gone' => ['nodes' => [['id' => 'start', 'type' => 'trigger.gone', 'config' => []]], 'edges' => []], 'broken' => 'no graph'] as $slug => $graph) {
@@ -192,6 +201,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame('bad', $this->flow->newQuery()->where('slug', 'bad')->sole()->setting('schedules.0.name'));
     }
 
+    // Fails without: the queue's sentence kept for a listed flow; a host with no flow would be warned of its queue
     public function test_no_flow_answers_an_empty_list(): void
     {
         config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
@@ -202,6 +212,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame([[], null], [$answer['flows'], $answer['queue']]);
     }
 
+    // Fails without: the queue's sentence in the answer
     public function test_the_queue_sentence_is_given_when_a_listed_flow_starts_at_a_schedule_trigger_and_the_queue_is_sync(): void
     {
         $this->scheduled([$this->entry()]);
@@ -213,6 +224,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertNull($answer['flows'][0]['schedules'][0]['next']);
     }
 
+    // Fails without: the queue's sentence kept for a flow that starts at a schedule trigger
     public function test_the_queue_sentence_is_null_when_no_listed_flow_starts_at_one(): void
     {
         $this->scheduled([$this->entry()], trigger: 'trigger.chat');
@@ -224,6 +236,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertNull($answer['queue']);
     }
 
+    // Fails without: ran_at read from the tick's row
     public function test_the_scheduler_is_known_with_its_instant_after_a_tick(): void
     {
         $this->scheduled([]);
@@ -233,6 +246,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame(['known' => true, 'ran_at' => '2026-12-12T18:14:20+00:00', 'now' => '2026-12-12T18:15:00+00:00'], $this->schedules()['scheduler']);
     }
 
+    // Fails without: known asked of the table; of the row, a host that has only just migrated would not be known
     public function test_the_scheduler_is_known_with_no_instant_before_any_tick(): void
     {
         $scheduler = $this->schedules()['scheduler'];
@@ -240,6 +254,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertSame([true, null], [$scheduler['known'], $scheduler['ran_at']]);
     }
 
+    // Fails without: Tick::migrated() asked before the row; the missing table would be reported as a fault
     public function test_the_scheduler_is_not_known_without_the_table(): void
     {
         Exceptions::fake();
@@ -317,6 +332,7 @@ class SchedulesEndpointTest extends TestCase
         $this->assertStringNotContainsString('*', $flows[0]);
     }
 
+    // Fails without: a read made of selects alone
     public function test_the_read_writes_nothing(): void
     {
         $this->scheduled([$this->entry()]);

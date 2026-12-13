@@ -10,7 +10,10 @@ export const WAIT_POLL_MS = 30_000
 // count again.
 const count = ref<number | null>(null)
 
-/** The id of the newest open wait, whoever may answer it: another one by the same count says that what waits has changed. */
+/**
+ * The id of the newest open wait, whoever may answer it: another one by the same count says that what waits has
+ * changed.
+ */
 const newest = ref<number | null>(null)
 
 /** The open waits the last read gave, newest first, when the reader may answer them; none otherwise. */
@@ -27,7 +30,10 @@ const fresh = computed(() => open.value.filter((wait) => mark.value !== null && 
 /** The run whose page is open. */
 let looked: number | null = null
 
-/** The read in flight, if one is, when the last one was sent, and whether its answer says that the next would fare no better. */
+/**
+ * The read in flight, if one is, when the last one was sent, and whether its answer says that the next would fare no
+ * better.
+ */
 let reading: { since: number; controller: AbortController; ended: Promise<void> } | null = null
 let sentAt: number | null = null
 let refused = false
@@ -106,12 +112,15 @@ function lookAt(run: number | null): void {
   meet()
 }
 
-/** Everything read until now is seen. */
+/** Every wait read so far is seen. */
 function seen(): void {
   mark.value = Math.max(mark.value ?? 0, open.value[0]?.id ?? 0)
 }
 
-/** Reads once the last read is WAIT_POLL_MS old, and looks again at each read sent and each time the tab is hidden or shown. */
+/**
+ * Reads once the last read is WAIT_POLL_MS old, and looks again at each read sent and each time the tab is hidden or
+ * shown.
+ */
 function pace(): void {
   clearTimeout(timer)
 
@@ -128,7 +137,7 @@ function pace(): void {
   }
 }
 
-/** Keeps the count read while the scope lives and the tab is seen: for the one component that is there on every page. */
+/** Keeps the count read while the scope lives and the tab is seen: for the one component that stands on every page. */
 export function useWaitPace(): void {
   paced = true
   document.addEventListener('visibilitychange', pace)
@@ -140,7 +149,10 @@ export function useWaitPace(): void {
   })
 }
 
-/** How many runs wait for a person, null while it is not known, the newest wait's id, and the waits that are new to this tab, newest first. */
+/**
+ * How many runs wait for a person, null while it is not known, the newest wait's id, and the waits that are new to this
+ * tab, newest first.
+ */
 export function useWaitCount(): {
   count: Readonly<Ref<number | null>>
   newest: Readonly<Ref<number | null>>

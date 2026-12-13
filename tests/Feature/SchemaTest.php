@@ -188,8 +188,9 @@ class SchemaTest extends TestCase
 
     public function test_rolling_the_overrule_history_back_drops_its_column_and_keeps_the_table()
     {
-        // As for the migration of 6a: down() directly, and the column put back in a finally, since MariaDB and MySQL
-        // commit a dropped column at once and every test after this one reads the schema migrated once.
+        // down() directly, and the column put back in a finally, as in the test of the rollback before this one:
+        // MariaDB and MySQL commit a dropped column at once, and every test after this one reads the schema migrated
+        // once.
         $migration = require __DIR__.'/../../database/migrations/2026_12_02_000001_add_overrule_history_to_plexus_evaluation_results.php';
 
         try {

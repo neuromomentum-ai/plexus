@@ -25,7 +25,10 @@ const SIGN_IN = '<!doctype html><title>Sign in</title>'
 /** An answer whose connection is lost before its body has come whole. */
 const CUT = Symbol('a body cut off')
 
-/** The requests sent, each answered by the next of `answers`: a page, a status that refuses, an HTML page, a body cut off, or an error; the last one answers every later request. */
+/**
+ * The requests sent, each answered by the next of `answers`: a page, a status that refuses, an HTML page, a body cut
+ * off, or an error; the last one answers every later request.
+ */
 function served(...answers: (WaitsPage | number | string | typeof CUT | Error)[]) {
   const asked = vi.fn((_url: string, _init?: RequestInit) => {
     const next = answers.length > 1 ? answers.shift()! : answers[0]!

@@ -24,15 +24,14 @@ const idField = (page: Page) => panelOf(page).getByLabel('Id', { exact: true })
 const leadsTo = (page: Page, port: string) => panelOf(page).getByLabel(`${port} leads to`, { exact: true })
 const standing = (edited: boolean) => `${edited ? 'Edited, not saved. ' : ''}No version is active yet.`
 const NOT_AN_ID = 'An id may hold only letters, digits, - and _.'
-/** The list of the choices of where each port leads, and the group of what the node reads from the run, in the panel. */
+/** The list of where each port leads, and the group of what the node reads from the run, in the panel. */
 const portsOf = (page: Page) => panelOf(page).getByRole('list').filter({ has: page.getByLabel(/ leads to$/) })
 const readsOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Reads from the run' })
 
 /**
- * Opens the flow and chooses a node: by its card on a wide window, by its line in the list on a narrow one. It goes on once
- * the page knows who reads it: until the registry has come, Canvas.vue's `editing` is false and one who may edit is read as
- * one who may only arrange. So for one who may edit this waits until the list of node types holds its types; one who may not
- * edit has no list, and waits for nothing.
+ * Opens the flow, and chooses a node when one is given, once the page knows who reads it: until the registry has come,
+ * one who may edit is read as one who may only arrange. So this waits until the list of node types holds its types; one
+ * who may not edit has no list, and waits for nothing.
  */
 async function opened(page: Page, id?: string): Promise<void> {
   await page.goto(PATH)
@@ -418,7 +417,10 @@ async function inDrawing(page: Page, id: string): Promise<boolean> {
   return card.x >= drawing.x - 0.5 && card.y >= drawing.y - 0.5 && card.x + card.width <= drawing.x + drawing.width + 0.5 && card.y + card.height <= drawing.y + drawing.height + 0.5
 }
 
-/** Every request that is not a read or a check: a save of a version or of a layout. None of the tests of the list sends one. */
+/**
+ * Every request that is not a read or a check: a save of a version or of a layout. None of the tests of the list sends
+ * one.
+ */
 function sentOf(page: Page): string[] {
   const sent: string[] = []
   page.on('request', (request) => {
@@ -586,7 +588,7 @@ for (const [who, headers] of [
         await expect(panel.getByLabel(/leads to$/)).toHaveCount(0)
         await expect(panel.getByRole('combobox')).toHaveCount(0)
         await expect(panel.getByLabel('Id', { exact: true })).toHaveCount(0)
-        // The ports are said as they always were.
+        // Where each port leads is said in words.
         await expect(panel.getByText(/declined\s+leads to/)).toBeVisible()
         // Fails without: a choice that stays in the page (tried by hand with `pick()` of Canvas.vue sending a POST: it is listed).
         expect(await settled(sent)).toEqual([])
@@ -653,7 +655,9 @@ async function dragHandle(page: Page, handle: Locator, to: { x: number; y: numbe
   await page.mouse.up()
 }
 
-/** Every card's place relative to the first card's, so that the whole view panning (a drag on the ground) is not a move. */
+/**
+ * Every card's place relative to the first card's, so that the whole view panning (a drag on the ground) is not a move.
+ */
 async function places(page: Page): Promise<Record<string, { x: number; y: number }>> {
   const ids = ['start', 'answer', 'route', 'declined', 'answered']
   const boxes = await Promise.all(ids.map(async (id) => (await cardOf(page, id).boundingBox())!))
@@ -661,7 +665,10 @@ async function places(page: Page): Promise<Record<string, { x: number; y: number
   return Object.fromEntries(ids.map((id, i) => [id, { x: Math.round(boxes[i]!.x - boxes[0]!.x), y: Math.round(boxes[i]!.y - boxes[0]!.y) }]))
 }
 
-/** Waits until the drawing can be dragged from: a source handle has Vue Flow's `connectable` class once the page may edit. */
+/**
+ * Waits until the drawing can be dragged from: a source handle has Vue Flow's `connectable` class once the page may
+ * edit.
+ */
 async function ready(page: Page): Promise<void> {
   await expect(handleOfPort(page, 'start')).toHaveClass(/\bconnectable\b/)
 }

@@ -106,7 +106,10 @@ class WaitsController
         return $this->written($resource, fn () => $plexus->answer($wait, $yes, $by, $note));
     }
 
-    /** Stops a run that waits as the reader; its body, when one is sent, may hold a note and the wait the stop is meant for. */
+    /**
+     * Stops a run that waits as the reader; its body, when one is sent, may hold a note and the wait the stop is meant
+     * for.
+     */
     public function stop(Request $request, string $id, Plexus $plexus, RunResource $resource): JsonResponse
     {
         $run = AddressId::reads($id) ? Run::query()->useWritePdo()->find((int) $id) : null;
@@ -154,7 +157,8 @@ class WaitsController
     }
 
     /**
-     * The run a write answers, read again as its page reads it, or the 409 of a write another got to first.
+     * The run a write answers, read again as its page reads it, or the 409 of a write refused: another got to the wait
+     * first, or the run or the wait takes no such write.
      *
      * @param  \Closure(): Run  $write
      */

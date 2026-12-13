@@ -10,7 +10,10 @@ export { NOTE_TOO_LONG }
 
 export type Does = 'answer' | 'stop'
 
-/** What a press came to that the page has to say: the words of it, whether the run is to be read again, and whether the page then says that it shows the answer kept. */
+/**
+ * What a press came to that the page has to say: the words of it, whether the run is to be read again, and whether the
+ * page then says that it shows the answer kept.
+ */
 export interface Refusal {
   sentence: string
   readAgain: boolean
@@ -64,7 +67,10 @@ export const WAIT = {
       : 'No answer came: the run may have been stopped. This page reads it again.',
 } as const
 
-/** NO_NOTE for a no whose note is blank once trimmed as PHP trims; NOTE_TOO_LONG past 2000 characters, counted as the server counts them; else null. */
+/**
+ * NO_NOTE for a no whose note is blank once trimmed as PHP trims; NOTE_TOO_LONG past 2000 characters, counted as the
+ * server counts them; else null.
+ */
 export function answerProblem(yes: boolean, note: string): string | null {
   if (!yes && trimmed(note) === '') {
     return NO_NOTE
@@ -95,7 +101,10 @@ function closedFirst(wait: RunWait): string {
   }
 }
 
-/** What is said of an answer the server took whose note it did not keep, another person having given the same answer first; null when no note was sent or the wait holds it. */
+/**
+ * What is said of an answer the server took whose note it did not keep, another person having given the same answer
+ * first; null when no note was sent, or the wait holds it or was not read.
+ */
 export function noteNotKept(sent: string, stored: RunWait | undefined): Refusal | null {
   const note = trimmed(sent)
 
@@ -112,7 +121,10 @@ export function latestWait(run: { status: string; waits?: RunWait[] }): RunWait 
   return run.status === RUN_STATUS.waiting ? (run.waits ?? []).at(-1) ?? null : null
 }
 
-/** "Round 2 of 4": a person meets the node's `rounds` noes and the last round; "Round 2" when `rounds` is null; null for a time wait. */
+/**
+ * "Round 2 of 4": a person meets the node's `rounds` noes and the last round; "Round 2" when `rounds` is null; null for
+ * a time wait.
+ */
 export function roundWords(wait: Pick<RunWait, 'kind' | 'round' | 'rounds'>): string | null {
   if (wait.kind === 'time') {
     return null
@@ -121,7 +133,10 @@ export function roundWords(wait: Pick<RunWait, 'kind' | 'round' | 'rounds'>): st
   return wait.rounds === null ? `Round ${wait.round}` : `Round ${wait.round} of ${wait.rounds + 1}`
 }
 
-/** A closed wait in words: "Answered yes by gediminas, 11 Dec 09:12", "No answer by 13 Dec, 14:20", "Waited until 13 Dec, 14:20", "Stopped by …"; empty for an open one. */
+/**
+ * A closed wait in words: "Answered yes by gediminas, 11 Dec 09:12", "No answer by 13 Dec, 14:20", "Waited until 13
+ * Dec, 14:20", "Stopped by …"; empty for an open one.
+ */
 export function closedWords(wait: RunWait): string {
   const name = wait.answered_by === null || wait.answered_by === '' ? '' : ` by ${wait.answered_by}`
   const at = shortDate(wait.answered_at, false)
@@ -224,7 +239,10 @@ export function countLabel(n: number): string {
   return n === 1 ? '1 run waits for a person' : `${n.toLocaleString('en-US')} runs wait for a person`
 }
 
-/** What the card in the corner says of the waits that are new, newest first: one by its own words, several by their number and the newest. */
+/**
+ * What the card in the corner says of the waits that are new, newest first: one by its own words, several by their
+ * number and the newest.
+ */
 export function noticeWords(waits: readonly [WaitListed, ...WaitListed[]]): { heading: string; asked: string | null; under: string; link: string } {
   const [newest] = waits
   const question = newest.question?.trim() || null

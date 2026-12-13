@@ -117,10 +117,9 @@ describe('GraphCanvas', () => {
   })
 
   /**
-   * A drawing of three cards, `a` (its port `out`), `b` and `c`, with the connections given, mounted with what it emits of a
-   * port's drags written down in order, the listeners it hands Vue Flow (whose emits a test drives by hand: `connect` comes
-   * before `connectEnd` at a release), and its listbox, where its keys are heard. Whether a port can be connected follows
-   * `state.connectable`; the graph drawn is `state.graph` once a test gives one.
+   * A mounted drawing of the cards `a` (its port `out`), `b` and `c`: what it emits of a port's drags and of a move, in
+   * order (`said`), the listeners it hands Vue Flow, called by hand (at a release, `onConnect` before `onConnectEnd`),
+   * and its listbox, where its keys are heard. `state` is read at each drawing.
    */
   function drawingOf(state: { connectable: boolean; graph?: { nodes: GraphNode[]; edges: GraphEdge[] } }, root = document.createElement('div'), edges: GraphEdge[] = []) {
     globalThis.ResizeObserver ??= class {
@@ -296,7 +295,10 @@ describe('GraphCanvas', () => {
     app.unmount()
   })
 
-  /** The words at the line's end while `a`'s port is held where Vue Flow finds `b`'s own handle, in a drawing of the connections given. */
+  /**
+   * The words at the line's end while `a`'s port is held where Vue Flow finds `b`'s own handle, with the connections
+   * given.
+   */
   async function wordsOver(edges: GraphEdge[]): Promise<string | null> {
     const root = document.createElement('div')
     const { flow, app } = drawingOf({ connectable: true }, root, edges)

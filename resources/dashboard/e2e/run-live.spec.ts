@@ -16,8 +16,8 @@ test.afterEach(async ({ page }) => {
 type Step = Record<string, unknown>
 
 /**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
- * is back the answer of any read made before it is back too, and a moment later the page has applied it.
+ * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when
+ * it is back the answer of any read made before it is back too, and a moment later the page has applied it.
  */
 const applied = (page: Page): Promise<void> =>
   page.evaluate(async () => {
@@ -31,10 +31,9 @@ const step = (sequence: number, node: string, type: string, port: string | null,
 })
 
 /**
- * Opens the first run listed, answered as a run of `checked` with what `change` makes of each read (given how many
- * milliseconds have passed since the first), and gives its id and how many times the page read it. A test that runs the
- * page's clock runs it by `runFor`, so that what the server says of the time goes on with the page's own (the clock is
- * run without the real time passing); `settled` waits until every read the page made has been answered and applied.
+ * Opens the first run listed, answered at each read as a run of `checked` with what `change` makes of it, given the
+ * milliseconds since the first read. `runFor` runs the page's clock, and what the server says of the time goes on with
+ * it; `settled` waits until every read the page made has been answered and applied.
  */
 async function asRun(
   page: Page,

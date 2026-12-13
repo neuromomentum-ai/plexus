@@ -9,14 +9,17 @@ import WaitMark from './WaitMark.vue'
 
 /**
  * What a run waits for, answered or stopped here; keyed by the wait's id, so that nothing typed outlives its wait.
- * `settled` hears what each press came to that was sent and is not said at the field, null when there is nothing to say: a prop
- * and not an event, since the run may have gone on and taken the box with it, and what a box out of the page emits is dropped.
+ * `settled` hears what a press that was sent came to, null with nothing to say, unless that is said at the field: a
+ * prop, not an event, since a box the run has taken off the page emits nothing.
  */
 const props = defineProps<{ runId: number; wait: RunWait; approve: boolean; late: string | null; now: number; settled: (runId: number, refusal: Refusal | null) => void }>()
 const emit = defineEmits<{ pressed: []; gone: [] }>()
 
 const COMMAND = 'php artisan plexus:schedule'
-/** How long the buttons rest once drawn, moved or shown again in a tab that was hidden: a click made then may be meant for what stood there. */
+/**
+ * How long the buttons rest once drawn, moved or shown again in a tab that was hidden: a click made then may be meant
+ * for what stood there.
+ */
 const REST_MS = 1000
 
 const ids = useId()
@@ -36,7 +39,10 @@ const fault = ref<{ at: Does; said: string; press: number } | null>(null)
 let presses = 0
 
 const busy = ref(false)
-/** From a press that may have changed the run until the page has read it again: the buttons shown are of the read before. */
+/**
+ * From a press that may have changed the run until the page has read it again: the buttons shown are of the read
+ * before.
+ */
 const stale = ref(false)
 /** A press is on its way, or not read yet: nothing more is sent, and nothing typed would be. */
 const sent = computed(() => busy.value || stale.value)
@@ -89,7 +95,10 @@ let held = false
 /** Whether the focus is in the box; a browser that gives a pressed button none leaves it on the page's body. */
 const holdsFocus = () => box.value?.contains(document.activeElement) === true || (stale.value && document.activeElement === document.body)
 
-/** Where a read that took what held the focus puts it: with no scroll, since the reader may be elsewhere on the page by then. */
+/**
+ * Where a read that took what held the focus puts it: with no scroll, since the reader may be elsewhere on the page by
+ * then.
+ */
 const focusHeading = () => heading.value?.focus({ preventScroll: true })
 
 onBeforeUpdate(() => {

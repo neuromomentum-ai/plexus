@@ -55,8 +55,8 @@ const wait = (id: number, round: number, change: Row): Row => ({
 })
 
 /**
- * Opens the first run listed, answered at each read as a run of `reviewed` whose first draft was sent back and whose second
- * waits for a person, with `change` made to it; gives its id. The page's clock stands two days before the limit.
+ * Opens the first run listed, answered at each read as a run of `reviewed` whose first draft was sent back and whose
+ * second waits for a person, with `change` made to it; gives its id. The page's clock stands two days before the limit.
  */
 async function asWaiting(page: Page, change: (body: Body) => void = () => undefined): Promise<number> {
   await page.clock.install({ time: new Date('2026-12-11T10:00:00Z') })
@@ -845,7 +845,10 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
 const listed = (id: number, run: number, change: Row = {}): Row => wait(id, 1, { step: 3, waiting_since: null, run_id: run, flow: { slug: 'daily-news', name: 'Daily news' }, ...change })
 const notice = (page: Page) => page.getByRole('status').filter({ hasText: 'for an answer' })
 
-/** The page at `path`, whose head has read one wait that stood before it; the waits given to the function it answers with are read 30 seconds later. */
+/**
+ * The page at `path`, whose head has read one wait that stood before it. The function it gives takes the waits that
+ * stand from then on, and runs the page's clock the 30 seconds to the head's next read.
+ */
 async function withWaits(page: Page, path: string): Promise<(waits: Row[]) => Promise<void>> {
   let waits = [listed(1, 2001)]
   await page.clock.install({ time: new Date('2026-12-11T10:00:00Z') })
@@ -1032,7 +1035,10 @@ test('on the canvas the card stands clear of the panel of the chosen node', asyn
 
 const REVIEWED = '/plexus/flows/reviewed/versions/1'
 
-/** Opens the canvas of `reviewed` and goes on once the list of node types holds its buttons, which is when one who may edit is known. */
+/**
+ * Opens the canvas of `reviewed` and goes on once the list of node types holds its buttons, which is when one who may
+ * edit is known.
+ */
 async function openedReviewed(page: Page): Promise<void> {
   await page.goto(REVIEWED)
   await expect(page.getByRole('region', { name: 'Node types' }).getByRole('button').first()).toBeVisible()

@@ -136,7 +136,9 @@ class OverrulingTest extends TestCase
         return [$evaluation->fresh()->toArray(), $evaluation->results()->orderBy('id')->get()->toArray(), $this->version->fresh()->toArray()];
     }
 
-    /** Two quality cases: answering-1 right but flagged, then stopped before answering-2 was played: no gate is drawn. */
+    /**
+     * Two quality cases: answering-1 right but flagged, then stopped before answering-2 was played: no gate is drawn.
+     */
     private function stoppedBeforeItsGate(): Evaluation
     {
         $this->store($this->cases(['runs' => 1, 'judge' => self::JUDGE, 'cases' => [$this->fixtureCase(2), $this->fixtureCase(3)]]));
@@ -369,10 +371,8 @@ class OverrulingTest extends TestCase
 
     /**
      * From the second read of the flow inside the write's own transaction on, the flow read says its case set was
-     * replaced: as a replacement committed between two reads would make it. The settle after the commit is a
-     * transaction of its own (Version::reconcile()) and is not the write's: reads from the write's first commit back
-     * to the starting level on are not counted as its own. Returns how many reads each made: with no argument those
-     * of the write's own transaction, with true every read of the call, at any level.
+     * replaced, as a replacement committed between two reads would make it. The closure answers how many reads that
+     * transaction made, without those of the settle after its commit, or with true every read of the call.
      */
     private function replacedAfterTheFirstReadInATransaction(): \Closure
     {

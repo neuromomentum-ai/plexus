@@ -30,41 +30,63 @@ const props = defineProps<{
   /** A port's handle can be dragged to a card: the page's own "may edit" (never on the map). */
   connectable: boolean
   /**
-   * The nodes chosen, in the order they were chosen (the page's one choice): each is an option selected, its card ringed. A
-   * new array for each change of the choice: the drawing follows it by identity, and an array changed in place goes unseen.
+   * The nodes chosen, in the order they were chosen (the page's one choice): each an option selected, its card ringed.
+   * Each change of the choice is a new array: the drawing follows it by identity, and one changed in place goes unseen.
    */
   chosen: readonly string[]
   lit: { nodes: Set<string>; edges: Set<string> } | null
-  /** On the map, the node at work in a run being played, or the one a run waits at (`waiting`), and the words of its chip ("running 12 s"). */
+  /**
+   * On the map, the node at work in a run being played, or the one a run waits at (`waiting`), and the words of its
+   * chip ("running 12 s").
+   */
   running?: { node: string; words: string; waiting?: true } | null
   /** On the map, the connection the run took into the node at work: it flows. */
   flowing?: string | null
   /** On the map, the nodes a run visited more than once, with how many times. */
   visits?: Map<string, number>
-  /** What the canvas opens its view for (a version's id): the view opens again when it changes, and not for an edit of the graph. */
+  /**
+   * What the canvas opens its view for (a version's id): the view opens again when it changes, and not for an edit of
+   * the graph.
+   */
   openKey: string | number | null
-  /** The page's last edit (or the next to redo) is a rename: a card gone as another comes is that card under its new id. */
+  /**
+   * The page's last edit (or the next to redo) is a rename: a card gone as another comes is that card under its new id.
+   */
   renaming?: boolean
-  /** On the canvas, the flow's details beside the nodes it names (by node id): a line of the drawing's own stands beside each card it can be placed by, where it covers no card and no connection. */
+  /**
+   * On the canvas, the flow's details beside the nodes it names (by node id): a line beside each such card, left out
+   * where it would cover a card or a connection.
+   */
   started?: Map<string, CanvasLine>
   /** Where the line's link leads. */
   startedTo?: RouteLocationRaw
   /** Whether the reader may set the flow's times: the line's link says so. */
   startedMay?: boolean
-  /** A type dragged from the list of types may be let go on the drawing (the page's own "may edit"; never on the map). */
+  /**
+   * A type dragged from the list of types may be let go on the drawing (the page's own "may edit"; never on the map).
+   */
   droppable?: boolean
 }>()
 const emit = defineEmits<{
-  /** A card chosen: `add` (a Shift-, Ctrl- or Meta-click, Shift+Space or Ctrl+Space) adds it to the choice or takes it out; else it is chosen alone. */
+  /**
+   * A card chosen: alone, or with `add` (a Shift-, Ctrl- or Meta-click, Shift+Space or Ctrl+Space) added to the choice
+   * or taken out of it.
+   */
   select: [id: string, add: boolean]
-  /** A box drawn by Shift and a drag on bare ground, let go: the nodes whose cards lie wholly inside it, along the route. */
+  /**
+   * A box drawn by Shift and a drag on bare ground, let go: the nodes whose cards lie wholly inside it, along the
+   * route.
+   */
   box: [ids: string[]]
   open: [id: string]
   moved: [positions: Positions]
   connect: [from: string, port: string, to: string]
   /** A port's drag begun, where a port can be connected. */
   connectStart: []
-  /** A port's drag ended with no `connect` emitted for it: let go where nothing takes it, or a press let go in place. */
+  /**
+   * The end of a drag that `connectStart` told of and that emitted no `connect`: let go where nothing takes it or in
+   * place, ended by Escape, or the drawing gone.
+   */
   connectNone: []
   menu: [request: MenuRequest]
   /** A type of the list of types let go at a point of the drawing, in the drawing's own coordinates. */
@@ -75,17 +97,23 @@ const emit = defineEmits<{
 const MAP_HEIGHT = 56
 /** The room round the map's drawing, at both sides together, as a part of its size. */
 const MAP_PADDING = 0.08
-/** The chip under the node at work or waiting on the map: how far under the node it stands, clear of the whole halo where a run waits, and how tall it is (the template's leading). */
+/**
+ * The chip under the node at work or waiting on the map: how far under the node it stands (where a run waits, clear of
+ * the whole halo), and how tall it is (the template's leading).
+ */
 const CHIP_TOP = 16
 const CHIP_TOP_WAITING = 34
 const CHIP_HEIGHT = 34
 const CHIP_SPARE = 80
-/** Low enough that "Fit to view" shows a graph of fifty-odd nodes whole. A canvas does not open so: see open(). */
+/**
+ * Low enough that "Fit to view" shows a graph of fifty-odd nodes whole. Such a canvas still opens at 100%: see open().
+ */
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 2
 /**
- * How far, in pixels of the screen, a press on a card moves before it is a drag: a hand that slips a pixel or two while it
- * clicks still clicks. Vue Flow measures its threshold in the drawing's own units, so it is this divided by the zoom.
+ * How far, in pixels of the screen, a press on a card moves before it is a drag: a hand that slips a pixel or two while
+ * it clicks still clicks. Vue Flow measures its threshold in the drawing's own units, so it is this divided by the
+ * zoom.
  */
 const DRAG_SLOP = 4
 
@@ -97,26 +125,21 @@ const canvas = computed(() => props.mode === 'canvas')
 /** Whether a port can be dragged to a card: only on the canvas, and only when the page says so. */
 const connecting = computed(() => canvas.value && props.connectable)
 /**
- * Where a port's drag stands:
- * - `none`: no port is dragged.
- * - `silent`: a port is dragged where none can be connected: the page was not told it began, and is not told it ended.
- * - `said`: a port is dragged and the page was told (`connectStart`). Its end says `connectNone` unless it connected, though
- *   `connecting` changed meanwhile (the reader's role, the node types read again), so the page's status line is never left
- *   with the hint nor told of an end it was not told began.
- * - `connected`: the drag emitted `connect`. At the release Vue Flow emits `connect` before `connectEnd`, in the one handler
- *   (onPointerUp of useHandle() in vue-flow-core.mjs), so the drag's end knows that it connected.
- * - `stopped`: Escape ended the drag. Vue Flow's own ending of a connection (`endConnection`) leaves the dragged handle's
- *   listeners on the document (useHandle() of vue-flow-core.mjs), so the release that follows still emits `connect`, over a
- *   handle that takes the port, and then `connectEnd`: both are for a drag already over, and do nothing. Its pan of the
- *   view at the drawing's edge goes on too, until that release, unless Vue Flow is told not to pan (the template's
- *   `auto-pan-on-connect`).
+ * Where a port's drag stands. `silent`: no port can be connected, and the page is told neither of its start nor of its
+ * end. `said`: the page was told it began, so it is told of the end, though `connecting` changed meanwhile. `stopped`:
+ * Escape ended it, and what Vue Flow emits at the release that follows does nothing.
  */
 const drag = ref<'none' | 'silent' | 'said' | 'connected' | 'stopped'>('none')
-/** While a handle is dragged the cards' own handles are stretched over them (styles.css), so a drop on a card finds one. */
+/**
+ * While a port is dragged the cards' own handles are stretched over them (styles.css), so a drop on a card finds one.
+ */
 const dragging = computed(() => drag.value === 'silent' || drag.value === 'said' || drag.value === 'connected')
 const drawn = computed(() => drawable(props.graph))
 const byId = computed(() => new Map(drawn.value.nodes.map((node) => [node.id, node])))
-/** A node by its id, as the drawing has it now: one function for every card, so that no card is handed a new prop when the graph changes. */
+/**
+ * A node by its id, as the drawing has it now: one function for every card, so that no card is handed a new prop when
+ * the graph changes.
+ */
 const nodeOf = (id: string): GraphNode | undefined => byId.value.get(id)
 
 /** A stored position is used only when both numbers are finite; a node without one is drawn at 0, 0. */
@@ -128,14 +151,13 @@ function at(id: string): { x: number; y: number } {
 
 /** The order the drawing is walked in: along the route, as the list of nodes has it. */
 const order = computed(() => alongRoute(drawn.value).map((node) => node.id))
-/** A card's option id, by its place among the cards: a node's id is free text and may hold what an `id` attribute should not. */
+/** A card's option id, by its place among the cards and not by its node's id. */
 const optionIds = computed(() => new Map(drawn.value.nodes.map((node, index) => [node.id, `${flowId}-option-${index}`])))
 
 /**
- * The page's choice as one set changed in place (follow()): a card asks it about its own id as the card is drawn, and Vue
- * tracks that question for that card alone, so a change of the choice draws again only the cards it takes in or out. Were
- * the choice read where the list of cards is made, each change would hand Vue Flow every card anew, and it would draw them
- * all and every connection with them (a box over two hundred cards: section 9 of the design, "A big graph").
+ * The page's choice as one set changed in place (follow()): a card asks it about its own id as the card is drawn, so a
+ * change of the choice draws again only the cards it takes in or out. Were it read where the list of cards is made,
+ * each change would draw every card and every connection again.
  */
 const chosenNow = reactive(new Set<string>())
 
@@ -148,15 +170,9 @@ watch(
 )
 
 /**
- * What makes a card an option of the list: its role, id and whether it is chosen. Whether it is chosen is read as the card
- * is drawn (a getter), not as the list of cards is made (chosenNow). Its name is the text the card draws (an `aria-label`
- * would have to hold every word of it, in order, whatever part of the card the drawing's edge cuts off: axe's
- * label-content-name-mismatch, WCAG 2.5.3), so Vue Flow's own `aria-label` is dropped too.
- *
- * The getter relies on Vue Flow 1.48 (vue-flow-core.mjs): a card's props are copied onto its node with `Object.assign`,
- * which keeps this object as it is, and the node's wrapper spreads `domAttributes` into its element at each drawing of it.
- * A version that copied `domAttributes` earlier would freeze `aria-selected`; the `chosenAre` checks of
- * canvas-several.spec.ts would then fail.
+ * What makes a card an option of the list. `aria-selected` is a getter, read at each drawing: Vue Flow 1.48 keeps this
+ * object as it is, and a version that copied it would freeze it (chosenAre() of canvas-several.spec.ts then fails). Vue
+ * Flow's `aria-label` is dropped: the card's name is the text it draws (WCAG 2.5.3).
  */
 function optionOf(node: GraphNode): Record<string, string | undefined> {
   const id = node.id
@@ -176,24 +192,21 @@ function optionOf(node: GraphNode): Record<string, string | undefined> {
 const chosenSet = computed(() => new Set(props.chosen))
 
 /**
- * The card not chosen that the last press of the pointer's main button was on, else null. Vue Flow drags, with the card under
- * the pointer, every node that carries `selected` (getDragItems() of vue-flow-core.mjs), so until the press's drag ends the
- * cards are fed that card alone: it moves alone, and Vue Flow raises it over the others as it raises a dragged group. The
- * drag's start then chooses it alone (dragStarted()).
+ * The card not chosen that the pointer's main button was last pressed on without Shift, Ctrl or Meta, until its drag or
+ * click is over; else null. Vue Flow drags every node that carries `selected`, so meanwhile the cards are fed this one
+ * alone: it moves alone, and Vue Flow raises it over the others as it raises a dragged group.
  */
 const pressedAlone = ref<string | null>(null)
 
-/** What Vue Flow's `selected` is fed: on the canvas, the page's choice, or while a press on a card that is not chosen holds, that card. */
+/**
+ * What Vue Flow's `selected` is fed: on the canvas, the page's choice, or that one card while `pressedAlone` holds it.
+ */
 const fed = computed<ReadonlySet<string>>(() => (!canvas.value ? new Set() : pressedAlone.value !== null ? new Set([pressedAlone.value]) : chosenSet.value))
 
 /**
- * Every node has one fixed type of this component's own, so a stored type never chooses what draws it; the node
- * itself is looked up by id in the slot. Each chosen card carries Vue Flow's `selected` (fed from the page's choice, never
- * read back from it), so that a drag of one chosen card moves them all; none can be chosen by Vue Flow (`selectable`). The
- * choice is read here without being tracked (toRaw), so that a change of it hands Vue Flow no card anew (feedBack() feeds it
- * card by card), while a card made anew (added, or brought back by an undo) comes chosen at once, and is not drawn twice.
- * That first `selected` is the choice alone, whatever a press holds (`pressedAlone`): feedBack() is the authority once the
- * card is drawn, and puts right what this gives.
+ * A node's type here is this component's own, so a stored type never chooses what draws it. The choice is read
+ * untracked (toRaw), so a change of it hands Vue Flow no card anew: feedBack() feeds it card by card. A card made anew
+ * comes with the choice's `selected`, whatever `pressedAlone` holds, and feedBack() puts that right.
  */
 const cardNodes = computed<Node[]>(() =>
   drawn.value.nodes.map((node) => {
@@ -217,16 +230,22 @@ const cardNodes = computed<Node[]>(() =>
   }),
 )
 
-/** The id of the node of the drawing's own that stands beside a card: an id holds no colon, so no graph's node has it. */
+/**
+ * What the id of the drawing's own node beside a card begins with: a node's id holds no colon, so no graph's node has
+ * it.
+ */
 const STARTED = 'started:'
-/** The id of a node of the map's own that keeps room for a connection back or a chip, and how far under a run back it stands. */
+/**
+ * The same for the map's own nodes that keep room for a connection back or a chip, and how far under a run back one
+ * stands.
+ */
 const ROOM = 'room:'
 const ROOM_BELOW = 28
 
 /**
- * The lines beside the cards the map names, in the drawing's own coordinates, reckoned from the stored positions (so one
- * follows its card when the card is dropped): above the card, else below it, else not drawn. A line counts the lines
- * placed before it among what it may not cover.
+ * The lines beside the cards that `started` names, in the drawing's own coordinates, reckoned from the stored positions
+ * (so one follows its card when the card is dropped): above the card, else below it, else not drawn. A line counts the
+ * lines placed before it among what it may not cover.
  */
 const startedNodes = computed<Node[]>(() => {
   const lines = props.started
@@ -272,8 +291,9 @@ const startedNodes = computed<Node[]>(() => {
 })
 
 /**
- * Where a drag has the cards it carries, by id, until its end (dragChanged()). A move changes the map in place, which Vue
- * does not track, so it hands Vue Flow no card anew; the end is another map, and hands it every card where the page has it.
+ * Where a drag has the cards it carries, by id, until its end (dragChanged()). A move changes the map in place, which
+ * Vue does not track, so it hands Vue Flow no card anew; the end is another map, and hands it every card where the page
+ * has it.
  */
 const carried = shallowRef(new Map<string, { x: number; y: number }>())
 
@@ -295,7 +315,10 @@ watch([byId, () => props.movable], ([now, movable]) => {
   }
 })
 
-/** Vue Flow puts a card where it is handed, and drops it where it then stands: one that a drag carries is handed where the drag has it. */
+/**
+ * Vue Flow puts a card where it is handed, and drops it where it then stands: one that a drag carries is handed where
+ * the drag has it.
+ */
 function handed(card: Node): Node {
   const position = carried.value.get(card.id)
 
@@ -304,7 +327,7 @@ function handed(card: Node): Node {
 
 const nodes = computed<Node[]>(() => [...cardNodes.value.map(handed), ...startedNodes.value, ...roomNodes.value])
 
-/** Where each card stands and how big it is as drawn: a card on the canvas, a node of the map's own height on the map. */
+/** Where each card stands and how big it is as drawn: a card on the canvas, a node of one fixed height on the map. */
 const boxes = computed(
   () =>
     new Map<string, Box>(
@@ -317,7 +340,10 @@ const boxes = computed(
     ),
 )
 
-/** The node at work or waiting on the map, as a string, so that the drawing changes when it changes and not with its chip's words. */
+/**
+ * The node at work or waiting on the map, as a string, so that the drawing changes when it changes and not with its
+ * chip's words.
+ */
 const atWorkNode = computed(() => (canvas.value ? null : (props.running?.node ?? null)))
 const waitsAt = (id: string) => props.running?.waiting === true && props.running.node === id
 const chipTop = computed(() => (props.running?.waiting === true ? CHIP_TOP_WAITING : CHIP_TOP))
@@ -331,9 +357,9 @@ const chips = computed<Box[]>(() => {
 })
 
 /**
- * The connections back (graph/back.ts), by key, with what their line needs: its lane among those over the same span, the
- * gap that lane asks, the chip to keep clear of, and, as the cards stand stored, the height it runs back along and where
- * its port's name stands. A connection from a card to itself is one back too.
+ * The connections back (graph/back.ts), by key, one from a card to itself among them, with what their line needs: its
+ * lane among those over the same span, the gap that lane asks, the chip to keep clear of, and, as the cards stand
+ * stored, the height it runs back along and where its port's name stands.
  */
 const backs = computed(() => {
   const found = drawn.value.edges.flatMap((edge) => {
@@ -381,7 +407,9 @@ const roomNodes = computed<Node[]>(() =>
       })),
 )
 
-/** On the map, the width to the height of a box that shows all the view is fitted to, with one room at its four sides. */
+/**
+ * On the map, the width to the height of a box that shows all the view is fitted to, with one room at its four sides.
+ */
 const shape = computed(() => {
   const all = [...boxes.value.values(), ...roomNodes.value.map((room) => ({ ...room.position, width: 1, height: 1 }))]
   const wide = Math.max(...all.map((box) => box.x + box.width)) - Math.min(...all.map((box) => box.x))
@@ -419,22 +447,24 @@ const edges = computed<Edge[]>(() =>
 )
 
 /**
- * The nodes' boxes as Vue Flow draws them now, a card being dragged too, by id: made once for each change of the nodes and
- * handed to every connection back (BackEdge.vue), which would otherwise each read every node at each frame of a drag.
- * They are handed over as a getter, the same function each time: the `#edge-back` slot reads nothing, so it is not drawn
- * again when a card moves, and each BackEdge is drawn again only when its own height changes.
+ * The nodes' boxes as Vue Flow draws them, a card being dragged too, by id: made once for each change of the nodes, and
+ * not once more for each connection back (BackEdge.vue). They are handed over as a getter, the same function each time,
+ * so that the `#edge-back` slot reads nothing and is not drawn again when a card moves.
  */
 const liveNow = computed(() => liveBoxes(getNodes.value))
 const boxesNow = (): ReadonlyMap<string, Box> => liveNow.value
 
 const percent = computed(() => Math.round(viewport.value.zoom * 100))
-/** Vue Flow's drag threshold, DRAG_SLOP in the drawing's units: reckoned apart, so a pan, which changes the view but not its zoom, does not draw the drawing again. */
+/**
+ * Vue Flow's drag threshold, DRAG_SLOP in the drawing's units: reckoned apart, so a pan, which changes the view but not
+ * its zoom, does not draw the drawing again.
+ */
 const dragThreshold = computed(() => DRAG_SLOP / viewport.value.zoom)
 
 /**
- * A connection is dragged from a port's handle to a card's. It is never added here: the page changes the graph, and the
- * edge is drawn because the graph has it. Only a drag the page was told of connects, and only while a port can be
- * connected. A handle whose port cannot be told is ignored.
+ * A port let go on a card: the page changes the graph, and the edge is drawn from it. Vue Flow emits `connect` before
+ * `connectEnd`, so connectEnded() knows the drag connected, and both after Escape too, so only `said` connects, and
+ * only while a port can still be connected (the reader's role may have changed during the drag).
  */
 function connected(connection: Connection): void {
   const from = byId.value.get(connection.source)
@@ -446,7 +476,10 @@ function connected(connection: Connection): void {
   }
 }
 
-/** A port's drag begun: the cards' handles are stretched over them, and, where a port can be connected, the page is told. */
+/**
+ * A port's drag begun: the cards' handles are stretched over them, and, where a port can be connected, the page is
+ * told.
+ */
 function connectStarted(): void {
   drag.value = connecting.value ? 'said' : 'silent'
 
@@ -456,17 +489,16 @@ function connectStarted(): void {
 }
 
 /**
- * A port let go on its own card ends in a click on the card (the press and the release share it), which would choose the
- * node, and so does a press and release on a port's handle without moving: a click that ends a connection is not a
- * choice. It holds until that click has been dispatched (`clickPast`) or the next press on the drawing, by mouse or by
- * touch, whichever comes first: a later click that no press came before (assistive technology may send one) chooses.
+ * Whether the next click is a port's release and no choice: a port let go on its own card, or pressed without moving,
+ * ends in a click on that card. It holds until that click has been dispatched (clickPast()) or the next press on the
+ * drawing, by mouse or by touch, whichever comes first.
  */
 let dragEnded = false
 
 /**
- * The first click after a port's drag is taken as the release's own: once it has been dispatched, a click chooses again. It
- * is the release's own unless the release made no click (a touch drag, Escape with the button still held, a release outside
- * the window); there the next press clears the flag as before, and a click that no press came before is still swallowed once.
+ * The first click after a port's drag is taken as the release's own: once it has been dispatched, a click chooses
+ * again. A release may make no click (a touch drag, one outside the window): then the next press clears the flag, and a
+ * click that no press came before is swallowed once.
  */
 function clickPast(): void {
   setTimeout(() => {
@@ -486,8 +518,9 @@ function connectEnded(): void {
 }
 
 /**
- * Escape while a port is dragged ends the drag at once: Vue Flow's line goes, and the drag is over as at a release that
- * connected nothing. The button is still held; its release, later, does nothing (`stopped`).
+ * Escape while a port is dragged ends the drag at once, as a release that connected nothing. Vue Flow listens on until
+ * the button is let go: what it emits then does nothing (`stopped`), and the template's `auto-pan-on-connect` keeps it
+ * from panning the view at the drawing's edge meanwhile.
  */
 function connectStopped(): void {
   endConnection()
@@ -495,7 +528,10 @@ function connectStopped(): void {
   drag.value = 'stopped'
 }
 
-/** A port's drag over, by a release or by Escape: the cards' handles are no longer stretched, and what the pointer showed is gone. */
+/**
+ * A port's drag over, by a release, by Escape or as the drawing goes: the cards' handles are stretched no more, and
+ * what the pointer showed is gone.
+ */
 function connectOver(): void {
   const was = drag.value
 
@@ -515,11 +551,9 @@ function connectOver(): void {
 }
 
 /**
- * While a port is dragged: the pointer's point, in the drawing's own pixels, and the card it is over. The card is found as
- * Vue Flow judges a release, by the element at the pointer, which over a card is the card's own handle stretched over it
- * (styles.css), and so is found over a trigger and over the port's own card too; a port's handle, the dragged one among them,
- * is no card's. Vue Flow's `connectionEndHandle` is not that card: within 20 px of any handle it names the nearest one,
- * which can be another card's or a port's.
+ * While a port is dragged: the pointer's point, in the drawing's own pixels, and the card it is over, found as Vue Flow
+ * judges a release, by the element at the pointer (the card's own handle, stretched over it). Vue Flow's
+ * `connectionEndHandle` is not that card: within 20 px it names the nearest handle, which may be another card's.
  */
 const pointer = ref<{ x: number; y: number } | null>(null)
 const under = ref<string | null>(null)
@@ -541,9 +575,9 @@ function pointerLeft(): void {
 }
 
 /**
- * While a port is dragged over a card: the port's card, the port and the card under the pointer. Off every card, the card is
- * the one Vue Flow has drawn the line to where its handle is within reach and takes the port (`connectionStatus` valid),
- * since a release there connects to it. Null with no drag of a port, or no card.
+ * While a port is dragged over a card: the port's card, the port and the card under the pointer. Off every card, it is
+ * the one whose handle Vue Flow has drawn the line to (`connectionStatus` valid), since a release there connects to it.
+ * Null with no such card, and while no port can be connected.
  */
 const aim = computed(() => {
   const start = connectionStartHandle.value
@@ -556,14 +590,14 @@ const aim = computed(() => {
   return from === undefined || port === null || target === undefined ? null : { from, port, target }
 })
 /**
- * The ids of `aim` and its port joined by `\u0000`, a value that stays equal while the pointer moves over the same card: Vue
- * Flow hands a new end handle at each move, and `aim` is reckoned again with it. No node id or port name holds `\u0000` (ids
- * are `[A-Za-z0-9_-]+`, ports are named by the node types), so the joined key splits back into the three.
+ * The two ids of `aim` and its port joined by `\u0000`, which no id or port name holds: a string that stays equal while
+ * the pointer moves over the same card, though Vue Flow hands a new end handle at each move and `aim` is reckoned
+ * again.
  */
 const aimed = computed(() => (aim.value === null ? null : [aim.value.from.id, aim.value.port, aim.value.target.id].join('\u0000')))
 /**
- * Whether the dragged port already leads to the card it is over (`leadsAlready()`, as the connect command judges it): asked
- * once a card and once an edit of the graph, not at each move of the pointer or of the view.
+ * Whether the dragged port already leads to the card it is over (leadsAlready(), as the connect command judges it):
+ * asked once a card and once an edit of the graph, not at each move of the pointer or of the view.
  */
 const already = computed(() => {
   if (aimed.value === null) {
@@ -576,10 +610,9 @@ const already = computed(() => {
 })
 
 /**
- * What the pointer shows, drawn from the drag's state (`aim`): the port dragged, the card under the pointer and what that
- * card is to the port (`dropOn()`: one that takes it, a trigger, or the port's own), whether the port already leads to a
- * card that takes it (`already`), with the card's box in the drawing's own pixels (the line ends on its left edge). Null
- * where nothing is shown: no drag of a port, or no card.
+ * What the pointer shows of a dragged port: the port, the card it is over, what that card is to the port (dropOn()),
+ * whether the port already leads to a card that takes it, and the card's box in the drawing's own pixels (the line ends
+ * on its left edge). Null with no card to show.
  */
 const pointed = computed(() => {
   const node = aim.value === null ? undefined : findNode(aim.value.target.id)
@@ -611,7 +644,10 @@ const draggedOn = (id: string): string | null => {
   return dragging.value && connecting.value && start !== null && start.nodeId === id ? (start.id ?? null) : null
 }
 
-/** The card the list's focus is on (the page's own, not Vue Flow's: the DOM focus stays on the listbox), and whether the listbox has the focus. */
+/**
+ * The card the list's focus is on (the page's own, not Vue Flow's: the DOM focus stays on the listbox), and whether its
+ * ring is drawn, for a focus that is the keyboard's.
+ */
 const active = ref<string | null>(null)
 const focused = ref(false)
 const listbox = ref<HTMLElement | null>(null)
@@ -625,8 +661,9 @@ function gained(event: FocusEvent): void {
 }
 
 /**
- * A click on a card puts the focus on the drawing, with that card active, and chooses it: alone, or with Shift, Ctrl or Meta
- * held added to the choice or taken out of it. A right-click is the menu's.
+ * A click on a card puts the focus on the drawing, with that card active, and chooses it: alone, or with Shift, Ctrl or
+ * Meta held added to the choice or taken out of it. A right-click is the menu's, and the click that ends a port's drag
+ * chooses nothing.
  */
 function select(id: string, event: MouseEvent | TouchEvent): void {
   // The press is over: Vue Flow is fed the page's choice again (the choice the click makes, or the one it leaves).
@@ -741,7 +778,7 @@ watch(order, (now, before) => {
   }
 })
 
-/** The focus on the drawing's listbox, its active card as it is; false where there is none (the list is shown instead). */
+/** Puts the focus on the drawing's listbox, its active card as it is; false where there is none (the map). */
 function focusDrawing(): boolean {
   if (!canvas.value || listbox.value === null) {
     return false
@@ -754,9 +791,9 @@ function focusDrawing(): boolean {
 }
 
 /**
- * The box Shift and a drag on bare ground draw (the page's own, not Vue Flow's, whose box would also choose: section 9 of the
- * design): where it began and where the pointer is, in the drawing's own coordinates, so the zoom does not matter, and the
- * pointer that draws it. Null when none is drawn.
+ * The box that Shift and a drag on bare ground draw, null when none is drawn: where it began and where the pointer is,
+ * in the drawing's own coordinates, so the zoom does not matter, and the pointer that draws it. It is the page's own,
+ * since Vue Flow's box would also choose.
  */
 const boxing = ref<{ pointer: number; start: { x: number; y: number }; now: { x: number; y: number } } | null>(null)
 
@@ -775,9 +812,9 @@ const boxShown = computed(() => {
 })
 
 /**
- * A press with Shift on bare ground (the pane, or a connection, which is inert to the pointer; not a card, whose Shift-click
- * is the choice's own, nor the flow's line beside one) starts a box, on the canvas alone. The listbox takes the pointer, so the
- * box follows it wherever it goes and its release comes back here. Vue Flow's pan is held off by boxMouse().
+ * A press with Shift on bare ground (the pane, or a connection, which is inert to the pointer) starts a box, on the
+ * canvas alone; one on a card is a Shift-click, and one on the flow's line beside a card starts none. The listbox
+ * captures the pointer, so the release comes back here wherever it is. boxMouse() holds off Vue Flow's pan.
  */
 function boxPress(event: PointerEvent): void {
   const target = event.target
@@ -801,10 +838,9 @@ function boxPress(event: PointerEvent): void {
 }
 
 /**
- * The mouse's own press that follows a box's goes no further: d3-zoom listens for it on Vue Flow's viewport, inside the
- * listbox, so it starts no pan and the view stays still while the box is drawn (were it panned, the pointer would stand on
- * the same point of the drawing all along, and the box would hold nothing). Its default is kept: the drawing takes the
- * focus, so Escape reaches walk().
+ * Stops the `mousedown` that follows the `pointerdown` of a box, before d3-zoom hears it on Vue Flow's viewport: were
+ * the view panned with the pointer, the box would hold nothing. Its default is kept: the drawing takes the focus, so
+ * Escape reaches walk().
  */
 function boxMouse(event: MouseEvent): void {
   if (boxing.value === null) {
@@ -852,10 +888,9 @@ function boxDropped(): void {
 }
 
 /**
- * A press of the main button on a card that is not chosen feeds Vue Flow that card alone until its drag ends, so the drag
- * carries it alone; any other press feeds the page's choice, so a drag of a chosen card carries every chosen card. A press
- * with Shift, Ctrl or Meta is a Shift-click's: its drag adds the card to the choice (dragStarted()) and carries the choice
- * with it. Set on the pointer's press, before Vue Flow's drag reads `selected` on the first move past its threshold.
+ * A press of the main button on a card not chosen feeds Vue Flow that card alone, so its drag carries it alone; any
+ * other press feeds the page's choice, one with Shift, Ctrl or Meta too, whose drag adds the card to it
+ * (dragStarted()). Set on the pointer's press, before Vue Flow's drag reads `selected` on its first move.
  */
 function cardPress(event: PointerEvent): void {
   const card = event.target instanceof Element ? event.target.closest('.vue-flow__node') : null
@@ -866,9 +901,8 @@ function cardPress(event: PointerEvent): void {
 }
 
 /**
- * A drag of a card that is not chosen chooses it as it starts: alone, and it moves alone (cardPress()), its move its own;
- * with Shift, Ctrl or Meta held it is added to the choice, as a Shift-click adds it, and the choice moves with it, as a
- * drag of a chosen card moves every chosen card (6.3).
+ * A drag of a card not chosen chooses it as it starts: alone, and it moves alone (cardPress()); with Shift, Ctrl or
+ * Meta held it is added to the choice, as a Shift-click adds it, and the choice moves with it.
  */
 function dragStarted({ node, event }: NodeDragEvent): void {
   finger = 'touches' in event ? { card: node.id, began: event } : null
@@ -879,10 +913,9 @@ function dragStarted({ node, event }: NodeDragEvent): void {
 }
 
 /**
- * Vue Flow's own change of a card's `selected` is never the page's choice: its pane's click clears every one
- * (removeSelectedElements() of vue-flow-core.mjs), whatever `elements-selectable` says. Once Vue Flow has applied its change
- * (after this handler, in the same call), what the page feeds is put back, so that the next drag of a chosen card still
- * carries every chosen card.
+ * Vue Flow changes a card's `selected` by itself: its pane's click clears every one, whatever `elements-selectable`
+ * says. That is never the page's choice, so what the page feeds is put back once Vue Flow has applied its change (after
+ * this handler, in the same call), and the next drag of a chosen card still carries every chosen card.
  */
 function selectionChanged(changes: NodeChange[]): void {
   if (changes.some((change) => change.type === 'select')) {
@@ -899,14 +932,15 @@ function feedBack(): void {
 }
 
 // Vue Flow's `selected` is fed here, card by card, and only to the cards whose `selected` differs: when what it is fed
-// changes (the choice, a press on a card that is not chosen), and when the cards do (a card added comes without it). After
-// the drawing is drawn, so that Vue Flow holds every card; and once the drawing is mounted and its cards measured.
+// changes (the choice, a press on a card that is not chosen), and when the cards do (one made anew comes with the
+// choice's, whatever a press holds). After the drawing is drawn, so that Vue Flow holds every card; and once the
+// drawing is mounted and its cards measured.
 watch([fed, cardNodes], feedBack, { flush: 'post' })
 onMounted(feedBack)
 
 /**
- * A drag as Vue Flow's changes tell it. `node-drag-stop` is said by the card pressed, so not once that card has left the
- * graph (an undo during the drag), while a mouse drags the others on.
+ * A drag as Vue Flow's changes tell it. `node-drag-stop` is said by the card pressed, so not once that card has left
+ * the graph (an undo during the drag), while a mouse drags the others on.
  */
 function dragChanged(changes: NodeChange[]): void {
   const moves = changes.filter((change) => change.type === 'position')
@@ -922,7 +956,10 @@ function dragChanged(changes: NodeChange[]): void {
   }
 }
 
-/** The card pressed is let go. Its drag ends here after a press made during it, which makes Vue Flow forget that a card has moved. */
+/**
+ * The card pressed is let go. Its drag ends here after a press made during it, which makes Vue Flow forget that a card
+ * has moved.
+ */
 function dragStopped(): void {
   pressedAlone.value = null
   finger = null
@@ -932,7 +969,10 @@ function dragStopped(): void {
   }
 }
 
-/** The cards of a drag at its end. Of cards that have all left the graph no move is said, so the page's line keeps the words of what took them. */
+/**
+ * The cards of a drag at its end. Of cards that have all left the graph no move is said, so the page's line keeps the
+ * words of what took them.
+ */
 function setDown(ids: string[]): void {
   carried.value = new Map()
 
@@ -958,8 +998,8 @@ function centre(): { x: number; y: number } {
 }
 
 /**
- * Brings the node's card into view when it is not wholly shown: the view moves so that the card is in its middle, at the
- * same zoom. A card already wholly shown leaves the view as it is.
+ * Brings the node's card into view when it is not wholly shown: the view moves so that the card is in its middle, at
+ * the same zoom. A card already wholly shown leaves the view as it is.
  */
 function reveal(id: string): void {
   const node = byId.value.get(id)
@@ -983,9 +1023,9 @@ function reveal(id: string): void {
 }
 
 /**
- * Brings the cards of several nodes into view when they are not all wholly shown, as reveal() brings one: the view moves so
- * that the box around them is in its middle, at the same zoom, or, where that box is larger than the view at this zoom, at
- * the zoom that shows it whole with the fit's margin. Cards all wholly shown leave the view as it is.
+ * Brings the cards of several nodes into view when they are not all wholly shown, as reveal() brings one: the box
+ * around them goes to the view's middle, at the same zoom or, where it is larger than the view, at the zoom that shows
+ * it whole with the fit's margin.
  */
 function revealGroup(ids: readonly string[]): void {
   const found = ids.flatMap((id) => {
@@ -1018,7 +1058,9 @@ function revealGroup(ids: readonly string[]): void {
   void setViewport({ x: width / 2 - ((box.left + box.right) / 2) * to, y: height / 2 - ((box.top + box.bottom) / 2) * to, zoom: to })
 }
 
-/** The bottom-left of a card as the window shows it, where a menu the keyboard opens stands; null when it is not drawn. */
+/**
+ * The bottom-left of a card as the window shows it, where a menu the keyboard opens stands; null when it is not drawn.
+ */
 function cardCorner(id: string): { x: number; y: number } | null {
   const option = optionIds.value.get(id)
   const element = option === undefined ? null : (root.value?.querySelector(`#${CSS.escape(option)}`) ?? null)
@@ -1032,7 +1074,10 @@ function cardCorner(id: string): { x: number; y: number } | null {
   return { x: box.left, y: box.bottom }
 }
 
-/** A right-click on a card asks for its menu, at the pointer; the browser's own is not shown. Not on the map, nor on the flow's line. */
+/**
+ * A right-click on a card asks for its menu, at the pointer; the browser's own is not shown. Not on the map, nor on the
+ * flow's line.
+ */
 function nodeMenu({ event, node }: { event: MouseEvent | TouchEvent; node: { id: string } }): void {
   if (!canvas.value || !byId.value.has(node.id) || !('clientX' in event)) {
     return
@@ -1044,9 +1089,9 @@ function nodeMenu({ event, node }: { event: MouseEvent | TouchEvent; node: { id:
 }
 
 /**
- * A right-click on bare ground, or on a connection (which has no menu of its own), asks for the canvas's menu at that point.
- * A connection is drawn inert to the pointer, so its right-click reaches the pane and this handler; Vue Flow's
- * `edge-context-menu` never fires, and is not listened to (a slice that makes connections live would add it here).
+ * A right-click on bare ground, or on a connection (which has no menu of its own), asks for the canvas's menu at that
+ * point. A connection is drawn inert to the pointer, so its right-click reaches the pane and this handler; Vue Flow's
+ * `edge-context-menu` never fires.
  */
 function groundMenu(event: MouseEvent | TouchEvent): void {
   if (!canvas.value || !('clientX' in event)) {
@@ -1063,7 +1108,9 @@ function carriesType(event: DragEvent): boolean {
   return canvas.value && props.droppable === true && event.dataTransfer !== null && event.dataTransfer.types.includes(TYPE_DRAG)
 }
 
-/** A type dragged over the drawing may be let go: the drop is allowed as a copy. Anything else is left to the browser. */
+/**
+ * A type dragged over the drawing may be let go: the drop is allowed as a copy. Anything else is left to the browser.
+ */
 function dragOver(event: DragEvent): void {
   if (carriesType(event)) {
     event.preventDefault()
@@ -1086,10 +1133,9 @@ function drop(event: DragEvent): void {
 }
 
 /**
- * `focusDrawing`: the page puts the focus on the drawing after it deletes the node of its panel.
- * `fit`: the page fits the view after it moves every card at once, so none is left off screen. `centre` and `reveal`:
- * a node added from the list of types is placed in the middle of what is shown, and then brought into view. `revealGroup`:
- * the copies a duplicate makes are brought into view together. `shape`: the map's box on a phone takes its height from it.
+ * For the page: `fit` shows every card, `centre` is where a card is added with none chosen and no point given, `reveal`
+ * and `revealGroup` bring what was added into view, and `focusDrawing` takes the focus after an edit or a menu.
+ * `shape`: the map's box on a phone takes its height from it.
  */
 defineExpose({ fit, centre, reveal, revealGroup, focusDrawing, shape })
 
@@ -1113,8 +1159,8 @@ function open(): void {
 }
 
 /**
- * The canvas opens once a graph's nodes are measured, and again only when `openKey` changes (another version); the map
- * always fits. An edit of the graph, which makes it a new object with other nodes and edges, does not open the view again.
+ * The canvas opens once a graph's nodes are measured, and again only when `openKey` changes (another version), not for
+ * an edit of the graph; the map always fits.
  */
 let opened = false
 
@@ -1223,8 +1269,9 @@ function arrows(event: KeyboardEvent): void {
     @pointerleave="pointerLeft"
     @pointercancel="pointerLeft"
   >
-    <!-- On the canvas the drawing is one tab stop, a list of options (its cards): the DOM focus stays on the list and the
-         active card is named by aria-activedescendant. The map is hidden from a screen reader and holds no tab stop. -->
+    <!-- On the canvas the drawing is one tab stop, a list of options (its cards): the DOM focus stays on the list and
+         the active card is named by aria-activedescendant. The map is hidden from a screen reader and holds no tab
+         stop. -->
     <div
       ref="listbox"
       :aria-hidden="canvas ? undefined : 'true'"
@@ -1337,8 +1384,9 @@ function arrows(event: KeyboardEvent): void {
               fontSize: '24px',
             }"
           >
-            <!-- The node at work: a halo that pulses (still, with reduced motion) and a chip under it that counts its time. The
-                 node a run waits at: a halo that stands still, which a ring of the chosen would cover, and a chip that says for what. -->
+            <!-- The node at work: a halo that pulses (still, with reduced motion) and a chip under it that counts its
+                 time. The node a run waits at: a halo that stands still, which a ring of the chosen would cover, and a
+                 chip that says for what. -->
             <span v-if="running?.node === id" class="pointer-events-none absolute -z-10 rounded-[30px]" :class="waitsAt(id) ? '-inset-6 bg-wait-tint' : 'plexus-at-work -inset-[22px] bg-ring-tint'"></span>
             <Handle type="target" :position="Position.Left" :connectable="false" />
             <span class="min-w-0 truncate whitespace-nowrap leading-[32px]">{{ id }}</span>

@@ -416,6 +416,50 @@ async function comparison(page: Page, settings: Row[]): Promise<Locator> {
   return box
 }
 
+// Fails without: the focus handed to the box of both drawings when the width hides the one that holds it: the focus falls to the page, and the next Tab leaves the list.
+for (const { list, opened, rows, scroller } of [
+  {
+    list: 'the evaluations',
+    opened: (page: Page) => evaluations(page, []),
+    rows: (box: Locator) => box.getByRole('link', { name: /^Evaluation \d+$/ }).nth(1),
+    scroller: (box: Locator) => box.getByRole('group', { name: 'Evaluations, newest first', exact: true }),
+  },
+  {
+    list: "a flow's latest runs",
+    opened: (page: Page) => latestRuns(page, []),
+    rows: (box: Locator) => box.getByRole('link', { name: RUN }).nth(1),
+    scroller: (box: Locator) => box.getByRole('region', { name: 'Rows of the runs', exact: true }),
+  },
+  {
+    list: 'what changed',
+    opened: (page: Page) => comparison(page, []),
+    rows: (box: Locator) => box.getByRole('button', { name: /^Show all [\d,]+ characters$/ }).first(),
+    scroller: (box: Locator) => box.getByRole('group', { name: 'Settings of loud', exact: true }),
+  },
+  {
+    list: 'the gate, whose rows hold nothing to focus',
+    opened: (page: Page) => gate(page, GROUPS),
+    rows: null,
+    scroller: (box: Locator) => box.getByRole('group', { name: 'The gate, group by group', exact: true }),
+  },
+]) {
+  test(`a window that crosses the width leaves the focus in the box of ${list}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 900 })
+    const box = await opened(page)
+
+    if (rows !== null) {
+      await rows(box).focus()
+      await page.setViewportSize({ width: 768, height: 900 })
+      await expect(box).toBeFocused()
+    }
+
+    await page.setViewportSize({ width: 768, height: 900 })
+    await scroller(box).focus()
+    await page.setViewportSize({ width: 640, height: 900 })
+    await expect(box).toBeFocused()
+  })
+}
+
 /** A version's heading over its values: its number, and the start of its hash after the word a screen reader is given. */
 async function headings(page: Page, slug: string): Promise<(number: number) => string> {
   const { versions } = (await (await page.request.get(`/plexus/api/flows/${slug}/versions`)).json()) as { versions: { number: number; hash: string }[] }
@@ -468,7 +512,7 @@ test('a long value unfolded in one drawing of what changed is unfolded in the ot
   const text = box.getByRole('group', { name: /^text of loud, version \d$/ })
   const unfold = box.getByRole('button', { name: /^Show all [\d,]+ characters$/ })
   const fold = box.getByRole('button', { name: 'Show less', exact: true })
-  const last = box.getByText('and the last')
+  const last = box.getByText('and the last').filter({ visible: true })
 
   await unfold.first().click()
   await box.getByRole('button', { name: 'Show all', exact: true }).click()

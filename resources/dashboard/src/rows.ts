@@ -8,3 +8,17 @@ export const ROW = {
   plays: (n: number) => count(n, 'play', 'plays'),
   passed: 'passed',
 } as const
+
+/**
+ * Bound to the box of a list drawn both as a table and as rows: where the width hides the drawing that held the focus, the
+ * box takes it. By script alone: the box is no tab stop.
+ */
+export const keepsFocus = {
+  tabindex: -1,
+  class: 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink',
+  onFocusout: (event: FocusEvent): void => {
+    if ((event.target as Element).getClientRects().length === 0) {
+      (event.currentTarget as HTMLElement).focus({ preventScroll: true })
+    }
+  },
+}

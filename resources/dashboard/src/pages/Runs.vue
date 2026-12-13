@@ -10,7 +10,7 @@ import WaitLines from '../components/WaitLines.vue'
 import { count, date, duration, runCost, runsSentence } from '../format'
 import { focusHeading } from '../navigation'
 import { useResource } from '../resource'
-import { ROW } from '../rows'
+import { keepsFocus, ROW } from '../rows'
 import { RUN_STATUS, STARTED_BY, STATUS_FILTERS } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
 import { WAIT } from '../runs/waits'
@@ -99,13 +99,6 @@ watch(data, async () => {
     void focusHeading()
   }
 })
-
-/** The drawing that held the focus goes when the window crosses the width of the table: the box takes the focus. */
-function keepFocus(event: FocusEvent): void {
-  if ((event.target as Element).getClientRects().length === 0) {
-    list.value?.focus({ preventScroll: true })
-  }
-}
 
 const flow = ref('')
 const status = ref('')
@@ -258,15 +251,8 @@ const mono = 'font-mono text-[13px]'
   <PageState :state="state" :message="message">
     <p v-if="empty" class="m-0 text-muted">{{ empty }}</p>
 
-    <!-- The box takes the focus by script alone. From xl it holds a table, which scrolls in a tab stop of its own; narrower, a list. -->
-    <section
-      v-if="data && data.runs.length > 0"
-      ref="list"
-      aria-label="The runs"
-      tabindex="-1"
-      class="relative rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-      @focusout="keepFocus"
-    >
+    <!-- From xl the box holds a table, which scrolls in a tab stop of its own; narrower, a list. -->
+    <section v-if="data && data.runs.length > 0" v-bind="keepsFocus" ref="list" aria-label="The runs" class="relative rounded-xl border border-line bg-surface">
       <div role="group" :aria-labelledby="`${ids}-table`" tabindex="0" class="relative overflow-x-auto rounded-xl max-xl:hidden">
         <table class="w-full border-collapse text-sm leading-5">
           <caption :id="`${ids}-table`" :class="captionClass">{{ caption }}</caption>

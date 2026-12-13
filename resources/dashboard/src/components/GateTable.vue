@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { count, needs, rate } from '../format'
-import { ROW } from '../rows'
+import { keepsFocus, ROW } from '../rows'
 import type { Gate } from '../types'
 import GateBar from './GateBar.vue'
 import GateResult from './GateResult.vue'
@@ -48,7 +48,7 @@ const nameClass = 'font-mono text-[13px] font-medium'
 
 <template>
   <!-- The box holds its groups as a table, in a scroller of its own, where it is wide enough for one; narrower, as a list. -->
-  <section aria-label="The gate" class="@container/groups relative min-w-0 flex-[2_1_620px] rounded-xl border border-line bg-surface">
+  <section v-bind="keepsFocus" aria-label="The gate" class="@container/groups relative min-w-0 flex-[2_1_620px] rounded-xl border border-line bg-surface">
     <div role="group" :aria-labelledby="`${ids}-table`" tabindex="0" class="relative overflow-x-auto rounded-xl @max-2xl/groups:hidden">
       <table class="w-full border-collapse">
         <caption :id="`${ids}-table`" :class="captionClass">{{ caption }}</caption>

@@ -9,7 +9,7 @@ import { resultWords } from '../evaluation'
 import { EVALUATION_STATUS } from '../evaluations/names'
 import { date, evaluationCost } from '../format'
 import { useResource } from '../resource'
-import { ROW } from '../rows'
+import { keepsFocus, ROW } from '../rows'
 import type { EvaluationSummary, FlowSummary } from '../types'
 
 const route = useRoute()
@@ -94,7 +94,7 @@ const mono = 'font-mono text-[13px]'
     </p>
 
     <!-- From md the box holds a table, which scrolls in a tab stop of its own; narrower, a list. -->
-    <section v-if="rows.length > 0" aria-label="The evaluations" class="relative rounded-xl border border-line bg-surface">
+    <section v-if="rows.length > 0" v-bind="keepsFocus" aria-label="The evaluations" class="relative rounded-xl border border-line bg-surface">
       <div role="group" :aria-labelledby="`${ids}-table`" tabindex="0" class="relative overflow-x-auto rounded-xl max-md:hidden">
         <table class="w-full border-collapse text-sm leading-5">
           <caption :id="`${ids}-table`" :class="captionClass">{{ caption }}</caption>

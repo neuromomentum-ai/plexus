@@ -81,7 +81,7 @@ class HookTokenCommandTest extends TestCase
         $this->said(['flow' => 'decide', 'name' => 'two', '--by' => '']);
         $this->said(['flow' => 'decide', 'name' => 'three', '--by' => '   ']);
 
-        $this->assertSame(['one' => 'ada@example.test', 'two' => 'console', 'three' => 'console'], HookToken::pluck('author', 'name')->all());
+        $this->assertSame(['one' => 'ada@example.test', 'two' => 'console', 'three' => 'console'], HookToken::orderBy('id')->pluck('author', 'name')->all());
     }
 
     public function test_every_refusal_is_one_line_with_exit_1_and_changes_nothing()

@@ -491,7 +491,7 @@ class CasesKeepJsonTest extends TestCase
 
         $this->app->make(Evaluator::class)->play($version);
 
-        $results = DB::table('plexus_evaluation_results')->pluck('result', 'case_id')->all();
+        $results = DB::table('plexus_evaluation_results')->orderBy('id')->pluck('result', 'case_id')->all();
         $this->assertSame(['as-int' => 'pass', 'as-float' => 'warn'], $results);
     }
 

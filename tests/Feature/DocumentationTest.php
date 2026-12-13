@@ -4165,12 +4165,23 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.4.0...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.4.1...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.4.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.1\n", $text);
         $this->assertStringContainsString("\n[0.4.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.0\n", $text);
         $this->assertStringContainsString("\n[0.3.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.3\n", $text);
         $this->assertStringContainsString("\n[0.3.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.2\n", $text);
         $this->assertStringContainsString("\n[0.3.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.1\n", $text);
         $this->assertStringContainsString("\n[0.3.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.0\n", $text);
+    }
+
+    public function test_the_changelog_dates_0_4_1_and_the_roadmap_goes_on_from_v0_4_2()
+    {
+        // Fails without: 0.4.1's own heading under an empty Unreleased, with what is new first under it.
+        $this->assertStringContainsString("## [Unreleased]\n\n## [0.4.1] - 2026-12-13\n\nThe dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.\n", $this->page('CHANGELOG.md'));
+        // Fails without: the roadmap's part of v0.4.1 taken away, since the page says what comes next.
+        $this->assertStringNotContainsString('### v0.4.1: ', $this->page('ROADMAP.md'));
+        // Fails without: the run started once, which that part named, kept among what has no version yet.
+        $this->assertStringContainsString("\n- **A run started once,** at a day and hour you set.\n", $this->between('## Later', '## Have a say', 'ROADMAP.md'));
     }
 
     public function test_the_changelog_dates_0_4_0_and_the_pages_speak_of_it_as_released()
@@ -5133,8 +5144,9 @@ class DocumentationTest extends TestCase
 
         // Fails without: the version's heading.
         $this->assertStringStartsWith("### v0.4.2: The dashboard on a narrow screen\n", $narrow);
-        // Fails without: its place, first under Next, since it is built after v0.4.1.
-        $this->assertStringStartsWith("## Next\n\n### v0.4.2: ", $this->between('## Next', '### v0.5.0: ', 'ROADMAP.md'));
+        // Fails without: its place, alone under Now.
+        $this->assertStringStartsWith("## Now\n\n### v0.4.2: ", $this->between('## Now', '## Next', 'ROADMAP.md'));
+        $this->assertStringStartsWith("## Next\n\n### v0.5.0: ", $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
         // Fails without: the head as one row under 768 px, with the count only when a run waits.
         $this->assertStringContainsString('- **A menu that folds.** In a window narrower than 768 px the dashboard\'s head is planned to be one row: the brand, the count of the runs that wait for a person when there are any, and a "Menu" button.', $narrow);
         // Fails without: the motion, and where there is none.
@@ -5153,30 +5165,6 @@ class DocumentationTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\d\s*(px|pixels?)\b/', $this->between('- **Tables that fit.**', '### v0.5.0: ', 'ROADMAP.md'));
         // Fails without: the width from which nothing changes.
         $this->assertStringContainsString("rows that cannot be hidden. From 768 px the head stays as it is.\n", $narrow);
-    }
-
-    public function test_the_roadmap_plans_one_page_of_every_schedule_after_v0_4_0()
-    {
-        $next = $this->between('## Now', '## Next', 'ROADMAP.md');
-
-        // Fails without: the version's own heading, first under Now, since it is built right after v0.4.0.
-        $this->assertStringStartsWith("## Now\n\n### v0.4.1: Every schedule on one page\n", $next);
-        // Fails without: the list of every flow's times.
-        $this->assertStringContainsString('- **A Schedules page in the dashboard.** It is planned as one list of every flow\'s times:', $next);
-        $this->assertStringContainsString('Today each flow\'s page shows that flow\'s times alone.', $next);
-        // Fails without: where a time is set: on the page itself, for a flow a schedule starts, the flow's page keeping its box.
-        $this->assertStringContainsString('- **Times set on that page.** For a flow that starts at a schedule trigger, you are to add a time there, and to change one, switch it on or off, or delete it, with the form a flow\'s page has today.', $next);
-        $this->assertStringContainsString('A flow\'s page keeps its own box, and both write the same setting.', $next);
-        $this->assertStringNotContainsString('You will still add and change a time there', $next);
-        // Fails without: the record of the minute the command ran, and what the dashboard can say today.
-        $this->assertStringContainsString('- **A sign that the scheduler runs.** `php artisan plexus:schedule` is planned to record each minute it runs', $next);
-        $this->assertStringContainsString('Today the dashboard cannot see whether the scheduler runs.', $next);
-        // Fails without: what the page leaves out, so that nobody reads it as a list of the host's own scheduler.
-        $this->assertStringContainsString('The page is planned to list only the times Plexus keeps. The other lines of your application\'s scheduler stay where `php artisan schedule:list` shows them.', $next);
-        // Fails without: where a waiting run is listed, and a run started once as a release of its own.
-        $this->assertStringContainsString('A run that waits on a delay (v0.4.0) is not planned for this page: the Runs page lists what waits.', $next);
-        $this->assertStringContainsString('A run started once, at a day and hour you set, is planned as a release of its own after this one.', $next);
-        $this->assertStringNotContainsString('is still open', $next);
     }
 
     public function test_the_dashboard_page_has_a_part_of_the_schedules_page_with_the_signs_five_readings()
@@ -5341,7 +5329,7 @@ class DocumentationTest extends TestCase
     public function test_the_changelog_says_what_to_run_for_the_schedules_page_and_what_a_flows_page_says_anew()
     {
         // Fails without: what is new in one sentence, then the two commands and what works until the migration has run.
-        $new = $this->between('## [Unreleased]', '## [0.4.0]', 'CHANGELOG.md');
+        $new = $this->between('## [0.4.1]', '## [0.4.0]', 'CHANGELOG.md');
         $this->assertStringContainsString("\n\nThe dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.\n\nAfter updating, run `php artisan plexus:install` and `php artisan migrate`.", $new);
         $this->assertStringContainsString('The second makes one small table, `plexus_ticks`, and alters none. Until it has run, the page says that it cannot tell when the scheduler last ran. Everything else works, and `plexus:schedule` runs as before. If you cache your routes, run `php artisan route:cache` again too.', $new);
         $this->assertStringContainsString('(docs/reference/installation.md#updating-to-041)', $new);

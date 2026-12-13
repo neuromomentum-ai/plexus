@@ -16,6 +16,11 @@ export function money(usd: string | number | null): string {
   return `${value < 0.01 ? value.toFixed(5) : value.toFixed(2)} USD`
 }
 
+/** What an evaluation cost, with "(not whole)" where a call of it had no price. */
+export function evaluationCost(usd: string | null, partial: boolean): string {
+  return `${money(usd)}${partial ? ' (not whole)' : ''}`
+}
+
 /** Rounded down throughout: 59999 ms is never shown as 60.00 s. */
 export function duration(ms: number | null): string {
   if (ms === null) {
@@ -224,11 +229,11 @@ export function runsSentence(total: number, rows: number, page: number, pages: n
 
 /**
  * A run's cost by what is known: none for an expired run, which was never played; nothing while it runs or waits; none when it called no model; no price when a model call had
- * none; else the money. `hidden` is said to a screen reader only, beside what is shown.
+ * none; else the money. `hidden` is said to a screen reader only, beside what is shown. `none` is the word for none, where no heading says it is of a cost.
  */
-export function runCost(run: { status: string; cost_usd: string | null; called_model: boolean; expired?: boolean }): { shown: string; hidden: string | null } {
+export function runCost(run: { status: string; cost_usd: string | null; called_model: boolean; expired?: boolean }, none = 'none'): { shown: string; hidden: string | null } {
   if (run.expired === true) {
-    return { shown: 'none', hidden: 'no model was called' }
+    return { shown: none, hidden: 'no model was called' }
   }
 
   if (unended(run.status)) {
@@ -236,7 +241,7 @@ export function runCost(run: { status: string; cost_usd: string | null; called_m
   }
 
   if (run.cost_usd === null && !run.called_model) {
-    return { shown: 'none', hidden: 'no model was called' }
+    return { shown: none, hidden: 'no model was called' }
   }
 
   return { shown: money(run.cost_usd), hidden: null }

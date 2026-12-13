@@ -23,6 +23,8 @@ const tools = (r: Registry) =>
     : r.tools.map((name) => ({ name, description: null, brought: null }))
 
 const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
+
+const cell = 'px-4 py-3 sm:px-6'
 </script>
 
 <template>
@@ -42,16 +44,16 @@ const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
             <caption id="node-types-caption" class="sr-only">Node types</caption>
             <thead>
               <tr class="border-b border-line text-[13px] text-muted">
-                <th scope="col" class="px-6 py-3 font-semibold">Type</th>
-                <th scope="col" class="px-6 py-3 font-semibold">Starts a run</th>
-                <th scope="col" class="px-6 py-3 font-semibold">Calls a model</th>
+                <th scope="col" :class="cell" class="font-semibold">Type</th>
+                <th scope="col" :class="cell" class="font-semibold">Starts a run</th>
+                <th scope="col" :class="cell" class="font-semibold">Calls a model</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="node in registry.nodes" :key="node.type" class="border-b border-line last:border-b-0">
-                <td class="px-6 py-3 font-mono text-[13px]">{{ node.type }}</td>
-                <td class="px-6 py-3">{{ yesNo(node.trigger) }}</td>
-                <td class="px-6 py-3">{{ yesNo(node.calls_model) }}</td>
+                <td :class="cell" class="font-mono text-[13px]">{{ node.type }}</td>
+                <td :class="cell">{{ yesNo(node.trigger) }}</td>
+                <td :class="cell">{{ yesNo(node.calls_model) }}</td>
               </tr>
             </tbody>
           </table>

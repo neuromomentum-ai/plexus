@@ -2952,7 +2952,7 @@ class DocumentationTest extends TestCase
 
         // The overview names the fences among what the dashboard does, counted as the seventeen it stores, and the flow's
         // page names their box and the page of the settings' changes.
-        $overview = $this->between('The dashboard is for reading and for taking', 'It has these pages:', 'docs/guides/dashboard.md');
+        $overview = $this->between('The dashboard is for reading and for taking', 'The dashboard has these pages:', 'docs/guides/dashboard.md');
         $this->assertStringContainsString('and for seventeen things more', $overview);
         $this->assertStringContainsString("the setting of a flow's fences", $overview);
         $this->assertStringContainsString('`fencePlexus`', $overview);
@@ -3123,6 +3123,26 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('(`configurePlexus`, see [Settings](settings.md))', $dashboard);
         $this->assertDoesNotMatchRegularExpression('/\b(six|seven) sections/', $this->documentation());
         $this->assertStringContainsString("{ to: '/settings', label: 'Settings' }", file_get_contents(__DIR__.'/../../resources/dashboard/src/App.vue'));
+    }
+
+    // Fails without: the guide's sentences on the head's menu under 768 px, in place of the sections beneath the brand.
+    public function test_the_guide_says_the_head_is_one_row_with_a_menu_button_under_768_px()
+    {
+        $guide = $this->page('docs/guides/dashboard.md');
+
+        foreach ([
+            'Under 768 px the head is one row with the brand, that count and the "Menu" button.',
+            'The button opens the sections under the head, with the count beside Runs, and closes them again.',
+            'Escape closes them too while the focus is in the head.',
+            'under 768 px the last row of the open menu',
+        ] as $words) {
+            $this->assertStringContainsString($words, $guide);
+        }
+
+        $this->assertStringNotContainsString('three to a row', $guide);
+        $this->assertStringNotContainsString('beside the brand at the width of a phone', $guide);
+        // Fails without: the guide's word that a table that does not fit is a list of rows.
+        $this->assertStringContainsString("The runs, the evaluations, an evaluation's gate, a flow's latest runs and the comparison of two versions are then a list of rows", $guide);
     }
 
     public function test_the_gates_part_says_case_plexus_changes_the_release_gate_and_reads_the_set()
@@ -4174,10 +4194,20 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("\n[0.3.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.3.0\n", $text);
     }
 
+    // Fails without: the changelog's part on the head's menu and the rows of a narrow window, with the one command an update asks for.
+    public function test_the_changelog_says_what_a_narrow_window_shows_and_what_to_run()
+    {
+        $part = $this->between("\nThe dashboard fits a phone.", "\n## [0.4.1]", 'CHANGELOG.md');
+        $this->assertStringContainsString('run `php artisan plexus:install`', $part);
+        $this->assertStringContainsString('There is no migration.', $part);
+        $this->assertStringContainsString('a "Menu" button that opens the sections', $part);
+        $this->assertStringContainsString('rows in place of a table scrolled sideways', $part);
+    }
+
     public function test_the_changelog_dates_0_4_1_and_the_roadmap_goes_on_from_v0_4_2()
     {
-        // Fails without: 0.4.1's own heading under an empty Unreleased, with what is new first under it.
-        $this->assertStringContainsString("## [Unreleased]\n\n## [0.4.1] - 2026-12-13\n\nThe dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.\n", $this->page('CHANGELOG.md'));
+        // Fails without: 0.4.1's own heading, with what is new first under it.
+        $this->assertStringContainsString("\n\n## [0.4.1] - 2026-12-13\n\nThe dashboard has a Schedules page: the times of every flow in one list, and whether the scheduler that starts them runs.\n", $this->page('CHANGELOG.md'));
         // Fails without: the roadmap's part of v0.4.1 taken away, since the page says what comes next.
         $this->assertStringNotContainsString('### v0.4.1: ', $this->page('ROADMAP.md'));
         // Fails without: the run started once, which that part named, kept among what has no version yet.

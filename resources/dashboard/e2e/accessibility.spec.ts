@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { openSections } from './head'
 
 // The suite's TypeScript has no Node types (see import.spec.ts): the one thing taken of Buffer, to give a file its bytes, is
 // declared here, and Playwright runs this file in Node, where it is.
@@ -210,6 +211,19 @@ test('a knowledge base, with the text of a document open', async ({ page }) => {
 
 test.describe('at the width of a phone', () => {
   test.use({ viewport: { width: 375, height: 812 } })
+
+  // Fails without: the sections the "Menu" button names as its own.
+  test('the head, its menu closed and then open', async ({ page }) => {
+    await page.route('**/plexus/api/waits?kind=person', (route) =>
+      route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 2, can: { approve: true } } }),
+    )
+    await page.goto('/plexus/flows')
+    await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
+    await expect(page.getByRole('banner').getByRole('link', { name: '2 runs wait for a person', exact: true })).toBeVisible()
+    await scan(page)
+    await openSections(page)
+    await scan(page)
+  })
 
   test('Knowledge', async ({ page }) => {
     await page.goto('/plexus/knowledge')
@@ -493,11 +507,23 @@ test.describe('at the width of a phone', () => {
 
   test('Runs and a run', async ({ page }) => {
     await page.goto('/plexus/runs')
-    await expect(page.getByRole('cell', { name: MARKUP })).toBeVisible()
+    const row = page.getByRole('region', { name: 'The runs' }).getByRole('listitem').filter({ hasText: MARKUP })
+    await expect(row).toBeVisible()
     await scan(page)
-    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: MARKUP }) })
     await row.getByRole('link', { name: /^Run \d+$/ }).click()
     await expect(page.getByRole('region', { name: 'Steps of this run' })).toBeVisible()
+    await scan(page)
+  })
+
+  test('the list of evaluations, a flow with its latest runs, and Components', async ({ page }) => {
+    await page.goto('/plexus/evaluations')
+    await expect(page.getByRole('link', { name: 'Evaluation 1', exact: true })).toBeVisible()
+    await scan(page)
+    await page.goto('/plexus/flows/decide/versions')
+    await expect(page.getByRole('region', { name: 'Its latest runs' }).getByRole('listitem').first()).toBeVisible()
+    await scan(page)
+    await page.goto('/plexus/components')
+    await expect(page.getByRole('table').first()).toBeVisible()
     await scan(page)
   })
 

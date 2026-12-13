@@ -362,7 +362,7 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     async (page) => {
       await listed(page)
       await page.goto('/plexus/runs')
-      await expect(page.getByRole('region', { name: 'The runs' }).getByText('Refused', { exact: true })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'The runs' }).getByText('Refused', { exact: true }).filter({ visible: true })).toBeVisible()
     },
     {
       title: 'the runs list says Queued, Refused and why, and who triggered the run',
@@ -524,7 +524,7 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     async (page) => {
       await listedWithExpired(page)
       await page.goto('/plexus/runs')
-      await expect(page.getByRole('region', { name: 'The runs' }).getByText('Expired', { exact: true }).first()).toBeVisible()
+      await expect(page.getByRole('region', { name: 'The runs' }).getByText('Expired', { exact: true }).filter({ visible: true }).first()).toBeVisible()
     },
     {
       title: 'the runs list says Expired of a run past its minutes and of one closed as expired, and Queued of one that waits',
@@ -621,7 +621,7 @@ test('"Show these runs" opens the runs list narrowed to them, and the form shows
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-// 768 and 1024 px are not run: Flows has only `max-sm` rules (the sign's link, 640 px) and Runs none, so 768 and 1024 px are 1280 px: the cards are one to a row below 1460 px of frame and their three terms stand in a row from about 730 px.
+// 768 and 1024 px are not run: Flows has only `max-sm` rules (the sign's link, 640 px) and the runs page lists no run here, whose rows or table would differ, so 768 and 1024 px are 1280 px: the cards are one to a row below 1460 px of frame and their three terms stand in a row from about 730 px.
 for (const width of [375, 1280, 1920, 2560]) {
   test(`the sign stays inside its card, passes the accessibility scan and does not scroll sideways at ${width} px`, async ({ page }) => {
     // Fails without: the sign's paragraph in Flows.vue (:192-197); below sm, `max-sm:min-h-11` on its link (:199; the link is 20 px tall without it).

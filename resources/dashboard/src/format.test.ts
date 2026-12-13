@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetWords, count, date, day, duration, elapsed, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
+import { budgetWords, count, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -215,6 +215,14 @@ describe('runsSentence', () => {
 
   it('says it in the singular for one page', () => {
     expect(runsSentence(5, 0, 2, 1)).toBe('There is no page 2: these runs fill 1 page.')
+  })
+})
+
+describe('evaluationCost', () => {
+  // Fails without: the words that the cost is not whole, said of an evaluation one call of which had no price.
+  it('says of a cost that a call of it had no price', () => {
+    expect(evaluationCost('0.07', false)).toBe('0.07 USD')
+    expect(evaluationCost('0.00412', true)).toBe('0.00412 USD (not whole)')
   })
 })
 

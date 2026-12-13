@@ -195,11 +195,7 @@ test.describe('at the width of a phone', () => {
 
     // The one changed setting, with its value in both versions, and the changed document by its name.
     const settings = panelOf(page).getByRole('region', { name: 'Settings of quiet' })
-    await expect(settings.getByRole('columnheader')).toHaveText(['Setting', `Version 1 hash ${(await shorts(page))[1]}`, `Version 2 hash ${(await shorts(page))[2]}`])
-    await expect(settings.getByRole('row')).toHaveCount(2)
-    await expect(settings.getByRole('rowheader', { name: 'text' })).toBeVisible()
-    await expect(settings.getByRole('cell').nth(0)).toHaveText('Hello.')
-    await expect(settings.getByRole('cell').nth(1)).toHaveText('Hello there.')
+    await expect(settings.getByRole('listitem')).toHaveText([`textVersion 1 hash ${(await shorts(page))[1]}Hello.Version 2 hash ${(await shorts(page))[2]}Hello there.`])
     await expect(said(page, '1 setting changed')).toBeVisible()
     await expect(said(page, 'Hours.txt in site: changed')).toBeVisible()
     await expect(panelOf(page).getByRole('region', { name: /^Settings of / })).toHaveCount(1)

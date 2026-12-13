@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FlowVersion from '../components/FlowVersion.vue'
 import PageState from '../components/PageState.vue'
+import RowFacts from '../components/RowFacts.vue'
 import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
-import VersionHash from '../components/VersionHash.vue'
-import { count, date, duration, runsSentence } from '../format'
+import WaitLines from '../components/WaitLines.vue'
+import { count, date, duration, runCost, runsSentence } from '../format'
 import { focusHeading } from '../navigation'
 import { useResource } from '../resource'
+import { ROW } from '../rows'
 import { RUN_STATUS, STARTED_BY, STATUS_FILTERS } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
-import { lateListWords, listLine, WAIT } from '../runs/waits'
+import { WAIT } from '../runs/waits'
 import type { FlowSummary, RunsPage } from '../types'
 
 /** What the address may carry. The page reads these and nothing else, so a reload or a shared link shows the same list. */
@@ -97,6 +100,13 @@ watch(data, async () => {
   }
 })
 
+/** The drawing that held the focus goes when the window crosses the width of the table: the box takes the focus. */
+function keepFocus(event: FocusEvent): void {
+  if ((event.target as Element).getClientRects().length === 0) {
+    list.value?.focus({ preventScroll: true })
+  }
+}
+
 const flow = ref('')
 const status = ref('')
 const triggeredBy = ref('')
@@ -176,9 +186,16 @@ const next = computed(() => (data.value && data.value.page < data.value.pages ? 
 
 const empty = computed(() => (data.value ? runsSentence(data.value.total, data.value.runs.length, data.value.page, data.value.pages) : null))
 
+const ids = useId()
+const caption = 'Runs, newest first'
+const noneAsked = 'No text was asked.'
+
 const control =
   'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'
 const cell = 'px-2 py-[7px]'
+const captionClass = 'px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6'
+const runLink = 'whitespace-nowrap font-medium text-ink underline'
+const mono = 'font-mono text-[13px]'
 </script>
 
 <template>
@@ -241,55 +258,75 @@ const cell = 'px-2 py-[7px]'
   <PageState :state="state" :message="message">
     <p v-if="empty" class="m-0 text-muted">{{ empty }}</p>
 
-    <section v-if="data && data.runs.length > 0" ref="list" aria-label="The runs" tabindex="0" class="relative overflow-x-auto rounded-xl border border-line bg-surface">
-      <table class="w-full border-collapse text-sm leading-5">
-        <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6">Runs, newest first</caption>
-        <thead>
-          <tr class="text-left text-[13px] text-muted">
-            <th scope="col" :class="cell" class="pl-[18px] font-semibold">Run</th>
-            <th scope="col" :class="cell" class="font-semibold">Flow and version</th>
-            <th scope="col" :class="cell" class="font-semibold">Started</th>
-            <th scope="col" :class="cell" class="font-semibold">Status</th>
-            <th scope="col" :class="cell" class="font-semibold">Ended at</th>
-            <th scope="col" :class="cell" class="font-semibold">Triggered by</th>
-            <th scope="col" :class="cell" class="text-right font-semibold">Took</th>
-            <th scope="col" :class="cell" class="text-right font-semibold">Cost</th>
-            <th scope="col" :class="cell" class="pr-[18px] font-semibold">Asked</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="run in data.runs" :key="run.id" class="border-t border-line align-top">
-            <td :class="cell" class="pl-[18px]">
-              <RouterLink :to="`/runs/${run.id}`" class="whitespace-nowrap font-medium text-ink underline">Run {{ run.id }}</RouterLink>
-            </td>
-            <td :class="cell">
-              {{ run.flow.name }}, version {{ run.version.number }}
-              <VersionHash :hash="run.version.hash" />
-            </td>
-            <td :class="cell" class="whitespace-nowrap text-muted">{{ date(run.started_at) }}</td>
-            <td :class="cell">
-              <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" />
-              <template v-if="run.wait">
-                <span class="block whitespace-nowrap text-[13px] text-muted">{{ listLine(run.wait) }}</span>
-                <span v-if="run.wait.late_minutes !== null" class="flex items-center gap-[5px] whitespace-nowrap text-[13px] text-warn-ink">
-                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" class="flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
-                    <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-                  </svg>
-                  {{ lateListWords(run.wait.late_minutes) }}
-                </span>
-              </template>
-            </td>
-            <td :class="cell" class="break-words font-mono text-[13px]">{{ run.ended_at ?? '' }}</td>
-            <td :class="cell" class="text-muted">{{ run.triggered_by }}</td>
-            <td :class="cell" class="whitespace-nowrap text-right">{{ duration(run.duration_ms) }}</td>
-            <td :class="cell" class="whitespace-nowrap text-right font-mono text-[13px]"><RunCost :run="run" /></td>
-            <td :class="cell" class="max-w-[60ch] break-words pr-[18px]">
-              <template v-if="run.asked">{{ run.asked }}</template>
-              <span v-else class="text-muted">No text was asked.</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <!-- The box takes the focus by script alone. From xl it holds a table, which scrolls in a tab stop of its own; narrower, a list. -->
+    <section
+      v-if="data && data.runs.length > 0"
+      ref="list"
+      aria-label="The runs"
+      tabindex="-1"
+      class="relative rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      @focusout="keepFocus"
+    >
+      <div role="group" :aria-labelledby="`${ids}-table`" tabindex="0" class="relative overflow-x-auto rounded-xl max-xl:hidden">
+        <table class="w-full border-collapse text-sm leading-5">
+          <caption :id="`${ids}-table`" :class="captionClass">{{ caption }}</caption>
+          <thead>
+            <tr class="text-left text-[13px] text-muted">
+              <th scope="col" :class="cell" class="pl-[18px] font-semibold">Run</th>
+              <th scope="col" :class="cell" class="font-semibold">Flow and version</th>
+              <th scope="col" :class="cell" class="font-semibold">Started</th>
+              <th scope="col" :class="cell" class="font-semibold">Status</th>
+              <th scope="col" :class="cell" class="font-semibold">Ended at</th>
+              <th scope="col" :class="cell" class="font-semibold">Triggered by</th>
+              <th scope="col" :class="cell" class="text-right font-semibold">Took</th>
+              <th scope="col" :class="cell" class="text-right font-semibold">Cost</th>
+              <th scope="col" :class="cell" class="pr-[18px] font-semibold">Asked</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="run in data.runs" :key="run.id" class="border-t border-line align-top">
+              <td :class="cell" class="pl-[18px]">
+                <RouterLink :to="`/runs/${run.id}`" :class="runLink">Run {{ run.id }}</RouterLink>
+              </td>
+              <td :class="cell"><FlowVersion :flow="run.flow" :version="run.version" /></td>
+              <td :class="cell" class="whitespace-nowrap text-muted">{{ date(run.started_at) }}</td>
+              <td :class="cell">
+                <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" />
+                <WaitLines v-if="run.wait" :wait="run.wait" class="whitespace-nowrap" />
+              </td>
+              <td :class="[cell, mono]" class="break-words">{{ run.ended_at ?? '' }}</td>
+              <td :class="cell" class="text-muted">{{ run.triggered_by }}</td>
+              <td :class="cell" class="whitespace-nowrap text-right">{{ duration(run.duration_ms) }}</td>
+              <td :class="[cell, mono]" class="whitespace-nowrap text-right"><RunCost :run="run" /></td>
+              <td :class="cell" class="max-w-[60ch] break-words pr-[18px]">
+                <template v-if="run.asked">{{ run.asked }}</template>
+                <span v-else class="text-muted">{{ noneAsked }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="xl:hidden">
+        <h2 :id="`${ids}-rows`" :class="captionClass" class="m-0">{{ caption }}</h2>
+        <ul role="list" :aria-labelledby="`${ids}-rows`" class="m-0 flex list-none flex-col p-0">
+          <li v-for="run in data.runs" :key="run.id" class="flex min-w-0 flex-col gap-0.5 border-t border-line px-[18px] py-3 [overflow-wrap:anywhere]">
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 md:gap-x-3.5">
+              <RouterLink :to="`/runs/${run.id}`" :class="runLink">Run {{ run.id }}</RouterLink>
+              <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" class="ml-auto self-center md:order-last" />
+              <span class="min-w-0 max-md:basis-full"><FlowVersion :flow="run.flow" :version="run.version" /></span>
+            </div>
+            <WaitLines v-if="run.wait" :wait="run.wait" class="leading-[18px]" />
+            <RowFacts>
+              <span v-if="run.started_at">{{ date(run.started_at) }}</span>
+              <span>{{ ROW.by }} {{ run.triggered_by }}</span>
+              <span v-if="run.duration_ms !== null">{{ duration(run.duration_ms) }}</span>
+              <span v-if="runCost(run).shown !== ''"><span :class="mono" class="text-ink"><RunCost :run="run" :none="ROW.noCost" /></span></span>
+              <span v-if="run.ended_at">{{ ROW.endedAt }} <span :class="mono" class="text-ink">{{ run.ended_at }}</span></span>
+            </RowFacts>
+            <div class="max-w-[80ch]" :class="run.asked ? '' : 'text-muted'">{{ run.asked || noneAsked }}</div>
+          </li>
+        </ul>
+      </div>
     </section>
 
     <nav v-if="data && data.total > 0" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">

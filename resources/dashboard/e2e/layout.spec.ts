@@ -151,19 +151,18 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Runs',
-    plain: true,
     open: async (page) => {
       await page.goto('/plexus/runs')
-      await expect(page.getByRole('cell', { name: MARKUP })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'The runs' }).getByText(MARKUP, { exact: true }).filter({ visible: true })).toBeVisible()
     },
   },
   {
     name: 'Runs played by an evaluation',
-    plain: true,
     open: async (page) => {
       await page.goto('/plexus/runs?evaluation=1')
       await expect(page.getByText('Runs played by evaluation 1.')).toBeVisible()
-      await expect(page.getByRole('columnheader', { name: 'Ended at' })).toBeVisible()
+      // The table's heading, or the words of each row of the list.
+      await expect(page.getByRole('region', { name: 'The runs' }).getByText(/^ended at\b/i).filter({ visible: true }).first()).toBeVisible()
     },
   },
   {

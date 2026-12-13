@@ -4,12 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { shortHash } from '../format'
 import { typeWords } from '../graph/shape'
 import { useResource } from '../resource'
-import type { Comparison, DocumentEntry, SettingChange, VersionSummary } from '../types'
+import type { Comparison, DocumentEntry, NodeChange, SettingChange, VersionSummary } from '../types'
 import { componentLine, documentLine, formStatus, mapLine, marked, pair, removedLine, settingCount, settingName, settingNote, skillLine, summary } from '../versions/changes'
+import ChangedValues from './ChangedValues.vue'
 import GraphMap from './GraphMap.vue'
 import PageState from './PageState.vue'
-import SettingValue from './SettingValue.vue'
-import VersionHash from './VersionHash.vue'
 
 /** `scrolls`: the panel scrolls on its own (on a wide screen), so it is a tab stop a keyboard can scroll it by. */
 const props = defineProps<{ slug: string; versions: VersionSummary[]; scrolls: boolean }>()
@@ -118,6 +117,8 @@ const skillChanges = computed(() => (comparison.value === null ? [] : comparison
 
 /** Two values the API told apart that look alike here (1 and 1.0 once parsed, the text "1" and the number 1): the row says why, under both. */
 const note = (setting: SettingChange) => (comparison.value === null ? null : settingNote(setting, comparison.value.from.number, comparison.value.to.number))
+const settingsOf = (node: NodeChange) =>
+  node.settings.map((setting) => ({ ...setting, name: settingName(setting.path), of: `${settingName(setting.path)} of ${node.id}`, note: note(setting) }))
 
 function openCanvas(number: number): void {
   void router.push({ name: 'canvas', params: { slug: props.slug, number: String(number) } })
@@ -128,7 +129,6 @@ const ids = useId()
 const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 const control = 'h-8 rounded-lg border border-line-strong bg-surface px-2 text-ink'
 const list = 'm-0 flex list-none flex-col gap-1 p-0'
-const cell = 'px-3.5 py-2 align-top'
 </script>
 
 <template>
@@ -175,55 +175,13 @@ const cell = 'px-3.5 py-2 align-top'
               <span v-if="node.type_was !== null" class="text-muted">was {{ typeWords(node.type_was) }}</span>
               <span class="ml-auto text-muted">{{ settingCount(node.settings.length) }}</span>
             </div>
-            <!-- Never narrower than its three columns can be read at: on a phone it scrolls sideways inside its own region. -->
-            <div v-if="node.settings.length > 0" role="region" :aria-label="`Settings of ${node.id}`" tabindex="0" class="overflow-x-auto">
-              <table class="w-full min-w-[560px] table-fixed border-collapse">
-                <caption class="sr-only">Settings of {{ node.id }}</caption>
-                <colgroup>
-                  <col class="w-[24%]" />
-                  <col class="w-[38%]" />
-                  <col class="w-[38%]" />
-                </colgroup>
-                <thead>
-                  <tr class="text-left text-[13px] text-muted">
-                    <th scope="col" :class="cell" class="font-semibold">Setting</th>
-                    <th scope="col" :class="cell" class="font-semibold">Version {{ comparison.from.number }} <VersionHash :hash="comparison.from.hash" /></th>
-                    <th scope="col" :class="cell" class="font-semibold">Version {{ comparison.to.number }} <VersionHash :hash="comparison.to.hash" /></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <template v-for="(setting, i) in node.settings" :key="i">
-                    <tr class="border-t border-line">
-                      <th
-                        scope="row"
-                        :rowspan="note(setting) !== null ? 2 : undefined"
-                        :class="cell"
-                        class="break-words text-left font-mono text-[13px] font-medium"
-                      >{{ settingName(setting.path) }}</th>
-                      <td :class="cell" class="min-w-0 break-words">
-                        <SettingValue
-                          :value="setting.was"
-                          :set="setting.was_set"
-                          :label="`${settingName(setting.path)} of ${node.id}, version ${comparison.from.number}`"
-                          tone="was"
-                        />
-                      </td>
-                      <td :class="cell" class="min-w-0 break-words">
-                        <SettingValue
-                          :value="setting.now"
-                          :set="setting.now_set"
-                          :label="`${settingName(setting.path)} of ${node.id}, version ${comparison.to.number}`"
-                          tone="now"
-                        />
-                      </td>
-                    </tr>
-                    <tr v-if="note(setting) !== null">
-                      <td colspan="2" class="px-3.5 pb-2 text-muted">{{ note(setting) }}</td>
-                    </tr>
-                  </template>
-                </tbody>
-              </table>
-            </div>
+            <ChangedValues
+              v-if="node.settings.length > 0"
+              :title="`Settings of ${node.id}`"
+              :from="comparison.from"
+              :to="comparison.to"
+              :values="settingsOf(node)"
+            />
           </div>
         </div>
 
@@ -274,28 +232,12 @@ const cell = 'px-3.5 py-2 align-top'
             <li v-for="skill in skillChanges" :key="skill.name" class="flex min-w-0 flex-col gap-2">
               <p class="m-0 break-words">{{ skillLine(skill) }}</p>
               <div v-if="skill.before !== null && skill.after !== null" class="overflow-hidden rounded-[10px] border border-line">
-                <!-- Never narrower than its two columns can be read at: on a phone it scrolls sideways inside its own region. -->
-                <div role="region" :aria-label="`Instructions of ${skill.name}`" tabindex="0" class="overflow-x-auto">
-                  <table class="w-full min-w-[420px] table-fixed border-collapse">
-                    <caption class="sr-only">Instructions of {{ skill.name }}</caption>
-                    <thead>
-                      <tr class="text-left text-[13px] text-muted">
-                        <th scope="col" :class="cell" class="font-semibold">Version {{ comparison.from.number }} <VersionHash :hash="comparison.from.hash" /></th>
-                        <th scope="col" :class="cell" class="font-semibold">Version {{ comparison.to.number }} <VersionHash :hash="comparison.to.hash" /></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr class="border-t border-line">
-                        <td :class="cell" class="min-w-0 break-words">
-                          <SettingValue :value="skill.before" :set="true" :label="`Instructions of ${skill.name}, version ${comparison.from.number}`" tone="was" />
-                        </td>
-                        <td :class="cell" class="min-w-0 break-words">
-                          <SettingValue :value="skill.after" :set="true" :label="`Instructions of ${skill.name}, version ${comparison.to.number}`" tone="now" />
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                <ChangedValues
+                  :title="`Instructions of ${skill.name}`"
+                  :from="comparison.from"
+                  :to="comparison.to"
+                  :values="[{ name: null, of: `Instructions of ${skill.name}`, was: skill.before, was_set: true, now: skill.after, now_set: true, note: null }]"
+                />
               </div>
             </li>
           </ul>

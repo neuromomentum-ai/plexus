@@ -29,8 +29,8 @@ import { defineConfig } from '@playwright/test'
 // (`played-journey`) on `skilled` and plays an evaluation of it, which adds two runs. It deletes the skill it made
 // (`e2e-journey-…`), also when a test fails; the versions, the case set, the evaluation itself and its two runs stay.
 // It reads `test.info().project.use.baseURL` for its own requests, so it follows its demo.
-// waiting.spec.ts (waiting) plays runs of the flows `reviewed` and `paused` on the demo's queue, answers them and stops them, and
-// stops every run it started, also when a test fails; the runs, which every list of runs counts, stay.
+// waiting.spec.ts (waiting) plays runs of the flows `reviewed` and `paused` on the demo's queue, answers them and stops
+// them, and stops every run it started, also when a test fails; the runs, which every list of runs counts, stay.
 // docs-shots.spec.ts takes the pictures of the documentation (docs/images/) from the demo and writes no row of it (the
 // canvas's layout save apart): the `dashboard` project ignores it, and its own project, `docs-shots`, exists only when
 // DOCS_SHOTS is set, as `make docs-shots` sets it.
@@ -38,9 +38,10 @@ import { defineConfig } from '@playwright/test'
 // `make ui-e2e` starts the twelve demos and runs everything. One of these files by hand needs only its own demo:
 //   export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>
 // (the `export` clears a database handed over by an earlier `make demo DB=…`, as `make ui-e2e` does, which a
-// `demo-<project>` would else serve with no `jobs` table; `--no-deps` keeps `demo`, which the browser service would otherwise start beside it, from starting: it publishes
-// 127.0.0.1:8010, which a running `make demo` holds. No project waits for another.) A
-// `dashboard` file is run the same way, with `demo` in place of `demo-<project>`, no `--no-deps` and `--project=dashboard`.
+// `demo-<project>` would else serve with no `jobs` table; `--no-deps` keeps `demo`, which the browser service would
+// otherwise start beside it, from starting: it publishes 127.0.0.1:8010, which a running `make demo` holds. No project
+// waits for another.) A `dashboard` file is run the same way, with `demo` in place of `demo-<project>`, no `--no-deps`
+// and `--project=dashboard`.
 const ci = !!process.env.CI
 
 // The address of the demo that is a project's own: BASE_URL with the host `demo` made `demo-<project>`. A BASE_URL with

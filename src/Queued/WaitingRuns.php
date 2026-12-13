@@ -349,14 +349,16 @@ class WaitingRuns
         }
     }
 
-    /** What a run says that the fences refused as it went on: the flow's words for the refusal, or which fence it was. */
+    /**
+     * What a run says that the fences refused as it went on: the flow's words for the refusal, or which fence it was.
+     */
     private static function refusedSentence(Refusal $refusal): string
     {
         return $refusal->text !== '' ? $refusal->text : "The fences refused the run as it went on ({$refusal->reason}).";
     }
 
     /**
-     * Takes the wait and its run on in one transaction: true when both were written, else neither is. A claim that
+     * Takes the wait and its run on in one transaction: true when both were written, else neither is. A write that
      * throws is reported and answers false, so the job's failed() abandons nothing and the sweep sends the job again.
      */
     private function claim(int $wait, int $run): bool

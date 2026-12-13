@@ -1,10 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-// Several nodes chosen at once (slice 3 of the canvas editor), against the demo's seeded flow `editable`
-// (workbench/database/seeders/DemoSeeder.php): `start` leads to `answer`, which leads to `route`, whose `declined` port
-// leads to `declined` and whose `else` port to `answered`. The design's examples name a node `decide`; `editable` has
-// none, so `route` stands in for it.
+// Several nodes chosen at once, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php):
+// `start` leads to `answer`, which leads to `route`, whose `declined` port leads to `declined` and whose `else` port to
+// `answered`.
 //
 // Nothing here stores anything: no version is saved, and every `PUT …/layout` is fulfilled with a made answer and its
 // body kept (`layoutsOf`, copied from canvas-history.spec.ts), opened first in every test.
@@ -34,17 +33,17 @@ const markedRows = (page: Page) => page.locator('[data-row][aria-pressed="true"]
 const dotsOf = (page: Page, id: string) => page.getByRole('button', { name: `Actions for ${id}`, exact: true })
 const toListButton = (page: Page) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Show as a list' })
 const stateOf = (page: Page) => graphOf(page).getByRole('status', { name: "The graph's state", exact: true })
-/** The box the page draws while Shift and a drag are held on bare ground (ChoiceBox.vue), hidden from assistive technology. */
+/** The box that Shift and a drag on bare ground draw (ChoiceBox.vue), hidden from assistive technology. */
 const choiceBoxOf = (page: Page) => page.locator('.plexus-choice-box')
-/** The cards that carry Vue Flow's `selected` (its `selected` class): fed from the page's choice, and raised by Vue Flow. */
+/** The cards that carry Vue Flow's `selected` class: fed from the page's choice, and raised by Vue Flow. */
 const fedCards = (page: Page) => page.locator('.vue-flow__node.selected[role="option"]')
 /** Where the view stands: Vue Flow's transform of the drawing, which a pan changes. */
 const transformOf = (page: Page) => page.locator('.vue-flow__transformationpane').getAttribute('style')
 
 /**
  * The check has answered the last edit, or none was made: its line says something, and not "Checking…". An edit and
- * "Checking…" are one step (graph/check.ts), so once the page has said the edit, this waits for the answer, which can move
- * the drawing (slice 2's race); before any edit the line says the graph as stored at once.
+ * "Checking…" are one step (graph/check.ts), so once the page has said the edit, this waits for the answer, which can
+ * move the drawing.
  */
 async function checkAnswered(page: Page): Promise<void> {
   await expect(stateOf(page)).toHaveText(/\S/)
@@ -83,10 +82,9 @@ async function shown(page: Page): Promise<void> {
 }
 
 /**
- * The page opened, and it knows who reads it. Until the registry has come, Canvas.vue's `editing` is false and one who may
- * edit is read as one who may only arrange: a key is refused, a menu opened is an arranger's and closes when the registry
- * comes. So for one who may edit this waits until the list of node types holds its types; one who may not edit has no list,
- * and waits for nothing.
+ * The page opened, and it knows who reads it: until the registry has come, one who may edit is read as one who may only
+ * arrange (a key is refused, and a menu opened is an arranger's and closes when it comes). So this waits until the list
+ * of node types holds its types; one who may not edit has no list, and waits for nothing.
  */
 async function opened(page: Page): Promise<void> {
   await shown(page)
@@ -235,7 +233,7 @@ test.describe('on the drawing by keyboard', () => {
     await chosenAre(page, ['answer'])
   })
 
-  // A pin: Enter has emitted `open` since slice 1, and the page's `choose` chooses one; here it is held with several chosen.
+  // A pin: Enter emits `open`, and the page's `choose` chooses one; here it is held with several chosen.
   test('Enter on a choice of several is Open settings: it chooses the active card alone and puts the focus on the panel', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -316,9 +314,8 @@ test.describe('a right-click', () => {
     await chosenAre(page, ['declined'])
   })
 
-  // Fails without: Copy of the several branch of nodeMenu() for one who may only arrange, as the editor is read while the
-  // registry is out (reasoned: without it the card's own menu opens, the choice kept by `!(several && readerPending.value)` in
-  // menuIds() of Canvas.vue, as slice 3 had it; with Copy that guard is not reached).
+  // Fails without: Copy of the several branch of nodeMenu() for one who may only arrange, as the editor is read while
+  // the registry is out (reasoned: without it the menu `3 nodes` opens with no item).
   test('on a chosen card of three while the registry is read keeps the choice; once it has come, the menu is 3 nodes', async ({ page }) => {
     await layoutsOf(page)
     // The registry held until the test lets it go, as a demo serving a whole suite may hold it.
@@ -415,8 +412,8 @@ type Point = { x: number; y: number }
 
 /**
  * The corners of a box, in the window, around the cards `wholly` (with a margin of 12 px) and the top half of the card
- * `half`, if given. Measured once the page has said its last thing (the check's answer and the status line), so the view
- * is still. Each corner is bare ground (the pane, no card, inside the drawing), and no other card lies wholly inside.
+ * `half`, if given. Measured once the check has answered and the status line has said the choice, so the view is still.
+ * Each corner is bare ground (the pane, no card, inside the drawing), and no other card lies wholly inside.
  */
 async function boxAround(page: Page, wholly: string[], half?: string): Promise<{ topLeft: Point; bottomRight: Point }> {
   // The drawing opens at 100% from the flow's start, its last cards at its right edge: fitted, every card has bare ground around it.
@@ -496,7 +493,7 @@ async function dragOver(page: Page, from: Point, to: Point, { shift = true, hold
   }
 }
 
-/** The box the page draws stands between the two corners in the window, within a pixel, whichever way it was dragged. */
+/** The box drawn stands between the two corners in the window, within a pixel, whichever way it was dragged. */
 async function boxShownBetween(page: Page, from: Point, to: Point): Promise<void> {
   const shown = (await choiceBoxOf(page).boundingBox())!
   const want = { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) }
@@ -532,7 +529,7 @@ test.describe('a box', () => {
     expect(await page.evaluate(() => document.getSelection()?.toString() ?? ''), 'no text selected by the drag').toBe('')
   })
 
-  // A pin of the keyboard twin: Shift+Space is Task 2's, and chooses the same three.
+  // A pin of the keyboard twin: Shift+Space chooses the same three.
   test('the keyboard twin: Shift+Space over route and both outputs chooses the same three', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -664,7 +661,10 @@ async function still(element: Locator): Promise<void> {
     .toBe(true)
 }
 
-/** What was sent, once it has stopped changing: two readings, a moment apart, that agree (copied from canvas-history.spec.ts). */
+/**
+ * What was sent, once it has stopped changing: two readings, a moment apart, that agree (copied from
+ * canvas-history.spec.ts).
+ */
 async function settled<T>(sent: T[]): Promise<T[]> {
   let before = -1
   await expect
@@ -683,9 +683,9 @@ async function settled<T>(sent: T[]): Promise<T[]> {
 }
 
 /**
- * Takes a card by its head and drops it `by` further, in steps. The view is fitted first, so every card is drawn whole, and
- * the card is measured once the page has said its last thing (the check's answer and the status line) and stands still.
- * With `shift`, Shift is held from the press to the release; with `hold`, the card is not let go.
+ * Takes a card by its head and drops it `by` further, in steps. The view is fitted first, so every card is drawn whole,
+ * and the card is measured once the check has answered and it stands still. With `shift`, Shift is held from the press
+ * to the release; with `hold`, the card is not let go.
  */
 async function dragCard(page: Page, id: string, by: Point, { shift = false, hold = false } = {}): Promise<void> {
   await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view' }).click()
@@ -716,8 +716,9 @@ async function dragCard(page: Page, id: string, by: Point, { shift = false, hold
 }
 
 /**
- * A press on a card's head with Shift held, a slip of 2 px in two steps, and the release: a hand's Shift-click. The view is
- * fitted first, so the zoom is the one a graph opens at, and the card is measured once the page has said its last thing.
+ * A press on a card's head with Shift held, a slip of 2 px in two steps, and the release: a hand's Shift-click. The
+ * view is fitted first, so the card is drawn whole, and the card is measured once the check has answered and it stands
+ * still.
  */
 async function shiftSlip(page: Page, id: string): Promise<void> {
   await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view' }).click()
@@ -736,12 +737,9 @@ async function shiftSlip(page: Page, id: string): Promise<void> {
 }
 
 /**
- * The move recorded, as Undo's tooltip says it: the drag is known by it, never by a card's box. The check's answer is waited
- * for first: an edit of the graph is checked 400 ms after it (graph/check.ts), and an answer with problems adds a line above
- * the drawing that pushes this bar down about 42 px. A hover before it lands on Undo, shows the tooltip, and the answer then
- * takes Undo from under the pointer, so the tooltip goes (seen in the traces of 6 failures in 50 at a CI runner's size).
- * The wait is sound through the 400 ms: the state line says "Checking…" in the same step as the edit, so the caller has only
- * to know the edit has landed (a drag's release, or what the page said of it).
+ * The move recorded, as Undo's tooltip says it: the drag is known by it, never by a card's box. The check's answer is
+ * waited for first: one with problems adds a line above the drawing, which takes Undo from under the pointer and its
+ * tooltip away. The caller makes sure that the edit has landed: "Checking…" comes in the same step.
  */
 async function undoSays(page: Page, words: string): Promise<void> {
   await checkAnswered(page)
@@ -750,7 +748,10 @@ async function undoSays(page: Page, words: string): Promise<void> {
   await page.mouse.move(0, 0)
 }
 
-/** A point of bare ground in the window: the pane, inside the drawing, away from every card, the toolbars and the small map. */
+/**
+ * A point of bare ground in the window: the pane, inside the drawing, away from every card, the toolbars and the small
+ * map.
+ */
 async function bareGround(page: Page): Promise<Point> {
   const found = await page.evaluate(() => {
     const frame = document.querySelector('.vue-flow')!.getBoundingClientRect()
@@ -977,7 +978,7 @@ test.describe('a group dragged', () => {
     await chosenAre(page, ['start'])
   })
 
-  // The carry from Task 3's review: whether the click a box's release ends in reaches Vue Flow's pane. It does not here: the
+  // The click a box's release ends in does not reach Vue Flow's pane here: the
   // drawing holds the pointer until the release, so the click is the listbox's (tried by hand: this test passes without the
   // feedBack() of selectionChanged() in GraphCanvas.vue, a pin of it). Fails without: `watch([fed, cardNodes], feedBack, …)` there
   // (tried by hand: `Undo: move 2 nodes`).
@@ -999,7 +1000,7 @@ test.describe('a group dragged', () => {
     expect(rest).toEqual([first, first])
   })
 
-  // The same carry for a box ended by Escape: Escape lets the pointer go, so the release's click is the pane's, and Vue Flow clears
+  // The same when Escape ends the box, which lets the pointer go: the release's click is the pane's, so Vue Flow clears
   // every card's `selected`. Fails without: the feedBack() that selectionChanged() of GraphCanvas.vue calls (tried by hand: `Undo:
   // move route`).
   test('@drag after a box is ended by Escape, a drag of a chosen card moves both chosen as one entry', async ({ page }) => {
@@ -1023,7 +1024,7 @@ test.describe('a group dragged', () => {
 
   // Fails without: `pressedAlone.value = null` in connectOver() of GraphCanvas.vue (tried by hand: the press on the port of
   // `start`, a card not chosen, still holds the choice back from Vue Flow after the connection is made, and only `start`
-  // carries `selected`: 1, not 2). Its keyboard twin is the port's select in the panel (slice 2's, shape.spec.ts).
+  // carries `selected`: 1, not 2). Its keyboard twin is the port's select in the panel (shape.spec.ts).
   test('@drag after a port of a card outside the choice is dragged to a card, the chosen cards carry Vue Flow\'s selected again', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -1052,7 +1053,7 @@ test.describe('a group dragged', () => {
     await expect(cardOf(page, 'declined')).toHaveClass(/\bselected\b/)
   })
 
-  // A pin of the keyboard twin: the list's Shift-click is Task 2's and "Tidy up" slice 1's; all the cards move as one entry.
+  // A pin of the keyboard twin, the list's Shift-click and "Tidy up": all the cards move as one entry.
   test('the keyboard twin: the list Shift-clicks the same three, and Tidy up moves every card as one entry, the three still chosen', async ({ page }) => {
     const layouts = await layoutsOf(page)
     await opened(page)
@@ -1122,8 +1123,8 @@ test.describe('as one who may only view', () => {
     await scan(page)
   })
 
-  // Fails without: Copy of the several branch of nodeMenu() for one who may only view (slice 4; tried by hand on this test's twin
-  // in canvas-clipboard.spec.ts: the menu of several is empty, so the card is chosen alone and its own menu opens, as slice 3 had it).
+  // Fails without: Copy of the several branch of nodeMenu() for one who may only view (reasoned: the menu `2 nodes`
+  // opens with no item).
   test('a right-click on a chosen card of several keeps the choice and opens 2 nodes, Copy 2 nodes', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -1140,8 +1141,8 @@ test.describe('as one who may only view', () => {
     await expect(anyMenu(page)).toHaveCount(0)
   })
 
-  // Fails without: Copy of the several branch of nodeMenu() for one who may only view, which openListMenu() asks through
-  // menuIds() (reasoned: the same line as the right-click's).
+  // Fails without: Copy of the several branch of nodeMenu() for one who may only view, which `menuItems` of Canvas.vue
+  // asks for the list's menu too (reasoned: the same line as the right-click's).
   test('in the list at 375 px the ⋯ of a chosen row of several keeps the choice and opens 2 nodes, Copy 2 nodes', async ({ page }) => {
     await layoutsOf(page)
     await page.setViewportSize({ width: 375, height: 800 })
@@ -1161,8 +1162,8 @@ test.describe('as one who may only view', () => {
 test.describe('as one who may only arrange', () => {
   test.use({ extraHTTPHeaders: ARRANGER })
 
-  // Fails without: Copy of the several branch of nodeMenu() for one who may only arrange, which openMenu() asks for Shift+F10 as
-  // for a right-click (reasoned: the same line as the viewer's right-click).
+  // Fails without: Copy of the several branch of nodeMenu() for one who may only arrange, which `menuItems` of
+  // Canvas.vue asks for Shift+F10 as for a right-click (reasoned: the same line as the viewer's right-click).
   test('Shift+F10 on a chosen card of several keeps the choice and opens 2 nodes, Copy 2 nodes', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -1188,7 +1189,10 @@ const itemOf = (page: Page, menu: string, words: string) => menuOf(page, menu).g
 /** The ids of the options chosen on the drawing, in the drawing's order. */
 const chosenOptions = (page: Page) => listboxOf(page).locator('[aria-selected="true"]').evaluateAll((all) => all.map((one) => one.getAttribute('data-id')!).sort())
 
-/** Axe's check that each name starts with the words its control shows (WCAG 2.5.3), run on its own: it is experimental, and off in `scan`. */
+/**
+ * Axe's check that each name starts with the words its control shows (WCAG 2.5.3), run on its own: it is experimental,
+ * and off in `scan`.
+ */
 async function scanNames(page: Page): Promise<void> {
   const found = await new AxeBuilder({ page }).withRules(['label-content-name-mismatch']).analyze()
 
@@ -1196,7 +1200,10 @@ async function scanNames(page: Page): Promise<void> {
   expect(found.passes.map((pass) => pass.id), 'the check ran on a control named by aria-label').toContain('label-content-name-mismatch')
 }
 
-/** The first row of the list (or card of the drawing) that is left after the first of `lost`, else the last left before it. */
+/**
+ * The first row of the list (or card of the drawing) that is left after the first of `lost`, else the last left before
+ * it.
+ */
 function afterFirstLost(before: string[], lost: string[]): string {
   const at = Math.min(...lost.map((id) => before.indexOf(id)))
   const left = (id: string) => !lost.includes(id)
@@ -1411,7 +1418,7 @@ test.describe('with three chosen', () => {
   })
 
   // Fails without: `duplicateNodes(was.ids, 'menu')` in nodeAction() of Canvas.vue (tried by hand with `[was.id]`: `Duplicated route
-  // as route-2.`). The trigger left out and its sentence are Task 1's duplicatedGroup() and duplicatedWords().
+  // as route-2.`). The trigger left out and its sentence are duplicatedGroup()'s and duplicatedWords()'s.
   test('the menu\'s Duplicate 3 nodes on a group with start duplicates the other two, chosen, and says start was not duplicated', async ({ page }) => {
     const layouts = await layoutsOf(page)
     await opened(page)
@@ -1430,8 +1437,8 @@ test.describe('with three chosen', () => {
     expect(await settled(layouts)).toEqual([])
   })
 
-  // A pin of Task 2's request: Shift+F10 asks the same openMenu() as a right-click, which keeps a choice of several (Task 2's
-  // right-click test holds the line that fails).
+  // A pin: Shift+F10 asks the same openMenu() as a right-click, which keeps a choice of several (the right-click test
+  // holds the line that fails).
   test('Shift+F10 on a chosen card opens 3 nodes, and Escape gives the focus back with the choice kept', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
@@ -1477,7 +1484,7 @@ test.describe('with three chosen', () => {
   })
 })
 
-/** The panel for several (E4): the aside the page draws while two or more nodes are chosen. */
+/** The panel for several: the aside the page draws while two or more nodes are chosen. */
 const severalOf = (page: Page) => page.getByRole('complementary', { name: 'Chosen nodes', exact: true })
 const severalLines = (page: Page) => severalOf(page).getByRole('list').getByRole('button')
 const HINT = 'Shift-click a node to add it or take it out.'

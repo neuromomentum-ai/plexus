@@ -21,7 +21,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   select: [id: string]
-  /** The graph of that version as the API gave it, or null when it cannot be read: the page that owns the map may count on it. */
+  /**
+   * The graph of that version as the API gave it, or null when it cannot be read: the page that owns the map may count
+   * on it.
+   */
   read: [versionId: number, graph: VersionDetail['graph'] | null]
 }>()
 
@@ -48,7 +51,8 @@ watch(
 <template>
   <p v-if="state === 'loading'" class="m-0 text-muted">Reading the graph…</p>
   <p v-else-if="version === null" class="m-0 text-muted">The graph of this version cannot be shown.</p>
-  <!-- A picture of what the page says in words: hidden from a screen reader, with no tab stop; Vue Flow draws nothing in a box of no height. -->
+  <!-- A picture of what the page says in words: hidden from a screen reader, with no tab stop; Vue Flow draws nothing
+       in a box of no height. -->
   <div
     v-else
     aria-hidden="true"

@@ -39,7 +39,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The box in the page, keyed by its wait; `state` is what the page gives it, changed as a read changes it, and `heard` what the page is told. */
+/**
+ * The box in the page, keyed by its wait; `state` is what the page gives it, changed as a read changes it, and `heard`
+ * what the page is told.
+ */
 function draw(given: Partial<Drawn> = {}) {
   const state = reactive<Drawn>({ wait: wait(), approve: true, late: null, gone: false, ...given })
   const heard: [string, unknown?][] = []

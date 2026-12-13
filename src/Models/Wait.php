@@ -44,7 +44,7 @@ class Wait extends Model
 
     /**
      * The question of the wait's node as its run's version holds it: null for a wait that is not a person's, for a node
-     * the graph no longer holds and for one with no question.
+     * that version does not hold and for one with no question.
      */
     public function question(): ?string
     {
@@ -86,22 +86,20 @@ class Wait extends Model
     /** What a run says that reached a wait where the queue would play its going on inside a request, or never. */
     public const NO_QUEUE = 'A run cannot wait where no queue can take it on later.';
 
-    /** What a run says that reached a wait on a database where the waits' migration has not run. */
     public const NOT_MIGRATED = 'A run cannot wait until the migrations are run.';
 
-    /** What an answer refused for a wait that is not a person's says. */
     public const NOT_A_PERSONS = 'Only a wait for a person can be answered.';
 
-    /** What an answer or a stop refused for a name of blanks alone says. */
     public const NAMELESS = 'An answer or a stop needs the name of who gives it.';
 
-    /** What an answer refused for a no without a note says. */
     public const NO_NOTE = 'A no needs a note that says what should change.';
 
-    /** What a stop refused for a run that does not wait says. */
     public const NOT_WAITING = 'Only a run that waits can be stopped.';
 
-    /** Why an answer cannot be given with this note, or null: a no needs a note that is not blank, and a note is kept whole or refused. */
+    /**
+     * Why an answer cannot be given with this note, or null: a no needs a note that is not blank, and a note is kept
+     * whole or refused.
+     */
     public static function whyNotAnswered(bool $yes, ?string $note): ?string
     {
         if (! $yes && trim((string) $note) === '') {
@@ -111,7 +109,9 @@ class Wait extends Model
         return self::whyNotKept($note);
     }
 
-    /** Why a note cannot be kept, or null: it is trimmed, and refused past Lengths::NOTE characters; null is no note. */
+    /**
+     * Why a note cannot be kept, or null: it is trimmed, and refused past Lengths::NOTE characters; null is no note.
+     */
     public static function whyNotKept(?string $note): ?string
     {
         return mb_strlen(trim((string) $note)) > Lengths::NOTE ? Overruling::NOTE_TOO_LONG : null;

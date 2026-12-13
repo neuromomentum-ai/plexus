@@ -133,7 +133,10 @@ class DocumentationTest extends TestCase
         return implode("\n", array_map(fn (string $file) => $this->page($file), $this->documentationFiles()));
     }
 
-    /** The files the documentation is made of, from the root, ROADMAP.md among them; docs/roadmap.md, the notes and the plans are not. */
+    /**
+     * The files the documentation is made of, from the root, ROADMAP.md among them; docs/roadmap.md, the notes and the
+     * plans are not.
+     */
     private function documentationFiles(): array
     {
         $root = realpath(__DIR__.'/../../');
@@ -160,7 +163,9 @@ class DocumentationTest extends TestCase
         return array_merge($files, $pages);
     }
 
-    /** GitHub's slug of a heading: lower case, only letters, digits, spaces, hyphens and underscores, spaces as hyphens. */
+    /**
+     * GitHub's slug of a heading: lower case, only letters, digits, spaces, hyphens and underscores, spaces as hyphens.
+     */
     public static function anchor(string $heading): string
     {
         $heading = preg_replace('/\[([^\]]*)\]\([^)]*\)/', '$1', $heading);
@@ -168,7 +173,9 @@ class DocumentationTest extends TestCase
         return str_replace(' ', '-', preg_replace('/[^\p{L}\p{N} _-]/u', '', mb_strtolower($heading)));
     }
 
-    /** The slugs of a page's headings in order, a repeated one suffixed -1, -2; headings in fenced blocks do not count. */
+    /**
+     * The slugs of a page's headings in order, a repeated one suffixed -1, -2; headings in fenced blocks do not count.
+     */
     private function slugs(string $markdown): array
     {
         $markdown = preg_replace('/^```.*?^```/ms', '', $markdown);
@@ -194,7 +201,10 @@ class DocumentationTest extends TestCase
         return $found[1];
     }
 
-    /** The files docs/README.md links to, as paths from the root; links to other sites and to its own headings do not count. */
+    /**
+     * The files docs/README.md links to, as paths from the root; links to other sites and to its own headings do not
+     * count.
+     */
     private function indexed(string $index): array
     {
         $files = [];
@@ -223,7 +233,10 @@ class DocumentationTest extends TestCase
         return implode('/', $parts);
     }
 
-    /** The fenced blocks that follow an HTML comment of the given kind in any documentation file, as [comment argument => [language, body]]. */
+    /**
+     * The fenced blocks that follow an HTML comment of the given kind in any documentation file, as [comment argument
+     * => [language, body]].
+     */
     private function marked(string $kind): array
     {
         $pages = [];
@@ -1536,7 +1549,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('offers "Settle the evaluation" to anyone who may evaluate, and says "Every play is stored: nothing is played and nothing is spent."', $changelog);
         $this->assertStringContainsString('Every play is stored: nothing is played and nothing is spent.', $evaluation);
         $this->assertStringContainsString('Settle the evaluation', file_get_contents($root.'evaluations/evaluate.ts'));
-        // The abandoned one was offered a replay before: only an error that lacks no play was offered nothing.
+        // The button the changelog quotes is the page's own.
         $this->assertStringContainsString('Previously the page offered nothing or "Replay what is missing"', $changelog);
         $this->assertStringContainsString('Replay what is missing', file_get_contents($root.'pages/Evaluation.vue'));
     }
@@ -1962,7 +1975,10 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
     }
 
-    /** The dashboard page's paragraphs of how a flow is started, of the words of a time, of the statuses and of a version's hash. */
+    /**
+     * The dashboard page's paragraphs of how a flow is started, of the words of a time, of the statuses and of a
+     * version's hash.
+     */
     private function started(): string
     {
         return $this->between('**How a flow is started.**', '**Making a flow.**', 'docs/guides/dashboard.md');
@@ -2268,7 +2284,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('export const BOUND = 100', file_get_contents($src.'graph/history.ts'));
         $this->assertStringContainsString('At most 100 edits are kept', $canvas);
 
-        // What the README said before the edit bar, the keys and the drawing's list of options, no page says any more.
+        // What is untrue of a canvas with an edit bar, its keys and a list of options, no page says.
         foreach ([
             'There is no undo',
             'hidden from assistive technology',
@@ -2331,7 +2347,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('.plexus-graph.is-over-own .vue-flow__connection-path', file_get_contents($src.'styles.css'));
         $this->assertStringContainsString("over the port's own card no line is drawn", $canvas);
 
-        // What the README said of a drag before it said anything, no page says any more.
+        // No page says that a line follows the pointer over every card: over the port's own there is none.
         $this->assertStringNotContainsString('While it is dragged a line follows the pointer and the card under it is marked.', $this->documentation());
     }
 
@@ -3438,7 +3454,7 @@ class DocumentationTest extends TestCase
             // A host that sets telescope.only_paths makes Telescope skip ignore_paths: it keeps the path out of only_paths itself.
             $this->assertSame(1, substr_count($page, 'a host that sets `telescope.only_paths` makes Telescope skip `ignore_paths`, so it must keep the dashboard\'s path out of `only_paths` itself'), $file);
         }
-        // The advice that reached into a host's own answers is gone.
+        // No page gives a call that would reach into a host's own answers.
         $this->assertStringNotContainsString('hideResponseParameters', $this->documentation());
     }
 
@@ -3575,8 +3591,7 @@ class DocumentationTest extends TestCase
     }
 
     /**
-     * composer.json promises PHP 8.3 and every other target runs the PHP 8.4 image: `make test-php83` plays the suite on
-     * PHP 8.3, in an image and a copy of its own.
+     * composer.json promises PHP 8.3, and every PHP target but `make test-php83` runs the PHP 8.4 image.
      *
      * Fails without: the target, the `php83` service built on PHP 8.3, the image's default left at 8.4, a copy that
      * takes neither vendor/ nor composer.lock, the row.
@@ -3698,7 +3713,8 @@ class DocumentationTest extends TestCase
     {
         // Fails without: Getting started taking the quick start's own commands, so that the two pages cannot drift apart.
         $samples = $this->marked('sample');
-        // Getting started brings the flow in at its step 3 and runs it at its step 4, as mockup P2 parts them, so the quick start's lines are in its two blocks together.
+        // Getting started brings the flow in at its step 3 and runs it at its step 4, so the quick start's lines are in
+        // its two blocks together.
         $this->assertSame('bash', $samples['getting-started'][0] ?? null);
         $this->assertSame('bash', $samples['getting-started-run'][0] ?? null);
         $slow = array_map('trim', explode("\n", $samples['getting-started'][1]."\n".$samples['getting-started-run'][1]));
@@ -5025,7 +5041,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('Plexus ships two example flows. Start with `examples/hello.json`', $bring);
         $this->assertStringContainsString('For a finished set of cases, look in the second example flow, `examples/decide.json`.', $page);
 
-        // Step 1 says what P2 says of it and the page did not.
+        // Step 1 says what Laravel finds by itself, as composer.json declares it, and what to run after an update.
         $install = $this->between('## 1. Install', "\n## ", 'docs/getting-started.md');
         $this->assertStringContainsString('Laravel finds the service provider and the `Plexus` facade by itself.', $install);
         $this->assertStringContainsString('Run both again after every update of the package.', $install);

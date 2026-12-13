@@ -78,7 +78,10 @@ const wait = computed(() => (run.value === null ? null : latestWait(run.value)))
 const rounds = computed(() => earlierRounds(run.value?.waits ?? [], wait.value))
 const stopped = computed(() => (run.value?.failure === 'stopped' ? stoppedLine(run.value.waits ?? [], run.value.finished_at) : null))
 
-/** A refused press on the box, or one whose note was not kept, said here until the next press or another run: the run may have gone on and taken the box with it. */
+/**
+ * A refused press on the box, or one whose note was not kept, said here until the next press or another run: the run
+ * may have gone on and taken the box with it.
+ */
 const refused = shallowRef<{ sentence: string; readAgain: boolean } | null>(null)
 const refusedAlert = ref<HTMLElement | null>(null)
 const waitBox = ref<InstanceType<typeof WaitBox> | null>(null)
@@ -91,7 +94,10 @@ watch(
   },
 )
 
-/** What a press on the box came to, also one whose answer came after the page showed another run, of which nothing is said. */
+/**
+ * What a press on the box came to, also one whose answer came after the page showed another run, of which nothing is
+ * said.
+ */
 async function settled(runId: number, refusal: Refusal | null): Promise<void> {
   void countWaits(true)
 
@@ -111,7 +117,10 @@ async function settled(runId: number, refusal: Refusal | null): Promise<void> {
   }
 }
 
-/** A read took the box with the focus in it: to the next round's box if there is one, else to the page's heading, with no scroll. */
+/**
+ * A read took the box with the focus in it: to the next round's box if there is one, else to the page's heading, with
+ * no scroll.
+ */
 async function refocus(): Promise<void> {
   await nextTick()
 
@@ -124,7 +133,9 @@ async function refocus(): Promise<void> {
 
 const steps = computed(() => run.value?.steps ?? [])
 
-/** What a run that has not ended says: that it has not, and how its page reads it, or that it was most likely abandoned. */
+/**
+ * What a run that has not ended says: that it has not, and how its page reads it, or that it was most likely abandoned.
+ */
 const unendedLine = computed(() => {
   const read = run.value
 
@@ -254,7 +265,10 @@ const held = ref<{ versionId: number; graph: VersionDetail['graph'] | null } | n
 const graph = computed(() => (run.value === null ? null : graphFor(held.value, run.value.version.id)))
 const lit = computed(() => (graph.value === null ? null : route(steps.value, graph.value.edges, graph.value.nodes)))
 const visited = computed(() => (graph.value === null ? null : visitedSentence(steps.value, graph.value.nodes)))
-/** On the map: the node at work or waiting and its chip, the connection into the one at work, and the nodes visited more than once. */
+/**
+ * On the map: the node at work or waiting and its chip, the connection into the one at work, and the nodes visited more
+ * than once.
+ */
 const running = computed(() => {
   if (waitingStep.value !== null) {
     return { node: waitingStep.value.node_id, words: openWait.value === null ? WAIT.waitingMark : chipWords(openWait.value), waiting: true as const }
@@ -492,7 +506,8 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           @select="chooseNode"
           @read="(versionId, read) => (held = { versionId, graph: read })"
         />
-        <!-- What waits is a sentence of the line; on a phone, where the map's names are too small to read, it stands apart, first. -->
+        <!-- What waits is a sentence of the line; on a phone, where the map's names are too small to read, it stands
+             apart, first. -->
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1" :class="nowWaiting !== null ? 'max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5' : ''">
           <p v-if="nowWaiting !== null" class="m-0 min-w-0 text-muted max-sm:flex max-sm:flex-col-reverse max-sm:gap-2.5">
             <span v-if="routeWords !== ''">{{ routeWords }}</span>
@@ -518,7 +533,8 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 
       <p v-if="steps.length === 0" class="m-0 text-muted">No step was recorded.</p>
 
-      <!-- Side by side once the row holds both (560 + 20 + 420 px), where the panel stops at 560 px and the table takes the rest. -->
+      <!-- Side by side once the row holds both (560 + 20 + 420 px), where the panel stops at 560 px and the table takes
+           the rest. -->
       <div v-else class="@container/steps flex flex-wrap items-start gap-5">
         <section aria-label="Steps of this run" tabindex="0" class="relative min-w-0 flex-[1_1_560px] overflow-x-auto rounded-xl border border-line bg-surface">
           <table class="w-full border-collapse text-sm leading-5">
@@ -527,7 +543,8 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
               <tr class="text-left text-[13px] text-muted">
                 <th scope="col" :class="[cell, firstCell]" class="font-semibold">Step</th>
                 <th scope="col" :class="cell" class="font-semibold">Node</th>
-                <!-- The type and the cost are left out on a phone, where they would push the time out of sight: the step's panel says both. -->
+                <!-- The type and the cost are left out on a phone, where they would push the time out of sight: the
+                     step's panel says both. -->
                 <th scope="col" :class="cell" class="font-semibold max-sm:hidden">Type</th>
                 <th scope="col" :class="cell" class="font-semibold">Left by</th>
                 <th scope="col" :class="cell" class="text-right font-semibold max-sm:pr-3.5">Time</th>

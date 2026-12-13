@@ -18,13 +18,9 @@ import { useResource } from '../resource'
 import type { CasesAnswer, FlowShown } from '../types'
 
 /**
- * A case of a flow, G2, at `/flows/:slug/cases/:id`, and the form of a new one at `/flows/:slug/cases/new`. One whom
- * `casePlexus` allows is given the form: "Try the checks" plays its examples on the server and stores nothing, each
- * example marked by what it did; "Save the case" sends it with the stamp the page read, and returns to G1, which says it
- * is saved; "Delete the case" asks first. A save the server refuses says so above the form, as G4 draws it, and each
- * field's sentence under the field; a save made by another meanwhile is said with "Read them again". Anyone else who may
- * read the set reads the case read-only, as does everyone while the stored set no longer reads here. Leaving with
- * changes unsaved asks first.
+ * A case of a flow at `/flows/:slug/cases/:id`, and the form of a new one at `/flows/:slug/cases/new`. `casePlexus`
+ * allows a change; anyone else who may read the set only reads the case, as does everyone while the stored set cannot
+ * be read here. A save sends the stamp the page read: one made over another's change is refused.
  */
 const props = defineProps<{ slug: string; id?: string }>()
 
@@ -71,7 +67,7 @@ const form = ref<CaseForm>(newCase([]))
 const outcome = ref<{ kind: 'save' | 'delete'; said: SaveOutcome } | null>(null)
 const tried = ref<TryOutcome | null>(null)
 const busy = ref<'save' | 'try' | 'delete' | null>(null)
-// The form goes on to G1 after a save or a delete: leaving then asks nothing.
+// The form goes on to the flow's cases after a save or a delete: leaving then asks nothing.
 let own = false
 
 // The cases and the flow are being read again: the form stays as it is until both are there.
@@ -123,19 +119,23 @@ function forget(keep: (path: string) => boolean): void {
   }
 }
 
-/** A field typed in again loses what was said of it, and an edit of a turn, a check or an example the last try's marks. */
+/**
+ * A field typed in again loses what was said of it, and an edit of a turn, a check or an example the last try's marks.
+ */
 function typed(path: string): void {
   forget((server) => fieldFor(server, requires) !== path)
   tried.value = untried(tried.value, path)
 }
 
-/** A row removed moves the rows after it: what was said of them by their place no longer stands, nor the last try's marks. */
+/**
+ * A row removed moves the rows after it: what was said of them by their place is dropped, and the last try's marks too.
+ */
 function moved(prefix: string): void {
   forget((server) => server !== prefix && !server.startsWith(`${prefix}.`))
   tried.value = untried(tried.value, prefix)
 }
 
-/** G4's box: what refused the last save, delete or try, above the form; null while nothing did. */
+/** The box above the form: what refused the last save, delete or try; null while nothing did. */
 const summary = computed(() => {
   const listed = said.value.items.length
 
@@ -272,8 +272,8 @@ async function deleteCase(): Promise<void> {
 }
 
 /**
- * After a stale save: the cases as they are now, with their stamp, and the flow, whose active version may be another one;
- * nothing typed is kept. A read that fails keeps the form, the stamp and "Read them again", and says so.
+ * After a stale save: the cases as they are now, with their stamp, and the flow, whose active version may be another
+ * one; nothing typed is kept. A read that fails keeps the form, the stamp and "Read them again", and says so.
  */
 async function readAgain(): Promise<void> {
   if (again) {
@@ -300,7 +300,7 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
 </script>
 
 <template>
-  <!-- The form keeps to G2's measure (960 px) from the frame's left edge, as the fences' form keeps to its own. -->
+  <!-- The form keeps to 960 px from the frame's left edge, as the fences' form keeps to a measure of its own. -->
   <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
@@ -319,20 +319,21 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
 
     <PageState :state="place" :forbidden="forbidden" :missing="id === undefined ? null : CASES.noCase(id)">
       <template v-if="data">
-        <!-- A set that no longer reads here: each fault in a line, and why nothing is saved from here. -->
+        <!-- A stored set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
         <div v-if="!readable" class="flex min-w-0 flex-col gap-1 rounded-xl border border-warn-line bg-warn-tint px-5 py-4 text-warn-ink">
           <p v-for="(problem, at) in data.problems" :key="at" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ problem }}</p>
           <p class="m-0 max-w-[80ch] font-medium">{{ CASES.unreadable }}</p>
         </div>
 
-        <!-- A new case of a flow with no set: the set's runs and groups come first, and G3 holds its first case. -->
+        <!-- A new case of a flow with no set: the set's runs and groups come first, and the set's own form holds its
+             first case. -->
         <p v-if="id === undefined && set === null" class="m-0">
           {{ CASES.noSetYet }}
           <RouterLink :to="{ name: 'case-set', params: { slug } }" class="text-ink underline">{{ CASES.editSet }}</RouterLink>
         </p>
 
         <form v-else-if="editable" class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="save">
-          <!-- G4: what refused a save, a delete or a try, above the form; the focus is moved to it. -->
+          <!-- What refused a save, a delete or a try, above the form; the focus is moved to it. -->
           <div
             v-if="summary !== null"
             ref="summaryBox"

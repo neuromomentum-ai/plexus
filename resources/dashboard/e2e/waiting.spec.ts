@@ -12,7 +12,9 @@ const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 
 test.use({ extraHTTPHeaders: NAMED })
 
-/** A write to the demo's API, as the dashboard sends it: with the token the demo set in its cookie, which a read gives. */
+/**
+ * A write to the demo's API, as the dashboard sends it: with the token the demo set in its cookie, which a read gives.
+ */
 async function write(api: APIRequestContext, address: string, data: object, headers: Record<string, string> = {}): Promise<APIResponse> {
   await api.get('/plexus/api/flows')
   const cookie = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')
@@ -23,7 +25,10 @@ async function write(api: APIRequestContext, address: string, data: object, head
 /** The runs this test started, stopped when it ends. */
 const started: number[] = []
 
-/** Reads a run until it waits or has ended (a run still queued or playing would else wait after the stop), and throws when it does neither within 20 seconds. */
+/**
+ * Reads a run until it waits or has ended (a run still queued or playing would else wait after the stop), and throws
+ * when it does neither within 20 seconds.
+ */
 async function settled(api: APIRequestContext, id: number): Promise<string> {
   let status = ''
 
@@ -309,8 +314,9 @@ const FLOW_READ = /\/plexus\/api\/flows\/reviewed$/
 const staleOf = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('heading', { name: 'The case was not saved' }) })
 
 /**
- * Opens the case, types a note and saves it, refused because the cases have changed meanwhile. From then on the flow's reads
- * are answered by `flow`, and its active version is another one, whose approval is `sign-off` in place of `review`.
+ * Opens the case, types a note and saves it, refused because the cases have changed meanwhile. From then on the flow's
+ * reads are answered by `flow`, and its active version is another one, whose approval is `sign-off` in place of
+ * `review`.
  */
 async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (route) => route.fallback()): Promise<void> {
   const NEXT = 990_001

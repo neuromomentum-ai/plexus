@@ -119,8 +119,7 @@ class FlowRowSessionsTest extends TestCase
         );
     }
 
-    // Fails without the lock in plexus:settings --trigger (->lockForUpdate()): the read does not wait, sees the
-    // settings as they were, and the save writes them back over the time limit the other committed.
+    // Fails without: the flow's row read ->lockForUpdate() in plexus:settings --trigger, before the settings are saved
     public function test_the_command_that_sets_the_mode_waits_for_the_flows_row_and_keeps_what_the_other_committed(): void
     {
         $flow = $this->listening(mode: 'off');

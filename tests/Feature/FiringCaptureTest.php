@@ -724,6 +724,69 @@ class FiringCaptureTest extends TestCase
         $this->assertCount($handled, $this->handled);
     }
 
+    // Fails without: an event handed to every transaction open at it, and not to the innermost alone
+    #[DataProvider('endings')]
+    public function test_an_event_of_a_nested_transaction_waits_for_another_connections_between_the_two(bool $commits, int $handled): void
+    {
+        $this->plexus()->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['total' => $event->total]);
+
+        DB::beginTransaction();
+        DB::connection('another')->beginTransaction();
+        $this->inTransaction(fn () => event(new OrderPaid(new Order, 12.5)));
+        $commits ? DB::connection('another')->commit() : DB::connection('another')->rollBack();
+        $this->assertSame([], $this->handled);
+        DB::commit();
+
+        $this->assertCount($handled, $this->handled);
+    }
+
+    // Fails without: the rollback of the outer transaction remembered until the inner one, which ends later, commits
+    #[DataProvider('endings')]
+    public function test_an_event_waits_for_two_connections_transactions_that_overlap(bool $commits, int $handled): void
+    {
+        $this->plexus()->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['total' => $event->total]);
+
+        DB::connection('another')->beginTransaction();
+        DB::beginTransaction();
+        event(new OrderPaid(new Order, 12.5));
+        $commits ? DB::connection('another')->commit() : DB::connection('another')->rollBack();
+        $this->assertSame([], $this->handled);
+        DB::commit();
+
+        $this->assertCount($handled, $this->handled);
+    }
+
+    // Fails without: the transactions of Plexus's connection asked again once those of the event are committed
+    #[DataProvider('endings')]
+    public function test_a_committed_event_waits_for_a_transaction_opened_since_on_the_connection_of_plexus(bool $commits, int $handled): void
+    {
+        config(['plexus.connection' => 'another']);
+        $this->app->instance(Listener::MIGRATED, true);
+        $this->plexus()->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['total' => $event->total]);
+
+        DB::beginTransaction();
+        event(new OrderPaid(new Order, 12.5));
+        DB::connection('another')->beginTransaction();
+        DB::commit();
+        $this->assertSame([], $this->handled);
+        $commits ? DB::connection('another')->commit() : DB::connection('another')->rollBack();
+
+        $this->assertCount($handled, $this->handled);
+    }
+
+    // Fails without: only Plexus's connection asked again once the event's own transactions are committed
+    public function test_a_committed_event_waits_for_no_transaction_opened_since_on_another_connection(): void
+    {
+        $this->plexus()->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['total' => $event->total]);
+
+        DB::beginTransaction();
+        event(new OrderPaid(new Order, 12.5));
+        DB::connection('another')->beginTransaction();
+        DB::commit();
+        $this->assertCount(1, $this->handled);
+        DB::connection('another')->rollBack();
+    }
+
     // Fails without: an event waiting for the innermost transaction open, and not the outermost
     public function test_an_event_raised_in_a_savepoint_that_is_rolled_back_is_dropped(): void
     {

@@ -235,15 +235,23 @@ class Firings
     }
 
     /**
-     * Handles the firing once no transaction it waits for is open, and comes back at the commit of one that is. Called
-     * among the host's own callbacks of that commit, where a throw would keep the rest of them from being called.
+     * Handles the firing once no transaction it waits for is open, and comes back when all that are have committed.
+     * Called among the host's own callbacks of a commit, where a throw would keep the rest of them from being called.
      */
     private function settle(Fired $fired, ?string $connection): void
     {
         try {
             $open = self::awaited($connection);
-            if ($open !== null) {
-                $open->addCallback(fn () => $this->settle($fired, $connection));
+            if ($open !== []) {
+                $left = count($open);
+                foreach ($open as $transaction) {
+                    // One that rolls back calls nothing, so the last is never reached and the firing is dropped.
+                    $transaction->addCallback(function () use (&$left, $fired, $connection) {
+                        if (--$left === 0) {
+                            $this->settle($fired, $connection ?? self::plexusConnection());
+                        }
+                    });
+                }
 
                 return;
             }
@@ -272,22 +280,31 @@ class Firings
     }
 
     /**
-     * The innermost open transaction a firing waits for, whose rollback drops it. A record waits for its own
-     * connection's, then for one on the connection of Plexus, which would hold what handling it writes. An event may
-     * belong to any. The manager's own addCallback() waits for the innermost of any connection alone.
+     * The open transactions a firing waits for; the rollback of any drops it. An event, whose connection is null, waits
+     * for all. A record waits for the innermost of its own connection, then for the innermost of Plexus's connection,
+     * which would hold what handling it writes.
+     *
+     * @return list<DatabaseTransactionRecord>
      */
-    private static function awaited(?string $connection): ?DatabaseTransactionRecord
+    private static function awaited(?string $connection): array
     {
         if (! app()->bound('db.transactions')) {
-            return null;
+            return [];
         }
 
         $open = app('db.transactions')->callbackApplicableTransactions();
         if ($connection === null) {
-            return $open->last();
+            return $open->values()->all();
         }
         $on = fn (?string $name) => $open->last(fn (DatabaseTransactionRecord $transaction) => $transaction->connection === $name);
+        $innermost = $on($connection) ?? $on(self::plexusConnection());
 
-        return $on($connection) ?? $on(PlexusConfig::connection() ?: config('database.default'));
+        return $innermost === null ? [] : [$innermost];
+    }
+
+    /** The name of the connection Plexus stores on. */
+    private static function plexusConnection(): string
+    {
+        return PlexusConfig::connection() ?: config('database.default');
     }
 }

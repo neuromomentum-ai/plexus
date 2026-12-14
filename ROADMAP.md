@@ -67,6 +67,7 @@ Tools planned to ship with Plexus, beside `read_feed`, the one tool it ships tod
 - **A chat window in the dashboard,** for a flow that starts at a chat trigger. You write to the flow as its user would, turn after turn on one thread. Beside each answer you see the route it took through the graph, what every step was given and returned, how long it took and what it cost. Today the dashboard shows a flow's conversations and cannot hold one.
 - **A draft can be talked to.** The window is planned to run the version you choose, a draft among them, so a new version can be tried in a conversation before its evaluation. A version that calls a model still goes live only after an evaluation of it has passed.
 - **A conversation becomes a case.** A conversation you tried is planned to be saved as one of the flow's cases, with all its turns, so that every later evaluation plays it.
+- **Suggested replies.** An output node is planned to carry a list of replies that the flow suggests after its answer. The chat window shows them as buttons, and your application reads them from the run's output to draw its own. A reply that is chosen is sent as the user's next turn.
 
 ### v0.8.1: Replies as they are written
 

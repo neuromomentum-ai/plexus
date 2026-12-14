@@ -12,7 +12,9 @@ use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Message;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
@@ -50,6 +52,7 @@ class Prune extends Command
         }
 
         $messages = $this->deleteRuns($line);
+        $this->deleteFirings($line);
 
         // Each flow's stored cases are read once for the run, and the marks, the flows kept whole and the evaluations
         // kept are all decided under that read: read again, a check that throws only some of the time could say a set
@@ -193,6 +196,22 @@ class Prune extends Command
         $this->line("{$undigested} of them had not been digested.");
 
         return $messages;
+    }
+
+    /** Deletes the firings kept since before the line, by their own time; returns how many. */
+    private function deleteFirings(CarbonInterface $line): int
+    {
+        // Only a database that has run the listeners' migration holds a firing.
+        if (! Listener::migrated()) {
+            $this->line('Left out the kept firings until the migrations are run.');
+
+            return 0;
+        }
+
+        $firings = $this->deleteInChunks(Firing::query()->where('created_at', '<', $line));
+        $this->line("Deleted {$firings} kept firings.");
+
+        return $firings;
     }
 
     /** A fresh query of the evaluations older than the line. */

@@ -1,0 +1,277 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Dashboard\Resources;
+
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
+use NeuroMomentum\Plexus\Models\Firing;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\RecordTrigger;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\RecordSource;
+use NeuroMomentum\Plexus\Triggers\Trigger;
+
+/**
+ * A flow's trigger at a record or an event, as the dashboard reads it: what it listens to, its mode, why it watches
+ * again, and what it recorded since its counter last started. A read: it sends selects alone.
+ */
+final class ListenerResource
+{
+    /** How many firings the flow's own answer holds, the newest. */
+    private const NEWEST = 5;
+
+    /** How many firings one answer of firings() holds at most. */
+    private const PAGE = 20;
+
+    /** How many versions before the active one are asked whether the stored mode was given to their trigger. */
+    private const EARLIER = 20;
+
+    public function __construct(private readonly Registry $registry) {}
+
+    /** @return array<string, mixed>|null null for a flow that starts elsewhere, and where the migration has not run */
+    public function of(Flow $flow): ?array
+    {
+        $trigger = self::trigger($flow);
+        if ($trigger === null || ! Listener::migrated()) {
+            return null;
+        }
+
+        $row = self::row($flow);
+        $fixed = $trigger->differs($this->registry);
+        $mode = Mode::of($flow, $trigger, $this->registry);
+        $since = $this->watchedSince($flow, $trigger, $row);
+        $newest = $since === null ? [] : $this->recorded($flow, $since)->limit(self::NEWEST)->get()->all();
+        $kept = $since === null ? 0 : min(Firing::KEPT, $this->recorded($flow, $since)->count());
+
+        return [
+            'kind' => $trigger->kind,
+            'source' => $trigger->source,
+            'events' => self::events($trigger),
+            'fields' => $trigger->kind === StartedBy::RECORD ? self::fields($trigger) : null,
+            'mode' => $mode,
+            'given' => Mode::given($flow, $trigger),
+            'note' => $fixed ? $this->differs($trigger, $mode) : self::watchesAgain($flow, $trigger),
+            'fixed' => $fixed,
+            'watched' => $fixed ? null : ($row->watched ?? 0),
+            'watched_since' => $fixed ? null : EvaluationResource::date($row?->watched_since),
+            'firings' => array_map(self::firing(...), $newest),
+            'more' => $kept > count($newest),
+            'kept' => $kept,
+            'stamp' => self::stamp($flow, $trigger),
+        ];
+    }
+
+    /**
+     * The firings of this watch older than the one of the id $before, or the newest; none where of() answers none.
+     *
+     * @return array{firings: list<array<string, mixed>>, more: bool}
+     */
+    public function firings(Flow $flow, ?int $before): array
+    {
+        $trigger = self::trigger($flow);
+        $since = $trigger === null || ! Listener::migrated() ? null : $this->watchedSince($flow, $trigger, self::row($flow));
+        if ($since === null) {
+            return ['firings' => [], 'more' => false];
+        }
+
+        // One past the page tells whether there are more.
+        $rows = $this->recorded($flow, $since)
+            ->when($before !== null, fn (Builder $firings) => $firings->where('id', '<', $before))
+            ->limit(self::PAGE + 1)->get()->all();
+
+        return ['firings' => array_map(self::firing(...), array_slice($rows, 0, self::PAGE)), 'more' => count($rows) > self::PAGE];
+    }
+
+    /** The trigger of the flow's active version, when it is a record's or an event's. */
+    public static function trigger(Flow $flow): ?Trigger
+    {
+        $version = $flow->active_version_id === null ? null : $flow->activeVersion;
+
+        return $version === null ? null : Trigger::of($version);
+    }
+
+    /**
+     * What a save of the mode is made from: a hash of the stored `settings.trigger`, of which version is active, and
+     * of its trigger's mark, so that no other setting makes a save stale.
+     */
+    public static function stamp(Flow $flow, Trigger $trigger): string
+    {
+        return hash('sha256', serialize([$flow->settings['trigger'] ?? null, $flow->active_version_id, $trigger->mark()]));
+    }
+
+    private static function row(Flow $flow): ?Listener
+    {
+        return Listener::query()->where('flow_id', $flow->getKey())->first();
+    }
+
+    /** Since when the recorded firings are this watch's; null while it does not watch or the source differs. */
+    private function watchedSince(Flow $flow, Trigger $trigger, ?Listener $row): ?CarbonInterface
+    {
+        $watches = Mode::of($flow, $trigger, $this->registry) === Mode::TRIAL && ! $trigger->differs($this->registry);
+
+        return $watches ? $row?->watched_since : null;
+    }
+
+    /**
+     * The flow's firings in trial since then, the newest first. A date holds no part of a second, so the second the
+     * counter started in is this watch's, with what an earlier one recorded in it.
+     *
+     * @return Builder<Firing>
+     */
+    private function recorded(Flow $flow, CarbonInterface $since): Builder
+    {
+        return Firing::query()->where('flow_id', $flow->getKey())->where('state', Firing::TRIAL)
+            ->where('created_at', '>=', $since)->orderByDesc('id');
+    }
+
+    /** @return array<string, mixed> one kept firing; fields that are none are an empty object */
+    private static function firing(Firing $firing): array
+    {
+        $input = is_array($firing->input) ? $firing->input : [];
+        $fields = $input['fields'] ?? [];
+
+        return [
+            'id' => $firing->getKey(),
+            'at' => EvaluationResource::date($firing->created_at),
+            'event' => $firing->event,
+            'subject' => $firing->subject,
+            'changed' => $input['changed'] ?? [],
+            'fields' => $fields === [] ? new \stdClass : $fields,
+        ];
+    }
+
+    /** @return list<string> a record's events in their one order; [] for an event */
+    private static function events(Trigger $trigger): array
+    {
+        return array_values(array_intersect(RecordTrigger::EVENTS, $trigger->on));
+    }
+
+    /** @return list<string> the record's fields as the version holds them; [] where it holds none that can be read */
+    private static function fields(Trigger $trigger): array
+    {
+        return $trigger->kind === StartedBy::RECORD && $trigger->held !== null ? RecordSource::fieldsOf($trigger->held) : [];
+    }
+
+    /**
+     * What the application gives now in the place of what the version was made with, and what that does to the trigger.
+     * `names` are the names in the words that the page sets apart, here and in every note.
+     *
+     * @return array{words: string, names: list<string>}
+     */
+    private function differs(Trigger $trigger, string $mode): array
+    {
+        $record = $trigger->kind === StartedBy::RECORD;
+        if (! ($record ? $this->registry->hasRecord($trigger->source) : $this->registry->hasEvent($trigger->source))) {
+            return ['words' => "The application no longer registers {$trigger->source}, so nothing starts this flow.", 'names' => [$trigger->source]];
+        }
+
+        $ending = $mode === Mode::OFF
+            ? 'The trigger is off, and can be turned on again once a new version is made and evaluated.'
+            : 'The trigger watches until a new version is made, evaluated and turned on.';
+        $held = self::fields($trigger);
+        $changes = $held === [] ? null : self::changes([$this->registry->recordSource($trigger->source)->fields, $held]);
+        if ($changes === null) {
+            return ['words' => "The application's code for {$trigger->source} is not the one this version was made with. {$ending}", 'names' => [$trigger->source]];
+        }
+
+        return [
+            'words' => "The application now gives other fields of {$trigger->source} than this version was made with: {$changes['words']}. {$ending}",
+            'names' => [$trigger->source, ...$changes['names']],
+        ];
+    }
+
+    /**
+     * Why a trigger watches whose flow holds a mode given to another one; null where it holds none, or this one's.
+     *
+     * @return array{words: string, names: list<string>}|null
+     */
+    private static function watchesAgain(Flow $flow, Trigger $trigger): ?array
+    {
+        $mark = $flow->setting('trigger.listens');
+        if (! is_string($mark) || $mark === $trigger->mark()) {
+            return null;
+        }
+
+        $number = $flow->activeVersion->number;
+        $ending = 'The trigger watches again until you turn it on.';
+        [$earlier, $then] = self::givenTo($flow, $mark) ?? [null, null];
+        $changes = $then === null ? null : self::changed($trigger, $then);
+        if ($changes === null) {
+            $set = $flow->setting('trigger.mode') === Mode::ON ? 'that was turned on' : 'whose mode was set';
+
+            return ['words' => "Version {$number}'s trigger is not the one {$set}. {$ending}", 'names' => []];
+        }
+
+        $listens = match ($changes['only']) {
+            'added' => "listens to more than version {$earlier} did",
+            'taken' => "listens to less than version {$earlier} did",
+            default => "does not listen as version {$earlier} did",
+        };
+
+        return ['words' => "Version {$number} {$listens}: {$changes['words']}. {$ending}", 'names' => $changes['names']];
+    }
+
+    /** @return array{int, Trigger}|null number and trigger of the newest earlier version whose trigger has the mark */
+    private static function givenTo(Flow $flow, string $mark): ?array
+    {
+        $earlier = $flow->versions()->where('number', '<', $flow->activeVersion->number)
+            ->orderByDesc('number')->limit(self::EARLIER)->get(['id', 'number', 'graph', 'host']);
+        foreach ($earlier as $version) {
+            $trigger = Trigger::of($version);
+            if ($trigger?->mark() === $mark) {
+                return [$version->number, $trigger];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * What a trigger listens to in the place of an earlier one; null where no event, field or source tells them apart.
+     *
+     * @return array{words: string, names: list<string>, only: ?string}|null
+     */
+    private static function changed(Trigger $now, Trigger $then): ?array
+    {
+        if ($now->source !== $then->source) {
+            return ['words' => "it listens to {$now->source}, not {$then->source}", 'names' => [$now->source, $then->source], 'only' => null];
+        }
+        if ($now->kind !== $then->kind) {
+            return null;
+        }
+
+        return self::changes([self::events($now), self::events($then)], [self::fields($now), self::fields($then)]);
+    }
+
+    /**
+     * The names added and then those taken away, a clause for each; `only` says it when all are of one kind. Null where
+     * the names are the same.
+     *
+     * @param  array{list<string>, list<string>}  ...$lists  each the names of one kind as they are and as they were
+     * @return array{words: string, names: list<string>, only: ?string}|null
+     */
+    private static function changes(array ...$lists): ?array
+    {
+        $added = array_merge(...array_map(fn (array $two) => array_values(array_diff($two[0], $two[1])), $lists));
+        $taken = array_merge(...array_map(fn (array $two) => array_values(array_diff($two[1], $two[0])), $lists));
+        if ($added === [] && $taken === []) {
+            return null;
+        }
+
+        $clauses = [
+            ...array_map(fn (string $name) => "{$name} was added", $added),
+            ...array_map(fn (string $name) => "{$name} was taken away", $taken),
+        ];
+
+        return [
+            'words' => Arr::join($clauses, ', ', ' and '),
+            'names' => [...$added, ...$taken],
+            'only' => $taken === [] ? 'added' : ($added === [] ? 'taken' : null),
+        ];
+    }
+}

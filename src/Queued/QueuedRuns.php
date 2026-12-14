@@ -19,7 +19,10 @@ use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\Lengths;
+use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Support\Reporting;
 
 /**
  * The playing of queued runs. Not a singleton: Fences, Breaker and the interpreter are resolved at each call, so one
@@ -31,6 +34,9 @@ class QueuedRuns
     /** What a job's timeout adds to the flow's deadline: the time to store an ending after the last step. */
     public const SLACK_SECONDS = 30;
 
+    /** The seconds that ask() may wait for the flow's lock under $atOnce: a host's save waits with it. */
+    private const LOCK_SECONDS = 1;
+
     /** The seconds a queued run of this flow may be played for. */
     public static function seconds(Flow $flow): int
     {
@@ -39,14 +45,18 @@ class QueuedRuns
 
     /**
      * Asks for a run of the flow's active version and queues its job. The run that holds the key is answered: the
-     * unique index makes one row of two askings. A refusal is returned unsaved unless $keepRefused. A failed hand-over
+     * unique index makes one row of two askings. A refusal is returned unsaved unless it is kept. A failed hand-over
      * closes the row and is thrown; one at a commit the queue itself waits for leaves the row `queued` to expire.
      *
+     * @param  bool  $keepRefused  keeps a refusal: stores it under $key
      * @param  Origin|null  $origin  the run that starts this one; given only where Listener::migrated()
+     * @param  (\Closure(Refusal): string)|null  $refusedKey  keeps a refusal under the key it answers instead
+     * @param  bool  $atOnce  for a firing, asked inside a host's save after the commits it needs: waits for the flow's
+     *                        lock LOCK_SECONDS at most and hands the job over in this call
      *
      * @throws \InvalidArgumentException|NoActiveVersion
      */
-    public function ask(Flow $flow, array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null): Run
+    public function ask(Flow $flow, #[\SensitiveParameter] array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null, ?\Closure $refusedKey = null, bool $atOnce = false): Run
     {
         if (! in_array($by, StartedBy::QUEUED, true)) {
             throw new \InvalidArgumentException('A queued run is manual, schedule, webhook, record or event.');
@@ -60,7 +70,7 @@ class QueuedRuns
         $version = $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
 
         $starter = $origin?->columns() ?? [];
-        $admitted = Chain::refusal($origin) ?? app(Fences::class)->admit($flow, $version, null, $caller, $tag, function () use ($flow, $version, $input, $by, $caller, $tag, $key, $starter) {
+        $admit = fn () => app(Fences::class)->admit($flow, $version, null, $caller, $tag, function () use ($flow, $version, $input, $by, $caller, $tag, $key, $starter) {
             $now = now();
             $attributes = [
                 'flow_id' => $flow->getKey(),
@@ -78,9 +88,11 @@ class QueuedRuns
                 ? Run::create($attributes)
                 : Run::query()->createOrFirst(['flow_id' => $flow->getKey(), 'request_key' => $key], $attributes);
         });
+        // The admission alone: a listener of the refusal's ending waits for a lock as long as anyone.
+        $admitted = Chain::refusal($origin) ?? ($atOnce ? Lock::within(self::LOCK_SECONDS, $admit) : $admit());
         if ($admitted instanceof Refusal) {
-            if ($keepRefused) {
-                return $this->refuse($flow, $version, $input, $by, $caller, $tag, $key, $admitted, $origin);
+            if ($keepRefused || $refusedKey !== null) {
+                return $this->refuse($flow, $version, $input, $by, $caller, $tag, $refusedKey === null ? $key : $refusedKey($admitted), $admitted, $origin);
             }
 
             return Run::refusedUnsaved(Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $admitted) + $starter);
@@ -99,6 +111,12 @@ class QueuedRuns
             $this->notHanded($run);
 
             throw $error;
+        }
+
+        if ($atOnce) {
+            $this->handOver($run, $job->beforeCommit());
+
+            return $run->refresh();
         }
 
         // On a connection the host set to hand jobs over after the commit, the job waits for the commit as the queue
@@ -120,7 +138,7 @@ class QueuedRuns
     /** @throws \InvalidArgumentException when a key is given and is not 1 to 191 characters */
     public static function assertKey(?string $key): void
     {
-        if ($key !== null && (mb_strlen($key) < 1 || mb_strlen($key) > 191)) {
+        if ($key !== null && (mb_strlen($key) < 1 || mb_strlen($key) > Lengths::KEY)) {
             throw new \InvalidArgumentException('A key is 1 to 191 characters.');
         }
     }
@@ -144,8 +162,10 @@ class QueuedRuns
             try {
                 $this->ended($run);
             } catch (\Throwable $listener) {
-                // The queue's exception is the one let out; a listener that threw is reported.
-                report($listener);
+                // The queue's exception is the one let out; a listener that threw is reported, for a run that a
+                // firing asked for without what a statement of it was given: the record's fields may be among that.
+                $ofAFiring = in_array($run->triggered_by, [StartedBy::RECORD, StartedBy::EVENT], true);
+                report($ofAFiring ? Reporting::withoutValues($listener) : $listener);
             }
         }
     }
@@ -185,7 +205,7 @@ class QueuedRuns
      *
      * @param  Origin|null  $origin  the run that started it; given only where Listener::migrated()
      */
-    public function refuse(Flow $flow, Version $version, array $input, string $by, ?string $caller, ?string $tag, ?string $key, Refusal $refusal, ?Origin $origin = null): Run
+    public function refuse(Flow $flow, Version $version, #[\SensitiveParameter] array $input, string $by, ?string $caller, ?string $tag, ?string $key, Refusal $refusal, ?Origin $origin = null): Run
     {
         $now = now();
         $attributes = Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $refusal) + ['queued_at' => $now, 'started_at' => $now, 'finished_at' => $now]

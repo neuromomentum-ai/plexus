@@ -20,6 +20,6 @@ final class RunFailure
     /** A run refused because it would be deeper than the chain's bound. */
     public const string CHAIN = 'chain';
 
-    /** A run refused because it was asked for while an evaluation played a run. */
+    /** A run refused because it was asked for while an evaluation played a run or a check was called. */
     public const string EVALUATING = 'evaluating';
 }

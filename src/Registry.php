@@ -4,12 +4,16 @@ namespace NeuroMomentum\Plexus;
 
 use Closure;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Evaluation\Fatal;
 use NeuroMomentum\Plexus\Exceptions\UnknownNodeType;
+use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Nodes\NodeType;
+use NeuroMomentum\Plexus\Triggers\EventSource;
+use NeuroMomentum\Plexus\Triggers\RecordSource;
 
 class Registry
 {
@@ -36,6 +40,12 @@ class Registry
 
     /** @var array<string, Closure> */
     private array $sources = [];
+
+    /** @var array<string, RecordSource> */
+    private array $recordSources = [];
+
+    /** @var array<string, EventSource> */
+    private array $eventSources = [];
 
     private ?Closure $actor = null;
 
@@ -163,6 +173,7 @@ class Registry
     /**
      * A component's version: `<kind>:<name>` (kinds node, tool, guard, history) is that component's; any other name is
      * a global, which every version uses, for what no graph names (a shared prompt library, a client every tool calls).
+     * Of a record or an event that a version starts at, the source's own version, if any, replaces a global so spelled.
      */
     public function version(string $component, string $version): void
     {
@@ -179,8 +190,9 @@ class Registry
     }
 
     /**
-     * What a version's hash takes from the host: the globals, and the declared versions of the components it uses.
-     * A component with no declared version is not in it, so a component added for another flow changes nothing here.
+     * What a version's hash takes from the host: the globals, the declared versions of the components it uses, and its
+     * source's version, which a record has with none declared (its class and fields), over a global so spelled. A
+     * component or an event with no version is not in it, so one added for another flow changes nothing here.
      *
      * @param  list<string>  $uses  components as `<kind>:<name>`
      * @return array<string, string> sorted by component
@@ -193,9 +205,118 @@ class Registry
             fn (string $component) => isset($used[$component]) || ! $this->isOfAKind($component),
             ARRAY_FILTER_USE_KEY,
         );
+        foreach ($uses as $use) {
+            $version = $this->sourceVersion($use);
+            if ($version !== null) {
+                $versions[$use] = $version;
+            }
+        }
         ksort($versions);
 
         return $versions;
+    }
+
+    /** The version of the source a `record:<name>` or `event:<name>` use names, when it is registered and has one. */
+    private function sourceVersion(string $use): ?string
+    {
+        if (str_starts_with($use, 'record:')) {
+            $source = $this->recordSources[substr($use, 7)] ?? null;
+
+            return $source?->version();
+        }
+        if (str_starts_with($use, 'event:')) {
+            $source = $this->eventSources[substr($use, 6)] ?? null;
+
+            return $source?->version();
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $fields  the fields of the record a flow may be started with; only these are ever read
+     * @param  ?string  $version  stands in the hash of a version that uses this record, after the class and fields
+     *
+     * @throws InvalidArgumentException when the name or a field does not fit, or no field is given
+     */
+    public function record(string $name, string $class, array $fields, ?string $version = null): void
+    {
+        $this->checkSourceName($name);
+        if ($fields === []) {
+            throw new InvalidArgumentException('A record names at least one field.');
+        }
+        foreach ($fields as $field) {
+            if (! is_string($field) || preg_match(RecordSource::FIELD, $field) !== 1) {
+                throw new InvalidArgumentException('A field\'s name is a letter or _ and then letters, digits or _, 64 at most: "'.(is_string($field) ? $field : get_debug_type($field)).'".');
+            }
+        }
+
+        $this->recordSources[$name] = new RecordSource($name, $class, $fields, $version);
+    }
+
+    /** @param  Closure(object): array<string, mixed>  $fields  the event to the fields a flow may be started with */
+    public function event(string $name, string $class, Closure $fields, ?string $version = null): void
+    {
+        $this->checkSourceName($name);
+
+        $this->eventSources[$name] = new EventSource($name, $class, $fields, $version);
+    }
+
+    public function hasRecord(string $name): bool
+    {
+        return isset($this->recordSources[$name]);
+    }
+
+    public function hasEvent(string $name): bool
+    {
+        return isset($this->eventSources[$name]);
+    }
+
+    /** @return list<string> sorted */
+    public function records(): array
+    {
+        $names = array_map('strval', array_keys($this->recordSources));
+        sort($names);
+
+        return $names;
+    }
+
+    /** @return list<string> sorted */
+    public function events(): array
+    {
+        $names = array_map('strval', array_keys($this->eventSources));
+        sort($names);
+
+        return $names;
+    }
+
+    public function recordSource(string $name): RecordSource
+    {
+        return $this->recordSources[$name] ?? throw new InvalidArgumentException("No record {$name} is registered.");
+    }
+
+    public function eventSource(string $name): EventSource
+    {
+        return $this->eventSources[$name] ?? throw new InvalidArgumentException("No event {$name} is registered.");
+    }
+
+    /** @return list<RecordSource> every record source of exactly this class */
+    public function recordsOf(string $class): array
+    {
+        return array_values(array_filter($this->recordSources, fn (RecordSource $source) => $source->class === $class));
+    }
+
+    /** @return list<EventSource> */
+    public function eventsOf(string $class): array
+    {
+        return array_values(array_filter($this->eventSources, fn (EventSource $source) => $source->class === $class));
+    }
+
+    private function checkSourceName(string $name): void
+    {
+        if (preg_match(Settings::SCHEDULE_NAME, $name) !== 1) {
+            throw new InvalidArgumentException("A source's name is 1 to 64 of A-Z, a-z, 0-9, _ and -: \"{$name}\".");
+        }
     }
 
     private function isOfAKind(string $component): bool

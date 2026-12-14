@@ -24,6 +24,8 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Triggers\Listeners;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 use NeuroMomentum\Plexus\VersionCopies;
 use NeuroMomentum\Plexus\Versions\VersionState;
 
@@ -1109,7 +1111,10 @@ class Version extends Model
         if ($activeId !== null && $activeId === (int) $this->getKey()) {
             return null;
         }
-        // First: evaluating such a version again would be refused too, so the way forward is a new draft.
+        if (isset(Trigger::KINDS[$graph->trigger()['type']]) && Trigger::of($this) !== null && ! Listener::migrated()) {
+            return Listener::NOT_MIGRATED;
+        }
+        // Ahead of the evaluation: evaluating it again would be refused too, so the way forward is a new draft.
         if ($this->componentsChangedWith($graph)) {
             return ComponentsChanged::SENTENCE;
         }
@@ -1126,6 +1131,8 @@ class Version extends Model
         if ($why !== null) {
             throw new CannotActivate($why);
         }
+        // Asked here and held for sync(): a check that fails inside the transaction would abort it on PostgreSQL.
+        Listener::migrated();
 
         DB::connection($this->getConnectionName())->transaction(function () {
             $flow = $this->flow()->lockForUpdate()->first();
@@ -1141,7 +1148,10 @@ class Version extends Model
             static::query()->whereKey($this->getKey())->update(['state' => VersionState::ACTIVE]);
             $this->setAttribute('state', VersionState::ACTIVE);
             $this->syncOriginalAttribute('state');
+            // Only a trigger has a count to go on with: a flow that starts elsewhere reads nothing more.
+            $before = $flow->active_version_id !== null && Trigger::of($this) !== null ? static::query()->find($flow->active_version_id) : null;
             $flow->update(['active_version_id' => $this->getKey()]);
+            Listeners::sync($flow, $this, $before);
         });
     }
 

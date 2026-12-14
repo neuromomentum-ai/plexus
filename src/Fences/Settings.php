@@ -5,11 +5,12 @@ namespace NeuroMomentum\Plexus\Fences;
 use Cron\CronExpression;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Support\Json;
+use NeuroMomentum\Plexus\Triggers\Mode;
 
 /** The shape of a flow's settings, checked where they enter: the console and a flow file's import. */
 final class Settings
 {
-    private const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'schedules', 'refused'];
+    private const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'schedules', 'refused', 'trigger'];
 
     public const MAX_SCHEDULES = 50;
 
@@ -22,6 +23,8 @@ final class Settings
     private const MAX_TEXT = 100;
 
     private const REASONS = ['rate', 'budget', 'resting', 'unpriced'];
+
+    private const TRIGGER_KEYS = ['listens', 'mode'];
 
     /** @return list<string> every fault, none when the settings are sound */
     public static function problems(array $settings): array
@@ -54,6 +57,9 @@ final class Settings
         }
         if (array_key_exists('refused', $settings)) {
             array_push($problems, ...self::refused($settings['refused']));
+        }
+        if (array_key_exists('trigger', $settings)) {
+            array_push($problems, ...self::trigger($settings['trigger']));
         }
 
         return $problems;
@@ -247,6 +253,29 @@ final class Settings
             } elseif (! is_string($text)) {
                 $problems[] = "settings.refused.{$reason} must be a string";
             }
+        }
+
+        return $problems;
+    }
+
+    private static function trigger(mixed $trigger): array
+    {
+        // [] is what {} reads as: an object that lacks both.
+        if (! is_array($trigger) || ($trigger !== [] && array_is_list($trigger))) {
+            return ['settings.trigger must be an object'];
+        }
+
+        $problems = [];
+        foreach (array_keys($trigger) as $key) {
+            if (! in_array($key, self::TRIGGER_KEYS, true)) {
+                $problems[] = "settings.trigger.{$key} is not a known key";
+            }
+        }
+        if (! is_string($trigger['listens'] ?? null) || preg_match('/\A[0-9a-f]{64}\z/', $trigger['listens']) !== 1) {
+            $problems[] = 'settings.trigger.listens must be 64 hexadecimal characters';
+        }
+        if (! in_array($trigger['mode'] ?? null, Mode::ALL, true)) {
+            $problems[] = 'settings.trigger.mode must be on, off or trial';
         }
 
         return $problems;

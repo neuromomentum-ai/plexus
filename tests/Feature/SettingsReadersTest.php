@@ -11,10 +11,10 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 class SettingsReadersTest extends TestCase
 {
     // Fails without: PlexusConfig::chainMaxDepth() holding a whole number within 1 to 20 and reading anything else as 5
-    public function test_the_chains_bound_is_the_nearest_whole_number_from_one_to_twenty_and_five_when_it_is_no_number(): void
+    public function test_the_chains_bound_is_the_nearest_whole_number_from_one_to_twenty_and_five_when_it_is_no_whole_number(): void
     {
         $this->assertSame(5, PlexusConfig::chainMaxDepth());
-        foreach ([[null, 5], [1, 1], [20, 20], ['7', 7], [5.0, 5], [0, 1], [-3, 1], [99, 20], ['five', 5], [true, 5], [[], 5], [NAN, 5]] as [$written, $read]) {
+        foreach ([[null, 5], [1, 1], [20, 20], ['7', 7], ['7.0', 5], [5.5, 5], [7.5, 5], [5.0, 5], [0, 1], [-3, 1], [99, 20], ['five', 5], [true, 5], [[], 5], [NAN, 5]] as [$written, $read]) {
             config(['plexus.chain.max_depth' => $written]);
             $this->assertSame($read, PlexusConfig::chainMaxDepth(), var_export($written, true));
         }

@@ -1,0 +1,342 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
+use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
+use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\EventTrigger;
+use NeuroMomentum\Plexus\Nodes\OutputNode;
+use NeuroMomentum\Plexus\Nodes\RecordTrigger;
+use NeuroMomentum\Plexus\Portable;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/** The two trigger nodes that start a flow at a record's event or at a Laravel event. */
+class TriggerNodesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function defineEnvironment($app)
+    {
+        parent::defineEnvironment($app);
+        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+    }
+
+    private function registry(): Registry
+    {
+        return $this->app->make(Registry::class);
+    }
+
+    private function registered(): void
+    {
+        $this->registry()->record('orders', 'App\\Order', ['id', 'total']);
+        $this->registry()->event('order-paid', 'App\\OrderPaid', fn () => []);
+    }
+
+    /** @return array<string, mixed> */
+    private function graphOf(array $trigger, array $middle = []): array
+    {
+        return [
+            'schema' => 1,
+            'nodes' => [
+                ['id' => 'start'] + $trigger,
+                ['id' => 'end', 'type' => 'output', 'config' => ['text' => 'Total {{ input.fields.total }}']],
+            ],
+            'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'end']],
+        ] + $middle;
+    }
+
+    private function recordTrigger(array $config = []): array
+    {
+        return ['type' => 'trigger.record', 'config' => $config + ['record' => 'orders', 'on' => ['created', 'updated']]];
+    }
+
+    private function eventTrigger(array $config = []): array
+    {
+        return ['type' => 'trigger.event', 'config' => $config + ['event' => 'order-paid']];
+    }
+
+    /** @return list<string> */
+    private function problemsOf(array $graph, ?Registry $registry = null): array
+    {
+        try {
+            Graph::fromArray($graph, $registry ?? $this->registry());
+        } catch (InvalidGraph $error) {
+            return $error->problems();
+        }
+        $this->fail('The graph should have been refused.');
+    }
+
+    private function flow(): Flow
+    {
+        return Flow::create(['slug' => 'orders-flow', 'name' => 'Orders']);
+    }
+
+    // Fails without: the type trigger.record being registered, and it being a trigger.
+    public function test_a_graph_that_starts_at_a_registered_record_is_sound(): void
+    {
+        $this->registered();
+
+        $graph = Graph::fromArray($this->graphOf($this->recordTrigger()), $this->registry());
+
+        $this->assertSame('trigger.record', $graph->trigger()['type']);
+        $this->assertContains('record:orders', $graph->uses());
+        $this->assertFalse($graph->callsModel());
+    }
+
+    // Fails without: the type trigger.event being registered, and it being a trigger.
+    public function test_a_graph_that_starts_at_a_registered_event_is_sound(): void
+    {
+        $this->registered();
+
+        $graph = Graph::fromArray($this->graphOf($this->eventTrigger()), $this->registry());
+
+        $this->assertSame('trigger.event', $graph->trigger()['type']);
+        $this->assertContains('event:order-paid', $graph->uses());
+    }
+
+    // Fails without: RecordTrigger::problems() asking the registry for the record.
+    public function test_a_record_that_is_not_registered_is_the_nodes_problem(): void
+    {
+        $graph = $this->graphOf($this->recordTrigger());
+
+        $this->assertSame(['start: no record is registered as "orders"'], $this->problemsOf($graph));
+        $this->assertSame(['start: no record is registered as ""'], $this->problemsOf($this->graphOf($this->recordTrigger(['record' => 5]))));
+    }
+
+    // Fails without: EventTrigger::problems() asking the registry for the event.
+    public function test_an_event_that_is_not_registered_is_the_nodes_problem(): void
+    {
+        $this->assertSame(['start: no event is registered as "order-paid"'], $this->problemsOf($this->graphOf($this->eventTrigger())));
+        $this->assertSame(['start: no event is registered as ""'], $this->problemsOf($this->graphOf($this->eventTrigger(['event' => ['x']]))));
+    }
+
+    // Fails without: the problem reaching a draft, which names the node's id.
+    public function test_a_draft_with_an_unregistered_record_is_refused(): void
+    {
+        try {
+            Version::draft($this->flow(), Graph::fromArray($this->graphOf($this->recordTrigger(['record' => 'orders'])), $this->registry()));
+            $this->fail('The draft should have been refused.');
+        } catch (InvalidGraph $error) {
+            $this->assertSame(['start: no record is registered as "orders"'], $error->problems());
+        }
+    }
+
+    // Fails without: the problem reaching an import of a file.
+    public function test_an_import_of_a_file_with_an_unregistered_source_is_refused(): void
+    {
+        $file = [
+            'plexus' => 1,
+            'flow' => ['slug' => 'orders-flow', 'name' => 'Orders'],
+            'version' => ['graph' => $this->graphOf($this->recordTrigger()), 'knowledge' => []],
+        ];
+
+        try {
+            $this->app->make(Portable::class)->import($file);
+            $this->fail('The import should have been refused.');
+        } catch (InvalidGraph $error) {
+            $this->assertSame(['start: no record is registered as "orders"'], $error->problems());
+        }
+
+        $this->assertSame(0, Version::count());
+    }
+
+    /** @return array<string, array{0: bool, 1: mixed}> */
+    public static function badOn(): array
+    {
+        return [
+            'absent' => [false, null],
+            'empty' => [true, []],
+            'an unknown event' => [true, ['saved']],
+            'one twice' => [true, ['created', 'created']],
+            'a string' => [true, 'created'],
+            'an object' => [true, ['created' => true]],
+            'an object of events' => [true, ['first' => 'created']],
+            'a non-string in the list' => [true, ['created', 3]],
+            'four entries' => [true, ['created', 'updated', 'deleted', 'created']],
+        ];
+    }
+
+    // Fails without: the check that on lists one to three of the three events, each once, and not failing on a bad shape.
+    #[DataProvider('badOn')]
+    public function test_on_must_list_one_to_three_of_the_three_events(bool $present, mixed $on): void
+    {
+        $this->registered();
+        $trigger = $this->recordTrigger();
+        if ($present) {
+            $trigger['config']['on'] = $on;
+        } else {
+            unset($trigger['config']['on']);
+        }
+
+        $this->assertSame(
+            ['start: on must list one to three of created, updated and deleted, each once'],
+            $this->problemsOf($this->graphOf($trigger)),
+        );
+    }
+
+    /** @return array<string, array{0: array<string, mixed>}> */
+    public static function goodOn(): array
+    {
+        return [
+            'one' => [['deleted']],
+            'two' => [['updated', 'created']],
+            'three' => [['created', 'updated', 'deleted']],
+        ];
+    }
+
+    // Fails without: on accepting a list of one to three of the events in any order.
+    #[DataProvider('goodOn')]
+    public function test_on_takes_one_to_three_events_in_any_order(array $on): void
+    {
+        $this->registered();
+
+        $graph = Graph::fromArray($this->graphOf($this->recordTrigger(['on' => $on])), $this->registry());
+
+        $this->assertSame($on, $graph->trigger()['config']['on']);
+    }
+
+    /** @return array<string, array{0: mixed}> */
+    public static function badSourceNames(): array
+    {
+        return ['absent' => [null], 'an array' => [['orders']], 'a number' => [7]];
+    }
+
+    // Fails without: problems() and uses() reading a source that is no string without a PHP error.
+    #[DataProvider('badSourceNames')]
+    public function test_a_source_that_is_no_string_is_a_problem_and_never_an_error(mixed $name): void
+    {
+        $this->registered();
+        $record = $this->recordTrigger();
+        $event = $this->eventTrigger();
+        $record['config']['record'] = $name;
+        $event['config']['event'] = $name;
+
+        $this->assertSame(['start: no record is registered as ""'], $this->problemsOf($this->graphOf($record)));
+        $this->assertSame(['start: no event is registered as ""'], $this->problemsOf($this->graphOf($event)));
+        $this->assertSame([], (new RecordTrigger($this->registry()))->uses($record['config']));
+        $this->assertSame([], (new EventTrigger($this->registry()))->uses($event['config']));
+    }
+
+    // Fails without: graph() building the stored graph again against the registry that is there.
+    public function test_a_stored_version_whose_source_is_gone_does_not_validate(): void
+    {
+        $this->registered();
+        $version = Version::draft($this->flow(), Graph::fromArray($this->graphOf($this->recordTrigger()), $this->registry()));
+
+        $fresh = new Registry;
+        $fresh->node(new RecordTrigger($fresh));
+        $fresh->node(new OutputNode);
+
+        $this->expectException(InvalidGraph::class);
+        $version->graph($fresh);
+    }
+
+    // Fails without: Registry::versionsFor() being asked for the uses of the trigger.
+    public function test_the_sources_version_is_among_the_versions_components(): void
+    {
+        $this->registry()->record('orders', 'App\\Order', ['id', 'total']);
+
+        $version = Version::draft($this->flow(), Graph::fromArray($this->graphOf($this->recordTrigger()), $this->registry()));
+
+        $this->assertSame('App\\Order|id,total', $version->host['record:orders']);
+    }
+
+    // Fails without: the uses of the trigger reaching the hash through the source's version.
+    public function test_other_registered_fields_change_the_versions_components(): void
+    {
+        $this->registry()->record('orders', 'App\\Order', ['id', 'total']);
+        $version = Version::draft($this->flow(), Graph::fromArray($this->graphOf($this->recordTrigger()), $this->registry()));
+        $this->assertFalse($version->fresh()->componentsChanged());
+
+        $this->registry()->record('orders', 'App\\Order', ['id', 'total', 'status']);
+
+        $this->assertTrue($version->fresh()->componentsChanged());
+        $this->assertSame(ComponentsChanged::SENTENCE, $version->fresh()->whyNotActivatable());
+    }
+
+    // Fails without: Registry::versionsFor() leaving out a source that no node of the graph uses.
+    public function test_a_version_of_a_manual_trigger_does_not_take_the_sources_into_its_components(): void
+    {
+        $graph = ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'end', 'type' => 'output', 'config' => ['text' => 'Hi']]], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'end']]];
+        $before = Version::draft($this->flow(), Graph::fromArray($graph, $this->registry()));
+
+        $this->registered();
+
+        $this->assertFalse($before->fresh()->componentsChanged());
+        $this->assertArrayNotHasKey('record:orders', $before->host);
+    }
+
+    // Fails without: callsModel() answering no for the two nodes: a version that calls a model is evaluated first.
+    public function test_a_flow_of_such_a_trigger_and_a_tool_needs_no_evaluation(): void
+    {
+        $this->registered();
+        $this->registry()->tool('notify', fn () => null);
+        foreach ([$this->recordTrigger(), $this->eventTrigger()] as $number => $trigger) {
+            $graph = [
+                'schema' => 1,
+                'nodes' => [['id' => 'start'] + $trigger, ['id' => 'act', 'type' => 'tool', 'config' => ['tool' => 'notify']]],
+                'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'act']],
+            ];
+            $version = Version::draft(Flow::create(['slug' => "flow-{$number}", 'name' => 'Flow']), Graph::fromArray($graph, $this->registry()));
+
+            $this->assertNull($version->whyNotActivatable());
+            $version->activate();
+            $this->assertNotNull($version->flow->fresh()->active_version_id);
+        }
+    }
+
+    // Fails without: run() putting out the run's input.
+    public function test_the_trigger_puts_out_the_runs_input(): void
+    {
+        $this->registered();
+        $input = ['record' => 'orders', 'event' => 'updated', 'key' => '4711', 'fields' => ['id' => 4711, 'total' => 129.5], 'changed' => ['total']];
+
+        $record = Version::draft($this->flow(), Graph::fromArray($this->graphOf($this->recordTrigger()), $this->registry()));
+        $event = Version::draft(Flow::create(['slug' => 'paid', 'name' => 'Paid']), Graph::fromArray($this->graphOf($this->eventTrigger()), $this->registry()));
+
+        $this->assertSame('Total 129.5', $this->app->make(Interpreter::class)->run($record, $input)->output['text']);
+        $this->assertSame('Total 129.5', $this->app->make(Interpreter::class)->run($event, ['event' => 'order-paid', 'fields' => ['total' => 129.5]])->output['text']);
+    }
+
+    // Fails without: trigger() being true for the new types, so a second trigger is counted.
+    public function test_a_graph_still_takes_one_trigger(): void
+    {
+        $this->registered();
+        $graph = $this->graphOf($this->recordTrigger());
+        $graph['nodes'][] = ['id' => 'other', 'type' => 'trigger.manual'];
+        $graph['edges'][] = ['from' => 'other', 'port' => 'out', 'to' => 'end'];
+
+        $this->assertContains('a graph needs exactly one trigger, found 2', $this->problemsOf($graph));
+    }
+
+    // Fails without: the two types being listed by the registry endpoint with their forms.
+    public function test_the_registry_endpoint_lists_both_types_with_their_forms(): void
+    {
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+
+        $nodes = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->keyBy('type');
+
+        $this->assertSame([true, false], [$nodes['trigger.record']['trigger'], $nodes['trigger.record']['calls_model']]);
+        $this->assertSame([true, false], [$nodes['trigger.event']['trigger'], $nodes['trigger.event']['calls_model']]);
+        $this->assertSame(
+            [
+                ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'One of the records your application registered in its code.', 'options' => 'records'],
+                ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => 'At least one.', 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
+            ],
+            $nodes['trigger.record']['form'],
+        );
+        $this->assertSame(
+            [['key' => 'event', 'label' => 'Event', 'kind' => 'choice', 'help' => 'One of the events your application registered in its code.', 'options' => 'events']],
+            $nodes['trigger.event']['form'],
+        );
+    }
+}

@@ -12,6 +12,8 @@ Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most ty
 | `trigger.chat` | `out` | no | Starts a run; passes the input on. For flows run on a thread. |
 | `trigger.schedule` | `out` | no | Starts a run; passes the input on. Marks a flow as one its schedules start. |
 | `trigger.webhook` | `out` | no | Starts a run; passes the input on. Marks a flow as one its hook starts: another service calls it by a token. |
+| `trigger.record` | `out` | no | Starts a run; passes the input on. Marks a flow as one that starts at an event of a record your application registered. |
+| `trigger.event` | `out` | no | Starts a run; passes the input on. Marks a flow as one that starts at a Laravel event your application registered. |
 | `agent` | `out`, and each stop its config lists | yes | Asks a model, optionally for a structured answer, with tools and documents. |
 | `judge` | `pass`, `fail`, `exhausted` | yes | Asks a model to check a reply against a rubric. |
 | `classify` | one per label of the class it routes by, then each stop its config lists | yes | Asks a model what a message is, and routes on its answer. |
@@ -28,7 +30,7 @@ No config. Its output is the run's input.
 
 ### `trigger.chat`
 
-No config. Its output is the run's input. The four triggers behave alike, and the run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `manual` otherwise.
+No config. Its output is the run's input. The six triggers behave alike, and the run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `manual` otherwise.
 
 ### `trigger.schedule`
 
@@ -37,6 +39,37 @@ No config. Its output is the run's input. A flow whose active version starts at 
 ### `trigger.webhook`
 
 No config. Its output is the run's input. A flow whose active version starts at this node is one its hook starts: another service calls the address of the flow with a token, and the run is queued with the body as its input; held by a flow that starts elsewhere, its tokens sleep and its address answers 409 (see [Webhooks](../guides/webhooks.md)).
+
+### `trigger.record`
+
+Output: the run's input, unchanged. This trigger starts a flow when a record is created, updated or deleted. A record is an Eloquent model that your application registered in its code with `Plexus::record()`. Only the fields the application registered are read, and only they are stored or sent. A new trigger only watches: it records what it would have started, and starts nothing until a person turns it on (see [Triggers](../guides/triggers.md)). The run's input looks like this:
+
+```json
+{ "record": "orders", "event": "updated", "key": "4711",
+  "fields": { "id": 4711, "status": "paid", "total": 129.5 },
+  "changed": ["status"] }
+```
+
+`event` is the event that started the run. `key` is the record's key. `changed` lists the registered columns that this save changed, never an accessor. It is empty for `created` and `deleted`. For `deleted` the fields are as the record held them. A template reads a field as `{{ input.fields.total }}`. The input has no `text`, so write an `agent` node's `prompt` and a `classify` node's `input`, which are `{{ input.text }}` unless you write them.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `record` | string, required | | The name of a registered record. A name that is not registered is a problem of the graph: `no record is registered as "orders"`. |
+| `on` | list of names, required | | One to three of `created`, `updated` and `deleted`, each once. Anything else is a problem of the graph: `on must list one to three of created, updated and deleted, each once`. |
+
+### `trigger.event`
+
+Output: the run's input, unchanged. This trigger starts a flow when a Laravel event is raised. Your application registers the event in its code with `Plexus::event()`. A new trigger only watches until a person turns it on (see [Triggers](../guides/triggers.md)). The run's input holds the name of the registered event and what the application's closure answered for it:
+
+```json
+{ "event": "order-paid", "fields": { "order": 4711, "total": 129.5 } }
+```
+
+A template reads a field as `{{ input.fields.total }}`, as it does for a record. This input has no `text` either, so write an `agent` node's `prompt` and a `classify` node's `input`.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `event` | string, required | | The name of a registered event. A name that is not registered is a problem of the graph: `no event is registered as "order-paid"`. |
 
 ### `agent`
 

@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Http\Controllers\FlowsController;
 use NeuroMomentum\Plexus\Http\Controllers\GraphsController;
 use NeuroMomentum\Plexus\Http\Controllers\HookTokensController;
 use NeuroMomentum\Plexus\Http\Controllers\KnowledgeController;
+use NeuroMomentum\Plexus\Http\Controllers\ListenerController;
 use NeuroMomentum\Plexus\Http\Controllers\NotFoundController;
 use NeuroMomentum\Plexus\Http\Controllers\OverrulingController;
 use NeuroMomentum\Plexus\Http\Controllers\RegistryController;
@@ -79,6 +80,14 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::put('api/flows/{slug}/fences', [FencesController::class, 'save'])
         ->middleware(['plexus.can:fencePlexus', 'plexus.credits'])
         ->name('plexus.api.flows.fences.update');
+    // What a trigger at a record or an event recorded while it watches, twenty a page, newest first; ?before=<id> answers
+    // those older than it. Every reader may read them.
+    Route::get('api/flows/{slug}/firings', [ListenerController::class, 'firings'])->name('plexus.api.flows.firings');
+    // Sets the mode of a flow's trigger at a record or an event from the stamp the page read: a setting of the flow, which
+    // changes no version.
+    Route::put('api/flows/{slug}/trigger', [ListenerController::class, 'save'])
+        ->middleware(['plexus.can:triggerPlexus', 'plexus.credits'])
+        ->name('plexus.api.flows.trigger.update');
     // Every flow's times, when the scheduler last ran and what keeps the times from running; every reader may read
     // them, and its `can` says who may set them.
     Route::get('api/schedules', [SchedulesController::class, 'index'])->name('plexus.api.schedules');

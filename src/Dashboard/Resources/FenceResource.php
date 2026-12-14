@@ -23,7 +23,7 @@ final class FenceResource
     private const RECENT = 3;
 
     /** The keys a change tells of, in the order it lists them. */
-    private const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'refused', 'schedules'];
+    private const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'refused', 'schedules', 'trigger'];
 
     public function __construct(private readonly Breaker $breaker) {}
 

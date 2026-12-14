@@ -50,6 +50,8 @@ class RegistryController
             'skills' => self::skills($library),
             'tool_details' => self::toolDetails($registry, $container, $library),
             'knowledge' => self::knowledge(new KnowledgeLibrary),
+            'records' => array_map(fn (string $name) => ['name' => $name, 'fields' => $registry->recordSource($name)->fields], $registry->records()),
+            'events' => $registry->events(),
         ]);
     }
 

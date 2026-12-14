@@ -13,6 +13,7 @@ use Mockery;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Throwable;
 
@@ -75,8 +76,8 @@ class LockTest extends TestCase
     {
         $double = Mockery::mock(DB::connection());
         $double->shouldReceive('getDriverName')->andReturn($driver);
-        $double->shouldReceive('selectOne')->andReturnUsing(fn (string $sql) => $statement($sql));
-        $double->shouldReceive('select')->andReturnUsing(fn (string $sql) => $statement($sql));
+        $double->shouldReceive('selectOne')->andReturnUsing(fn (string $sql, array $bindings = []) => $statement($sql, $bindings));
+        $double->shouldReceive('select')->andReturnUsing(fn (string $sql, array $bindings = []) => $statement($sql, $bindings));
         DB::partialMock()->shouldReceive('connection')->andReturn($double);
 
         return $double;
@@ -155,6 +156,86 @@ class LockTest extends TestCase
 
         Exceptions::assertReportedCount(2);
         Exceptions::assertReported(fn (QueryException $e) => str_contains($e->getSql(), 'RELEASE_LOCK'));
+    }
+
+    /**
+     * @param  Closure(): mixed  $work
+     * @param  string  $timeout  the host's lock_timeout on PostgreSQL, in milliseconds
+     * @return list<array{string, mixed}> each lock statement $work sends to $driver, shortened, and its last value
+     */
+    private function sentTo(string $driver, Closure $work, string $timeout = '0'): array
+    {
+        $sent = [];
+        $this->connectionOf($driver, function (string $sql, array $bindings = []) use (&$sent, $timeout) {
+            $sent[] = [preg_match('/GET_LOCK|RELEASE_LOCK|pg_settings|set_config|pg_advisory_xact_lock/', $sql, $named) === 1 ? $named[0] : $sql, end($bindings)];
+
+            return (object) ['held' => 1, 'setting' => $timeout];
+        });
+        $work();
+
+        return $sent;
+    }
+
+    /**
+     * @param  list<array{string, mixed}>  $sent
+     * @return list<int> the seconds each GET_LOCK waits
+     */
+    private function secondsOf(array $sent): array
+    {
+        return array_column(array_filter($sent, fn (array $one) => $one[0] === 'GET_LOCK'), 1);
+    }
+
+    // Fails without: hold() waiting the fewer of its own seconds and within()'s, and within() the fewer of two nested
+    public function test_within_shortens_the_wait_of_a_get_lock_and_never_lengthens_it(): void
+    {
+        $sent = $this->sentTo('mariadb', function () {
+            Lock::within(1, fn () => (new Lock)->hold('a', fn () => null));
+            Lock::within(9, fn () => (new Lock(2))->hold('a', fn () => null));
+            Lock::within(1, fn () => Lock::within(3, fn () => (new Lock)->hold('a', fn () => null)));
+            (new Lock)->hold('a', fn () => null);
+        });
+
+        $this->assertSame([1, 2, 1, Lock::WAIT_SECONDS], $this->secondsOf($sent));
+    }
+
+    /** @return array<string, array{0: string, 1: bool}> */
+    public static function timeouts(): array
+    {
+        return ['none' => ['0', true], 'a longer one' => ['7000', true], 'one as long' => ['1000', false], 'a shorter one' => ['500', false]];
+    }
+
+    // Fails without: lock_timeout set and put back by takeAdvisory(), in within() alone, if the host's is 0 or longer
+    #[DataProvider('timeouts')]
+    public function test_on_postgresql_within_bounds_the_wait_for_the_lock_alone(string $timeout, bool $bounds): void
+    {
+        $name = Lock::name('a');
+
+        $sent = $this->sentTo('pgsql', function () {
+            Lock::within(1, fn () => (new Lock)->hold('a', fn () => null));
+            (new Lock)->hold('a', fn () => null);
+        }, $timeout);
+
+        $take = ['pg_advisory_xact_lock', $name];
+        $within = $bounds ? [['set_config', '1000'], $take, ['set_config', $timeout]] : [$take];
+        $this->assertSame([['pg_settings', false], ...$within, $take], $sent);
+    }
+
+    // Fails without: the finally of within(), and the seconds of the outer one put back by it
+    public function test_within_ends_with_its_closure_however_that_ends(): void
+    {
+        $sent = $this->sentTo('mariadb', function () {
+            $hold = fn () => (new Lock)->hold('a', fn () => null);
+            Lock::within(3, function () use ($hold) {
+                try {
+                    Lock::within(1, fn () => throw new LogicException('x'));
+                } catch (LogicException) {
+                }
+                $hold();
+            });
+            $hold();
+        });
+
+        $this->assertSame([3, Lock::WAIT_SECONDS], $this->secondsOf($sent));
     }
 
     // A pin of SQLite's none.

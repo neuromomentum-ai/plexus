@@ -77,7 +77,7 @@ final class FenceWriting
                 // The host's own check refused them: its sentences, told apart from the package's faults.
                 return [422, ['message' => self::APPLICATION, 'problems' => ['application' => $refused->problems()]]];
             } catch (InvalidSettings $invalid) {
-                // A fault of the times, stored past the check: the model refuses the whole, and nothing is written.
+                // A fault of another key, stored past the check: the model refuses the whole, and nothing is written.
                 return [422, ['message' => self::OTHERS, 'problems' => ['settings' => $invalid->problems()]]];
             }
 

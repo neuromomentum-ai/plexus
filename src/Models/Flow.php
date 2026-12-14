@@ -17,6 +17,9 @@ use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
+use NeuroMomentum\Plexus\Triggers\Listeners;
+use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 class Flow extends Model
 {
@@ -29,7 +32,7 @@ class Flow extends Model
      * read by SettingsChange, CaseChange, Settings::written() and CaseSet::written().
      */
     public const JSON_MAPS = [
-        'settings' => ['$', 'budget', 'breaker', 'refused', 'limits.*', 'schedules.*', 'schedules.*.input'],
+        'settings' => ['$', 'budget', 'breaker', 'refused', 'trigger', 'limits.*', 'schedules.*', 'schedules.*.input'],
         'cases' => ['judge.options', 'cases.*.good.*.earlier.*', 'cases.*.bad.*.earlier.*'],
     ];
 
@@ -127,6 +130,10 @@ class Flow extends Model
                 'before' => $existed ? $before : null,
                 'after' => $flow->settings,
             ]);
+
+            if ($flow->watchesAgain($before)) {
+                Listeners::watchAgain($flow);
+            }
         });
 
         // One row for each change of the cases, as their hash tells it (a flow made with a set is one), inside the save's
@@ -169,6 +176,23 @@ class Flow extends Model
     private static function settingsChange(bool $existed, mixed $before, mixed $after): bool
     {
         return $existed ? static::settingsDiffer($before, $after) : ! empty($after);
+    }
+
+    /**
+     * Whether the save under way changed settings.trigger so that the active version's trigger has neither `on` nor
+     * `off`: it is watched from now. A save that leaves the key as it was reads no version and asks for no migration.
+     */
+    private function watchesAgain(mixed $before): bool
+    {
+        if (! static::settingsDiffer(Arr::get($before, 'trigger'), $this->setting('trigger'))) {
+            return false;
+        }
+        $active = $this->activeVersion()->getResults();
+        $trigger = $active === null ? null : Trigger::of($active);
+
+        return $trigger !== null
+            && ! in_array(Mode::given($this, $trigger), [Mode::ON, Mode::OFF], true)
+            && Listener::migrated();
     }
 
     /**

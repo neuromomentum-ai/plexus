@@ -18,6 +18,7 @@ use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Message;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
@@ -26,6 +27,7 @@ use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutQueuedMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutThreadEntriesMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -34,6 +36,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class PruneTest extends TestCase
 {
     use RefreshDatabase;
+    use WithoutChainMigration;
     use WithoutQueuedMigration;
     use WithoutThreadEntriesMigration;
 
@@ -232,6 +235,59 @@ class PruneTest extends TestCase
 
         $this->assertSame(1, ThreadEntry::count());
         $this->assertNotNull(Thread::find($thread->getKey()));
+    }
+
+    /** What a trigger in trial recorded at the given time. */
+    private function fired($createdAt): Firing
+    {
+        return Firing::create([
+            'flow_id' => $this->version->flow_id, 'version_id' => $this->version->getKey(), 'kind' => 'record', 'source' => 'orders',
+            'event' => 'updated', 'input' => ['id' => 1], 'state' => Firing::TRIAL, 'created_at' => $createdAt,
+        ]);
+    }
+
+    // Fails without: prune's deleteFirings()
+    public function test_kept_firings_older_than_the_retention_are_deleted_and_counted()
+    {
+        $this->freezeSecond();
+        config(['plexus.retention_days' => 30]);
+        $line = now()->subDays(30);
+        $this->fired($line->copy()->subSecond());
+        $this->fired($line->copy()->subDay());
+        $kept = $this->fired($line);
+
+        $this->artisan('plexus:prune')->expectsOutput('Deleted 2 kept firings.')->assertExitCode(0);
+
+        $this->assertSame([$kept->getKey()], Firing::pluck('id')->all());
+    }
+
+    // Fails without: handle() returning for a null retention before it calls deleteFirings()
+    public function test_a_null_retention_keeps_every_firing()
+    {
+        config(['plexus.retention_days' => null]);
+        $this->fired(now()->subDays(400));
+
+        $this->artisan('plexus:prune')->assertExitCode(0);
+
+        $this->assertSame(1, Firing::count());
+    }
+
+    // Fails without: Listener::migrated() asked before deleteFirings() reads the table
+    public function test_prune_leaves_out_the_kept_firings_on_a_host_that_has_not_run_their_migration()
+    {
+        config(['plexus.retention_days' => 30]);
+
+        $seen = $this->withoutChainMigration(function () {
+            $old = $this->thread(now()->subDays(40));
+
+            $this->artisan('plexus:prune')
+                ->expectsOutput('Left out the kept firings until the migrations are run.')
+                ->assertExitCode(0);
+
+            return [Thread::find($old->getKey()), Schema::hasTable('plexus_firings')];
+        });
+
+        $this->assertSame([null, false], $seen, 'What comes after the firings is pruned all the same.');
     }
 
     public function test_an_old_thread_that_holds_a_recent_run_with_no_message_stays()

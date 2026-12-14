@@ -85,7 +85,7 @@ class FlowTriggerEndpointTest extends TestCase
 
         $trigger = $this->trigger();
 
-        $this->assertSame(['kind', 'schedules', 'hooks', 'asleep', 'queue', 'stamp'], array_keys($trigger));
+        $this->assertSame(['kind', 'schedules', 'hooks', 'asleep', 'queue', 'stamp', 'listener'], array_keys($trigger));
         $this->assertSame('trigger.schedule', $trigger['kind']);
         $this->assertSame([
             [

@@ -4,7 +4,9 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Database\Eloquent\Casts\Json;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
@@ -103,6 +105,24 @@ class RefusedRunTest extends TestCase
         $this->assertTrue($stored->queued_at->equalTo(now()));
         $this->assertTrue($stored->started_at->equalTo(now()));
         $this->assertTrue($stored->finished_at->equalTo(now()));
+    }
+
+    // Fails without: ask() storing a refusal under the key $refusedKey answers, which the run it queues does not get
+    public function test_a_refusal_is_stored_once_under_the_key_its_asker_names_from_it(): void
+    {
+        Queue::fake();
+        Event::fake([RunEnded::class]);
+        $ask = fn () => app(QueuedRuns::class)->ask(
+            $this->flow, ['text' => 'd'], 'event', 'ada', refusedKey: fn (Refusal $refusal) => "refused:{$refusal->reason}",
+        );
+
+        [$queued, $refused, $again] = [$ask(), $ask(), $ask()];
+
+        $this->assertSame(['queued', null], [$queued->status, $queued->request_key]);
+        $this->assertSame(['refused', 'refused:rate', ['text' => 'Slow down.']], [$refused->status, $refused->request_key, $refused->output]);
+        $this->assertTrue($again->is($refused));
+        $this->assertSame(2, Run::count());
+        Event::assertDispatchedTimes(RunEnded::class, 1);
     }
 
     public function test_a_run_the_fences_refuse_as_its_job_plays_it_stays_the_row_it_was(): void

@@ -338,6 +338,51 @@ class PlayingTest extends TestCase
         $this->assertNull($this->playing()->origin());
     }
 
+    // Fails without: the depth of checking() counted, and not only noted
+    public function test_a_check_called_in_a_run_by_hand_is_an_evaluations_until_the_outer_one_ends()
+    {
+        $read = function (): void {
+            $this->seen[] = $this->playing()->origin();
+            $this->evaluating[] = $this->playing()->evaluating();
+        };
+        $answered = null;
+        $this->app->make(Registry::class)->node(new ClosureNode('checks', function () use ($read, &$answered) {
+            $read();
+            $answered = $this->playing()->checking(function () use ($read) {
+                $this->playing()->checking($read);
+                $read();
+
+                return 'a miss';
+            });
+            $read();
+
+            return new Outcome('out', ['text' => 'Checked.']);
+        }));
+        $this->flowOf('plain', 'checks');
+
+        $run = $this->app->make(Plexus::class)->run('plain', ['text' => 'Hi']);
+
+        $this->assertSame('done', $run->status, (string) $run->error);
+        $this->assertSame('a miss', $answered);
+        $this->assertSame([false, true, true, false], $this->evaluating);
+        foreach ($this->seen as $origin) {
+            $this->assertOriginIs($run, $origin);
+        }
+    }
+
+    // Fails without: the depth of checking() lowered in a finally
+    public function test_a_check_that_throws_leaves_nothing_being_checked()
+    {
+        try {
+            $this->playing()->checking(fn () => throw new \RuntimeException('The check is broken.'));
+            $this->fail('What the check threw did not come out.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The check is broken.', $error->getMessage());
+        }
+
+        $this->assertFalse($this->playing()->evaluating());
+    }
+
     // Fails without: during() and origin() reading only the model's attributes
     public function test_noting_a_run_and_reading_the_origin_make_no_statement()
     {

@@ -23,8 +23,8 @@ final class Trigger
     public const BAD_WINDOW = 'coalesce_seconds must be a whole number from '.self::WINDOW_LEAST.' to '.self::WINDOW_MOST.', or be left out';
 
     /**
+     * @param  array<string, mixed>  $config  the node's config as stored
      * @param  list<string>  $on  a record's events; [] for an event
-     * @param  ?string  $held  the source's version as the version's components hold it
      * @param  list<mixed>  $when  the conditions as stored; [] when there are none or they are no list
      */
     private function __construct(

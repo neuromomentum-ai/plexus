@@ -1143,7 +1143,7 @@ class DocumentationTest extends TestCase
         }
         $this->assertStringContainsString('This command alone asks for their run, so it is asked for within a minute after the time has passed', $row);
         $this->assertStringContainsString('At most '.Pending::A_TICK.' are asked for in one minute', $row);
-        $this->assertStringContainsString('is kept as `failed` with the reason `'.RunFailure::QUEUE.'` and is not asked for again', $row);
+        $this->assertStringContainsString('is kept as `failed` with the reason `'.RunFailure::QUEUE.'`, and one that was refused stays refused, also when a listener of yours threw as it was told. Neither is asked for again', $row);
         $this->assertStringContainsString('A host whose flows wait schedules it even when it has no schedule, and so does one whose triggers gather events for a time', $this->between('## Housekeeping', "\n## ", 'docs/reference/housekeeping.md'));
     }
 

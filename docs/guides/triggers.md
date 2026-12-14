@@ -229,7 +229,7 @@ The conditions are asked of an event alone. "Run now" and an evaluation play the
 
 ### One run for several events
 
-`coalesce_seconds` sets a window, a whole number of seconds from 1 to 3600. The events of one record within it make one run. For a Laravel event your code says which events belong together, with `subject:` (see [A record or an event that starts a flow](../reference/extending.md#a-record-or-an-event-that-starts-a-flow)). An event that has no subject makes a run of its own at once, as it would without a window.
+`coalesce_seconds` sets a window, a whole number of seconds from 1 to 3600. The events of one record within it make one run. For a Laravel event your code says which events belong together, with `subject:` (see [A record or an event that starts a flow](../reference/extending.md#a-record-or-an-event-that-starts-a-flow)). An event that has no subject makes a run of its own at once, as it would without a window. So does a record that has no key as it is saved, such as a row that `attach()` adds to a pivot table.
 
 The first event opens the window and waits. A later event of the same record takes its place, and the time still counts from the first, so a record that keeps changing gets its run too. The run gets the latest event whole, with its fields and its `changed`. What changed in the earlier ones is not added to it, so leave the window out of a flow that must see every change.
 

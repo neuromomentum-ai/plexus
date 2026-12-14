@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
 use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -206,11 +207,12 @@ final class Pending
      */
     private static function standing(#[\SensitiveParameter] Firing $firing): array
     {
-        $flow = Flow::query()->with('activeVersion')->find($firing->flow_id);
+        // As taken() reads the firing: a replica that lags would show the version before an activation.
+        $flow = Flow::query()->useWritePdo()->with(['activeVersion' => fn ($version) => $version->useWritePdo()])->find($firing->flow_id);
         $active = $flow?->activeVersion;
         $trigger = $active === null ? null : Trigger::of($active);
         if ($trigger !== null && (int) $firing->version_id !== (int) $active->getKey()) {
-            $heard = Version::query()->find($firing->version_id);
+            $heard = Version::query()->useWritePdo()->find($firing->version_id);
             $trigger = $heard !== null && Trigger::of($heard)?->mark() === $trigger->mark() ? $trigger : null;
         }
 
@@ -255,14 +257,29 @@ final class Pending
     /**
      * Asks for the firing's run, or is answered the one another tick had asked for, and deletes the firing. Null for a
      * run that the queue did not take: its failure was told at that asking, and no second run is asked for.
+     *
+     * @throws Throwable what the asking threw; the firing is deleted where its refusal was stored all the same
      */
     private function ask(#[\SensitiveParameter] Firing $firing, Flow $flow, Trigger $trigger): ?string
     {
         $key = "firing:{$firing->getKey()}";
-        $run = app(QueuedRuns::class)->ask(
-            $flow, $firing->input, $trigger->kind, $trigger->caller(), key: $key, origin: $firing->origin(),
-            refusedKey: $trigger->refusedKey(...),
-        );
+        $refusedKey = null;
+        $runs = app(QueuedRuns::class);
+        try {
+            $run = $runs->ask(
+                $flow, $firing->input, $trigger->kind, $trigger->caller(), key: $key, origin: $firing->origin(),
+                refusedKey: function (Refusal $refusal) use ($trigger, &$refusedKey): string {
+                    return $refusedKey = $trigger->refusedKey($refusal);
+                },
+            );
+        } catch (Throwable $failure) {
+            // A listener of the refusal's ending threw. Asked for again, the firing would start a run told as refused.
+            if ($refusedKey !== null && $runs->held($flow, $refusedKey, onWrite: true) !== null) {
+                Firing::query()->whereKey($firing->getKey())->delete();
+            }
+
+            throw $failure;
+        }
         Firing::query()->whereKey($firing->getKey())->delete();
         if ($run->request_key === $key) {
             return $run->failure === RunFailure::QUEUE ? null : 'started';

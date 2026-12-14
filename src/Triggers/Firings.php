@@ -238,7 +238,8 @@ class Firings
         $changed = $event === 'updated' ? array_values(array_filter($source->fields, $model->wasChanged(...))) : [];
         $key = self::asJsonHolds((string) $copy->getKey());
 
-        return new Fired(StartedBy::RECORD, $source->name, $event, $key, [
+        // A pivot has no key yet as attach() makes it: without a subject it is not gathered with the others.
+        return new Fired(StartedBy::RECORD, $source->name, $event, $key === '' ? null : $key, [
             'record' => $source->name,
             'event' => $event,
             'key' => $key,

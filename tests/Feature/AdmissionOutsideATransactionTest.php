@@ -4,12 +4,16 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Runs\Origin;
-use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Pending;
 
 /**
  * The count of a limit read where no transaction is open, as a chat's is read: from the write connection. Without
@@ -17,7 +21,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
  */
 class AdmissionOutsideATransactionTest extends TestCase
 {
-    use QueuedFlow;
+    use ListeningFlow;
 
     protected function setUp(): void
     {
@@ -67,5 +71,24 @@ class AdmissionOutsideATransactionTest extends TestCase
 
         $this->assertSame($holder->getKey(), $answered->getKey());
         $this->assertSame(1, Run::query()->useWritePdo()->count());
+    }
+
+    // Fails without: useWritePdo() on the flow and its versions, whose state decides what a waiting firing becomes
+    public function test_a_tick_asks_the_write_connection_which_version_is_active(): void
+    {
+        Queue::fake();
+        $flow = $this->listening(coalesce: 30);
+        Order::create(['status' => 'open', 'total' => 1]);
+        $this->travel(31)->seconds();
+        $replica = new \PDO('sqlite::memory:');
+        $replica->exec('create table plexus_flows (id integer)');
+        $replica->exec('create table plexus_runs (id integer, flow_id integer, request_key text)');
+        $replica->exec('create table plexus_firings (id integer, flow_id integer, version_id integer, pending_key text, state text, due_at text)');
+        $firing = Firing::sole();
+        $replica->prepare('insert into plexus_firings values (?, ?, ?, ?, ?, ?)')->execute(array_values($firing->only(['id', 'flow_id', 'version_id', 'pending_key', 'state']) + ['due_at' => $firing->getRawOriginal('due_at')]));
+        DB::connection()->setReadPdo($replica);
+
+        $this->assertSame(['started' => 1], array_filter((new Pending)->sweep()));
+        $this->assertSame([$flow->getKey()], Run::query()->useWritePdo()->pluck('flow_id')->all());
     }
 }

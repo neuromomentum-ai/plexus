@@ -287,6 +287,29 @@ class PendingFiringTest extends TestCase
         $this->assertSame(0, Pending::waiting($flow));
     }
 
+    // Fails without: no subject for a record whose key is empty, which the events of others would be gathered by
+    #[DataProvider('modesThatHear')]
+    public function test_records_without_a_key_are_not_gathered_as_one(string $mode): void
+    {
+        $this->makeOrdersTable();
+        $this->plexus()->record('orders', OrderWithoutAKey::class, ['status']);
+        $this->flowAt(['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['created'], 'coalesce_seconds' => 30]], $mode, 'lines');
+
+        foreach (['first', 'second'] as $status) {
+            OrderWithoutAKey::create(['status' => $status, 'total' => 1]);
+        }
+
+        $kept = $mode === 'on' ? Run::query()->orderBy('id')->get() : collect($this->firings());
+        $this->assertSame([['', 'first'], ['', 'second']], $kept->map(fn (Run|Firing $row) => [$row->input['key'], $row->input['fields']['status']])->all());
+        $this->assertSame(0, Firing::query()->where('state', Firing::PENDING)->count());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function modesThatHear(): array
+    {
+        return ['a trigger that is on' => ['on'], 'one that only watches' => ['trial']];
+    }
+
     // Fails without: an event gathered by the subject its closure answers, and asked at once where it answers none
     public function test_an_event_with_a_subject_is_gathered_and_one_without_is_asked_at_once(): void
     {
@@ -1280,6 +1303,50 @@ class PendingFiringTest extends TestCase
         $this->assertSame([1, 0], [Run::count(), Firing::count()]);
     }
 
+    // Fails without: the firing deleted where its run was stored as refused and a listener of the ending threw
+    public function test_a_firing_refused_while_a_listener_of_the_ending_throws_is_done_with(): void
+    {
+        Exceptions::fake();
+        $this->oneAnHour($this->listening(coalesce: 30));
+        foreach (['queued', 'refused'] as $status) {
+            Order::create(['status' => $status, 'total' => 1]);
+        }
+        Event::listen(RunEnded::class, fn () => throw new RuntimeException('The mail server is away.'));
+
+        $this->assertSame(['started', 'fault'], array_keys($this->sweepAfterTheWindow()));
+        $this->assertSame([['queued', 'queued'], ['refused', 'refused']], Run::query()->orderBy('id')->get()->map(fn (Run $run) => [$run->input['fields']['status'], $run->status])->all());
+        $this->assertSame(0, Firing::count());
+
+        // The limit has opened by then.
+        $this->travel(61)->minutes();
+        $this->assertSame([], $this->sweep());
+        $this->assertSame(2, Run::count());
+    }
+
+    // Fails without: a firing put off as after any fault where its refusal could not be stored
+    public function test_a_firing_whose_refusal_could_not_be_stored_is_asked_for_again(): void
+    {
+        Exceptions::fake();
+        $this->oneAnHour($this->listening(coalesce: 30));
+        foreach (['queued', 'refused'] as $status) {
+            Order::create(['status' => $status, 'total' => 1]);
+        }
+        $fails = true;
+        Run::creating(function (Run $run) use (&$fails) {
+            if ($fails && $run->status === 'refused') {
+                throw new RuntimeException('The table is locked.');
+            }
+        });
+
+        $this->assertSame(['started', 'fault'], array_keys($this->sweepAfterTheWindow()));
+        $this->assertSame([1, 1], [Run::count(), Firing::count()]);
+
+        $fails = false;
+        $this->travel(5)->minutes();
+        $this->assertSame(['refused' => 1], $this->sweep());
+        $this->assertSame([2, 0], [Run::count(), Firing::count()]);
+    }
+
     // Fails without: a run that the queue did not take told from one that was asked for
     public function test_a_run_the_queue_did_not_take_is_not_asked_for_again_and_not_counted(): void
     {
@@ -1327,4 +1394,14 @@ class PendingFiringTest extends TestCase
         $this->assertCount(1, $sent, implode("\n", $sent));
         $this->assertStringNotContainsString('input', $sent[0]);
     }
+}
+
+/** An order whose key the model does not know, as a pivot's as it is attached. */
+class OrderWithoutAKey extends Order
+{
+    protected $table = 'orders';
+
+    protected $primaryKey = null;
+
+    public $incrementing = false;
 }

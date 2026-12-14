@@ -140,7 +140,7 @@ Plexus does its part in the process that saved the record or raised the event, s
 
 Plexus reads the fields at every event it hears, before it looks for the flows. So an accessor that sends a query costs that query also when no flow listens, when the trigger is off and before the migration has run.
 
-An event that is recorded or that starts a run stores a row that names its flow, so it also waits while another process holds the flow's own row. An activation or a change of the settings holds that row for a moment. A save of a case in the dashboard holds it for as long as your checks take. The event's row names the active version too, and that version's row is held in the same way while an evaluation of it is started in the dashboard or ends. Keep a check that calls a model out of a flow that listens, or save its cases and evaluate it while little happens. On PostgreSQL nothing ends this wait unless you set a timeout there, such as `lock_timeout`. MariaDB and MySQL give up after `innodb_lock_wait_timeout`, and the fault is then reported: the event starts no run and is not recorded.
+An event that is recorded or that starts a run stores a row that names its flow, so it also waits while another process holds the flow's own row. An activation or a change of the settings holds that row for a moment. A save of a case in the dashboard holds it for as long as your checks take. The event's row names the active version too, and that version's row is held in the same way while an evaluation of it is started or played again in the dashboard, ends, or has its result changed by an overrule. Keep a check that calls a model out of a flow that listens, or save its cases and evaluate it while little happens. On PostgreSQL nothing ends this wait unless you set a timeout there, such as `lock_timeout`. MariaDB and MySQL give up after `innodb_lock_wait_timeout`, and the fault is then reported: the event starts no run and is not recorded.
 
 When the queue or the database that Plexus uses cannot be reached, your code waits until the connection fails, which may take the whole of its timeout.
 
@@ -158,7 +158,9 @@ A trigger has one of three modes. One that nobody has set is in `trial`.
 | `on` | It asks for a run. |
 | `off` | Nothing. It is not recorded either. |
 
-The newest 100 recorded events of each flow are kept. Other pages, and what `plexus:prune` prints, call such an event a firing. The count says how many there were since the trigger was last set to watch or, where nobody has set it, since the flow went over to this trigger. A new version with the same trigger goes on with the count. The flow's page in the dashboard shows both. Read them before you turn the trigger on, to see what would go out and how often.
+The newest 100 recorded events of each flow are kept. Other pages, and what `plexus:prune` prints, call such an event a firing. The count says how many there were since the trigger was last set to watch or, where nobody has set it, since the flow went over to this trigger. A new version with the same trigger goes on with the count.
+
+The flow's page in the dashboard shows the count and the recorded events, the newest first. It shows both only while the trigger watches and your code names the record or the event as it did when the version was made (see "What a watching trigger recorded" in [The dashboard](dashboard.md)). Read them before you turn the trigger on, to see what would go out and how often.
 
 A trigger that is on spends money with nobody pressing anything. Each event then starts a run, and a run that calls a model costs money. Set a limit and a budget on the flow first (see [The fences and the chain](#the-fences-and-the-chain)).
 
@@ -171,13 +173,13 @@ The mode is kept in the flow's settings, under `settings.trigger` (see [The flow
 
 ### When it watches again
 
-A mode belongs to the trigger it was given to. A new version with the same trigger keeps it, so a trigger that is on stays on when you change an agent's instructions. A new version whose trigger differs watches until a person turns it on, also when the earlier one was off. A trigger differs when:
+A mode belongs to the trigger it was given to. A new version with the same trigger keeps it, so a trigger that is on stays on when you change an agent's instructions, and an earlier version whose trigger was on turns it on again as it goes live, which the dialog that activates it says. A new version whose trigger differs watches until a person turns it on, also when the earlier one was off. A trigger differs when:
 
 - the node names another record or event, or lists other events in `on` (the same ones in another order too);
 - your code names the record with another class, other fields or another `version`;
 - your code names the event with another `version`.
 
-Such a change in your code reaches the active version too, as soon as the code is deployed. A trigger that was on goes back to watching. A trigger that was off stays off and records nothing. Until the flow has a version made with the new code, its trigger can be turned off or set to watch, and turning it on is refused: `What the application registers now is not what this version was made with, so its trigger cannot be turned on: make a new version.` To go on, draft the flow again, evaluate it if it calls a model, activate it and turn its trigger on (see [Extending](../reference/extending.md#extending) on a component's version).
+Such a change in your code reaches the active version too, as soon as the code is deployed. A trigger that was on goes back to watching. A trigger that was off stays off and records nothing. Until the flow has a version made with the new code, its trigger can be turned off or set to watch, and turning it on is refused: `What the application registers now is not what this version was made with, so its trigger cannot be turned on: make a new version.` To go on, draft the flow again, evaluate it if it calls a model, activate it and turn its trigger on (see [Extending](../reference/extending.md#extending) on a component's version). If you change the code back instead, so that it names the record or the event as the active version was made with, a trigger that was on is on again as soon as that code is deployed, with no one pressing anything and no row in the settings' history.
 
 An event is compared by its `version` alone. Plexus cannot see that you changed the closure or the class. If you change either and leave the `version` as it was, a trigger that is on stays on, and fields that no evaluation saw go into its runs. Give the event another version in the same change: `Plexus::event('order-paid', OrderPaid::class, $fields, version: '2')`.
 

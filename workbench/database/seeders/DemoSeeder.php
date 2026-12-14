@@ -10,17 +10,28 @@ use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
+use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\Origin;
+use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 use Workbench\App\DemoCaller;
 use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\App\SendMessageTool;
@@ -180,6 +191,9 @@ class DemoSeeder extends Seeder
         $this->informed($plexus);
 
         $this->harboured($plexus);
+
+        // Before `conversed` and `fenced`: their runs stay the first listed.
+        $this->listened($plexus, (new Flow)->getConnection());
 
         // Before `fenced`, whose chat run must stay the first run listed.
         $this->conversed($plexus, (new Flow)->getConnection());
@@ -362,6 +376,94 @@ class DemoSeeder extends Seeder
         }
 
         Tick::record(Tick::SCHEDULE, now()->subMinutes(12));
+    }
+
+    /**
+     * Two flows for e2e/listener.spec.ts and e2e/listener-setting.spec.ts, neither with a model. `order-follow-up` was
+     * never turned on: it watches `orders`, has counted 4,012 events and keeps the newest hundred. `paid-thanks` is on
+     * for `order-paid`, with two done runs and one refused because its chain would be too deep.
+     */
+    private function listened(Plexus $plexus, Connection $db): void
+    {
+        DemoServiceProvider::sources($plexus);
+
+        $active = function (string $slug, string $name, string $note, array $trigger, string $tool, string $text) use ($plexus): Version {
+            $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
+                'note' => $note,
+                'graph' => ['schema' => 1, 'nodes' => [
+                    ['id' => 'trigger', 'position' => ['x' => 0, 'y' => 80]] + $trigger,
+                    ['id' => $tool, 'type' => 'tool', 'position' => ['x' => 320, 'y' => 80], 'config' => ['tool' => 'send_message', 'arguments' => ['text' => $text]]],
+                ], 'edges' => [['from' => 'trigger', 'port' => 'out', 'to' => $tool]]],
+            ]]);
+            $version = Version::findOrFail($version->getKey());
+            $version->activate();
+
+            return $version;
+        };
+
+        $watching = $active('order-follow-up', 'Order follow-up', 'Writes a line about each order that is made or changed.',
+            ['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['created', 'updated']]],
+            'summarise', 'Order {{ input.key }} is {{ input.fields.status }}.');
+        // Made and activated on the day its watch began: the counter starts at the activation.
+        foreach (['plexus_flows' => $watching->flow_id, 'plexus_versions' => $watching->getKey()] as $table => $id) {
+            $db->table($table)->where('id', $id)->update(['created_at' => '2026-12-09 13:56:00', 'updated_at' => '2026-12-09 14:20:00']);
+        }
+        Listener::where('flow_id', $watching->flow_id)->update(['watched' => 4012, 'watched_since' => '2026-12-09 14:20:00']);
+
+        $orders = [];
+        $fired = function (string $at, int $order, string $status, float $total) use ($watching, &$orders): void {
+            $fields = ['id' => $order, 'status' => $status, 'total' => $total];
+            $before = $orders[$order] ?? null;
+            $orders[$order] = $fields;
+            $event = $before === null ? 'created' : 'updated';
+            Firing::create([
+                'flow_id' => $watching->flow_id, 'version_id' => $watching->getKey(), 'kind' => StartedBy::RECORD, 'source' => 'orders',
+                'event' => $event, 'subject' => (string) $order, 'state' => Firing::TRIAL, 'created_at' => $at,
+                'input' => ['record' => 'orders', 'event' => $event, 'key' => (string) $order, 'fields' => $fields, 'changed' => $before === null ? [] : array_keys(array_diff_assoc($fields, $before))],
+            ]);
+        };
+        // The 88 older ones: 44 orders, each made and, within eleven minutes, paid or cancelled.
+        foreach (range(0, 43) as $n) {
+            $made = Carbon::parse('2026-12-09 14:21:08', 'UTC')->addSeconds(5987 * $n);
+            $total = (990 + 3700 * $n % 12000) / 100;
+            $fired($made->toDateTimeString(), 4654 + $n, 'new', $total);
+            $fired($made->addSeconds(45 + 97 * $n % 600)->toDateTimeString(), 4654 + $n, $n % 5 === 3 ? 'cancelled' : 'paid', $total);
+        }
+        foreach ([
+            ['2026-12-12 16:05:44', 4698, 'new', 75],
+            ['2026-12-12 16:20:03', 4698, 'paid', 75],
+            ['2026-12-13 08:12:30', 4709, 'new', 18.9],
+            ['2026-12-13 08:31:17', 4709, 'paid', 18.9],
+            ['2026-12-13 09:47:02', 4710, 'new', 240],
+            ['2026-12-13 10:15:26', 4711, 'new', 129.5],
+            ['2026-12-13 10:38:50', 4710, 'cancelled', 240],
+            ['2026-12-13 10:40:12', 4698, 'refunded', 0],
+            ['2026-12-13 10:41:55', 4712, 'new', 42],
+            ['2026-12-13 10:42:07', 4711, 'paid', 129.5],
+            ['2026-12-13 10:42:19', 4713, 'new', 0],
+            ['2026-12-13 10:42:31', 4713, 'new', 58],
+        ] as $one) {
+            $fired(...$one);
+        }
+
+        $on = $active('paid-thanks', 'Paid, thanks', 'Thanks the one who paid.',
+            ['type' => 'trigger.event', 'config' => ['event' => 'order-paid']],
+            'thank', 'Thank you: order {{ input.fields.order }} is paid.');
+        $flow = Flow::findOrFail($on->flow_id);
+        $trigger = Trigger::of($on);
+        Mode::set($flow, $trigger, Mode::ON);
+
+        $paid = fn (int $order, float $total) => ['event' => 'order-paid', 'fields' => ['order' => $order, 'total' => $total]];
+        $played = fn (int $order, float $total, array $origin = []): Run => $this->container->make(Interpreter::class)
+            ->run($on, $paid($order, $total), trigger: StartedBy::EVENT, attributes: ['caller' => $trigger->caller(), 'queued_at' => now()] + $origin);
+        $first = $played(4698, 75);
+        // The second done run is as deep as a chain may be, in the chain of the first; the run that started it is gone.
+        $starter = $played(4702, 31);
+        $starter->delete();
+        $deepest = $played(4709, 18.9, (new Origin($starter->getKey(), PlexusConfig::chainMaxDepth() - 1, $first->getKey()))->columns());
+        // Asked for as Firings::ask() asks.
+        $this->container->make(QueuedRuns::class)->ask($flow, $paid(4711, 129.5), StartedBy::EVENT, $trigger->caller(), origin: Origin::of($deepest),
+            refusedKey: fn (Refusal $refusal) => "{$trigger->caller()}:refused:{$refusal->reason}:".now('UTC')->format('Y-m-d\TH:i'));
     }
 
     /**

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ADDRESS_WORDS, canvasLine, entryWords, missedWords, NEVER_WORDS, leadWords, NO_TIME, NO_TOKEN, REVOKE_WORDS, earliestNext, rereadDelay, startedHeading, tokenWords } from './trigger'
+import { ADDRESS_WORDS, canvasLine, WATCHING_WORDS, entryWords, missedWords, NEVER_WORDS, leadWords, NO_TIME, NO_TOKEN, REVOKE_WORDS, earliestNext, rereadDelay, startedHeading, tokenWords } from './trigger'
+import { eventListenerOf, listenerOf } from './listener/fixture'
 import type { FlowTrigger, ListedToken, ScheduleEntry } from './types'
 
 const P = 'How this flow is started'
@@ -16,6 +17,14 @@ describe('startedHeading', () => {
 
   it("names a host's own type in the mono face after the text", () => {
     expect(startedHeading('trigger.custom', 3)).toEqual({ text: `${P}: at its trigger`, code: 'trigger.custom' })
+  })
+
+  it("says a record's event and an event", () => {
+    // Fails without: the two kinds in startedHeading()'s map.
+    expect(startedHeading('trigger.record', 4)).toEqual({ text: `${P}: by a record's event`, code: null })
+    expect(startedHeading('trigger.event', 4)).toEqual({ text: `${P}: by an event`, code: null })
+    expect(leadWords('trigger.record', 4)).toBeNull()
+    expect(leadWords('trigger.event', 4)).toBeNull()
   })
 
   it('says when no version is active, whatever the kind', () => {
@@ -387,5 +396,121 @@ describe('rereadDelay', () => {
     expect(rereadDelay([entry(at(100), false)], now)).toBeNull()
     expect(rereadDelay([entry(null)], now)).toBeNull()
     expect(rereadDelay([entry('soon')], now)).toBeNull()
+  })
+})
+
+describe('canvasLine of a record trigger and an event trigger', () => {
+  const RECORD = { record: 'orders', on: ['created', 'updated'] }
+  const EVENT = { event: 'order-paid' }
+  const QUEUE_SENTENCE = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
+  const WATCHES_FIRST = 'Not what the flow listens to now: once a version with this trigger is active, it watches until it is turned on, unless it was turned on before.'
+  const listening = (over: Partial<FlowTrigger> = {}) => flow({ kind: 'trigger.record', schedules: [], listener: listenerOf(), ...over })
+  const hearing = (over: Partial<FlowTrigger> = {}) => flow({ kind: 'trigger.event', schedules: [], listener: eventListenerOf(), ...over })
+
+  it('warns that a record trigger only watches, with the sentence of it first among the notes', () => {
+    // Fails without: canvasLine() answering for the two types.
+    expect(canvasLine(listening(), 'trigger.record', 4, RECORD)).toEqual({
+      strong: 'orders', code: null, rest: ': created, updated', notes: [WATCHING_WORDS], word: 'Watching only.', warn: true, said: ': created, updated.',
+    })
+    expect(WATCHING_WORDS).toBe('Watching only: it starts nothing until it is turned on.')
+  })
+
+  // Fails without: the mode after the events in `rest`, and its sentence in `said`, for on and for off.
+  it('says on and off beside a record, as in the card and as in the panel', () => {
+    expect(canvasLine(listening({ listener: listenerOf({ mode: 'on' }) }), 'trigger.record', 4, RECORD)).toEqual({
+      strong: 'orders', code: null, rest: ': created, updated, on', notes: [], word: null, warn: false, said: ': created, updated. On.',
+    })
+    expect(canvasLine(listening({ listener: listenerOf({ mode: 'off' }) }), 'trigger.record', 4, RECORD)).toMatchObject({ rest: ': created, updated, off', said: ': created, updated. Off.' })
+  })
+
+  // Fails without: an event's line leaving out the events, with its mode after the source.
+  it('says an event with no events of its own', () => {
+    expect(canvasLine(hearing({ listener: eventListenerOf({ mode: 'on' }) }), 'trigger.event', 4, EVENT)).toEqual({
+      strong: 'order-paid', code: null, rest: ', on', notes: [], word: null, warn: false, said: '. On.',
+    })
+    expect(canvasLine(hearing(), 'trigger.event', 4, EVENT)).toMatchObject({ rest: '', notes: [WATCHING_WORDS], said: '.' })
+  })
+
+  // Fails without: the note's words in the place of the watching sentence while the fields differ, beside the active version alone, of which they speak.
+  it('says why the active version cannot be turned on while the fields differ, and that another with the same trigger watches first', () => {
+    const note = { words: 'The application now gives other fields of orders than this version was made with: email was added.', names: ['orders', 'email'] }
+    const differs = listening({ listener: listenerOf({ fixed: true, note, watched: null, watched_since: null }) })
+
+    expect(canvasLine(differs, 'trigger.record', 4, RECORD, true)).toMatchObject({ word: 'Watching only.', notes: [note.words], warn: true })
+    expect(canvasLine(differs, 'trigger.record', 4, RECORD, false)).toMatchObject({ word: 'Watches first.', notes: [WATCHES_FIRST], warn: false })
+    expect(canvasLine(listening(), 'trigger.record', 4, RECORD, false)?.word).toBe('Watching only.')
+  })
+
+  // Fails without: the line of an off trigger whose fields differ saying anything of watching; it reads off, as any off trigger does.
+  it('says off, with nothing of watching, where the trigger is off while the fields differ', () => {
+    const off = listening({ listener: listenerOf({ mode: 'off', given: 'off', fixed: true, note: { words: 'The trigger is off.', names: [] }, watched: null, watched_since: null, firings: [], kept: 0 }) })
+
+    expect(canvasLine(off, 'trigger.record', 4, RECORD, true)).toMatchObject({ rest: ': created, updated, off', said: ': created, updated. Off.', notes: [], word: null, warn: false })
+  })
+
+  // Fails without: the word of a trigger that watches kept on a host whose queue cannot play its runs; it records there all the same.
+  it("says it watches where the host cannot start a run too, and the queue's sentence after that", () => {
+    const line = canvasLine(listening({ queue: QUEUE_SENTENCE }), 'trigger.record', 4, RECORD)
+
+    expect(line).toMatchObject({ word: 'Watching only.', notes: [WATCHING_WORDS, QUEUE_SENTENCE] })
+  })
+
+  // Fails without: the queue's sentence first among the notes, with its word.
+  it('puts the queue first among the notes, with its word, as a schedule does', () => {
+    const line = canvasLine(listening({ listener: listenerOf({ mode: 'on' }), queue: QUEUE_SENTENCE }), 'trigger.record', 4, RECORD)
+
+    expect(line).toMatchObject({ notes: [QUEUE_SENTENCE], word: 'Not run here.', warn: true, said: ': created, updated. On.' })
+  })
+
+  it("says a node that names another record or other events than the flow listens to by its own words, as one that watches first", () => {
+    // Fails without: the comparison of the node's source and events with the listener's.
+    const other = canvasLine(listening({ queue: QUEUE_SENTENCE }), 'trigger.record', 4, { record: 'invoices', on: ['deleted'] })
+
+    expect(other).toEqual({ strong: 'invoices', code: null, rest: ': deleted', notes: [WATCHES_FIRST], word: 'Watches first.', warn: false, said: ': deleted.' })
+    expect(canvasLine(listening(), 'trigger.record', 4, { record: 'orders', on: ['created'] })?.word).toBe('Watches first.')
+    expect(canvasLine(hearing(), 'trigger.event', 4, { event: 'order-shipped' })?.word).toBe('Watches first.')
+  })
+
+  // Fails without: what the activation would do said before anything the line knows of the flow as it is now: another trigger, none active, the same events in another order.
+  it('says outright that the trigger would be on at once, whatever the flow starts at now', () => {
+    const sentence = 'It starts runs as soon as the version is active.'
+    const at = (trigger: FlowTrigger, active: number | null) => canvasLine(trigger, 'trigger.record', active, RECORD, false, sentence)
+    const line = { strong: 'orders', code: null, rest: ': created, updated', notes: [sentence], word: 'On at once.', warn: true, said: ': created, updated.' }
+
+    for (const now of [listening({ listener: listenerOf({ events: ['deleted'] }) }), listening({ listener: listenerOf({ mode: 'off' }) }), flow({ kind: 'trigger.chat' })]) {
+      expect(at(now, 4)).toEqual(line)
+    }
+    expect(at(flow({ kind: null }), null)).toEqual(line)
+  })
+
+  // Fails without: the events compared as a set, not as a list.
+  it('takes the same events in another order for the same', () => {
+    expect(canvasLine(listening(), 'trigger.record', 4, { record: 'orders', on: ['updated', 'created'] })?.word).toBe('Watching only.')
+  })
+
+  // Fails without: the line of a node that names nothing: `Not set`, and watching first.
+  it('says Not set for a node that names nothing, and that the flow listens to something else first', () => {
+    expect(canvasLine(listening(), 'trigger.record', 4, {})).toMatchObject({ strong: 'Not set', rest: '', word: 'Watches first.', said: '.' })
+    expect(canvasLine(hearing(), 'trigger.event', 4)).toMatchObject({ strong: 'Not set', word: 'Watches first.' })
+    // Fails without: the one reader of a trigger node, shared with its card, for which events of no record are none.
+    expect(canvasLine(listening(), 'trigger.record', 4, { on: ['created'] })).toMatchObject({ strong: 'Not set', rest: '' })
+  })
+
+  it('says only its own source and events where the flow gives no listener', () => {
+    // Fails without: the case in which the flow's kind is the node's but no mode is known.
+    for (const none of [null, undefined]) {
+      expect(canvasLine(listening({ listener: none }), 'trigger.record', 4, RECORD)).toEqual({
+        strong: 'orders', code: null, rest: ': created, updated', notes: [], word: null, warn: false, said: ': created, updated.',
+      })
+    }
+  })
+
+  // Fails without: asleepWords() naming a record's event and an event for their own types.
+  it('says asleep where the flow is started otherwise, by the words of the kind', () => {
+    expect(canvasLine(flow({ kind: 'trigger.chat' }), 'trigger.record', 4, RECORD)).toEqual({
+      strong: 'orders', code: null, rest: ': created, updated', notes: ["Asleep: the active version does not start at a record's event."], word: 'Asleep.', warn: true, said: ': created, updated.',
+    })
+    expect(canvasLine(flow({ kind: 'trigger.record' }), 'trigger.event', 4, EVENT)?.notes).toEqual(['Asleep: the active version does not start at an event.'])
+    expect(canvasLine(flow({ kind: null }), 'trigger.event', null, EVENT)?.notes).toEqual(['Asleep: the flow has no active version.'])
   })
 })

@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, type App } from 'vue'
+import { createApp, defineComponent, h, nextTick, ref, type App } from 'vue'
 import { ApiError } from '../api'
 import Versions from './Versions.vue'
-import type { FlowShown, ScheduleEntry } from '../types'
+import { listenerOf } from '../listener/fixture'
+import type { FlowListener, FlowShown, ScheduleEntry } from '../types'
 
-const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
+const { get, post, put, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), remove: vi.fn() }))
 
-vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post, put }))
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post, put, remove }))
 vi.mock('../leaving', () => ({ useLeaving: () => undefined }))
-vi.mock('vue-router', async (original) => ({ ...(await original<typeof import('vue-router')>()), useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('vue-router', async (original) => ({ ...(await original<typeof import('vue-router')>()), useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ name: 'versions', query: {} }) }))
 
 // jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a
 // dialog that is open.
@@ -42,8 +43,17 @@ const shown = (stamp: string, schedules: ScheduleEntry[]): FlowShown => ({
   run_now: null,
 })
 
+/** The flow whose active version starts at a record, with this listener and a time that is asleep. */
+const listening = (over: Partial<FlowListener> = {}): FlowShown => {
+  const flow = shown('a', [entry('morning')])
+
+  return { ...flow, trigger: { ...flow.trigger, kind: 'trigger.record', listener: listenerOf(over) } }
+}
+
 let app: App | null = null
 let root: HTMLElement
+/** The flow of the address: the route gives the same page another one. */
+const slug = ref('daily-news')
 /** The reads of the flow after the first, each answered by the test, in the order they were sent. */
 let reads: { answer: (body: FlowShown) => void; fail: (error: Error) => void }[]
 
@@ -51,20 +61,28 @@ beforeEach(async () => {
   reads = []
   post.mockReset().mockResolvedValue({ words: 'Every day at 07:00', next: [], problems: { cron: [], timezone: [] }, timezones: ['UTC'] })
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'z' })
+  remove.mockReset().mockResolvedValue({ deleted: true })
+  await open(shown('a', [entry('morning')]))
+})
+
+/** Mounts the flow's page, whose first read of the flow gives `body`. */
+async function open(body: FlowShown, versions: unknown[] = [], mayActivate = false): Promise<void> {
+  app?.unmount()
+  slug.value = 'daily-news'
   let first = true
   get.mockReset().mockImplementation(async (path: string) => {
-    if (path === 'flows/daily-news/versions') {
-      return { flow: { slug: 'daily-news', name: 'Daily news' }, versions: [], can: { export: false, edit: false, activate: false, evaluate: false } }
+    if (path.endsWith('/versions')) {
+      return { flow: { slug: 'daily-news', name: 'Daily news' }, versions, can: { export: false, edit: false, activate: mayActivate, evaluate: false } }
     }
 
-    if (path !== 'flows/daily-news') {
+    if (path !== 'flows/daily-news' && path !== 'flows/other') {
       return { runs: [], page: 1, pages: 1, total: 0 }
     }
 
     if (first) {
       first = false
 
-      return shown('a', [entry('morning')])
+      return body
     }
 
     return new Promise((answer, fail) => reads.push({ answer, fail }))
@@ -72,11 +90,11 @@ beforeEach(async () => {
 
   root = document.createElement('main')
   document.body.replaceChildren(root)
-  app = createApp({ render: () => h(Versions, { slug: 'daily-news' }) })
+  app = createApp({ render: () => h(Versions, { slug: slug.value }) })
   app.component('RouterLink', defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }))
   app.mount(root)
   await settled()
-})
+}
 
 afterEach(() => {
   app?.unmount()
@@ -241,5 +259,243 @@ describe("A flow's page: after one's own write", () => {
     free()
     await press(EDIT)
     expect(dialog()).not.toBeNull()
+  })
+})
+
+describe("A flow's page: a trigger that listens", () => {
+  const ON = 'Turn on the trigger'
+  const OFF = 'Turn off the trigger'
+  const part = () => root.querySelector('[role="group"]')
+
+  // Fails without: the box's modes, its rows and its wish for more wired to the write and the further read.
+  it('writes the mode pressed, with every button of the box held until it is read again, and shows the earlier firings asked for', async () => {
+    await open(listening())
+    get.mockResolvedValueOnce({ firings: [{ ...listenerOf().firings[0]!, id: 9115, subject: '4690' }], more: false })
+    await press('Show 20 more')
+    expect(get).toHaveBeenLastCalledWith('flows/daily-news/firings?before=9116')
+    expect(root.textContent).toContain('orders 4690')
+
+    await press(OFF)
+    expect(put.mock.calls).toEqual([['flows/daily-news/trigger', { mode: 'off', stamp: listenerOf().stamp }]])
+    expect([ON, OFF, SWITCH, DELETE].map((name) => buttonOf(name).getAttribute('aria-disabled'))).toEqual(['true', 'true', 'true', 'true'])
+
+    await came(listening({ mode: 'off' }))
+    expect([...root.querySelectorAll('[role="status"]')].map((line) => line.textContent)).toContain('The trigger is off.')
+  })
+
+  /** Presses "Turn on", whose question waits for the flow to be read: that read gives `now`. */
+  async function askOn(now: FlowShown = listening()): Promise<void> {
+    await press(ON)
+    await came(now)
+  }
+
+  // Fails without: the flow read before the question, and the focus left to the trigger's part where that read takes the button away.
+  it('keeps the focus on the button while the flow is read, and asks nothing where the trigger is on by then', async () => {
+    await open(listening())
+    await press(ON)
+    expect([root.querySelector('dialog[open]'), document.activeElement]).toEqual([null, buttonOf(ON)])
+
+    await came(listening({ mode: 'on' }))
+    expect([root.querySelector('dialog[open]'), document.activeElement]).toEqual([null, part()])
+  })
+
+  /** Turns on, in a browser that gives the focus back to the pressed button as a dialog closes. */
+  async function turnOn(now: FlowShown): Promise<void> {
+    await askOn(now)
+    root.querySelector('dialog[open]')!.addEventListener('close', () => buttonOf(ON).focus(), { once: true })
+    await save()
+  }
+
+  // Fails without: the focus moved once the question is closed, to the alert where there is one, else to the trigger's part.
+  it("moves the focus after the question to the box's alert, or to the trigger's part where nothing was refused", async () => {
+    await open(listening({ mode: 'off' }))
+    put.mockRejectedValueOnce(new ApiError(409))
+    await turnOn(listening({ mode: 'off' }))
+    await came(listening({ mode: 'off' }))
+    expect(root.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement?.getAttribute('role')).toBe('alert')
+    expect(document.activeElement?.textContent).toContain('nothing was changed.')
+
+    await turnOn(listening({ mode: 'off' }))
+    await came(listening({ mode: 'off' }))
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    expect(document.activeElement).toBe(part())
+  })
+
+  // Fails without: the queue's sentence of the flow's read handed to the question.
+  it('ends the question with why this host cannot start a run', async () => {
+    const queue = 'The trigger cannot start a run on this host.'
+    const flow = listening()
+    await open(flow)
+    await askOn({ ...flow, trigger: { ...flow.trigger, queue } })
+
+    expect(root.querySelector('dialog[open] p')!.textContent!.endsWith(` ${queue}`)).toBe(true)
+  })
+
+  // Fails without: the sentence kept until the question has closed; the live region behind an open one is inert.
+  it('says that the trigger is on once the question has closed, not behind it', async () => {
+    await open(listening())
+    await askOn()
+    const lines = () => [...root.querySelectorAll('[role="status"]')].map((line) => line.textContent)
+    let behind: (string | null)[] = []
+    root.querySelector('dialog[open]')!.addEventListener('close', () => (behind = lines()), { once: true })
+    await save()
+    await came(listening({ mode: 'on' }))
+
+    expect(behind.join('')).toBe('')
+    expect(lines()).toContain('The trigger is on.')
+  })
+
+  // Fails without: the refusal said before the box is read again, the question kept open with it over that read, and its closing answered where its button is gone.
+  it.each([
+    ['the fields have changed meanwhile', new ApiError(422, null, { message: 'The application now gives other fields.' }), 'The application now gives other fields.', listening({ fixed: true, watched: null, watched_since: null }), true],
+    ['one may not set it any more', new ApiError(403), 'You may not set this trigger.', listening(), false],
+  ])("keeps the refusal in the question when %s, and gives the focus to the trigger's part once it is closed", async (_, refusal, said, now, may) => {
+    await open(listening())
+    await askOn()
+    put.mockRejectedValueOnce(refusal)
+    await save()
+    const told = () => root.querySelector('dialog[open] [role="alert"]')?.textContent
+    expect(told()).toBe(said)
+    await came({ ...now, can: { ...now.can, trigger: may } })
+    expect(told()).toBe(said)
+    expect([...part()!.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual(may ? ['Turn off'] : [])
+
+    await press('Cancel')
+    expect(root.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement).toBe(part())
+  })
+
+  // Fails without: the focus moved for the trigger's question alone, also when that one was asked before and cancelled.
+  it('leaves the focus as it is after a time is deleted', async () => {
+    await open(listening())
+    await askOn()
+    await press('Cancel')
+    expect(document.activeElement).toBe(buttonOf(ON))
+
+    await press(DELETE)
+    await save()
+    await came(listening())
+    expect(root.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement).not.toBe(part())
+  })
+
+  // Fails without: the sentence of a deleted token kept until the question has closed; the live region behind an open one is inert.
+  it('says that a token is deleted once the question has closed, not behind it', async () => {
+    const flow = shown('a', [])
+    const token = { id: 7, name: 'ci', last_four: 'abcd', author: null, created_at: null, last_used_at: null }
+    await open({ ...flow, trigger: { ...flow.trigger, kind: 'trigger.webhook', hooks: { address: 'https://example.test/hook', off: null, tokens: [token] } } })
+    await press('Delete the token ci')
+    const lines = () => [...root.querySelectorAll('[role="status"]')].map((line) => line.textContent)
+    let behind: (string | null)[] = []
+    root.querySelector('dialog[open]')!.addEventListener('close', () => (behind = lines()), { once: true })
+    await save()
+    await came(flow)
+
+    expect(remove).toHaveBeenCalledWith('flows/daily-news/hook-tokens/7')
+    expect(behind.join('')).toBe('')
+    expect(lines()).toContain('ci is deleted.')
+  })
+})
+
+describe("A flow's page that the address gives to another flow", () => {
+  const token = { id: 7, name: 'ci', last_four: 'abcd', author: null, created_at: null, last_used_at: null }
+  const held = (): FlowShown => {
+    const flow = listening()
+
+    return { ...flow, trigger: { ...flow.trigger, hooks: { address: null, off: null, tokens: [token] } } }
+  }
+
+  /** Goes to the other flow, and reads it. */
+  async function goOn(): Promise<void> {
+    slug.value = 'other'
+    await settled()
+    await came(shown('b', [entry('noon')]))
+  }
+
+  /** What the box says: its sentences of a write, and its alert. */
+  const told = () => [...root.querySelectorAll('[role="status"], [role="alert"]')].map((line) => line.textContent).join('')
+
+  // Fails without: the one question of a time, a token and the trigger closed as the flow changes, and the answer of what it sent not said there.
+  it.each([
+    ['Delete the time morning', put],
+    ['Delete the token ci', remove],
+    ['Turn on the trigger', put],
+  ])('closes the question of "%s", also once it is answered, and says nothing of it there', async (button, call) => {
+    for (const answered of [false, true]) {
+      await open(held())
+      await press(button)
+      await came(held())
+      expect(root.querySelector('dialog[open]')).not.toBeNull()
+      let wrote: (body: unknown) => void = () => {}
+
+      if (answered) {
+        call.mockReturnValueOnce(new Promise((resolve) => (wrote = resolve)))
+        await save()
+      }
+
+      await goOn()
+      expect(root.querySelector('dialog[open]')).toBeNull()
+      wrote({ deleted: true })
+      await settled()
+      await came(shown('b', [entry('noon')]))
+      expect(told()).toBe('')
+    }
+  })
+
+  // Fails without: the flow of the address given to the writes of the box; a switch asks nothing, so no question holds its answer back.
+  it('says nothing there of a time that was being switched', async () => {
+    let wrote: (body: unknown) => void = () => {}
+    put.mockReturnValueOnce(new Promise((resolve) => (wrote = resolve)))
+    await press(SWITCH)
+    await goOn()
+    wrote({})
+    await settled()
+    await came(shown('b', [entry('noon')]))
+
+    expect(told()).toBe('')
+  })
+
+  // Fails without: the box's sentence and its alert taken back as the flow changes.
+  it('takes back what the box said of the flow left', async () => {
+    await press(SWITCH)
+    await came(shown('b', [entry('morning', { on: false })]))
+    expect(told()).toContain('morning is off.')
+    await goOn()
+    expect(told()).toBe('')
+
+    await open(shown('a', [entry('morning')]))
+    put.mockRejectedValueOnce(new ApiError(403))
+    await press(SWITCH)
+    expect(told()).toContain("You may not set this flow's times.")
+    await goOn()
+    expect(told()).toBe('')
+  })
+
+  // Fails without: the flow the form saved, compared with the page's.
+  it('says nothing there of a time the form saved', async () => {
+    await press(EDIT)
+    let wrote: (body: unknown) => void = () => {}
+    put.mockReturnValueOnce(new Promise((resolve) => (wrote = resolve)))
+    await save()
+    await goOn()
+    wrote({})
+    await settled()
+    await came(shown('b', [entry('noon')]))
+
+    expect(told()).toBe('')
+  })
+})
+
+describe("A flow's page: the dialog that activates a version", () => {
+  // Fails without: the version read again reaching the dialog with its `trigger_on`; the dialog would not warn.
+  it('warns of a trigger that comes on at once', async () => {
+    const version = { id: 5, number: 2, state: 'draft', note: null, author: null, hash: 'abcdef0123456789', created_at: null, passed_at: null, nodes: 2, calls_model: false, components_changed: false, why_not_activatable: null, trigger_on: true, readable: true, passed_by: null, documents: { behind: [], unreadable: [] }, evaluation: null, evaluation_checked: true, latest_evaluation: null, evaluations: [], evaluations_count: 0, problems: [] }
+    await open(shown('a', [entry('morning')]), [version], true)
+
+    await press('Activate version 2')
+    await came(shown('a', [entry('morning')]))
+
+    expect(root.querySelector('dialog[open]')?.textContent).toContain("This version's trigger was turned on before")
   })
 })

@@ -1,6 +1,6 @@
 # Installation
 
-This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what the updates to 0.4.1 and 0.4.0 ask of you. Read it before you install Plexus in an application, and again before you update it.
+This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what the updates to 0.5.0, 0.4.1 and 0.4.0 ask of you. Read it before you install Plexus in an application, and again before you update it.
 
 ## Requirements and install
 
@@ -43,6 +43,33 @@ The service provider and the `Plexus` facade are discovered automatically. The m
 A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or that the model would see under the name `LoadSkill`, is refused wherever an agent's tools are made, before any model is asked, with "The tool "loader" is laravel/ai's skill loader: Plexus gives an agent its skills itself, so it cannot be registered as a tool." or "The tool "loader" is named LoadSkill, as the tool that loads a skill is: give it another name." (see [Running](../guides/skills.md#running)). The models, the facade and the console commands are the surface of the package, and the dashboard (see [The dashboard](../guides/dashboard.md)) is the one thing it routes by default: the address `plexus` and what lies beneath it. Where a host names a path for hooks it routes one address more, the webhook's (see [Webhooks](../guides/webhooks.md)). A second publish tag, `plexus-views`, copies the view of the digest mail into your application (see [Housekeeping](housekeeping.md#housekeeping)).
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
+
+## Updating to 0.5.0
+
+With 0.5.0 a flow can start when a record of your application is created, updated or deleted, or when a Laravel event is raised (see [Triggers](../guides/triggers.md)). If you come from 0.4.0, read [Updating to 0.4.1](#updating-to-041) first, and if you come from 0.3, [Updating to 0.4.0](#updating-to-040) before that. Read [What starts paid runs, and what no longer does](#what-starts-paid-runs-and-what-no-longer-does) before you update.
+
+An application that requires `^0.4` does not get 0.5.0 from `composer update`. When you are ready, run `composer require neuromomentum/plexus:^0.5`. Then run, in this order:
+
+```bash
+php artisan plexus:install
+php artisan migrate
+php artisan queue:restart
+```
+
+The first copies the dashboard's new files. Without it the old pages stay. They have no button for a trigger's mode, and their "Activate" turns on a trigger that the console or an imported file set on, with no warning in its dialog.
+
+The second makes two tables and adds one nullable column with an index to `plexus_runs`, so run it at a quiet hour where that table holds many runs. [Installing](#installing) says what the migration locks, what holds until it has run and what to do after rolling it back.
+
+The third ends each of the queue's workers after the job it is playing, so that your process manager starts it again with the new code. A worker that is not restarted goes on with the old one.
+
+If your application caches its routes, run `php artisan route:cache` again too. With the old cache the dashboard cannot set a trigger's mode, and says `The trigger could not be set.`
+
+### What starts paid runs, and what no longer does
+
+- A trigger at a record or an event only watches at first. Once it is on, its events start runs with no one pressing anything. Those whom your gate `triggerPlexus` allows can turn it on, so look at who has that gate before you update (see [Who may open it](../guides/dashboard.md#who-may-open-it)).
+- Going back to a version whose trigger was turned on before can start runs at once. [When it watches again](../guides/triggers.md#when-it-watches-again) says when.
+- While an evaluation plays a run, or a check of a case is called, `Plexus::run()` and `Plexus::queue()` start nothing and return a refused run. Look at your tools and checks that start a flow: one that uses the flow's answer no longer gets it there (see [Playing an evaluation](../guides/evaluating.md#playing-an-evaluation)).
+- Outside an evaluation, a run that would be deeper than 5 in a chain of runs that start one another is refused too, unless you set another bound (see [A tool that starts a flow](extending.md#a-tool-that-starts-a-flow)).
 
 ## Updating to 0.4.1
 

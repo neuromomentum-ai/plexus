@@ -112,6 +112,16 @@ describe('optionsOf', () => {
     expect(optionsOf(choice('histories'), context).map((o) => o.value)).toEqual(['last_ten', 'summary'])
   })
 
+  // Fails without: the `records` and `events` cases of namesOf().
+  it("offers the registered records' and events' names, and none when the registry sends neither", () => {
+    const registered = { ...registry, records: [{ name: 'orders', fields: ['total'] }, { name: 'users', fields: [] }], events: ['order-paid'] }
+
+    expect(optionsOf(choice('records'), { ...context, registry: registered }).map((o) => o.value)).toEqual(['orders', 'users'])
+    expect(optionsOf(choice('events'), { ...context, registry: registered }).map((o) => o.value)).toEqual(['order-paid'])
+    expect(optionsOf(choice('records'), context)).toEqual([])
+    expect(optionsOf(choice('events'), { ...context, registry: null })).toEqual([])
+  })
+
   it('offers the knowledge names it is given', () => {
     expect(optionsOf(choice('knowledge'), context)).toEqual([
       { value: 'site', label: 'site' },

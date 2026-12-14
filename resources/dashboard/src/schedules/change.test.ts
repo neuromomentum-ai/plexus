@@ -17,16 +17,18 @@ beforeEach(() => put.mockReset().mockResolvedValue({ saved: true, stamp: 'z' }))
 function page(called?: (slug: string, name: string) => string) {
   const done: string[] = []
   const asked: { words: AskWords; send: AskSend }[] = []
+  const is = { flow: 'daily-news' }
   const holds: { news: TimesRead | null } = { news: { entries: [entry('morning'), entry('month-end', false)], stamp: 'a' } }
   const changes = useTimeChanges({
     timesOf: (slug) => (slug === 'daily-news' ? holds.news : null),
     reread: async () => void done.push(`reread, writing ${changes.writing.value}`),
     say: (sentence) => void done.push(sentence),
     ask: (words, send) => void asked.push({ words, send }),
+    flow: () => is.flow,
     ...(called === undefined ? {} : { called }),
   })
 
-  return { ...changes, done, asked, holds }
+  return { ...changes, done, asked, holds, is }
 }
 
 describe('useTimeChanges: a switch', () => {
@@ -75,6 +77,30 @@ describe('useTimeChanges: a switch', () => {
   })
 })
 
+describe("useTimeChanges: a write answered on another flow's page", () => {
+  // Fails without: the flow taken as the write is sent, and compared before anything is said of it.
+  it.each([
+    ['done', async () => ({ saved: true })],
+    ['stale', async () => Promise.reject(new ApiError(409, null, {}))],
+    ['refused', async () => Promise.reject(new ApiError(403, null, {}))],
+  ])('says nothing there of a write that is %s, made at once or asked about', async (_, answer) => {
+    const { switchTime, deleteTime, asked, alert, done, is } = page()
+    put.mockImplementationOnce(answer).mockImplementationOnce(answer)
+    const said = () => [alert.value, done.filter((one) => !one.startsWith('reread'))]
+    const first = switchTime('daily-news', 'morning')
+    is.flow = 'order-follow-up'
+    await first
+    expect(said()).toEqual([null, []])
+
+    is.flow = 'daily-news'
+    deleteTime('daily-news', 'morning')
+    const second = asked[0]!.send()
+    is.flow = 'order-follow-up'
+    await second
+    expect(said()).toEqual([null, []])
+  })
+})
+
 describe('useTimeChanges: the read after a write', () => {
   // Fails without: the pages' wait for that read, and its end when the read is refused.
   it('keeps the page busy, so that nothing is switched and no delete is asked, until it has ended, well or not', async () => {
@@ -90,17 +116,36 @@ describe('useTimeChanges: the read after a write', () => {
     await expect(read).rejects.toThrow('gone')
     expect(busy.value).toBe(false)
   })
+
+  // Fails without: the look at the hold before a refusal is taken back; one would go with nothing sent in its place.
+  it('leaves a refusal that stands when a write is asked for meanwhile, and sends nothing', async () => {
+    const { settle, alert, writeAtOnce } = page()
+    const save = vi.fn()
+    let ended: () => void = () => {}
+    const read = settle(() => new Promise<void>((resolve) => (ended = resolve)))
+    alert.value = STALE
+    await writeAtOnce(save, 'morning is off.')
+
+    expect([alert.value, save.mock.calls]).toEqual([STALE, []])
+    ended()
+    await read
+  })
 })
 
 describe('useTimeChanges: a delete', () => {
-  it('asks first, and sends the list without the time only when the question is answered', async () => {
+  it('asks first, sends the list without the time only when the question is answered, and says so once it has closed', async () => {
     const { deleteTime, asked, done } = page()
     deleteTime('daily-news', 'month-end')
 
     expect(put).not.toHaveBeenCalled()
     expect(asked[0]!.words.heading).toBe('Delete the time month-end?')
-    expect(await asked[0]!.send()).toEqual({ done: true, alert: null })
+    const outcome = await asked[0]!.send()
+    expect(outcome).toMatchObject({ done: true, alert: null })
     expect(put.mock.calls).toEqual([['flows/daily-news/schedules', { schedules: [entry('morning')], stamp: 'a' }]])
+    expect(done).toEqual(['reread, writing false'])
+
+    // Fails without: the sentence left to the question's closing; behind an open question the page is inert.
+    outcome.closed!()
     expect(done).toEqual(['reread, writing false', 'month-end is deleted.'])
   })
 
@@ -136,7 +181,8 @@ describe('useTimeChanges: how the page calls a time', () => {
     const { switchTime, deleteTime, asked, done } = page((slug, name) => `${name} of ${slug}`)
     await switchTime('daily-news', 'morning')
     deleteTime('daily-news', 'morning')
-    await asked[0]!.send()
+    const { closed } = await asked[0]!.send()
+    closed!()
 
     expect(asked[0]!.words.heading).toBe('Delete the time morning of daily-news?')
     expect(done.filter((one) => !one.startsWith('reread'))).toEqual(['morning of daily-news is off.', 'morning of daily-news is deleted.'])

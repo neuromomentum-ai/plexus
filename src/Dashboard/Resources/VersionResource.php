@@ -15,6 +15,8 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
+use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
  * A version as the dashboard shows it. A read never writes: the mark is shown as stored (nothing here settles it),
@@ -360,6 +362,7 @@ final class VersionResource
         $problems = [];
         $callsModel = null;
         $changed = null;
+        $comesOn = false;
         // What a version this application cannot read is told; one it can read is asked below.
         $why = 'This application cannot run this version.';
 
@@ -377,6 +380,9 @@ final class VersionResource
                 $changed = $version->componentsChangedWith($built);
                 // Asked as stored: a reading settles no mark.
                 $why = $version->whyNotActivatableAsStoredWith($built, $activeId);
+                // The built graph's trigger first, so a version that starts elsewhere is not read for it.
+                $comesOn = $followed[2] !== null && isset(Trigger::KINDS[$built->trigger()['type']])
+                    && Mode::comesOn($followed[2], $version, $this->registry);
             } catch (InvalidGraph $e) {
                 $readable = false;
                 $problems = $e->problems();
@@ -404,6 +410,7 @@ final class VersionResource
             'calls_model' => $callsModel,
             'components_changed' => $changed,
             'why_not_activatable' => $why,
+            'trigger_on' => $comesOn,
             'evaluation' => $shown,
             'evaluation_checked' => $checked,
             'latest_evaluation' => $this->latest($version, $flow, $shown, $latest),

@@ -33,6 +33,12 @@ defineProps<{ type: string }>()
       <path d="M9 5.1V9l2.8 1.7" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
     </template>
     <path v-else-if="type === 'trigger.webhook'" d="M2.3 9h9M7.9 5.6l3.4 3.4l-3.4 3.4M14.6 3.4v11.2" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
+    <!-- A stored record, drawn as a drum of three layers, and a bolt for an event that is raised. -->
+    <template v-else-if="type === 'trigger.record'">
+      <ellipse cx="9" cy="4.8" rx="5.6" ry="2.3" class="stroke-ink" />
+      <path d="M3.4 4.8v8.4c0 1.3 2.5 2.3 5.6 2.3s5.6 -1 5.6 -2.3V4.8M3.4 9c0 1.3 2.5 2.3 5.6 2.3s5.6 -1 5.6 -2.3" class="stroke-ink" />
+    </template>
+    <path v-else-if="type === 'trigger.event'" d="M10.4 2L4.5 10h4.2L7.6 16l5.9 -8.2H9.3z" class="stroke-ink [stroke-linejoin:round]" />
     <rect v-else-if="type === 'output'" x="2" y="5" width="14" height="8" rx="4" class="stroke-ink" />
     <template v-else-if="type === 'approval'">
       <circle cx="9" cy="6" r="3" class="stroke-ink [stroke-linecap:round]" />

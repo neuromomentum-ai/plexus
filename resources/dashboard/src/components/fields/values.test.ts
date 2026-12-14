@@ -209,6 +209,8 @@ describe('namesRows', () => {
     expect(label('tools')).toBe('z (not registered here)')
     expect(label('guards')).toBe('z (not registered here)')
     expect(label('histories')).toBe('z (not registered here)')
+    expect(label('records')).toBe('z (not registered here)')
+    expect(label('events')).toBe('z (not registered here)')
     expect(label('knowledge')).toBe('z (not in this version)')
     expect(label('skills')).toBe('z (not in the library)')
     expect(label(['x', 'y'])).toBe('z (not one of the choices)')
@@ -261,6 +263,13 @@ describe('choiceOptions', () => {
     expect(choiceOptions('odd', options, { low: 'Low' })).toEqual([...options, { value: 'odd', label: 'odd (not one of the choices)' }])
     expect(choiceOptions('odd', options, 'knowledge')).toEqual([...options, { value: 'odd', label: 'odd (not in this version)' }])
     expect(choiceOptions('odd', options, 'skills')).toEqual([...options, { value: 'odd', label: 'odd (not in the library)' }])
+  })
+
+  // Fails without: the `records` and `events` cases of notOnOffer().
+  it('offers a stored record or event that is not registered once, as an unregistered tool is', () => {
+    expect(choiceOptions('orders', options, 'records')).toEqual([...options, { value: 'orders', label: 'orders (not registered here)' }])
+    expect(choiceOptions('order-paid', options, 'events')).toEqual([...options, { value: 'order-paid', label: 'order-paid (not registered here)' }])
+    expect(choiceOptions('orders', [{ value: 'orders', label: 'orders' }], 'records')).toEqual([{ value: 'orders', label: 'orders' }])
   })
 
   it('adds no option for a model that is not listed: a model is typed', () => {

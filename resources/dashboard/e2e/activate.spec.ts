@@ -18,6 +18,7 @@ const CANVAS = '/plexus/flows/releasable/versions'
 const NEEDS_EVALUATION = 'A version that calls a model needs a passed evaluation.'
 const UNSAVED = 'Save or discard your edits to evaluate or activate.'
 const QUESTION = 'Version 1 answers now: version 2 of Releasable will answer in its place, and version 1 is retired.'
+const ON_AT_ONCE = "This version's trigger was turned on before: it starts runs as soon as the version is active."
 const LATER = 'A component this version uses has changed since it was made: draft it again and evaluate it.'
 
 test.use({ viewport: { width: 1280, height: 900 } })
@@ -337,6 +338,48 @@ test('version 2\'s dialog names version 1 as the one that answers now; Cancel an
 
   expect(sent).toEqual([])
   expect(await states(page)).toEqual({ 1: 'active', 2: 'draft', 3: 'draft' })
+})
+
+// Fails without: the paragraph of a trigger that comes on at once in the dialog that activates a version.
+test('where the read says the trigger would be on at once, version 2\'s dialog says so and is described by it; Escape changes nothing', async ({ page }) => {
+  const sent = activationsOf(page)
+  await page.route('**/plexus/api/flows/releasable/versions', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { versions: { number: number; trigger_on?: boolean }[] }
+    for (const version of body.versions) {
+      version.trigger_on = version.number === 2
+    }
+    await route.fulfill({ response: answer, json: body })
+  })
+  await versionsOpened(page)
+
+  await rowButtonOf(page, 2).click()
+  await expect(dialogOf(page)).toBeVisible()
+  await expect(dialogOf(page).getByText(ON_AT_ONCE, { exact: true })).toBeVisible()
+  expect(await describedBy(dialogOf(page), page)).toEqual([ON_AT_ONCE])
+
+  await page.keyboard.press('Escape')
+  await expect(dialogOf(page)).toHaveCount(0)
+  expect(sent).toEqual([])
+})
+
+// Fails without: the `trigger_on` of the version's own answer, which the canvas reads, handed to the dialog.
+test('the dialog from the canvas says so too, by what the version itself answers; Escape changes nothing', async ({ page }) => {
+  const sent = activationsOf(page)
+  await page.route('**/plexus/api/versions/*', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { version: { trigger_on?: boolean } }
+    body.version.trigger_on = true
+    await route.fulfill({ response: answer, json: body })
+  })
+  await canvasOpened(page, 2)
+
+  await activateOf(page).click()
+  await expect(dialogOf(page).getByText(ON_AT_ONCE, { exact: true })).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(dialogOf(page)).toHaveCount(0)
+  expect(sent).toEqual([])
 })
 
 test('a refusal that arrives after the page was read is said in the dialog, which stays; nothing is activated', async ({ page }) => {

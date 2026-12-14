@@ -1,0 +1,276 @@
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { fits } from './tables'
+
+// The trigger of a flow that starts at a record or at a Laravel event, as it is read: the box on the flow's page, the
+// canvas, the list of runs and the page of a refused run. They read the demo's two flows of workbench/database/seeders/
+// DemoSeeder.php, listened(): `order-follow-up`, whose trigger only watches the record `orders` and has kept the newest
+// 100 of the 4,012 firings it counted, and `paid-thanks`, which is on for the event `order-paid` and has two done runs
+// and one refused. What the demo has no row for (fields the application changed, a value of 5,000 characters) is the
+// real answer changed, never the HTML. It writes nothing: listener-setting.spec.ts sets the mode, on a demo of its own.
+
+const RECORD = "How this flow is started: by a record's event"
+const EVENT = 'How this flow is started: by an event'
+const FLOW = /\/plexus\/api\/flows\/order-follow-up$/
+
+/** From a phone to a very wide screen. */
+const WIDTHS = [375, 768, 1024, 1280, 1920, 2560]
+
+/** From this window on, what was recorded stands beside the trigger. */
+const TWO_FROM = 1024
+
+type Row = Record<string, unknown>
+
+/** Answers the flow's read with the real answer, its trigger and the number of its active version changed. */
+async function changed(page: Page, change: (listener: Row, flow: { active_version: Row }) => void): Promise<void> {
+  await page.route(FLOW, async (route: Route) => {
+    const real = await route.fetch()
+    const body = (await real.json()) as { flow: { active_version: Row }; trigger: { listener: Row } }
+    change(body.trigger.listener, body.flow)
+    await route.fulfill({ response: real, json: body })
+  })
+}
+
+const boxOf = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+const partOf = (box: Locator) => box.getByRole('group', { name: 'The trigger', exact: true })
+const recordedOf = (box: Locator) => box.getByRole('list', { name: 'What it would have started, newest first', exact: true })
+const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
+/** The dashed box under a trigger's card: the one link of the drawing is its way to the flow's page. */
+const dashedOf = (page: Page) => page.locator('.vue-flow').locator('.border-dashed').filter({ hasText: "Set on the flow's page" })
+
+async function shown(page: Page, slug: string, name: string): Promise<Locator> {
+  await page.goto(`/plexus/flows/${slug}/versions`)
+  const box = boxOf(page, name)
+  await expect(partOf(box)).toBeVisible()
+
+  return box
+}
+
+// A read the page sends through a route may still be on its way when a test ends: it is let go of.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test.describe('on a window of 1280 px', () => {
+  test.use({ viewport: { width: 1280, height: 1040 } })
+
+  // Fails without: the box of a record's trigger on the flow's page: its lead, its facts, its mode with the count, and what it recorded.
+  test("a record's trigger that only watches says what it listens to, what it counted and the five newest it kept", async ({ page }) => {
+    const box = await shown(page, 'order-follow-up', RECORD)
+
+    await expect(box.getByRole('button', { name: 'Run now', exact: true })).toBeVisible()
+    await expect(box.getByText("A run starts when a record of orders is created or updated, once the change is committed. Each run is queued and meets this flow's fences.", { exact: true })).toBeVisible()
+    await expect(box.getByRole('term')).toHaveText(['Record', 'Events', 'Fields that may go'])
+    await expect(box.getByRole('definition')).toHaveText(['orders', 'created, updated', 'id, status, total'])
+
+    const part = partOf(box)
+    await expect(part.getByText('Watching only', { exact: true })).toBeVisible()
+    await expect(part.getByText('It starts nothing. It records what it would have started: 4,012 runs since 9 Dec 2026, 14:20 UTC.', { exact: true })).toBeVisible()
+    await expect(part.getByRole('button')).toHaveText(['Turn on', 'Turn off'])
+    // Filled, beside an outlined one.
+    await expect(part.getByRole('button', { name: 'Turn on the trigger', exact: true })).toHaveCSS('background-color', 'rgb(24, 24, 27)')
+    await expect(part.getByRole('button', { name: 'Turn off the trigger', exact: true })).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+
+    await expect(recordedOf(box).getByRole('listitem')).toHaveText([
+      /^13 Dec 2026, 10:42:31 UTC\s*updated\s*orders 4713\s*changed: total\s*\{ "id": 4713, "status": "new", "total": 58 \}$/,
+      /^13 Dec 2026, 10:42:19 UTC\s*created\s*orders 4713\s*\{ "id": 4713, "status": "new", "total": 0 \}$/,
+      /^13 Dec 2026, 10:42:07 UTC\s*updated\s*orders 4711\s*changed: status\s*\{ "id": 4711, "status": "paid", "total": 129\.5 \}$/,
+      /^13 Dec 2026, 10:41:55 UTC\s*created\s*orders 4712\s*\{ "id": 4712, "status": "new", "total": 42 \}$/,
+      /^13 Dec 2026, 10:40:12 UTC\s*updated\s*orders 4698\s*changed: status, total\s*\{ "id": 4698, "status": "refunded", "total": 0 \}$/,
+    ])
+    await expect(box.getByText('The 5 newest of 100 kept.', { exact: true })).toBeVisible()
+  })
+
+  // Fails without: the earlier firings read from the last one shown, and the focus given to the first of them where the button stays.
+  test('"Show 20 more" brings twenty older ones, counts them in the foot and gives the focus to the first of them', async ({ page }) => {
+    const box = await shown(page, 'order-follow-up', RECORD)
+    const rows = recordedOf(box).getByRole('listitem')
+    await expect(rows).toHaveCount(5)
+    await box.getByRole('button', { name: 'Show 20 more', exact: true }).press('Enter')
+
+    await expect(rows).toHaveCount(25)
+    await expect(rows.nth(5)).toBeFocused()
+    await expect(box.getByText('The 25 newest of 100 kept.', { exact: true })).toBeVisible()
+    await expect(box.getByRole('button', { name: 'Show 20 more', exact: true })).toBeVisible()
+  })
+
+  // Fails without: the box of an event's trigger, and no list of what was recorded while the trigger is on.
+  test("an event's trigger that is on says that it starts runs, offers to stop it, and lists nothing recorded", async ({ page }) => {
+    const box = await shown(page, 'paid-thanks', EVENT)
+
+    await expect(box.getByText("A run starts when the application raises order-paid, once an open transaction is committed. Each run is queued and meets this flow's fences.", { exact: true })).toBeVisible()
+    await expect(box.getByRole('term')).toHaveText(['Event', 'Fields that may go'])
+    await expect(box.getByRole('definition')).toHaveText(['order-paid', "what the application's code answers for this event"])
+
+    const part = partOf(box)
+    await expect(part.getByText('On', { exact: true })).toBeVisible()
+    await expect(part.getByText('It starts a run for each event it listens to. Its runs are in the list of runs.', { exact: true })).toBeVisible()
+    await expect(part.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
+    await expect(box.getByText(/^What it would have started/)).toHaveCount(0)
+  })
+})
+
+test.describe('the canvas', () => {
+  test.use({ viewport: { width: 1920, height: 1080 } })
+
+  async function canvas(page: Page): Promise<void> {
+    await page.goto('/plexus/flows/order-follow-up/versions/1')
+    await expect(page.getByRole('region', { name: 'Node types' }).getByRole('button').first()).toBeVisible()
+    await expect(dashedOf(page)).toBeVisible()
+  }
+
+  /** The word and the link of the dashed box end before its padding: past its edge they are cut. */
+  async function dashedHolds(page: Page): Promise<void> {
+    await page.evaluate(() => document.fonts.ready)
+    const beyond = await dashedOf(page).evaluate((one) => {
+      const edge = one.getBoundingClientRect().right - parseFloat(getComputedStyle(one).paddingRight)
+
+      return [...one.querySelectorAll('span, a')].filter((inner) => inner.getBoundingClientRect().right > edge).map((inner) => `${inner.textContent}: ${inner.getBoundingClientRect().right - edge}`)
+    })
+    expect(beyond).toEqual([])
+  }
+
+  // Fails without: the two types in the palette, the card's line, the dashed box and the fields of the record in its form.
+  test("offers the two triggers, and says of a record's what it listens to, that it only watches and which fields may go", async ({ page }) => {
+    await canvas(page)
+    const types = page.getByRole('region', { name: 'Node types' })
+    const group = types.locator(':scope > div').filter({ has: page.getByRole('heading', { name: 'Start and end', level: 2 }) })
+    await expect(group.getByRole('button', { name: 'Record trigger', exact: true })).toHaveAccessibleDescription("A record's event starts a run")
+    await expect(group.getByRole('button', { name: 'Event trigger', exact: true })).toHaveAccessibleDescription('A Laravel event starts a run')
+
+    await expect(cardOf(page, 'trigger').getByText('orders: created, updated', { exact: true })).toBeVisible()
+    await expect(dashedOf(page)).toHaveText(/^orders: created, updated\s*Watching only\.\s*Set on the flow's page$/)
+    await dashedHolds(page)
+
+    await cardOf(page, 'trigger').click()
+    const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
+    await expect(panel.getByText('orders: created, updated. Watching only: it starts nothing until it is turned on.', { exact: true })).toBeVisible()
+    await expect(panel.getByRole('combobox', { name: 'Record', exact: true })).toHaveValue('orders')
+    for (const [event, ticked] of [['Created', true], ['Updated', true], ['Deleted', false]] as const) {
+      await expect(panel.getByRole('checkbox', { name: event, exact: true })).toBeChecked({ checked: ticked })
+    }
+    const fields = panel.getByRole('group', { name: 'Fields that may go', exact: true })
+    await expect(fields).toHaveText(/^Fields that may go\s*id, status, total\s*Read from your application's code and not changed here\. No other field of the record goes into a run\.$/)
+    await expect(fields.locator('input, select, textarea, button')).toHaveCount(0)
+  })
+
+  // Fails without: the canvas saying which version is drawn: version 1 would read as the trigger the flow listens with, and say that it watches now.
+  test('of a version that is not the active one says that it watches first, while the application gives other fields', async ({ page }) => {
+    const note = { words: 'The application now gives other fields of orders than this version was made with: email was added. The trigger watches until a new version is made, evaluated and turned on.', names: ['orders', 'email'] }
+    let active = 2
+    await changed(page, (listener, flow) => {
+      Object.assign(listener, { fixed: true, note, watched: null, watched_since: null, firings: [], more: false, kept: 0 })
+      flow.active_version.number = active
+    })
+    await canvas(page)
+    await expect(dashedOf(page)).toHaveText(/^orders: created, updated\s*Watches first\.\s*Set on the flow's page$/)
+    await dashedHolds(page)
+    await cardOf(page, 'trigger').click()
+    const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
+    await expect(panel.getByText('orders: created, updated. Not what the flow listens to now: once a version with this trigger is active, it watches until it is turned on, unless it was turned on before.', { exact: true })).toBeVisible()
+
+    // The same answer about the version that is active: it watches, and the note says why.
+    active = 1
+    await canvas(page)
+    await expect(dashedOf(page)).toHaveText(/^orders: created, updated\s*Watching only\.\s*Set on the flow's page$/)
+    await cardOf(page, 'trigger').click()
+    await expect(panel.getByText(`orders: created, updated. ${note.words}`, { exact: true })).toBeVisible()
+  })
+
+  // Fails without: the version's `trigger_on` handed to the line, and taken from it once the trigger is edited.
+  test('of a version whose activation turns its trigger on says that it is on at once, until the trigger is edited', async ({ page }) => {
+    await changed(page, (listener, flow) => {
+      listener.events = ['deleted']
+      flow.active_version.number = 2
+    })
+    await page.route(/\/plexus\/api\/versions\/\d+$/, async (route: Route) => {
+      const real = await route.fetch()
+      const body = (await real.json()) as { version: Row }
+      body.version.trigger_on = true
+      await route.fulfill({ response: real, json: body })
+    })
+    await canvas(page)
+    await expect(dashedOf(page)).toHaveText(/^orders: created, updated\s*On at once\.\s*Set on the flow's page$/)
+    await dashedHolds(page)
+    await page.screenshot({ path: 'test-results/listener/canvas-on-at-once.png', animations: 'disabled' })
+
+    await cardOf(page, 'trigger').click()
+    const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
+    await expect(panel.getByText("orders: created, updated. This version's trigger was turned on before: it starts runs as soon as the version is active.", { exact: true })).toBeVisible()
+
+    await panel.getByRole('checkbox', { name: 'Deleted', exact: true }).check()
+    await expect(dashedOf(page)).toHaveText(/^orders: created, updated, deleted\s*Watches first\.\s*Set on the flow's page$/)
+  })
+})
+
+// Fails without: the two kinds among those the list is filtered by, and the words of a start the chain's bound refused.
+test('the runs of an event are found by who triggered them, none by a record, and the refused one says that the chain reached its depth', async ({ page }) => {
+  await page.goto('/plexus/runs?triggered_by=event')
+  const rows = page.getByRole('region', { name: 'The runs' }).getByRole('row').filter({ has: page.getByRole('cell') })
+  await expect(rows).toHaveCount(3)
+  for (const [at, words] of (['Refused', 'Done', 'Done'] as const).entries()) {
+    await expect(rows.nth(at).getByText('Paid, thanks', { exact: false })).toBeVisible()
+    await expect(rows.nth(at).getByText(words, { exact: true })).toBeVisible()
+    await expect(rows.nth(at).getByRole('cell', { name: 'event', exact: true })).toBeVisible()
+  }
+  await expect(rows.nth(0).getByText('the chain of runs reached its depth', { exact: true })).toBeVisible()
+
+  await rows.nth(0).getByRole('link', { name: /^Run \d+$/ }).click()
+  await expect(page.getByRole('heading', { name: 'Refused: the chain of runs reached its depth (chain)' })).toBeVisible()
+  await expect(page.getByText('A chain of runs may be 5 deep here, and this run would be at depth 6. The bound is plexus.chain.max_depth.')).toBeVisible()
+  await expect(page.getByText(/by the event order-paid/)).toBeVisible()
+
+  await page.goto('/plexus/runs?triggered_by=record')
+  await expect(page.getByText('No runs match.', { exact: true })).toBeVisible()
+})
+
+/** The box and the page hold what they draw: nothing beyond an edge, nothing that scrolls, no element smaller than what is in it. */
+async function holds(page: Page, box: Locator): Promise<void> {
+  await page.evaluate(() => document.fonts.ready)
+  await fits(page, box)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  // An inline element has no box of its own to be cut by.
+  const cut = await box.evaluate((one) =>
+    [...one.querySelectorAll('*')]
+      .filter((inner) => inner.clientWidth > 1 && (inner.scrollWidth > inner.clientWidth + 1 || inner.scrollHeight > inner.clientHeight + 1))
+      .map((inner) => `${inner.tagName.toLowerCase()}: ${inner.textContent.trim().slice(0, 40)}`),
+  )
+  expect(cut).toEqual([])
+}
+
+for (const width of WIDTHS) {
+  // Fails without: the width of the box from which the two columns stand beside each other, and facts and fields that wrap below it.
+  test(`at ${width} px nothing is cut or scrolls sideways, and what was recorded stands ${width < TWO_FROM ? 'under' : 'beside'} the trigger`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    const box = await shown(page, 'order-follow-up', RECORD)
+    await holds(page, box)
+
+    const part = (await partOf(box).boundingBox())!
+    const heading = (await box.getByText('What it would have started, newest first', { exact: true }).boundingBox())!
+    const lead = (await box.getByText(/^A run starts when a record of /).boundingBox())!
+    if (width < TWO_FROM) {
+      expect(heading.y).toBeGreaterThanOrEqual(part.y + part.height)
+      expect(heading.x).toBeCloseTo(part.x, 0)
+    } else {
+      expect(heading.x).toBeGreaterThanOrEqual(part.x + part.width)
+      expect(heading.y).toBeCloseTo(lead.y, 0)
+    }
+
+    await page.screenshot({ path: `test-results/listener/page-${width}.png`, animations: 'disabled', fullPage: true })
+  })
+}
+
+// Fails without: a stored key and a stored value that break anywhere, beside the trigger and under it.
+for (const width of [375, 1280]) {
+  test(`at ${width} px a key of 191 letters and a value of 5,000 wrap where they stand`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    await changed(page, (listener) => {
+      const [first, second] = listener.firings as Row[]
+      Object.assign(first!, { subject: 'k'.repeat(191), changed: ['f'.repeat(64), 'g'.repeat(64)] })
+      Object.assign(second!, { fields: { id: 4713, note: 'v'.repeat(5000), ['n'.repeat(64)]: [{ 'deep': 'w'.repeat(300) }] } })
+    })
+    const box = await shown(page, 'order-follow-up', RECORD)
+    await expect(recordedOf(box).getByRole('listitem').nth(0)).toContainText(`orders ${'k'.repeat(191)}`)
+    await holds(page, box)
+    await page.screenshot({ path: `test-results/listener/long-${width}.png`, animations: 'disabled', fullPage: true })
+  })
+}

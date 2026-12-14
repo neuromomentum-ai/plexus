@@ -147,7 +147,7 @@ Plexus::settingsCheck(function (array $settings, Flow $flow): array {
 });
 ```
 
-Register a check once, in a service provider's `boot()`: every call adds one, and all are asked, in the order they were added, so a check registered twice runs twice. The check is asked whenever a flow's settings change and the package's own rules found nothing wrong with them: for a flow being made, settings that are neither null nor empty; for one that exists, settings that differ from the stored ones (the same settings written again, in another key order, are no change). That covers `plexus:settings`, the dashboard's writes (the fences' and the times'), an import that makes a flow and a host's own `$flow->update()` alike, so the console and a seeder cannot step around what the browser cannot. A write that goes around the `Flow` model (`DB::table()`, a query's `update()`) or saves without its events (`saveQuietly()`) asks no check, neither the package's rules nor the host's, and records no change. A flow made empty (the dashboard's "New flow") is not asked. Any sentence refuses the save by throwing `HostRefusedSettings`, a subclass of `InvalidSettings` whose `problems()` lists the sentences, and nothing is stored.
+Register a check once, in a service provider's `boot()`: every call adds one, and all are asked, in the order they were added, so a check registered twice runs twice. The check is asked whenever a flow's settings change and the package's own rules found nothing wrong with them: for a flow being made, settings that are neither null nor empty; for one that exists, settings that differ from the stored ones (the same settings written again, in another key order, are no change). That covers `plexus:settings`, the dashboard's writes (the fences, the times and a trigger's mode), an import that makes a flow and a host's own `$flow->update()` alike, so the console and a seeder cannot step around what the browser cannot. A write that goes around the `Flow` model (`DB::table()`, a query's `update()`) or saves without its events (`saveQuietly()`) asks no check, neither the package's rules nor the host's, and records no change. A flow made empty (the dashboard's "New flow") is not asked. Any sentence refuses the save by throwing `HostRefusedSettings`, a subclass of `InvalidSettings` whose `problems()` lists the sentences, and nothing is stored.
 
 What a check is given:
 
@@ -156,8 +156,8 @@ What a check is given:
 
 What a check should know:
 
-- It runs inside the save's transaction, and on the times' and the fences' writes while the flow's row is held for update: keep it quick, and make no call that waits on a network. An import's first ask, at its validation, is outside any transaction; only the ask at the flow's save is inside one.
-- A check that throws is not caught: its exception goes out of the save, and nothing is stored. A check that answers anything but an array of strings is an `\UnexpectedValueException` that says what it answered, and nothing is stored either. A check that refuses every save locks the flow's settings, its times and its fences too, in the browser and the console alike, until the check is changed.
+- It runs inside the save's transaction, and on the writes of the times, of the fences and of a trigger's mode while the flow's row is held for update: keep it quick, and make no call that waits on a network. An import's first ask, at its validation, is outside any transaction; only the ask at the flow's save is inside one.
+- A check that throws is not caught: its exception goes out of the save, and nothing is stored. A check that answers anything but an array of strings is an `\UnexpectedValueException` that says what it answered, and nothing is stored either. A check that refuses every save locks the flow's settings, its times, its fences and its trigger's mode too, in the browser and the console alike, until the check is changed.
 - The settings may hold `trigger`, the mode of the flow's trigger (see [Triggers](triggers.md#a-new-trigger-only-watches)), and the check is asked when that mode is set. A check that refuses keys it does not know would refuse the mode.
 - A time that is off may hold a `timezone` or a `cron` that this host cannot read (see [Schedules](schedules.md)), and `new DateTimeZone()` throws for such a timezone. A check that reads the times should skip those whose `on` is false, or catch what is thrown. Those that are on have kept the package's own rules by the time a check is asked.
 - An import that makes a flow asks the check twice: in its validation, before anything is written, and again at the flow's save, so that a check that lets the first through and refuses the second still stops the import. An import that does not make the flow stores no settings and asks nothing.
@@ -165,14 +165,14 @@ What a check should know:
 Where each path says it:
 
 - `plexus:settings` prints the sentences as it prints the package's own faults, and fails. `Flow::settingsProblems()` stays the package's rules alone.
-- The fences' save answers 422 `The application refused these fences.` and the times' save 422 `The application refused these times.`, each with `problems: {application: [...]}`; the dashboard shows the sentences above the form's fields, and the box of times says them after "The application refused these times." when a switch or a delete is refused.
+- The fences' save answers 422 `The application refused these fences.`, the times' save 422 `The application refused these times.` and the save of a trigger's mode 422 `The application refused this mode.`, each with `problems: {application: [...]}`; the dashboard shows the sentences above the form's fields, and the box of times says them after "The application refused these times." when a switch or a delete is refused. Those of a mode are said after "The application refused this mode.", in the question before a trigger is turned on or in the box.
 - An import, from the dashboard or `plexus:import`, adds the sentences to its own problems as `flow.settings: <sentence>`, and writes nothing.
 
 ### The settings' history
 
 Every change of a flow's settings saved through the `Flow` model is recorded in `plexus_settings_changes` (a write around it, such as `DB::table()`, a query's `update()` or `saveQuietly()`, records nothing): one row with the settings before (null for a flow just made) and after, when it was made, by whom and how. A save that writes the same settings records nothing. A row says `via`:
 
-- `dashboard`: a write of the dashboard that may save a flow (the times, the fences, "New flow" and an import). `actor` is the name `Plexus::actor()` gives (see [Who may open it](dashboard.md#who-may-open-it)), cut to at most 191 characters, or null when nobody is named.
+- `dashboard`: a write of the dashboard that may save a flow (the times, the trigger's mode, the fences, "New flow" and an import). `actor` is the name `Plexus::actor()` gives (see [Who may open it](dashboard.md#who-may-open-it)), cut to at most 191 characters, or null when nobody is named.
 - `console`: `plexus:settings` and `plexus:import`. `actor` is null.
 - `code`: everything else, such as a host's seeder, its own `update()`, a job or a test. `actor` is null.
 

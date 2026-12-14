@@ -228,7 +228,8 @@ test('Add a time: the form opens on its name, says what is typed in words and it
   await expect(status).toContainText('Every Monday at 08:00.')
   await expect(status).toContainText('Kept as')
   await expect(status).toContainText('0 8 * * 1')
-  await expect(status).toContainText(/Its next three: \w{3} \d{1,2} \w{3}, \w{3} \d{1,2} \w{3} and \w{3} \d{1,2} \w{3} \d{4}, each at 08:00\./)
+  // Three times that cross a year are each said with their year; cron.test.ts holds both sentences whole.
+  await expect(status).toContainText(/Its next three: .+ and .+ \d{4},(?: each at)? 08:00\./)
 
   await inputOf(dialog).fill('Summarise this week.')
   const readsBefore = now.reads

@@ -70,7 +70,7 @@ class VersionResourceTest extends TestCase
 
         $this->assertSame([
             'id', 'number', 'state', 'note', 'author', 'hash', 'created_at', 'passed_at', 'nodes',
-            'readable', 'problems', 'calls_model', 'components_changed', 'why_not_activatable', 'evaluation', 'evaluation_checked',
+            'readable', 'problems', 'calls_model', 'components_changed', 'why_not_activatable', 'trigger_on', 'evaluation', 'evaluation_checked',
             'latest_evaluation', 'documents', 'evaluations', 'evaluations_count',
         ], array_keys($summary));
         $this->assertSame($this->version->getKey(), $summary['id']);
@@ -88,6 +88,7 @@ class VersionResourceTest extends TestCase
         $this->assertTrue($summary['calls_model']);
         $this->assertFalse($summary['components_changed']);
         $this->assertSame('A version that calls a model needs a passed evaluation.', $summary['why_not_activatable']);
+        $this->assertFalse($summary['trigger_on']);
         $this->assertNull($summary['evaluation']);
         $this->assertFalse($summary['evaluation_checked']);
         $this->assertNull($summary['latest_evaluation']);

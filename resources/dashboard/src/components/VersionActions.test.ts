@@ -1,9 +1,17 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, type App } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import VersionActions from './VersionActions.vue'
 import { editsReason } from '../evaluations/evaluate'
 import type { VersionDetail } from '../types'
+
+// jsdom may lack the dialog's methods.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.setAttribute('open', '')
+}
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+  this.removeAttribute('open')
+}
 
 let app: App | null = null
 
@@ -20,6 +28,7 @@ function versionOf(over: Partial<VersionDetail> = {}): VersionDetail {
     number: 3,
     state: 'draft',
     readable: true,
+    passed_by: null,
     why_not_activatable: null,
     flow: { slug: 'support', name: 'Support', active_version: null },
     can: { change: true, export: true, edit: true, activate: true, evaluate: true },
@@ -66,6 +75,16 @@ async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayE
 }
 
 describe('VersionActions', () => {
+  // Fails without: the version read again reaching the dialog with its `trigger_on`; the dialog would not warn.
+  it('opens the activation dialog with the warning of a trigger that comes on at once', async () => {
+    const root = await mounted({ version: versionOf({ trigger_on: true }) })
+
+    ;[...root.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Activate')!.click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+
+    expect(document.querySelector('dialog')!.textContent).toContain("This version's trigger was turned on before")
+  })
+
   // Fails without: the version's actions drawn by a component of their own, as the canvas drew them.
   it('says what a save said in its status line, drawn and not only heard', async () => {
     const root = await mounted({ said: 'Version 3 was saved.' })

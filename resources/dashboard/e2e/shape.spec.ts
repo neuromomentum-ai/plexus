@@ -476,7 +476,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   const status = typesOf(page).getByRole('status')
   await expect(status).toBeAttached()
   await expect(status).toHaveText('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(13)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(15)
 
   await searchOf(page).fill('label')
   await expect(typesOf(page).getByRole('button')).toHaveCount(1)
@@ -489,7 +489,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   await expect(typesOf(page).getByRole('heading')).toHaveCount(0)
 
   await searchOf(page).fill('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(13)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(15)
   await expect(status).toHaveText('')
   expect(sent).toEqual([])
 })
@@ -502,10 +502,10 @@ test('a type\'s line is the description of its button', async ({ page }) => {
   await expect(typeOf(page, 'Webhook trigger')).toHaveAccessibleDescription('A call from another service starts a run')
 })
 
-test('"Start and end" names its types in order, and the two new triggers draw marks of their own', async ({ page }) => {
+test('"Start and end" names its types in order, and the schedule trigger and the webhook trigger draw marks of their own', async ({ page }) => {
   await opened(page)
   const group = typesOf(page).locator(':scope > div').filter({ has: page.getByRole('heading', { name: 'Start and end', level: 2 }) })
-  await expect(group.getByRole('button')).toHaveText([/^Chat trigger/, /^Manual trigger/, /^Schedule trigger/, /^Webhook trigger/, /^Output/])
+  await expect(group.getByRole('button')).toHaveText([/^Chat trigger/, /^Manual trigger/, /^Schedule trigger/, /^Webhook trigger/, /^Record trigger/, /^Event trigger/, /^Output/])
 
   for (const words of ['Schedule trigger', 'Webhook trigger']) {
     await expect(typeOf(page, words).locator('svg path[d^="M6.5 3.5L2 9"]')).toHaveCount(0)

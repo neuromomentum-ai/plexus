@@ -10,6 +10,15 @@ export interface TimesRead {
   stamp: string
 }
 
+/** What the answer of a write means: done, or stale, or else refused with the sentence to say. */
+export interface Outcome {
+  done: boolean
+  stale: boolean
+  /** A refusal that is not stale, after which the page is read again too. */
+  readAgain?: boolean
+  alert: string | null
+}
+
 interface TimesPage {
   /** The times of a flow as the page holds them; null when it does not know them, and then nothing is written. */
   timesOf: (slug: string) => TimesRead | null
@@ -20,56 +29,87 @@ interface TimesPage {
   ask: (words: AskWords, send: AskSend) => void
   /** How the page calls a time in what it says: by its name alone, or with its flow. */
   called?: (slug: string, name: string) => string
+  /** The flow whose page it is, where it is one flow's: what a write sent from another flow's page answers is not said. */
+  flow?: () => string
 }
 
 /**
  * The switch and the delete of a time: each saves its flow's whole list, with its stamp, as the page had it when the
- * button was pressed. Done or stale, the page reads again, `busy` until that read has ended, and nothing is written
- * meanwhile. Done says what was done; stale and a refused switch are `alert`.
+ * button was pressed. `writeAtOnce` and `writeAsked` do any other write of the page in the same order, one at a time.
  */
-export function useTimeChanges({ timesOf, reread, say, ask, called = (_, name) => name }: TimesPage) {
+export function useTimeChanges({ timesOf, reread, say, ask, called = (_, name) => name, flow }: TimesPage) {
   const writing = ref(false)
-  const settling = ref(false)
-  const busy = computed(() => writing.value || settling.value)
+  /** How many reads after a write are on their way. */
+  const settling = ref(0)
+  const busy = computed(() => writing.value || settling.value > 0)
   const alert = ref<string | null>(null)
 
-  /** Keeps the page busy over the read after a write, for the list before it is old. */
-  async function settle(read: () => Promise<unknown>): Promise<void> {
-    settling.value = true
+  /** Keeps the page busy over a read that follows a write or that a question waits for: what it holds until then is old. */
+  async function settle<T>(read: () => Promise<T>): Promise<T> {
+    settling.value++
 
     try {
-      await read()
+      return await read()
     } finally {
-      settling.value = false
+      settling.value--
     }
   }
 
-  /** Saves the list that `change` makes of what was read; `said` is what the page says once it is done. */
-  async function write(
-    slug: string,
-    read: TimesRead,
-    change: (list: Entry[]) => Entry[],
-    said: string,
-  ): Promise<{ done: boolean; stale: boolean; alert: string | null }> {
-    if (busy.value) {
-      return { done: false, stale: false, alert: null }
-    }
-
+  /**
+   * Done or stale, it answers once the page has read again. Any other refusal it answers at once: the read that one may
+   * ask for holds the page, not whoever waits for the answer.
+   */
+  async function write(save: () => Promise<Outcome>): Promise<Outcome> {
     writing.value = true
     alert.value = null
-    const outcome = await saveTimes(slug, change(read.entries), read.stamp)
+    const outcome = await save()
 
     writing.value = false
 
     if (outcome.done || outcome.stale) {
       await settle(reread)
+    } else if (outcome.readAgain) {
+      void settle(reread)
+    }
+
+    return outcome
+  }
+
+  /** A write made at the press, none while the page is busy: the page says `said` of it, or whatever refuses it is the alert. */
+  async function writeAtOnce(save: () => Promise<Outcome>, said: string): Promise<void> {
+    if (busy.value) {
+      return
+    }
+
+    const from = flow?.()
+    const outcome = await write(save)
+
+    if (flow?.() !== from) {
+      return
     }
 
     if (outcome.done) {
       say(said)
+    } else {
+      alert.value = outcome.alert
     }
+  }
 
-    return outcome
+  /**
+   * A write for a question to send, also while the page is read again after its last refusal. The page says `said` once
+   * the question has closed. Stale ends the question and is the alert; any other refusal is the question's to say.
+   */
+  function writeAsked(save: () => Promise<Outcome>, said: string): AskSend {
+    return async () => {
+      const from = flow?.()
+      const outcome = await write(save)
+
+      if (outcome.stale && flow?.() === from) {
+        alert.value = outcome.alert
+      }
+
+      return { done: outcome.done || outcome.stale, alert: outcome.alert, closed: outcome.done ? () => say(said) : undefined }
+    }
   }
 
   async function switchTime(slug: string, name: string): Promise<void> {
@@ -80,11 +120,7 @@ export function useTimeChanges({ timesOf, reread, say, ask, called = (_, name) =
       return
     }
 
-    const outcome = await write(slug, read, (list) => switched(list, name), saidOf(entry.on ? 'off' : 'on', called(slug, name)))
-
-    if (!outcome.done) {
-      alert.value = outcome.alert
-    }
+    await writeAtOnce(() => saveTimes(slug, switched(read.entries, name), read.stamp), saidOf(entry.on ? 'off' : 'on', called(slug, name)))
   }
 
   function deleteTime(slug: string, name: string): void {
@@ -97,17 +133,8 @@ export function useTimeChanges({ timesOf, reread, say, ask, called = (_, name) =
 
     const time = called(slug, name)
 
-    // A stale answer counts as finished for the question: the page says it, beside the times as they are now.
-    ask(deleteTimeWords(time), async () => {
-      const outcome = await write(slug, read, (list) => without(list, name), saidOf('deleted', time))
-
-      if (outcome.stale) {
-        alert.value = outcome.alert
-      }
-
-      return { done: outcome.done || outcome.stale, alert: outcome.alert }
-    })
+    ask(deleteTimeWords(time), writeAsked(() => saveTimes(slug, without(read.entries, name), read.stamp), saidOf('deleted', time)))
   }
 
-  return { writing, busy, alert, settle, switchTime, deleteTime }
+  return { writing, busy, alert, settle, writeAtOnce, writeAsked, switchTime, deleteTime }
 }

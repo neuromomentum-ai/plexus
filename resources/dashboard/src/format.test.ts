@@ -63,6 +63,13 @@ describe('date', () => {
   it('is empty for null', () => {
     expect(date(null)).toBe('')
   })
+
+  it('shows the seconds where asked, and not otherwise', () => {
+    // Fails without: the second argument of date().
+    expect(date('2026-12-13T10:42:31+00:00', true)).toBe('13 Dec 2026, 10:42:31 UTC')
+    expect(date('2026-12-13T10:42:31+00:00', false)).toBe('13 Dec 2026, 10:42 UTC')
+    expect(date(null, true)).toBe('')
+  })
 })
 
 describe('day', () => {
@@ -355,9 +362,9 @@ describe('clock', () => {
 describe('unattendedWords', () => {
   it('says how many unattended runs did not end well since the window\'s first day, as day() writes it', () => {
     // Fails without: unattendedWords() in format.ts.
-    expect(unattendedWords(1, '2026-12-02')).toBe('Since 2 Dec 2026, 1 run asked for by a schedule or a webhook did not end well.')
-    expect(unattendedWords(3, '2026-12-02')).toBe('Since 2 Dec 2026, 3 runs asked for by a schedule or a webhook did not end well.')
-    expect(unattendedWords(1000, '2026-12-02')).toBe('Since 2 Dec 2026, 1,000 runs asked for by a schedule or a webhook did not end well.')
+    expect(unattendedWords(1, '2026-12-02')).toBe('Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record or an event did not end well.')
+    expect(unattendedWords(3, '2026-12-02')).toBe('Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record or an event did not end well.')
+    expect(unattendedWords(1000, '2026-12-02')).toBe('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record or an event did not end well.')
   })
 })
 

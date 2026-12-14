@@ -139,6 +139,10 @@ function namesOf(source: string, context: OptionContext): string[] {
     case 'knowledge':
       // The version's own names as given, then the library's the version does not hold, as the registry lists them.
       return [...knowledge, ...(registry?.knowledge ?? []).map((base) => base.name).filter((name) => !knowledge.includes(name))]
+    case 'records':
+      return (registry?.records ?? []).map((record) => record.name)
+    case 'events':
+      return registry?.events ?? []
     case 'skills':
       // The library's and the version's own, each once, sorted as the registry sorts them.
       return [...new Set([...(registry?.skills.map((skill) => skill.name) ?? []), ...context.skills])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))

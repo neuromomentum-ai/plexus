@@ -1,4 +1,4 @@
-import type { Change, Fences } from '../types'
+import type { Change, Fences, FlowListener } from '../types'
 import { REASONS, type Reason } from './form'
 
 /** What the dashboard says of a flow's fences and of the changes of its settings, in words. */
@@ -304,6 +304,31 @@ function timeRows(was: unknown, became: unknown): Said[] | null {
   return rows
 }
 
+type Mode = FlowListener['mode']
+
+/** Each mode of a trigger: as it is, and as what was done. */
+const MODES: Record<Mode, { state: string; done: string }> = {
+  on: { state: 'on', done: 'turned on' },
+  off: { state: 'off', done: 'turned off' },
+  trial: { state: 'watching only', done: 'set to watch only' },
+}
+
+/** The setting of a trigger's mode: `listens` is the mark of the trigger it was given to. */
+const isTrigger = (value: unknown): value is { listens: string; mode: Mode } =>
+  isObject(value) && Object.keys(value).length === 2 && typeof value.listens === 'string' && typeof value.mode === 'string' && Object.keys(MODES).includes(value.mode)
+
+function triggerRows(was: unknown, became: unknown): Said[] | null {
+  if ((was !== null && !isTrigger(was)) || (became !== null && !isTrigger(became))) {
+    return null
+  }
+
+  const said = (trigger: { mode: Mode } | null): string => (trigger === null ? NONE : MODES[trigger.mode].state)
+  const another = was !== null && became !== null && was.listens !== became.listens ? ', for another trigger' : ''
+
+  // With no mode given the trigger watches only.
+  return [{ setting: 'Trigger', was: `${said(was)}${another}`, became: said(became), short: `the trigger, ${MODES[became?.mode ?? 'trial'].done}` }]
+}
+
 function rowsOf({ key, was, became }: Change['changes'][number], currency: string): Said[] {
   const said =
     key === 'limits'
@@ -318,14 +343,16 @@ function rowsOf({ key, was, became }: Change['changes'][number], currency: strin
               ? refusedRows(was, became)
               : key === 'schedules'
                 ? timeRows(was, became)
-                : null
+                : key === 'trigger'
+                  ? triggerRows(was, became)
+                  : null
 
   return said !== null && said.length > 0 ? said : [{ setting: key, was: json(was), became: json(became), short: `${key} changed` }]
 }
 
 /**
  * The change as a table of what each setting was and became, a row for each thing changed. What the words cannot tell (a key
- * that is not a fence or a time, or a value not of the shape the words are of) is a row of its JSON, before and after.
+ * that is not a fence, a time or the trigger, or a value not of the shape the words are of) is a row of its JSON, before and after.
  */
 export function changeRows(change: Change, currency = ''): ChangeRow[] {
   return change.changes.flatMap((one) => rowsOf(one, currency)).map(({ setting, was, became }) => ({ setting, was, became }))

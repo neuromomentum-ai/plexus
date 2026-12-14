@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { createApp, defineComponent, h, nextTick, ref, type Ref } from 'vue'
 import StartedBox from './StartedBox.vue'
+import { listenerOf } from '../listener/fixture'
 import { staleWords } from '../trigger'
 import type { FlowTrigger, ScheduleEntry } from '../types'
 
 const trigger: FlowTrigger = { kind: 'trigger.schedule', schedules: [], hooks: { address: null, off: null, tokens: [] }, asleep: [], queue: null, stamp: 'a' }
+/** The rows a page gives every box: none, but where a test gives its own. */
+const ROWS = { firings: [], moreKept: false, loadingFirings: false }
 const SENTENCE = /^What this box says was read at (\d\d:\d\d)\. Reading it again failed, so it may be out of date\.$/
 
 function draw(extra: Record<string, unknown>) {
   const root = document.createElement('div')
   const app = createApp({
-    render: () => h(StartedBox, { trigger, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...extra }),
+    render: () => h(StartedBox, { trigger, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS, ...extra }),
   })
   app.mount(root)
 
@@ -47,7 +50,7 @@ describe('StartedBox: a failed quiet read', () => {
     const failedAt = ref<Date | null>(new Date(2026, 11, 8, 9, 30))
     const root = document.createElement('div')
     const app = createApp({
-      render: () => h(StartedBox, { trigger, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, readAt: readAt.value, failedAt: failedAt.value }),
+      render: () => h(StartedBox, { trigger, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS, readAt: readAt.value, failedAt: failedAt.value }),
     })
     app.mount(root)
 
@@ -73,7 +76,7 @@ const morning = (change: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
 function drawTimes(schedules: ScheduleEntry[]) {
   const root = document.createElement('div')
   const app = createApp({
-    render: () => h(StartedBox, { trigger: { ...trigger, schedules }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null }),
+    render: () => h(StartedBox, { trigger: { ...trigger, schedules }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS }),
   })
   app.component(
     'RouterLink',
@@ -126,7 +129,7 @@ function drawAsleep(may: boolean, held: Partial<FlowTrigger> = {}, kind: string 
     render: () =>
       h(StartedBox, {
         trigger: { ...trigger, kind: kind as FlowTrigger['kind'], schedules: [morning()], hooks: { address: null, off: null, tokens: [token] }, asleep: [ASLEEP_TIME, ASLEEP_TOKEN], ...held },
-        active: 5, slug: 'decide', can: { run: false, trigger: may }, runNow: null,
+        active: 5, slug: 'decide', can: { run: false, trigger: may }, runNow: null, ...ROWS,
         onEdit: (name: string) => events.push(['edit', name]),
         onSwitch: (name: string) => events.push(['switch', name]),
         onRemove: (name: string) => events.push(['remove', name]),
@@ -281,7 +284,7 @@ describe('StartedBox: each time keeps its row', () => {
   function drawList(schedules: Ref<ScheduleEntry[]>) {
     const root = document.createElement('div')
     const app = createApp({
-      render: () => h(StartedBox, { trigger: { ...trigger, schedules: schedules.value }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null }),
+      render: () => h(StartedBox, { trigger: { ...trigger, schedules: schedules.value }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS }),
     })
     app.component(
       'RouterLink',
@@ -314,5 +317,140 @@ describe('StartedBox: each time keeps its row', () => {
     expect(root.querySelectorAll('li')).toHaveLength(2)
     expect(root.textContent).toContain('0 9-17 * * *')
     app.unmount()
+  })
+})
+
+const CANNOT = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
+const MAY_RUN = { can: { run: true, trigger: true }, runNow: { version: 4, calls_model: false, refusal: null, reason: null, spent: { amount: '0', currency: 'USD', day: null } } }
+
+describe('StartedBox: a flow a record starts', () => {
+  const listening = (held: Partial<FlowTrigger> = {}): FlowTrigger => ({ ...trigger, kind: 'trigger.record', listener: listenerOf(), ...held })
+  const part = (root: HTMLElement): HTMLElement => root.querySelector('[role="group"]')!
+
+  // Fails without: the listener's part under the heading and "Run now", above the times the version does not start.
+  it('draws its heading, "Run now", what it listens to, its mode and what is asleep, in this order', () => {
+    const { root, app } = draw({ ...MAY_RUN, trigger: listening({ asleep: [ASLEEP_TIME] }) })
+    const text = root.textContent ?? ''
+    const places = ["How this flow is started: by a record's event", 'Run now', 'A run starts when a record of orders', 'Watching only', ASLEEP_TIME].map((words) => text.indexOf(words))
+
+    expect(places).not.toContain(-1)
+    expect(places).toEqual([...places].sort((a, b) => a - b))
+    app.unmount()
+  })
+
+  // Fails without: a listener drawn only where the flow has one, and "Run now" beside either heading.
+  it('draws "Run now" as for a schedule, whose box has no listener', () => {
+    const schedule = draw({ ...MAY_RUN, trigger: { ...trigger, listener: null } })
+    const record = draw({ ...MAY_RUN, trigger: listening() })
+
+    expect(texts(schedule.root, 'button')).toEqual(['Run now', 'Add a time'])
+    expect(part(schedule.root)).toBeNull()
+    expect(texts(record.root, 'button')).toEqual(['Run now', 'Turn on', 'Turn off'])
+    schedule.app.unmount()
+    record.app.unmount()
+  })
+
+  // Fails without: the queue's sentence handed to the listener's part and kept from the box.
+  it("says the queue's sentence once, in the trigger's part", () => {
+    const { root, app } = draw({ trigger: listening({ queue: CANNOT }) })
+
+    expect(part(root).textContent).toContain(CANNOT)
+    expect(root.textContent?.split(CANNOT)).toHaveLength(2)
+    app.unmount()
+  })
+
+  // Fails without: the rows, whether more are kept and the two emits handed through.
+  it('hands the rows down, and the mode pressed and the wish for more up', async () => {
+    const events: unknown[] = []
+    const firings = listenerOf().firings.slice(0, 2)
+    const loadingFirings = ref(false)
+    const root = document.createElement('div')
+    const app = createApp({
+      render: () =>
+        h(StartedBox, {
+          trigger: listening(), active: 4, slug: 'decide', ...MAY_RUN, firings, moreKept: true, loadingFirings: loadingFirings.value,
+          onSetMode: (mode: string) => events.push(mode), onMoreFirings: () => events.push('more'),
+        }),
+    })
+    app.mount(root)
+    const more = [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Show 20 more')!
+
+    expect(root.querySelectorAll('li')).toHaveLength(2)
+    button(root, 'Turn off the trigger')!.click()
+    more.click()
+    loadingFirings.value = true
+    await nextTick()
+    more.click()
+    expect(events).toEqual(['off', 'more'])
+    app.unmount()
+  })
+
+  // Fails without: focusTrigger(), for the page that gives the focus back after its question.
+  it("gives the focus to the trigger's part when the page asks", () => {
+    const box = ref<InstanceType<typeof StartedBox> | null>(null)
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({ render: () => h(StartedBox, { ref: box, trigger: listening(), active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS }) })
+    app.mount(root)
+
+    box.value!.focusTrigger()
+    expect(document.activeElement).toBe(part(root))
+    app.unmount()
+    root.remove()
+  })
+
+  // Fails without: the alert's going while the focus stood on it; the focus would be lost to the body.
+  it("gives the focus to the trigger's part when the alert it stood on goes, and leaves it where it stood otherwise", async () => {
+    const alert = ref<string | null>(null)
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({ render: () => h(StartedBox, { trigger: listening(), active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS, alert: alert.value }) })
+    app.mount(root)
+    alert.value = 'The earlier ones could not be read.'
+    await nextTick()
+    await nextTick()
+    const alertBox = root.querySelector<HTMLElement>('[role="alert"]')!
+
+    expect(document.activeElement).toBe(alertBox)
+    alert.value = null
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(part(root))
+
+    alert.value = 'The trigger could not be set.'
+    await nextTick()
+    await nextTick()
+    const other = document.createElement('button')
+    root.append(other)
+    other.focus()
+    alert.value = null
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(other)
+    app.unmount()
+    root.remove()
+  })
+
+  // Fails without: the look at where the focus is once the alert has gone; the trigger of the flow left would take it from the heading of the page gone to.
+  it('leaves the focus with what took it as the alert went, as the heading does on the way to another flow', async () => {
+    const alert = ref<string | null>(null)
+    const heading = document.createElement('button')
+    const root = document.createElement('div')
+    document.body.append(heading, root)
+    const app = createApp({ render: () => h(StartedBox, { trigger: listening(), active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS, alert: alert.value }) })
+    app.mount(root)
+    alert.value = 'The trigger could not be set.'
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(root.querySelector('[role="alert"]'))
+
+    alert.value = null
+    void nextTick(() => heading.focus())
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(heading)
+    app.unmount()
+    root.remove()
+    heading.remove()
   })
 })

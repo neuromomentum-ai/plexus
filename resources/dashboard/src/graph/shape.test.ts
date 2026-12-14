@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphNode } from '../types'
-import { cardSize, drawable, edgeKey, handleId, handleOf, portOf, typeWords } from './shape'
+import { cardLine, cardSize, drawable, edgeKey, handleId, handleOf, portOf, typeWords } from './shape'
 
 function node(id: string, ports: string[] = ['out'], more: Partial<GraphNode> = {}): GraphNode {
   return { id, type: 'agent', known: true, trigger: false, calls_model: false, ports, config: {}, ...more }
@@ -29,6 +29,43 @@ describe('cardSize', () => {
     expect(cardSize(node('a', ['out'], { calls_model: true })).height).toBe(80)
     expect(cardSize(node('a', ['out'], { calls_model: false, config: { model: 'm' } })).height).toBe(80)
     expect(cardSize(node('a', ['out'], { calls_model: null, config: { model: 'm' } })).height).toBe(80)
+  })
+})
+
+describe('cardLine', () => {
+  const trigger = (type: string, config: Record<string, unknown>) => node('t', ['out'], { type, trigger: true, config })
+
+  // Fails without: a record trigger's card says nothing of the record and the events it listens to.
+  it('says the record and its events on a record trigger, and the record alone when no event is ticked', () => {
+    expect(cardLine(trigger('trigger.record', { record: 'orders', on: ['created', 'updated'] }))).toBe('orders: created, updated')
+    expect(cardLine(trigger('trigger.record', { record: 'orders', on: [] }))).toBe('orders')
+    expect(cardLine(trigger('trigger.record', { record: 'orders' }))).toBe('orders')
+  })
+
+  // Fails without: a trigger with nothing chosen draws no line, so its card does not say it is not set.
+  it('says Not set for a record or an event trigger that names nothing', () => {
+    expect(cardLine(trigger('trigger.record', { on: ['created'] }))).toBe('Not set')
+    expect(cardLine(trigger('trigger.record', { record: '' }))).toBe('Not set')
+    expect(cardLine(trigger('trigger.event', {}))).toBe('Not set')
+    expect(cardLine(trigger('trigger.event', { event: 4 }))).toBe('Not set')
+  })
+
+  // Fails without: an event trigger's card does not name its event.
+  it("says an event trigger's event", () => {
+    expect(cardLine(trigger('trigger.event', { event: 'order-paid' }))).toBe('order-paid')
+  })
+
+  // Fails without: a type not registered here loses its line to the trigger's, or another type gains one.
+  it('keeps "not registered here" first and the other types as they were', () => {
+    expect(cardLine(node('t', ['out'], { type: 'trigger.record', known: false, trigger: null, calls_model: null, config: { record: 'orders' } }))).toBe('not registered here')
+    expect(cardLine(trigger('trigger.webhook', { record: 'orders' }))).toBeNull()
+    expect(cardLine(node('a', ['out'], { calls_model: true, config: { model: 'm' } }))).toBe('m')
+  })
+
+  // Fails without: a trigger's line is drawn but its card is not made taller, so the ports run into the card's edge.
+  it('makes the card of a trigger with a line one line taller', () => {
+    expect(cardSize(trigger('trigger.record', { record: 'orders', on: ['created'] })).height).toBe(104)
+    expect(cardSize(trigger('trigger.event', {})).height).toBe(104)
   })
 })
 

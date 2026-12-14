@@ -2,9 +2,10 @@ import { ref, type Ref } from 'vue'
 import { overruledWords, standsWords } from '../evaluation'
 import { VERSION_STATE } from '../evaluations/names'
 import { day } from '../format'
+import { sameConfig } from '../graph/edit'
 import { pageWordsOf } from '../graph/words'
 import { focusHeading } from '../navigation'
-import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
+import type { ActivatedVersion, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
 
 const FAILED = 'The version could not be activated.'
@@ -71,6 +72,21 @@ export function documentsParagraph(version: { number: number; documents?: Docume
   return sentences.length === 0 ? null : `${sentences.join(' ')} ${wouldAnswerWords(version.number)}`
 }
 
+/** What the dialog says when activating the version turns its trigger on at once; null otherwise. */
+export function triggerOnParagraph(version: { trigger_on?: boolean }): string | null {
+  return version.trigger_on === true ? "This version's trigger was turned on before: it starts runs as soon as the version is active." : null
+}
+
+/**
+ * The same sentence for the line beside a node of the canvas: for the trigger as the version stores it, by whatever id.
+ * Null once its type or its settings are edited, since `trigger_on` says nothing of the trigger they make.
+ */
+export function triggerOnLine(version: Pick<VersionDetail, 'trigger_on' | 'graph'> | null, node: Pick<GraphNode, 'type' | 'config'>): string | null {
+  const stored = version?.graph.nodes.some((one) => one.type === node.type && sameConfig(one.config, node.config)) === true
+
+  return version !== null && stored ? triggerOnParagraph(version) : null
+}
+
 /** What the page says once a version is active: the fact, then each note the server added. */
 export function activatedWords(number: number, notes: string[]): string {
   return [`Version ${number} is active.`, ...notes].join(' ')
@@ -117,7 +133,7 @@ export function refusalLines(status: number, body: unknown): string[] {
 
 /** What the page read again says of the version pressed; null when the page has nothing to show (its list is gone). */
 export interface ActivateRead {
-  version: { id: number; number: number; state: string; passed_by: PassedBy | null; documents?: DocumentsAgainst } | null
+  version: { id: number; number: number; state: string; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean } | null
   may: boolean
   why: string | null
   flow: string

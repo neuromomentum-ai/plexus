@@ -29,12 +29,12 @@ export const saidOf = (kind: 'on' | 'off' | 'deleted', name: string): string => 
 
 const STALE = 'The times of this flow had been changed since the page read them. They are read again as they are now: nothing was changed.'
 const FAILED = 'The times could not be saved.'
-const SESSION_ENDED = 'Your session has ended: reload the page to save.'
+export const SESSION_ENDED = 'Your session has ended: reload the page to save.'
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Every sentence of a 422's problems, in the order the server gave them. */
-function problemLines(problems: unknown): string[] {
+export function problemLines(problems: unknown): string[] {
   if (typeof problems === 'string') {
     return problems === '' ? [] : [problems]
   }

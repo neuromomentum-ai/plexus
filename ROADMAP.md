@@ -8,11 +8,9 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.5.1: Conditions on a trigger
+### v0.5.2: Every trigger on one page
 
-- **Conditions.** A trigger starts a run only when a field you name has changed, or holds a value you set.
-- **Coalescing.** Several events of one record within a time you set make one run.
-- **Examples.** A third example flow is planned, which drafts a digest of the morning's news and waits for a person's yes. A console command is planned to bring in every example at once.
+- **A Triggers page** in the dashboard. For each flow that starts by a trigger it shows what the trigger listens to, whether it is on, when it last started a run, and how many runs it started and how many were refused in the last 24 hours.
 
 ## Next
 
@@ -25,10 +23,6 @@ Two of the versions below add a trigger: the end of another flow's run, in v0.5.
 - a new trigger only watches until a person turns it on;
 - a flow cannot set itself off without end;
 - an evaluation starts no run of another flow.
-
-### v0.5.2: Every trigger on one page
-
-- **A Triggers page** in the dashboard. For each flow that starts by a trigger it shows what the trigger listens to, whether it is on, when it last started a run, and how many runs it started and how many were refused in the last 24 hours.
 
 ### v0.5.3: Chains
 

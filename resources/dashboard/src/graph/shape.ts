@@ -28,12 +28,38 @@ export function modelOf(node: Pick<GraphNode, 'calls_model' | 'config'>): string
   return node.calls_model === true && typeof model === 'string' ? model : null
 }
 
-/** What the line under a card's header says, if it has one. */
-export function cardLine(node: Pick<GraphNode, 'known' | 'calls_model' | 'config'>): string | null {
-  return node.known ? modelOf(node) : 'not registered here'
+/** What stands in the place of a source that a trigger node does not name. */
+export const NOT_SET = 'Not set'
+
+/** What a record trigger or an event trigger listens to: its source, null where none is named, and a record's events, none without a record. Null for any other type. */
+export function listensTo(type: string, config: GraphNode['config']): { source: string | null; events: string[] } | null {
+  if (type !== 'trigger.record' && type !== 'trigger.event') {
+    return null
+  }
+
+  const stored = type === 'trigger.record' ? config.record : config.event
+  const source = typeof stored === 'string' && stored !== '' ? stored : null
+  const events = type === 'trigger.record' && source !== null && Array.isArray(config.on) ? config.on.filter((name): name is string => typeof name === 'string') : []
+
+  return { source, events }
 }
 
-export function cardSize(node: Pick<GraphNode, 'known' | 'ports' | 'calls_model' | 'config'>): { width: number; height: number } {
+function triggerLine(type: string, config: GraphNode['config']): string | null {
+  const heard = listensTo(type, config)
+
+  if (heard === null) {
+    return null
+  }
+
+  return heard.events.length === 0 ? (heard.source ?? NOT_SET) : `${heard.source}: ${heard.events.join(', ')}`
+}
+
+/** What the line under a card's header says, if it has one. */
+export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' | 'config'>): string | null {
+  return node.known ? (modelOf(node) ?? triggerLine(node.type, node.config)) : 'not registered here'
+}
+
+export function cardSize(node: Pick<GraphNode, 'type' | 'known' | 'ports' | 'calls_model' | 'config'>): { width: number; height: number } {
   return {
     width: CARD_WIDTH,
     height: CARD_BASE + (cardLine(node) === null ? 0 : CARD_LINE) + Math.max(1, node.ports.length) * CARD_PORT_ROW,

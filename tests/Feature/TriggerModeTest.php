@@ -214,6 +214,86 @@ class TriggerModeTest extends TestCase
         $this->assertSame([null, 'trial'], $this->modes($flow));
     }
 
+    /** @return array{Flow, Version} a flow whose active version listens otherwise, and the one whose trigger was on */
+    private function givenWay(?string $mode = 'on'): array
+    {
+        $flow = $this->listening(mode: $mode);
+        $first = $flow->activeVersion;
+        $this->draftAnother($flow, ['deleted'])->activate();
+
+        return [$flow->fresh(), $first->fresh()];
+    }
+
+    // Fails without: Mode::comesOn(), on for a trigger that was given `on` and gave way to another
+    public function test_an_earlier_version_whose_trigger_was_on_comes_on_at_its_activation(): void
+    {
+        [$flow, $first] = $this->givenWay();
+
+        $this->assertTrue(Mode::comesOn($flow, $first, $this->registry()));
+        $first->activate();
+        $this->assertSame(['on', 'on'], $this->modes($flow));
+        $flow->fresh()->forceFill(['active_version_id' => null])->save();
+        $this->assertTrue(Mode::comesOn($flow->fresh(), $first->fresh(), $this->registry()));
+    }
+
+    // Fails without: the active version's mark compared in comesOn(), for a trigger that is on already
+    public function test_a_version_with_the_trigger_that_is_on_already_does_not_come_on(): void
+    {
+        $flow = $this->listening();
+        $next = $this->draftAnother($flow);
+
+        $this->assertFalse(Mode::comesOn($flow->fresh(), $next, $this->registry()));
+        $this->assertFalse(Mode::comesOn($flow->fresh(), $flow->activeVersion, $this->registry()));
+    }
+
+    // Fails without: Mode::of() asked by comesOn(), which reads off, trial, none and a source that differs
+    public function test_a_version_whose_trigger_would_not_be_on_does_not_come_on(): void
+    {
+        foreach (['off', 'trial', null] as $mode) {
+            [$flow, $first] = $this->givenWay($mode);
+            $this->assertFalse(Mode::comesOn($flow, $first, $this->registry()), (string) $mode);
+            $flow->delete();
+        }
+
+        [$flow, $first] = $this->givenWay();
+        $this->assertFalse(Mode::comesOn($flow, $flow->activeVersion, $this->registry()));
+        $this->otherFields();
+        $this->assertFalse(Mode::comesOn($flow, $first, $this->registry()));
+    }
+
+    // Fails without: comesOn() answering for the active version by its id, before the migration and that version are read
+    public function test_that_the_active_version_does_not_come_on_is_told_with_no_statement(): void
+    {
+        $flow = $this->listening()->fresh();
+        $active = Version::query()->find($flow->active_version_id);
+        $sent = 0;
+        DB::listen(function () use (&$sent) {
+            $sent++;
+        });
+
+        $this->assertFalse(Mode::comesOn($flow, $active, $this->registry()));
+        $this->assertSame(0, $sent);
+    }
+
+    // Fails without: Listener::migrated() asked by comesOn()
+    public function test_without_the_migration_no_version_comes_on(): void
+    {
+        [$flow, $first] = $this->givenWay();
+
+        $this->assertFalse($this->withoutChainMigration(fn () => Mode::comesOn($flow, $first, $this->registry())));
+    }
+
+    // Fails without: plexus:activate asking comesOn() before it activates
+    public function test_the_activating_command_says_that_the_trigger_is_on_where_it_comes_on(): void
+    {
+        $this->givenWay();
+        $said = 'Its trigger is on: it starts runs from now on.';
+
+        $this->artisan('plexus:activate', ['flow' => 'follow-up', 'version' => 1])->expectsOutput($said)->assertExitCode(0);
+        $this->artisan('plexus:activate', ['flow' => 'follow-up', 'version' => 1])->doesntExpectOutput($said)->assertExitCode(0);
+        $this->artisan('plexus:activate', ['flow' => 'follow-up', 'version' => 2])->doesntExpectOutput($said)->assertExitCode(0);
+    }
+
     /** @return array<string, array{?string, string}> the mode given, and the one read while the source differs */
     public static function modesWhileTheSourceDiffers(): array
     {

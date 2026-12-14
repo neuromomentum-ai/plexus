@@ -3,6 +3,8 @@
 namespace NeuroMomentum\Plexus\Triggers;
 
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 
 /** What a flow's trigger does at a firing: a setting of the flow that counts only for the trigger it was given to. */
@@ -38,6 +40,21 @@ final class Mode
         $given = self::given($flow, $trigger) ?? self::TRIAL;
 
         return $given === self::ON && $trigger->differs($registry) ? self::TRIAL : $given;
+    }
+
+    /**
+     * Whether making $version the flow's active one turns its trigger on: it would be on, and the version active until
+     * then has not the same trigger. A migration that has not run turns none on.
+     */
+    public static function comesOn(Flow $flow, Version $version, Registry $registry): bool
+    {
+        $trigger = (int) $flow->active_version_id === (int) $version->getKey() ? null : Trigger::of($version);
+        if ($trigger === null || self::of($flow, $trigger, $registry) !== self::ON || ! Listener::migrated()) {
+            return false;
+        }
+        $active = $flow->loadMissing('activeVersion')->activeVersion;
+
+        return $active === null || Trigger::of($active)?->mark() !== $trigger->mark();
     }
 
     /** Why this mode cannot be set, or null. Only `on` while the source differs is refused, with FIXED. */

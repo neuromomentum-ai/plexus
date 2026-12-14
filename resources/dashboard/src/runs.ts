@@ -34,13 +34,21 @@ export function askedBy(triggeredBy: string, caller: string | null): string {
   }
 
   const name = caller === null ? '' : caller.slice(caller.indexOf(':') + 1)
-  const prefix = triggeredBy === STARTED_BY.schedule ? 'schedule:' : triggeredBy === STARTED_BY.webhook ? 'hook:' : null
+  const prefixes: Record<string, string> = { [STARTED_BY.schedule]: 'schedule:', [STARTED_BY.webhook]: 'hook:', [STARTED_BY.record]: 'record:', [STARTED_BY.event]: 'event:' }
+  const prefix = prefixes[triggeredBy]
 
-  if (prefix === null || caller === null || !caller.startsWith(prefix) || name === '') {
+  if (prefix === undefined || caller === null || !caller.startsWith(prefix) || name === '') {
     return ''
   }
 
-  return triggeredBy === STARTED_BY.schedule ? `by the schedule ${name}` : `by a call with the token ${name}`
+  const sentences: Record<string, string> = {
+    [STARTED_BY.schedule]: `by the schedule ${name}`,
+    [STARTED_BY.webhook]: `by a call with the token ${name}`,
+    [STARTED_BY.record]: `by an event of the record ${name}`,
+    [STARTED_BY.event]: `by the event ${name}`,
+  }
+
+  return sentences[triggeredBy]!
 }
 
 type Asked = { queued_at: string | null; triggered_by: string; caller: string | null }

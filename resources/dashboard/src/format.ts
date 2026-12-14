@@ -67,8 +67,8 @@ const two = (n: number) => String(n).padStart(2, '0')
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-/** An instant in UTC whatever the browser's zone, so two readers see the same words. */
-export function date(iso: string | null): string {
+/** An instant in UTC whatever the browser's zone, so two readers see the same words; with `seconds`, down to the second. */
+export function date(iso: string | null, seconds = false): string {
   if (iso === null) {
     return ''
   }
@@ -79,7 +79,7 @@ export function date(iso: string | null): string {
     return ''
   }
 
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${two(at.getUTCHours())}:${two(at.getUTCMinutes())} UTC`
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${two(at.getUTCHours())}:${two(at.getUTCMinutes())}${seconds ? `:${two(at.getUTCSeconds())}` : ''} UTC`
 }
 
 /** An instant in UTC, short, as a box and a list's line say it: "13 Dec, 14:20"; with `comma` false, after a name and its comma, "11 Dec 09:12". Empty for no instant. */
@@ -144,9 +144,9 @@ export function count(n: number, one: string, many: string): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 }
 
-/** The flow card's sign: how many runs a schedule or a webhook asked for did not end well since the window's first day. */
+/** The flow card's sign: how many runs a schedule, a webhook, a record or an event asked for did not end well since the window's first day. */
 export function unattendedWords(n: number, since: string): string {
-  return `Since ${day(since)}, ${count(n, 'run', 'runs')} asked for by a schedule or a webhook did not end well.`
+  return `Since ${day(since)}, ${count(n, 'run', 'runs')} asked for by a schedule, a webhook, a record or an event did not end well.`
 }
 
 /** The number of a price, for a column headed USD: the unit is said once, in the heading. */

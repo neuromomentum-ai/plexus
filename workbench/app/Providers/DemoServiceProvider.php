@@ -9,6 +9,8 @@ use Illuminate\Support\ServiceProvider;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Plexus;
 use Workbench\App\DemoCaller;
+use Workbench\App\DemoOrder;
+use Workbench\App\DemoOrderPaid;
 use Workbench\App\SendMessageTool;
 
 /**
@@ -101,11 +103,21 @@ class DemoServiceProvider extends ServiceProvider
         // demo's Caller for the model `demo-agent`; every other model answers from the spec alone.
         $this->app->make(Plexus::class)->tool('send_message', SendMessageTool::class);
 
+        self::sources($this->app->make(Plexus::class));
+        $this->loadMigrationsFrom(dirname(__DIR__, 2).'/database/migrations');
+
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
 
         foreach (['changePlexus', 'editPlexus', 'exportPlexus', 'overrulePlexusJudge', 'activatePlexus', 'evaluatePlexus', 'runPlexus', 'triggerPlexus', 'fencePlexus', 'casePlexus', 'configurePlexus', 'approvePlexus'] as $ability) {
             Gate::define($ability, fn (?Authenticatable $user) => ! request()->hasHeader(self::VIEWER)
                 && ! (in_array($ability, self::NOT_ARRANGING, true) && request()->hasHeader(self::ARRANGER)));
         }
+    }
+
+    /** Names what a flow of the demo may start at. The seeder calls it too, for a test that seeds without this provider. */
+    public static function sources(Plexus $plexus): void
+    {
+        $plexus->record('orders', DemoOrder::class, fields: ['id', 'status', 'total']);
+        $plexus->event('order-paid', DemoOrderPaid::class, fn (DemoOrderPaid $event) => ['order' => $event->order, 'total' => $event->total], version: '1');
     }
 }

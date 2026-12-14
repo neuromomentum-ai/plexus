@@ -90,6 +90,11 @@ export interface VersionSummary {
   components_changed: boolean | null
   /** Why the version may not be made the active one, as stored; null when it may, or is the active one. */
   why_not_activatable: string | null
+  /**
+   * True only where activating this version turns its trigger on: it starts at a record or an event, its trigger was set
+   * on, its source does not differ, and the active version has not the same trigger. False otherwise; absent from an older server.
+   */
+  trigger_on?: boolean
   evaluation: EvaluationSummary | null
   /** False when the flow's cases cannot be read here, so the evaluation was not checked against them. */
   evaluation_checked: boolean
@@ -160,7 +165,7 @@ export interface FlowSummary {
   last_evaluated: { version: { id: number; number: number }; evaluation: EvaluationSummary } | null
 }
 
-/** A flow as the list has it: the summary and the runs a schedule or a webhook asked for that did not end well in the window. */
+/** A flow as the list has it: the summary and the runs a schedule, a webhook, a record or an event asked for that did not end well in the window. */
 export interface ListedFlow extends FlowSummary {
   unattended_unwell: number
 }
@@ -616,7 +621,7 @@ export interface VersionDetail extends ListedVersion {
 }
 
 /** The names a choice or a list of names may draw from. */
-export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills'
+export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills' | 'records' | 'events'
 
 /** One setting of a node type, as `Node::form()` describes it. */
 export interface Field {
@@ -663,6 +668,15 @@ export interface Registry {
   knowledge?: RegistryBase[]
   /** The efforts each model that takes one allows, as the catalog names them; absent from an older answer. */
   model_efforts?: ModelEffort[]
+  /** The records the application registered, each with the fields that may go into a run; absent from an older answer. */
+  records?: RegistryRecord[]
+  /** The events the application registered; absent from an older answer. */
+  events?: string[]
+}
+
+export interface RegistryRecord {
+  name: string
+  fields: string[]
 }
 
 export interface ToolDetail {
@@ -913,6 +927,34 @@ export interface ListedToken {
   last_used_at: string | null
 }
 
+/** One firing a trigger kept while it only watched: when, which event, for which record, and what would have gone into the run. */
+export interface KeptFiring {
+  id: number
+  at: string | null
+  event: string | null
+  subject: string | null
+  changed: string[]
+  fields: Record<string, unknown>
+}
+
+/** What a record's or an event's trigger listens to, its mode, and what it recorded while it watched; `watched` and `watched_since` are null while `fixed`. */
+export interface FlowListener {
+  kind: 'record' | 'event'
+  source: string
+  events: string[]
+  fields: string[] | null
+  mode: 'on' | 'off' | 'trial'
+  given: 'on' | 'off' | 'trial' | null
+  note: { words: string; names: string[] } | null
+  fixed: boolean
+  watched: number | null
+  watched_since: string | null
+  firings: KeptFiring[]
+  more: boolean
+  kept: number
+  stamp: string
+}
+
 /** How a flow is started, as `GET flows/{slug}` answers it. `kind` is the type of the active version's trigger, null with none or when it cannot be read here. */
 export interface FlowTrigger {
   kind: string | null
@@ -920,6 +962,7 @@ export interface FlowTrigger {
   hooks: { address: string | null; off: string | null; tokens: ListedToken[] }
   asleep: string[]
   queue: string | null
+  listener?: FlowListener | null
   /** A hash of the stored times: a save of the list is made from the one the page read. */
   stamp: string
 }

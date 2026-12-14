@@ -30,6 +30,7 @@ use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
 use NeuroMomentum\Plexus\Tests\Support\ReadsStoredJson;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Fired;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
@@ -554,7 +555,7 @@ class FiringTest extends TestCase
         $this->assertStringContainsString('insert into "it" ("input") values (?)', $reported->getMessage());
     }
 
-    // Fails without: #[\SensitiveParameter] on the input of ask() and of refuse()
+    // Fails without: #[\SensitiveParameter] on the input of ask() and of refuse(), and on what Firings is handed
     public function test_a_fault_reported_while_a_run_is_asked_for_holds_no_field_in_its_trace(): void
     {
         Exceptions::fake();
@@ -582,8 +583,8 @@ class FiringTest extends TestCase
         foreach (Exceptions::reported() as $reported) {
             // Plexus's own calls: what the application called its model with is in the trace of its own save.
             $calls = array_filter($reported->getTrace(), fn (array $call) => str_starts_with($call['class'] ?? '', 'NeuroMomentum\\Plexus\\') && ! str_contains($call['class'], '\\Tests\\'));
-            $arrays = array_filter(array_merge(...array_column($calls, 'args')), is_array(...));
-            $this->assertStringNotContainsString('SECRET-4711', json_encode($arrays, JSON_PARTIAL_OUTPUT_ON_ERROR));
+            $given = array_filter(array_merge(...array_column($calls, 'args')), fn (mixed $value) => is_array($value) || $value instanceof Fired);
+            $this->assertStringNotContainsString('SECRET-4711', json_encode(array_values($given), JSON_THROW_ON_ERROR | JSON_PARTIAL_OUTPUT_ON_ERROR));
         }
     }
 

@@ -51,9 +51,9 @@ const queueRefused = (read: Read): void => {
 }
 
 /** `morning` with a last run, and not missed: its hour may have come since the seed, and the demo starts no time. */
-const withRun = (read: Read): void => {
+const withRun = (read: Read, id = 2061): void => {
   const morning = read.flows.find((flow) => flow.slug === 'daily-news')!.schedules.find((time) => time.name === 'morning')!
-  Object.assign(morning, { missed: null, last: { id: 2061, status: 'done', failure: null, expired: false, at: '2026-12-12T07:00:00+02:00', cost_usd: '0.06', called_model: true } })
+  Object.assign(morning, { missed: null, last: { id, status: 'done', failure: null, expired: false, at: '2026-12-12T07:00:00+02:00', cost_usd: '0.06', called_model: true } })
 }
 
 async function scan(page: Page): Promise<void> {
@@ -447,9 +447,10 @@ for (const width of [TABLE_FROM - 1, BUTTONS_FROM]) {
 test("the minute's read closes the menu of a row that it moves, with the focus on the row's button, and of one that it takes away", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 1040 })
   await page.clock.install()
+  let run = 2061
   let change: (read: Read) => void = () => {}
   await changed(page, (read) => {
-    withRun(read)
+    withRun(read, run)
     change(read)
   })
   await page.goto('/plexus/schedules')
@@ -458,7 +459,11 @@ test("the minute's read closes the menu of a row that it moves, with the focus o
 
   await button.click()
   await expect(menu).toHaveCount(1)
+  // The read is seen on the page before the clock runs on: a clock run over a read in flight ends it at its limit, and
+  // the line that says so moves every row.
+  run = 2062
   await page.clock.runFor(61_000)
+  await expect(table(page).getByRole('link', { name: 'Run 2062', exact: true })).toBeVisible()
   await expect(menu).toHaveCount(1)
 
   change = (read) => read.flows.forEach((flow) => flow.schedules.forEach((time) => {

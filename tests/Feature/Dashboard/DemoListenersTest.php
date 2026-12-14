@@ -1,0 +1,140 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
+use NeuroMomentum\Plexus\Models\Firing;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\TestCase;
+use Workbench\App\DemoOrder;
+use Workbench\App\DemoOrderPaid;
+use Workbench\App\Providers\DemoServiceProvider;
+use Workbench\Database\Seeders\DemoSeeder;
+
+/** The demo's flows that start at a record and at an event: what resources/dashboard/e2e/listener.spec.ts and listener-setting.spec.ts stand on. */
+class DemoListenersTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function defineEnvironment($app)
+    {
+        parent::defineEnvironment($app);
+        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->app->register(DemoServiceProvider::class);
+        $this->seed(DemoSeeder::class);
+        // The served demo plays its runs on a worker's queue; Testbench's own plays them where they are asked for.
+        config(['plexus.queue.connection' => 'database']);
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+    }
+
+    // Fails without: the flow of a record's trigger in trial, its counter and the hundred firings it kept, all of the watch under way.
+    public function test_the_flow_at_a_record_watches_with_its_count_and_a_hundred_kept(): void
+    {
+        $trigger = $this->getJson('/plexus/api/flows/order-follow-up')->assertOk()->json('trigger');
+
+        $this->assertNull($trigger['queue']);
+        $this->assertSame(
+            ['record', 'orders', ['created', 'updated'], ['id', 'status', 'total'], 'trial', null, null, false, 4012, '2026-12-09T14:20:00+00:00', true, 100],
+            array_map(fn (string $key) => $trigger['listener'][$key], ['kind', 'source', 'events', 'fields', 'mode', 'given', 'note', 'fixed', 'watched', 'watched_since', 'more', 'kept']),
+        );
+        $this->assertSameStored(
+            [
+                ['2026-12-13T10:42:31+00:00', 'updated', '4713', ['total'], ['id' => 4713, 'status' => 'new', 'total' => 58]],
+                ['2026-12-13T10:42:19+00:00', 'created', '4713', [], ['id' => 4713, 'status' => 'new', 'total' => 0]],
+                ['2026-12-13T10:42:07+00:00', 'updated', '4711', ['status'], ['id' => 4711, 'status' => 'paid', 'total' => 129.5]],
+                ['2026-12-13T10:41:55+00:00', 'created', '4712', [], ['id' => 4712, 'status' => 'new', 'total' => 42]],
+                ['2026-12-13T10:40:12+00:00', 'updated', '4698', ['status', 'total'], ['id' => 4698, 'status' => 'refunded', 'total' => 0]],
+            ],
+            array_map(fn (array $firing) => [$firing['at'], $firing['event'], $firing['subject'], $firing['changed'], $firing['fields']], $trigger['listener']['firings']),
+        );
+    }
+
+    // Fails without: the older firings kept in the order they happened, each field in `changed` one the order had another value of before.
+    public function test_each_firing_kept_is_a_thing_that_could_have_happened_to_its_order(): void
+    {
+        $orders = $expected = $kept = [];
+        foreach (Firing::query()->orderBy('id')->get() as $firing) {
+            $fields = $firing->input['fields'];
+            $before = $orders[$firing->subject] ?? null;
+            $expected[] = $before === null
+                ? [$firing->subject, 'created', []]
+                : [$firing->subject, 'updated', array_values(array_filter(['id', 'status', 'total'], fn (string $field) => $fields[$field] !== $before[$field]))];
+            $kept[] = [(string) $fields['id'], $firing->event, $firing->input['changed']];
+            $orders[$firing->subject] = $fields;
+        }
+
+        $this->assertSame($expected, $kept);
+        $this->assertNotContains(['updated', []], array_map(fn (array $one) => [$one[1], $one[2]], $kept));
+    }
+
+    // Fails without: the flow and its version dated before the watch that its activation began, and the older firings within it.
+    public function test_the_flow_and_its_version_are_older_than_the_watch_and_the_watch_than_what_it_kept(): void
+    {
+        $flow = Flow::where('slug', 'order-follow-up')->sole();
+        $since = Listener::where('flow_id', $flow->getKey())->sole()->watched_since;
+        $dates = array_map(fn (mixed $date) => $date->toDateTimeString(), [
+            $flow->created_at, $flow->activeVersion->created_at, $flow->updated_at, $flow->activeVersion->updated_at, $since,
+            ...Firing::query()->orderBy('id')->get()->map(fn (Firing $firing) => $firing->created_at),
+        ]);
+
+        $sorted = $dates;
+        sort($sorted);
+        $this->assertSame($sorted, $dates);
+        $this->assertLessThan($since->toDateTimeString(), $flow->activeVersion->created_at->toDateTimeString());
+    }
+
+    // Fails without: the flow of an event's trigger that is on, its two done runs and the one the chain's bound refused.
+    public function test_the_flow_at_an_event_is_on_and_has_two_done_runs_and_one_refused(): void
+    {
+        $listener = $this->getJson('/plexus/api/flows/paid-thanks')->assertOk()->json('trigger.listener');
+        $runs = $this->getJson('/plexus/api/runs?triggered_by=event')->assertOk()->json('runs');
+
+        $this->assertSame(['event', 'order-paid', 'on', 'on', false], [$listener['kind'], $listener['source'], $listener['mode'], $listener['given'], $listener['fixed']]);
+        $this->assertSame(
+            [['paid-thanks', 'refused', 'chain'], ['paid-thanks', 'done', null], ['paid-thanks', 'done', null]],
+            array_map(fn (array $run) => [$run['flow']['slug'], $run['status'], $run['failure']], $runs),
+        );
+        $this->assertSame(
+            'A chain of runs may be 5 deep here, and this run would be at depth 6. The bound is plexus.chain.max_depth.',
+            $this->getJson("/plexus/api/runs/{$runs[0]['id']}")->assertOk()->json('run.output.text'),
+        );
+    }
+
+    // Fails without: the refused run stored as Firings::ask() stores one, started by a run of the demo that is itself at the bound, in a chain an earlier one began.
+    public function test_the_refused_run_is_stored_as_a_firing_stores_it(): void
+    {
+        [$first, $deepest, $refused] = Run::query()->where('triggered_by', 'event')->orderBy('id')->get()->all();
+
+        $this->assertSame(
+            [[5, $first->getKey()], ['event:order-paid', "event:order-paid:refused:chain:{$refused->queued_at->format('Y-m-d\TH:i')}", $deepest->getKey(), 6, $first->getKey()]],
+            [[$deepest->origin_depth, $deepest->chain_run_id], [$refused->caller, $refused->request_key, $refused->origin_run_id, $refused->origin_depth, $refused->chain_run_id]],
+        );
+    }
+
+    // Fails without: the two flows seeded before `conversed` and `fenced`: the first run of the list, which other browser tests make into theirs, would be a refused one.
+    public function test_the_runs_listed_first_are_those_they_were(): void
+    {
+        $first = Run::query()->with('flow')->orderByDesc('id')->limit(6)->get()->map(fn (Run $run) => $run->flow->slug)->all();
+
+        $this->assertSame(['fenced', 'assistant', 'assistant', 'assistant', 'assistant', 'assistant'], $first);
+    }
+
+    // Fails without: the demo's record and event registered by its provider under the names its flows listen to.
+    public function test_the_sources_are_the_demos_own_classes(): void
+    {
+        $registry = $this->app->make(Registry::class);
+
+        $this->assertSame(DemoOrder::class, $registry->recordSource('orders')->class);
+        $this->assertSame(['order' => 4711, 'total' => 129.5], ($registry->eventsOf(DemoOrderPaid::class)[0]->fields)(new DemoOrderPaid(4711, 129.5)));
+    }
+}

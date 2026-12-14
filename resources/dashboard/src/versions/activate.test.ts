@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
-import type { ActivatedVersion, Overrule, PassedBy } from '../types'
+import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, triggerOnLine, triggerOnParagraph, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
+import type { ActivatedVersion, GraphNode, Overrule, PassedBy } from '../types'
 
 describe('overruleLines', () => {
   const ada: Overrule = { case_id: 'declining-2', run_index: 3, by: 'ada@example.com', at: '2026-12-01T14:02:00+00:00', note: 'The reply is the fixed text.' }
@@ -227,6 +227,47 @@ describe('documentsParagraph', () => {
     expect(documentsParagraph({ number: 4, documents: { behind: [], unreadable: [] } })).toBeNull()
     expect(documentsParagraph({ number: 4, documents: { behind: [], unreadable: ['c'] } })).toBeNull()
     expect(documentsParagraph({ number: 4 })).toBeNull()
+  })
+})
+
+describe('triggerOnParagraph', () => {
+  // Fails without: the sentence the dialog says of a trigger that comes on at once, as the owner saw it.
+  it('says the trigger was turned on before, when the version would have it on at once', () => {
+    expect(triggerOnParagraph({ trigger_on: true })).toBe("This version's trigger was turned on before: it starts runs as soon as the version is active.")
+  })
+
+  // Fails without: null for false and for a server that does not send it; the dialog would warn of a trigger that is not on.
+  it('is null when the trigger would not be on, or the server does not say', () => {
+    expect(triggerOnParagraph({ trigger_on: false })).toBeNull()
+    expect(triggerOnParagraph({})).toBeNull()
+  })
+})
+
+describe('triggerOnLine', () => {
+  const node = (id: string, type: string, config: Record<string, unknown>): GraphNode => ({ id, type, known: true, trigger: true, calls_model: false, ports: ['done'], config })
+  const stored = node('start', 'trigger.record', { record: 'orders', on: ['created', 'updated'] })
+  const version = { trigger_on: true, graph: { nodes: [stored, node('answer', 'output', {})], edges: [] } }
+
+  // Fails without: the dialog's sentence for the trigger as the version stores it, also once it is renamed on the canvas.
+  it("gives the dialog's sentence for the stored trigger, by whatever name it has on the canvas", () => {
+    const sentence = triggerOnParagraph(version)
+
+    expect(sentence).not.toBeNull()
+    expect([stored, { ...stored, id: 'begin', config: { on: ['created', 'updated'], record: 'orders' } }].map((shown) => triggerOnLine(version, shown))).toEqual([sentence, sentence])
+  })
+
+  // Fails without: the comparison of the node shown with the stored one; `trigger_on` speaks of no other trigger.
+  it.each([
+    ['its events are edited', { ...stored, config: { record: 'orders', on: ['updated', 'created'] } }],
+    ['its type is another', { ...stored, type: 'trigger.event' }],
+  ])('is null once %s', (_, shown) => {
+    expect(triggerOnLine(version, shown)).toBeNull()
+  })
+
+  // Fails without: the look at `trigger_on`; every version's stored trigger would be said to come on.
+  it('is null for a version that turns nothing on, and where none is read', () => {
+    expect(triggerOnLine({ ...version, trigger_on: false }, stored)).toBeNull()
+    expect(triggerOnLine(null, stored)).toBeNull()
   })
 })
 

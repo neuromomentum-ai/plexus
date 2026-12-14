@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { copyText } from '../clipboard'
+import StartedListener from './StartedListener.vue'
 import StartedTimeList from './StartedTimeList.vue'
 import StartedTokenList from './StartedTokenList.vue'
 import { RUN_NOW } from '../runNow'
 import { TIME } from '../schedules/write'
 import { ADDRESS_WORDS, leadWords, NO_TIME, NO_TOKEN, REVOKE_WORDS, staleWords, startedHeading, TIMES_ASLEEP_HEADING, TIMES_ASLEEP_WORDS, TOKENS_ASLEEP_HEADING } from '../trigger'
 import { TOKEN } from '../tokens'
-import type { FlowTrigger, ListedToken, RunNowRead } from '../types'
+import type { FlowListener, FlowTrigger, KeptFiring, ListedToken, RunNowRead } from '../types'
 
-const props = defineProps<{ trigger: FlowTrigger; active: number | null; slug: string; can: { run: boolean; trigger: boolean }; runNow: RunNowRead | null; busy?: boolean; alert?: string | null; readAt?: Date | null; failedAt?: Date | null }>()
-defineEmits<{ run: []; add: []; edit: [name: string]; switch: [name: string]; remove: [name: string]; makeToken: []; removeToken: [token: ListedToken] }>()
+// `firings` are the rows shown of what a watching trigger recorded: the flow's own read, and the earlier ones the page added to it.
+const props = defineProps<{ trigger: FlowTrigger; active: number | null; slug: string; can: { run: boolean; trigger: boolean }; runNow: RunNowRead | null; busy?: boolean; alert?: string | null; readAt?: Date | null; failedAt?: Date | null; firings: KeptFiring[]; moreKept: boolean; loadingFirings: boolean }>()
+defineEmits<{ run: []; add: []; edit: [name: string]; switch: [name: string]; remove: [name: string]; makeToken: []; removeToken: [token: ListedToken]; setMode: [mode: FlowListener['mode']]; moreFirings: [] }>()
 
 const headingId = useId()
 const heading = computed(() => startedHeading(props.trigger.kind, props.active))
@@ -18,6 +20,7 @@ const heading = computed(() => startedHeading(props.trigger.kind, props.active))
 const stale = computed(() => (props.failedAt && props.readAt ? staleWords(props.readAt) : null))
 const lead = computed(() => leadWords(props.trigger.kind, props.active, props.trigger.queue, props.trigger.hooks.off, props.can))
 const alertBox = ref<HTMLElement | null>(null)
+const listenerPart = ref<InstanceType<typeof StartedListener> | null>(null)
 const addressBlock = ref<HTMLElement | null>(null)
 // What copying the address said: the line is there from the start, so a screen reader hears it.
 const addressSaid = ref('')
@@ -35,12 +38,20 @@ async function copyAddress(): Promise<void> {
 watch(
   () => props.alert,
   async (said) => {
+    // Read before the box is drawn again: an alert that goes with the focus on it leaves it to the trigger's part, unless something else took it.
+    const held = !said && alertBox.value !== null && document.activeElement === alertBox.value
+
+    await nextTick()
+
     if (said) {
-      await nextTick()
       alertBox.value?.focus()
+    } else if (held && document.activeElement === document.body) {
+      listenerPart.value?.focus()
     }
   },
 )
+
+defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () => alertBox.value?.focus() })
 </script>
 
 <template>
@@ -57,8 +68,23 @@ watch(
     <div aria-live="polite" :class="stale ? 'm-0 max-w-[80ch] text-muted' : 'sr-only'">{{ stale }}</div>
     <p v-if="alert" ref="alertBox" role="alert" tabindex="-1" class="m-0 max-w-[80ch] text-[13px] text-fail-ink">{{ alert }}</p>
     <p v-if="lead" class="m-0 max-w-[80ch] text-muted">{{ lead }}</p>
+    <!-- It says the queue's sentence itself, beside its mode. -->
+    <StartedListener
+      v-if="trigger.listener"
+      ref="listenerPart"
+      :listener="trigger.listener"
+      :slug="slug"
+      :may="can.trigger"
+      :queue="trigger.queue"
+      :busy="busy"
+      :firings="firings"
+      :more="moreKept"
+      :loading="loadingFirings"
+      @set="(mode) => $emit('setMode', mode)"
+      @more="$emit('moreFirings')"
+    />
     <p v-for="(sentence, i) in trigger.asleep" :key="`asleep-${i}`" class="m-0 max-w-[80ch] text-warn-ink">{{ sentence }}</p>
-    <p v-if="trigger.queue" class="m-0 max-w-[80ch] text-warn-ink">{{ trigger.queue }}</p>
+    <p v-if="trigger.queue && !trigger.listener" class="m-0 max-w-[80ch] text-warn-ink">{{ trigger.queue }}</p>
 
     <template v-if="trigger.kind === 'trigger.schedule'">
       <p v-if="trigger.schedules.length === 0" class="m-0 max-w-[80ch] text-warn-ink">{{ NO_TIME }}</p>

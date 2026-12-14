@@ -69,7 +69,7 @@ class Firings
     }
 
     /** What becomes of one firing once its event's change is committed: the mode of each listening trigger says. */
-    public function handle(Fired $fired): void
+    public function handle(#[\SensitiveParameter] Fired $fired): void
     {
         foreach (Listeners::of($fired->kind, $fired->source) as $row) {
             try {
@@ -80,7 +80,7 @@ class Firings
         }
     }
 
-    private function handleFor(Listener $row, Fired $fired): void
+    private function handleFor(Listener $row, #[\SensitiveParameter] Fired $fired): void
     {
         $flow = Flow::query()->with('activeVersion')->find($row->flow_id);
         $version = $flow?->activeVersion;
@@ -101,7 +101,7 @@ class Firings
     }
 
     /** Asks for a run; of the starts refused for one reason in a minute, the first is stored and its ending raised. */
-    private function ask(Flow $flow, Trigger $trigger, Fired $fired): void
+    private function ask(Flow $flow, Trigger $trigger, #[\SensitiveParameter] Fired $fired): void
     {
         if (! Worker::works(RunQueued::class)) {
             return;
@@ -114,7 +114,7 @@ class Firings
     }
 
     /** Keeps the firing as one that a trigger in trial would have started a run with, counts it and trims the kept. */
-    private function record(Listener $row, Version $version, Fired $fired): void
+    private function record(Listener $row, Version $version, #[\SensitiveParameter] Fired $fired): void
     {
         Firing::create([
             'flow_id' => $row->flow_id,
@@ -238,7 +238,7 @@ class Firings
      * Handles the firing once no transaction it waits for is open, and comes back when all that are have committed.
      * Called among the host's own callbacks of a commit, where a throw would keep the rest of them from being called.
      */
-    private function settle(Fired $fired, ?string $connection): void
+    private function settle(#[\SensitiveParameter] Fired $fired, ?string $connection): void
     {
         try {
             $open = self::awaited($connection);

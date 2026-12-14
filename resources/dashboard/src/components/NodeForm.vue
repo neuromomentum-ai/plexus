@@ -17,6 +17,8 @@ import NumberField from './fields/NumberField.vue'
 import SchemaField from './fields/SchemaField.vue'
 import TextField from './fields/TextField.vue'
 import ToggleField from './fields/ToggleField.vue'
+import { labelClass } from './fields/style'
+import { inEventOrder, MAY_GO, mayGo, noneRegistered, writesEventsInOrder } from './fields/registered'
 import {
   changedLine,
   effortChoice,
@@ -71,6 +73,7 @@ const ids = useId()
 
 const context = computed<OptionContext>(() => ({ registry: props.registry, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph }))
 const rows = computed(() => fieldRows(props.form))
+const may = computed(() => mayGo(props.node, props.form, props.registry))
 const config = computed(() => props.node.config)
 
 const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
@@ -79,16 +82,20 @@ const valueOf = (key: string): unknown => (has(config.value, key) ? config.value
 const wasOf = (key: string): { set: boolean; value: unknown } => (props.was === null ? { set: false, value: undefined } : fieldWas(props.stored, props.was, key))
 
 /** The field an index of the form stands for, with the ids that tie its help and its changed line to its control. */
-function slot(field: Field, index: number): { id: string; help: string | null; changed: string | null; line: string | null; described: string } {
+function slot(field: Field, index: number): { id: string; help: string | null; changed: string | null; line: string | null; described: string; none: ReturnType<typeof noneRegistered> } {
   const id = `${ids}-field-${index}`
   const line = props.was === null ? null : changedLine(field.label, props.versionNumber, wasOf(field.key), valueOf(field.key))
+  const none = noneRegistered(field, props.registry)
+  // Its help, or the sentence that none is registered to choose, stands under the field.
+  const helped = (field.help !== undefined && field.help !== '') || none !== null
 
   return {
     id,
-    help: field.help === undefined || field.help === '' ? null : `${id}-help`,
+    help: helped ? `${id}-help` : null,
     changed: line === null ? null : `${id}-changed`,
     line,
-    described: [field.help === undefined || field.help === '' ? '' : `${id}-help`, line === null ? '' : `${id}-changed`].filter((part) => part !== '').join(' '),
+    described: [helped ? `${id}-help` : '', line === null ? '' : `${id}-changed`].filter((part) => part !== '').join(' '),
+    none,
   }
 }
 
@@ -193,7 +200,7 @@ watch(config, () => {
 })
 
 function set(field: Field, value: unknown): void {
-  const next = withField(config.value, field, value, wasOf(field.key))
+  const next = withField(config.value, field, writesEventsInOrder(props.node, field) ? inEventOrder(value) : value, wasOf(field.key))
 
   // A skill left unticked is dropped from what is given at once, in the same edit.
   // What is given at once is written in the order of the skills, so two agents set alike are one version.
@@ -349,7 +356,10 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
           />
-          <p v-if="slots.get(field)!.help !== null" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">{{ field.help }}</p>
+          <p v-if="slots.get(field)!.help !== null" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
+            <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code class="font-mono text-[12px] text-ink">{{ slots.get(field)!.none!.code }}</code>.</template>
+            <template v-else>{{ field.help }}</template>
+          </p>
           <p v-if="slots.get(field)!.line !== null" :id="slots.get(field)!.changed!" :class="[note, 'flex items-start gap-1.5 text-warn-ink']">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ slots.get(field)!.line }}</span>
@@ -365,6 +375,16 @@ const note = 'm-0 text-[13px] leading-[18px]'
         </p>
       </div>
     </template>
+
+    <!-- What the application's code registered for the chosen name: read, never edited here. -->
+    <div v-if="may !== null" role="group" :aria-labelledby="`${ids}-may`" class="flex min-w-0 flex-col gap-1">
+      <span :id="`${ids}-may`" :class="labelClass">{{ MAY_GO }}</span>
+      <span class="min-w-0 text-[13px] leading-[18px] [overflow-wrap:anywhere]">
+        <template v-if="'fields' in may"><template v-for="(name, i) in may.fields" :key="name">{{ i === 0 ? '' : ', ' }}<code class="font-mono text-[13px]">{{ name }}</code></template></template>
+        <template v-else>{{ may.text }}</template>
+      </span>
+      <p :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">{{ may.help }}</p>
+    </div>
 
     <p v-if="noSettings" :class="[note, 'text-muted']">A trigger has no settings.</p>
     <div v-else class="flex min-w-0 flex-col gap-1">

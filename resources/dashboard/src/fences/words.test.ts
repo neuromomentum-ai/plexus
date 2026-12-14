@@ -59,6 +59,7 @@ describe('limitTag and tagShown', () => {
 
 const rows = (changes: Change['changes'], currency?: string) => changeRows(change(changes), currency)
 const budget = { day: 0.5, month: 10, currency: 'EUR', usd_rate: 0.92 }
+const mode = (to: string, listens = 'a') => ({ listens: listens.repeat(64), mode: to })
 const time = { name: 'monday-morning', cron: '0 8 * * 1', timezone: 'UTC', input: null, on: true }
 
 describe('changeRows', () => {
@@ -137,6 +138,23 @@ describe('changeRows', () => {
     ])
   })
 
+  // Fails without: the key `trigger` said as its mode, and as none where it is absent.
+  it("says the trigger's mode, and none where no one had set it or a settings file left it out", () => {
+    expect(rows([{ key: 'trigger', was: null, became: mode('on') }])).toEqual([{ setting: 'Trigger', was: 'none', became: 'on' }])
+    expect(rows([{ key: 'trigger', was: mode('on'), became: mode('trial') }])).toEqual([{ setting: 'Trigger', was: 'on', became: 'watching only' }])
+    expect(rows([{ key: 'trigger', was: mode('off'), became: null }])).toEqual([{ setting: 'Trigger', was: 'off', became: 'none' }])
+  })
+
+  // Fails without: the words for another trigger; "on" to "on" would read as no change.
+  it('says that the mode it had was for another trigger', () => {
+    expect(rows([{ key: 'trigger', was: mode('on', 'b'), became: mode('on') }])).toEqual([{ setting: 'Trigger', was: 'on, for another trigger', became: 'on' }])
+  })
+
+  // Fails without: the check of the value's shape before its mode is said.
+  it.each([['a mode it does not know', mode('constructor')], ['one key more', { ...mode('on'), since: 1 }], ['a mark that is no text', { ...mode('on'), listens: 1 }], ['a word', 'on']])('shows a trigger with %s as its JSON', (_, became) => {
+    expect(rows([{ key: 'trigger', was: null, became }])).toEqual([{ setting: 'trigger', was: 'null', became: JSON.stringify(became) }])
+  })
+
   it('shows a key it cannot say as its JSON, before and after', () => {
     expect(rows([{ key: 'colour', was: { a: 1 }, became: null }])).toEqual([{ setting: 'colour', was: '{"a":1}', became: 'null' }])
     expect(rows([{ key: 'limits', was: 'odd', became: [] }])).toEqual([{ setting: 'limits', was: '"odd"', became: '[]' }])
@@ -187,6 +205,16 @@ describe('recentLine', () => {
     expect(recentLine(change([{ key: 'budget', was: null, became: budget }]))).toBe('set the budget.')
     expect(recentLine(change([{ key: 'breaker', was: { failures: 1, window_minutes: 1, rest_minutes: 1 }, became: null }]))).toBe('removed the breaker.')
     expect(recentLine(change([{ key: 'time_limit', was: 30, became: 60 }]))).toBe('the time a run may take, 30 s → 60 s.')
+  })
+
+  // Fails without: the trigger's phrases; an absent mode is watching only.
+  it.each([
+    ['the trigger, turned on.', mode('on')],
+    ['the trigger, turned off.', mode('off')],
+    ['the trigger, set to watch only.', mode('trial')],
+    ['the trigger, set to watch only.', null],
+  ])('says "%s" of %j', (line, became) => {
+    expect(recentLine(change([{ key: 'trigger', was: mode('on', 'b'), became }]))).toBe(line)
   })
 
   it('joins the phrases of several changes by "; "', () => {

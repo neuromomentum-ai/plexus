@@ -1,4 +1,5 @@
 import { clock, date, day, wallClock } from './format'
+import { listensTo, NOT_SET } from './graph/shape'
 import type { FlowTrigger, ListedToken, ScheduleEntry } from './types'
 
 /** The words of the box that says how a flow is started: pure functions of what the flow's answer holds. */
@@ -43,6 +44,8 @@ export function startedHeading(kind: string | null, active: number | null): { te
   const by: Record<string, string> = {
     'trigger.schedule': 'by a schedule',
     'trigger.webhook': 'by a webhook',
+    'trigger.record': "by a record's event",
+    'trigger.event': 'by an event',
     'trigger.chat': 'by a chat',
     'trigger.manual': "by hand, from the application's code or the console",
   }
@@ -141,7 +144,14 @@ export interface CanvasLine {
   /** The short word the drawing's second line begins with when there is a warning of a kind that has one; null otherwise. */
   word: string | null
   warn: boolean
+  /** What the panel and the list say after the leading words, where it is not `rest`; given by a record's and an event's line, never by the drawing. */
+  said?: string
 }
+
+/** What a record's or an event's line says while its trigger only watches. */
+export const WATCHING_WORDS = 'Watching only: it starts nothing until it is turned on.'
+const WATCHES_FIRST = 'Not what the flow listens to now: once a version with this trigger is active, it watches until it is turned on, unless it was turned on before.'
+const STARTED_AT: Record<string, string> = { 'trigger.schedule': 'a schedule trigger', 'trigger.webhook': 'a webhook trigger', 'trigger.record': "a record's event", 'trigger.event': 'an event' }
 
 export const NO_TOKEN_LINE = 'No token is made, so nothing starts this flow by itself.'
 const NO_ADDRESS = 'No address answers on this host.'
@@ -156,7 +166,7 @@ function asleepWords(kind: string | null, active: number | null, type: string): 
     return 'Asleep: its active version cannot be read here.'
   }
 
-  return `Asleep: the active version does not start at ${type === 'trigger.schedule' ? 'a schedule' : 'a webhook'} trigger.`
+  return `Asleep: the active version does not start at ${STARTED_AT[type]}.`
 }
 
 /** What the box says under its heading when it was read at `at` and reading it again failed. */
@@ -214,11 +224,78 @@ function others(rest: ScheduleEntry[]): string | null {
 }
 
 /**
- * The flow's present details in a line beside a schedule or a webhook trigger node, read from the flow's `trigger`, the number
- * of its active version (null with none) and the node's type alone, so it is the same beside every version of the flow.
- * Null for any other node.
+ * The line beside a record trigger or an event trigger: the node's own source and events, and the mode of the flow's
+ * listener where it listens to what the node names. Where the flow listens to something else the node only watches first,
+ * as another version that names the same does while the fields of the active one differ. `onAtOnce` goes before all.
  */
-export function canvasLine(trigger: FlowTrigger, type: string, active: number | null): CanvasLine | null {
+function listenerLine(trigger: FlowTrigger, type: string, active: number | null, config: Record<string, unknown>, drawnIsActive: boolean, onAtOnce: string | null): CanvasLine {
+  const { source, events } = listensTo(type, config) ?? { source: null, events: [] }
+  const own = events.length === 0 ? '' : `: ${events.join(', ')}`
+  const line: CanvasLine = { strong: source ?? NOT_SET, code: null, rest: own, notes: [], word: null, warn: false, said: `${own}.` }
+
+  if (onAtOnce !== null) {
+    line.notes.push(onAtOnce)
+    line.word = 'On at once.'
+    line.warn = true
+
+    return line
+  }
+
+  if (trigger.kind !== type) {
+    line.notes.push(asleepWords(trigger.kind, active, type))
+    line.word = 'Asleep.'
+    line.warn = true
+
+    return line
+  }
+
+  const listener = trigger.listener ?? null
+  const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((name) => b.includes(name))
+
+  if (listener !== null && (listener.source !== source || !same(listener.events, events) || (listener.fixed && !drawnIsActive))) {
+    line.notes.push(WATCHES_FIRST)
+    line.word = 'Watches first.'
+
+    return line
+  }
+
+  if (listener?.mode === 'trial') {
+    // While the fields differ the version cannot be turned on: the note says why it watches instead.
+    line.notes.push(listener.fixed && listener.note !== null ? listener.note.words : WATCHING_WORDS)
+    line.word = 'Watching only.'
+    line.warn = true
+  } else if (listener !== null) {
+    line.rest = `${own}, ${listener.mode}`
+    line.said = `${own}. ${listener.mode === 'on' ? 'On.' : 'Off.'}`
+  }
+
+  // A trigger that watches records there all the same, so it keeps its word.
+  if (trigger.queue !== null) {
+    line.notes.push(trigger.queue)
+    line.word ??= 'Not run here.'
+    line.warn = true
+  }
+
+  return line
+}
+
+/**
+ * The line beside a schedule, webhook, record or event trigger node; null for any other. `active` is the number of the
+ * flow's active version, null with none. The last three are for a record's and an event's line: the node's `config`,
+ * whether the version drawn is the active one, and the sentence of one whose activation turns this trigger on.
+ */
+export function canvasLine(
+  trigger: FlowTrigger,
+  type: string,
+  active: number | null,
+  config: Record<string, unknown> = {},
+  drawnIsActive = true,
+  onAtOnce: string | null = null,
+): CanvasLine | null {
+  if (type === 'trigger.record' || type === 'trigger.event') {
+    return listenerLine(trigger, type, active, config, drawnIsActive, onAtOnce)
+  }
+
   if (type !== 'trigger.schedule' && type !== 'trigger.webhook') {
     return null
   }

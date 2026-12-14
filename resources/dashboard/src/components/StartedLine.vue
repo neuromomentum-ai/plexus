@@ -6,9 +6,9 @@ import { CARD_WIDTH } from '../graph/shape'
 import type { CanvasLine } from '../trigger'
 
 /**
- * How the flow is started, read beside a schedule or webhook trigger. In the drawing each part truncates, whole in its
- * `title`; a warning is never left to a cut or a colour: its `word` begins the second line, whole, and the rest is cut.
- * The drawing is hidden from a screen reader and has no tab stop: the panel and the list hold the link for a keyboard.
+ * How the flow is started, beside a schedule, webhook, record or event trigger. In the drawing each part truncates, whole
+ * in its `title`; a warning is never left to a cut or a colour: its `word` begins the second line and is not cut. The
+ * drawing is hidden from a screen reader and has no tab stop: the panel and the list hold the link for a keyboard.
  */
 const props = defineProps<{ line: CanvasLine; to: RouteLocationRaw; inDrawing?: boolean; may?: boolean }>()
 
@@ -22,7 +22,7 @@ const whole = computed(() => `${props.line.strong ?? props.line.code ?? ''}${par
 /** The text beside the link on the second line, after the warning word when there is one. */
 const beside = computed(() => (props.line.word === null ? later.value : afterWord.value))
 /** The panel's and the list's text: the parts, then what is wrong, as sentences. */
-const sentences = computed(() => [props.line.rest, ...props.line.notes].join(' '))
+const sentences = computed(() => [props.line.said ?? props.line.rest, ...props.line.notes].join(' '))
 const SEE = "See the flow's page"
 const SET = "Set on the flow's page"
 /** The link's words: one who may set the flow's times is led to where they are set. */
@@ -30,7 +30,7 @@ const link = computed(() => (props.may === true ? SET : SEE))
 </script>
 
 <template>
-  <!-- Stored text is interpolated only. The drawing's box is as wide as a card and STARTED_HEIGHT high: two lines. -->
+  <!-- Stored text is interpolated only. The drawing's box is as wide as a card and STARTED_HEIGHT high: two lines. The second is in 12 px, or "Watching only." and the link would not fit. -->
   <div
     v-if="inDrawing"
     class="pointer-events-auto box-border flex flex-col justify-center overflow-hidden rounded-lg border border-dashed px-3 text-[13px] leading-5"
@@ -42,7 +42,7 @@ const link = computed(() => (props.may === true ? SET : SEE))
       ><code v-if="line.code !== null" class="font-mono text-[12px] font-semibold">{{ line.code }}</code
       >{{ first }}
     </p>
-    <p class="m-0 flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+    <p class="m-0 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12px]">
       <span v-if="line.word !== null" class="flex-none font-semibold" :title="[later, notes].filter((part) => part !== '').join(' ')">{{ line.word }}</span>
       <span v-if="beside !== ''" class="min-w-0 truncate" :class="line.warn ? '' : 'text-muted'" :title="beside">{{ beside }}</span>
       <RouterLink :to="to" tabindex="-1" class="nodrag nopan flex-none cursor-pointer font-medium text-inherit underline underline-offset-2">{{ link }}</RouterLink>

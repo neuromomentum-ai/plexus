@@ -74,6 +74,7 @@ import { labelClass, controlClass, borderOf, noteClass } from '../components/fie
 import { NOTE } from '../limits'
 import { useResource, type ResourceState } from '../resource'
 import { canvasLine, type CanvasLine } from '../trigger'
+import { triggerOnLine } from '../versions/activate'
 import { takeDrafted } from '../versions/documents'
 import { fieldsOf, startingConfig } from '../registry'
 import type { FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
@@ -500,7 +501,7 @@ const selectedNode = computed(() => shownGraph.value.nodes.find((node) => node.i
 /** The nodes of a choice of several, in the choice's order: what the panel for several lists. */
 const chosenNodes = computed(() => edits.chosen.value.flatMap((id) => shownGraph.value.nodes.find((node) => node.id === id) ?? []))
 
-/** The line beside each schedule or webhook trigger of the shown graph (the stored one or the edited copy), by node id; the same beside every version. */
+/** The line beside each trigger of the shown graph (the stored one or the edited copy) that has one, by node id. */
 const startedLines = computed(() => {
   const found = new Map<string, CanvasLine>()
   const trigger = flowShown.state.value === 'ready' ? flowShown.data.value?.trigger : undefined
@@ -508,7 +509,7 @@ const startedLines = computed(() => {
 
   if (trigger !== undefined) {
     for (const node of shownGraph.value.nodes) {
-      const line = canvasLine(trigger, node.type, active)
+      const line = canvasLine(trigger, node.type, active, node.config, version.value?.number === active, triggerOnLine(version.value, node))
 
       if (line !== null) {
         found.set(node.id, line)

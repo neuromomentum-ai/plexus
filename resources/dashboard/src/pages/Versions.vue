@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ActivateVersion from '../components/ActivateVersion.vue'
 import EvaluateVersion from '../components/EvaluateVersion.vue'
@@ -19,7 +19,7 @@ import StateBadge from '../components/StateBadge.vue'
 import VersionHash from '../components/VersionHash.vue'
 import Unreadable from '../components/Unreadable.vue'
 import WhatChanged from '../components/WhatChanged.vue'
-import AskFirst, { type AskSend } from '../components/AskFirst.vue'
+import AskFirst, { type AskSend, type AskWords } from '../components/AskFirst.vue'
 import { apiUrl, failureOf, remove } from '../api'
 import { changedSince, fileWithout, TONE_INK, verdict } from '../evaluation'
 import { history } from '../evaluations/against'
@@ -30,6 +30,7 @@ import { CONVERSATIONS } from '../conversations/page'
 import { FENCES, takeFencesSaved } from '../fences/page'
 import { date } from '../format'
 import { graphButton } from '../graph/map'
+import { useListenerChanges } from '../listener/change'
 import { useResource } from '../resource'
 import { FLOW_UNREAD } from '../runNow'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
@@ -213,22 +214,72 @@ function editTime(name: string): void {
   }
 }
 
-/** A time saved: an old refusal goes, the flow is read again, quietly, and the page says so. */
-async function timeSaved(name: string): Promise<void> {
+/** A time saved: an old refusal goes, the flow is read again, quietly, and the page says so where it is still that flow's. */
+async function timeSaved(name: string, flow: string): Promise<void> {
   boxAlert.value = null
   await settle(() => reloadShown(true))
-  sayTime(TIME.saved(name))
+
+  if (flow === props.slug) {
+    sayTime(TIME.saved(name))
+  }
+}
+
+// The page's one question: before a time or a token is deleted, and before the trigger is turned on.
+const question = ref<InstanceType<typeof AskFirst> | null>(null)
+/** Moves the focus where the open question gives it back to nothing as it closes: only the trigger's does. */
+let refocus: (() => void) | null = null
+
+function askFirst(words: AskWords, send: AskSend, focusAfter: (() => void) | null = null): void {
+  refocus = focusAfter
+  void question.value?.open(words, send)
 }
 
 // A switch and a delete from the box: after one that is done or stale the flow is read again, and a refusal is said in
 // the box.
-const askDelete = ref<InstanceType<typeof AskFirst> | null>(null)
-const { writing, busy, alert: boxAlert, settle, switchTime, deleteTime } = useTimeChanges({
+const { writing, busy, alert: boxAlert, settle, writeAtOnce, writeAsked, switchTime, deleteTime } = useTimeChanges({
   timesOf: () => (shown.value === null ? null : { entries: scheduleEntries.value, stamp: shown.value.trigger.stamp }),
   reread: () => reloadShown(true),
   say: sayTime,
-  ask: (words, send) => void askDelete.value?.open(words, send),
+  ask: askFirst,
+  flow: () => props.slug,
 })
+
+// The route gives this page to another flow: the question asked of the one left is closed, and what the box said of it goes.
+watch(
+  () => props.slug,
+  () => {
+    question.value?.leave()
+    boxAlert.value = null
+    sayTime(null)
+  },
+)
+
+// A record's or an event's trigger: its mode, written as the times are, and the rows of what it recorded.
+const startedBox = ref<InstanceType<typeof StartedBox> | null>(null)
+const { firings, more: moreKept, loading: loadingFirings, setMode, showMore } = useListenerChanges({
+  slug: () => props.slug,
+  listenerOf: () => shown.value?.trigger.listener ?? null,
+  queueOf: () => shown.value?.trigger.queue ?? null,
+  mayOf: () => shown.value?.can.trigger === true,
+  reread: () => reloadShown(true),
+  ask: (words, send) => askFirst(words, send, () => void focusTheBox()),
+  busy,
+  alert: boxAlert,
+  settle,
+  writeAtOnce,
+  writeAsked,
+})
+
+/** The pressed button may be gone once the box was read again: the focus goes to the box's alert, or to the trigger's part where there is none. */
+async function focusTheBox(): Promise<void> {
+  await nextTick()
+
+  if (boxAlert.value !== null) {
+    startedBox.value?.focusAlert()
+  } else {
+    startedBox.value?.focusTrigger()
+  }
+}
 
 // A webhook's tokens are made and deleted by one who may set how the flow is started. The token itself never reaches the page:
 // the dialog holds it, and says only the name when it closes.
@@ -240,7 +291,7 @@ useRefresh({
   entries: () => (shown.value?.trigger.kind === 'trigger.schedule' ? shown.value.trigger.schedules : []),
   read: () => reloadShown(true),
   answeredAt: () => shownReadAt.value?.getTime() ?? null,
-  held: () => scheduleForm.value?.isOpen === true || askDelete.value?.isOpen === true || makeToken.value?.isOpen === true,
+  held: () => scheduleForm.value?.isOpen === true || question.value?.isOpen === true || makeToken.value?.isOpen === true,
 })
 
 function addToken(): void {
@@ -272,13 +323,12 @@ function deleteToken(token: ListedToken): void {
 
     if (outcome.deleted) {
       await reloadShown(true)
-      sayTime(TOKEN.deleted(token.name))
     }
 
-    return { done: outcome.deleted, alert: outcome.alert }
+    return { done: outcome.deleted, alert: outcome.alert, closed: outcome.deleted ? () => sayTime(TOKEN.deleted(token.name)) : undefined }
   }
 
-  void askDelete.value?.open(TOKEN.deleteWords(token.name), send)
+  askFirst(TOKEN.deleteWords(token.name), send)
 }
 
 /** An evaluation started: its page is where it is watched. */
@@ -350,6 +400,7 @@ const rows = computed(() =>
 
   <StartedBox
     v-if="shown"
+    ref="startedBox"
     :trigger="shown.trigger"
     :active="shown.flow.active_version?.number ?? null"
     :slug="slug"
@@ -361,11 +412,16 @@ const rows = computed(() =>
     :alert="boxAlert"
     :read-at="shownReadAt"
     :failed-at="quietFailedAt"
+    :firings="firings"
+    :more-kept="moreKept"
+    :loading-firings="loadingFirings"
     @edit="editTime"
     @switch="(name) => switchTime(slug, name)"
     @remove="(name) => deleteTime(slug, name)"
     @make-token="addToken"
     @remove-token="deleteToken"
+    @set-mode="setMode"
+    @more-firings="showMore"
   />
   <p v-else-if="shownState !== 'loading'" class="m-0 text-muted">How this flow is started could not be read.</p>
   <!-- A live region exists before its text does; while it is empty it leaves the flow, so it takes no gap of the page. -->
@@ -543,6 +599,6 @@ const rows = computed(() =>
   <ScheduleForm v-if="shown?.can.trigger" ref="scheduleForm" :entries="held?.entries ?? []" :stamp="held?.stamp ?? ''" @saved="timeSaved" @stale="holdAgain" />
 
   <MakeToken v-if="shown?.can.trigger || makeToken?.isOpen" ref="makeToken" :slug="slug" @made="tokenMade" @failed="reloadShown(true)" />
-  <AskFirst v-if="shown?.can.trigger" ref="askDelete" />
+  <AskFirst v-if="shown?.can.trigger || question?.isOpen" ref="question" @done="refocus?.()" @gone="refocus?.()" />
   <RunNow v-if="shown?.can.run || runDialog?.isOpen" ref="runDialog" :slug="slug" @asked="wasAsked" @failed="readAfterRun" />
 </template>

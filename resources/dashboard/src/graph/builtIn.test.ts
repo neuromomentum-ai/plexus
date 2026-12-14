@@ -19,6 +19,17 @@ describe('BUILT_IN_TYPES', () => {
     }
   })
 
+  // Fails without: the two triggers of records and events missing from the table, or placed anywhere but after the webhook's and before the output.
+  it('offers the record and the event trigger between the webhook trigger and the output', () => {
+    const types = BUILT_IN_TYPES.map((row) => row.type)
+
+    expect(types.slice(types.indexOf('trigger.webhook'), types.indexOf('output') + 1)).toEqual(['trigger.webhook', 'trigger.record', 'trigger.event', 'output'])
+    expect(BUILT_IN_TYPES.filter((row) => row.type === 'trigger.record' || row.type === 'trigger.event')).toEqual([
+      { type: 'trigger.record', words: 'Record trigger', group: 'Start and end', line: "A record's event starts a run" },
+      { type: 'trigger.event', words: 'Event trigger', group: 'Start and end', line: 'A Laravel event starts a run' },
+    ])
+  })
+
   // Fails without: the two types that wait left out of the table, or standing in a group of their own out of order.
   it('ends with the two types that wait, in a group of their own after the others', () => {
     expect([...new Set(BUILT_IN_TYPES.map((row) => row.group))]).toEqual(['A model decides', 'Code decides', 'Start and end', 'People and time'])

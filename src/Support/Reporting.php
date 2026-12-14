@@ -26,7 +26,8 @@ final class Reporting
     {
         for ($cause = $failure; $cause !== null; $cause = $cause->getPrevious()) {
             if ($cause instanceof QueryException) {
-                $codes = implode(', ', array_filter([$cause->getCode(), $cause->errorInfo[1] ?? null]));
+                // MariaDB and MySQL give HY000 for many faults; the driver's own code tells them apart.
+                $codes = implode(', ', array_unique([(string) $cause->getCode(), (string) ($cause->errorInfo[1] ?? $cause->getCode())]));
 
                 return new RuntimeException("A database statement failed with the code {$codes} on the connection {$cause->getConnectionName()}. Its values and the database's message may hold a field of the application and are left out: {$cause->getSql()}");
             }

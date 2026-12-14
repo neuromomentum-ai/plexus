@@ -36,6 +36,16 @@ test('the flow\'s Versions', async ({ page }) => {
   await scan(page)
 })
 
+// Fails without: ink dark enough for the pill, the rows, the foot and the question, a name for every button, and the rows and the facts marked up as lists.
+test('the Versions of a flow whose trigger watches a record, and the question before it is turned on', async ({ page }) => {
+  await page.goto('/plexus/flows/order-follow-up/versions')
+  await expect(page.getByRole('list', { name: 'What it would have started, newest first' }).getByRole('listitem')).toHaveCount(5)
+  await scan(page)
+  await page.getByRole('button', { name: 'Turn on the trigger', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Turn the trigger on?' })).toBeVisible()
+  await scan(page)
+})
+
 // The versions' page of `revised`, comparing version 2 with version 3: a settings table with two long values, nodes
 // added, removed and changed, connections, and the map.
 async function comparing(page: Page): Promise<void> {
@@ -381,6 +391,14 @@ test('the canvas of a flow that waits, with the form of its approval open', asyn
   await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view', exact: true }).click()
   await page.locator('.vue-flow__node[data-id="review"]').click()
   await expect(page.getByRole('complementary', { name: 'review' }).getByLabel('Question', { exact: true })).toBeVisible()
+  await scan(page)
+})
+
+// Fails without: a name for the group of the fields that may go, and for each tick of the events.
+test("the canvas of a flow that starts at a record, with its trigger's form open", async ({ page }) => {
+  await page.goto('/plexus/flows/order-follow-up/versions/1')
+  await page.locator('.vue-flow__node[data-id="trigger"]').click()
+  await expect(page.getByRole('complementary', { name: 'trigger' }).getByRole('group', { name: 'Fields that may go', exact: true })).toBeVisible()
   await scan(page)
 })
 

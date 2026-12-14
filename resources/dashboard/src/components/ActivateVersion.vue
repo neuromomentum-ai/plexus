@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
-import { activateQuestion, documentsParagraph, overruleLines, refusalLines } from '../versions/activate'
+import { activateQuestion, documentsParagraph, overruleLines, refusalLines, triggerOnParagraph } from '../versions/activate'
 import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
@@ -25,15 +25,18 @@ const target = ref({ id: 0, number: 0, flow: '', active: null as number | null }
 const overrules = ref<ReturnType<typeof overruleLines>>(null)
 // What the version would answer with when its documents are behind their source or the library: activating is refused nothing for it.
 const documents = ref<string | null>(null)
+// Said when activating turns the version's trigger on at once.
+const triggerOn = ref<string | null>(null)
 
 async function open(
-  version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst },
+  version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean },
   flow: string,
   active: number | null,
 ): Promise<void> {
   target.value = { id: version.id, number: version.number, flow, active }
   overrules.value = overruleLines(version.passed_by)
   documents.value = documentsParagraph(version)
+  triggerOn.value = triggerOnParagraph(version)
   lines.value = []
   await modal.show(() => cancelButton.value)
 }
@@ -63,6 +66,12 @@ async function submit(): Promise<void> {
   }
 }
 
+const describedBy = computed(() => {
+  const named = [...(documents.value !== null ? [`${ids}-documents`] : []), ...(triggerOn.value !== null ? [`${ids}-trigger`] : [])]
+
+  return shown.value && named.length > 0 ? named.join(' ') : undefined
+})
+
 defineExpose({ open })
 </script>
 
@@ -72,7 +81,7 @@ defineExpose({ open })
     class="activate-version"
     :class="[DIALOG_CLASS, DIALOG_WIDTH]"
     :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="shown && documents !== null ? `${ids}-documents` : undefined"
+    :aria-describedby="describedBy"
     @cancel="modal.cancel"
     @close="modal.closed"
   >
@@ -80,6 +89,7 @@ defineExpose({ open })
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">Activate version {{ target.number }}?</h2>
       <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ activateQuestion(target.flow, target.number, target.active) }}</p>
       <p v-if="documents !== null" :id="`${ids}-documents`" class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ documents }}</p>
+      <p v-if="triggerOn !== null" :id="`${ids}-trigger`" class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ triggerOn }}</p>
 
       <div v-if="overrules !== null" class="flex min-w-0 flex-col gap-1">
         <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ overrules.heading }}</p>

@@ -875,4 +875,43 @@ class ListenerEndpointTest extends TestCase
 
         $this->assertSame([$outside], $levels);
     }
+
+    // Fails without: `trigger_on` in a version's summary, by Mode::comesOn()
+    public function test_a_flows_versions_say_which_would_turn_its_trigger_on(): void
+    {
+        $flow = $this->listening();
+        $this->nextVersion($flow, $this->atOrders(['deleted']));
+
+        $versions = $this->getJson('/plexus/api/flows/follow-up/versions')->assertOk()->json('versions');
+
+        $this->assertEquals([1 => true, 2 => false], array_column($versions, 'trigger_on', 'number'));
+    }
+
+    // Fails without: the active version read once for a flow by comesOn(), however many of its versions ask
+    public function test_the_list_of_versions_sends_no_statement_more_for_a_version_that_would_turn_the_trigger_on(): void
+    {
+        $flow = $this->listening();
+        $this->nextVersion($flow, $this->atOrders(['deleted']));
+        $sent = function (int $on): int {
+            $count = 0;
+            $counting = true;
+            DB::listen(function () use (&$count, &$counting) {
+                $count += (int) $counting;
+            });
+            $versions = $this->getJson('/plexus/api/flows/follow-up/versions')->assertOk()->json('versions');
+            $counting = false;
+            $this->assertCount($on, array_filter(array_column($versions, 'trigger_on')));
+
+            return $count;
+        };
+        $one = $sent(1);
+
+        foreach (['a', 'b'] as $end) {
+            Version::draft($flow->fresh(), Graph::fromArray(['schema' => 1, 'nodes' => [
+                ['id' => 'start'] + $this->atOrders(), ['id' => $end, 'type' => 'keeps'],
+            ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => $end]]], $this->app->make(Registry::class)));
+        }
+
+        $this->assertSame($one, $sent(3));
+    }
 }

@@ -150,8 +150,8 @@ async function flowsUnwell(page: Page, counts: Record<string, number>): Promise<
 }
 
 const cardOf = (page: Page, name: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true, level: 2 }) })
-const one = 'Since 2 Dec 2026, 1 run asked for by a schedule or a webhook did not end well.'
-const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule or a webhook did not end well.'
+const one = 'Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record or an event did not end well.'
+const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record or an event did not end well.'
 
 const answered = (page: Page) => page.getByRole('heading', { name: /^Answered/ })
 const refusal = { status: 'refused', failure: 'budget', output: { text: 'Closed for today.' }, answered: 'Closed for today.' }
@@ -174,19 +174,21 @@ test('the runs list says Refused and overlap of a run a schedule asked for, and 
   await expect(row.getByRole('cell', { name: 'schedule', exact: true })).toBeVisible()
 })
 
-test('the runs filter offers schedule and webhook after evaluation, and asking for either is answered', async ({ page }) => {
+test('the runs filter offers schedule, webhook, record and event after evaluation, and asking for any of them is answered', async ({ page }) => {
   await page.goto('/plexus/runs')
 
   const select = page.getByLabel('Triggered by')
-  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'schedule or webhook'])
-  for (const kind of ['schedule', 'webhook', 'unattended']) {
+  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'schedule, webhook, record or event'])
+  // The demo's only runs no one was watching are the three an event started.
+  for (const [kind, found] of [['schedule', 0], ['webhook', 0], ['record', 0], ['event', 3], ['unattended', 3]] as const) {
     await select.selectOption(kind)
     const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes(`triggered_by=${kind}`))
     await page.getByRole('button', { name: 'Show' }).click()
 
     expect((await asked).status()).toBe(200)
     await expect(page).toHaveURL(new RegExp(`triggered_by=${kind}`))
-    await expect(page.getByText('No runs match.')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'The runs' }).getByRole('row').filter({ has: page.getByRole('cell') })).toHaveCount(found)
+    await expect(page.getByText('No runs match.')).toHaveCount(found === 0 ? 1 : 0)
     await expect(page.getByText(/must be manual/)).toHaveCount(0)
   }
 })
@@ -362,7 +364,7 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     async (page) => {
       await listed(page)
       await page.goto('/plexus/runs')
-      await expect(page.getByRole('region', { name: 'The runs' }).getByText('Refused', { exact: true }).filter({ visible: true })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'The runs' }).getByText('Refused', { exact: true }).filter({ visible: true }).first()).toBeVisible()
     },
     {
       title: 'the runs list says Queued, Refused and why, and who triggered the run',
@@ -582,7 +584,7 @@ for (const [name, open, said] of pages) {
   })
 }
 
-test("a flow's card says how many runs a schedule or a webhook asked for did not end well, one and several", async ({ page }) => {
+test("a flow's card says how many runs a schedule, a webhook, a record or an event asked for did not end well, one and several", async ({ page }) => {
   // Fails without: the sign's paragraph in Flows.vue (:191-197).
   await flowsUnwell(page, { decide: 3, cased: 1 })
   await page.goto('/plexus/flows')
@@ -630,7 +632,7 @@ for (const width of [375, 1280, 1920, 2560]) {
     await flowsUnwell(page, { decide: 1000 })
     await page.goto('/plexus/flows')
     const card = cardOf(page, 'Decide, then act')
-    const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule or a webhook did not end well.', { exact: true })
+    const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record or an event did not end well.', { exact: true })
     await expect(sign).toBeVisible()
 
     const outer = (await card.boundingBox())!

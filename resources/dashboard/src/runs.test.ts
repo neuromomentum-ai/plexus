@@ -36,6 +36,14 @@ describe('askedBy', () => {
     expect(askedBy('webhook', null)).toBe('')
   })
 
+  // Fails without: the record and event branches of askedBy().
+  it('names the record or the event a run was asked for by, and says nothing of a caller of another shape', () => {
+    expect(askedBy('record', 'record:orders')).toBe('by an event of the record orders')
+    expect(askedBy('event', 'event:order-paid')).toBe('by the event order-paid')
+    expect(askedBy('record', 'event:orders')).toBe('')
+    expect(askedBy('event', null)).toBe('')
+  })
+
   it('says a manual run was asked for by code or the console, whatever its caller', () => {
     expect(askedBy('manual', null)).toBe("by the application's code or the console")
     expect(askedBy('manual', '10.0.0.1')).toBe("by the application's code or the console")

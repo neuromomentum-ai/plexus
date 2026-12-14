@@ -8,6 +8,8 @@ use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Triggers\Mode;
 
 class ActivateVersion extends Command
 {
@@ -15,7 +17,7 @@ class ActivateVersion extends Command
 
     protected $description = 'Make a version the one a flow runs';
 
-    public function handle(Plexus $plexus): int
+    public function handle(Plexus $plexus, Registry $registry): int
     {
         try {
             $flow = $plexus->flow($this->argument('flow'));
@@ -32,6 +34,7 @@ class ActivateVersion extends Command
             return self::FAILURE;
         }
 
+        $comesOn = Mode::comesOn($flow, $version, $registry);
         try {
             $version->activate();
         } catch (CannotActivate $error) {
@@ -58,6 +61,9 @@ class ActivateVersion extends Command
         }
 
         $this->line("{$flow->slug} version {$version->number} is active.");
+        if ($comesOn) {
+            $this->line('Its trigger is on: it starts runs from now on.');
+        }
 
         // Said after the rest: a pass that rests on a person's word over the judge's flag is not read as the judge's own.
         $overruled = $version->passedBy()?->overruledLine();

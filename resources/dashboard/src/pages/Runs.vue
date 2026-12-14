@@ -221,7 +221,9 @@ const mono = 'font-mono text-[13px]'
         <option :value="STARTED_BY.evaluation">evaluation</option>
         <option :value="STARTED_BY.schedule">schedule</option>
         <option :value="STARTED_BY.webhook">webhook</option>
-        <option value="unattended">schedule or webhook</option>
+        <option :value="STARTED_BY.record">record</option>
+        <option :value="STARTED_BY.event">event</option>
+        <option value="unattended">schedule, webhook, record or event</option>
       </select>
     </label>
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">

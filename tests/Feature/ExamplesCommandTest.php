@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -29,6 +30,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Tools\ReadFeed;
 use PDOException;
@@ -38,6 +40,7 @@ use Symfony\Component\Console\Output\BufferedOutput;
 class ExamplesCommandTest extends TestCase
 {
     use RefreshDatabase;
+    use WithoutChainMigration;
 
     private const string QUESTION = 'Are you sure you want to run this command?';
 
@@ -323,6 +326,16 @@ class ExamplesCommandTest extends TestCase
         }
     }
 
+    /** Gives Plexus a SQLite file of its own, outside the test's transaction, with a second connection to it. */
+    private function onAFile(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'plexus');
+        $this->made[] = $file;
+        $sqlite = ['driver' => 'sqlite', 'database' => $file, 'prefix' => '', 'foreign_key_constraints' => true, 'journal_mode' => 'WAL'];
+        config(['database.connections.plexus_file' => $sqlite, 'database.connections.plexus_writer' => $sqlite, 'plexus.connection' => 'plexus_file']);
+        $this->artisan('migrate', ['--database' => 'plexus_file'])->assertExitCode(0);
+    }
+
     /**
      * Runs the command on a SQLite file, outside the test's transaction, beside another connection that writes a flow
      * of its own after the import's first read of `hello`, in this many attempts: SQLite then refuses the insert at once.
@@ -331,11 +344,7 @@ class ExamplesCommandTest extends TestCase
      */
     private function besideAWriter(int $attempts): array
     {
-        $file = tempnam(sys_get_temp_dir(), 'plexus');
-        $this->made[] = $file;
-        $sqlite = ['driver' => 'sqlite', 'database' => $file, 'prefix' => '', 'foreign_key_constraints' => true, 'journal_mode' => 'WAL'];
-        config(['database.connections.plexus_file' => $sqlite, 'database.connections.plexus_writer' => $sqlite, 'plexus.connection' => 'plexus_file']);
-        $this->artisan('migrate', ['--database' => 'plexus_file'])->assertExitCode(0);
+        $this->onAFile();
 
         $writes = 0;
         $fresh = false;
@@ -509,5 +518,62 @@ class ExamplesCommandTest extends TestCase
         $this->shipping([]);
 
         $this->assertSame([1, self::error("The package's examples were not found.")], $this->examples());
+    }
+
+    // Fails without: an activation that writes no listener's row where the chain's migration has not run.
+    public function test_it_brings_them_in_before_the_chains_migration_has_run_too(): void
+    {
+        $this->withoutChainMigration(function () {
+            $this->assertSame([0, self::FIRST_RUN], $this->examples());
+            $this->assertSame(1, $this->flow('hello')->activeVersion->number);
+        });
+    }
+
+    /** @return Closure(int): void refuses the activation of `hello` as a lock would, this many times from now on */
+    private function lockedAtTheActivation(): Closure
+    {
+        $left = 0;
+        Flow::updating(function (Flow $flow) use (&$left) {
+            if ($flow->slug === 'hello' && $flow->isDirty('active_version_id') && $left > 0) {
+                $left--;
+                throw new QueryException('plexus_file', 'update "plexus_flows"', [], new PDOException('database is locked'));
+            }
+        });
+
+        return function (int $times) use (&$left): void {
+            $left = $times;
+        };
+    }
+
+    // Fails without: the activation inside the import's transaction, whose attempts are its own too.
+    public function test_an_activation_that_a_lock_stops_is_tried_again(): void
+    {
+        $this->onAFile();
+        $this->lockedAtTheActivation()(2);
+
+        $this->assertSame([0, self::FIRST_RUN], $this->examples());
+        $this->assertSame(1, $this->flow('hello')->activeVersion->number);
+
+        DB::purge('plexus_file');
+    }
+
+    // Fails without: the import undone with an activation that fails, so that the next run does not find a draft it leaves alone.
+    public function test_an_example_whose_activation_stays_locked_is_not_stored_and_the_next_run_brings_it_in(): void
+    {
+        $this->onAFile();
+        $locked = $this->lockedAtTheActivation();
+
+        $locked(3);
+        try {
+            $this->examples();
+            $this->fail('The lock did not come out.');
+        } catch (PDOException $error) {
+            $this->assertStringContainsString('database is locked', $error->getMessage());
+        }
+        $this->assertSame(['decide'], Flow::query()->pluck('slug')->all());
+
+        $this->assertStringContainsString("hello: version 1 imported and activated.\n", $this->examples()[1]);
+
+        DB::purge('plexus_file');
     }
 }

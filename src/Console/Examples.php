@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
@@ -89,7 +90,7 @@ class Examples extends Command
         }
 
         try {
-            [$version, , $notes] = $this->import($plexus, $file);
+            [$version, $notes, $refusal] = $this->import($plexus, $file);
         } catch (FlowMadeMeanwhile) {
             return $this->leave($slug);
         } catch (UniqueConstraintViolationException $error) {
@@ -106,12 +107,9 @@ class Examples extends Command
             return null;
         }
 
-        try {
-            $version->activate();
-            $this->line("{$slug}: version {$version->number} imported and activated.");
-        } catch (CannotActivate $error) {
-            $this->line("{$slug}: version {$version->number} imported as a draft. {$error->getMessage()}");
-        }
+        $this->line($refusal === null
+            ? "{$slug}: version {$version->number} imported and activated."
+            : "{$slug}: version {$version->number} imported as a draft. {$refusal}");
         foreach ($notes as $note) {
             $this->line("Note: {$note}");
         }
@@ -132,18 +130,31 @@ class Examples extends Command
     }
 
     /**
-     * What Plexus::importWith() answers. An import that a lock or a deadlock stops is tried again, three times in all.
+     * The version made, the import's notes, and why the gate keeps the version a draft, or null where it is active now.
+     * Both acts are one transaction, so a lock or a deadlock leaves nothing half done; it is tried three times in all.
      *
-     * @return array{0: Version, 1: ?string, 2: list<string>, 3: bool}
+     * @return array{0: Version, 1: list<string>, 2: ?string}
      *
      * @throws FlowMadeMeanwhile when another made the flow since it was looked for; nothing is stored then
      */
     private function import(Plexus $plexus, array $file): array
     {
-        return PlexusConfig::db()->transaction(function () use ($plexus, $file) {
-            $report = SettingsAuthor::as('console', null, fn () => $plexus->importWith($file));
+        // Asked here and held for the activation: a check that fails inside the transaction would abort it on PostgreSQL.
+        Listener::migrated();
 
-            return $report[3] ? $report : throw new FlowMadeMeanwhile;
+        return PlexusConfig::db()->transaction(function () use ($plexus, $file) {
+            [$version, , $notes, $made] = SettingsAuthor::as('console', null, fn () => $plexus->importWith($file));
+            if (! $made) {
+                throw new FlowMadeMeanwhile;
+            }
+
+            try {
+                $version->activate();
+            } catch (CannotActivate $refused) {
+                return [$version, $notes, $refused->getMessage()];
+            }
+
+            return [$version, $notes, null];
         }, 3);
     }
 

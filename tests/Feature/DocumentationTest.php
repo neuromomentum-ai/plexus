@@ -5913,7 +5913,7 @@ class DocumentationTest extends TestCase
         $lines = array_unique($printed[1]);
         $this->assertCount(6, $lines);
         foreach ($lines as $line) {
-            $line = strtr($line, ['{$slug}' => '<slug>', '{$version->number}' => '<number>', ' {$error->getMessage()}' => '']);
+            $line = strtr($line, ['{$slug}' => '<slug>', '{$version->number}' => '<number>', ' {$refusal}' => '']);
             $this->assertStringContainsString("`{$line}`", $row);
         }
         // Fails without: the row's sentences on a refused example, on the commands to try and on production.

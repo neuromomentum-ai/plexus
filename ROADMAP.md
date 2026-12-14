@@ -62,6 +62,16 @@ Tools planned to ship with Plexus, beside `read_feed`, the one tool it ships tod
 - **`dispatch_job`:** for the jobs you register.
 - **A page for these tools.** A page of the dashboard is planned where the tools Plexus ships are switched on and their settings are kept. A line of your code that registers one of them today is planned to keep working unchanged.
 
+### v0.8.0: A chat window
+
+- **A chat window in the dashboard,** for a flow that starts at a chat trigger. You write to the flow as its user would, turn after turn on one thread. Beside each answer you see the route it took through the graph, what every step was given and returned, how long it took and what it cost. Today the dashboard shows a flow's conversations and cannot hold one.
+- **A draft can be talked to.** The window is planned to run the version you choose, a draft among them, so a new version can be tried in a conversation before its evaluation. A version that calls a model still goes live only after an evaluation of it has passed.
+- **A conversation becomes a case.** A conversation you tried is planned to be saved as one of the flow's cases, with all its turns, so that every later evaluation plays it.
+
+### v0.8.1: Replies as they are written
+
+- **Streaming replies** for flows run on a thread (`trigger.chat`). The answer is planned to arrive as the model writes it, in the chat window and in your application's code.
+
 ## Later
 
 Planned, with no version and no order yet:
@@ -69,7 +79,6 @@ Planned, with no version and no order yet:
 - **A run started once,** at a day and hour you set.
 - **Vector knowledge.** Search over many documents with pgvector, ingestion on the queue, and optional citations.
 - **Tracing.** An OpenTelemetry export of each run and step, with redaction before anything leaves your application. Off by default.
-- **Streaming replies** for flows run on a thread (`trigger.chat`).
 - **An MCP server.** An outside agent lists flows, reads a version, drafts a new one, runs a draft and starts an evaluation, under the dashboard's gates.
 - **An AI builder in the dashboard.** Describe a flow and get a draft version. The draft is held to the same evaluation gate as a flow a person built.
 - **Developer conveniences.** Pin a node's output, replay a run with changed input, retry one failed step, and a fluent PHP builder for flows.

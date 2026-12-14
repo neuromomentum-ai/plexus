@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Triggers;
 
+use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -14,10 +15,17 @@ final class Trigger
     /** Node type to kind; a kind is also the run's triggered_by, and the config's key that names the source. */
     public const KINDS = ['trigger.record' => StartedBy::RECORD, 'trigger.event' => StartedBy::EVENT];
 
+    /** The fewest and the most seconds whose events a trigger may make one run of. */
+    public const WINDOW_LEAST = 1;
+
+    public const WINDOW_MOST = 3600;
+
+    public const BAD_WINDOW = 'coalesce_seconds must be a whole number from '.self::WINDOW_LEAST.' to '.self::WINDOW_MOST.', or be left out';
+
     /**
      * @param  array<string, mixed>  $config  the node's config as stored
      * @param  list<string>  $on  a record's events; [] for an event
-     * @param  ?string  $held  the source's version as the version's components hold it
+     * @param  list<mixed>  $when  the conditions as stored; [] when there are none or they are no list
      */
     private function __construct(
         public readonly string $kind,
@@ -25,6 +33,8 @@ final class Trigger
         public readonly array $config,
         public readonly array $on,
         public readonly ?string $held,
+        public readonly array $when,
+        public readonly ?int $coalesce,
     ) {}
 
     /** Null when the version starts at another kind of trigger or its stored graph cannot be read. Never throws. */
@@ -58,7 +68,29 @@ final class Trigger
         }
         $held = is_array($host) ? ($host["{$kind}:{$source}"] ?? null) : null;
 
-        return new self($kind, $source, $config, $on, is_string($held) ? $held : null);
+        $when = $config['when'] ?? null;
+
+        return new self(
+            $kind,
+            $source,
+            $config,
+            $on,
+            is_string($held) ? $held : null,
+            is_array($when) && array_is_list($when) ? $when : [],
+            self::window($config['coalesce_seconds'] ?? null),
+        );
+    }
+
+    /** The seconds when they are a window a trigger may have, else null. */
+    public static function window(mixed $seconds): ?int
+    {
+        return is_int($seconds) && $seconds >= self::WINDOW_LEAST && $seconds <= self::WINDOW_MOST ? $seconds : null;
+    }
+
+    /** Whether a firing's input meets every condition. */
+    public function holds(#[\SensitiveParameter] array $input): bool
+    {
+        return Conditions::hold($this->when, $input);
     }
 
     /** What a mode is given to: the node's whole config and the source's version as the version holds it. */
@@ -75,6 +107,12 @@ final class Trigger
     public function caller(): string
     {
         return "{$this->kind}:{$this->source}";
+    }
+
+    /** The key a refused run of this trigger is stored under: one a reason and a minute, in UTC. */
+    public function refusedKey(Refusal $refusal): string
+    {
+        return "{$this->caller()}:refused:{$refusal->reason}:".now('UTC')->format('Y-m-d\TH:i');
     }
 
     /** The source's version as a draft made now would hold it; null when it would hold none. */

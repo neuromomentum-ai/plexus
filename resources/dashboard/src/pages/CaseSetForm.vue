@@ -42,7 +42,7 @@ watch(name, (named) => {
 const set = computed(() => data.value?.set ?? null)
 const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
 const editable = computed(() => data.value !== null && data.value.can_change && readable.value)
-/** The approval nodes of the active version, which a first case is asked the answers for; null until they are read. */
+/** The approval nodes of the active version and of the newest one, which a first case is asked the answers for; null until they are read. */
 const nodes = useApprovalNodes(flow, flowState, () => editable.value && set.value === null)
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {

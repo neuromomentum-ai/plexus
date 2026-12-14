@@ -50,7 +50,8 @@ class QueuedRuns
      *
      * @param  bool  $keepRefused  keeps a refusal: stores it under $key
      * @param  Origin|null  $origin  the run that starts this one; given only where Listener::migrated()
-     * @param  (\Closure(Refusal): string)|null  $refusedKey  keeps a refusal under the key it answers instead
+     * @param  (\Closure(Refusal): string)|null  $refusedKey  keeps a refusal under the key it answers, where no run
+     *                                                        holds $key by then
      * @param  bool  $atOnce  for a firing, asked inside a host's save after the commits it needs: waits for the flow's
      *                        lock LOCK_SECONDS at most and hands the job over in this call
      *
@@ -91,6 +92,10 @@ class QueuedRuns
         // The admission alone: a listener of the refusal's ending waits for a lock as long as anyone.
         $admitted = Chain::refusal($origin) ?? ($atOnce ? Lock::within(self::LOCK_SECONDS, $admit) : $admit());
         if ($admitted instanceof Refusal) {
+            // Its refusal has a key of its own and would not meet the run another asking under $key made meanwhile.
+            if ($key !== null && $refusedKey !== null && ($held = $this->held($flow, $key, onWrite: true)) !== null) {
+                return $held;
+            }
             if ($keepRefused || $refusedKey !== null) {
                 return $this->refuse($flow, $version, $input, $by, $caller, $tag, $refusedKey === null ? $key : $refusedKey($admitted), $admitted, $origin);
             }
@@ -193,10 +198,10 @@ class QueuedRuns
         return $held;
     }
 
-    /** The flow's run that holds the key, as the database compares keys; null when none. */
-    public function held(Flow $flow, string $key): ?Run
+    /** The flow's run that holds the key, as the database compares keys; null when none; $onWrite asks the write connection. */
+    public function held(Flow $flow, string $key, bool $onWrite = false): ?Run
     {
-        return Run::query()->where('flow_id', $flow->getKey())->where('request_key', $key)->first();
+        return Run::query()->when($onWrite, fn ($runs) => $runs->useWritePdo())->where('flow_id', $flow->getKey())->where('request_key', $key)->first();
     }
 
     /**

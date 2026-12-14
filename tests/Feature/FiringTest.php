@@ -196,6 +196,154 @@ class FiringTest extends TestCase
         $this->assertNothingRecorded($flow);
     }
 
+    // Fails without: handle() asking the trigger's conditions of a firing's input before the mode
+    public function test_a_save_that_meets_the_conditions_queues_a_run_and_one_that_does_not_queues_none(): void
+    {
+        $order = $this->orderUnheard();
+        $this->listening(when: [['field' => 'status', 'equals' => 'paid']]);
+
+        $order->update(['status' => 'new']);
+        $this->assertNothingStarted();
+
+        $order->update(['status' => 'paid']);
+        $this->assertSame(['paid'], array_map(fn (Run $run) => $run->input['fields']['status'], $this->runs()));
+        Queue::assertPushed(RunQueued::class, 1);
+    }
+
+    /** @return array<string, array{array<string, mixed>, array<string, mixed>, int}> the condition, the save, the runs */
+    public static function conditionsOfEachKind(): array
+    {
+        return [
+            'changed, another field saved' => [['field' => 'status', 'changed' => true], ['note' => 'Call back.'], 0],
+            'changed, the field saved' => [['field' => 'status', 'changed' => true], ['status' => 'paid'], 1],
+            'not_equals, the value named' => [['field' => 'status', 'not_equals' => 'void'], ['status' => 'void'], 0],
+            'not_equals, another value' => [['field' => 'status', 'not_equals' => 'void'], ['status' => 'paid'], 1],
+            'in, a value not listed' => [['field' => 'status', 'in' => ['paid', 'sent']], ['status' => 'new'], 0],
+            'in, a value listed' => [['field' => 'status', 'in' => ['paid', 'sent']], ['status' => 'sent'], 1],
+            'not_equals null, a date not set' => [['field' => 'paid_at', 'not_equals' => null], ['note' => 'Call back.'], 0],
+            'not_equals null, a date set' => [['field' => 'paid_at', 'not_equals' => null], ['paid_at' => '2026-12-13 08:00:00'], 1],
+            'equals the date as the cast writes it' => [['field' => 'paid_at', 'equals' => '2026-12-13T08:00:00.000000Z'], ['paid_at' => '2026-12-13 08:00:00'], 1],
+            'equals a whole number, a float stored' => [['field' => 'rate', 'equals' => 129], ['rate' => 129], 1],
+            'equals a whole number, another float' => [['field' => 'rate', 'equals' => 129], ['rate' => 129.5], 0],
+        ];
+    }
+
+    // Fails without: handle() asking Trigger::holds(), which reads the saved record's fields as a run's input holds them
+    #[DataProvider('conditionsOfEachKind')]
+    public function test_a_condition_of_each_kind_is_asked_of_a_real_save(array $condition, array $save, int $runs): void
+    {
+        $order = $this->orderUnheard();
+        $this->listening(fields: ['id', 'status', 'total', 'note', 'paid_at', 'rate'], when: [$condition]);
+
+        $order->update($save);
+
+        $this->assertCount($runs, $this->runs());
+    }
+
+    // Fails without: the record's casts, which give the run's input a float and a date written as the application's casts write them
+    public function test_the_input_of_a_run_holds_a_float_and_a_date_as_the_records_casts_make_them(): void
+    {
+        $order = $this->orderUnheard();
+        $this->listening(fields: ['id', 'rate', 'paid_at']);
+
+        $order->update(['rate' => 129, 'paid_at' => '2026-12-13 08:00:00']);
+
+        $fields = $this->runs()[0]->input['fields'];
+        $this->assertSame(129.0, $fields['rate']);
+        $this->assertSame('2026-12-13T08:00:00.000000Z', $fields['paid_at']);
+    }
+
+    // Fails without: the conditions asked of a created record's fields and of an updated one's changes alike
+    public function test_changed_and_equals_together_start_a_run_when_the_record_becomes_what_is_named(): void
+    {
+        $this->listening(when: [['field' => 'status', 'changed' => true], ['field' => 'status', 'equals' => 'paid']]);
+
+        $created = $this->order('paid');
+        $this->assertCount(1, $this->runs());
+
+        $other = $this->order('open');
+        $other->update(['status' => 'paid']);
+        $this->assertCount(2, $this->runs());
+
+        $created->update(['note' => 'Call back.']);
+        $this->assertCount(2, $this->runs());
+    }
+
+    /** @return list<string> the statements that leave out the host's own, on its table `orders` */
+    private function statementsOfPlexus(callable $step): array
+    {
+        return array_values(array_filter($this->statementsOf($step), fn (string $sql) => preg_match('/\borders\b/', $sql) !== 1));
+    }
+
+    // Fails without: the conditions asked before a run is asked for and before a firing is kept and counted
+    #[DataProvider('modes')]
+    public function test_an_event_that_does_not_meet_them_leaves_nothing_behind(string $mode): void
+    {
+        $order = $this->orderUnheard();
+        $flow = $this->listening(['updated'], mode: $mode, when: [['field' => 'status', 'equals' => 'paid']]);
+        $this->order();
+
+        $droppedByOn = $this->statementsOfPlexus(fn () => $this->order());
+        $droppedByConditions = $this->statementsOfPlexus(fn () => $order->update(['status' => 'void']));
+
+        $this->assertNotSame([], $droppedByOn);
+        $this->assertSame($droppedByOn, $droppedByConditions);
+        $this->assertNothingStarted();
+        $this->assertNothingRecorded($flow);
+    }
+
+    // Fails without: the step placed before ask(), where the fences count a start
+    public function test_the_conditions_are_asked_before_the_fences(): void
+    {
+        $flow = $this->listening(when: [['field' => 'status', 'equals' => 'paid']]);
+        $this->oneAnHour($flow);
+
+        foreach (['open', 'new', 'paid', 'sent', 'void'] as $status) {
+            $this->order($status);
+        }
+
+        $this->assertSame(['queued'], array_map(fn (Run $run) => $run->status, $this->runs()));
+        $this->assertSame([], $this->refusals);
+    }
+
+    // Fails without: the conditions of an event's trigger asked of the fields the application's closure answered
+    public function test_an_event_triggers_condition_reads_what_the_closure_answered(): void
+    {
+        $order = $this->orderUnheard();
+        $this->listeningToEvent(when: [['field' => 'total', 'equals' => 100]]);
+
+        event(new OrderPaid($order, 50.0));
+        $this->assertNothingStarted();
+
+        event(new OrderPaid($order, 100.0));
+        $this->assertCount(1, $this->runs());
+    }
+
+    // Fails without: a field the input does not hold meeting no condition, not even not_equals
+    public function test_a_key_the_closure_did_not_answer_meets_no_condition(): void
+    {
+        $order = $this->orderUnheard();
+        $this->listeningToEvent(when: [['field' => 'status', 'not_equals' => 'void']]);
+
+        event(new OrderPaid($order, 100.0));
+
+        $this->assertNothingStarted();
+    }
+
+    // Fails without: the step placed before record(), which keeps and counts a firing
+    public function test_while_watching_only_what_meets_the_conditions_is_recorded_and_counted(): void
+    {
+        $flow = $this->listening(mode: 'trial', when: [['field' => 'status', 'equals' => 'paid']]);
+
+        $this->order('open');
+        $paid = $this->order('paid');
+        $this->order('void');
+
+        $this->assertSame([(string) $paid->getKey()], Firing::query()->orderBy('id')->pluck('subject')->all());
+        $this->assertSame(1, $this->watched($flow));
+        $this->assertNothingStarted();
+    }
+
     // Fails without: handle() going on to each row; each flow read with its version, which no host's strictness stops
     public function test_two_flows_that_listen_to_one_source_each_get_a_run_on_a_host_with_strict_models_too(): void
     {
@@ -293,6 +441,21 @@ class FiringTest extends TestCase
         $starter = $this->plexus()->run('makes-an-order', []);
 
         $this->assertSame([$starter->getKey(), 1, $starter->getKey()], $this->originOf(Firing::sole()));
+    }
+
+    // Fails without: the subject the application gives an event stored with its firing in trial, or null
+    public function test_a_trial_of_an_event_holds_the_subject_the_application_gives(): void
+    {
+        $order = $this->orderUnheard();
+        $this->listeningToEvent('trial', subject: true);
+        event(new OrderPaid($order, 12.5));
+        $given = Firing::sole();
+        // The same event registered again, with no subject: the trigger is the same one and goes on watching.
+        $this->plexus()->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['total' => $event->total]);
+        event(new OrderPaid($order, 12.5));
+
+        $this->assertSame((string) $order->getKey(), $given->subject);
+        $this->assertNull(Firing::query()->whereKeyNot($given->getKey())->sole()->subject);
     }
 
     // Fails without: Firing keeping its JSON as Run does, a whole float with its fraction

@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { openSections } from './head'
+import { changed } from './scheduler'
 
 // The suite's TypeScript has no Node types (see import.spec.ts): the one thing taken of Buffer, to give a file its bytes, is
 // declared here, and Playwright runs this file in Node, where it is.
@@ -43,6 +44,14 @@ test('the Versions of a flow whose trigger watches a record, and the question be
   await scan(page)
   await page.getByRole('button', { name: 'Turn on the trigger', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Turn the trigger on?' })).toBeVisible()
+  await scan(page)
+})
+
+// Fails without: several values under one name of a fact, and the sentence of what waits, marked up so that the rules hold.
+test('the Versions of a flow whose trigger has conditions and a window', async ({ page }) => {
+  await changed(page, /\/plexus\/api\/flows\/paid-order-thanks$/)
+  await page.goto('/plexus/flows/paid-order-thanks/versions')
+  await expect(page.getByText('2 runs wait for their time.', { exact: true })).toBeVisible()
   await scan(page)
 })
 

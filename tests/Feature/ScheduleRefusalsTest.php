@@ -447,16 +447,17 @@ class ScheduleRefusalsTest extends TestCase
         $this->assertSame([0, ['No schedule was due.']], $idle);
         [$code, $lines] = $due;
         $this->assertSame(1, $code);
-        // On PostgreSQL the first failed statement aborts this test's own transaction, so the sweep of the waits after
-        // the schedules fails too; the scheduler runs the command with no transaction around it.
+        // On PostgreSQL the first failed statement aborts this test's own transaction, so the two sweeps after the
+        // schedules fail too; the scheduler runs the command with no transaction around it.
         $aborted = DB::connection()->getDriverName() === 'pgsql';
         if ($aborted) {
+            $this->assertStringStartsWith('The waiting firings could not be swept: RuntimeException: A database statement failed with the code 25P02', array_pop($lines));
             $this->assertStringStartsWith('The waits could not be swept: Illuminate\Database\QueryException: SQLSTATE[25P02]: In failed sql transaction: 7 ERROR:  current transaction is aborted', array_pop($lines));
         }
         $this->assertCount(2, $lines, 'Both flows were tried: '.json_encode($lines));
         $this->assertStringStartsWith('The schedule monday-morning of decide failed: Illuminate\Database\QueryException: ', $lines[0]);
         $this->assertStringStartsWith('The schedule monday-morning of second failed: Illuminate\Database\QueryException: ', $lines[1]);
-        Exceptions::assertReportedCount($aborted ? 3 : 2);
+        Exceptions::assertReportedCount($aborted ? 4 : 2);
         Queue::assertNothingPushed();
     }
 

@@ -36,7 +36,7 @@ const set = computed(() => data.value?.set ?? null)
 const found = computed(() => (props.id === undefined ? null : (set.value?.cases.find((one) => one.id === props.id) ?? null)))
 const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
 const editable = computed(() => data.value !== null && data.value.can_change && readable.value && set.value !== null && (isNew.value || found.value !== null))
-/** The approval nodes of the active version, which the form asks the answers for; null until they are read. */
+/** The approval nodes of the active version and of the newest one, which the form asks the answers for; null until they are read. */
 const nodes = useApprovalNodes(flow, flowState, () => editable.value)
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {
@@ -272,8 +272,8 @@ async function deleteCase(): Promise<void> {
 }
 
 /**
- * After a stale save: the cases as they are now, with their stamp, and the flow, whose active version may be another
- * one; nothing typed is kept. A read that fails keeps the form, the stamp and "Read them again", and says so.
+ * After a stale save: the cases as they are now, with their stamp, and the flow, whose active version or newest
+ * one may be another; nothing typed is kept. A read that fails keeps the form, the stamp and "Read them again", and says so.
  */
 async function readAgain(): Promise<void> {
   if (again) {

@@ -25,23 +25,34 @@ trait ListeningFlow
      * @param  list<string>  $on
      * @param  list<string>  $fields
      * @param  ?string  $mode  the mode given to the trigger; null for a trigger nobody set
+     * @param  list<array<string, mixed>>  $when  the trigger's conditions; [] writes none
      */
-    private function listening(array $on = ['created', 'updated'], array $fields = ['id', 'status', 'total'], ?string $mode = 'on', string $slug = 'follow-up'): Flow
+    private function listening(array $on = ['created', 'updated'], array $fields = ['id', 'status', 'total'], ?string $mode = 'on', string $slug = 'follow-up', array $when = [], ?int $coalesce = null): Flow
     {
         $this->makeOrdersTable();
         $this->app->make(Plexus::class)->record('orders', Order::class, $fields);
 
-        return $this->flowAt(['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => $on]], $mode, $slug);
+        return $this->flowAt(['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => $on] + self::asked($when, $coalesce)], $mode, $slug);
     }
 
-    private function listeningToEvent(?string $mode = 'on', ?string $version = null): Flow
+    /**
+     * @param  bool  $subject  whether the event's subject is its order
+     * @param  list<array<string, mixed>>  $when  the trigger's conditions; [] writes none
+     */
+    private function listeningToEvent(?string $mode = 'on', ?string $version = null, bool $subject = false, array $when = [], ?int $coalesce = null): Flow
     {
         $this->makeOrdersTable();
         $this->app->make(Plexus::class)->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => [
             'order' => $event->order->getKey(), 'total' => $event->total,
-        ], $version);
+        ], $version, $subject ? fn (OrderPaid $event) => $event->order->id : null);
 
-        return $this->flowAt(['type' => 'trigger.event', 'config' => ['event' => 'order-paid']], $mode, 'paid');
+        return $this->flowAt(['type' => 'trigger.event', 'config' => ['event' => 'order-paid'] + self::asked($when, $coalesce)], $mode, 'paid');
+    }
+
+    /** @return array<string, mixed> the two keys of a trigger's config, each where it is given */
+    private static function asked(array $when, ?int $coalesce): array
+    {
+        return ($when === [] ? [] : ['when' => $when]) + ($coalesce === null ? [] : ['coalesce_seconds' => $coalesce]);
     }
 
     /** A new flow of $trigger and a node that keeps what it was given, its one version active. */

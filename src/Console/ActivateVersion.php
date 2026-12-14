@@ -62,7 +62,12 @@ class ActivateVersion extends Command
 
         $this->line("{$flow->slug} version {$version->number} is active.");
         if ($comesOn) {
-            $this->line('Its trigger is on: it starts runs from now on.');
+            $noRuns = Mode::noRuns();
+            if ($noRuns === null) {
+                $this->line('Its trigger is on: it starts runs from now on.');
+            } else {
+                $this->line("Its trigger is on. {$noRuns}");
+            }
         }
 
         // Said after the rest: a pass that rests on a person's word over the judge's flag is not read as the judge's own.

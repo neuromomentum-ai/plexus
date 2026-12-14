@@ -483,9 +483,68 @@ describe('canvasLine of a record trigger and an event trigger', () => {
     expect(at(flow({ kind: null }), null)).toEqual(line)
   })
 
+  // Fails without: the sentence of a trigger turned off before in the place of the one that watches first, and in no other place.
+  it('says that the trigger would be off at once where it would else watch first, and nowhere else', () => {
+    const off = 'It is off as soon as the version is active.'
+    const other = listening({ listener: listenerOf({ events: ['deleted'] }) })
+    const at = (trigger: FlowTrigger, active: number | null, on: string | null = null, drawnIsActive = false) => canvasLine(trigger, 'trigger.record', active, RECORD, drawnIsActive, on, off)
+
+    expect(at(other, 4)).toEqual({ strong: 'orders', code: null, rest: ': created, updated', notes: [off], word: 'Off at once.', warn: false, said: ': created, updated.' })
+    expect(canvasLine(other, 'trigger.record', 4, RECORD, false, null)).toMatchObject({ word: 'Watches first.', notes: [WATCHES_FIRST] })
+    expect(at(other, 4, 'On.')).toMatchObject({ word: 'On at once.', notes: ['On.'], warn: true })
+    expect(at(flow({ kind: 'trigger.chat' }), 4)?.word).toBe('Asleep.')
+    expect(at(listening({ listener: listenerOf({ mode: 'off' }) }), 4, null, true)).toMatchObject({ rest: ': created, updated, off', notes: [], word: null })
+  })
+
   // Fails without: the events compared as a set, not as a list.
   it('takes the same events in another order for the same', () => {
     expect(canvasLine(listening(), 'trigger.record', 4, { record: 'orders', on: ['updated', 'created'] })?.word).toBe('Watching only.')
+  })
+
+  describe('where the read gives the settings of the active trigger', () => {
+    const PAID = { ...RECORD, when: [{ field: 'status', equals: 'paid' }], coalesce_seconds: 30 }
+    const on = (config?: Record<string, unknown>) => listening({ listener: listenerOf({ mode: 'on', config }) })
+
+    // Fails without: the node's whole settings compared with the active trigger's, where the read gives them.
+    it.each([
+      ['adds a condition', RECORD, { ...RECORD, when: PAID.when }],
+      ['takes the conditions away', PAID, { ...RECORD, coalesce_seconds: 30 }],
+      ['names another value', PAID, { ...PAID, when: [{ field: 'status', equals: 'sent' }] }],
+      ['changes the window', PAID, { ...PAID, coalesce_seconds: 60 }],
+      ['lists the events in another order', RECORD, { ...RECORD, on: ['updated', 'created'] }],
+    ])('says that a node that %s watches first, and no mode', (_, active, drawn) => {
+      for (const drawnIsActive of [true, false]) {
+        expect(canvasLine(on(active), 'trigger.record', 4, drawn, drawnIsActive)).toMatchObject({ rest: `: ${drawn.on.join(', ')}`, said: `: ${drawn.on.join(', ')}.`, word: 'Watches first.', notes: [WATCHES_FIRST], warn: false })
+      }
+    })
+
+    // Fails without: the order of the keys left out of the comparison; PHP and a form may write them otherwise.
+    it('says the mode beside a node with the same settings, whatever the order of their keys', () => {
+      const same = { coalesce_seconds: 30, when: [{ equals: 'paid', field: 'status' }], on: ['created', 'updated'], record: 'orders' }
+
+      expect(canvasLine(on(PAID), 'trigger.record', 4, same)).toMatchObject({ rest: ': created, updated, on', said: ': created, updated. On.', word: null })
+    })
+
+    // Fails without: an event's settings compared as a record's are.
+    it("compares an event's settings too", () => {
+      const raised = hearing({ listener: eventListenerOf({ mode: 'on', config: EVENT }) })
+
+      expect(canvasLine(raised, 'trigger.event', 4, { ...EVENT, coalesce_seconds: 5 })?.word).toBe('Watches first.')
+      expect(canvasLine(raised, 'trigger.event', 4, EVENT)?.rest).toBe(', on')
+    })
+
+    // Fails without: the sentences of an activation kept in their places beside a node whose conditions differ, and "Asleep." too.
+    it('keeps the places of the other words', () => {
+      const at = (trigger: FlowTrigger, onAtOnce: string | null, offAtOnce: string | null) => canvasLine(trigger, 'trigger.record', 4, PAID, false, onAtOnce, offAtOnce)?.word
+
+      expect([at(on(RECORD), 'On.', null), at(on(RECORD), null, 'Off.'), at(flow({ kind: 'trigger.chat' }), null, 'Off.')]).toEqual(['On at once.', 'Off at once.', 'Asleep.'])
+      expect(canvasLine(on(PAID), 'trigger.record', 4, PAID, false, null, 'Off.')?.rest).toBe(': created, updated, on')
+    })
+
+    // Fails without: an answer without the settings compared by the source and the events alone.
+    it('compares the source and the events alone where the read gives no settings', () => {
+      expect(canvasLine(on(), 'trigger.record', 4, PAID)).toMatchObject({ rest: ': created, updated, on', word: null })
+    })
   })
 
   // Fails without: the line of a node that names nothing: `Not set`, and watching first.

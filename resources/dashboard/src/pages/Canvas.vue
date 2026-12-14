@@ -74,7 +74,7 @@ import { labelClass, controlClass, borderOf, noteClass } from '../components/fie
 import { NOTE } from '../limits'
 import { useResource, type ResourceState } from '../resource'
 import { canvasLine, type CanvasLine } from '../trigger'
-import { triggerOnLine } from '../versions/activate'
+import { triggerOffLine, triggerOnLine } from '../versions/activate'
 import { takeDrafted } from '../versions/documents'
 import { fieldsOf, startingConfig } from '../registry'
 import type { FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
@@ -509,7 +509,7 @@ const startedLines = computed(() => {
 
   if (trigger !== undefined) {
     for (const node of shownGraph.value.nodes) {
-      const line = canvasLine(trigger, node.type, active, node.config, version.value?.number === active, triggerOnLine(version.value, node))
+      const line = canvasLine(trigger, node.type, active, node.config, version.value?.number === active, triggerOnLine(version.value, node), triggerOffLine(version.value, node))
 
       if (line !== null) {
         found.set(node.id, line)

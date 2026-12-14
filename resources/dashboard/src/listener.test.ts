@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { askWords, buttons, eventsWords, facts, firingFacts, firingFields, footWords, lead, mayNotWords, modeWords, noteParts, pill, writeOutcome } from './listener'
+import { askWords, buttons, conditionParts, eventsWords, facts, firingFacts, firingFields, footWords, lead, mayNotWords, modeWords, noteParts, pendingWords, pill, schedulerWords, windowWords, writeOutcome } from './listener'
 import { eventListenerOf, listenerOf } from './listener/fixture'
+import type { FlowListener, ListenerCondition } from './types'
 
 const NOTE = { words: 'Version 4 listens to more than version 3 did: deleted was added. The trigger watches again until you turn it on.', names: ['deleted'] }
 
@@ -237,6 +238,175 @@ describe('askWords', () => {
       { code: 'order-paid' },
       ', a run of this flow starts, and a run may spend.',
     ])
+  })
+})
+
+describe('a trigger with conditions and a window', () => {
+  const STATUS_PAID: ListenerCondition = { field: 'status', is: 'equals', value: 'paid' }
+  const CHANGED: ListenerCondition = { field: 'status', is: 'changed', value: null }
+  const met = { when: [CHANGED, STATUS_PAID] }
+  const gathers = { coalesce: { seconds: 30, subject: true } }
+  const noSubject = { coalesce: { seconds: 30, subject: false } }
+
+  // Fails without: the words of each kind of condition in conditionParts(), and its values written as JSON writes them.
+  it.each<[ListenerCondition, ReturnType<typeof conditionParts>]>([
+    [CHANGED, { field: 'status', words: 'changed', values: [] }],
+    [STATUS_PAID, { field: 'status', words: 'is', values: ['"paid"'] }],
+    [{ field: 'total', is: 'equals', value: 129 }, { field: 'total', words: 'is', values: ['129'] }],
+    [{ field: 'gift', is: 'equals', value: true }, { field: 'gift', words: 'is', values: ['true'] }],
+    [{ field: 'paid_at', is: 'not_equals', value: null }, { field: 'paid_at', words: 'is not', values: ['null'] }],
+    [{ field: 'size', is: 'in', value: ['5" wide', 'sent', 2] }, { field: 'size', words: 'is one of', values: ['"5\\" wide"', '"sent"', '2'] }],
+  ])('says the condition %o in parts', (condition, parts) => {
+    expect(conditionParts(condition)).toEqual(parts)
+  })
+
+  // Fails without: lead() saying that the conditions are met, for a record and for an event, and nothing of a window.
+  it('says in the lead that the conditions are met', () => {
+    expect(lead(listenerOf({ ...met, ...gathers })).after).toBe(" is created or updated and meets the conditions, once the change is committed. Each run is queued and meets this flow's fences.")
+    expect(lead(eventListenerOf(met)).after).toBe(" and it meets the conditions, once an open transaction is committed. Each run is queued and meets this flow's fences.")
+    expect(lead(listenerOf(gathers))).toEqual(lead(listenerOf()))
+  })
+
+  // Fails without: the two facts of facts(), after the others, a condition a line with its field and its values in code.
+  it('gives the conditions and the window as facts after the others', () => {
+    const size: ListenerCondition = { field: 'size', is: 'in', value: ['S', 'M'] }
+
+    expect(facts(listenerOf({ when: [CHANGED, STATUS_PAID, size], ...gathers })).slice(3)).toEqual([
+      {
+        label: 'Only when',
+        code: [],
+        words: null,
+        lines: [
+          [{ code: 'status' }, ' changed'],
+          [{ code: 'status' }, ' is ', { code: '"paid"' }],
+          [{ code: 'size' }, ' is one of ', { code: '"S"' }, ', ', { code: '"M"' }],
+        ],
+      },
+      { label: 'One run for', code: [], words: 'the events of one record within 30 seconds' },
+    ])
+    expect(facts(eventListenerOf({ when: [], ...gathers })).slice(2)).toEqual([{ label: 'One run for', code: [], words: 'the events of one subject within 30 seconds' }])
+  })
+
+  // Fails without: facts() saying of an event that gives no subject that each event makes a run.
+  it('says why an event that gives no subject gathers nothing', () => {
+    expect(facts(eventListenerOf(noSubject)).at(-1)).toEqual({
+      label: 'One run for',
+      code: [],
+      words: null,
+      lines: [['Each event makes a run: the application gives ', { code: 'order-paid' }, ' no subject to gather by.']],
+    })
+    expect(windowWords(eventListenerOf(noSubject))).toBeNull()
+  })
+
+  // Fails without: windowFacts() asking `fixed` of an event that gives no subject.
+  it('leaves the window out while the fields differ or the event is gone, where the event gives no subject', () => {
+    expect(facts(eventListenerOf({ ...met, ...noSubject, fixed: true })).map((fact) => fact.label)).toEqual(['Event', 'Fields that may go', 'Only when'])
+    expect(facts(eventListenerOf({ ...gathers, fixed: true })).at(-1)?.words).toBe('the events of one subject within 30 seconds')
+  })
+
+  // Fails without: the seconds of windowOf() as they are set, one in the singular, and no window where none is set.
+  it('says the window in its seconds, one in the singular', () => {
+    expect(windowWords(listenerOf({ coalesce: { seconds: 1, subject: true } }))).toBe('the events of one record within 1 second')
+    expect(windowWords(listenerOf({ coalesce: { seconds: 3600, subject: true } }))).toBe('the events of one record within 3600 seconds')
+    expect(windowWords(listenerOf({ coalesce: null }))).toBeNull()
+  })
+
+  // Fails without: modeWords() for a trigger that is on and has conditions, a window that gathers, or both.
+  it.each<[string, FlowListener, string]>([
+    ['conditions', listenerOf(met), 'It starts a run for each event that meets its conditions.'],
+    ['a window', listenerOf(gathers), 'It starts one run for the events of one record within 30 seconds, within a minute after them.'],
+    ['both', listenerOf({ ...met, ...gathers }), 'It starts one run for the events of one record that meet its conditions within 30 seconds, within a minute after them.'],
+    ['a window, of an event', eventListenerOf(gathers), 'It starts one run for the events of one subject within 30 seconds, within a minute after them.'],
+    ['a window, of an event that gives no subject', eventListenerOf(noSubject), 'It starts a run for each event it listens to.'],
+    ['both, of an event that gives no subject', eventListenerOf({ ...met, ...noSubject }), 'It starts a run for each event that meets its conditions.'],
+  ])('says what on does with %s', (_, listener, said) => {
+    expect(modeWords({ ...listener, mode: 'on' })).toEqual({ before: `${said} Its runs are in the list of runs.`, strong: null, after: '' })
+  })
+
+  // Fails without: "at most" before the count of a trigger that gathers, in modeWords() and askWords(), and only of one that does.
+  it('counts what it would have started as the most, while a trigger that gathers watches', () => {
+    const now = new Date('2026-12-12T14:20:00+00:00')
+    const asked = (listener: FlowListener) => (askWords(listener, null, now).text as unknown[])[2]
+    const watching = { watched: 12, ...gathers }
+
+    expect(modeWords(listenerOf(watching))).toEqual({ before: 'It starts nothing. It records what it would have started: at most ', strong: '12 runs', after: ' since 9 Dec 2026, 14:20 UTC.' })
+    expect(asked(listenerOf(watching))).toMatch(/ While it watched, it would have started at most 12 runs in 3 days\.$/)
+    expect(modeWords(eventListenerOf({ watched: 12, ...noSubject }))?.before).toBe('It starts nothing. It records what it would have started: ')
+    expect(asked(eventListenerOf({ watched: 12, ...noSubject }))).toMatch(/ it would have started 12 runs in 3 days\.$/)
+    expect(modeWords(listenerOf({ ...watching, watched: 0 }))).toEqual(modeWords(listenerOf({ watched: 0 })))
+  })
+
+  // Fails without: pendingWords() counting what waits, one run in the singular, and only while the trigger is on.
+  it('says how many runs wait for their time while the trigger is on', () => {
+    const waiting = (mode: FlowListener['mode'], pending?: number) => pendingWords(listenerOf({ mode, pending, ...gathers }))
+
+    expect(waiting('on', 1)).toBe('1 run waits for its time.')
+    expect(waiting('on', 2)).toBe('2 runs wait for their time.')
+    expect([waiting('on', 0), waiting('on'), waiting('trial', 2), waiting('off', 2)]).toEqual([null, null, null, null])
+  })
+
+  // Fails without: the conditions and the sentence of the window in askWords(), before what watching would have started.
+  it('says the conditions and the window in the question', () => {
+    const text = (listener: FlowListener) => askWords({ ...listener, mode: 'off' }, 'The trigger cannot start a run on this host.').text
+
+    expect(text(listenerOf({ ...met, ...gathers }))).toEqual([
+      'From now on each event of ',
+      { code: 'orders' },
+      ' that is created or updated and meets the conditions starts a run of this flow, and a run may spend. Events of one record within 30 seconds make one run. The trigger cannot start a run on this host.',
+    ])
+    expect(text(eventListenerOf({ ...met, ...gathers }))).toEqual([
+      'From now on each time the application raises ',
+      { code: 'order-paid' },
+      ' and it meets the conditions, a run of this flow starts, and a run may spend. Events of one subject within 30 seconds make one run. The trigger cannot start a run on this host.',
+    ])
+    expect(text(eventListenerOf(noSubject))).toEqual(text(eventListenerOf()))
+    expect((askWords(listenerOf(gathers)).text as unknown[])[2]).toMatch(/ make one run\. While it watched, /)
+  })
+
+  const NOW = '2026-12-13T08:00:00+00:00'
+  const ranAt = (at: string | null, known = true) => ({ scheduler: { known, ran_at: at, now: NOW } })
+  const NEVER = 'Nothing asks for these runs: php artisan plexus:schedule has not run on this host yet.'
+  const LATE = 'Nothing asks for these runs now: php artisan plexus:schedule last ran on 13 Dec 2026, 07:56 UTC.'
+
+  // Fails without: schedulerWords() for a scheduler that never ran and for one past LATE_MS, by the server's two clocks alone.
+  it('says that nothing asks for the runs where the scheduler never ran, or is late as the Schedules page says it', () => {
+    const said = (over: Partial<FlowListener>) => schedulerWords(listenerOf({ ...gathers, ...over }))
+
+    expect(said(ranAt(null))).toBe(NEVER)
+    expect(said(ranAt('2026-12-13T07:56:59+00:00'))).toBe(LATE)
+    expect(said(ranAt('2026-12-13T07:57:00+00:00'))).toBeNull()
+    expect(said(ranAt('2026-12-13T08:00:09+00:00'))).toBeNull()
+  })
+
+  // Fails without: nothing said of a scheduler the server does not know, or of a trigger that gathers nothing.
+  it('says nothing of a scheduler that is unknown, left out by an older server, or asked for no run', () => {
+    const late = ranAt('2026-12-13T07:00:00+00:00')
+
+    expect(schedulerWords(listenerOf({ ...gathers, ...ranAt(null, false) }))).toBeNull()
+    expect(schedulerWords(listenerOf(gathers))).toBeNull()
+    expect(schedulerWords(listenerOf({ ...gathers, scheduler: null }))).toBeNull()
+    expect(schedulerWords(eventListenerOf({ ...noSubject, ...late }))).toBeNull()
+    expect(schedulerWords(eventListenerOf({ ...gathers, ...late }))).toMatch(/^Nothing asks for these runs now: /)
+  })
+
+  // Fails without: the scheduler's sentence last in the question, and the queue's alone where it stands.
+  it('ends the question with the scheduler that does not run, or with the queue alone', () => {
+    const asked = (queue: string | null) => (askWords(listenerOf({ ...gathers, ...ranAt(null) }), queue, new Date('2026-12-13T14:20:00+00:00')).text as unknown[])[2]
+
+    expect(asked(null)).toMatch(new RegExp(` make one run\\. While it watched, it would have started at most 4,012 runs in 4 days\\. ${NEVER.replaceAll('.', '\\.')}$`))
+    expect(asked('The trigger cannot start a run on this host.')).toMatch(/ in 4 days\. The trigger cannot start a run on this host\.$/)
+  })
+
+  // Fails without: every reader taking no conditions and no window for a trigger that has neither, whether the server says so or sends no key.
+  it.each([['record', listenerOf], ['event', eventListenerOf]])('says of %s with neither what an answer without the keys says', (_, of) => {
+    for (const mode of ['trial', 'on', 'off'] as const) {
+      const without = of({ mode })
+      const neither = of({ mode, when: [], coalesce: null, pending: 0 })
+      const said = (listener: FlowListener) => [lead(listener), facts(listener), modeWords(listener), pendingWords(listener), askWords(listener).text]
+
+      expect(said(neither)).toEqual(said(without))
+      expect(JSON.stringify(said(neither))).not.toMatch(/conditions|one run|at most/)
+    }
   })
 })
 

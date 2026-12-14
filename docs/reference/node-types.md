@@ -56,6 +56,25 @@ Output: the run's input, unchanged. This trigger starts a flow when a record is 
 | --- | --- | --- | --- |
 | `record` | string, required | | The name of a registered record. A name that is not registered is a problem of the graph: `no record is registered as "orders"`. |
 | `on` | list of names, required | | One to three of `created`, `updated` and `deleted`, each once. Anything else is a problem of the graph: `on must list one to three of created, updated and deleted, each once`. |
+| `when` | list | none | 1 to 10 conditions, all of which must hold. An event that does not meet them starts no run and is not recorded. Left out, every event counts. Anything but such a list is a problem of the graph: `when must list one to ten conditions, or be left out`. |
+| `coalesce_seconds` | int, from 1 to 3600 | none | Events of one record within this many seconds make one run, with the fields of the latest. The time counts from the first of them, and a newer version with a shorter window may end it sooner. Left out, each event makes a run. Anything else is a problem of the graph: `coalesce_seconds must be a whole number from 1 to 3600, or be left out`. |
+
+A condition in `when` names one of the record's registered fields and exactly one of these operators:
+
+| Operator | Example | The condition holds when |
+| --- | --- | --- |
+| `changed` | `{"field": "status", "changed": true}` | This save changed the field. Only an update is asked this: for a created or a deleted record the condition holds. `on` must list `updated`, and an accessor is never among the changed fields. |
+| `equals` | `{"field": "status", "equals": "paid"}` | The field's value is this one. |
+| `not_equals` | `{"field": "paid_at", "not_equals": null}` | The field's value is any other. |
+| `in` | `{"field": "status", "in": ["paid", "sent"]}` | The field's value is one of the list's, which holds 1 to 50 values. |
+
+A field that is not registered is a problem of the graph: `condition 1: "note" is not among the record's registered fields`.
+
+A value is a string, a number, `true`, `false` or `null`. It is compared with the field as the run's input writes it, and a string never equals a number. A `decimal` cast's value is a string such as `"129.50"`, so write `"equals": "129.50"`. A date is an ISO 8601 string in UTC, such as `"2026-12-13T22:00:00.000000Z"`. Two numbers are compared by their value, so `129` equals `129.0`.
+
+The dashboard rounds a whole number above 2^53, since the browser holds it as a float. A condition on a longer id that was typed or saved there is then met by another id or by none. Name an accessor that gives the id as a text, and write its value as a string.
+
+A window needs `plexus:schedule` running every minute. Both settings are part of the version, so changing them needs a new version, and a trigger with other settings watches until a person turns it on. [Triggers](../guides/triggers.md) describes how a trigger watches.
 
 ### `trigger.event`
 
@@ -70,6 +89,12 @@ A template reads a field as `{{ input.fields.total }}`, as it does for a record.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `event` | string, required | | The name of a registered event. A name that is not registered is a problem of the graph: `no event is registered as "order-paid"`. |
+| `when` | list | none | 1 to 10 conditions, all of which must hold, as for a record. An event that does not meet them starts no run and is not recorded. Left out, every event counts. Anything but such a list is a problem of the graph: `when must list one to ten conditions, or be left out`. |
+| `coalesce_seconds` | int, from 1 to 3600 | none | Events with one subject within this many seconds make one run, with the fields of the latest. The time counts from the first of them, and a newer version with a shorter window may end it sooner. It works only when your application's code gives the event a subject. Without one, and when the setting is left out, each event makes a run. Anything else is a problem of the graph: `coalesce_seconds must be a whole number from 1 to 3600, or be left out`. |
+
+A condition names a field that your application's closure answers and exactly one of `equals`, `not_equals` and `in`, as in `{"field": "total", "not_equals": 0}`, `{"field": "currency", "equals": "EUR"}` or `{"field": "total", "in": [100, 200]}`. A list of `in` holds 1 to 50 values. The values are compared as for a [record](#triggerrecord). Plexus does not know the closure's fields when a graph is saved, so check their spelling yourself: a condition on a field the closure did not answer never holds, with `not_equals` too. An event has no earlier values, so `changed` is refused: `condition 1: changed needs a record whose events list updated`.
+
+A window needs `plexus:schedule` running every minute. Both settings are part of the version here too, so changing them needs a new version, and a trigger with other settings watches until a person turns it on (see [Triggers](../guides/triggers.md)).
 
 ### `agent`
 

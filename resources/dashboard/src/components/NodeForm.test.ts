@@ -189,6 +189,47 @@ describe('a record trigger', () => {
   })
 })
 
+describe('the conditions and the window of a trigger', () => {
+  const WHEN: Field = { key: 'when', label: 'Conditions', kind: 'json', help: 'A list of at most ten, all of which must hold.' }
+  const WINDOW: Field = { key: 'coalesce_seconds', label: 'One run for the events of', kind: 'number', help: 'Seconds, from 1 to 3600.' }
+  const FORM = [...RECORD_FORM, WHEN, WINDOW]
+  const labelled = (root: HTMLElement, label: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[id="${[...root.querySelectorAll('label')].find((of) => of.textContent === label)!.htmlFor}"]`)!
+  const type = async (control: HTMLInputElement | HTMLTextAreaElement, text: string): Promise<void> => {
+    control.value = text
+    control.dispatchEvent(new Event('input'))
+    await nextTick()
+  }
+
+  // Fails without: the JSON field and the number field of the two settings, each with its help.
+  it('draws the conditions as JSON and the window as a number, each with its help', async () => {
+    const { root } = await shown(node('trigger.record', { record: 'orders', on: ['updated'], when: [{ field: 'status', equals: 'paid' }], coalesce_seconds: 30 }), FORM)
+    const [conditions, seconds] = [labelled(root, 'Conditions'), labelled(root, 'One run for the events of')]
+
+    expect(conditions.tagName).toBe('TEXTAREA')
+    expect(JSON.parse(conditions.value)).toEqual([{ field: 'status', equals: 'paid' }])
+    expect([seconds.type, seconds.value]).toEqual(['number', '30'])
+    expect([describing(root, conditions), describing(root, seconds)]).toEqual([WHEN.help, WINDOW.help])
+  })
+
+  // Fails without: an emptied field taking its key out of the settings; `[]` and null are no way to write that there is none.
+  it('writes a typed list and a number, and takes the keys out when they are emptied', async () => {
+    const start = { record: 'orders', on: ['updated'] }
+    const form = await shown(node('trigger.record', start), FORM)
+
+    await type(labelled(form.root, 'Conditions'), '[{"field": "status", "changed": true}]')
+    await type(labelled(form.root, 'One run for the events of'), '60')
+    expect(form.node.config).toEqual({ ...start, when: [{ field: 'status', changed: true }], coalesce_seconds: 60 })
+
+    await type(labelled(form.root, 'Conditions'), '[]')
+    await type(labelled(form.root, 'One run for the events of'), '')
+    expect(form.node.config).toStrictEqual(start)
+
+    await type(labelled(form.root, 'Conditions'), '[{"field": "status", "changed": true}]')
+    await type(labelled(form.root, 'Conditions'), '')
+    expect(form.node.config).toStrictEqual(start)
+  })
+})
+
 describe('an event trigger', () => {
   // Fails without: the form does not say what the application's code answers for the chosen event.
   it('says where the fields of a registered event come from', async () => {

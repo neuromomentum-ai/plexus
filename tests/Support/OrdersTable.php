@@ -26,6 +26,8 @@ trait OrdersTable
             $table->string('status');
             $table->decimal('total');
             $table->text('note')->nullable();
+            $table->timestamp('paid_at')->nullable();
+            $table->float('rate')->nullable();
             $table->text('secret')->nullable();
             $table->timestamps();
         });

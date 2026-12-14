@@ -105,6 +105,80 @@ describe('StartedListener', () => {
     expect(root.querySelectorAll('li')).toHaveLength(2)
   })
 
+  // Fails without: the two facts of facts() drawn, a condition a line, with the field and each value in code.
+  it('draws the conditions, one a line, and the window, with the fields and the values in code', () => {
+    const { root } = draw({ listener: listenerOf({ when: [{ field: 'status', is: 'changed', value: null }, { field: 'total', is: 'in', value: [129, 'none'] }], coalesce: { seconds: 30, subject: true } }) })
+    const when = [...root.querySelectorAll('dl > div')][3]!
+
+    expect(factsOf(root).slice(3)).toEqual([['Only when', 'status changed', 'total is one of 129, "none"'], ['One run for', 'the events of one record within 30 seconds']])
+    expect([...when.querySelectorAll('dd code')].map((code) => code.textContent)).toEqual(['status', 'total', '129', '"none"'])
+  })
+
+  // Fails without: the source in code inside the sentence of an event that gives no subject.
+  it('says of an event that gives no subject that each event makes a run', () => {
+    const { root } = draw({ listener: eventListenerOf({ coalesce: { seconds: 30, subject: false } }) })
+
+    expect(factsOf(root).at(-1)).toEqual(['One run for', 'Each event makes a run: the application gives order-paid no subject to gather by.'])
+    expect(root.querySelector('dl > div:last-child code')?.textContent).toBe('order-paid')
+  })
+
+  // Fails without: a long value wrapped inside the box, its spaces kept; it would be cut or push the page wider than the window.
+  it('draws a condition of 5,000 characters whole, in lines that wrap', () => {
+    const value = `two  spaces ${'x'.repeat(5000)}`
+    const { root } = draw({ listener: listenerOf({ when: [{ field: 'note', is: 'equals', value }] }) })
+    const code = root.querySelector('dl > div:last-child dd code:last-child')!
+
+    expect(code.textContent).toBe(`"${value}"`)
+    expect(code.classList.contains('whitespace-pre-wrap')).toBe(true)
+    expect(code.closest('dl > div')!.classList.contains('min-w-0')).toBe(true)
+    expect(root.firstElementChild!.classList.contains('[overflow-wrap:anywhere]')).toBe(true)
+    for (let of: Element | null = code; of !== null && of !== root; of = of.parentElement) {
+      expect(of.className).not.toMatch(/nowrap|truncate|overflow-hidden|break-keep/)
+    }
+  })
+
+  // Fails without: pendingWords() under the sentence of the mode and among what describes the part, and only where that sentence is drawn.
+  it('says under an on trigger how many runs wait, and not where the box shows its warning alone', async () => {
+    const waiting = { mode: 'on' as const, coalesce: { seconds: 30, subject: true }, pending: 2 }
+    const { root, props } = draw({ listener: listenerOf(waiting) })
+    const described = () => group(root).getAttribute('aria-describedby')!.split(' ').map((id) => words(document.getElementById(id)!))
+    const said = 'It starts one run for the events of one record within 30 seconds, within a minute after them. Its runs are in the list of runs.'
+
+    expect(drawn(root).said).toEqual([said, '2 runs wait for their time.'])
+    expect(described()).toEqual(['On', said, '2 runs wait for their time.'])
+
+    props.queue = QUEUE
+    await nextTick()
+    expect(drawn(root).said).toEqual([QUEUE])
+    expect(described()).toEqual(['On', QUEUE])
+  })
+
+  // Fails without: the scheduler's sentence in the warning's ink between the mode's and what waits, among what describes the part, and only while the trigger is on.
+  it('warns under the sentence of an on trigger that nothing asks for its runs, and says the queue alone where that stands', async () => {
+    const never = { coalesce: { seconds: 30, subject: true }, pending: 2, scheduler: { known: true, ran_at: null, now: '2026-12-13T08:00:00+00:00' } }
+    const { root, props } = draw({ listener: listenerOf({ ...never, mode: 'on' }) })
+    const described = () => group(root).getAttribute('aria-describedby')!.split(' ').map((id) => words(document.getElementById(id)!))
+    const said = 'It starts one run for the events of one record within 30 seconds, within a minute after them. Its runs are in the list of runs.'
+    const warning = 'Nothing asks for these runs: php artisan plexus:schedule has not run on this host yet.'
+
+    expect(drawn(root).said).toEqual([said, warning, '2 runs wait for their time.'])
+    expect(described()).toEqual(['On', said, warning, '2 runs wait for their time.'])
+    const warned = () => [...group(root).querySelectorAll('p.text-warn-ink')].map((line) => [words(line), line.querySelector('svg') !== null])
+    expect(warned()).toEqual([[warning, true]])
+
+    props.queue = QUEUE
+    await nextTick()
+    expect(warned()).toEqual([[QUEUE, true]])
+    expect(drawn(root).said).toEqual([QUEUE])
+
+    props.queue = null
+    for (const mode of ['trial', 'off'] as const) {
+      props.listener = listenerOf({ ...never, mode })
+      await nextTick()
+      expect(warned()).toEqual([])
+    }
+  })
+
   // Fails without: each state's own sentences, buttons and rows (while the fields differ, one button and never "Turn on"); the fixture keeps its firings in every one of them.
   it.each<[string, Partial<Props>, ReturnType<typeof drawn>]>([
     ['on', { listener: listenerOf({ mode: 'on' }) }, { pill: 'On', said: ['It starts a run for each event it listens to. Its runs are in the list of runs.'], buttons: ['Watch only', 'Turn off'], rows: 0 }],

@@ -548,6 +548,119 @@ class FiringCaptureTest extends TestCase
         $this->assertSame([[$class, $message]], $this->reported());
     }
 
+    /** Registers the event with $subject and raises it once, of a paid order; answers what the listeners answered. */
+    private function paidWithSubject(Closure $subject): array
+    {
+        $this->plexus()->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['total' => $event->total], subject: $subject);
+
+        return event(new OrderPaid($this->order(['status' => 'paid']), 12.5));
+    }
+
+    /** @return array<string, array{0: Closure, 1: ?string}> */
+    public static function subjects(): array
+    {
+        return [
+            'a whole number' => [fn () => 4711, '4711'],
+            'a whole number below zero' => [fn () => -7, '-7'],
+            'zero' => [fn () => 0, '0'],
+            'a zero as a string' => [fn () => '0', '0'],
+            'a string of the event' => [fn (OrderPaid $event) => $event->order->status, 'paid'],
+            'a string with a space at each end' => [fn () => ' paid ', ' paid '],
+            'a string of 191 characters, each of two bytes' => [fn () => str_repeat('ą', 191), str_repeat('ą', 191)],
+            'null' => [fn () => null, null],
+        ];
+    }
+
+    // Fails without: the source's subject closure called with the event, and a whole number kept as a string
+    #[DataProvider('subjects')]
+    public function test_an_events_subject_is_what_its_closure_answers(Closure $subject, ?string $kept): void
+    {
+        $this->paidWithSubject($subject);
+
+        $this->assertCount(1, $this->handled);
+        $this->assertSame($kept, $this->handled[0]->subject);
+        $this->assertSame(['event' => 'order-paid', 'fields' => ['total' => 12.5]], $this->handled[0]->input);
+    }
+
+    // Fails without: a source with no subject closure giving null
+    public function test_an_event_without_a_subject_closure_has_none(): void
+    {
+        $this->plexus()->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['total' => $event->total]);
+
+        event(new OrderPaid($this->order(), 12.5));
+
+        $this->assertSame([null], array_map(fn (Fired $fired) => $fired->subject, $this->handled));
+    }
+
+    /** @return array<string, array{0: Closure, 1: class-string<\Throwable>, 2: string}> */
+    public static function faultySubjects(): array
+    {
+        $sentence = 'The event order-paid must answer its subject as a string of 1 to 191 characters, a whole number or null.';
+
+        return [
+            'an array' => [fn () => ['id' => 7], UnexpectedValueException::class, $sentence],
+            'a number with a fraction' => [fn () => 7.5, UnexpectedValueException::class, $sentence],
+            'a boolean' => [fn () => true, UnexpectedValueException::class, $sentence],
+            'an object that can be a string' => [fn () => str('paid'), UnexpectedValueException::class, $sentence],
+            'a case of an enum' => [fn () => OrderStatus::Paid, UnexpectedValueException::class, $sentence],
+            'an empty string' => [fn () => '', UnexpectedValueException::class, $sentence],
+            'a string of 192 characters' => [fn () => str_repeat('a', 192), UnexpectedValueException::class, $sentence],
+            'a string that is not UTF-8' => [fn () => "paid\xB1", UnexpectedValueException::class, $sentence],
+            'one that throws' => [fn () => throw new RuntimeException('No such order.'), RuntimeException::class, 'No such order.'],
+        ];
+    }
+
+    // Fails without: the check of what the subject's closure answers, made inside the capture that hear() catches
+    #[DataProvider('faultySubjects')]
+    public function test_a_subject_that_is_no_string_or_number_or_that_throws_is_reported_and_the_events_other_listeners_are_called(Closure $subject, string $class, string $message): void
+    {
+        Exceptions::fake();
+        Event::listen(OrderPaid::class, fn () => 'Heard.');
+
+        $answers = $this->paidWithSubject($subject);
+
+        $this->assertSame(['Heard.', null], $answers);
+        $this->assertSame([], $this->handled);
+        $this->assertSame([[$class, $message]], $this->reported());
+    }
+
+    // Fails without: a refused subject kept out of the sentence and of every argument the report's trace shows
+    public function test_a_refused_subject_is_not_in_the_report(): void
+    {
+        Exceptions::fake();
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $this->paidWithSubject(fn () => "SECRET-4711\xB1");
+            $this->paidWithSubject(fn () => str_pad('SECRET-4711', 192));
+        } finally {
+            ini_set('zend.exception_ignore_args', $arguments);
+        }
+
+        $this->assertCount(2, Exceptions::reported());
+        $this->assertStringNotContainsString('SECRET-4711', implode("\n", array_map('strval', Exceptions::reported())));
+    }
+
+    // Fails without: the subject's closure called in the listener, once, and not at the commit
+    public function test_the_subject_is_read_at_the_event_and_not_at_the_commit(): void
+    {
+        $calls = 0;
+        $this->plexus()->event('order-paid', OrderPaid::class, fn () => [], subject: function (OrderPaid $event) use (&$calls) {
+            $calls++;
+
+            return $event->order->status;
+        });
+
+        $this->inTransaction(function () {
+            $order = $this->order();
+            event(new OrderPaid($order, 12.5));
+            $order->status = 'changed in memory';
+        });
+
+        $this->assertSame(['open'], array_map(fn (Fired $fired) => $fired->subject, $this->handled));
+        $this->assertSame(1, $calls);
+    }
+
     // Fails without: the listener answering null (until() stops at the first answer that is not)
     public function test_an_event_asked_until_an_answer_gets_the_hosts_answer(): void
     {

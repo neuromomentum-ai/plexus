@@ -1,16 +1,19 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { changed as answered, ranAgo } from './scheduler'
 import { fits } from './tables'
 
 // The trigger of a flow that starts at a record or at a Laravel event, as it is read: the box on the flow's page, the
-// canvas, the list of runs and the page of a refused run. They read the demo's two flows of workbench/database/seeders/
+// canvas, the list of runs and the page of a refused run. They read the demo's three flows of workbench/database/seeders/
 // DemoSeeder.php, listened(): `order-follow-up`, whose trigger only watches the record `orders` and has kept the newest
-// 100 of the 4,012 firings it counted, and `paid-thanks`, which is on for the event `order-paid` and has two done runs
-// and one refused. What the demo has no row for (fields the application changed, a value of 5,000 characters) is the
-// real answer changed, never the HTML. It writes nothing: listener-setting.spec.ts sets the mode, on a demo of its own.
+// 100 of the 4,012 firings it counted; `paid-thanks`, which is on for the event `order-paid` and has two done runs and
+// one refused; and `paid-order-thanks`, which is on for an order that comes to be paid, makes one run of an order's
+// events within 30 seconds, and has two done runs and two that wait. What the demo has no row for (fields the
+// application changed, a value of 5,000 characters, a scheduler that runs) is the real answer changed, never the HTML.
+// It writes nothing: listener-setting.spec.ts sets the mode, on a demo of its own.
 
 const RECORD = "How this flow is started: by a record's event"
 const EVENT = 'How this flow is started: by an event'
-const FLOW = /\/plexus\/api\/flows\/order-follow-up$/
+const FLOW = /\/plexus\/api\/flows\/(order-follow-up|paid-order-thanks)$/
 
 /** From a phone to a very wide screen. */
 const WIDTHS = [375, 768, 1024, 1280, 1920, 2560]
@@ -20,15 +23,8 @@ const TWO_FROM = 1024
 
 type Row = Record<string, unknown>
 
-/** Answers the flow's read with the real answer, its trigger and the number of its active version changed. */
-async function changed(page: Page, change: (listener: Row, flow: { active_version: Row }) => void): Promise<void> {
-  await page.route(FLOW, async (route: Route) => {
-    const real = await route.fetch()
-    const body = (await real.json()) as { flow: { active_version: Row }; trigger: { listener: Row } }
-    change(body.trigger.listener, body.flow)
-    await route.fulfill({ response: real, json: body })
-  })
-}
+/** Answers the flow's read with the real answer beside a scheduler that runs, its trigger and the number of its active version changed. */
+const changed = (page: Page, change?: Parameters<typeof answered>[2]): Promise<void> => answered(page, FLOW, change)
 
 const boxOf = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const partOf = (box: Locator) => box.getByRole('group', { name: 'The trigger', exact: true })
@@ -44,6 +40,8 @@ async function shown(page: Page, slug: string, name: string): Promise<Locator> {
 
   return box
 }
+
+test.beforeEach(({ page }) => changed(page))
 
 // A read the page sends through a route may still be on its way when a test ends: it is let go of.
 test.afterEach(async ({ page }) => {
@@ -107,15 +105,82 @@ test.describe('on a window of 1280 px', () => {
     await expect(part.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
     await expect(box.getByText(/^What it would have started/)).toHaveCount(0)
   })
+
+  // Fails without: the conditions and the window of the stored trigger in the box, and the number of firings that wait, as the server reads them.
+  test('a trigger with conditions and a window says what it starts a run for, what makes one run, and how many wait', async ({ page }) => {
+    const box = await shown(page, 'paid-order-thanks', RECORD)
+
+    await expect(box.getByText("A run starts when a record of orders is created or updated and meets the conditions, once the change is committed. Each run is queued and meets this flow's fences.", { exact: true })).toBeVisible()
+    await expect(box.getByRole('term')).toHaveText(['Record', 'Events', 'Fields that may go', 'Only when', 'One run for'])
+    await expect(box.getByRole('definition')).toHaveText(['orders', 'created, updated', 'id, status, total', 'status changed', 'status is "paid"', 'the events of one record within 30 seconds'])
+
+    const part = partOf(box)
+    await expect(part.getByText('On', { exact: true })).toBeVisible()
+    await expect(part.getByText('It starts one run for the events of one record that meet its conditions within 30 seconds, within a minute after them. Its runs are in the list of runs.', { exact: true })).toBeVisible()
+    await expect(part.getByText('2 runs wait for their time.', { exact: true })).toBeVisible()
+    await expect(part.getByText(/^Nothing asks for these runs/)).toHaveCount(0)
+    await expect(part.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
+  })
+
+  // Fails without: the server's word of when plexus:schedule last ran in the box, under the mode's sentence, and at the end of the question.
+  for (const [name, seconds, sentence] of [
+    ['never ran', null, /^Nothing asks for these runs: php artisan plexus:schedule has not run on this host yet\.$/],
+    ['is late', 240, /^Nothing asks for these runs now: php artisan plexus:schedule last ran on \d+ [A-Z][a-z]{2} \d{4}, \d\d:\d\d UTC\.$/],
+  ] as const) {
+    test(`a trigger with a window says that nothing asks for its runs where the scheduler ${name}`, async ({ page }) => {
+      await changed(page, (listener) => ranAgo(listener, seconds))
+      const box = await shown(page, 'paid-order-thanks', RECORD)
+      const part = partOf(box)
+      const warning = part.locator('p').filter({ hasText: sentence })
+
+      await expect(warning).toHaveCSS('color', 'rgb(146, 64, 14)')
+      const said = (await part.getByText(/^It starts one run for the events of one record /).boundingBox())!
+      const warned = (await warning.boundingBox())!
+      const waiting = (await part.getByText('2 runs wait for their time.', { exact: true }).boundingBox())!
+      expect(warned.y).toBeGreaterThanOrEqual(said.y + said.height)
+      expect(waiting.y).toBeGreaterThanOrEqual(warned.y + warned.height)
+
+      for (const width of [375, 1280]) {
+        await page.setViewportSize({ width, height: 1040 })
+        await holds(page, box)
+        await box.screenshot({ path: `test-results/listener/scheduler-${seconds === null ? 'never' : 'late'}-${width}.png`, animations: 'disabled' })
+      }
+
+      await changed(page, (listener) => {
+        listener.mode = 'off'
+        ranAgo(listener, seconds)
+      })
+      await shown(page, 'paid-order-thanks', RECORD)
+      await part.getByRole('button', { name: 'Turn on the trigger', exact: true }).click()
+      const question = page.getByRole('dialog', { name: 'Turn the trigger on?' })
+      await expect(question.getByText(/ make one run\. Nothing asks for these runs(?: now)?: php artisan plexus:schedule (?:has not run on this host yet|last ran on .+ UTC)\.$/)).toBeVisible()
+      await question.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(question).toBeHidden()
+    })
+  }
 })
 
 test.describe('the canvas', () => {
   test.use({ viewport: { width: 1920, height: 1080 } })
 
-  async function canvas(page: Page): Promise<void> {
-    await page.goto('/plexus/flows/order-follow-up/versions/1')
+  async function canvas(page: Page, slug = 'order-follow-up'): Promise<void> {
+    await page.goto(`/plexus/flows/${slug}/versions/1`)
     await expect(page.getByRole('region', { name: 'Node types' }).getByRole('button').first()).toBeVisible()
     await expect(dashedOf(page)).toBeVisible()
+  }
+
+  /** The flow listens with another trigger, its version 2's; version 1, the one drawn, says `said` of its own. */
+  async function listensElsewhere(page: Page, said: Row): Promise<void> {
+    await changed(page, (listener, flow) => {
+      Object.assign(listener, { events: ['deleted'], config: { record: 'orders', on: ['deleted'] } })
+      flow.active_version.number = 2
+    })
+    await page.route(/\/plexus\/api\/versions\/\d+$/, async (route: Route) => {
+      const real = await route.fetch()
+      const body = (await real.json()) as { version: Row }
+      Object.assign(body.version, said)
+      await route.fulfill({ response: real, json: body })
+    })
   }
 
   /** The word and the link of the dashed box end before its padding: past its edge they are cut. */
@@ -178,16 +243,7 @@ test.describe('the canvas', () => {
 
   // Fails without: the version's `trigger_on` handed to the line, and taken from it once the trigger is edited.
   test('of a version whose activation turns its trigger on says that it is on at once, until the trigger is edited', async ({ page }) => {
-    await changed(page, (listener, flow) => {
-      listener.events = ['deleted']
-      flow.active_version.number = 2
-    })
-    await page.route(/\/plexus\/api\/versions\/\d+$/, async (route: Route) => {
-      const real = await route.fetch()
-      const body = (await real.json()) as { version: Row }
-      body.version.trigger_on = true
-      await route.fulfill({ response: real, json: body })
-    })
+    await listensElsewhere(page, { trigger_on: true })
     await canvas(page)
     await expect(dashedOf(page)).toHaveText(/^orders: created, updated\s*On at once\.\s*Set on the flow's page$/)
     await dashedHolds(page)
@@ -200,10 +256,39 @@ test.describe('the canvas', () => {
     await panel.getByRole('checkbox', { name: 'Deleted', exact: true }).check()
     await expect(dashedOf(page)).toHaveText(/^orders: created, updated, deleted\s*Watches first\.\s*Set on the flow's page$/)
   })
+
+  // Fails without: the version's `trigger_off` handed to the line.
+  test('of a version whose trigger was turned off before says that it is off at once', async ({ page }) => {
+    await listensElsewhere(page, { trigger_off: true })
+    await canvas(page)
+    await expect(dashedOf(page)).toHaveText(/^orders: created, updated\s*Off at once\.\s*Set on the flow's page$/)
+    await dashedHolds(page)
+    await page.screenshot({ path: 'test-results/listener/canvas-off-at-once.png', animations: 'disabled' })
+
+    await cardOf(page, 'trigger').click()
+    const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
+    await expect(panel.getByText("orders: created, updated. This version's trigger was turned off before: it is off as soon as the version is active, and records nothing until it is turned on.", { exact: true })).toBeVisible()
+  })
+
+  // Fails without: the settings of the trigger the flow listens with read as the active version's node holds them, and the two fields of its form.
+  test('of the active version of a trigger with conditions and a window says that it is on, and its form holds both', async ({ page }) => {
+    await canvas(page, 'paid-order-thanks')
+    await expect(dashedOf(page)).toHaveText(/^orders: created, updated, on\s*Set on the flow's page$/)
+    await dashedHolds(page)
+
+    await cardOf(page, 'trigger').click()
+    const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
+    await expect(panel.getByText('orders: created, updated. On.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Watches first.')).toHaveCount(0)
+
+    const conditions = panel.getByRole('textbox', { name: 'Conditions', exact: true })
+    expect(JSON.parse(await conditions.inputValue())).toEqual([{ field: 'status', changed: true }, { field: 'status', equals: 'paid' }])
+    await expect(panel.getByRole('spinbutton', { name: 'One run for the events of', exact: true })).toHaveValue('30')
+  })
 })
 
 // Fails without: the two kinds among those the list is filtered by, and the words of a start the chain's bound refused.
-test('the runs of an event are found by who triggered them, none by a record, and the refused one says that the chain reached its depth', async ({ page }) => {
+test("an event's runs and a record's are found by who triggered them, and the refused one says that the chain reached its depth", async ({ page }) => {
   await page.goto('/plexus/runs?triggered_by=event')
   const rows = page.getByRole('region', { name: 'The runs' }).getByRole('row').filter({ has: page.getByRole('cell') })
   await expect(rows).toHaveCount(3)
@@ -220,7 +305,12 @@ test('the runs of an event are found by who triggered them, none by a record, an
   await expect(page.getByText(/by the event order-paid/)).toBeVisible()
 
   await page.goto('/plexus/runs?triggered_by=record')
-  await expect(page.getByText('No runs match.', { exact: true })).toBeVisible()
+  await expect(rows).toHaveCount(2)
+  for (const at of [0, 1]) {
+    await expect(rows.nth(at).getByText('Paid order, thanks', { exact: false })).toBeVisible()
+    await expect(rows.nth(at).getByText('Done', { exact: true })).toBeVisible()
+    await expect(rows.nth(at).getByRole('cell', { name: 'record', exact: true })).toBeVisible()
+  }
 })
 
 /** The box and the page hold what they draw: nothing beyond an edge, nothing that scrolls, no element smaller than what is in it. */
@@ -259,6 +349,30 @@ for (const width of WIDTHS) {
   })
 }
 
+for (const width of WIDTHS) {
+  // Fails without: what the box says wrapped within it, and the field of the conditions as tall as its text.
+  test(`at ${width} px the conditions and the window are not cut, on the flow's page and on the canvas`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    const box = await shown(page, 'paid-order-thanks', RECORD)
+    await expect(box.getByText('2 runs wait for their time.', { exact: true })).toBeVisible()
+    await holds(page, box)
+    await box.screenshot({ path: `test-results/listener/conditions-${width}.png`, animations: 'disabled' })
+    await page.screenshot({ path: `test-results/listener/conditions-page-${width}.png`, animations: 'disabled', fullPage: true })
+
+    // Tall enough for the whole panel, which scrolls on its own beside the drawing.
+    await page.setViewportSize({ width, height: 1700 })
+    await page.goto('/plexus/flows/paid-order-thanks/versions/1')
+    const row = page.getByRole('button', { name: 'trigger Record trigger' })
+    await expect(row.or(cardOf(page, 'trigger'))).toBeVisible()
+    await row.or(cardOf(page, 'trigger')).click()
+    const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
+    await expect(panel.getByRole('textbox', { name: 'Conditions', exact: true })).toBeVisible()
+    await holds(page, panel)
+    await panel.screenshot({ path: `test-results/listener/panel-${width}.png`, animations: 'disabled' })
+    await page.screenshot({ path: `test-results/listener/canvas-${width}.png`, animations: 'disabled' })
+  })
+}
+
 // Fails without: a stored key and a stored value that break anywhere, beside the trigger and under it.
 for (const width of [375, 1280]) {
   test(`at ${width} px a key of 191 letters and a value of 5,000 wrap where they stand`, async ({ page }) => {
@@ -272,5 +386,24 @@ for (const width of [375, 1280]) {
     await expect(recordedOf(box).getByRole('listitem').nth(0)).toContainText(`orders ${'k'.repeat(191)}`)
     await holds(page, box)
     await page.screenshot({ path: `test-results/listener/long-${width}.png`, animations: 'disabled', fullPage: true })
+  })
+}
+
+// Fails without: the name of a field and a value that break anywhere among the facts.
+for (const width of [375, 1280]) {
+  test(`at ${width} px ten conditions, a field of 64 letters and a value of 5,000 among them, wrap where they stand`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    await changed(page, (listener) => {
+      listener.when = [
+        { field: 'f'.repeat(64), is: 'in', value: ['w'.repeat(300), 'two  spaces', null, 129.5] },
+        { field: 'note', is: 'not_equals', value: 'v'.repeat(5000) },
+        ...Array.from({ length: 8 }, (_, at) => ({ field: `field_${at}`, is: 'changed', value: null })),
+      ]
+    })
+    const box = await shown(page, 'paid-order-thanks', RECORD)
+    // Ten lines in the place of the demo's two, beside the four facts of one line.
+    await expect(box.getByRole('definition')).toHaveCount(14)
+    await holds(page, box)
+    await page.screenshot({ path: `test-results/listener/long-conditions-${width}.png`, animations: 'disabled', fullPage: true })
   })
 }

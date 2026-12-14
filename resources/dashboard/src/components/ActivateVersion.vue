@@ -29,7 +29,7 @@ const documents = ref<string | null>(null)
 const triggerOn = ref<string | null>(null)
 
 async function open(
-  version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean },
+  version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean; trigger_queue?: string | null },
   flow: string,
   active: number | null,
 ): Promise<void> {

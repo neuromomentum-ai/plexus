@@ -33,7 +33,8 @@ import { defineConfig } from '@playwright/test'
 // (`e2e-journey-…`), also when a test fails; the versions, the case set, the evaluation itself and its two runs stay.
 // It reads `test.info().project.use.baseURL` for its own requests, so it follows its demo.
 // waiting.spec.ts (waiting) plays runs of the flows `reviewed` and `paused` on the demo's queue, answers them and stops
-// them, and stops every run it started, also when a test fails; the runs, which every list of runs counts, stay.
+// them, and stops every run it started, also when a test fails; the runs, which every list of runs counts, stay. So does
+// the case set it gives `first-draft`.
 // docs-shots.spec.ts takes the pictures of the documentation (docs/images/) from the demo and writes no row of it (the
 // canvas's layout save apart): the `dashboard` project ignores it, and its own project, `docs-shots`, exists only when
 // DOCS_SHOTS is set, as `make docs-shots` sets it.

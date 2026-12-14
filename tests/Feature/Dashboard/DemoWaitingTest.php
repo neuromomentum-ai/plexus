@@ -10,7 +10,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\Database\Seeders\DemoSeeder;
 
-/** The demo's flows `reviewed` and `paused`, which the browser tests of waiting (resources/dashboard/e2e/waiting.spec.ts) stand on. */
+/** The demo's flows `reviewed`, `paused` and `first-draft`, which the browser tests of waiting (resources/dashboard/e2e/waiting.spec.ts) stand on. */
 class DemoWaitingTest extends TestCase
 {
     use RefreshDatabase;
@@ -57,6 +57,20 @@ class DemoWaitingTest extends TestCase
         $this->assertSameStored(['review' => [['answer' => 'no', 'note' => 'Shorter.'], ['answer' => 'yes']]], $answer->json('set.cases.0.approvals'));
     }
 
+    // Fails without: the demo holds no flow that has never had an active version and waits for a person, or a run of it.
+    public function test_the_first_draft_waits_for_a_person_and_has_no_active_version_no_cases_and_no_run(): void
+    {
+        $flow = $this->getJson('/plexus/api/flows/first-draft')->assertOk()->json('flow');
+        $this->assertSame(['Waiting news, first draft', null, 1], [$flow['name'], $flow['active_version'], $flow['latest_version']['number']]);
+        $this->assertFalse($flow['latest_version']['calls_model']);
+
+        $nodes = $this->getJson("/plexus/api/versions/{$flow['latest_version']['id']}")->assertOk()->json('version.graph.nodes');
+        $types = array_column($nodes, 'type', 'id');
+        $this->assertSame(['trigger.schedule', 'approval'], [$types['start'], $types['review']]);
+        $this->assertNull($this->getJson('/plexus/api/flows/first-draft/cases')->assertOk()->json('set'));
+        $this->getJson('/plexus/api/runs?flow=first-draft')->assertOk()->assertJsonPath('total', 0);
+    }
+
     // Fails without: the flows are seeded before `checked` and move the ids that the tests of a run's page stand on.
     public function test_the_flows_seeded_before_keep_their_ids(): void
     {
@@ -64,5 +78,6 @@ class DemoWaitingTest extends TestCase
 
         $this->assertLessThan($id('reviewed'), $id('checked'));
         $this->assertLessThan($id('paused'), $id('checked'));
+        $this->assertLessThan($id('first-draft'), $id('paused'));
     }
 }

@@ -226,6 +226,132 @@ class TriggerNodesTest extends TestCase
         $this->assertSame([], (new EventTrigger($this->registry()))->uses($event['config']));
     }
 
+    // Fails without: RecordTrigger::problems() giving the conditions the record's registered fields and the node's events.
+    public function test_a_record_trigger_with_conditions_and_a_window_is_sound(): void
+    {
+        $this->registered();
+        $more = ['when' => [['field' => 'total', 'changed' => true], ['field' => 'total', 'not_equals' => null]], 'coalesce_seconds' => 3600];
+
+        $version = Version::draft($this->flow(), Graph::fromArray($this->graphOf($this->recordTrigger($more)), $this->registry()))->fresh();
+
+        $this->assertEquals(
+            $more + ['record' => 'orders', 'on' => ['created', 'updated']],
+            collect($version->graph['nodes'])->firstWhere('id', 'start')['config'],
+        );
+    }
+
+    // Fails without: EventTrigger::problems() judging the conditions without a list of fields, which are the closure's.
+    public function test_an_event_trigger_with_conditions_and_a_window_is_sound(): void
+    {
+        $this->registered();
+        $more = ['when' => [['field' => 'anything', 'in' => [100, '100']]], 'coalesce_seconds' => 1];
+
+        $version = Version::draft($this->flow(), Graph::fromArray($this->graphOf($this->eventTrigger($more)), $this->registry()))->fresh();
+
+        $this->assertEquals($more + ['event' => 'order-paid'], collect($version->graph['nodes'])->firstWhere('id', 'start')['config']);
+    }
+
+    // Fails without: RecordTrigger::problems() giving the conditions the record's registered fields.
+    public function test_a_condition_on_a_field_the_record_does_not_register_is_the_nodes_problem(): void
+    {
+        $this->registered();
+        $trigger = $this->recordTrigger(['when' => [['field' => 'total', 'equals' => 1], ['field' => 'status', 'equals' => 'paid']]]);
+
+        $this->assertSame(
+            ['start: condition 2: "status" is not among the record\'s registered fields'],
+            $this->problemsOf($this->graphOf($trigger)),
+        );
+    }
+
+    // Fails without: a record that is not registered being asked for no field, and its conditions still for their shape.
+    public function test_the_conditions_of_a_record_that_is_not_registered_are_judged_for_their_shape(): void
+    {
+        $trigger = $this->recordTrigger(['when' => [['field' => 'status', 'equals' => 'paid'], ['field' => 'status']]]);
+
+        $this->assertSame([
+            'start: no record is registered as "orders"',
+            'start: condition 2 needs exactly one of changed, equals, not_equals and in',
+        ], $this->problemsOf($this->graphOf($trigger)));
+    }
+
+    // Fails without: the record's node giving the conditions its events, and the event's node giving none.
+    public function test_changed_is_a_problem_for_an_event_and_for_a_record_that_does_not_list_updated(): void
+    {
+        $this->registered();
+        $when = ['when' => [['field' => 'total', 'changed' => true]]];
+        $problem = 'start: condition 1: changed needs a record whose events list updated';
+
+        $this->assertSame([$problem], $this->problemsOf($this->graphOf($this->eventTrigger($when))));
+        $this->assertSame([$problem], $this->problemsOf($this->graphOf($this->recordTrigger($when + ['on' => ['created', 'deleted']]))));
+    }
+
+    // Fails without: RecordTrigger::problems() giving the conditions no events where `on` is no array.
+    public function test_an_on_that_is_a_string_beside_conditions_is_a_problem_and_never_an_error(): void
+    {
+        $this->registered();
+        $trigger = $this->recordTrigger(['on' => 'updated', 'when' => [['field' => 'total', 'equals' => 1]]]);
+
+        $this->assertSame(
+            ['start: on must list one to three of created, updated and deleted, each once'],
+            $this->problemsOf($this->graphOf($trigger)),
+        );
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function badWindows(): array
+    {
+        return ['nothing' => [0], 'too many' => [3601], 'a fraction' => [1.5], 'a string' => ['30'], 'null' => [null], 'true' => [true]];
+    }
+
+    // Fails without: both nodes judging `coalesce_seconds` wherever the config holds the key, a null too.
+    #[DataProvider('badWindows')]
+    public function test_a_window_must_be_a_whole_number_from_1_to_3600(mixed $seconds): void
+    {
+        $this->registered();
+
+        foreach ([$this->recordTrigger(['coalesce_seconds' => $seconds]), $this->eventTrigger(['coalesce_seconds' => $seconds])] as $trigger) {
+            $this->assertSame(
+                ['start: coalesce_seconds must be a whole number from 1 to 3600, or be left out'],
+                $this->problemsOf($this->graphOf($trigger)),
+            );
+        }
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function noConditions(): array
+    {
+        return ['an empty list' => [[]], 'null' => [null], 'a string' => ['status'], 'an object' => [['field' => 'total', 'equals' => 1]]];
+    }
+
+    // Fails without: both nodes judging `when` wherever the config holds the key, an empty list and a null too.
+    #[DataProvider('noConditions')]
+    public function test_an_empty_list_of_conditions_is_refused(mixed $when): void
+    {
+        $this->registered();
+
+        foreach ([$this->recordTrigger(['when' => $when]), $this->eventTrigger(['when' => $when])] as $trigger) {
+            $this->assertSame(['start: when must list one to ten conditions, or be left out'], $this->problemsOf($this->graphOf($trigger)));
+        }
+    }
+
+    // Fails without: graph() judging the stored conditions against the fields the record is registered with then.
+    public function test_a_stored_version_whose_record_lost_a_conditions_field_does_not_validate(): void
+    {
+        $this->registered();
+        $trigger = $this->recordTrigger(['when' => [['field' => 'total', 'equals' => 100]]]);
+        $version = Version::draft($this->flow(), Graph::fromArray($this->graphOf($trigger), $this->registry()))->fresh();
+        $version->graph($this->registry());
+
+        $this->registry()->record('orders', 'App\\Order', ['id']);
+
+        try {
+            $version->graph($this->registry());
+            $this->fail('The stored graph should have been refused.');
+        } catch (InvalidGraph $error) {
+            $this->assertSame(['start: condition 1: "total" is not among the record\'s registered fields'], $error->problems());
+        }
+    }
+
     // Fails without: graph() building the stored graph again against the registry that is there.
     public function test_a_stored_version_whose_source_is_gone_does_not_validate(): void
     {
@@ -331,11 +457,17 @@ class TriggerNodesTest extends TestCase
             [
                 ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'One of the records your application registered in its code.', 'options' => 'records'],
                 ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => 'At least one.', 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
+                ['key' => 'when', 'label' => 'Conditions', 'kind' => 'json', 'help' => 'A list of at most ten, all of which must hold, as [{"field": "status", "equals": "paid"}]. Each names a field and one of changed, equals, not_equals and in. Left empty, every event counts.'],
+                ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run.'],
             ],
             $nodes['trigger.record']['form'],
         );
         $this->assertSame(
-            [['key' => 'event', 'label' => 'Event', 'kind' => 'choice', 'help' => 'One of the events your application registered in its code.', 'options' => 'events']],
+            [
+                ['key' => 'event', 'label' => 'Event', 'kind' => 'choice', 'help' => 'One of the events your application registered in its code.', 'options' => 'events'],
+                ['key' => 'when', 'label' => 'Conditions', 'kind' => 'json', 'help' => 'A list of at most ten, all of which must hold, as [{"field": "total", "equals": 100}]. Each names a field your application\'s code answers and one of equals, not_equals and in. Left empty, every event counts.'],
+                ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events with one subject within them make one run, with the fields of the latest. It gathers only when your application\'s code gives the event a subject. Left empty, each event makes a run.'],
+            ],
             $nodes['trigger.event']['form'],
         );
     }

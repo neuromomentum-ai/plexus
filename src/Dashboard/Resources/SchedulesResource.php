@@ -29,7 +29,7 @@ final class SchedulesResource
             ->values()->all();
 
         return [
-            'scheduler' => $this->scheduler(),
+            'scheduler' => self::scheduler(),
             'queue' => in_array(Schedules::TRIGGER, array_column($flows, 'kind'), true) ? $queue : null,
             'can' => ['trigger' => Abilities::allows($request, 'triggerPlexus')],
             'flows' => $flows,
@@ -63,8 +63,13 @@ final class SchedulesResource
         ];
     }
 
-    /** @return array{known: bool, ran_at: string|null, now: string} */
-    private function scheduler(): array
+    /**
+     * When plexus:schedule last started by this server's clock, as ListenerResource says it too. `known` is false where
+     * the table of the ticks cannot be read.
+     *
+     * @return array{known: bool, ran_at: string|null, now: string}
+     */
+    public static function scheduler(): array
     {
         $known = Tick::migrated();
         $ran = null;

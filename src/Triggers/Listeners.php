@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Triggers;
 
 use Illuminate\Database\Eloquent\Collection;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
@@ -39,6 +40,20 @@ final class Listeners
     public static function watchAgain(Flow $flow): void
     {
         Listener::query()->where('flow_id', $flow->getKey())->update(self::watchedFromNow());
+    }
+
+    /** Counts $many firings of the row's flow just stored in trial, and deletes those past the newest Firing::KEPT. */
+    public static function recorded(Listener $row, int $many = 1): void
+    {
+        Listener::query()->whereKey($row->getKey())
+            ->increment('watched', $many, $row->watched_since === null ? ['watched_since' => now()] : []);
+
+        // Two statements: MySQL refuses a delete that reads its own table.
+        $trials = Firing::query()->where('flow_id', $row->flow_id)->where('state', Firing::TRIAL);
+        $past = $trials->clone()->useWritePdo()->orderByDesc('id')->skip(Firing::KEPT)->value('id');
+        if ($past !== null) {
+            $trials->where('id', '<=', $past)->delete();
+        }
     }
 
     /**

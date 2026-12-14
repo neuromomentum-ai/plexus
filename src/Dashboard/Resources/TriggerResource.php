@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PositiveInt;
+use NeuroMomentum\Plexus\Triggers\Mode;
 
 /**
  * How a flow is started, as the dashboard reads it: what its active version starts at, its schedules, its hook's
@@ -404,7 +405,7 @@ final class TriggerResource
         return match ($kind) {
             Schedules::TRIGGER => $this->scheduleQueue(),
             'trigger.webhook' => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
-            'trigger.record', 'trigger.event' => Worker::works(RunQueued::class) ? null : 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.',
+            'trigger.record', 'trigger.event' => Mode::noRuns(),
             default => null,
         };
     }

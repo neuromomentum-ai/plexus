@@ -33,7 +33,7 @@ const stored = (name: string, change: Partial<ScheduleEntry> = {}) => {
 }
 /** The flow with these times, as its page reads it for one who may set them. */
 const shown = (stamp: string, schedules: ScheduleEntry[]): FlowShown => ({
-  flow: { slug: 'daily-news', name: 'Daily news', active_version: null },
+  flow: { slug: 'daily-news', name: 'Daily news', active_version: null, latest_version: null },
   trigger: { kind: 'trigger.schedule', schedules, hooks: { address: null, off: null, tokens: [] }, asleep: [], queue: null, stamp },
   can: { run: false, trigger: true, fences: false },
   fences: { settings: {}, stamp: 'f', spend: null, resting_until: null, problems: [], changes: [] },

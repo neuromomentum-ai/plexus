@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Triggers\Listeners;
+use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -224,6 +225,95 @@ class ListenersTest extends TestCase
 
         $this->assertSame(hash('sha256', '{"config":{"on":["created"],"record":"orders"},"source":"v","type":"trigger.record"}'), $one->mark());
         $this->assertSame($one->mark(), $two->mark());
+    }
+
+    // Fails without: a version holding neither key where none was given, and the mark and the hash v0.5.0 stored.
+    public function test_a_trigger_without_the_two_keys_is_stored_and_marked_as_v050_did(): void
+    {
+        $this->registry()->record('orders', 'App\\Models\\Order', ['id', 'status', 'total']);
+        $version = Version::draft($this->theFlow(), Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['created', 'updated']]],
+            ['id' => 'end', 'type' => 'output', 'config' => ['text' => 'Hi']],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'end']]], $this->registry()))->fresh();
+
+        $start = collect($version->graph['nodes'])->firstWhere('id', 'start');
+        $this->assertEquals(['record' => 'orders', 'on' => ['created', 'updated']], $start['config']);
+        $this->assertSame(['record:orders' => 'App\\Models\\Order|id,status,total'], $version->host);
+        $this->assertSame([
+            'e2490280a1095912b539772605a804dbe0e935fe8bb7879064191fe13be8e1c5',
+            'b5830d5a2bfa0010fc1b96ba803409265b7942c2ba8a570346f1a8bd87ce8c96',
+        ], [Trigger::of($version)->mark(), $version->hash]);
+    }
+
+    // Fails without: the mark and the hash taking the conditions and the window, so a trigger that is on watches again.
+    public function test_conditions_or_a_window_make_another_mark_and_another_hash(): void
+    {
+        $flow = $this->listening();
+        $plain = $this->version->fresh();
+        $with = fn (array $more) => ['config' => $more + $this->atRecord()['config']] + $this->atRecord();
+        $same = $this->draft($this->atRecord());
+        $same->activate();
+        $this->assertSame('on', Mode::of($flow->fresh(), Trigger::of($same->fresh()), $this->registry()));
+
+        $marks = [Trigger::of($plain)->mark()];
+        $hashes = [$same->hash];
+        foreach ([['when' => [['field' => 'status', 'equals' => 'paid']]], ['coalesce_seconds' => 30]] as $more) {
+            $version = $this->draft($with($more));
+            $version->activate();
+            $trigger = Trigger::of($version->fresh());
+            $this->assertFalse($trigger->differs($this->registry()));
+            $this->assertSame('trial', Mode::of($flow->fresh(), $trigger, $this->registry()));
+            $marks[] = $trigger->mark();
+            $hashes[] = $version->hash;
+        }
+
+        $this->assertCount(3, array_unique($marks));
+        $this->assertCount(3, array_unique($hashes));
+    }
+
+    // Fails without: Trigger::of() reading `when` and `coalesce_seconds`, and holds() asking the conditions.
+    public function test_a_trigger_reads_its_conditions_and_its_window(): void
+    {
+        $this->registerOrders();
+        $this->registerOrderPaid();
+        $when = [['field' => 'total', 'equals' => 100]];
+        $both = fn (array $trigger) => ['config' => $trigger['config'] + ['when' => $when, 'coalesce_seconds' => 30]] + $trigger;
+
+        foreach ([$this->atRecord(), $this->atEvent()] as $listens) {
+            $trigger = Trigger::of($this->draft($both($listens))->fresh());
+            $plain = Trigger::of($this->draft($listens)->fresh());
+
+            $this->assertEquals($when, $trigger->when);
+            $this->assertSame(30, $trigger->coalesce);
+            $this->assertTrue($trigger->holds(['fields' => ['total' => 100]]));
+            $this->assertFalse($trigger->holds(['fields' => ['total' => 99]]));
+            $this->assertSame([[], null, true], [$plain->when, $plain->coalesce, $plain->holds(['fields' => ['total' => 99]])]);
+        }
+    }
+
+    /** @return array<string, array{mixed, mixed}> */
+    public static function unreadableSettings(): array
+    {
+        return [
+            'a string and nothing' => ['status', 0],
+            'an object and too many' => [['field' => 'status', 'equals' => 'paid'], 3601],
+            'a number and a string' => [5, '30'],
+            'null and null' => [null, null],
+            'true and a fraction' => [true, 1.5],
+            'an empty list and true' => [[], true],
+            'false and a list' => [false, [30]],
+        ];
+    }
+
+    // Fails without: of() keeping a `when` that is a list and a window from 1 to 3600 alone, and never throwing.
+    #[DataProvider('unreadableSettings')]
+    public function test_what_cannot_be_read_is_none(mixed $when, mixed $seconds): void
+    {
+        $config = ['when' => $when, 'coalesce_seconds' => $seconds] + $this->atRecord()['config'];
+
+        $trigger = Trigger::of($this->stored(['nodes' => [['id' => 'start', 'type' => 'trigger.record', 'config' => $config]]]));
+
+        $this->assertSame([[], null, true], [$trigger->when, $trigger->coalesce, $trigger->holds(['fields' => []])]);
     }
 
     // Fails without: differs() comparing the version held with the one a draft made now would hold.

@@ -649,7 +649,7 @@ class DocumentationTest extends TestCase
     public function test_the_changelog_says_what_becomes_of_a_version_whose_stored_conditions_or_window_break_the_rules()
     {
         Queue::fake();
-        $new = $this->between('## [Unreleased]', "\n### Added", 'CHANGELOG.md');
+        $new = $this->between('## [0.5.1]', "\n### Added", 'CHANGELOG.md');
         $this->listening();
         $graph = $this->version->graph;
         // What one event leaves: how the run it asked for ends, or null for none.
@@ -5423,7 +5423,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.0...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.1...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.5.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.1\n", $text);
         $this->assertStringContainsString("\n[0.5.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.0\n", $text);
         $this->assertStringContainsString("\n[0.4.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.3\n", $text);
         $this->assertStringContainsString("\n[0.4.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.4.2\n", $text);
@@ -5464,16 +5465,22 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.5.0's own heading and its first sentence under it, and v0.5.1 alone under the roadmap's Now with v0.5.2 first under Next.
-    public function test_the_changelog_dates_0_5_0_and_the_roadmap_goes_on_from_v0_5_1()
+    // Fails without: 0.5.1's own heading and its first sentence under it, and v0.5.2 alone under the roadmap's Now with v0.5.3 first under Next.
+    public function test_the_changelog_dates_0_5_1_and_the_roadmap_goes_on_from_v0_5_2()
+    {
+        $this->assertStringContainsString("\n\n## [0.5.1] - 2026-12-14\n\nA trigger at a record or an event can hold conditions, ", $this->page('CHANGELOG.md'));
+        $this->assertStringNotContainsString('### v0.5.1: ', $this->page('ROADMAP.md'));
+        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
+        $this->assertStringStartsWith("## Now\n\n### v0.5.2: Every trigger on one page\n", $now);
+        $this->assertSame(1, substr_count($now, "\n### "));
+        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.3: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
+    }
+
+    // Fails without: 0.5.0's own heading and its first sentence under it, and the roadmap's part of v0.5.0 taken away.
+    public function test_the_changelog_dates_0_5_0_and_the_roadmap_names_it_no_more()
     {
         $this->assertStringContainsString("\n\n## [0.5.0] - 2026-12-14\n\nEvents start flows: ", $this->page('CHANGELOG.md'));
         $this->assertStringNotContainsString('### v0.5.0: ', $this->page('ROADMAP.md'));
-        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
-        $this->assertStringStartsWith("## Now\n\n### v0.5.1: Conditions on a trigger\n", $now);
-        $this->assertSame(1, substr_count($now, "\n### "));
-        $this->assertStringContainsString('A console command is planned to bring in every example at once.', $now);
-        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.2: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
     }
 
     public function test_the_changelog_dates_0_4_3_and_the_roadmap_names_it_no_more()
@@ -6570,18 +6577,18 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString("the demo's flow", $read);
     }
 
-    // Fails without: the roadmap's five releases left of the stage, in order, with what was decided of each.
-    public function test_the_roadmap_plans_the_five_releases_after_the_first_triggers()
+    // Fails without: the roadmap's four releases left of the stage, in order, with what was decided of each.
+    public function test_the_roadmap_plans_the_four_releases_after_the_conditions()
     {
-        $stage = $this->between('### v0.5.1: ', '### v0.6.0: ', 'ROADMAP.md');
+        $stage = $this->between('### v0.5.2: ', '### v0.6.0: ', 'ROADMAP.md');
 
-        // Fails without: the five headings, in this order, and none between them.
+        // Fails without: the four headings, in this order, and none between them.
         preg_match_all('/^### (v\d+\.\d+\.\d+): (.+)$/m', $stage, $found);
-        $this->assertSame(['v0.5.1', 'v0.5.2', 'v0.5.3', 'v0.5.4', 'v0.5.5'], $found[1]);
-        $this->assertSame(['Conditions on a trigger', 'Every trigger on one page', 'Chains', 'Flows call flows', 'A mail starts a flow'], $found[2]);
+        $this->assertSame(['v0.5.2', 'v0.5.3', 'v0.5.4', 'v0.5.5'], $found[1]);
+        $this->assertSame(['Every trigger on one page', 'Chains', 'Flows call flows', 'A mail starts a flow'], $found[2]);
 
         // Fails without: the rules that the triggers still to come keep, as those of 0.5.0 keep them.
-        $rules = $this->between('## Next', '### v0.5.2: ', 'ROADMAP.md');
+        $rules = $this->between('## Next', '### v0.5.3: ', 'ROADMAP.md');
         $this->assertStringContainsString('- one event makes at most one run of a flow;', $rules);
         $this->assertStringContainsString('- a new trigger only watches until a person turns it on;', $rules);
         // Fails without: the pin, which the earlier text left open.
@@ -7051,10 +7058,10 @@ class DocumentationTest extends TestCase
     // Fails without: the changelog's lines on conditions, the window and an event's subject, what to run and know, and the two mends
     public function test_the_changelog_says_what_v051_adds()
     {
-        $parts = preg_split('/(?=\n### )/', $this->between('## [Unreleased]', "\n## [0.5.0]", 'CHANGELOG.md'));
+        $parts = preg_split('/(?=\n### )/', $this->between('## [0.5.1]', "\n## [0.5.0]", 'CHANGELOG.md'));
         $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
         $said = [
-            '## [Unreleased]' => ['There is no migration.', '`php artisan plexus:install`', '`php artisan queue:restart`', '`plexus:schedule` runs every minute', 'is met by no event', 'If you go back to 0.5.0'],
+            '## [0.5.1]' => ['There is no migration.', '`php artisan plexus:install`', '`php artisan queue:restart`', '`plexus:schedule` runs every minute', 'is met by no event', 'If you go back to 0.5.0'],
             "\n### Added\n" => ['`when`', 'up to '.Conditions::MOST.' conditions', '`coalesce_seconds`', 'from '.Trigger::WINDOW_LEAST.' to '.Trigger::WINDOW_MOST, '`subject:`', '"Only when"', '"One run for"', '`firing:{id}`', '(docs/guides/triggers.md#only-some-events-start-a-run)', '(docs/guides/triggers.md#one-run-for-several-events)'],
             "\n### Fixed\n" => ['`php artisan plexus:activate`', 'cannot start a run on this host', '"Off at once."', 'the newest version too'],
         ];

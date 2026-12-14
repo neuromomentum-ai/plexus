@@ -279,3 +279,4 @@ Anthropic: it builds its agent (the decide schema of
 `AgentNodeTest::test_decide_then_act_runs_end_to_end`) inline and does not read the `decide.json`
 fixture. `GeminiReplayTest.php` calls Gemini with a replayed skill load. `ThroughTheBoxLiveTest.php` and
 `ThroughTheBoxClaudeLiveTest.php` play the same journeys through the package on Gemini and on Claude.
+`NewsExampleLiveTest.php` plays the evaluation of `examples/news.json` on Gemini.

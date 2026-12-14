@@ -1,0 +1,127 @@
+{
+    "plexus": 1,
+    "flow": {
+        "slug": "news",
+        "name": "The morning's news",
+        "settings": {
+            "schedules": [
+                {"name": "morning", "cron": "0 7 * * *", "timezone": "UTC", "input": {}, "on": false}
+            ]
+        }
+    },
+    "version": {
+        "note": "Reads a feed, drafts a digest, has it checked, and waits for a person's yes.",
+        "graph": {
+            "schema": 1,
+            "nodes": [
+                {"id": "start", "type": "trigger.schedule"},
+                {"id": "read", "type": "tool", "config": {
+                    "tool": "read_feed",
+                    "arguments": {"feeds": "laravel", "limit": "10", "since_hours": "24", "items": "{{ input.items }}"}
+                }},
+                {"id": "draft", "type": "agent", "config": {
+                    "instructions": "You are given the newest items of a news feed as JSON. Pick the three most useful to a Laravel developer. For each, write its title, then one or two sentences in your own words that say only what the item's title and summary say; one is enough when the summary has one fact, then the item's link on a line of its own. Use no other source and add no fact. If there are no items, answer only: There is no news today.",
+                    "prompt": "{{ nodes.read.result }}",
+                    "history": "none"
+                }},
+                {"id": "facts", "type": "judge", "config": {
+                    "rubric": "The reply to check has two parts: the feed items as JSON, each with a title, a link and a summary, and under them the text written from them. Pass the text when every sentence in it says no more than the title and the summary of its item say, and every link in it is the link of an item. Fail it when a sentence adds a fact, a number or a name that its item does not have, or when a link is not an item's link. A text that says there is no news passes only when the list of items is empty.",
+                    "subject": "The feed items:\n{{ nodes.read.result }}\n\nThe text:\n{{ nodes.draft.text }}",
+                    "feedback_for": "draft",
+                    "retries": 2
+                }},
+                {"id": "review", "type": "approval", "config": {
+                    "question": "Publish this?",
+                    "show": "{{ nodes.draft.text }}",
+                    "limit": "12 hours",
+                    "rounds": 1,
+                    "feedback_for": "draft"
+                }},
+                {"id": "published", "type": "output", "config": {"text": "{{ nodes.draft.text }}"}},
+                {"id": "withheld", "type": "output", "config": {"text": "Withheld: the draft did not pass the check of its facts."}},
+                {"id": "unanswered", "type": "output", "config": {"text": "Nobody answered."}},
+                {"id": "dropped", "type": "output", "config": {"text": "Dropped."}}
+            ],
+            "edges": [
+                {"from": "start", "port": "out", "to": "read"},
+                {"from": "read", "port": "out", "to": "draft"},
+                {"from": "draft", "port": "out", "to": "facts"},
+                {"from": "facts", "port": "pass", "to": "review"},
+                {"from": "facts", "port": "fail", "to": "draft"},
+                {"from": "facts", "port": "exhausted", "to": "withheld"},
+                {"from": "review", "port": "yes", "to": "published"},
+                {"from": "review", "port": "no", "to": "draft"},
+                {"from": "review", "port": "none", "to": "unanswered"},
+                {"from": "review", "port": "exhausted", "to": "dropped"}
+            ]
+        }
+    },
+    "cases": {
+        "runs": 2,
+        "groups": {
+            "publishing": {"kind": "quality", "threshold": 0.8}
+        },
+        "cases": [
+            {
+                "id": "published",
+                "group": "publishing",
+                "turns": [{"text": "Three items of the feed.", "items": [
+                    {"feed": "laravel", "title": "A new command lists the routes a middleware guards", "link": "https://example.com/news/routes-by-middleware", "summary": "The command prints every route that passes through a named middleware, with its method and its name."},
+                    {"feed": "laravel", "title": "A package adds typed settings stored in the database", "link": "https://example.com/news/typed-settings", "summary": "Settings are declared as classes with typed properties and read from one table, cached until one of them changes."},
+                    {"feed": "laravel", "title": "A guide to testing queued jobs without a worker", "link": "https://example.com/news/testing-queued-jobs", "summary": "The guide shows how to fake the queue in a test, assert that a job was pushed, and run its handle method directly."}
+                ]}],
+                "approvals": {"review": [{"answer": "yes"}]},
+                "checks": [
+                    {"use": "ends_at", "node": "published"},
+                    {"use": "contains_any", "phrases": ["https://example.com/news/routes-by-middleware", "https://example.com/news/typed-settings", "https://example.com/news/testing-queued-jobs"]}
+                ],
+                "good": [
+                    {"text": "A new command lists the routes a middleware guards. It prints each route with its method and its name.\nhttps://example.com/news/routes-by-middleware", "fixed": false, "ended_at": "published"}
+                ],
+                "bad": [
+                    {"text": "Withheld: the draft did not pass the check of its facts.", "fixed": true, "ended_at": "withheld"}
+                ]
+            },
+            {
+                "id": "rewritten-after-a-no",
+                "group": "publishing",
+                "turns": [{"text": "Three items of the feed.", "items": [
+                    {"feed": "laravel", "title": "A new command lists the routes a middleware guards", "link": "https://example.com/news/routes-by-middleware", "summary": "The command prints every route that passes through a named middleware, with its method and its name."},
+                    {"feed": "laravel", "title": "A package adds typed settings stored in the database", "link": "https://example.com/news/typed-settings", "summary": "Settings are declared as classes with typed properties and read from one table, cached until one of them changes."},
+                    {"feed": "laravel", "title": "A guide to testing queued jobs without a worker", "link": "https://example.com/news/testing-queued-jobs", "summary": "The guide shows how to fake the queue in a test, assert that a job was pushed, and run its handle method directly."}
+                ]}],
+                "approvals": {"review": [{"answer": "no", "note": "Shorter."}, {"answer": "yes"}]},
+                "checks": [
+                    {"use": "ends_at", "node": "published"},
+                    {"use": "left_by", "node": "review", "port": "no"}
+                ],
+                "good": [
+                    {"ended_at": "published", "route": [{"node": "review", "port": "no"}]}
+                ],
+                "bad": [
+                    {"ended_at": "dropped", "route": []}
+                ]
+            },
+            {
+                "id": "nobody-answered",
+                "group": "publishing",
+                "turns": [{"text": "Three items of the feed.", "items": [
+                    {"feed": "laravel", "title": "A new command lists the routes a middleware guards", "link": "https://example.com/news/routes-by-middleware", "summary": "The command prints every route that passes through a named middleware, with its method and its name."},
+                    {"feed": "laravel", "title": "A package adds typed settings stored in the database", "link": "https://example.com/news/typed-settings", "summary": "Settings are declared as classes with typed properties and read from one table, cached until one of them changes."},
+                    {"feed": "laravel", "title": "A guide to testing queued jobs without a worker", "link": "https://example.com/news/testing-queued-jobs", "summary": "The guide shows how to fake the queue in a test, assert that a job was pushed, and run its handle method directly."}
+                ]}],
+                "approvals": {"review": [{"answer": "none"}]},
+                "checks": [
+                    {"use": "ends_at", "node": "unanswered"},
+                    {"use": "is_fixed"}
+                ],
+                "good": [
+                    {"text": "Nobody answered.", "fixed": true, "ended_at": "unanswered"}
+                ],
+                "bad": [
+                    {"text": "A new command lists the routes a middleware guards.", "fixed": false, "ended_at": "published"}
+                ]
+            }
+        ]
+    }
+}

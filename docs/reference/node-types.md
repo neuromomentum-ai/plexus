@@ -113,7 +113,7 @@ The tools the model is given are the node's own `tools`, followed by those its s
 
 A judge asks a model whether a reply passes a rubric. It sees the text of the run's input ("The input's text:") and the reply to check. Output: `verdict` (`pass` or `fail`), `reason` and `attempt`. A model that gives no verdict fails the run, since an opinion not given is never a pass.
 
-A `fail` takes the `fail` port until the judge has failed `retries` times in the run; the next fail takes `exhausted`. If `feedback_for` names an agent node, that agent's next call carries its own refused turn as two messages, the prompt it was asked and the reply it gave, and is then asked a line saying the reply was not accepted and why: `That reply was not accepted: {reason} Write the reply again.` The roles alternate, as a provider requires, and the feedback is used once. The judge is what lets a graph loop back to an agent.
+A `fail` takes the `fail` port until the judge has failed `retries` times in the run; the next fail takes `exhausted`. If `feedback_for` names an agent node, that agent's next call carries its own refused turn as two messages, the prompt it was asked and the reply it gave, and is then asked a line saying the reply was not accepted and why: `That reply was not accepted: {reason} Write the reply again.` The roles alternate, as a provider requires, and the feedback is used once. The reply given back is what `subject` showed the judge, so where `subject` holds more than the reply, such as the sources it was written from, the agent gets all of that back as its reply. The judge is what lets a graph loop back to an agent.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |

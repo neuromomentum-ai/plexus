@@ -105,6 +105,8 @@ The second command refuses with "A version that calls a model needs a passed eva
 
 To get past the refusal, put a key for `laravel/ai`'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env` and run `php artisan plexus:eval decide 1`. The command asks before it spends anything, but it cannot estimate the cost of a flow's first evaluation. If you agree, it runs each of the four example questions, the flow's cases, three times. If the evaluation passes, `plexus:activate decide 1` goes through; if not, version 1 stays a draft. [Evaluating a flow](docs/guides/evaluating.md) explains how cases and the gate work.
 
+A third example, `examples/news.json`, is a flow that a schedule starts: it reads a news feed, drafts a digest, has a judge check it and waits for a person's yes. [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes) says how to set it up.
+
 ## Documentation
 
 <table>

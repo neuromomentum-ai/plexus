@@ -48,6 +48,10 @@ This graph drafts a news item, asks whether to publish it, and goes on two hours
 
 A no needs a note that says what should change. Here it goes back to `draft`, and because `feedback_for` names that agent, the agent is given its turned-down text and the note and writes again. The new draft is a new wait, its round one higher. After three noes (`rounds`) the next one leaves by `exhausted`, so the loop always ends. In a flow of your own, the node after the yes would be a `tool` node that calls your code to publish.
 
+The package ships a flow like this one as an example, `examples/news.json`, with more before the question and no pause after the yes. A schedule starts it, the tool `read_feed` reads the last 24 hours of the feed named `laravel`, and a judge checks the draft against the feed's items before the person sees it. A second no ends its run. A news item that a morning's run missed, because the run failed or came later than the day before, is not read the next morning: give the node `read` a larger `since_hours` if you would sooner read an item twice than miss one.
+
+Before you import it, register the tool and name the feed (see [Tools Plexus gives](../reference/extending.md#tools-plexus-gives)); without the tool the import is refused with `read: no tool is registered as "read_feed"`, and without the feed the first real run fails. If a queue worker is running already, restart it then, since a worker keeps the code and the settings it started with. The file names no provider and no model, so the flow asks the default provider of `laravel/ai`, which is OpenAI unless your `config/ai.php` names another. Put its key in `.env` before you evaluate. Then import the file, evaluate version 1 and activate it. Its three cases bring their own news and say what the person answers, so the evaluation reads no feed and waits for nobody. Its schedule, `morning`, is off in the file, and you switch it on on the Schedules page. [What has to be running](#what-has-to-be-running) names the scheduler and the worker it needs.
+
 A node type you write can wait too: see [Extending](../reference/extending.md#extending).
 
 ### Who answers

@@ -43,7 +43,7 @@ A gate you define decides in every environment, `local` included. These three le
 
 ## 3. Bring in a flow
 
-Plexus ships two example flows. Start with `examples/hello.json`: import it and activate its version 1.
+Plexus ships three example flows. Start with `examples/hello.json`: import it and activate its version 1.
 
 <!-- sample: getting-started -->
 ```bash
@@ -113,7 +113,7 @@ The flow `hello` calls no model. To give it one:
 php artisan plexus:run hello 2 --input="Hi"
 ```
 
-Version 2 cannot be activated yet. A version whose graph calls a model goes live only after an evaluation of that exact version has passed. An evaluation runs your own example questions, the flow's cases, against that version and checks the answers. Until one passes, `plexus:activate hello 2` refuses with "A version that calls a model needs a passed evaluation." and the version runs only as a draft. [Evaluating a flow](guides/evaluating.md) describes how to write the cases and run the evaluation. For a finished set of cases, look in the second example flow, `examples/decide.json`.
+Version 2 cannot be activated yet. A version whose graph calls a model goes live only after an evaluation of that exact version has passed. An evaluation runs your own example questions, the flow's cases, against that version and checks the answers. Until one passes, `plexus:activate hello 2` refuses with "A version that calls a model needs a passed evaluation." and the version runs only as a draft. [Evaluating a flow](guides/evaluating.md) describes how to write the cases and run the evaluation. For a finished set of cases, look in the second example flow, `examples/decide.json`. The third, `examples/news.json`, is started by a schedule, reads a news feed, has a judge check the draft and waits for a person's yes; [Waiting for a person or a time](guides/waiting.md#the-two-nodes) says what it needs before it runs.
 
 ## Next
 

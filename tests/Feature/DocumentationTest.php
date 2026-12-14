@@ -510,7 +510,7 @@ class DocumentationTest extends TestCase
         }
 
         $this->assertStringContainsString('The newest '.Firing::KEPT.' recorded events of each flow are kept.', $modes);
-        $this->assertStringContainsString('the newest '.Firing::KEPT.' events', $this->between("\n### Added\n", "\n### ", 'CHANGELOG.md'));
+        $this->assertStringContainsString('the newest '.Firing::KEPT.' events', $this->partOfV050("\n### Added\n"));
 
         // Where the recorded events are read, and when the page shows them.
         $this->assertStringContainsString('It shows both only while the trigger watches and your code names the record or the event as it did when the version was made (see "What a watching trigger recorded" in [The dashboard](dashboard.md)).', $modes);
@@ -1217,14 +1217,15 @@ class DocumentationTest extends TestCase
         $files = array_map('basename', glob(__DIR__.'/../Live/*.php'));
         $page = $this->page('CONTRIBUTING.md');
 
-        // Fails without: the sentence of CONTRIBUTING.md that names each file of tests/Live (four when it was written).
-        $this->assertCount(4, $files);
+        // Fails without: the sentence of CONTRIBUTING.md that names each file of tests/Live, and their count.
+        $this->assertCount(5, $files);
         foreach ($files as $file) {
             $this->assertStringContainsString("`{$file}`", $page, "CONTRIBUTING.md does not name {$file}.");
         }
-        $this->assertStringContainsString('Four test classes, in `tests/Live` under the group `live`, make a real call', $page);
+        $this->assertStringContainsString('Five test classes, in `tests/Live` under the group `live`, make a real call', $page);
         $this->assertStringContainsString('`ThroughTheBoxLiveTest.php` plays six journeys through the package on Gemini and expects 8 answers, 11 at most', $page);
         $this->assertStringContainsString('`ThroughTheBoxClaudeLiveTest.php` does the same on Claude', $page);
+        $this->assertStringContainsString('`NewsExampleLiveTest.php` plays one evaluation of `examples/news.json` on Gemini, its three cases twice each, and expects 16 answers, 40 at most. When a limit of requests a minute stops it, it waits a minute and plays again what errored, twice at most. Each such play is paid for again from its start, so the run may then take more than 40.', $page);
     }
 
     public function test_the_skills_guide_says_its_counts_of_steps_are_the_least_and_that_a_real_model_may_spend_a_turn_on_a_load_of_nothing()
@@ -2814,7 +2815,7 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString('`trigger_on`', $this->between('**Activating a version.**', "\n", 'docs/guides/dashboard.md'));
         $this->assertStringContainsString('`records`, each record your code has named as `{name, fields}`, and `events`', $this->between("**A version's skills.**", "\n", 'docs/guides/dashboard.md'));
-        $changelog = $this->between("\n### Added\n", "\n### ", 'CHANGELOG.md');
+        $changelog = $this->partOfV050("\n### Added\n");
         foreach (['`trigger_on`', '`records`', '`events`'] as $key) {
             $this->assertStringContainsString($key, $changelog);
         }
@@ -2844,7 +2845,7 @@ class DocumentationTest extends TestCase
         Version::findOrFail($made)->activate();
         $this->assertSame(Mode::ON, $mode('imported'));
 
-        foreach ([$this->between('### Who may open it', '### Where it lives', 'docs/guides/dashboard.md'), $this->between("\n### Changed\n", "\n### ", 'CHANGELOG.md')] as $text) {
+        foreach ([$this->between('### Who may open it', '### Where it lives', 'docs/guides/dashboard.md'), $this->partOfV050("\n### Changed\n")] as $text) {
             $this->assertStringContainsString('going back to a version whose trigger was turned on before', $text);
             $this->assertStringContainsString('a new flow whose file says `on`, which starts runs once its version is activated', $text);
         }
@@ -5832,8 +5833,8 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('It calls no model, so it needs no key, and may be activated at once, without an evaluation.', $bring);
 
         // Fails without: the page counting the example flows the package ships, hello first.
-        $this->assertCount(2, glob(__DIR__.'/../../examples/*.json'));
-        $this->assertStringContainsString('Plexus ships two example flows. Start with `examples/hello.json`', $bring);
+        $this->assertCount(3, glob(__DIR__.'/../../examples/*.json'));
+        $this->assertStringContainsString('Plexus ships three example flows. Start with `examples/hello.json`', $bring);
         $this->assertStringContainsString('For a finished set of cases, look in the second example flow, `examples/decide.json`.', $page);
 
         // Step 1 says what Laravel finds by itself, as composer.json declares it, and what to run after an update.
@@ -5851,6 +5852,48 @@ class DocumentationTest extends TestCase
             ."- [Running in the background](guides/background-runs.md), by a [schedule](guides/schedules.md) or a [webhook](guides/webhooks.md).\n\n"
             ."[← README](../README.md) | [The ideas →](the-ideas.md)\n",
             $page,
+        );
+    }
+
+    // Fails without: the sentences that name examples/news.json on four pages and in the changelog, true of the file.
+    public function test_the_pages_name_the_news_example_as_the_file_is()
+    {
+        $news = json_decode(file_get_contents(__DIR__.'/../../examples/news.json'), true);
+        $schedule = $news['flow']['settings']['schedules'][0];
+        $this->assertSame(['morning', false], [$schedule['name'], $schedule['on']]);
+        $read = array_column($news['version']['graph']['nodes'], null, 'id')['read'];
+        $this->assertSame('laravel', $read['config']['arguments']['feeds']);
+        $this->assertSame([3, 3, 3], array_map(fn (array $case) => count($case['turns'][0]['items']), $news['cases']['cases']));
+        // What an import prints of the node while the host has not registered the tool.
+        $refusal = $read['id'].': '.$this->app->make(Registry::class)->nodeType('tool')->problems($read['config'])[0];
+
+        $this->assertStringContainsString(
+            'For a finished set of cases, look in the second example flow, `examples/decide.json`. The third, `examples/news.json`, is started by a schedule, reads a news feed, has a judge check the draft and waits for a person\'s yes; [Waiting for a person or a time](guides/waiting.md#the-two-nodes) says what it needs before it runs.',
+            $this->between('## 6. Add a model', "\n## ", 'docs/getting-started.md'),
+        );
+        $this->assertStringContainsString(
+            "\n\nThe package ships a flow like this one as an example, `examples/news.json`, with more before the question and no pause after the yes. A schedule starts it, the tool `read_feed` reads the last 24 hours of the feed named `laravel`, and a judge checks the draft against the feed's items before the person sees it. A second no ends its run. A news item that a morning's run missed, because the run failed or came later than the day before, is not read the next morning: give the node `read` a larger `since_hours` if you would sooner read an item twice than miss one.\n\n"
+            .'Before you import it, register the tool and name the feed (see [Tools Plexus gives](../reference/extending.md#tools-plexus-gives)); without the tool the import is refused with `'.$refusal.'`, and without the feed the first real run fails. '
+            .'If a queue worker is running already, restart it then, since a worker keeps the code and the settings it started with. '
+            .'The file names no provider and no model, so the flow asks the default provider of `laravel/ai`, which is OpenAI unless your `config/ai.php` names another. Put its key in `.env` before you evaluate. '
+            .'Then import the file, evaluate version 1 and activate it. Its three cases bring their own news and say what the person answers, so the evaluation reads no feed and waits for nobody. '
+            ."Its schedule, `morning`, is off in the file, and you switch it on on the Schedules page. [What has to be running](#what-has-to-be-running) names the scheduler and the worker it needs.\n",
+            $this->between('### The two nodes', "\n### ", 'docs/guides/waiting.md'),
+        );
+        $this->assertStringContainsString(
+            'with no network. The example flow `examples/news.json` is built this way: each of its cases carries three items, and a run that carries none reads the feed named `laravel`.',
+            $this->between('### Tools Plexus gives', "\n## ", 'docs/reference/extending.md'),
+        );
+        $this->assertStringContainsString(
+            "\n\nA third example, `examples/news.json`, is a flow that a schedule starts: it reads a news feed, drafts a digest, has a judge check it and waits for a person's yes. [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes) says how to set it up.\n",
+            $this->between('## Quick start', "\n## "),
+        );
+        // What the example's judge sends back, whose `subject` shows the feed's items beside the text.
+        $this->assertStringContainsString('where `subject` holds more than the reply, such as the sources it was written from, the agent gets all of that back as its reply.', $this->page('docs/reference/node-types.md'));
+        // The whole page, since a release moves the line from Unreleased under its own heading.
+        $this->assertStringContainsString(
+            "\n- `examples/news.json`, an example flow that a schedule starts. It reads a news feed with `read_feed`, an agent drafts a digest, a judge checks the draft against the feed's items, and the run waits for a person's yes. It comes with its cases, and its schedule is off until you switch it on. See [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes).\n",
+            $this->page('CHANGELOG.md'),
         );
     }
 

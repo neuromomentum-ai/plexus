@@ -296,7 +296,10 @@ class ExampleFlowTest extends TestCase
 
         $this->assertSame('published', $this->playedAlone('rewritten-after-a-no')->output['ended_at']);
         // Fails without: feedback_for on the example's judge.
-        $this->assertSame('That reply was not accepted: It adds a number. Write the reply again.', $this->askedOfTheAgent($caller)[1]->prompt);
+        $again = $this->askedOfTheAgent($caller)[1];
+        $this->assertSame('That reply was not accepted: It adds a number. Write the reply again.', $again->prompt);
+        // Fails without: the judge's whole subject given back as the reply, as docs/reference/node-types.md says it is.
+        $this->assertStringStartsWith('The feed items:', $again->messages[array_key_last($again->messages)]['text']);
     }
 
     // Fails without: rounds 1 on the example's review node.
@@ -364,6 +367,15 @@ class ExampleFlowTest extends TestCase
         $this->assertSame(['start', 'read'], $run->steps()->pluck('node_id')->all());
         $this->assertStringContainsString('No feed could be read. laravel: no feed of that name.', $run->error);
         $this->assertSame([], $caller->specs);
+    }
+
+    // Fails without: since_hours 24 on the example's read node: an item of yesterday's run would be read again today.
+    public function test_the_news_example_leaves_out_an_item_that_the_run_of_the_day_before_read()
+    {
+        $this->writesAndJudges();
+        $this->feedWithOneItem('An item of yesterday', 25);
+
+        $this->assertStringContainsString('"counts":{"read":1,"kept":0}', $this->runWithNoItems()->steps()->where('node_id', 'read')->sole()->output['result']);
     }
 
     // Fails without: the prompt of the example's draft node, the tool's whole answer, also when it kept no item.

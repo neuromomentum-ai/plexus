@@ -19,7 +19,7 @@ use PHPUnit\Framework\Attributes\Group;
 
 /**
  * One evaluation of examples/news.json on the real Gemini, paid (--group live, skipped without GEMINI_API_KEY): three
- * cases twice, 16 answers expected, 40 at most, and what a limit of requests a minute stopped is played again.
+ * cases twice, 16 answers expected, 40 at most, and more where a limit of requests a minute has plays paid for again.
  */
 #[Group('live')]
 class NewsExampleLiveTest extends TestCase

@@ -1225,7 +1225,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('Five test classes, in `tests/Live` under the group `live`, make a real call', $page);
         $this->assertStringContainsString('`ThroughTheBoxLiveTest.php` plays six journeys through the package on Gemini and expects 8 answers, 11 at most', $page);
         $this->assertStringContainsString('`ThroughTheBoxClaudeLiveTest.php` does the same on Claude', $page);
-        $this->assertStringContainsString('`NewsExampleLiveTest.php` plays one evaluation of `examples/news.json` on Gemini, its three cases twice each, and expects 16 answers, 40 at most. When a limit of requests a minute stops it, it waits a minute and plays what is missing, twice at most.', $page);
+        $this->assertStringContainsString('`NewsExampleLiveTest.php` plays one evaluation of `examples/news.json` on Gemini, its three cases twice each, and expects 16 answers, 40 at most. When a limit of requests a minute stops it, it waits a minute and plays again what errored, twice at most. Each such play is paid for again from its start, so the run may then take more than 40.', $page);
     }
 
     public function test_the_skills_guide_says_its_counts_of_steps_are_the_least_and_that_a_real_model_may_spend_a_turn_on_a_load_of_nothing()
@@ -5872,7 +5872,7 @@ class DocumentationTest extends TestCase
             $this->between('## 6. Add a model', "\n## ", 'docs/getting-started.md'),
         );
         $this->assertStringContainsString(
-            "\n\nThe package ships a flow like this one as an example, `examples/news.json`, with more before the question and no pause after the yes. A schedule starts it, the tool `read_feed` reads the feed named `laravel`, and a judge checks the draft against the feed's items before the person sees it. A second no ends its run.\n\n"
+            "\n\nThe package ships a flow like this one as an example, `examples/news.json`, with more before the question and no pause after the yes. A schedule starts it, the tool `read_feed` reads the last 24 hours of the feed named `laravel`, and a judge checks the draft against the feed's items before the person sees it. A second no ends its run. A news item that a morning's run missed, because the run failed or came later than the day before, is not read the next morning: give the node `read` a larger `since_hours` if you would sooner read an item twice than miss one.\n\n"
             .'Before you import it, register the tool and name the feed (see [Tools Plexus gives](../reference/extending.md#tools-plexus-gives)); without the tool the import is refused with `'.$refusal.'`, and without the feed the first real run fails. '
             .'If a queue worker is running already, restart it then, since a worker keeps the code and the settings it started with. '
             .'The file names no provider and no model, so the flow asks the default provider of `laravel/ai`, which is OpenAI unless your `config/ai.php` names another. Put its key in `.env` before you evaluate. '
@@ -5888,6 +5888,8 @@ class DocumentationTest extends TestCase
             "\n\nA third example, `examples/news.json`, is a flow that a schedule starts: it reads a news feed, drafts a digest, has a judge check it and waits for a person's yes. [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes) says how to set it up.\n",
             $this->between('## Quick start', "\n## "),
         );
+        // What the example's judge sends back, whose `subject` shows the feed's items beside the text.
+        $this->assertStringContainsString('where `subject` holds more than the reply, such as the sources it was written from, the agent gets all of that back as its reply.', $this->page('docs/reference/node-types.md'));
         // The whole page, since a release moves the line from Unreleased under its own heading.
         $this->assertStringContainsString(
             "\n- `examples/news.json`, an example flow that a schedule starts. It reads a news feed with `read_feed`, an agent drafts a digest, a judge checks the draft against the feed's items, and the run waits for a person's yes. It comes with its cases, and its schedule is off until you switch it on. See [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes).\n",

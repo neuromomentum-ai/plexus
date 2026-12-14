@@ -33,7 +33,7 @@ The suite does not call a model and does not need a key. Five test classes, in `
 - `GeminiReplayTest.php` sends one request to Gemini.
 - `ThroughTheBoxLiveTest.php` plays six journeys through the package on Gemini and expects 8 answers, 11 at most: a queued run, a scheduled run, a hook call, a "Run now" run, a kept skill over two turns and a skill given at once.
 - `ThroughTheBoxClaudeLiveTest.php` does the same on Claude.
-- `NewsExampleLiveTest.php` plays one evaluation of `examples/news.json` on Gemini, its three cases twice each, and expects 16 answers, 40 at most. When a limit of requests a minute stops it, it waits a minute and plays what is missing, twice at most.
+- `NewsExampleLiveTest.php` plays one evaluation of `examples/news.json` on Gemini, its three cases twice each, and expects 16 answers, 40 at most. When a limit of requests a minute stops it, it waits a minute and plays again what errored, twice at most. Each such play is paid for again from its start, so the run may then take more than 40.
 
 They are left out of the default suite, each is skipped without its provider's key (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`), and they are run only on the owner's word. In the default suite `tests/Feature/ThroughTheBoxTest.php` and `tests/Feature/ThroughTheBoxClaudeTest.php` play the same six journeys with Gemini and Anthropic faked.
 

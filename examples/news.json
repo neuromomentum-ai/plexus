@@ -17,7 +17,7 @@
                 {"id": "start", "type": "trigger.schedule"},
                 {"id": "read", "type": "tool", "config": {
                     "tool": "read_feed",
-                    "arguments": {"feeds": "laravel", "limit": "10", "items": "{{ input.items }}"}
+                    "arguments": {"feeds": "laravel", "limit": "10", "since_hours": "24", "items": "{{ input.items }}"}
                 }},
                 {"id": "draft", "type": "agent", "config": {
                     "instructions": "You are given the newest items of a news feed as JSON. Pick the three most useful to a Laravel developer. For each, write its title, then one or two sentences in your own words that say only what the item's title and summary say; one is enough when the summary has one fact, then the item's link on a line of its own. Use no other source and add no fact. If there are no items, answer only: There is no news today.",

@@ -10,7 +10,7 @@ final class Fired
     /**
      * @param  string  $kind  StartedBy::RECORD or StartedBy::EVENT
      * @param  ?string  $event  created, updated or deleted; null for a Laravel event
-     * @param  ?string  $subject  the record's key; null for a Laravel event
+     * @param  ?string  $subject  the record's key, or what the application says a Laravel event is gathered by
      * @param  array<string, mixed>  $input
      * @param  ?Origin  $origin  the run being played when the event was raised
      */

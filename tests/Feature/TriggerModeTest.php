@@ -6,7 +6,9 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Dashboard\FenceWriting;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
@@ -17,6 +19,7 @@ use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\SettingsChange;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
@@ -27,6 +30,7 @@ use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -294,6 +298,60 @@ class TriggerModeTest extends TestCase
         $this->artisan('plexus:activate', ['flow' => 'follow-up', 'version' => 2])->doesntExpectOutput($said)->assertExitCode(0);
     }
 
+    // Fails without: the queue asked before the console promises runs
+    public function test_activating_where_the_queue_starts_no_run_says_so_and_starts_none(): void
+    {
+        Queue::fake();
+        $this->givenWay();
+        config(['plexus.queue.connection' => 'sync']);
+
+        $this->artisan('plexus:activate', ['flow' => 'follow-up', 'version' => 1])
+            ->expectsOutput('Its trigger is on. '.Mode::NO_RUNS)
+            ->doesntExpectOutputToContain('it starts runs from now on')
+            ->assertExitCode(0);
+
+        Order::create(['status' => 'new', 'total' => 129.5]);
+        $this->assertSame(0, Run::count());
+        // The trigger is on all the while, so the first event after the queue is mended starts a run.
+        config(['plexus.queue.connection' => 'database']);
+        Order::create(['status' => 'new', 'total' => 129.5]);
+        $this->assertSame(1, Run::count());
+    }
+
+    // Fails without: the old line kept for a queue that works
+    public function test_the_console_promises_runs_where_the_queue_starts_them(): void
+    {
+        $this->givenWay();
+
+        $this->artisan('plexus:activate', ['flow' => 'follow-up', 'version' => 1])
+            ->expectsOutput('Its trigger is on: it starts runs from now on.')
+            ->doesntExpectOutputToContain(Mode::NO_RUNS)
+            ->assertExitCode(0);
+    }
+
+    // Fails without: the active version told by its id in staysOff()
+    public function test_that_the_active_version_does_not_stay_off_is_told_with_no_statement(): void
+    {
+        $flow = $this->listening(mode: 'off')->fresh();
+        $active = Version::query()->find($flow->active_version_id);
+        $sent = 0;
+        DB::listen(function () use (&$sent) {
+            $sent++;
+        });
+
+        $this->assertFalse(Mode::staysOff($flow, $active));
+        $this->assertSame(0, $sent);
+    }
+
+    // Fails without: Listener::migrated() asked by staysOff()
+    public function test_without_the_migration_no_version_stays_off(): void
+    {
+        [$flow, $first] = $this->givenWay('off');
+
+        $this->assertTrue(Mode::staysOff($flow, $first));
+        $this->assertFalse($this->withoutChainMigration(fn () => Mode::staysOff($flow, $first)));
+    }
+
     /** @return array<string, array{?string, string}> the mode given, and the one read while the source differs */
     public static function modesWhileTheSourceDiffers(): array
     {
@@ -551,9 +609,10 @@ class TriggerModeTest extends TestCase
         $this->assertSame([1, [...$save, 'select plexus_versions', 'update plexus_listeners']], [$asked, $sent]);
     }
 
-    // Fails without: the saved hook asking Listener::migrated() before it writes to plexus_listeners.
+    // Fails without: Listener::migrated() asked before the saved hook writes to plexus_listeners, and before what waits is read.
     public function test_without_the_migration_a_mode_that_becomes_trial_is_saved(): void
     {
+        Exceptions::fake();
         $this->registry()->record('orders', Order::class, ['id']);
 
         $modes = $this->withoutChainMigration(function () {
@@ -566,6 +625,7 @@ class TriggerModeTest extends TestCase
             return $this->modes($flow);
         });
 
+        Exceptions::assertNothingReported();
         $this->assertSame(['trial', 'trial'], $modes);
     }
 
@@ -616,6 +676,34 @@ class TriggerModeTest extends TestCase
         $this->assertSame([$mode, $mode], $this->modes($flow));
         $change = SettingsChange::query()->sole();
         $this->assertSame(['console', null], [$change->via, $change->actor]);
+    }
+
+    // Fails without: what waits settled as the command sets the mode, once the flow's row is let go
+    public function test_the_command_settles_what_waits_as_it_sets_the_mode(): void
+    {
+        $flow = $this->listening(coalesce: 30);
+        $outside = DB::connection()->transactionLevel();
+        $states = $levels = [];
+        DB::beforeExecuting(function (string $sql) use (&$levels) {
+            if (preg_match('/^(?:delete|update) .*plexus_firings/', $sql) === 1) {
+                $levels[] = DB::connection()->transactionLevel();
+            }
+        });
+        foreach (['trial', 'off'] as $mode) {
+            $this->command(['--trigger' => 'on']);
+            Order::create(['status' => 'open', 'total' => 1]);
+            $this->command(['--trigger' => $mode]);
+            $states[$mode] = Firing::query()->orderBy('id')->pluck('state')->all();
+        }
+
+        $this->assertSame(['trial' => ['trial'], 'off' => ['trial']], $states);
+        $this->assertSame([$outside], array_values(array_unique($levels)));
+        $this->assertSame(1, $this->watched($flow)[0]);
+
+        $this->command(['--trigger' => 'on']);
+        $this->travel(31)->seconds();
+        $this->assertSame([], array_filter($this->app->make(Pending::class)->sweep()));
+        $this->assertSame(0, Run::query()->count());
     }
 
     // Fails without: each refusal of --trigger ahead of the save.

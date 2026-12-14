@@ -44,6 +44,9 @@ final class VersionResource
     /** The flows' stored case sets, each played once for every version and part of the answer that reads it. */
     private readonly StoredCases $cases;
 
+    /** @var array{?string}|null what {@see Mode::noRuns()} answers, asked at the first trigger that comes on and kept */
+    private ?array $noRuns = null;
+
     public function __construct(private readonly Registry $registry)
     {
         $this->sources = new Sources($registry);
@@ -363,6 +366,7 @@ final class VersionResource
         $callsModel = null;
         $changed = null;
         $comesOn = false;
+        $staysOff = false;
         // What a version this application cannot read is told; one it can read is asked below.
         $why = 'This application cannot run this version.';
 
@@ -381,8 +385,10 @@ final class VersionResource
                 // Asked as stored: a reading settles no mark.
                 $why = $version->whyNotActivatableAsStoredWith($built, $activeId);
                 // The built graph's trigger first, so a version that starts elsewhere is not read for it.
-                $comesOn = $followed[2] !== null && isset(Trigger::KINDS[$built->trigger()['type']])
-                    && Mode::comesOn($followed[2], $version, $this->registry);
+                if ($followed[2] !== null && isset(Trigger::KINDS[$built->trigger()['type']])) {
+                    $comesOn = Mode::comesOn($followed[2], $version, $this->registry);
+                    $staysOff = Mode::staysOff($followed[2], $version);
+                }
             } catch (InvalidGraph $e) {
                 $readable = false;
                 $problems = $e->problems();
@@ -411,6 +417,8 @@ final class VersionResource
             'components_changed' => $changed,
             'why_not_activatable' => $why,
             'trigger_on' => $comesOn,
+            'trigger_queue' => $comesOn ? ($this->noRuns ??= [Mode::noRuns()])[0] : null,
+            'trigger_off' => $staysOff,
             'evaluation' => $shown,
             'evaluation_checked' => $checked,
             'latest_evaluation' => $this->latest($version, $flow, $shown, $latest),

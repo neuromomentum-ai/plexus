@@ -72,19 +72,34 @@ export function documentsParagraph(version: { number: number; documents?: Docume
   return sentences.length === 0 ? null : `${sentences.join(' ')} ${wouldAnswerWords(version.number)}`
 }
 
-/** What the dialog says when activating the version turns its trigger on at once; null otherwise. */
-export function triggerOnParagraph(version: { trigger_on?: boolean }): string | null {
-  return version.trigger_on === true ? "This version's trigger was turned on before: it starts runs as soon as the version is active." : null
+/** What the dialog says where activating the version turns its trigger on; the queue's reason where it starts none. */
+export function triggerOnParagraph(version: { trigger_on?: boolean; trigger_queue?: string | null }): string | null {
+  if (version.trigger_on !== true) {
+    return null
+  }
+
+  const queue = version.trigger_queue ?? null
+
+  return queue === null ? "This version's trigger was turned on before: it starts runs as soon as the version is active." : `This version's trigger was turned on before. ${queue}`
 }
+
+/** Whether the node is the version's trigger as it stores it, by whatever id: its type and its settings. */
+const storedAs = (version: Pick<VersionDetail, 'graph'>, node: Pick<GraphNode, 'type' | 'config'>): boolean =>
+  version.graph.nodes.some((one) => one.type === node.type && sameConfig(one.config, node.config))
 
 /**
  * The same sentence for the line beside a node of the canvas: for the trigger as the version stores it, by whatever id.
  * Null once its type or its settings are edited, since `trigger_on` says nothing of the trigger they make.
  */
-export function triggerOnLine(version: Pick<VersionDetail, 'trigger_on' | 'graph'> | null, node: Pick<GraphNode, 'type' | 'config'>): string | null {
-  const stored = version?.graph.nodes.some((one) => one.type === node.type && sameConfig(one.config, node.config)) === true
+export function triggerOnLine(version: Pick<VersionDetail, 'trigger_on' | 'trigger_queue' | 'graph'> | null, node: Pick<GraphNode, 'type' | 'config'>): string | null {
+  return version !== null && storedAs(version, node) ? triggerOnParagraph(version) : null
+}
 
-  return version !== null && stored ? triggerOnParagraph(version) : null
+/** What the line beside a node says where the version's trigger was turned off before; null as triggerOnLine() is. */
+export function triggerOffLine(version: Pick<VersionDetail, 'trigger_off' | 'graph'> | null, node: Pick<GraphNode, 'type' | 'config'>): string | null {
+  return version !== null && version.trigger_off === true && storedAs(version, node)
+    ? "This version's trigger was turned off before: it is off as soon as the version is active, and records nothing until it is turned on."
+    : null
 }
 
 /** What the page says once a version is active: the fact, then each note the server added. */
@@ -133,7 +148,7 @@ export function refusalLines(status: number, body: unknown): string[] {
 
 /** What the page read again says of the version pressed; null when the page has nothing to show (its list is gone). */
 export interface ActivateRead {
-  version: { id: number; number: number; state: string; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean } | null
+  version: { id: number; number: number; state: string; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean; trigger_queue?: string | null } | null
   may: boolean
   why: string | null
   flow: string

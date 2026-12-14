@@ -1,6 +1,7 @@
 import { clock, date, day, wallClock } from './format'
+import { sameConfig } from './graph/edit'
 import { listensTo, NOT_SET } from './graph/shape'
-import type { FlowTrigger, ListedToken, ScheduleEntry } from './types'
+import type { FlowListener, FlowTrigger, ListedToken, ScheduleEntry } from './types'
 
 /** The words of the box that says how a flow is started: pure functions of what the flow's answer holds. */
 
@@ -223,12 +224,23 @@ function others(rest: ScheduleEntry[]): string | null {
   return `and ${rest.length} more times, ${off === 0 ? 'all on' : off === rest.length ? 'all off' : `${off} of them off`}.`
 }
 
+/** Whether the flow listens with the trigger these settings make; by its source and events alone where the read gives no settings. */
+function listensWith(listener: FlowListener, type: string, config: Record<string, unknown>): boolean {
+  if (listener.config !== undefined) {
+    return sameConfig(listener.config, config)
+  }
+
+  const { source, events } = listensTo(type, config) ?? { source: null, events: [] }
+
+  return listener.source === source && listener.events.length === events.length && listener.events.every((name) => events.includes(name))
+}
+
 /**
  * The line beside a record trigger or an event trigger: the node's own source and events, and the mode of the flow's
- * listener where it listens to what the node names. Where the flow listens to something else the node only watches first,
- * as another version that names the same does while the fields of the active one differ. `onAtOnce` goes before all.
+ * listener where the node is the trigger it listens with. Where it is another one the node only watches first, as another
+ * version that names the same does while the fields of the active one differ.
  */
-function listenerLine(trigger: FlowTrigger, type: string, active: number | null, config: Record<string, unknown>, drawnIsActive: boolean, onAtOnce: string | null): CanvasLine {
+function listenerLine(trigger: FlowTrigger, type: string, active: number | null, config: Record<string, unknown>, drawnIsActive: boolean, onAtOnce: string | null, offAtOnce: string | null): CanvasLine {
   const { source, events } = listensTo(type, config) ?? { source: null, events: [] }
   const own = events.length === 0 ? '' : `: ${events.join(', ')}`
   const line: CanvasLine = { strong: source ?? NOT_SET, code: null, rest: own, notes: [], word: null, warn: false, said: `${own}.` }
@@ -250,11 +262,10 @@ function listenerLine(trigger: FlowTrigger, type: string, active: number | null,
   }
 
   const listener = trigger.listener ?? null
-  const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((name) => b.includes(name))
 
-  if (listener !== null && (listener.source !== source || !same(listener.events, events) || (listener.fixed && !drawnIsActive))) {
-    line.notes.push(WATCHES_FIRST)
-    line.word = 'Watches first.'
+  if (listener !== null && (!listensWith(listener, type, config) || (listener.fixed && !drawnIsActive))) {
+    line.notes.push(offAtOnce ?? WATCHES_FIRST)
+    line.word = offAtOnce === null ? 'Watches first.' : 'Off at once.'
 
     return line
   }
@@ -281,8 +292,8 @@ function listenerLine(trigger: FlowTrigger, type: string, active: number | null,
 
 /**
  * The line beside a schedule, webhook, record or event trigger node; null for any other. `active` is the number of the
- * flow's active version, null with none. The last three are for a record's and an event's line: the node's `config`,
- * whether the version drawn is the active one, and the sentence of one whose activation turns this trigger on.
+ * flow's active version, null with none. The last four are for a record's and an event's line: the node's `config`,
+ * whether the version drawn is active, and the sentences of one whose activation turns it on and of one that leaves it off.
  */
 export function canvasLine(
   trigger: FlowTrigger,
@@ -291,9 +302,10 @@ export function canvasLine(
   config: Record<string, unknown> = {},
   drawnIsActive = true,
   onAtOnce: string | null = null,
+  offAtOnce: string | null = null,
 ): CanvasLine | null {
   if (type === 'trigger.record' || type === 'trigger.event') {
-    return listenerLine(trigger, type, active, config, drawnIsActive, onAtOnce)
+    return listenerLine(trigger, type, active, config, drawnIsActive, onAtOnce, offAtOnce)
   }
 
   if (type !== 'trigger.schedule' && type !== 'trigger.webhook') {

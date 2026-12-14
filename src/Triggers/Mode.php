@@ -2,6 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Triggers;
 
+use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
@@ -19,6 +21,8 @@ final class Mode
     public const ALL = [self::ON, self::OFF, self::TRIAL];
 
     public const FIXED = 'What the application registers now is not what this version was made with, so its trigger cannot be turned on: make a new version.';
+
+    public const NO_RUNS = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.';
 
     /**
      * The mode a person gave this very trigger, or null: none was given, it was given to another trigger, or what is
@@ -57,17 +61,40 @@ final class Mode
         return $active === null || Trigger::of($active)?->mark() !== $trigger->mark();
     }
 
+    /**
+     * Whether making $version the flow's active one leaves its trigger off: off is the mode given to that very trigger.
+     * A migration that has not run leaves none so.
+     */
+    public static function staysOff(Flow $flow, Version $version): bool
+    {
+        $trigger = (int) $flow->active_version_id === (int) $version->getKey() ? null : Trigger::of($version);
+
+        return $trigger !== null && self::given($flow, $trigger) === self::OFF && Listener::migrated();
+    }
+
+    /** Why a trigger that is on starts no run on this host, or null when its queue plays a run elsewhere. */
+    public static function noRuns(): ?string
+    {
+        return Worker::works(RunQueued::class) ? null : self::NO_RUNS;
+    }
+
     /** Why this mode cannot be set, or null. Only `on` while the source differs is refused, with FIXED. */
     public static function whyNot(Trigger $trigger, string $mode, Registry $registry): ?string
     {
         return $mode === self::ON && $trigger->differs($registry) ? self::FIXED : null;
     }
 
-    /** Gives the trigger this mode and saves the flow, whose save checks the settings and records the change. */
+    /**
+     * Gives the trigger this mode and saves the flow, whose save checks the settings and records the change. What waits
+     * for a trigger that is on no more is settled after the commit, the outermost one where transactions are nested.
+     */
     public static function set(Flow $flow, Trigger $trigger, string $mode): void
     {
         $settings = is_array($flow->settings) ? $flow->settings : [];
         $flow->settings = [...$settings, 'trigger' => ['listens' => $trigger->mark(), 'mode' => $mode]];
         $flow->save();
+        if ($mode !== self::ON) {
+            $flow->getConnection()->afterCommit(fn () => app(Pending::class)->settleAll($flow, $trigger, $mode));
+        }
     }
 }

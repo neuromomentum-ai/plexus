@@ -254,12 +254,15 @@ class Registry
         $this->recordSources[$name] = new RecordSource($name, $class, $fields, $version);
     }
 
-    /** @param  Closure(object): array<string, mixed>  $fields  the event to the fields a flow may be started with */
-    public function event(string $name, string $class, Closure $fields, ?string $version = null): void
+    /**
+     * @param  Closure(object): array<string, mixed>  $fields  the event to the fields a flow may be started with
+     * @param  null|Closure(object): (string|int|null)  $subject  the event to what it is gathered by
+     */
+    public function event(string $name, string $class, Closure $fields, ?string $version = null, ?Closure $subject = null): void
     {
         $this->checkSourceName($name);
 
-        $this->eventSources[$name] = new EventSource($name, $class, $fields, $version);
+        $this->eventSources[$name] = new EventSource($name, $class, $fields, $version, $subject);
     }
 
     public function hasRecord(string $name): bool

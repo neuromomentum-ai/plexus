@@ -11,6 +11,8 @@ use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Pending;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 use Workbench\App\DemoOrder;
 use Workbench\App\DemoOrderPaid;
 use Workbench\App\Providers\DemoServiceProvider;
@@ -31,6 +33,8 @@ class DemoListenersTest extends TestCase
     {
         parent::setUp();
         $this->app->register(DemoServiceProvider::class);
+        // The demo's times are counted from now, so now stands still.
+        $this->freezeSecond();
         $this->seed(DemoSeeder::class);
         // The served demo plays its runs on a worker's queue; Testbench's own plays them where they are asked for.
         config(['plexus.queue.connection' => 'database']);
@@ -63,7 +67,7 @@ class DemoListenersTest extends TestCase
     public function test_each_firing_kept_is_a_thing_that_could_have_happened_to_its_order(): void
     {
         $orders = $expected = $kept = [];
-        foreach (Firing::query()->orderBy('id')->get() as $firing) {
+        foreach (Firing::query()->where('state', Firing::TRIAL)->orderBy('id')->get() as $firing) {
             $fields = $firing->input['fields'];
             $before = $orders[$firing->subject] ?? null;
             $expected[] = $before === null
@@ -84,7 +88,7 @@ class DemoListenersTest extends TestCase
         $since = Listener::where('flow_id', $flow->getKey())->sole()->watched_since;
         $dates = array_map(fn (mixed $date) => $date->toDateTimeString(), [
             $flow->created_at, $flow->activeVersion->created_at, $flow->updated_at, $flow->activeVersion->updated_at, $since,
-            ...Firing::query()->orderBy('id')->get()->map(fn (Firing $firing) => $firing->created_at),
+            ...Firing::query()->where('state', Firing::TRIAL)->orderBy('id')->get()->map(fn (Firing $firing) => $firing->created_at),
         ]);
 
         $sorted = $dates;
@@ -121,7 +125,31 @@ class DemoListenersTest extends TestCase
         );
     }
 
-    // Fails without: the two flows seeded before `conversed` and `fenced`: the first run of the list, which other browser tests make into theirs, would be a refused one.
+    // Fails without: the flow whose trigger has conditions and a window, on, its two done runs and its two firings an hour from their time, which is kept in UTC.
+    public function test_the_flow_with_conditions_and_a_window_has_two_done_runs_and_two_firings_that_wait(): void
+    {
+        $listener = $this->getJson('/plexus/api/flows/paid-order-thanks')->assertOk()->json('trigger.listener');
+        $runs = $this->getJson('/plexus/api/runs?triggered_by=record')->assertOk()->json('runs');
+
+        $this->assertSameStored(
+            ['orders', ['created', 'updated'], 'on', [['field' => 'status', 'is' => 'changed', 'value' => null], ['field' => 'status', 'is' => 'equals', 'value' => 'paid']], ['seconds' => 30, 'subject' => true], 2],
+            array_map(fn (string $key) => $listener[$key], ['source', 'events', 'mode', 'when', 'coalesce', 'pending']),
+        );
+        $this->assertSame([['paid-order-thanks', 'done'], ['paid-order-thanks', 'done']], array_map(fn (array $run) => [$run['flow']['slug'], $run['status']], $runs));
+
+        $this->assertSame(0, $this->app->make(Pending::class)->sweep()['started']);
+        $flow = Flow::where('slug', 'paid-order-thanks')->sole();
+        $trigger = Trigger::of($flow->activeVersion);
+        $waiting = Firing::query()->where('state', Firing::PENDING)->orderBy('id')->get();
+        $this->assertCount(2, $waiting);
+        foreach ($waiting as $firing) {
+            $this->assertSame(Pending::key($flow, $firing->subject), $firing->pending_key);
+            $this->assertTrue($trigger->holds($firing->input));
+            $this->assertSame(now('UTC')->addHour()->toDateTimeString(), $firing->getRawOriginal('due_at'));
+        }
+    }
+
+    // Fails without: the three flows seeded before `conversed` and `fenced`: the first run of the list, which other browser tests make into theirs, would be a refused one.
     public function test_the_runs_listed_first_are_those_they_were(): void
     {
         $first = Run::query()->with('flow')->orderByDesc('id')->limit(6)->get()->map(fn (Run $run) => $run->flow->slug)->all();

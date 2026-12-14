@@ -17,12 +17,20 @@ afterEach(() => {
 /** Every answer that has come taken in, a refused one too, whose body is read as well. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
-const flowAt = (version: number | null) => ({ flow: { slug: 'reviewed', name: 'Reviewed', active_version: version === null ? null : { id: version } } }) as unknown as FlowShown
-const graph = { version: { id: 7, graph: { nodes: [{ id: 'start', type: 'trigger.manual' }, { id: 'review', type: 'approval' }] } } }
+const flowAt = (version: number | null, newest = version) =>
+  ({ flow: { slug: 'reviewed', name: 'Reviewed', active_version: version === null ? null : { id: version }, latest_version: newest === null ? null : { id: newest } } }) as unknown as FlowShown
+/** The approval nodes of each version there is to read, by its id. */
+const REVIEWED: Record<number, string[]> = { 7: ['review'] }
+const graphOf = (id: number, approvals: string[]) => ({ version: { id, graph: { nodes: [{ id: 'start', type: 'trigger.manual' }, ...approvals.map((node) => ({ id: node, type: 'approval' }))] } } })
 
-/** Every answer given from the flow still being read to the flow as it settles, the versions answering with `status`. */
-async function told(settled: { flow: FlowShown | null; state: ResourceState }, status = 200, wanted = true) {
-  const fetched = vi.fn(async () => new Response(JSON.stringify(graph), { status }))
+/** Every answer given from the flow still being read to the flow as it settles, the versions answering with `status`, and one not among them with a 500. */
+async function told(settled: { flow: FlowShown | null; state: ResourceState }, status = 200, wanted = true, versions = REVIEWED) {
+  const fetched = vi.fn(async (address: string) => {
+    const id = Number(address.split('/').at(-1))
+    const approvals = versions[id]
+
+    return new Response(JSON.stringify(graphOf(id, approvals ?? [])), { status: approvals === undefined ? 500 : status })
+  })
   vi.stubGlobal('fetch', fetched)
   const flow = ref<FlowShown | null>(null)
   const state = ref<ResourceState>('loading')
@@ -51,6 +59,32 @@ describe('useApprovalNodes', () => {
     ['a graph that cannot be read', { flow: flowAt(7), state: 'ready' }, 500, 1],
   ])('gives no node for %s', async (_, settled, status, reads) => {
     expect(await told(settled, status)).toEqual({ given: [null, []], reads })
+  })
+
+  // Fails without: the newest version read too; a flow never activated could not say what the person answers.
+  it("gives the newest version's approval nodes when the flow has no active version", async () => {
+    expect(await told({ flow: flowAt(null, 7), state: 'ready' })).toEqual({ given: [null, ['review']], reads: 1 })
+  })
+
+  // Fails without: both graphs waited for, the active version's nodes first, and an id that both have given once.
+  it.each([
+    [['review'], ['review', 'legal'], ['review', 'legal']],
+    [['review'], ['approve'], ['review', 'approve']],
+  ])("gives the active version's nodes, then those of the newest version that it lacks, each once: %j and %j", async (active, newest, nodes) => {
+    expect(await told({ flow: flowAt(7, 8), state: 'ready' }, 200, true, { 7: active, 8: newest })).toEqual({ given: [null, nodes], reads: 2 })
+  })
+
+  // Fails without: the newest version asked for only where it is another one.
+  it('reads one graph when the newest version is the active one', async () => {
+    expect(await told({ flow: flowAt(7, 7), state: 'ready' })).toEqual({ given: [null, ['review']], reads: 1 })
+  })
+
+  // Fails without: a graph that cannot be read counted as one with no approval, beside the other's nodes.
+  it.each([
+    ['the newest', { 7: ['review'] }, ['review']],
+    ['the active one', { 8: ['legal'] }, ['legal']],
+  ])('gives what it could read when one of the two graphs cannot be read: %s', async (_, versions, nodes) => {
+    expect(await told({ flow: flowAt(7, 8), state: 'ready' }, 200, true, versions)).toEqual({ given: [null, nodes], reads: 2 })
   })
 
   // Fails without: a reader's page, and the form of a set that has cases, reading no graph.

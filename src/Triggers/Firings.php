@@ -6,10 +6,11 @@ use Closure;
 use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use JsonException;
 use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Worker;
-use NeuroMomentum\Plexus\Fences\Refusal;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -45,6 +46,21 @@ class Firings
             return $work();
         } finally {
             $this->silent--;
+        }
+    }
+
+    /**
+     * Runs $work, in which Plexus handles firings: what is raised meanwhile by the run being played as it begins, or by
+     * none, is not heard. Answers what $work answers.
+     */
+    public function whileHandling(Closure $work): mixed
+    {
+        $outer = $this->handling;
+        $this->handling = app(Playing::class)->origin()?->run ?? 0;
+        try {
+            return $work();
+        } finally {
+            $this->handling = $outer;
         }
     }
 
@@ -92,50 +108,78 @@ class Firings
         if ($fired->kind === StartedBy::RECORD && ! in_array($fired->event, $trigger->on, true)) {
             return;
         }
+        if (! $trigger->holds($fired->input)) {
+            return;
+        }
 
         match (Mode::of($flow, $trigger, app(Registry::class))) {
-            Mode::ON => $this->ask($flow, $trigger, $fired),
-            Mode::TRIAL => $this->record($row, $version, $fired),
+            Mode::ON => $this->ask($flow, $version, $trigger, $fired),
+            Mode::TRIAL => $this->record($row, $flow, $version, $trigger, $fired),
             Mode::OFF => null,
         };
     }
 
-    /** Asks for a run; of the starts refused for one reason in a minute, the first is stored and its ending raised. */
-    private function ask(Flow $flow, Trigger $trigger, #[\SensitiveParameter] Fired $fired): void
+    /** Whether the trigger makes one run of this firing and the others of its subject within the window. */
+    private static function gathers(Trigger $trigger, #[\SensitiveParameter] Fired $fired): bool
+    {
+        return $trigger->coalesce !== null && $fired->subject !== null;
+    }
+
+    /**
+     * Keeps the firing to wait where the trigger gathers it, else asks for a run; of the starts refused for one reason
+     * in a minute, the first is stored and its ending raised.
+     */
+    private function ask(Flow $flow, Version $version, Trigger $trigger, #[\SensitiveParameter] Fired $fired): void
     {
         if (! Worker::works(RunQueued::class)) {
+            return;
+        }
+        // One whose run would be too deep is refused now, under the minute's key. Kept, it would take the place of one
+        // that waits, and what a listener saves at its refusal's ending would wait and be refused in turn, without end.
+        if (self::gathers($trigger, $fired) && Chain::refusal($fired->origin) === null) {
+            app(Pending::class)->keep($flow, $version, $trigger, $fired);
+
             return;
         }
 
         app(QueuedRuns::class)->ask(
             $flow, $fired->input, $fired->kind, $trigger->caller(), origin: $fired->origin, atOnce: true,
-            refusedKey: fn (Refusal $refusal) => "{$trigger->caller()}:refused:{$refusal->reason}:".now('UTC')->format('Y-m-d\TH:i'),
+            refusedKey: $trigger->refusedKey(...),
         );
     }
 
-    /** Keeps the firing as one that a trigger in trial would have started a run with, counts it and trims the kept. */
-    private function record(Listener $row, Version $version, #[\SensitiveParameter] Fired $fired): void
+    /**
+     * Keeps the firing as one that a trigger in trial would have started a run with, counts it and trims the kept. One
+     * that falls within the window of a kept one is put in its place, uncounted.
+     */
+    private function record(Listener $row, Flow $flow, Version $version, Trigger $trigger, #[\SensitiveParameter] Fired $fired): void
     {
-        Firing::create([
-            'flow_id' => $row->flow_id,
-            'version_id' => $version->getKey(),
-            'kind' => $fired->kind,
-            'source' => $fired->source,
-            'event' => $fired->event,
-            'subject' => $fired->subject === null ? null : mb_substr($fired->subject, 0, Lengths::KEY),
-            'input' => $fired->input,
-            'state' => Firing::TRIAL,
-        ] + ($fired->origin?->columns() ?? []));
+        $firing = Firing::of($flow, $version, $fired)->fill(['state' => Firing::TRIAL]);
+        $within = self::gathers($trigger, $fired) ? self::recordedWithin($trigger->coalesce, $row, $firing->subject) : null;
+        if ($within !== null) {
+            Firing::query()->whereKey($within)->update(Arr::only($firing->getAttributes(), ['event', 'input']));
 
-        Listener::query()->whereKey($row->getKey())
-            ->increment('watched', 1, $row->watched_since === null ? ['watched_since' => now()] : []);
-
-        // Two statements: MySQL refuses a delete that reads its own table.
-        $trials = Firing::query()->where('flow_id', $row->flow_id)->where('state', Firing::TRIAL);
-        $past = $trials->clone()->useWritePdo()->orderByDesc('id')->skip(Firing::KEPT)->value('id');
-        if ($past !== null) {
-            $trials->where('id', '<=', $past)->delete();
+            return;
         }
+        $firing->save();
+        Listeners::recorded($row);
+    }
+
+    /**
+     * The id of the newest firing this watch recorded of $subject (as the column keeps it) less than $seconds ago, or
+     * null. The database narrows and PHP decides: MariaDB and MySQL usually hold ABC and abc equal, Pending::key() not.
+     */
+    private static function recordedWithin(int $seconds, Listener $row, #[\SensitiveParameter] string $subject): ?int
+    {
+        if ($row->watched_since === null) {
+            return null;
+        }
+
+        return Firing::query()->useWritePdo()->where('flow_id', $row->flow_id)->where('state', Firing::TRIAL)
+            ->where('subject', $subject)
+            ->where('created_at', '>', now()->subSeconds($seconds))->where('created_at', '>=', $row->watched_since)
+            ->orderByDesc('id')->get(['id', 'subject'])
+            ->first(fn (Firing $firing) => $firing->subject === $subject)?->getKey();
     }
 
     /**
@@ -216,7 +260,29 @@ class Firings
             throw new UnexpectedValueException($sentence, previous: $unreadable);
         }
 
-        return new Fired(StartedBy::EVENT, $source->name, null, null, ['event' => $source->name, 'fields' => $fields], $origin);
+        return new Fired(StartedBy::EVENT, $source->name, null, self::subjectOf($source, $event), ['event' => $source->name, 'fields' => $fields], $origin);
+    }
+
+    /** @throws UnexpectedValueException when the subject the application answers is none an event can be gathered by */
+    private static function subjectOf(EventSource $source, object $event): ?string
+    {
+        $subject = $source->subject === null ? null : ($source->subject)($event);
+        if ($subject === null) {
+            return null;
+        }
+        if (is_int($subject)) {
+            return (string) $subject;
+        }
+
+        $sentence = "The event {$source->name} must answer its subject as a string of 1 to ".Lengths::KEY.' characters, a whole number or null.';
+        if (! is_string($subject) || $subject === '' || mb_strlen($subject) > Lengths::KEY) {
+            throw new UnexpectedValueException($sentence);
+        }
+        try {
+            return self::asJsonHolds($subject);
+        } catch (JsonException $unreadable) {
+            throw new UnexpectedValueException($sentence, previous: $unreadable);
+        }
     }
 
     /**
@@ -256,15 +322,11 @@ class Firings
                 return;
             }
 
-            $outer = $this->handling;
-            $this->handling = app(Playing::class)->origin()?->run ?? 0;
-            try {
+            $this->whileHandling(function () use ($fired) {
                 if (Listener::migrated()) {
                     $this->handle($fired);
                 }
-            } finally {
-                $this->handling = $outer;
-            }
+            });
         } catch (Throwable $failure) {
             $this->report($failure);
         }

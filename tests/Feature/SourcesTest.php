@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /** The records and Laravel events an application names for a flow to start at. */
@@ -201,5 +202,38 @@ class SourcesTest extends TestCase
         $this->assertSame($declared, $this->registry()->versions());
         $again = Version::draft($flow, $graph);
         $this->assertSame($version->getKey(), $again->getKey());
+    }
+
+    // Fails without: Registry::event() giving its fifth argument to the source
+    public function test_an_event_is_registered_with_a_subject_or_without_one(): void
+    {
+        $subject = fn () => 7;
+        $this->registry()->event('paid', 'App\\Paid', fn () => [], subject: $subject);
+        $this->registry()->event('seen', 'App\\Seen', fn () => [], '1');
+
+        $this->assertSame($subject, $this->registry()->eventSource('paid')->subject);
+        $this->assertNull($this->registry()->eventSource('seen')->subject);
+    }
+
+    // Fails without: EventSource::version() answering the declared version alone, whether there is a subject or none
+    public function test_a_subject_changes_no_version_and_no_component(): void
+    {
+        foreach (['plain' => null, 'stamped' => '7'] as $name => $declared) {
+            $this->registry()->event($name, 'App\\Paid', fn () => [], $declared);
+            $flow = Flow::create(['slug' => $name, 'name' => ucfirst($name)]);
+            $graph = Graph::fromArray(['schema' => 1, 'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.event', 'config' => ['event' => $name]],
+                ['id' => 'out', 'type' => 'output'],
+            ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'out']]], $this->registry());
+            $version = Version::draft($flow, $graph);
+            $stored = [$version->getKey(), $version->hash, $version->host, Trigger::of($version)->mark()];
+
+            $this->registry()->event($name, 'App\\Paid', fn () => [], $declared, fn () => 7);
+
+            $this->assertFalse($version->fresh()->componentsChanged());
+            $this->assertFalse(Trigger::of($version)->differs($this->registry()));
+            $again = Version::draft($flow, $graph);
+            $this->assertSame($stored, [$again->getKey(), $again->hash, $again->host, Trigger::of($again)->mark()]);
+        }
     }
 }

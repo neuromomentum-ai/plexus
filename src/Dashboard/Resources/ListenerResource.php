@@ -12,13 +12,17 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
  * A flow's trigger at a record or an event, as the dashboard reads it: what it listens to, its mode, why it watches
- * again, and what it recorded since its counter last started. A read: it sends selects alone.
+ * again, what it recorded since its counter last started, how many of its firings wait, and when the scheduler that asks
+ * for their runs last ran. A read: it sends selects alone.
  */
 final class ListenerResource
 {
@@ -51,17 +55,23 @@ final class ListenerResource
         return [
             'kind' => $trigger->kind,
             'source' => $trigger->source,
+            'config' => $trigger->config,
             'events' => self::events($trigger),
             'fields' => $trigger->kind === StartedBy::RECORD ? self::fields($trigger) : null,
+            'when' => Conditions::read($trigger->when),
+            'coalesce' => $trigger->coalesce === null ? null : ['seconds' => $trigger->coalesce, 'subject' => $this->givesSubject($trigger)],
             'mode' => $mode,
             'given' => Mode::given($flow, $trigger),
-            'note' => $fixed ? $this->differs($trigger, $mode) : self::watchesAgain($flow, $trigger),
+            'note' => $fixed ? $this->differs($trigger, $mode) : $this->watchesAgain($flow, $trigger),
             'fixed' => $fixed,
             'watched' => $fixed ? null : ($row->watched ?? 0),
             'watched_since' => $fixed ? null : EvaluationResource::date($row?->watched_since),
             'firings' => array_map(self::firing(...), $newest),
             'more' => $kept > count($newest),
             'kept' => $kept,
+            'pending' => $trigger->coalesce !== null && $mode === Mode::ON ? Pending::waiting($flow) : 0,
+            // Who asks for the runs of a window: without it none starts.
+            'scheduler' => $trigger->coalesce === null ? null : SchedulesResource::scheduler(),
             'stamp' => self::stamp($flow, $trigger),
         ];
     }
@@ -157,6 +167,13 @@ final class ListenerResource
         return $trigger->kind === StartedBy::RECORD && $trigger->held !== null ? RecordSource::fieldsOf($trigger->held) : [];
     }
 
+    /** Whether a window has what to gather the events by: a record's key, or the subject the application gives now. */
+    private function givesSubject(Trigger $trigger): bool
+    {
+        return $trigger->kind === StartedBy::RECORD
+            || ($this->registry->hasEvent($trigger->source) && $this->registry->eventSource($trigger->source)->subject !== null);
+    }
+
     /**
      * What the application gives now in the place of what the version was made with, and what that does to the trigger.
      * `names` are the names in the words that the page sets apart, here and in every note.
@@ -179,8 +196,10 @@ final class ListenerResource
             return ['words' => "The application's code for {$trigger->source} is not the one this version was made with. {$ending}", 'names' => [$trigger->source]];
         }
 
+        $said = Arr::join($changes['clauses'], ', ', ' and ');
+
         return [
-            'words' => "The application now gives other fields of {$trigger->source} than this version was made with: {$changes['words']}. {$ending}",
+            'words' => "The application now gives other fields of {$trigger->source} than this version was made with: {$said}. {$ending}",
             'names' => [$trigger->source, ...$changes['names']],
         ];
     }
@@ -190,7 +209,7 @@ final class ListenerResource
      *
      * @return array{words: string, names: list<string>}|null
      */
-    private static function watchesAgain(Flow $flow, Trigger $trigger): ?array
+    private function watchesAgain(Flow $flow, Trigger $trigger): ?array
     {
         $mark = $flow->setting('trigger.listens');
         if (! is_string($mark) || $mark === $trigger->mark()) {
@@ -200,20 +219,22 @@ final class ListenerResource
         $number = $flow->activeVersion->number;
         $ending = 'The trigger watches again until you turn it on.';
         [$earlier, $then] = self::givenTo($flow, $mark) ?? [null, null];
-        $changes = $then === null ? null : self::changed($trigger, $then);
+        $changes = $then === null ? null : $this->changed($trigger, $then);
         if ($changes === null) {
             $set = $flow->setting('trigger.mode') === Mode::ON ? 'that was turned on' : 'whose mode was set';
 
             return ['words' => "Version {$number}'s trigger is not the one {$set}. {$ending}", 'names' => []];
         }
 
+        // The clause of another source holds a comma of its own.
+        $said = Arr::join($changes['clauses'], ', ', $trigger->source === $then->source ? ' and ' : ', and ');
         $listens = match ($changes['only']) {
             'added' => "listens to more than version {$earlier} did",
             'taken' => "listens to less than version {$earlier} did",
             default => "does not listen as version {$earlier} did",
         };
 
-        return ['words' => "Version {$number} {$listens}: {$changes['words']}. {$ending}", 'names' => $changes['names']];
+        return ['words' => "Version {$number} {$listens}: {$said}. {$ending}", 'names' => $changes['names']];
     }
 
     /** @return array{int, Trigger}|null number and trigger of the newest earlier version whose trigger has the mark */
@@ -232,20 +253,43 @@ final class ListenerResource
     }
 
     /**
-     * What a trigger listens to in the place of an earlier one; null where no event, field or source tells them apart.
+     * What a trigger listens to in the place of an earlier one, a clause for each change, as changes() gives them; null
+     * where no event, field, source, condition or window tells them apart.
      *
-     * @return array{words: string, names: list<string>, only: ?string}|null
+     * @return array{clauses: list<string>, names: list<string>, only: ?string}|null
      */
-    private static function changed(Trigger $now, Trigger $then): ?array
+    private function changed(Trigger $now, Trigger $then): ?array
     {
-        if ($now->source !== $then->source) {
-            return ['words' => "it listens to {$now->source}, not {$then->source}", 'names' => [$now->source, $then->source], 'only' => null];
-        }
-        if ($now->kind !== $then->kind) {
-            return null;
+        $changes = match (true) {
+            $now->source !== $then->source => ['clauses' => ["it listens to {$now->source}, not {$then->source}"], 'names' => [$now->source, $then->source], 'only' => null],
+            $now->kind !== $then->kind => null,
+            default => self::changes([self::events($now), self::events($then)], [self::fields($now), self::fields($then)]),
+        };
+        $starts = $this->startsOtherwise($now, $then);
+
+        return $starts === [] ? $changes : ['clauses' => [...$changes['clauses'] ?? [], ...$starts], 'names' => $changes['names'] ?? [], 'only' => null];
+    }
+
+    /**
+     * A clause for other conditions, whatever the order of their keys, and one for another window. Where the source
+     * gives nothing to gather events by, the second says only that the window is another.
+     *
+     * @return list<string>
+     */
+    private function startsOtherwise(Trigger $now, Trigger $then): array
+    {
+        $clauses = Canonical::json($now->when) === Canonical::json($then->when) ? [] : ['its conditions are not the same'];
+        if ($now->coalesce !== $then->coalesce) {
+            $seconds = $now->coalesce === 1 ? '1 second' : "{$now->coalesce} seconds";
+            $clauses[] = match (true) {
+                ! $this->givesSubject($now) => 'its window is not the same',
+                $then->coalesce === null => "it makes one run of the events of {$seconds}",
+                $now->coalesce === null => 'it makes a run of each event again',
+                default => "it gathers events for {$seconds}, not {$then->coalesce}",
+            };
         }
 
-        return self::changes([self::events($now), self::events($then)], [self::fields($now), self::fields($then)]);
+        return $clauses;
     }
 
     /**
@@ -253,7 +297,7 @@ final class ListenerResource
      * the names are the same.
      *
      * @param  array{list<string>, list<string>}  ...$lists  each the names of one kind as they are and as they were
-     * @return array{words: string, names: list<string>, only: ?string}|null
+     * @return array{clauses: list<string>, names: list<string>, only: ?string}|null
      */
     private static function changes(array ...$lists): ?array
     {
@@ -263,13 +307,11 @@ final class ListenerResource
             return null;
         }
 
-        $clauses = [
-            ...array_map(fn (string $name) => "{$name} was added", $added),
-            ...array_map(fn (string $name) => "{$name} was taken away", $taken),
-        ];
-
         return [
-            'words' => Arr::join($clauses, ', ', ' and '),
+            'clauses' => [
+                ...array_map(fn (string $name) => "{$name} was added", $added),
+                ...array_map(fn (string $name) => "{$name} was taken away", $taken),
+            ],
             'names' => [...$added, ...$taken],
             'only' => $taken === [] ? 'added' : ($added === [] ? 'taken' : null),
         ];

@@ -6,6 +6,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Queued\QueuedRuns;
+use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -46,5 +48,24 @@ class AdmissionOutsideATransactionTest extends TestCase
         }
 
         $this->assertSame('rate', $refusal->reason);
+    }
+
+    // Fails without: useWritePdo() on the question for the run that holds the key, asked after a refusal
+    public function test_the_run_that_holds_the_key_is_asked_of_the_write_connection_after_a_refusal(): void
+    {
+        $this->decide([]);
+        $flow = $this->flow->load('activeVersion');
+        $holder = Run::create([
+            'flow_id' => $flow->getKey(), 'version_id' => $this->version->getKey(), 'triggered_by' => 'event', 'status' => 'queued',
+            'input' => [], 'queued_at' => now(), 'started_at' => now(), 'request_key' => 'order-7',
+        ]);
+        $replica = new \PDO('sqlite::memory:');
+        $replica->exec('create table plexus_runs (id integer, flow_id integer, request_key text)');
+        DB::connection()->setReadPdo($replica);
+
+        $answered = $this->app->make(QueuedRuns::class)->ask($flow, [], 'event', key: 'order-7', refusedKey: fn () => 'refused-7', origin: new Origin(40, 5, 12));
+
+        $this->assertSame($holder->getKey(), $answered->getKey());
+        $this->assertSame(1, Run::query()->useWritePdo()->count());
     }
 }

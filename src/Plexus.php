@@ -102,12 +102,13 @@ class Plexus
      * @param  class-string  $class
      * @param  Closure(object): array<string, mixed>  $fields
      * @param  ?string  $version  enters the hash of every version that listens to it
+     * @param  null|Closure(object): (string|int|null)  $subject  a trigger may make one run of events with one subject
      *
      * @throws \InvalidArgumentException when the name does not fit
      */
-    public function event(string $name, string $class, Closure $fields, ?string $version = null): void
+    public function event(string $name, string $class, Closure $fields, ?string $version = null, ?Closure $subject = null): void
     {
-        $this->registry->event($name, $class, $fields, $version);
+        $this->registry->event($name, $class, $fields, $version, $subject);
         app(Listening::class)->event($class);
     }
 

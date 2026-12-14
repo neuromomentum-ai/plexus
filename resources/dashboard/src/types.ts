@@ -95,6 +95,10 @@ export interface VersionSummary {
    * on, its source does not differ, and the active version has not the same trigger. False otherwise; absent from an older server.
    */
   trigger_on?: boolean
+  /** Why the queue starts no run, where `trigger_on` is true; null otherwise; absent from an older server. */
+  trigger_queue?: string | null
+  /** True where the version is not active and its own trigger was last turned off; absent from an older server. */
+  trigger_off?: boolean
   evaluation: EvaluationSummary | null
   /** False when the flow's cases cannot be read here, so the evaluation was not checked against them. */
   evaluation_checked: boolean
@@ -937,12 +941,24 @@ export interface KeptFiring {
   fields: Record<string, unknown>
 }
 
-/** What a record's or an event's trigger listens to, its mode, and what it recorded while it watched; `watched` and `watched_since` are null while `fixed`. */
+/** A condition of a trigger as the server reads it: `value` is a list for `in`, and null for `changed`. */
+export interface ListenerCondition {
+  field: string
+  is: 'changed' | 'equals' | 'not_equals' | 'in'
+  value: unknown
+}
+
+/** What a record's or an event's trigger listens to, its mode, and what it recorded while it watched; `watched` and `watched_since` are null while `fixed`. An older server leaves out the optional keys. */
 export interface FlowListener {
   kind: 'record' | 'event'
   source: string
+  /** The active trigger's settings as its version stores them. */
+  config?: Record<string, unknown>
   events: string[]
   fields: string[] | null
+  when?: ListenerCondition[]
+  /** The window in which events make one run, and whether the trigger has a subject to gather them by. */
+  coalesce?: { seconds: number; subject: boolean } | null
   mode: 'on' | 'off' | 'trial'
   given: 'on' | 'off' | 'trial' | null
   note: { words: string; names: string[] } | null
@@ -952,6 +968,10 @@ export interface FlowListener {
   firings: KeptFiring[]
   more: boolean
   kept: number
+  /** How many runs wait for their window to end; 0 unless the trigger is on. */
+  pending?: number
+  /** When plexus:schedule, which asks for the runs of a window, last ran by the server's clock; null where the trigger has no window. */
+  scheduler?: SchedulesRead['scheduler'] | null
   stamp: string
 }
 
@@ -1036,7 +1056,7 @@ export interface SettingsChanges {
 
 /** What `GET flows/{slug}` answers. */
 export interface FlowShown {
-  flow: { slug: string; name: string; active_version: ActiveVersion | null }
+  flow: { slug: string; name: string; active_version: ActiveVersion | null; latest_version: VersionSummary | null }
   trigger: FlowTrigger
   can: { run: boolean; trigger: boolean; fences: boolean }
   fences: FlowFences

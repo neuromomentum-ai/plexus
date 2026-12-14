@@ -4,6 +4,8 @@ namespace NeuroMomentum\Plexus\Nodes;
 
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Triggers\Conditions;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /** Starts a run at an event of a record an application registered. */
 class RecordTrigger extends Node
@@ -46,15 +48,27 @@ class RecordTrigger extends Node
             $problems[] = 'on must list one to three of created, updated and deleted, each once';
         }
 
+        if (array_key_exists('when', $config)) {
+            $fields = $this->registry->hasRecord($record) ? $this->registry->recordSource($record)->fields : null;
+            $on = is_array($config['on'] ?? null) ? $config['on'] : null;
+            array_push($problems, ...Conditions::problems($config['when'], $fields, $on));
+        }
+
+        if (array_key_exists('coalesce_seconds', $config) && Trigger::window($config['coalesce_seconds']) === null) {
+            $problems[] = Trigger::BAD_WINDOW;
+        }
+
         return $problems;
     }
 
-    /** @return list<array{key: string, label: string, kind: string, help: string, options: string|array<string, string>}> */
+    /** @return list<array{key: string, label: string, kind: string, help: string, options?: string|array<string, string>}> */
     public function form(): array
     {
         return [
             ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'One of the records your application registered in its code.', 'options' => 'records'],
             ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => 'At least one.', 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
+            ['key' => 'when', 'label' => 'Conditions', 'kind' => 'json', 'help' => 'A list of at most ten, all of which must hold, as [{"field": "status", "equals": "paid"}]. Each names a field and one of changed, equals, not_equals and in. Left empty, every event counts.'],
+            ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run.'],
         ];
     }
 

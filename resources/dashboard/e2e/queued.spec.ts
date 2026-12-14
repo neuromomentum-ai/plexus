@@ -179,8 +179,8 @@ test('the runs filter offers schedule, webhook, record and event after evaluatio
 
   const select = page.getByLabel('Triggered by')
   await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'schedule, webhook, record or event'])
-  // The demo's only runs no one was watching are the three an event started.
-  for (const [kind, found] of [['schedule', 0], ['webhook', 0], ['record', 0], ['event', 3], ['unattended', 3]] as const) {
+  // The demo's only runs no one was watching are the two a record started and the three an event started.
+  for (const [kind, found] of [['schedule', 0], ['webhook', 0], ['record', 2], ['event', 3], ['unattended', 5]] as const) {
     await select.selectOption(kind)
     const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes(`triggered_by=${kind}`))
     await page.getByRole('button', { name: 'Show' }).click()
@@ -547,12 +547,12 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     async (page) => {
       await flowsListed(page)
       await page.goto('/plexus/flows')
-      await expect(page.getByText('2 runs, none failed')).toBeVisible()
+      await expect(cardOf(page, 'Decide, then act').getByText('2 runs, none failed')).toBeVisible()
     },
     {
       title: "a flow's card counts a waiting run and a refusal among its runs, none of them failed",
       says: async (page) => {
-        await expect(page.getByText('2 runs, none failed')).toBeVisible()
+        await expect(cardOf(page, 'Decide, then act').getByText('2 runs, none failed')).toBeVisible()
       },
     },
   ],

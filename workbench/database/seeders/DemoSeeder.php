@@ -30,7 +30,9 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Triggers\Fired;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use Workbench\App\DemoCaller;
 use Workbench\App\Providers\DemoServiceProvider;
@@ -291,9 +293,10 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * The flows `reviewed` and `paused`; e2e/waiting.spec.ts uses them on a demo of its own. Neither has a
-     * run. Each is active at version 1 with positions, so opening a canvas writes nothing. `draft` is a tool, so Run
-     * now plays on the queue without an evaluation; `reviewed` has a case that says what the person answers.
+     * The flows `reviewed`, `paused` and `first-draft`; e2e/waiting.spec.ts uses them on a demo of its own. None has a
+     * run, and each has positions, so opening a canvas writes nothing. The first two are active at version 1; `draft` is
+     * a tool, so Run now plays on the queue without an evaluation; `reviewed` has a case that says what the person
+     * answers. `first-draft` has never had an active version, and no cases.
      */
     private function waited(Plexus $plexus): void
     {
@@ -344,6 +347,23 @@ class DemoSeeder extends Seeder
             ]],
         ]]);
         Version::findOrFail($paused->getKey())->activate();
+
+        $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'first-draft', 'name' => 'Waiting news, first draft'], 'version' => [
+            'note' => 'Asks a person each time whether to publish.',
+            'graph' => ['schema' => 1, 'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.schedule', 'position' => ['x' => 0, 'y' => 120]],
+                ['id' => 'review', 'type' => 'approval', 'position' => ['x' => 320, 'y' => 120], 'config' => ['question' => 'Publish this?', 'show' => 'The news of the week.']],
+                ['id' => 'published', 'type' => 'output', 'position' => ['x' => 640, 'y' => 0], 'config' => ['text' => 'Published.']],
+                ['id' => 'unanswered', 'type' => 'output', 'position' => ['x' => 640, 'y' => 160], 'config' => ['text' => 'Not answered.']],
+                ['id' => 'dropped', 'type' => 'output', 'position' => ['x' => 640, 'y' => 320], 'config' => ['text' => 'Dropped.']],
+            ], 'edges' => [
+                ['from' => 'start', 'port' => 'out', 'to' => 'review'],
+                ['from' => 'review', 'port' => 'yes', 'to' => 'published'],
+                ['from' => 'review', 'port' => 'no', 'to' => 'dropped'],
+                ['from' => 'review', 'port' => 'none', 'to' => 'unanswered'],
+                ['from' => 'review', 'port' => 'exhausted', 'to' => 'dropped'],
+            ]],
+        ]]);
     }
 
     /**
@@ -379,9 +399,10 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * Two flows for e2e/listener.spec.ts and e2e/listener-setting.spec.ts, neither with a model. `order-follow-up` was
+     * Three flows for e2e/listener.spec.ts and e2e/listener-setting.spec.ts, none with a model. `order-follow-up` was
      * never turned on: it watches `orders`, has counted 4,012 events and keeps the newest hundred. `paid-thanks` is on
-     * for `order-paid`, with two done runs and one refused because its chain would be too deep.
+     * for `order-paid`, with two done runs and one refused because its chain would be too deep. `paid-order-thanks` is
+     * on for an order that comes to be paid, with two done runs and two firings whose time is an hour ahead.
      */
     private function listened(Plexus $plexus, Connection $db): void
     {
@@ -464,6 +485,29 @@ class DemoSeeder extends Seeder
         // Asked for as Firings::ask() asks.
         $this->container->make(QueuedRuns::class)->ask($flow, $paid(4711, 129.5), StartedBy::EVENT, $trigger->caller(), origin: Origin::of($deepest),
             refusedKey: fn (Refusal $refusal) => "{$trigger->caller()}:refused:{$refusal->reason}:".now('UTC')->format('Y-m-d\TH:i'));
+
+        $gathering = $active('paid-order-thanks', 'Paid order, thanks', 'Thanks for an order once it is paid.',
+            ['type' => 'trigger.record', 'config' => [
+                'record' => 'orders', 'on' => ['created', 'updated'],
+                'when' => [['field' => 'status', 'changed' => true], ['field' => 'status', 'equals' => 'paid']], 'coalesce_seconds' => 30,
+            ]],
+            'thank', 'Thank you: order {{ input.key }} is paid.');
+        $flow = Flow::findOrFail($gathering->flow_id);
+        $trigger = Trigger::of($gathering);
+        Mode::set($flow, $trigger, Mode::ON);
+
+        $paid = fn (int $order, float $total) => new Fired(StartedBy::RECORD, 'orders', 'updated', (string) $order, [
+            'record' => 'orders', 'event' => 'updated', 'key' => (string) $order,
+            'fields' => ['id' => $order, 'status' => 'paid', 'total' => $total], 'changed' => ['status'],
+        ], null);
+        foreach ([$paid(4698, 75), $paid(4709, 18.9)] as $fired) {
+            $this->container->make(Interpreter::class)->run($gathering, $fired->input, trigger: StartedBy::RECORD, attributes: ['caller' => $trigger->caller(), 'queued_at' => now()]);
+        }
+        foreach ([$paid(4711, 129.5), $paid(4712, 42)] as $fired) {
+            Firing::of($flow, $gathering, $fired)->fill([
+                'state' => Firing::PENDING, 'due_at' => now('UTC')->addHour(), 'pending_key' => Pending::key($flow, $fired->subject),
+            ])->save();
+        }
     }
 
     /**

@@ -4,28 +4,37 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\Schedules;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class ScheduleCommandTest extends TestCase
 {
+    use ListeningFlow;
     use RefreshDatabase;
     use ScheduledFlow;
+    use WithoutChainMigration;
     use WithoutWaitsMigration;
 
     /** The stored graph's trigger node, `start`, made another type, written past the model. */
@@ -84,7 +93,7 @@ class ScheduleCommandTest extends TestCase
         Queue::assertPushed(RunQueued::class, 1);
     }
 
-    // Fails without: the sweep's one narrow statement on the waits, and Wait::migrated() before it, its yes read from the cache
+    // Fails without: the one narrow statement of each sweep, and what each migrated() answers read from the cache
     public function test_a_flow_that_holds_no_schedules_is_untouched_whatever_its_trigger_and_an_idle_tick_asks_the_flows_once_and_the_waits_once()
     {
         Queue::fake();
@@ -98,11 +107,12 @@ class ScheduleCommandTest extends TestCase
         $this->scheduled([], [], 'trigger.schedule', 'empty');
         $this->scheduled([$this->entry('yearly', '0 0 1 1 *')], [], 'trigger.schedule', 'yearly');
         $before = Flow::query()->orderBy('id')->get()->map->getAttributes()->all();
-        // A host that has seen both tables: the cache remembers them. Each tick is a process of its own, so what
-        // Wait::migrated() and Tick::migrated() answered is forgotten before each, and the cache is read again (with
-        // the `database` cache store, two selects on `cache` a tick more; the suite's `array` store asks no statement).
+        // A host that has seen the tables: the cache remembers them. Each tick is a process of its own, so what each
+        // migrated() answered is forgotten before each, and the cache is read again (with the `database` cache store,
+        // three selects on `cache` a tick more; the suite's `array` store asks no statement).
         Wait::migrated();
         Tick::migrated();
+        Listener::migrated();
         $statements = [];
         DB::listen(function (QueryExecuted $query) use (&$statements) {
             $statements[] = strtolower($query->sql);
@@ -111,16 +121,18 @@ class ScheduleCommandTest extends TestCase
         foreach (['2026-12-07 06:00:00', '2026-12-07 06:01:00', '2026-03-29 01:30:00'] as $instant) {
             $this->app->forgetInstance(Wait::MIGRATED);
             $this->app->forgetInstance(Tick::MIGRATED);
+            $this->app->forgetInstance(Listener::MIGRATED);
             $this->assertSame([0, ['No schedule was due.']], $this->tick($instant));
         }
 
         $flows = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_flows'));
         $waits = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_waits'));
         $ticks = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_ticks'));
-        $this->assertCount(9, $statements, 'Three statements a tick.');
+        $this->assertCount(12, $statements, 'Four statements a tick.');
         $this->assertCount(3, $ticks, 'One statement of the ticks a tick, the write.');
         $this->assertCount(3, $flows, 'One statement of the flows a tick.');
         $this->assertCount(3, $waits, 'One statement of the waits a tick.');
+        $this->assertCount(3, array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_firings')), 'One statement of the firings a tick.');
         foreach ($ticks as $sql) {
             $this->assertStringStartsWith('insert', $sql);
         }
@@ -140,8 +152,8 @@ class ScheduleCommandTest extends TestCase
         Queue::assertNothingPushed();
         Event::assertNotDispatched(RunEnded::class);
 
-        // On a host that has not run the waits' migration: the ticks' write, the flows' one statement, and the schema
-        // asked whether the waits' table is there, in each tick, since a no is never remembered.
+        // On a host that has not run the waits' migration: the ticks' write, the flows' one statement, the firings' one,
+        // and the schema asked whether the waits' table is there, in each tick, since a no is never remembered.
         $unmigrated = $this->withoutWaitsMigration(function () use (&$statements) {
             $statements = [];
             foreach (['2026-12-07 06:02:00', '2026-12-07 06:03:00'] as $instant) {
@@ -151,7 +163,7 @@ class ScheduleCommandTest extends TestCase
 
             return $statements;
         });
-        $this->assertCount(6, $unmigrated, 'Three statements a tick: the ticks\' write, the flows and the schema\'s question.');
+        $this->assertCount(8, $unmigrated, 'Four statements a tick: the ticks\' write, the flows, the firings and the schema\'s question.');
         $this->assertCount(2, array_filter($unmigrated, fn (string $sql) => str_contains($sql, 'plexus_flows')), 'One statement of the flows a tick.');
         // The schema's question names the table as a quoted string, on each engine.
         $this->assertCount(2, array_filter($unmigrated, fn (string $sql) => str_contains($sql, "'plexus_waits'")), 'The schema asked a tick.');
@@ -581,5 +593,121 @@ class ScheduleCommandTest extends TestCase
 
         $this->assertCount(1, $due, 'One key the day: '.json_encode($due));
         $this->assertCount($instants, reset($due), 'The instants the entry is due at: '.json_encode($due));
+    }
+
+    // Fails without: the sweep of the waiting firings after the schedules, and a line for each count above nothing
+    public function test_the_tick_says_what_became_of_the_firings_whose_time_has_passed()
+    {
+        Queue::fake();
+        $this->travelTo('2026-12-13 08:00:20');
+        $this->listening(slug: 'asks', coalesce: 30);
+        $limited = $this->listening(slug: 'limited', coalesce: 30);
+        $limited->update(['settings' => $limited->settings + ['limits' => [['name' => 'each', 'by' => 'caller', 'max' => 1, 'per_hours' => 1]]]]);
+        $watching = $this->listening(slug: 'watching', coalesce: 30);
+        $off = $this->listening(slug: 'off', coalesce: 30);
+        Order::create(['status' => 'open', 'total' => 1]);
+        Order::create(['status' => 'open', 'total' => 1]);
+        // Written with the settings whole, as from a file, which leaves what waits to the tick.
+        $watching->update(['settings' => []]);
+        $off->update(['settings' => ['trigger' => ['mode' => 'off'] + $off->setting('trigger')]]);
+
+        $this->assertSame([0, ['No schedule was due.']], $this->tick('2026-12-13 08:00:49'));
+        $this->assertSame([0, [
+            'No schedule was due.',
+            'Asked for 3 run(s) whose events had waited their time.',
+            'Stored 1 run(s) as refused for events that had waited their time.',
+            'Recorded 2 firing(s) of a trigger that only watches.',
+            'Dropped 2 firing(s) whose trigger is off or no longer listens.',
+        ]], $this->tick('2026-12-13 08:01:00'));
+        $this->assertSame([0, ['No schedule was due.']], $this->tick());
+    }
+
+    // Fails without: the line of the firings left waiting, and the command failed by them
+    public function test_a_queue_that_would_play_inside_the_scheduler_leaves_the_firings_and_fails_the_tick()
+    {
+        Queue::fake();
+        $this->travelTo('2026-12-13 08:00:20');
+        $this->listening(coalesce: 30);
+        Order::create(['status' => 'open', 'total' => 1]);
+        config(['plexus.queue.connection' => 'sync']);
+
+        $this->assertSame([1, [
+            'No schedule was due.',
+            'Left 1 firing(s) waiting: the queue would play a run inside the scheduler. Set a queue connection a worker plays.',
+        ]], $this->tick('2026-12-13 08:01:00'));
+        $this->assertSame([1, 0], [Firing::count(), Run::count()]);
+    }
+
+    // Fails without: the line of the first fault, with no value of its statement in it, and the command failed by it
+    public function test_a_firing_whose_run_cannot_be_stored_is_said_with_no_field_of_the_record_and_fails_the_tick()
+    {
+        Queue::fake();
+        Exceptions::fake();
+        $this->travelTo('2026-12-13 08:00:20');
+        $this->listening(fields: ['secret'], coalesce: 30);
+        Order::create(['status' => 'open', 'total' => 1, 'secret' => 'S-4711']);
+        DB::beforeExecuting(function (string $sql, array $bindings) {
+            if (preg_match('/^insert .*plexus_runs/', $sql) === 1) {
+                // Its values first, so that the line's 200 characters would hold them.
+                throw new QueryException('testing', $sql, $bindings, new \PDOException(json_encode($bindings)));
+            }
+        });
+
+        [$code, $lines] = $this->tick('2026-12-13 08:01:00');
+
+        $this->assertSame([1, 2, 'No schedule was due.'], [$code, count($lines), $lines[0]]);
+        $this->assertStringStartsWith('The waiting firings could not be swept: RuntimeException: A database statement failed', $lines[1]);
+        $this->assertStringNotContainsString('S-4711', $lines[1]);
+        Exceptions::assertReportedCount(1);
+    }
+
+    // Fails without: the sweep inside its own try, its fault reported, said and failing the tick
+    public function test_firings_that_cannot_be_read_are_reported_said_and_fail_the_tick()
+    {
+        Exceptions::fake();
+        DB::beforeExecuting(function (string $sql) {
+            if (str_contains($sql, 'plexus_firings')) {
+                throw new \RuntimeException("The database went away.\nSecond line.");
+            }
+        });
+
+        $this->assertSame([1, ['No schedule was due.', 'The waiting firings could not be swept: RuntimeException: The database went away.']], $this->tick());
+        Exceptions::assertReportedCount(1);
+    }
+
+    // Fails without: Reporting::withoutValues() for a fault of the statement that looks for the firings, in the report and the line
+    public function test_a_statement_for_the_firings_that_fails_is_reported_and_said_without_its_values()
+    {
+        Exceptions::fake();
+        DB::beforeExecuting(function (string $sql, array $bindings) {
+            if (str_contains($sql, 'plexus_firings')) {
+                throw new QueryException('testing', $sql, $bindings, new \PDOException('Near the value '.$bindings[0]));
+            }
+        });
+
+        [$code, $lines] = $this->tick();
+
+        $this->assertSame([1, 2], [$code, count($lines)]);
+        $this->assertStringStartsWith('The waiting firings could not be swept: RuntimeException: A database statement failed', $lines[1]);
+        $this->assertCount(1, Exceptions::reported());
+        $this->assertStringNotContainsString('Near the value', (string) Exceptions::reported()[0]);
+    }
+
+    // Fails without: Listener::migrated() asked before the firings are
+    public function test_the_tick_does_as_before_on_a_host_that_has_not_run_the_triggers_migration()
+    {
+        Exceptions::fake();
+        $asked = $this->withoutChainMigration(function () {
+            $statements = [];
+            DB::listen(function (QueryExecuted $query) use (&$statements) {
+                $statements[] = $query->sql;
+            });
+            $this->assertSame([0, ['No schedule was due.']], $this->tick());
+
+            return array_filter([...$statements], fn (string $sql) => str_contains($sql, 'plexus_firings'));
+        });
+
+        $this->assertSame([], $asked);
+        Exceptions::assertNothingReported();
     }
 }

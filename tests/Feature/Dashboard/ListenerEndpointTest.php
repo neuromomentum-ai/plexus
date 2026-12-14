@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use NeuroMomentum\Plexus\Dashboard\Resources\ListenerResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
 use NeuroMomentum\Plexus\Graph\Graph;
@@ -16,6 +17,8 @@ use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
@@ -25,6 +28,7 @@ use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -175,8 +179,11 @@ class ListenerEndpointTest extends TestCase
         $this->assertSameStored([
             'kind' => 'record',
             'source' => 'orders',
+            'config' => ['on' => ['updated', 'created'], 'record' => 'orders'],
             'events' => ['created', 'updated'],
             'fields' => ['id', 'status', 'total'],
+            'when' => [],
+            'coalesce' => null,
             'mode' => 'trial',
             'given' => null,
             'note' => null,
@@ -192,6 +199,8 @@ class ListenerEndpointTest extends TestCase
             ],
             'more' => true,
             'kept' => 7,
+            'pending' => 0,
+            'scheduler' => null,
             'stamp' => $listener['stamp'],
         ], $listener);
         $this->assertSame('listener', array_key_last($this->getJson('/plexus/api/flows/follow-up')->json('trigger')));
@@ -230,6 +239,128 @@ class ListenerEndpointTest extends TestCase
         $firing = $listener['firings'][0];
         $this->assertSame([null, null, []], [$firing['event'], $firing['subject'], $firing['changed']]);
         $this->assertSameStored(['order' => $order->getKey(), 'total' => 12.5], $firing['fields']);
+    }
+
+    // Fails without: `when` by Conditions::read() and `coalesce` with the seconds and a record's subject, after `fields`.
+    public function test_the_read_gives_the_conditions_and_the_window(): void
+    {
+        $this->listening(mode: null, when: [
+            ['field' => 'status', 'changed' => true], ['field' => 'status', 'in' => ['paid', 'sent']], ['field' => 'total', 'not_equals' => null],
+        ], coalesce: 30);
+
+        $listener = $this->listener();
+
+        $this->assertSame([
+            'kind', 'source', 'config', 'events', 'fields', 'when', 'coalesce', 'mode', 'given', 'note', 'fixed', 'watched', 'watched_since',
+            'firings', 'more', 'kept', 'pending', 'scheduler', 'stamp',
+        ], array_keys($listener));
+        $this->assertSame([
+            ['field' => 'status', 'is' => 'changed', 'value' => null],
+            ['field' => 'status', 'is' => 'in', 'value' => ['paid', 'sent']],
+            ['field' => 'total', 'is' => 'not_equals', 'value' => null],
+        ], $listener['when']);
+        $this->assertSame(['seconds' => 30, 'subject' => true], $listener['coalesce']);
+        $this->assertSame(0, $listener['pending']);
+    }
+
+    // Fails without: `coalesce` null and `pending` 0 for a trigger with no window, though it is on and rows wait.
+    public function test_a_trigger_with_neither_answers_an_empty_list_null_and_nothing_waiting(): void
+    {
+        $this->keep($this->listening(mode: 'on'), 2, 'pending');
+
+        $listener = $this->listener();
+
+        $this->assertSame(['on', [], null, 0], [$listener['mode'], $listener['when'], $listener['coalesce'], $listener['pending']]);
+    }
+
+    // Fails without: an event's `subject` asked of the source registered now, and false for one that is gone.
+    public function test_an_event_that_gives_no_subject_says_so(): void
+    {
+        $this->listeningToEvent(null, subject: true, coalesce: 1);
+        $this->assertSame(['seconds' => 1, 'subject' => true], $this->listener('paid')['coalesce']);
+
+        $this->registerOrderPaid(null);
+        $this->assertSame(['seconds' => 1, 'subject' => false], $this->listener('paid')['coalesce']);
+
+        $this->app->forgetInstance(Registry::class);
+        $this->assertSame(['seconds' => 1, 'subject' => false], $this->listener('paid')['coalesce']);
+    }
+
+    // Fails without: `config` of the active version's trigger, with nothing added to it or ordered anew.
+    public function test_the_read_gives_the_active_triggers_config_as_stored(): void
+    {
+        $when = [['field' => 'total', 'equals' => 129.5]];
+        $flow = $this->listening(on: ['updated', 'created'], mode: null, when: $when);
+        Version::draft($flow, Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start'] + $this->atOrders(['deleted']), ['id' => 'keep', 'type' => 'keeps'],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'keep']]], $this->app->make(Registry::class)));
+        Gate::define('triggerPlexus', fn (?Authenticatable $user) => false);
+
+        $config = $this->listener()['config'];
+
+        $this->assertSameStored(['on' => ['updated', 'created'], 'record' => 'orders', 'when' => [['equals' => 129.5, 'field' => 'total']]], $config);
+        // One who may only view reads the very same in the version's graph, which the canvas compares it with.
+        $nodes = $this->getJson("/plexus/api/versions/{$flow->active_version_id}")->assertOk()->json('version.graph.nodes');
+        $this->assertSame(array_column($nodes, 'config', 'id')['start'], $config);
+    }
+
+    // Fails without: `pending` by Pending::waiting(), asked of a trigger that has a window and is on by Mode::of().
+    public function test_pending_counts_the_firings_that_wait_only_while_the_trigger_is_on(): void
+    {
+        $flow = $this->listening(mode: 'on', coalesce: 30);
+        $this->order()->update(['status' => 'paid']);
+        $this->order();
+        $pending = fn () => $this->listener()['pending'];
+        $this->assertSame(2, $pending());
+
+        foreach (['trial' => 0, 'off' => 0, 'on' => 2] as $mode => $said) {
+            // Written with the settings whole, which leaves what waits where it is.
+            $flow->update(['settings' => ['trigger' => ['mode' => $mode] + $flow->setting('trigger')]]);
+            $this->assertSame($said, $pending(), $mode);
+        }
+
+        $this->registerOrders(['id', 'status']);
+        $this->assertSame(0, $pending());
+
+        $this->registerOrders(['id', 'status', 'total']);
+        $this->giveMode($this->nextVersion($flow, $this->atOrders()), 'on');
+        $this->assertSame(0, $pending());
+        $this->assertSame(2, Firing::query()->where('state', 'pending')->count());
+    }
+
+    // Fails without: `scheduler` as the Schedules page reads it, for a trigger that has a window and for no other.
+    public function test_the_read_says_when_the_scheduler_last_ran_where_the_trigger_has_a_window(): void
+    {
+        $this->listening(mode: 'on');
+        $this->listening(slug: 'gathers', coalesce: 30);
+        $scheduler = fn (string $slug = 'gathers') => $this->listener($slug)['scheduler'];
+        $now = '2026-12-13T08:00:20+00:00';
+        $this->assertSame([null, ['known' => true, 'ran_at' => null, 'now' => $now]], [$scheduler('follow-up'), $scheduler()]);
+
+        Tick::record(Tick::SCHEDULE, now()->subMinutes(4));
+        $ran = ['known' => true, 'ran_at' => '2026-12-13T07:56:20+00:00', 'now' => $now];
+        $this->assertSame([null, $ran, $ran], [$scheduler('follow-up'), $scheduler(), $this->getJson('/plexus/api/schedules')->assertOk()->json('scheduler')]);
+
+        $this->app->instance(Tick::MIGRATED, false);
+        $this->assertSame(['known' => false, 'ran_at' => null, 'now' => $now], $scheduler());
+    }
+
+    // Fails without: the state `trial` asked for in recorded(), which `firings`, `kept`, `more` and the older ones come from.
+    public function test_a_firing_that_waits_is_not_among_what_was_recorded(): void
+    {
+        $flow = $this->listening(mode: 'on', coalesce: 30);
+        $this->giveMode($this->version, 'trial');
+        // In the same second, so the moment the counter started does not leave the waiting ones out.
+        $this->keep($flow, 5, 'pending');
+        $this->order('recorded');
+
+        $listener = $this->listener();
+
+        $this->assertSame(5, Firing::query()->where('state', 'pending')->count());
+        $this->assertSame(['recorded'], array_column(array_column($listener['firings'], 'fields'), 'status'));
+        $this->assertSame([1, false], [$listener['kept'], $listener['more']]);
+        $this->assertSame(['firings' => $listener['firings'], 'more' => false], $this->firings());
+        $this->assertSame(['firings' => [], 'more' => false], $this->firings($this->ids($flow)[0]));
     }
 
     // Fails without: a firing's empty fields answered as an object.
@@ -533,6 +664,93 @@ class ListenerEndpointTest extends TestCase
         $this->assertSame(["Version 2's trigger is not the one that was turned on.".self::AGAIN, [], false, 'trial'], $this->noted());
     }
 
+    /**
+     * The conditions and the window then, the config now, the changes, the names.
+     *
+     * @return array<string, array{array{list<mixed>, ?int}, array<string, mixed>, string, list<string>}>
+     */
+    public static function otherConditionsAndWindows(): array
+    {
+        $paid = [['field' => 'status', 'equals' => 'paid']];
+        $orders = ['record' => 'orders', 'on' => ['created', 'updated']];
+
+        return [
+            'conditions where there were none' => [[[], null], $orders + ['when' => $paid], 'its conditions are not the same', []],
+            'other conditions' => [[$paid, 30], $orders + ['when' => [['field' => 'status', 'equals' => 'sent']], 'coalesce_seconds' => 30], 'its conditions are not the same', []],
+            'a window added' => [[$paid, null], $orders + ['when' => $paid, 'coalesce_seconds' => 30], 'it makes one run of the events of 30 seconds', []],
+            'a window of one second added' => [[[], null], $orders + ['coalesce_seconds' => 1], 'it makes one run of the events of 1 second', []],
+            'a window taken away' => [[[], 30], $orders, 'it makes a run of each event again', []],
+            'a longer window' => [[[], 1], $orders + ['coalesce_seconds' => 30], 'it gathers events for 30 seconds, not 1', []],
+            'a window of one second' => [[[], 60], $orders + ['coalesce_seconds' => 1], 'it gathers events for 1 second, not 60', []],
+            'all of it and an event more' => [
+                [$paid, 60], ['record' => 'orders', 'on' => ['created', 'updated', 'deleted'], 'coalesce_seconds' => 30],
+                'deleted was added, its conditions are not the same and it gathers events for 30 seconds, not 60', ['deleted'],
+            ],
+            'another record too' => [
+                [$paid, null], ['record' => 'invoices', 'on' => ['created']],
+                'it listens to invoices, not orders, and its conditions are not the same', ['invoices', 'orders'],
+            ],
+            'another record, other conditions and another window' => [
+                [$paid, 60], ['record' => 'invoices', 'on' => ['created'], 'coalesce_seconds' => 30],
+                'it listens to invoices, not orders, its conditions are not the same, and it gathers events for 30 seconds, not 60', ['invoices', 'orders'],
+            ],
+            'an event of the same name' => [[[], null], ['event' => 'orders', 'coalesce_seconds' => 30], 'its window is not the same', []],
+        ];
+    }
+
+    // Fails without: the clauses of the conditions and of the window after the others, and the sentence they always begin.
+    /**
+     * @param  array{list<mixed>, ?int}  $then
+     * @param  array<string, mixed>  $config
+     * @param  list<string>  $names
+     */
+    #[DataProvider('otherConditionsAndWindows')]
+    public function test_a_new_version_with_other_conditions_or_another_window_says_so(array $then, array $config, string $changes, array $names): void
+    {
+        $flow = $this->listening(mode: 'on', when: $then[0], coalesce: $then[1]);
+        $this->app->make(Plexus::class)->record('invoices', Order::class, ['id', 'status']);
+        $this->app->make(Plexus::class)->event('orders', OrderPaid::class, fn () => []);
+        $this->nextVersion($flow, ['type' => isset($config['event']) ? 'trigger.event' : 'trigger.record', 'config' => $config]);
+
+        $this->assertSame(["Version 2 does not listen as version 1 did: {$changes}.".self::AGAIN, $names, false, 'trial'], $this->noted());
+    }
+
+    /** @return array<string, array{bool, ?int, ?int, string}> whether it gives a subject, the windows, the clause */
+    public static function windowsOfAnEvent(): array
+    {
+        return [
+            'no subject, a window added' => [false, null, 30, 'its window is not the same'],
+            'no subject, a window taken away' => [false, 30, null, 'its window is not the same'],
+            'no subject, a longer window' => [false, 30, 60, 'its window is not the same'],
+            'a subject, a window added' => [true, null, 30, 'it makes one run of the events of 30 seconds'],
+            'a subject, a window taken away' => [true, 30, null, 'it makes a run of each event again'],
+            'a subject, a longer window' => [true, 30, 60, 'it gathers events for 60 seconds, not 30'],
+        ];
+    }
+
+    // Fails without: givesSubject() asked before the clause of the window is chosen.
+    #[DataProvider('windowsOfAnEvent')]
+    public function test_another_window_of_an_event_is_told_by_whether_the_event_gives_a_subject(bool $subject, ?int $then, ?int $now, string $clause): void
+    {
+        $flow = $this->listeningToEvent(subject: $subject, coalesce: $then);
+        $this->nextVersion($flow, ['type' => 'trigger.event', 'config' => ['event' => 'order-paid'] + self::asked([], $now)]);
+
+        $this->assertSame(["Version 2 does not listen as version 1 did: {$clause}.".self::AGAIN, [], false, 'trial'], $this->noted('paid'));
+    }
+
+    // Fails without: the conditions compared by what they say, whatever the order of a stored condition's keys.
+    public function test_the_same_conditions_stored_with_their_keys_in_another_order_are_no_change(): void
+    {
+        $flow = $this->listening(mode: 'on', when: [['field' => 'status', 'in' => ['paid']]]);
+        $next = $this->nextVersion($flow, ['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['created'], 'when' => [['field' => 'status', 'in' => ['paid']]]]]);
+        $graph = $next->graph;
+        $start = array_search('start', array_column($graph['nodes'], 'id'), true);
+        $graph['nodes'][$start]['config']['when'] = [['in' => ['paid'], 'field' => 'status']];
+        DB::table('plexus_versions')->where('id', $next->getKey())->update(['graph' => json_encode($graph)]);
+
+        $this->assertSame('Version 2 listens to less than version 1 did: updated was taken away.'.self::AGAIN, $this->noted()[0]);
+    }
+
     /** @return array<string, array{string, string}> the mode given to another trigger, the words */
     public static function modesOfAnother(): array
     {
@@ -659,6 +877,39 @@ class ListenerEndpointTest extends TestCase
         $this->assertSame([['plexus_versions', 'plexus_hook_tokens'], 0], [$sent, $asked]);
     }
 
+    /** How many statements the read of the flow's trigger sends once its active version is there. */
+    private function statementsOfTheRead(Flow $flow): int
+    {
+        $flow = $flow->fresh()->load('activeVersion');
+        $this->assertTrue(Listener::migrated() && Tick::migrated());
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $this->app->make(ListenerResource::class)->of($flow);
+        $count = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $count;
+    }
+
+    // Fails without: the scheduler asked of for a trigger with a window alone, and Pending::waiting() for one that is also on.
+    public function test_the_read_of_a_trigger_without_a_window_makes_no_statement_more(): void
+    {
+        $plain = $this->listening(mode: null);
+        $gathers = $this->listening(mode: null, slug: 'gathers', coalesce: 30);
+        $counts = fn (Flow $flow) => array_map(function (string $mode) use ($flow) {
+            $this->giveMode($flow->activeVersion, $mode);
+
+            return $this->statementsOfTheRead($flow);
+        }, ['trial' => 'trial', 'on' => 'on', 'off' => 'off']);
+
+        $this->assertSame(['trial' => 3, 'on' => 1, 'off' => 1], $counts($plain));
+        $this->giveMode($plain->activeVersion, 'on');
+        $this->nextVersion($plain, $this->atOrders(['created']));
+        $this->assertSame(4, $this->statementsOfTheRead($plain));
+
+        $this->assertSame(['trial' => 4, 'on' => 3, 'off' => 2], $counts($gathers));
+    }
+
     // Fails without: the sentence of a queue that plays in the request for each of the two kinds.
     public function test_the_queue_sentence_is_given_for_both_kinds_on_a_sync_queue(): void
     {
@@ -732,6 +983,39 @@ class ListenerEndpointTest extends TestCase
             $this->assertSame(['dashboard', 'ada@example.com'], [$change->via, $change->actor]);
             $this->assertSameStored(['time_limit' => 30, 'trigger' => ['listens' => Trigger::of($this->version)->mark(), 'mode' => $mode]], $change->after);
         }
+    }
+
+    /** @return array<string, array{string, list<string>, int}> the mode, the states of the rows then, and the count */
+    public static function modesThatStartNothing(): array
+    {
+        return ['off' => ['off', [], 0], 'watching' => ['trial', ['trial', 'trial'], 2]];
+    }
+
+    // Fails without: what waits settled as the page's write sets the mode, once the flow's row is let go
+    #[DataProvider('modesThatStartNothing')]
+    public function test_the_page_settles_what_waits_as_it_sets_the_mode(string $mode, array $states, int $watched): void
+    {
+        $flow = $this->listening(mode: 'on', coalesce: 30);
+        $this->order();
+        $this->order('paid');
+        $outside = DB::connection()->transactionLevel();
+        $levels = [];
+        DB::beforeExecuting(function (string $sql) use (&$levels) {
+            if (str_contains($sql, 'plexus_firings')) {
+                $levels[] = DB::connection()->transactionLevel();
+            }
+        });
+
+        $this->setMode($mode)->assertOk();
+
+        $this->assertSame([$outside], array_values(array_unique($levels)));
+        $this->assertSame($states, Firing::query()->orderBy('id')->pluck('state')->all());
+        $this->assertSame($watched, Listener::query()->where('flow_id', $flow->getKey())->sole()->watched);
+
+        $this->setMode('on')->assertOk();
+        $this->travel(30)->seconds();
+        $this->assertSame([], array_filter($this->app->make(Pending::class)->sweep()));
+        $this->assertSame(0, Run::count());
     }
 
     // Fails without: the stamp sent compared with the one of the row and of the version active at the save.
@@ -887,31 +1171,109 @@ class ListenerEndpointTest extends TestCase
         $this->assertEquals([1 => true, 2 => false], array_column($versions, 'trigger_on', 'number'));
     }
 
-    // Fails without: the active version read once for a flow by comesOn(), however many of its versions ask
-    public function test_the_list_of_versions_sends_no_statement_more_for_a_version_that_would_turn_the_trigger_on(): void
+    // Fails without: trigger_queue in the read
+    public function test_a_version_whose_trigger_comes_on_carries_the_queues_sentence_where_no_run_starts(): void
     {
-        $flow = $this->listening();
-        $this->nextVersion($flow, $this->atOrders(['deleted']));
-        $sent = function (int $on): int {
-            $count = 0;
-            $counting = true;
-            DB::listen(function () use (&$count, &$counting) {
-                $count += (int) $counting;
-            });
-            $versions = $this->getJson('/plexus/api/flows/follow-up/versions')->assertOk()->json('versions');
-            $counting = false;
-            $this->assertCount($on, array_filter(array_column($versions, 'trigger_on')));
+        $this->nextVersion($this->listening(), $this->atOrders(['deleted']));
+        $read = fn (string $key) => array_column($this->getJson('/plexus/api/flows/follow-up/versions')->assertOk()->json('versions'), $key, 'number');
 
-            return $count;
-        };
-        $one = $sent(1);
+        $this->assertEquals([1 => null, 2 => null], $read('trigger_queue'));
 
+        config(['plexus.queue.connection' => 'sync']);
+
+        $this->assertEquals([1 => true, 2 => false], $read('trigger_on'));
+        $this->assertEquals([1 => Mode::NO_RUNS, 2 => null], $read('trigger_queue'));
+    }
+
+    // Fails without: Mode::staysOff()
+    public function test_a_version_says_that_its_own_trigger_was_turned_off_before(): void
+    {
+        $flow = $this->listening(mode: null);
+        $first = $flow->activeVersion;
+        $next = $this->nextVersion($flow, $this->atOrders(['deleted']));
+        $read = fn () => array_column($this->getJson('/plexus/api/flows/follow-up/versions')->assertOk()->json('versions'), 'trigger_off', 'number');
+
+        $this->assertEquals([1 => false, 2 => false], $read());
+        foreach (['on' => false, 'trial' => false, 'off' => true] as $mode => $said) {
+            $this->giveMode($first, $mode);
+            $this->assertEquals([1 => $said, 2 => false], $read(), $mode);
+        }
+        $this->giveMode($next, 'off');
+        $this->assertEquals([1 => false, 2 => false], $read());
+    }
+
+    /** How many statements the list of the flow's versions sends, $said of which say $key. */
+    private function statementsOfVersions(string $key, int $said): int
+    {
+        $count = 0;
+        $counting = true;
+        DB::listen(function () use (&$count, &$counting) {
+            $count += (int) $counting;
+        });
+        $versions = $this->getJson('/plexus/api/flows/follow-up/versions')->assertOk()->json('versions');
+        $counting = false;
+        $this->assertCount($said, array_filter(array_column($versions, $key)));
+
+        return $count;
+    }
+
+    /** Two more drafts that start as the flow's first version does. */
+    private function twoDraftsAtOrders(Flow $flow): void
+    {
         foreach (['a', 'b'] as $end) {
             Version::draft($flow->fresh(), Graph::fromArray(['schema' => 1, 'nodes' => [
                 ['id' => 'start'] + $this->atOrders(), ['id' => $end, 'type' => 'keeps'],
             ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => $end]]], $this->app->make(Registry::class)));
         }
+    }
 
-        $this->assertSame($one, $sent(3));
+    // Fails without: the active version read once for a flow by comesOn(), however many of its versions ask
+    public function test_the_list_of_versions_sends_no_statement_more_for_a_version_that_would_turn_the_trigger_on(): void
+    {
+        $flow = $this->listening();
+        $this->nextVersion($flow, $this->atOrders(['deleted']));
+        $one = $this->statementsOfVersions('trigger_on', 1);
+
+        $this->twoDraftsAtOrders($flow);
+
+        $this->assertSame($one, $this->statementsOfVersions('trigger_on', 3));
+    }
+
+    // Fails without: staysOff() asking the flow's settings and the version alone, with no statement for either
+    public function test_the_list_of_versions_sends_no_statement_more_for_a_version_whose_trigger_stays_off(): void
+    {
+        $flow = $this->listening(mode: 'off');
+        $this->nextVersion($flow, $this->atOrders(['deleted']));
+        $one = $this->statementsOfVersions('trigger_off', 1);
+
+        $this->twoDraftsAtOrders($flow);
+
+        $this->assertSame($one, $this->statementsOfVersions('trigger_off', 3));
+    }
+
+    // Fails without: the queue's answer kept by the resource for every version it gives
+    public function test_the_list_of_versions_asks_the_queue_once(): void
+    {
+        $flow = $this->listening();
+        $this->nextVersion($flow, $this->atOrders(['deleted']));
+        $this->twoDraftsAtOrders($flow);
+        config(['plexus.queue.connection' => null]);
+        $routes = new class
+        {
+            public int $asked = 0;
+
+            public function getConnection(object $job): string
+            {
+                $this->asked++;
+
+                return 'sync';
+            }
+        };
+        $this->app->instance('queue.routes', $routes);
+
+        $versions = $this->getJson('/plexus/api/flows/follow-up/versions')->assertOk()->json('versions');
+
+        $this->assertCount(3, array_filter(array_column($versions, 'trigger_queue')));
+        $this->assertSame(1, $routes->asked);
     }
 }

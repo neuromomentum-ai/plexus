@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, triggerOnLine, triggerOnParagraph, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
+import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, triggerOffLine, triggerOnLine, triggerOnParagraph, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
 import type { ActivatedVersion, GraphNode, Overrule, PassedBy } from '../types'
 
 describe('overruleLines', () => {
@@ -233,7 +233,17 @@ describe('documentsParagraph', () => {
 describe('triggerOnParagraph', () => {
   // Fails without: the sentence the dialog says of a trigger that comes on at once, as the owner saw it.
   it('says the trigger was turned on before, when the version would have it on at once', () => {
-    expect(triggerOnParagraph({ trigger_on: true })).toBe("This version's trigger was turned on before: it starts runs as soon as the version is active.")
+    const sentence = "This version's trigger was turned on before: it starts runs as soon as the version is active."
+
+    expect([triggerOnParagraph({ trigger_on: true }), triggerOnParagraph({ trigger_on: true, trigger_queue: null })]).toEqual([sentence, sentence])
+  })
+
+  // Fails without: the look at `trigger_queue`; runs would be promised where the host's queue starts none.
+  it('says why no run starts in the place of the promise, when the version carries the sentence of the queue', () => {
+    const queue = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
+
+    expect(triggerOnParagraph({ trigger_on: true, trigger_queue: queue })).toBe(`This version's trigger was turned on before. ${queue}`)
+    expect(triggerOnParagraph({ trigger_on: false, trigger_queue: queue })).toBeNull()
   })
 
   // Fails without: null for false and for a server that does not send it; the dialog would warn of a trigger that is not on.
@@ -268,6 +278,34 @@ describe('triggerOnLine', () => {
   it('is null for a version that turns nothing on, and where none is read', () => {
     expect(triggerOnLine({ ...version, trigger_on: false }, stored)).toBeNull()
     expect(triggerOnLine(null, stored)).toBeNull()
+  })
+})
+
+describe('triggerOffLine', () => {
+  const node = (id: string, type: string, config: Record<string, unknown>): GraphNode => ({ id, type, known: true, trigger: true, calls_model: false, ports: ['done'], config })
+  const stored = node('start', 'trigger.record', { record: 'orders', on: ['created', 'updated'] })
+  const version = { trigger_off: true, graph: { nodes: [stored, node('answer', 'output', {})], edges: [] } }
+
+  // Fails without: the note of a trigger turned off before, for the one the version stores.
+  it('says the stored trigger was turned off before, by whatever name it has on the canvas', () => {
+    const sentence = "This version's trigger was turned off before: it is off as soon as the version is active, and records nothing until it is turned on."
+
+    expect([stored, { ...stored, id: 'begin' }].map((shown) => triggerOffLine(version, shown))).toEqual([sentence, sentence])
+  })
+
+  // Fails without: the comparison of the node shown with the stored one; `trigger_off` speaks of no other trigger.
+  it.each([
+    ['its events are edited', { ...stored, config: { record: 'orders', on: ['updated'] } }],
+    ['its type is another', { ...stored, type: 'trigger.event' }],
+  ])('is null once %s', (_, shown) => {
+    expect(triggerOffLine(version, shown)).toBeNull()
+  })
+
+  // Fails without: the look at `trigger_off`, which an older server does not send.
+  it('is null for a version whose trigger was not turned off, and where none is read', () => {
+    expect(triggerOffLine({ ...version, trigger_off: false }, stored)).toBeNull()
+    expect(triggerOffLine({ graph: version.graph }, stored)).toBeNull()
+    expect(triggerOffLine(null, stored)).toBeNull()
   })
 })
 

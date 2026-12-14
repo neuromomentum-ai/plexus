@@ -5,7 +5,9 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page, type
 // person) and `paused` (waits a time) of workbench/database/seeders/DemoSeeder.php, started by Run now and played by the demo's
 // queue worker. A run is waiting for good until someone answers or stops it, so every test ends by stopping the runs it started,
 // also when it fails: the runs themselves stay, and every list of runs counts them. The case of `reviewed` says what the person
-// answers; the demo is sent it only as it was read or as it refuses it, so the stored set stays as seeded.
+// answers; the demo is sent it only as it was read or as it refuses it, so the stored set stays as seeded. The last test stores
+// the first case set of `first-draft`, which no other test reads: a stored set keeps one case at least, so it stays, and
+// this file plays once on a demo.
 
 const NAMED = { 'X-Plexus-Demo-Name': 'ada@example.com' }
 const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
@@ -315,7 +317,7 @@ const staleOf = (page: Page) => page.getByRole('alert').filter({ has: page.getBy
 
 /**
  * Opens the case, types a note and saves it, refused because the cases have changed meanwhile. From then on the flow's
- * reads are answered by `flow`, and its active version is another one, whose approval is `sign-off` in place of
+ * reads are answered by `flow`, and its active version, the newest too, is another one, whose approval is `sign-off` in place of
  * `review`.
  */
 async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (route) => route.fallback()): Promise<void> {
@@ -328,8 +330,9 @@ async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (ro
   await page.route(`**/plexus/api/versions/${NEXT}`, (route) => route.fulfill({ json: JSON.parse(version.replaceAll('"review"', '"sign-off"').replace(`"id":${read.active_version.id}`, `"id":${NEXT}`)) }))
   await page.route(FLOW_READ, async (route) => {
     const real = await route.fetch()
-    const body = (await real.json()) as { flow: typeof read }
+    const body = (await real.json()) as { flow: typeof read & { latest_version: object } }
     Object.assign(body.flow.active_version, { id: NEXT })
+    Object.assign(body.flow.latest_version, { id: NEXT })
     await route.fulfill({ response: real, json: body })
   })
   await page.route(FLOW_READ, flow)
@@ -434,4 +437,31 @@ test('a case read-only says what the person answers', async ({ page }) => {
 
   await expect(partOf(page)).toHaveText(/^What the person answers\s*review\s*1\. No\s*Shorter\.\s*2\. Yes$/)
   await expect(page.getByRole('textbox')).toHaveCount(0)
+})
+
+// Fails without: the newest version's approvals asked where none is active, and the answer stored with the set.
+test('a flow with no active version asks what the person answers', async ({ page }) => {
+  await page.goto('/plexus/flows/first-draft/case-set')
+  await expect(partOf(page).getByRole('heading', { level: 3 })).toHaveText(['review'])
+  await expect(partOf(page).getByRole('group')).toHaveCount(1)
+
+  const group = page.getByRole('group', { name: 'Group 1', exact: true })
+  await group.getByRole('textbox', { name: 'Name', exact: true }).fill('publishing')
+  await group.getByRole('textbox', { name: 'Share that must pass', exact: true }).fill('0.9')
+  await page.getByRole('textbox', { name: 'Its id', exact: true }).fill('published')
+  await page.getByRole('textbox', { name: 'Turn 1', exact: true }).fill('Publish the news.')
+  await addOf(page).click()
+  await expect(answerOf(page, '1. Yes')).toHaveValue('yes')
+  await page.getByRole('button', { name: 'Add a check', exact: true }).click()
+  const check = page.getByRole('group', { name: 'Check 1', exact: true })
+  await check.getByRole('combobox', { name: 'Check', exact: true }).selectOption('contains_any')
+  await check.getByRole('textbox', { name: 'phrases', exact: true }).fill('["Published"]')
+  await page.getByRole('group', { name: 'Good example 1', exact: true }).getByRole('textbox', { name: 'Its text', exact: true }).fill('Published.')
+  await page.getByRole('group', { name: 'Bad example 1', exact: true }).getByRole('textbox', { name: 'Its text', exact: true }).fill('Dropped.')
+  await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
+  await expect(page).toHaveURL(/\/plexus\/flows\/first-draft\/cases$/)
+
+  await page.goto('/plexus/flows/first-draft/cases/published')
+  await expect(partOf(page).getByRole('heading', { level: 3 })).toHaveText(['review'])
+  await expect(answerOf(page, '1. Yes')).toHaveValue('yes')
 })

@@ -86,6 +86,7 @@ class NodeFormsTest extends TestCase
         $registry = $this->app->make(Registry::class);
         $stops = ['refused' => 'the model refuses', 'cut' => 'the reply is cut short'];
         $none = ['none' => 'None'];
+        $gathers = ['when' => ['json', 'Conditions', null, null], 'coalesce_seconds' => ['number', 'One run for the events of', null, null]];
         $model = [
             'model' => ['choice', 'Model', 'models', null],
             'provider' => ['text', 'Provider', null, null],
@@ -100,8 +101,9 @@ class NodeFormsTest extends TestCase
             'trigger.record' => [
                 'record' => ['choice', 'Record', 'records', null],
                 'on' => ['names', 'Events', ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted'], null],
+                ...$gathers,
             ],
-            'trigger.event' => ['event' => ['choice', 'Event', 'events', null]],
+            'trigger.event' => ['event' => ['choice', 'Event', 'events', null], ...$gathers],
             'agent' => [
                 'instructions' => ['long_text', 'Instructions', null, null],
                 'prompt' => ['long_text', 'Prompt', null, null],

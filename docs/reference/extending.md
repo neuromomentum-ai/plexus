@@ -242,9 +242,28 @@ An entry is never sent to a model by the package. The default `thread` history i
 
 ### A record or an event that starts a flow
 
-`Plexus::record($name, $class, $fields, $version)` names an Eloquent model that a flow may start at, and the fields of it that may go into a run. `Plexus::event($name, $class, $fields, $version)` names a Laravel event, with a closure that returns the fields. Call both in a service provider's `boot()`. `Plexus::withoutTriggers($work)` runs a closure and returns what it returns, and no record and no event starts a flow inside it. [Triggers](../guides/triggers.md) describes all three, and how a new trigger watches before it starts anything.
+`Plexus::record($name, $class, $fields, $version)` names an Eloquent model that a flow may start at, and the fields of it that may go into a run. `Plexus::event($name, $class, $fields, $version, $subject)` names a Laravel event, with a closure that returns the fields. Call both in a service provider's `boot()`. `Plexus::withoutTriggers($work)` runs a closure and returns what it returns, and no record and no event starts a flow inside it. [Triggers](../guides/triggers.md) describes all three, and how a new trigger watches before it starts anything.
 
 A flow's version holds the version of the record or event it listens to, as it holds a tool's. A record's is made of its class, the names of its fields and the `version` you give. Change any of them, and the flow has to be drafted again before its trigger can start runs. An event's is the `version` you give and nothing else. Plexus does not see a change of its class or of its closure, so a trigger that is on goes on with fields that no evaluation saw. Give the event another `version` whenever you change either.
+
+**An event's subject.** A trigger may make one run of events that belong together and come within a few seconds (see `coalesce_seconds` of [`trigger.event`](node-types.md#triggerevent)). Events of a record belong together when they have the same record's key. For an event of your own, your code says it, with a closure given as `subject:`. The closure gets the event, and events with the same answer belong together:
+
+<!-- sample: an-events-subject -->
+```php
+<?php
+
+use App\Events\OrderPaid;
+use NeuroMomentum\Plexus\Facades\Plexus;
+
+Plexus::event('order-paid', OrderPaid::class, fn (OrderPaid $event) => [
+    'order' => $event->order->id,
+    'total' => $event->total,
+], version: '1', subject: fn (OrderPaid $event) => $event->order->id);
+```
+
+The closure is called once for each event, when it is raised. It may answer a string of 1 to 191 characters, a whole number or null. A whole number is kept as a string, so `7` and `'7'` are one subject. An event whose subject is null belongs with no other and makes a run of its own. Any other answer is reported to your application's exception handler as `The event order-paid must answer its subject as a string of 1 to 191 characters, a whole number or null.` An exception that the closure throws is reported too. In both cases the event starts no run and is not recorded, and it goes on to its other listeners.
+
+Only a trigger with `coalesce_seconds` uses the subject. An event registered without `subject:` makes a run each time, also where the trigger has that setting. A trigger that watches stores the subject with each event it records, and everyone who may view the flow can read it (see [The dashboard](../guides/dashboard.md)). So do not give a secret as the subject. The subject does not go into a run's input. It is no part of the event's version either, so you can add one or change it, and a trigger that is on stays on.
 
 ### A tool that starts a flow
 

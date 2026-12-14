@@ -7,20 +7,23 @@ use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Support\Reporting;
+use NeuroMomentum\Plexus\Triggers\Pending;
 
 class RunSchedules extends Command
 {
     protected $signature = 'plexus:schedule';
 
-    protected $description = 'Ask for the queued run of each schedule that is due in this minute, and wake the runs whose wait has ended';
+    protected $description = 'Ask for the queued run of each schedule that is due in this minute and of the events a trigger has gathered, and wake the runs whose wait has ended';
 
-    public function handle(Schedules $schedules, Registry $registry, WaitingRuns $waitingRuns): int
+    public function handle(Schedules $schedules, Registry $registry, WaitingRuns $waitingRuns, Pending $pending): int
     {
         // One instant for the whole tick, so every flow is asked about the same minute however long the tick takes.
         $now = now()->toDateTimeImmutable();
@@ -78,9 +81,9 @@ class RunSchedules extends Command
                         }
 
                         // Asked only now that an entry is due in a flow that is awake: a host that has the scheduler's
-                        // line, no schedule due and no wait to hand over is told nothing and is not failed (the sweep
-                        // below says a wait it cannot hand over, and fails). Once refused, no later entry or flow
-                        // is asked: the command fails, and what comes after the schedules is still done.
+                        // line, no schedule due and nothing that waits to hand over is told nothing and is not failed
+                        // (each sweep below says what it cannot hand over, and fails). Once refused, no later entry or
+                        // flow is asked: the command fails, and what comes after the schedules is still done.
                         $works ??= Worker::works(RunQueued::class);
                         if (! $works) {
                             $this->line('Nothing was started: the queue would play a run inside the scheduler. Set a queue connection a worker plays.');
@@ -135,6 +138,39 @@ class RunSchedules extends Command
             } catch (\Throwable $error) {
                 $failed = true;
                 $this->line("The waits could not be swept: {$this->brief($error)}");
+                report($error);
+            }
+        }
+
+        // After them, the firings that waited their window out, only on a database the triggers' migration has reached.
+        if (Listener::migrated()) {
+            try {
+                $asked = $pending->sweep();
+                if ($asked['started'] !== 0) {
+                    $this->line("Asked for {$asked['started']} run(s) whose events had waited their time.");
+                }
+                if ($asked['refused'] !== 0) {
+                    $this->line("Stored {$asked['refused']} run(s) as refused for events that had waited their time.");
+                }
+                if ($asked['recorded'] !== 0) {
+                    $this->line("Recorded {$asked['recorded']} firing(s) of a trigger that only watches.");
+                }
+                if ($asked['dropped'] !== 0) {
+                    $this->line("Dropped {$asked['dropped']} firing(s) whose trigger is off or no longer listens.");
+                }
+                if ($asked['held'] !== 0) {
+                    $failed = true;
+                    $this->line("Left {$asked['held']} firing(s) waiting: the queue would play a run inside the scheduler. Set a queue connection a worker plays.");
+                }
+                // What a firing threw, reported by the sweep, said once.
+                if ($asked['fault'] !== null) {
+                    $failed = true;
+                    $this->line("The waiting firings could not be swept: {$this->brief($asked['fault'])}");
+                }
+            } catch (\Throwable $error) {
+                $failed = true;
+                $error = Reporting::withoutValues($error);
+                $this->line("The waiting firings could not be swept: {$this->brief($error)}");
                 report($error);
             }
         }

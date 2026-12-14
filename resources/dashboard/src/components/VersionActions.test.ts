@@ -85,6 +85,16 @@ describe('VersionActions', () => {
     expect(document.querySelector('dialog')!.textContent).toContain("This version's trigger was turned on before")
   })
 
+  // Fails without: the version read again reaching the dialog with its `trigger_queue`; the dialog would promise runs.
+  it('opens the activation dialog with the sentence of a queue that starts no run', async () => {
+    const root = await mounted({ version: versionOf({ trigger_on: true, trigger_queue: 'Its queue starts no run.' }) })
+
+    ;[...root.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Activate')!.click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+
+    expect(document.querySelector('dialog')!.textContent).toContain("This version's trigger was turned on before. Its queue starts no run.")
+  })
+
   // Fails without: the version's actions drawn by a component of their own, as the canvas drew them.
   it('says what a save said in its status line, drawn and not only heard', async () => {
     const root = await mounted({ said: 'Version 3 was saved.' })

@@ -27,12 +27,13 @@ Everything runs in Docker; do not run `php` or `composer` on the host.
 
 The browser tests run in GitHub on demand only, never on a push, a pull request or a schedule, because a run takes about a quarter of an hour. To run them, open Actions, choose "browser", press "Run workflow" and choose the ref (in a fork of your own, if you may not write to this repository); or, on the owner's word, `gh workflow run browser.yml --ref <branch>`. The button exists only once `browser.yml` is on the default branch. The run tests the committed `dist/` of that ref, and fails first if `dist/` is not the build of `src/`. When it fails it keeps the artifact `browser-<run>-<attempt>` for 7 days: `playwright-report/` (open it with `npx playwright show-report` in the `node` service) and `test-results/` with the traces and `demo.log`.
 
-The suite does not call a model and does not need a key. Four test classes, in `tests/Live` under the group `live`, make a real call:
+The suite does not call a model and does not need a key. Five test classes, in `tests/Live` under the group `live`, make a real call:
 
 - `LaravelAiLiveTest.php` calls Anthropic.
 - `GeminiReplayTest.php` sends one request to Gemini.
 - `ThroughTheBoxLiveTest.php` plays six journeys through the package on Gemini and expects 8 answers, 11 at most: a queued run, a scheduled run, a hook call, a "Run now" run, a kept skill over two turns and a skill given at once.
 - `ThroughTheBoxClaudeLiveTest.php` does the same on Claude.
+- `NewsExampleLiveTest.php` plays one evaluation of `examples/news.json` on Gemini, its three cases twice each, and expects 16 answers, 40 at most. When a limit of requests a minute stops it, it waits a minute and plays what is missing, twice at most.
 
 They are left out of the default suite, each is skipped without its provider's key (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`), and they are run only on the owner's word. In the default suite `tests/Feature/ThroughTheBoxTest.php` and `tests/Feature/ThroughTheBoxClaudeTest.php` play the same six journeys with Gemini and Anthropic faked.
 

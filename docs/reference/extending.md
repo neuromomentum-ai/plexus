@@ -329,4 +329,4 @@ Each feed is read within 10 seconds in all, from connecting to the last byte of 
 {"id": "news", "type": "tool", "config": {"tool": "read_feed", "arguments": {"items": "{{ input.items }}"}}}
 ```
 
-An `items` list in a case's input then reaches the tool as JSON text, and the flow plays the same news every time, with no network.
+An `items` list in a case's input then reaches the tool as JSON text, and the flow plays the same news every time, with no network. The example flow `examples/news.json` is built this way: each of its cases carries three items, and a run that carries none reads the feed named `laravel`.

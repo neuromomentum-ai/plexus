@@ -6,6 +6,10 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+### Added
+
+- `examples/news.json`, an example flow that a schedule starts. It reads a news feed with `read_feed`, an agent drafts a digest, a judge checks the draft against the feed's items, and the run waits for a person's yes. It comes with its cases, and its schedule is off until you switch it on. See [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes).
+
 ## [0.5.0] - 2026-12-14
 
 Events start flows: a record of your application or a Laravel event can now start a run. A new trigger only watches until a person turns it on, and a chain of runs that start one another may be 5 deep unless you set another bound.

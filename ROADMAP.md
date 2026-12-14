@@ -4,33 +4,27 @@ What comes next in Plexus, in the order it is built.
 
 There are no dates here. A version is released when its tests pass and its review is done. Each version below is a [milestone](https://github.com/neuromomentum-ai/plexus/milestones) with its issues, where you can follow the work or comment on it.
 
-Plexus is an engine for agent flows that must be trusted. Every new piece goes through the gates that exist today: versions are immutable and hashed, a version that calls a model goes live only after an evaluation of that exact version has passed, and fences stand in front of every run that an application, a schedule or a webhook starts. An evaluation plays a flow outside the fences.
+Plexus is an engine for agent flows that must be trusted. Every new piece goes through the gates that exist today: versions are immutable and hashed, a version that calls a model goes live only after an evaluation of that exact version has passed, and fences stand in front of every run that an application, a schedule, a webhook or an event starts. An evaluation plays a flow outside the fences.
 
 ## Now
-
-### v0.5.0: Events start flows
-
-- **A record's event starts a flow.** A record is an Eloquent model, and its events are created, updated and deleted.
-- **Any Laravel event starts a flow.**
-- **Sources are named in your code.** Your application registers which record or event may be listened to, and which fields may go into a run's input. The dashboard chooses among the registered names, and no other field goes into a run.
-- **A new trigger only watches.** When a version with such a trigger first becomes active, the trigger is planned to record what it would have started, with the fields, and to start nothing until a person turns it on. It watches again when the trigger itself changes.
-- **A run knows what started it.** A run that another run started is planned to hold its starter, also when a tool starts it from your code. A chain of runs is stopped at a set depth. A start that a trigger made and the depth stopped is stored as a refused run.
-
-Every trigger is planned to keep the same rules:
-
-- one event makes at most one run of a flow;
-- a run starts only after the database transaction that raised the event has committed;
-- only the fields you name go into the run's input;
-- a trigger belongs to a version of the flow and goes live with it through the same gate;
-- a flow cannot set itself off without end;
-- an evaluation starts no run of another flow.
-
-## Next
 
 ### v0.5.1: Conditions on a trigger
 
 - **Conditions.** A trigger starts a run only when a field you name has changed, or holds a value you set.
 - **Coalescing.** Several events of one record within a time you set make one run.
+- **Examples.** A third example flow is planned, which drafts a digest of the morning's news and waits for a person's yes. A console command is planned to bring in every example at once.
+
+## Next
+
+Two of the versions below add a trigger: the end of another flow's run, in v0.5.3, and an incoming mail, in v0.5.5. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
+
+- one event makes at most one run of a flow;
+- a run starts only after the database transaction that raised the event has committed;
+- only the fields you name go into the run's input;
+- a trigger belongs to a version of the flow and goes live with it through the same gate;
+- a new trigger only watches until a person turns it on;
+- a flow cannot set itself off without end;
+- an evaluation starts no run of another flow.
 
 ### v0.5.2: Every trigger on one page
 
@@ -66,6 +60,7 @@ Tools planned to ship with Plexus, beside `read_feed`, the one tool it ships tod
 - **`send_mail`:** to the addresses or roles you allow, not to an address a model invents.
 - **`notify`:** through your application's Laravel notifications.
 - **`dispatch_job`:** for the jobs you register.
+- **A page for these tools.** A page of the dashboard is planned where the tools Plexus ships are switched on and their settings are kept. A line of your code that registers one of them today is planned to keep working unchanged.
 
 ## Later
 

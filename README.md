@@ -62,7 +62,7 @@ php artisan migrate
 
 ## Quick start
 
-It takes about five minutes to see your first run. This flow answers with fixed text, so no model is called and no key is needed.
+It takes about five minutes to see your first run. The flow `hello` answers with fixed text, so no model is called and no key is needed.
 
 <!-- sample: quick-start-gate -->
 ```php
@@ -76,11 +76,10 @@ Gate::define('viewPlexus', fn ($user = null) => app()->environment('local') || $
 
 <!-- sample: quick-start -->
 ```bash
-# 2. bring in an example flow that ships with the package
-php artisan plexus:import vendor/neuromomentum/plexus/examples/hello.json
-php artisan plexus:activate hello 1
+# 2. bring in the example flows that ship with the package
+php artisan plexus:examples
 
-# 3. run it from the console
+# 3. run one from the console
 php artisan plexus:run hello --input="Hi"
 ```
 
@@ -88,7 +87,7 @@ You can skip step 1 while you try Plexus on your own machine: in the `local` env
 
 A gate you define decides in every environment, `local` included. This one lets everyone in while `APP_ENV` is `local`, so you can open the dashboard before your application has a sign-in. Anywhere else, only the address it names gets in.
 
-The last command prints `Hello from Plexus.`. Open `/plexus` in your browser: the flow `hello` is under Flows, and its run is under Runs, with its two steps and what each returned. [Getting started](docs/getting-started.md) takes the same steps one at a time, runs the flow from the dashboard and from code, and adds a model.
+Step 2 brings in `hello` and `decide`, and says that the third example, `news`, is left out until you register its tool. The last command prints `Hello from Plexus.`. Open `/plexus` in your browser: the flow `hello` is under Flows, and its run is under Runs, with its two steps and what each returned. [Getting started](docs/getting-started.md) brings in `hello` by hand, one command at a time, runs it from the dashboard and from code, and adds a model.
 
 ![A run's page in the Plexus dashboard: what was asked and answered, the route on the graph from start through reply to answered, the table of its three steps, and what the reply step was given and returned.](docs/images/run.png)
 
@@ -97,15 +96,14 @@ The picture shows a run from the repository's demo data, of a flow whose step `r
 <!-- sample: quick-start-gate-refused -->
 ```bash
 # 4. a flow that calls a model cannot go live untested
-php artisan plexus:import vendor/neuromomentum/plexus/examples/decide.json
 php artisan plexus:activate decide 1
 ```
 
-The second command refuses with "A version that calls a model needs a passed evaluation." It calls no model and needs no key.
+The command refuses with "A version that calls a model needs a passed evaluation." It calls no model and needs no key.
 
-To get past the refusal, put a key for `laravel/ai`'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env` and run `php artisan plexus:eval decide 1`. The command asks before it spends anything, but it cannot estimate the cost of a flow's first evaluation. If you agree, it runs each of the four example questions, the flow's cases, three times. If the evaluation passes, `plexus:activate decide 1` goes through; if not, version 1 stays a draft. [Evaluating a flow](docs/guides/evaluating.md) explains how cases and the gate work.
+With a key for `laravel/ai`'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env`, `php artisan plexus:run decide 1 --input="What do you build?"` plays version 1 as a draft and prints its answer. It calls the model without asking first, and your provider charges for the call. To get past the refusal, run `php artisan plexus:eval decide 1`. The command asks before it spends anything, but it cannot estimate the cost of a flow's first evaluation. If you agree, it runs each of the four example questions, the flow's cases, three times. If the evaluation passes, `plexus:activate decide 1` goes through; if not, version 1 stays a draft. [Evaluating a flow](docs/guides/evaluating.md) explains how cases and the gate work.
 
-A third example, `examples/news.json`, is a flow that a schedule starts: it reads a news feed, drafts a digest, has a judge check it and waits for a person's yes. [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes) says how to set it up.
+A third example, `examples/news.json`, is a flow that a schedule starts: it reads a news feed, drafts a digest, has a judge check it and waits for a person's yes. [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes) says how to set it up. `plexus:examples` brings it in once its tool is registered.
 
 ## Documentation
 

@@ -53,6 +53,8 @@ php artisan plexus:activate hello 1
 
 `hello` has two nodes: a chat trigger and an output that answers with fixed text. It calls no model, so it needs no key, and may be activated at once, without an evaluation. `plexus:import` stores the file as version 1 of the flow `hello`, a draft, and prints its number and hash. `plexus:activate` makes that version the one the flow runs.
 
+`php artisan plexus:examples` brings in every example flow at once, activates the one that calls no model, and leaves a flow that is already there as it is. The example `news` waits until its tool is registered.
+
 ## 4. Run it
 
 **From the console.** `plexus:run` runs the flow in the process that calls it and prints the answer:

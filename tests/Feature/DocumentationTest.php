@@ -4492,18 +4492,21 @@ class DocumentationTest extends TestCase
         // Fails without: Getting started taking the quick start's own commands, so that the two pages cannot drift apart.
         $samples = $this->marked('sample');
         // Getting started brings the flow in at its step 3 and runs it at its step 4, so the quick start's lines are in
-        // its two blocks together.
+        // its two blocks together. The one command for every example is named there in a sentence.
         $this->assertSame('bash', $samples['getting-started'][0] ?? null);
         $this->assertSame('bash', $samples['getting-started-run'][0] ?? null);
         $slow = array_map('trim', explode("\n", $samples['getting-started'][1]."\n".$samples['getting-started-run'][1]));
 
         foreach (explode("\n", $samples['quick-start'][1]) as $line) {
-            if (trim($line) !== '' && ! str_starts_with(trim($line), '#')) {
+            if (trim($line) !== '' && ! str_starts_with(trim($line), '#') && trim($line) !== 'php artisan plexus:examples') {
                 $this->assertContains(trim($line), $slow, "The quick start's line {$line} is not in Getting started.");
             }
         }
-        foreach (['README.md' => $this->between('## Installation', "\n## Documentation"), 'docs/getting-started.md' => $this->page('docs/getting-started.md')] as $file => $text) {
-            foreach (['examples/hello.json', 'plexus:install', 'plexus:activate hello 1', 'plexus:run hello --input="Hi"'] as $named) {
+        foreach ([
+            'README.md' => [$this->between('## Installation', "\n## Documentation"), ['plexus:install', 'plexus:examples', 'plexus:run hello --input="Hi"']],
+            'docs/getting-started.md' => [$this->page('docs/getting-started.md'), ['examples/hello.json', 'plexus:install', 'plexus:activate hello 1', 'plexus:run hello --input="Hi"', 'plexus:examples']],
+        ] as $file => [$text, $names]) {
+            foreach ($names as $named) {
                 $this->assertStringContainsString($named, $text, "{$file} does not name {$named}.");
             }
         }
@@ -5754,11 +5757,11 @@ class DocumentationTest extends TestCase
 
     public function test_the_quick_start_shows_the_gate_with_the_example_that_calls_a_model()
     {
-        // Fails without: the quick start's step 4, which imports examples/decide.json and asks to activate it (README.md)
+        // Fails without: the quick start's step 4, which asks to activate the example decide (README.md)
         $samples = $this->markedIn('sample', ['README.md' => $this->page('README.md')]);
         $this->assertSame('bash', $samples['quick-start-gate-refused'][0] ?? null);
         $this->assertSame(
-            "# 4. a flow that calls a model cannot go live untested\nphp artisan plexus:import vendor/neuromomentum/plexus/examples/decide.json\nphp artisan plexus:activate decide 1",
+            "# 4. a flow that calls a model cannot go live untested\nphp artisan plexus:activate decide 1",
             $samples['quick-start-gate-refused'][1],
         );
         $this->assertFileExists(__DIR__.'/../../examples/decide.json');
@@ -5767,9 +5770,9 @@ class DocumentationTest extends TestCase
         $quick = $this->between('## Quick start', "\n## ");
         $refusal = 'A version that calls a model needs a passed evaluation.';
         $this->assertStringContainsString("'{$refusal}'", (string) file_get_contents(__DIR__.'/../../src/Models/Version.php'));
-        $this->assertStringContainsString("The second command refuses with \"{$refusal}\" It calls no model and needs no key.", $quick);
-        // Fails without: what a reader with a key meets: which provider's key, the question before it spends, how much it runs, and a gate that may fail.
-        $this->assertStringContainsString('put a key for `laravel/ai`\'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env` and run `php artisan plexus:eval decide 1`.', $quick);
+        $this->assertStringContainsString("\n\nThe command refuses with \"{$refusal}\" It calls no model and needs no key.\n\n", $quick);
+        // Fails without: what a reader with a key meets: which provider's key, a try of the draft first, the question before the evaluation spends, how much it runs, and a gate that may fail.
+        $this->assertStringContainsString("\n\nWith a key for `laravel/ai`'s default provider (OpenAI, unless your `config/ai.php` names another) in `.env`, `php artisan plexus:run decide 1 --input=\"What do you build?\"` plays version 1 as a draft and prints its answer. It calls the model without asking first, and your provider charges for the call. To get past the refusal, run `php artisan plexus:eval decide 1`.", $quick);
         $this->assertSame('openai', (require __DIR__.'/../../vendor/laravel/ai/config/ai.php')['default'] ?? null);
         $example = json_decode((string) file_get_contents(__DIR__.'/../../examples/decide.json'), true);
         $this->assertSame([3, 4], [$example['cases']['runs'], count($example['cases']['cases'])]);
@@ -5785,12 +5788,12 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the quick start as mockup P1 shapes it: the sentence that says no key is needed, then the three numbered steps with no prose between its two blocks (README.md)
         $quick = $this->between('## Quick start', "\n## ");
-        $this->assertStringStartsWith("## Quick start\n\nIt takes about five minutes to see your first run. This flow answers with fixed text, so no model is called and no key is needed.\n\n<!-- sample: quick-start-gate -->\n```php\n", $quick);
+        $this->assertStringStartsWith("## Quick start\n\nIt takes about five minutes to see your first run. The flow `hello` answers with fixed text, so no model is called and no key is needed.\n\n<!-- sample: quick-start-gate -->\n```php\n", $quick);
 
         $samples = $this->markedIn('sample', ['README.md' => $this->page('README.md')]);
         $this->assertStringContainsString("\n// 1. app/Providers/AppServiceProvider.php: who may open the dashboard\n", $samples['quick-start-gate'][1]);
-        $this->assertStringStartsWith("# 2. bring in an example flow that ships with the package\nphp artisan plexus:import ", $samples['quick-start'][1]);
-        $this->assertStringContainsString("\n\n# 3. run it from the console\nphp artisan plexus:run hello ", $samples['quick-start'][1]);
+        $this->assertStringStartsWith("# 2. bring in the example flows that ship with the package\nphp artisan plexus:examples\n\n# 3. run one from the console\nphp artisan plexus:run hello --input=\"Hi\"", $samples['quick-start'][1]);
+        $this->assertStringNotContainsString('vendor/neuromomentum', $quick);
         $this->assertStringContainsString(");\n```\n\n<!-- sample: quick-start -->\n```bash\n# 2. ", $quick);
 
         // Fails without: the sentence after the steps saying where step 1's two lines go, which the comment in the block is too short to say.
@@ -5876,7 +5879,7 @@ class DocumentationTest extends TestCase
             .'Before you import it, register the tool and name the feed (see [Tools Plexus gives](../reference/extending.md#tools-plexus-gives)); without the tool the import is refused with `'.$refusal.'`, and without the feed the first real run fails. '
             .'If a queue worker is running already, restart it then, since a worker keeps the code and the settings it started with. '
             .'The file names no provider and no model, so the flow asks the default provider of `laravel/ai`, which is OpenAI unless your `config/ai.php` names another. Put its key in `.env` before you evaluate. '
-            .'Then import the file, evaluate version 1 and activate it. Its three cases bring their own news and say what the person answers, so the evaluation reads no feed and waits for nobody. '
+            .'Then import the file, or run `php artisan plexus:examples`, which brings in the other examples too where they are not there yet. Evaluate version 1 of `news` and activate it. Its three cases bring their own news and say what the person answers, so the evaluation reads no feed and waits for nobody. '
             ."Its schedule, `morning`, is off in the file, and you switch it on on the Schedules page. [What has to be running](#what-has-to-be-running) names the scheduler and the worker it needs.\n",
             $this->between('### The two nodes', "\n### ", 'docs/guides/waiting.md'),
         );
@@ -5885,7 +5888,7 @@ class DocumentationTest extends TestCase
             $this->between('### Tools Plexus gives', "\n## ", 'docs/reference/extending.md'),
         );
         $this->assertStringContainsString(
-            "\n\nA third example, `examples/news.json`, is a flow that a schedule starts: it reads a news feed, drafts a digest, has a judge check it and waits for a person's yes. [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes) says how to set it up.\n",
+            "\n\nA third example, `examples/news.json`, is a flow that a schedule starts: it reads a news feed, drafts a digest, has a judge check it and waits for a person's yes. [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes) says how to set it up. `plexus:examples` brings it in once its tool is registered.\n",
             $this->between('## Quick start', "\n## "),
         );
         // What the example's judge sends back, whose `subject` shows the feed's items beside the text.
@@ -5893,6 +5896,51 @@ class DocumentationTest extends TestCase
         // The whole page, since a release moves the line from Unreleased under its own heading.
         $this->assertStringContainsString(
             "\n- `examples/news.json`, an example flow that a schedule starts. It reads a news feed with `read_feed`, an agent drafts a digest, a judge checks the draft against the feed's items, and the run waits for a person's yes. It comes with its cases, and its schedule is off until you switch it on. See [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes).\n",
+            $this->page('CHANGELOG.md'),
+        );
+    }
+
+    // Fails without: the lines of plexus:examples quoted in its row of console.md as Examples.php prints them, and the sentences that name the command on the front page and in Getting started.
+    public function test_the_pages_say_what_the_examples_command_does()
+    {
+        $row = $this->between('| `php artisan plexus:examples [--force]` |', "\n", 'docs/reference/console.md');
+        $command = Artisan::all()['plexus:examples']->getDefinition();
+        $this->assertSame([], $command->getArguments());
+        $this->assertTrue($command->hasOption('force'));
+
+        $source = (string) file_get_contents(__DIR__.'/../../src/Console/Examples.php');
+        preg_match_all('/"(\{\$slug\}: [^"]+|The package\'s examples [^"]+)"/', $source, $printed);
+        $lines = array_unique($printed[1]);
+        $this->assertCount(6, $lines);
+        foreach ($lines as $line) {
+            $line = strtr($line, ['{$slug}' => '<slug>', '{$version->number}' => '<number>', ' {$error->getMessage()}' => '']);
+            $this->assertStringContainsString("`{$line}`", $row);
+        }
+        // Fails without: the row's sentences on a refused example, on the commands to try and on production.
+        $this->assertStringContainsString("'Try them:'", $source);
+        foreach ([
+            'An example whose import is refused is left out with its problems printed under `<slug>: not imported.`, and the command still succeeds.',
+            'At the end it prints, under `Try them:`, the commands that run the examples it brought in.',
+            'In production it asks first, unless `--force` is given, and fails on a no with nothing stored.',
+        ] as $sentence) {
+            $this->assertStringContainsString($sentence, $row);
+        }
+
+        $this->assertStringContainsString(
+            "\n\nStep 2 brings in `hello` and `decide`, and says that the third example, `news`, is left out until you register its tool. The last command prints `Hello from Plexus.`.",
+            $this->between('## Quick start', "\n## "),
+        );
+        $this->assertStringContainsString(
+            '[Getting started](docs/getting-started.md) brings in `hello` by hand, one command at a time, runs it from the dashboard and from code, and adds a model.',
+            $this->between('## Quick start', "\n## "),
+        );
+        $this->assertStringContainsString(
+            "\n\n`php artisan plexus:examples` brings in every example flow at once, activates the one that calls no model, and leaves a flow that is already there as it is. The example `news` waits until its tool is registered.\n",
+            $this->between('## 3. Bring in a flow', "\n## ", 'docs/getting-started.md'),
+        );
+        // Fails without: the changelog's line; the whole page, since a release moves it from Unreleased under its own heading.
+        $this->assertStringContainsString(
+            "\n- `php artisan plexus:examples` brings in every example flow the package ships and activates the one that calls no model. A flow that is already there is left as it is. The README's quick start uses it.\n",
             $this->page('CHANGELOG.md'),
         );
     }

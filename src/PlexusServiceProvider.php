@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Console\Cases;
 use NeuroMomentum\Plexus\Console\Copies;
 use NeuroMomentum\Plexus\Console\Digest;
 use NeuroMomentum\Plexus\Console\Evaluate;
+use NeuroMomentum\Plexus\Console\Examples;
 use NeuroMomentum\Plexus\Console\ExportFlow;
 use NeuroMomentum\Plexus\Console\FlowSettings;
 use NeuroMomentum\Plexus\Console\HookTokens;
@@ -209,7 +210,7 @@ class PlexusServiceProvider extends ServiceProvider
                 __DIR__.'/../resources/views/digest.blade.php' => resource_path('views/vendor/plexus/digest.blade.php'),
             ], 'plexus-views');
 
-            $this->commands([ImportFlow::class, ExportFlow::class, RunFlow::class, ActivateVersion::class, FlowSettings::class, Cases::class, Evaluate::class, Overrule::class, Prune::class, Digest::class, RunSchedules::class, HookTokens::class, Copies::class, Install::class]);
+            $this->commands([ImportFlow::class, Examples::class, ExportFlow::class, RunFlow::class, ActivateVersion::class, FlowSettings::class, Cases::class, Evaluate::class, Overrule::class, Prune::class, Digest::class, RunSchedules::class, HookTokens::class, Copies::class, Install::class]);
         }
     }
 }

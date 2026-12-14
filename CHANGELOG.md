@@ -9,6 +9,7 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 ### Added
 
 - `examples/news.json`, an example flow that a schedule starts. It reads a news feed with `read_feed`, an agent drafts a digest, a judge checks the draft against the feed's items, and the run waits for a person's yes. It comes with its cases, and its schedule is off until you switch it on. See [Waiting for a person or a time](docs/guides/waiting.md#the-two-nodes).
+- `php artisan plexus:examples` brings in every example flow the package ships and activates the one that calls no model. A flow that is already there is left as it is. The README's quick start uses it.
 
 ## [0.5.0] - 2026-12-14
 

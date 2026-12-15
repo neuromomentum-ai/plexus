@@ -8,13 +8,15 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.5.2: Every trigger on one page
+### v0.5.3: Chains
 
-- **A Triggers page** in the dashboard. For each flow that starts by a trigger it shows what the trigger listens to, whether it is on, when it last started a run, and how many runs it started and how many were refused in the last 24 hours.
+- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
+- **A chain on one page.** A run's page shows what started it and what it started.
+- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
 
 ## Next
 
-Two of the versions below add a trigger: the end of another flow's run, in v0.5.3, and an incoming mail, in v0.5.5. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
+Two versions add a trigger: the end of another flow's run, in v0.5.3 above, and an incoming mail, in v0.5.5 below. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
 
 - one event makes at most one run of a flow;
 - a run starts only after the database transaction that raised the event has committed;
@@ -23,12 +25,6 @@ Two of the versions below add a trigger: the end of another flow's run, in v0.5.
 - a new trigger only watches until a person turns it on;
 - a flow cannot set itself off without end;
 - an evaluation starts no run of another flow.
-
-### v0.5.3: Chains
-
-- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
-- **A chain on one page.** A run's page shows what started it and what it started.
-- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
 
 ### v0.5.4: Flows call flows
 

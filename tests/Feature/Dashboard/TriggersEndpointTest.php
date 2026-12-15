@@ -22,6 +22,7 @@ use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /** Every flow that starts at a record or an event, in one read: the last run its trigger asked for, and its day. */
 class TriggersEndpointTest extends TestCase
@@ -219,6 +220,19 @@ class TriggersEndpointTest extends TestCase
         ], $last['today']);
         $this->assertSame([$older->getKey(), 'done', '2026-12-11T08:00:20+00:00'], [$last['before']['id'], $last['before']['status'], $last['before']['at']]);
         $this->assertNull($last['none']);
+    }
+
+    // Fails without: the quiet flows' ids and each kind of Trigger::KINDS written into the statement for the last runs
+    public function test_the_last_runs_of_flows_quiet_for_the_day_are_asked_for_with_no_bound_value(): void
+    {
+        $this->ranAt($this->listening(slug: 'one'), now()->subDays(2));
+        $this->ranAt($this->listening(slug: 'two'), now()->subDays(3), 'event');
+
+        $older = array_values(array_filter(self::on('plexus_runs', $this->statements()), fn (string $sql) => str_contains($sql, 'max(id)') && ! str_contains($sql, 'count(')));
+
+        $this->assertCount(1, $older);
+        $this->assertStringNotContainsString('?', $older[0]);
+        $this->assertStringContainsString("triggered_by in ('".implode("', '", Trigger::KINDS)."')", $older[0]);
     }
 
     // Fails without: the two kinds alone counted, the refused ones apart

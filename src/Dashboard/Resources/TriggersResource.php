@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
@@ -147,7 +148,9 @@ final class TriggersResource
         $quiet = array_values(array_diff($ids, array_keys($newest)));
         if ($quiet !== []) {
             // Grouped by the whole of an index, of which MariaDB and MySQL then read the last entry of each group.
-            $groups = Run::query()->whereIn('flow_id', $quiet)->whereIn('triggered_by', Trigger::KINDS)
+            // MySQL does so only where the values are written into the statement: for bound ones it reads every entry.
+            $groups = Run::query()->whereIntegerInRaw('flow_id', $quiet)
+                ->whereRaw("triggered_by in ('".StartedBy::RECORD."', '".StartedBy::EVENT."')")
                 ->groupBy('flow_id', 'triggered_by', 'status')->selectRaw('flow_id, max(id) as newest')
                 ->toBase()->get();
             foreach ($groups as $group) {

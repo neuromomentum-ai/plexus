@@ -179,8 +179,8 @@ test('the runs filter offers schedule, webhook, record and event after evaluatio
 
   const select = page.getByLabel('Triggered by')
   await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'schedule, webhook, record or event'])
-  // The demo's only runs no one was watching are the two a record started and the three an event started.
-  for (const [kind, found] of [['schedule', 0], ['webhook', 0], ['record', 2], ['event', 3], ['unattended', 5]] as const) {
+  // The demo's only runs no one was watching are the five a record asked for and the three an event asked for.
+  for (const [kind, found] of [['schedule', 0], ['webhook', 0], ['record', 5], ['event', 3], ['unattended', 8]] as const) {
     await select.selectOption(kind)
     const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes(`triggered_by=${kind}`))
     await page.getByRole('button', { name: 'Show' }).click()

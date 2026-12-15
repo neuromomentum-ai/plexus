@@ -22,9 +22,10 @@ import { defineConfig } from '@playwright/test'
 // lists, and deletes every token it made (`e2e-…`), also when a test fails.
 // schedules-setting.spec.ts (triggers-writing) sets times of the flows `stock-check` and `daily-news` from the
 // Schedules page, and puts back the times of both, also when a test fails.
-// listener-setting.spec.ts (triggers-writing) sets the mode of the trigger of the flow `order-follow-up` and has it
-// watch again, also when a test fails; the watch it was seeded with, its count and its firings, does not come back, and
-// each mode it sets, by a press or in putting it back, leaves a line in the flow's history of settings, which stays.
+// listener-setting.spec.ts (triggers-writing) sets the modes of the triggers of the flows `order-follow-up`, which it has
+// watch again, and `order-archive`, which it turns off again, also when a test fails; the watch the first was seeded with,
+// its count and its firings, does not come back, and each mode it sets, by a press or in putting it back, leaves a line in
+// the flow's history of settings, which stays.
 // settings.spec.ts (settings) sets the application's settings and adds a model to the catalog, which every node's Model
 // list offers, and puts back every value and model it changed, also when a test fails.
 // skills-journey.spec.ts (journey) writes a skill, gives it to the agent of the flow `skilled`, saves versions of it,

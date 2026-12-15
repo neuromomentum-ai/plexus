@@ -151,7 +151,10 @@ export function rowMissedWords({ missed }: Pick<ScheduleEntry, 'missed'>): strin
   return at === '' ? null : `A time came and started no run: ${at}.`
 }
 
-/** When a last run was asked for, by the clock of its time's own zone and without the year: `12 Dec, 07:00`. */
+/**
+ * When a last run was asked for, without the year: `12 Dec, 07:00`. By the clock its read gives: on the Schedules page
+ * the time's own zone, on the Triggers page UTC.
+ */
 export const lastAt = (at: string | null): string => wallClock(at).replace(/ \d{4},/, ',')
 
 /** Why a last run failed or was refused; nothing of any other, nor of one that reads expired, whose status says it. */

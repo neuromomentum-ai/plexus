@@ -75,17 +75,20 @@ export function useTimeChanges({ timesOf, reread, say, ask, called = (_, name) =
     return outcome
   }
 
-  /** A write made at the press, none while the page is busy: the page says `said` of it, or whatever refuses it is the alert. */
-  async function writeAtOnce(save: () => Promise<Outcome>, said: string): Promise<void> {
+  /**
+   * A write made at the press, none while the page is busy: the page says `said` of it, or whatever refuses it is the
+   * alert. It answers what the write's answer means, and null where nothing was written.
+   */
+  async function writeAtOnce(save: () => Promise<Outcome>, said: string): Promise<Outcome | null> {
     if (busy.value) {
-      return
+      return null
     }
 
     const from = flow?.()
     const outcome = await write(save)
 
     if (flow?.() !== from) {
-      return
+      return outcome
     }
 
     if (outcome.done) {
@@ -93,6 +96,8 @@ export function useTimeChanges({ timesOf, reread, say, ask, called = (_, name) =
     } else {
       alert.value = outcome.alert
     }
+
+    return outcome
   }
 
   /**

@@ -6,12 +6,18 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
-A queued run that loses its job to a rollback now ends at once and says why, and your checks of a flow's cases no longer keep the flow's runs waiting while they are called.
+A new page of the dashboard, Triggers, lists every trigger at a record or an event, with its mode, its last run and its runs of the last 24 hours. A queued run that loses its job to a rollback now ends at once and says why, and your checks of a flow's cases no longer keep the flow's runs waiting while they are called.
 
-After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. There is no migration.
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. If you cache your routes, run `php artisan route:cache` again too. There is no migration.
+
+### Added
+
+- The dashboard's Triggers page, after Schedules in the head, lists every flow whose active version starts at a record or an event. Each row says what the trigger listens to and its mode, the last run it asked for, and how many runs it started and how many were refused in the last 24 hours. One whom `triggerPlexus` allows turns a trigger on or off there, or sets it to watch, as on the flow's page. The page reads the list again every minute. See [The Triggers page](docs/guides/dashboard.md#the-triggers-page).
+- `GET api/triggers` answers the page's list in one read, behind `viewPlexus`. It writes nothing.
 
 ### Changed
 
+- The dashboard's head folds its nine sections behind "Menu" in a window under 1000 px. It used to fold them under 768 px. The sections get their wider room from 1280 px, where they got it from 1024 px.
 - On a queue connection with `after_commit`, a run asked for inside transactions on several database connections starts after the last of them commits. It used to start once the innermost one had committed. See [Running a flow in the background](docs/guides/background-runs.md#running-a-flow-in-the-background).
 - When the dashboard saves a case, when an evaluation is started there or ends, and when a version is activated, your checks (`Plexus::check()`) are no longer called inside a transaction of Plexus's own. So an event marked `ShouldDispatchAfterCommit` that a check raises there, or a start that it puts off with `DB::afterCommit()`, comes while the check is called and starts nothing. It used to come at the commit and could start a real run. See [Playing an evaluation](docs/guides/evaluating.md#playing-an-evaluation) for when the checks are still called inside one.
 - A run that a rollback closes (see "Fixed") calls your listener of `RunEnded` while the rollback is under way. A record that the listener then saves on the connection that rolled back starts the flows that listen to it, as any save does. What the listener puts off with `DB::afterCommit()` is done at once when no other transaction is open.
@@ -24,6 +30,7 @@ After updating, run `php artisan plexus:install` to copy the dashboard's new fil
 - Plexus held the row of the flow or of its version while it called the checks of the flow's cases, so a check that calls a model could make a chat or an event of that flow wait for seconds. The checks are now called before any of these rows is held: when a case is saved in the dashboard, when an evaluation is started there or ends, and when a version is activated. Inside a transaction of your own an activation still calls them while it holds the version's row, and it holds the flow's row as well, from its start until that transaction ends. See [The gate](docs/guides/evaluating.md#the-gate).
 - On MariaDB and MySQL, an event that a trigger records, or keeps until its window ends, could meet an activation of the same flow in a deadlock. The event now takes its rows in the order the activation does, so one waits for the other. On PostgreSQL, an import and an activation inside a transaction of your own could meet such an event in a deadlock. They now take the flow's row first and hold it until your transaction ends.
 - The dashboard was sent every value whole of the events that a watching trigger recorded, so a record with a long text made the answers for the flow's page and the canvas large. A value longer than 255 characters is now cut there and ends with `…`, and the page says so under the event. In the API each such event has the new key `cut`, and a list or an object whose JSON is longer than that comes as a text. The stored event and a run's input keep every value whole. See "What a watching trigger recorded" in [The dashboard](docs/guides/dashboard.md).
+- On MySQL, the Schedules page and a flow's page no longer read every stored run to find the last run of each time. The Schedules page did so for each flow with times, every minute while it was open. MariaDB did the same where a schedule had started many of the runs. The pages show what they showed.
 
 ## [0.5.1] - 2026-12-14
 

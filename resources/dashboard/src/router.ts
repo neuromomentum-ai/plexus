@@ -28,6 +28,7 @@ import SettingsHistory from './pages/SettingsHistory.vue'
 import Skill from './pages/Skill.vue'
 import SkillForm from './pages/SkillForm.vue'
 import Skills from './pages/Skills.vue'
+import Triggers from './pages/Triggers.vue'
 import Versions from './pages/Versions.vue'
 
 export const router = createRouter({
@@ -55,6 +56,7 @@ export const router = createRouter({
     { path: '/runs', name: 'runs', component: Runs },
     { path: '/runs/:id', name: 'run', component: Run, props: true },
     { path: '/schedules', name: 'schedules', component: Schedules },
+    { path: '/triggers', name: 'triggers', component: Triggers },
     { path: '/evaluations', name: 'evaluations', component: Evaluations },
     // One component for both: choosing another play leaves the evaluation as it is, so it is not read again.
     { path: '/evaluations/:id', name: 'evaluation', component: Evaluation, props: true },

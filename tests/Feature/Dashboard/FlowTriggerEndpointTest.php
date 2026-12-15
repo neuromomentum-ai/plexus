@@ -150,7 +150,7 @@ class FlowTriggerEndpointTest extends TestCase
         }
     }
 
-    public function test_one_statement_reads_every_entrys_last_run_and_one_the_tokens(): void
+    public function test_two_statements_read_every_entrys_last_run_and_one_the_tokens(): void
     {
         $this->scheduled([]);
         $none = $this->statements();
@@ -170,9 +170,28 @@ class FlowTriggerEndpointTest extends TestCase
         }
         $tokened = $this->statements();
 
-        $this->assertSame($this->named($none, 'plexus_runs') + 1, $this->named($one, 'plexus_runs'));
+        $this->assertSame($this->named($none, 'plexus_runs') + 2, $this->named($one, 'plexus_runs'));
         $this->assertSame($this->named($one, 'plexus_runs'), $this->named($five, 'plexus_runs'));
         $this->assertSame([1, 1], [$this->named($none, 'plexus_hook_tokens'), $this->named($tokened, 'plexus_hook_tokens')]);
+    }
+
+    // Fails without: the ids asked for first, in an index alone; MySQL reads every run for `id in (select max(id) ...)`
+    public function test_the_last_runs_are_read_by_ids_that_a_statement_of_their_own_finds_by_the_caller_alone(): void
+    {
+        $this->scheduled([$this->entry('one'), $this->entry('two')]);
+        foreach (['one', 'two', 'two'] as $name) {
+            $last[$name] = $this->queued(['triggered_by' => 'schedule', 'caller' => "schedule:{$name}", 'status' => 'done'])->getKey();
+        }
+
+        $statements = $this->statements();
+        $of = fn (string $part) => array_values(array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_runs') && str_contains($sql, $part)));
+
+        $this->assertSame(array_values($last), array_column(array_column($this->trigger()['schedules'], 'last'), 'id'));
+        $this->assertCount(1, $of('max(id)'));
+        // A column that no index holds beside the caller would have each run of the times read.
+        $this->assertStringNotContainsString('triggered_by', $of('max(id)')[0]);
+        $this->assertCount(1, $of('called_model'));
+        $this->assertStringNotContainsString('max(id)', $of('called_model')[0]);
     }
 
     public function test_a_last_run_whose_caller_is_of_another_case_is_found_by_the_database_that_compares_so(): void
@@ -693,7 +712,7 @@ class FlowTriggerEndpointTest extends TestCase
         $statements = $this->statements();
 
         $this->assertSame(['2026-12-07T07:00:00+02:00', '2026-12-07T07:00:00+02:00', '2026-12-07T07:00:00+02:00'], array_column($this->trigger()['schedules'], 'missed'));
-        $this->assertSame(1, $this->named($statements, 'plexus_runs" where "id" in') + $this->named($statements, 'plexus_runs` where `id` in'));
+        $this->assertSame(1, $this->named($statements, 'max(id)'));
         $this->assertSame(1, count(array_filter($statements, fn (string $sql) => str_starts_with(strtolower($sql), 'select') && str_contains($sql, 'plexus_options') && ! str_contains($sql, 'exists'))));
     }
 

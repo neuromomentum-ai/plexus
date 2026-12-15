@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 // This file is not part of `make ui-e2e`: the project `docs-shots` of playwright.config.ts exists only when DOCS_SHOTS
 // is set, which `make docs-shots` does. It writes no row of the demo: the pages are only read. The front page's
 // banner.png is drawn by hand and not taken here. Two pictures, flows.png and evaluation.png, print the time the demo
-// was seeded, so they differ from one demo to the next: take all eight in one run, so that their times agree.
+// was seeded, so they differ from one demo to the next: take all nine in one run, so that their times agree.
 // Animations are disabled, and every picture waits for a heading or a line of its page, then for the network to be
 // idle, before it is taken. The pictures are re-taken by hand when the dashboard changes.
 // Relative on purpose: tsconfig has no node types, so no node:path here. Playwright resolves a relative `path` against the
@@ -102,6 +102,29 @@ test('schedules-page.png', async ({ page }) => {
   await expect(page.getByText('5 times in 4 flows: 2 on, 1 off, 2 asleep.', { exact: true })).toBeVisible()
   await page.waitForLoadState('networkidle')
   await page.screenshot({ path: `${DIR}/schedules-page.png`, animations: 'disabled', caret: 'hide' })
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+// The runs the demo's triggers asked for are as old as its seed, so the answer is given fixed ones and a fuller day; nothing
+// is written.
+test('triggers-page.png', async ({ page }) => {
+  const last = (id: number, at: string, cost: string) => ({ id, status: 'done', failure: null, expired: false, at, cost_usd: cost, called_model: true })
+  const shown: Record<string, { last: object; day: object }> = {
+    'paid-order-thanks': { last: last(5131, '2026-12-13T10:42:00+00:00', '0.003'), day: { started: 38, refused: 2 } },
+    'paid-thanks': { last: last(5120, '2026-12-13T09:15:00+00:00', '0.001'), day: { started: 12, refused: 0 } },
+  }
+
+  await page.route('**/plexus/api/triggers', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { flows: { slug: string }[] }
+    body.flows.forEach((flow) => Object.assign(flow, shown[flow.slug]))
+    await route.fulfill({ response: answer, json: body })
+  })
+  await page.goto('/plexus/triggers')
+  await expect(page.getByText('4 triggers: 2 on, 1 watching only, 1 off.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Run 5131', exact: true })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.screenshot({ path: `${DIR}/triggers-page.png`, animations: 'disabled', caret: 'hide' })
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 

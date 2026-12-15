@@ -624,6 +624,31 @@ class PendingFiringTest extends TestCase
         $this->assertSame(105, $this->watched($flow));
     }
 
+    // Fails without: waitingOf() grouping the firings that wait by their flow, in one statement for all the flows
+    public function test_waiting_of_counts_by_flow_in_one_statement(): void
+    {
+        $two = $this->listening(coalesce: 30);
+        $this->keep($two, $this->fired('1'));
+        $this->keep($two, $this->fired('2'));
+        $one = $this->listening(slug: 'one', coalesce: 30);
+        $this->keep($one, $this->fired('1'));
+        $none = $this->listening(mode: 'trial', slug: 'none', coalesce: 30);
+        $this->keep($none, $this->fired('1'));
+        Firing::query()->where('flow_id', $none->getKey())->update(['state' => 'trial']);
+        $unasked = $this->listening(slug: 'unasked', coalesce: 30);
+        $this->keep($unasked, $this->fired('1'));
+        $sent = 0;
+        DB::listen(function () use (&$sent) {
+            $sent++;
+        });
+
+        $waiting = Pending::waitingOf([$two->getKey(), $one->getKey(), $none->getKey()]);
+
+        ksort($waiting);
+        $this->assertSame([[$two->getKey() => 2, $one->getKey() => 1], 1], [$waiting, $sent]);
+        $this->assertSame([[], 1], [Pending::waitingOf([]), $sent]);
+    }
+
     // Fails without: the trigger's conditions asked before a firing is kept
     public function test_conditions_are_asked_before_a_firing_is_kept(): void
     {

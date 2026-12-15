@@ -100,13 +100,13 @@ test.afterEach(async ({ page }) => {
 })
 
 test.describe('the head', () => {
-  test('at 1280 px the eight sections share one row with the brand, Knowledge is marked on its pages, and the library leads to a base with focus on its heading', async ({ page }) => {
+  test('at 1280 px the nine sections share one row with the brand, Knowledge is marked on its pages, and the library leads to a base with focus on its heading', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await library(page)
 
-    await test.step('at 1280 px the eight sections share one row with the brand, and Knowledge is marked on its pages', async () => {
+    await test.step('at 1280 px the nine sections share one row with the brand, and Knowledge is marked on its pages', async () => {
       const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-      await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+      await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
       await expect(sections.filter({ hasText: 'Knowledge' })).toHaveAttribute('aria-current', 'page')
       await expect(sections.and(page.locator('[aria-current]'))).toHaveCount(1)
       const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus' }).boundingBox())!

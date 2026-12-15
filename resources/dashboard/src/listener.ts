@@ -44,7 +44,7 @@ export function windowWords(listener: FlowListener, met = ''): string | null {
 }
 
 /** Before the count of a trigger that gathers: events it counted apart may make one run. */
-const atMost = (listener: FlowListener): string => (windowOf(listener) === null ? '' : 'at most ')
+export const atMost = (listener: FlowListener): string => (windowOf(listener) === null ? '' : 'at most ')
 
 const OPERATOR_WORDS: Record<ListenerCondition['is'], string> = { changed: 'changed', equals: 'is', not_equals: 'is not', in: 'is one of' }
 

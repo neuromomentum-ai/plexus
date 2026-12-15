@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { atRest, menuOf, openSections, pressAndHold, sectionsOf } from './head'
+import { atRest, HEAD_FROM, menuOf, openSections, pressAndHold, sectionsOf } from './head'
 
-// Under 768 px the head is one row, whose "Menu" button unfolds the sections under it; from 768 px the sections stand in the
-// head and there is no button. Nothing here is saved.
+// Under `HEAD_FROM` the head is one row, whose "Menu" button unfolds the sections under it; from there the sections stand in
+// the head and there is no button. Nothing here is saved.
 
 const brandOf = (page: Page) => page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true })
 const headingOf = (page: Page) => page.getByRole('heading', { level: 1 })
@@ -29,17 +29,18 @@ async function oneRow(page: Page): Promise<void> {
   expect(head.y + head.height).toBeLessThan(60)
 }
 
-/** The wide head: every section in one row, and no button. */
+/** The wide head: the brand, every section and whatever stands beside them in one line, and no button. */
 async function allInOneRow(page: Page): Promise<void> {
   await expect(menuOf(page)).toBeHidden()
   await expect(sectionsOf(page).last()).toBeVisible()
-  const boxes = await boxesOf(page)
-  expect(boxes.length).toBeGreaterThan(1)
-  expect(new Set(boxes.map((box) => box.y)).size).toBe(1)
+  const links = await page.getByRole('banner').getByRole('link').all()
+  const middles = (await Promise.all(links.map(async (link) => (await link.boundingBox())!))).map((box) => box.y + box.height / 2)
+  expect(middles.length).toBeGreaterThan(9)
+  expect(Math.max(...middles) - Math.min(...middles), middles.join(', ')).toBeLessThanOrEqual(1)
   await expect(sectionsOf(page).last()).toHaveCSS('opacity', '1')
 }
 
-for (const width of [375, 767]) {
+for (const width of [375, 768, HEAD_FROM - 1]) {
   // Fails without: the button, its press area 44 px high, and the sections as a column under the head's one row.
   test(`at ${width} px the head is one row, whose button unfolds the sections one under another and folds them back`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 })
@@ -54,7 +55,7 @@ for (const width of [375, 767]) {
     await expect(sectionsOf(page).last()).toBeVisible()
     await atRest(page)
     const boxes = await boxesOf(page)
-    expect(boxes.length).toBeGreaterThan(1)
+    expect(boxes.length).toBe(9)
     for (const [at, box] of boxes.entries()) {
       expect(box.x).toBe(boxes[0]!.x)
       expect(box.y).toBeGreaterThanOrEqual(at === 0 ? button.y + button.height : boxes[at - 1]!.y + boxes[at - 1]!.height)
@@ -68,8 +69,8 @@ for (const width of [375, 767]) {
   })
 }
 
-for (const width of [768, 1280]) {
-  // Fails without: the button, the column, and the links that start out of sight kept to a window under 768 px.
+for (const width of [HEAD_FROM, 1280]) {
+  // Fails without: the button, the column, and the links that start out of sight kept to a window under the fold.
   test(`at ${width} px the sections stand in one row, with no button and the current one underlined`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 })
     await page.goto('/plexus/flows')
@@ -77,6 +78,69 @@ for (const width of [768, 1280]) {
     await expect(sectionsOf(page).and(page.locator('[aria-current=page]'))).toHaveCSS('box-shadow', accentAt('0px -2px'))
   })
 }
+
+// Fails without: the fold wide enough for the whole head, at the fold; the wider room between the sections kept for
+// 1280 px and up, at 1024 and 1040 px. At 1280 px it is a guard.
+for (const width of [HEAD_FROM, 1024, 1040, 1280]) {
+  test(`at ${width} px the head with a count of two digits and a way back is one line, beside a scrollbar too`, async ({ page }) => {
+    await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Back': 'Admin panel|/admin' })
+    await page.route('**/plexus/api/waits?kind=person', (route) =>
+      route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 12, can: { approve: true } } }),
+    )
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/plexus/flows')
+    const head = page.getByRole('banner')
+    await expect(head.getByRole('link', { name: '12 runs wait for a person', exact: true })).toBeVisible()
+    await expect(head.getByRole('link', { name: 'Admin panel', exact: true })).toBeVisible()
+    await allInOneRow(page)
+
+    // The browser of the suite hides its scrollbars: the page gives up the 17 px a wide one takes, in a window as wide as before.
+    await page.evaluate(() => void (document.documentElement.style.marginRight = '17px'))
+    expect((await head.boundingBox())!.width).toBe(width - 17)
+    await allInOneRow(page)
+  })
+}
+
+// Fails without: the wider room between the sections from 1280 px.
+test('at 1280 px the sections stand wider apart than at 1100 px', async ({ page }) => {
+  await page.goto('/plexus/flows')
+  /** From where the first section starts to where the second does. */
+  const apart = async (width: number): Promise<number> => {
+    await page.setViewportSize({ width, height: 812 })
+    await allInOneRow(page)
+    const [first, second] = await boxesOf(page)
+
+    return second!.x - first!.x
+  }
+  const narrower = await apart(1100)
+
+  expect(await apart(1280)).toBeGreaterThan(narrower)
+})
+
+// Fails without: the head folded at 800 px; of the canvas's own narrow width, 768 px, apart from the head's, a guard.
+test('at 800 px the canvas has the head folded over its list of types, its drawing and its panel', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.goto('/plexus/flows/editable/versions/1')
+  await expect(page.locator('.vue-flow__node')).toHaveCount(5)
+  await oneRow(page)
+
+  const drawing = page.getByRole('region', { name: 'The graph' }).locator('.vue-flow')
+  const types = page.getByRole('region', { name: 'Node types' })
+  const panel = page.getByRole('complementary')
+  await expect(types).toBeHidden()
+  await page.getByRole('button', { name: 'Add a node', exact: true }).click()
+  await expect(types).toBeVisible()
+  await page.locator('.vue-flow__node[data-id="answer"]').click()
+  await expect(panel.getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+  const [listed, drawn, chosen] = [(await types.boundingBox())!, (await drawing.boundingBox())!, (await panel.boundingBox())!]
+  expect(listed.y + listed.height).toBeLessThanOrEqual(drawn.y)
+  expect(drawn.y + drawn.height).toBeLessThanOrEqual(chosen.y)
+  expect(drawn.width).toBeGreaterThan(700)
+
+  await openSections(page)
+  await expect(sectionsOf(page)).toHaveCount(9)
+  expect((await drawing.boundingBox())!.width).toBe(drawn.width)
+})
 
 // Fails without: the one navigation laid out twice by the window's width alone, whatever the button was pressed to.
 test('a window widened with the menu open has the wide head whole, and the one row again when narrowed', async ({ page }) => {
@@ -100,17 +164,17 @@ test('a window widened with the menu open has the wide head whole, and the one r
 // Fails without: the focus handed on when the width hides what holds it, a section to the button and the button to the sections, with no scroll to it.
 test('a window that crosses the width leaves the focus in the head and the page where it was scrolled to', async ({ page }) => {
   const scrolled = () => page.evaluate(() => window.scrollY)
-  await page.setViewportSize({ width: 768, height: 400 })
+  await page.setViewportSize({ width: HEAD_FROM, height: 400 })
   await page.goto('/plexus/flows')
   await sectionsOf(page).nth(1).focus()
   // The page is as long as that once its flows are read.
   await expect.poll(() => page.evaluate(() => (window.scrollTo(0, 300), window.scrollY))).toBe(300)
 
-  await page.setViewportSize({ width: 767, height: 400 })
+  await page.setViewportSize({ width: HEAD_FROM - 1, height: 400 })
   await expect(menuOf(page)).toBeFocused()
   expect(await scrolled()).toBeGreaterThan(200)
 
-  await page.setViewportSize({ width: 768, height: 400 })
+  await page.setViewportSize({ width: HEAD_FROM, height: 400 })
   await expect(sectionsOf(page).first()).toBeFocused()
   expect(await scrolled()).toBeGreaterThan(200)
 })

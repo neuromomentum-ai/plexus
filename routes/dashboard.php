@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Http\Controllers\SettingsController;
 use NeuroMomentum\Plexus\Http\Controllers\ShellController;
 use NeuroMomentum\Plexus\Http\Controllers\SkillsController;
 use NeuroMomentum\Plexus\Http\Controllers\ThreadsController;
+use NeuroMomentum\Plexus\Http\Controllers\TriggersController;
 use NeuroMomentum\Plexus\Http\Controllers\VersionsController;
 use NeuroMomentum\Plexus\Http\Controllers\WaitsController;
 
@@ -91,6 +92,9 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     // Every flow's times, when the scheduler last ran and what keeps the times from running; every reader may read
     // them, and its `can` says who may set them.
     Route::get('api/schedules', [SchedulesController::class, 'index'])->name('plexus.api.schedules');
+    // Every flow that starts at a record or an event, with its listener, its last run and its day; every reader may read
+    // them, and its `can` says who may set a trigger.
+    Route::get('api/triggers', [TriggersController::class, 'index'])->name('plexus.api.triggers');
     // Says a typed time in words with its next three times, or what is wrong with it; writes nothing.
     Route::post('api/schedules/check', [SchedulesController::class, 'check'])
         ->middleware('plexus.can:triggerPlexus')

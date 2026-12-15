@@ -196,6 +196,12 @@ test('Schedules', async ({ page }) => {
   await scan(page)
 })
 
+test('Triggers', async ({ page }) => {
+  await page.goto('/plexus/triggers')
+  await expect(page.getByText(/^4 triggers: /)).toBeVisible()
+  await scan(page)
+})
+
 test('Components', async ({ page }) => {
   await page.goto('/plexus/components')
   await expect(page.getByRole('heading', { name: 'Node types' })).toBeVisible()
@@ -571,6 +577,12 @@ test.describe('at the width of a phone', () => {
   test('Schedules', async ({ page }) => {
     await page.goto('/plexus/schedules')
     await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+    await scan(page)
+  })
+
+  test('Triggers', async ({ page }) => {
+    await page.goto('/plexus/triggers')
+    await expect(page.getByText(/^4 triggers: /)).toBeVisible()
     await scan(page)
   })
 

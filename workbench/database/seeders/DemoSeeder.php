@@ -399,10 +399,11 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * Three flows for e2e/listener.spec.ts and e2e/listener-setting.spec.ts, none with a model. `order-follow-up` was
-     * never turned on: it watches `orders`, has counted 4,012 events and keeps the newest hundred. `paid-thanks` is on
-     * for `order-paid`, with two done runs and one refused because its chain would be too deep. `paid-order-thanks` is
-     * on for an order that comes to be paid, with two done runs and two firings whose time is an hour ahead.
+     * Four flows for e2e/triggers-page.spec.ts, e2e/listener.spec.ts and e2e/listener-setting.spec.ts, none with a model.
+     * `order-follow-up` was never turned on: it watches `orders`, has counted 4,012 events and keeps the newest hundred.
+     * `paid-thanks` is on for `order-paid`, with two done runs and one refused because its chain would be too deep.
+     * `paid-order-thanks` is on for an order that comes to be paid, with four done runs, one refused for the rate and two
+     * firings whose time is an hour ahead. `order-archive` is off.
      */
     private function listened(Plexus $plexus, Connection $db): void
     {
@@ -508,6 +509,21 @@ class DemoSeeder extends Seeder
                 'state' => Firing::PENDING, 'due_at' => now('UTC')->addHour(), 'pending_key' => Pending::key($flow, $fired->subject),
             ])->save();
         }
+
+        // Costs no engine would write for a flow that calls no model; the Triggers page shows the last of these runs.
+        $thanked = fn (int $order, float $total, string $cost) => $this->container->make(Interpreter::class)
+            ->run($gathering, $paid($order, $total)->input, trigger: StartedBy::RECORD, attributes: ['caller' => $trigger->caller(), 'queued_at' => now()])
+            ->update(['cost_usd' => $cost]);
+        $thanked(4714, 64, '0.002000');
+        // The day's refused run. This flow has no fence of its own, so its page shows none the rate was refused by.
+        $refusal = new Refusal('rate', '');
+        $this->container->make(QueuedRuns::class)->refuse($flow, $gathering, $paid(4715, 12.5)->input, StartedBy::RECORD, $trigger->caller(), null, $trigger->refusedKey($refusal), $refusal);
+        $thanked(4716, 310, '0.003000');
+
+        $archiving = $active('order-archive', 'Order archive', 'Writes a line about each order that is deleted.',
+            ['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['deleted']]],
+            'archive', 'Order {{ input.key }} is deleted.');
+        Mode::set(Flow::findOrFail($archiving->flow_id), Trigger::of($archiving), Mode::OFF);
     }
 
     /**

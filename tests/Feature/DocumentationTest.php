@@ -787,6 +787,15 @@ class DocumentationTest extends TestCase
         }
     }
 
+    // Fails without: the guide's sentence that every trigger is listed on the dashboard's Triggers page, with its link
+    public function test_the_triggers_guide_names_the_page()
+    {
+        $watches = $this->between('### A new trigger only watches', "\n### ", 'docs/guides/triggers.md');
+
+        $this->assertStringContainsString("Every trigger is listed on the dashboard's Triggers page", $watches);
+        $this->assertStringContainsString('(see [The Triggers page](dashboard.md#the-triggers-page))', $watches);
+    }
+
     // Fails without: each section saying that a new trigger only watches, with the way to the guide
     public function test_the_trigger_sections_say_that_a_new_trigger_only_watches()
     {
@@ -4331,26 +4340,34 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("'plexus:waits-table'", file_get_contents(__DIR__.'/../../src/Models/Wait.php'));
 
         // The overview and the head name the page, and the stores count it under its gate.
-        $this->assertStringContainsString('eight sections, Flows, Runs, Schedules, Evaluations, Skills, Knowledge, Components and Settings', $dashboard);
+        $this->assertStringContainsString('nine sections, Flows, Runs, Schedules, Triggers, Evaluations, Skills, Knowledge, Components and Settings', $dashboard);
         $this->assertStringContainsString('- **Settings**', $dashboard);
         $this->assertStringContainsString('(`configurePlexus`, see [Settings](settings.md))', $dashboard);
         $this->assertDoesNotMatchRegularExpression('/\b(six|seven) sections/', $this->documentation());
+        $this->assertStringNotContainsString('eight sections', $dashboard);
         $this->assertStringContainsString("{ to: '/settings', label: 'Settings' }", file_get_contents(__DIR__.'/../../resources/dashboard/src/App.vue'));
     }
 
-    // Fails without: the guide's sentences on the head's menu under 768 px, in place of the sections beneath the brand.
-    public function test_the_guide_says_the_head_is_one_row_with_a_menu_button_under_768_px()
+    // Fails without: the guide's sentences on the head's menu, each with the width the stylesheet folds the head under.
+    public function test_the_guide_says_the_head_is_one_row_with_a_menu_button_under_its_fold()
     {
         $guide = $this->page('docs/guides/dashboard.md');
+        $styles = file_get_contents(__DIR__.'/../../resources/dashboard/src/styles.css');
+        $this->assertSame(1, preg_match('/^  --breakpoint-head: ([\d.]+)rem;/m', $styles, $head));
+        $fold = ((float) $head[1] * 16).' px';
 
         foreach ([
-            'Under 768 px the head is one row with the brand, that count and the "Menu" button.',
+            "Components and Settings (from {$fold} they stand beside the brand; under {$fold} a \"Menu\" button opens them)",
+            "Under {$fold} the head is one row with the brand, that count and the \"Menu\" button.",
             'The button opens the sections under the head, with the count beside Runs, and closes them again.',
             'Escape closes them too while the focus is in the head.',
-            'under 768 px the last row of the open menu',
+            "Components, Settings; under {$fold} a \"Menu\" button opens them)",
+            "under {$fold} the last row of the open menu",
         ] as $words) {
             $this->assertStringContainsString($words, $guide);
         }
+
+        $this->assertDoesNotMatchRegularExpression('/(head|brand|menu)[^.]*768 px|768 px[^.]*(head|brand|menu)/i', $guide);
 
         $this->assertStringNotContainsString('three to a row', $guide);
         $this->assertStringNotContainsString('beside the brand at the width of a phone', $guide);
@@ -6610,10 +6627,10 @@ class DocumentationTest extends TestCase
         // Fails without: the section in the head's list, in the place App.vue gives it, and the page in the list of the pages.
         preg_match_all("/\{ to: '[^']+', label: '([^']+)' \}/", file_get_contents($sources.'App.vue'), $sections);
         $named = $sections[1];
-        $this->assertCount(8, $named);
+        $this->assertCount(9, $named);
         $last = array_pop($named);
-        $this->assertStringContainsString('eight sections, '.implode(', ', $named)." and {$last}", $dashboard);
-        $this->assertStringContainsString('its eight sections ('.implode(', ', $sections[1]).';', $dashboard);
+        $this->assertStringContainsString('nine sections, '.implode(', ', $named)." and {$last}", $dashboard);
+        $this->assertStringContainsString('its nine sections ('.implode(', ', $sections[1]).';', $dashboard);
         $this->assertStringContainsString('(see [The Schedules page](#the-schedules-page))', $this->between('- **Schedules** ', "\n", 'docs/guides/dashboard.md'));
 
         $part = $this->between('### The Schedules page', "\n### ", 'docs/guides/dashboard.md');
@@ -6717,6 +6734,94 @@ class DocumentationTest extends TestCase
         }
         $this->assertSame(['trigger'], array_keys($read['can']));
         $this->assertStringContainsString('`can.trigger`', $part);
+    }
+
+    // Fails without: the guide's part of the Triggers page, its sentences as the page's source writes them
+    public function test_the_dashboard_page_has_a_part_of_the_triggers_page()
+    {
+        $dashboard = $this->page('docs/guides/dashboard.md');
+        $sources = __DIR__.'/../../resources/dashboard/src/';
+        $words = file_get_contents($sources.'triggers/page.ts');
+
+        // Fails without: the page in the list of the pages, after Schedules, and its part after the Schedules page's.
+        $this->assertStringContainsString("\n- **Triggers** ", $this->between('- **Schedules** ', '- **Evaluations** ', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('(see [The Triggers page](#the-triggers-page))', $this->between('- **Triggers** ', "\n", 'docs/guides/dashboard.md'));
+        $this->assertGreaterThan(strpos($dashboard, '### The Schedules page'), strpos($dashboard, '### The Triggers page'));
+        $part = $this->between('### The Triggers page', "\n### ", 'docs/guides/dashboard.md');
+
+        // Fails without: the picture of the page under its heading, taken by the spec of the pictures.
+        $this->assertStringContainsString('](../images/triggers-page.png)', $part);
+        // The Laravel 12 copy of the suite holds no browser specs, so the spec is read only where the directory is.
+        if (is_dir(__DIR__.'/../../resources/dashboard/e2e')) {
+            $this->assertStringContainsString("test('triggers-page.png'", file_get_contents(__DIR__.'/../../resources/dashboard/e2e/docs-shots.spec.ts'));
+        }
+
+        // Fails without: the section's place in the head, and the width under which the head's menu holds it.
+        $this->assertSame(1, preg_match('/^  --breakpoint-head: ([\d.]+)rem;/m', file_get_contents($sources.'styles.css'), $head));
+        $this->assertStringContainsString('"Triggers", after Schedules in the head,', $part);
+        $this->assertStringContainsString('Under '.((float) $head[1] * 16).' px it is in the menu that "Menu" opens.', $part);
+
+        // Fails without: the three drawings by the list's own width.
+        $list = file_get_contents($sources.'components/TriggersOfFlows.vue');
+        foreach (['narrower than 1100 px' => '@min-[1100px]/triggers:flex', 'narrower than 900 px' => '@min-[900px]/triggers:block', 'from 640 px' => '@min-[640px]/triggers:grid-cols-2'] as $said => $drawn) {
+            $this->assertStringContainsString($said, $part);
+            $this->assertStringContainsString($drawn, $list);
+        }
+
+        // Fails without: the guide's words for the hour of a last run with UTC after it, and for its cost on a line of its own.
+        $this->assertStringContainsString('`13 Dec, 10:42 UTC`', $part);
+        $this->assertStringContainsString('Where it has a cost, the cost stands on a line of its own under them, `0.00300 USD`.', $part);
+
+        // Fails without: the names a screen reader hears, the question only Turn on asks, and what a save says.
+        foreach ([
+            'on: `Turn on the trigger of ${name}`' => '"Turn on the trigger of Paid thanks"',
+            'off: `Turn off the trigger of ${name}`' => '"Turn off the trigger of Paid thanks"',
+            'trial: `Have the trigger of ${name} watch only`' => '"Have the trigger of Paid thanks watch only"',
+            '`Actions for the trigger of ${name}`' => '"Actions for the trigger of Paid thanks"',
+            "asks: button.mode === 'on'" => 'Only "Turn on" asks first',
+            'heading: `Turn the trigger of ${flow.name} on?`' => '`Turn the trigger of Paid thanks on?`',
+            '`The trigger of ${name} is on.`' => '`The trigger of Paid thanks is on.`',
+            '`The trigger of ${name} is off.`' => '`The trigger of Paid thanks is off.`',
+            '`The trigger of ${name} watches only.`' => '`The trigger of Paid thanks watches only.`',
+        ] as $source => $said) {
+            $this->assertStringContainsString($source, $words);
+            $this->assertStringContainsString($said, $part);
+        }
+
+        // Fails without: what is counted, the note under the list, and the reader's line with its command.
+        $this->assertSame(1, preg_match('/export const NOTE =\s+"([^"]+)"/', $words, $note));
+        $this->assertStringContainsString("`{$note[1]}`", $part);
+        $this->assertStringContainsString('is in neither count and is never the last run.', $part);
+        $this->assertStringContainsString("before: \"A trigger is turned on by someone who may set a flow's times, or with \", code: 'php artisan plexus:settings {flow} --trigger=on', after: '.'", $words);
+        $this->assertStringContainsString("`A trigger is turned on by someone who may set a flow's times, or with php artisan plexus:settings {flow} --trigger=on.`", $part);
+
+        // Fails without: when the page reads, at the Schedules page's minute.
+        $this->assertStringContainsString("import { REREAD_MS } from '../schedules/page'", file_get_contents($sources.'pages/Triggers.vue'));
+        $this->assertSame(1, preg_match('/export const REREAD_MS = ([\d_]+)\b/', file_get_contents($sources.'schedules/page.ts'), $every));
+        $minutes = (int) str_replace('_', '', $every[1]) / 60_000;
+        $this->assertStringContainsString($minutes === 1 ? 'once a minute' : "every {$minutes} minutes", $part);
+    }
+
+    // Fails without: the route and each key of its answer, a row's, a last run's and a day's, as the server writes them
+    public function test_the_dashboard_page_says_what_the_read_of_every_trigger_answers()
+    {
+        Gate::define('viewPlexus', fn ($user = null) => true);
+        $flow = $this->listening();
+        $this->queued(['flow_id' => $flow->getKey(), 'version_id' => $flow->active_version_id, 'triggered_by' => 'record', 'status' => 'done']);
+        $read = $this->getJson('/plexus/api/triggers')->assertOk()->json();
+        $part = strstr($this->between('### The Triggers page', "\n### ", 'docs/guides/dashboard.md'), '**The read.**');
+        $this->assertNotFalse($part);
+
+        $this->assertStringContainsString('`GET api/triggers`', $part);
+        $row = $read['flows'][0];
+        foreach ([$read, $read['registered'], $row, $row['last'], $row['day']] as $keyed) {
+            $this->assertStringContainsString('`{'.implode(', ', array_keys($keyed)).'}`', $part);
+        }
+        $this->assertSame(['trigger'], array_keys($read['can']));
+        $this->assertStringContainsString('`can.trigger`', $part);
+        // Fails without: the listener of a row said to be the flow's own, with nothing of what was recorded.
+        $this->assertSame([[], 0, false], [$row['listener']['firings'], $row['listener']['kept'], $row['listener']['more']]);
+        $this->assertStringContainsString('`firings` is empty, `kept` is 0 and `more` is false', $part);
     }
 
     public function test_the_dashboard_page_says_that_the_form_of_a_time_saves_from_what_the_page_had_when_it_opened()
@@ -7149,13 +7254,32 @@ class DocumentationTest extends TestCase
         }
     }
 
+    // Fails without: the changelog's lines on the Triggers page, its read, the head's fold and its widths, what to run
+    public function test_the_changelog_says_what_v052_adds()
+    {
+        // From the first version's heading, so the part holds when a release names it.
+        $parts = preg_split('/(?=\n### )/', $this->between("\n## [", "\n## [0.5.1]", 'CHANGELOG.md'));
+        $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
+        $this->assertSame(1, preg_match('/^  --breakpoint-head: ([\d.]+)rem;/m', file_get_contents(__DIR__.'/../../resources/dashboard/src/styles.css'), $head));
+        $said = [
+            "\n## [" => ['Triggers', 'There is no migration.', '`php artisan plexus:install`', '`php artisan route:cache`'],
+            "\n### Added\n" => ['Triggers page', '`GET api/triggers`', '`viewPlexus`', '`triggerPlexus`', '(docs/guides/dashboard.md#the-triggers-page)'],
+            "\n### Changed\n" => ['"Menu"', 'under '.((float) $head[1] * 16).' px', 'under 768 px'],
+        ];
+        foreach ($said as $heading => $words) {
+            foreach ($words as $one) {
+                $this->assertStringContainsString($one, $part($heading));
+            }
+        }
+    }
+
     // Fails without: the changelog's lines on the job's waiting and its closed run, the checks and the rows, the deadlock and the cut values, and what to run
     public function test_the_changelog_says_what_the_four_mends_change()
     {
-        $parts = preg_split('/(?=\n### )/', $this->between('## [Unreleased]', "\n## [0.5.1]", 'CHANGELOG.md'));
+        $parts = preg_split('/(?=\n### )/', $this->between("\n## [", "\n## [0.5.1]", 'CHANGELOG.md'));
         $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
         $said = [
-            '## [Unreleased]' => ['There is no migration.', '`php artisan plexus:install`', '`php artisan queue:restart`'],
+            "\n## [" => ['There is no migration.', '`php artisan plexus:install`', '`php artisan queue:restart`'],
             "\n### Changed\n" => ['`after_commit`', 'after the last of them commits', '`ShouldDispatchAfterCommit`', 'starts nothing', 'your listener of `RunEnded`'],
             "\n### Fixed\n" => ['`'.Run::ROLLED_BACK.'`', 'with the failure `'.RunFailure::QUEUE.'`', 'before any of these rows is held', 'deadlock', 'longer than '.Lengths::LINE.' characters', '`cut`'],
         ];
@@ -7203,5 +7327,12 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('`'.Mode::FIXED.'`', $row[1]);
         $this->assertStringContainsString('for an event it is only the version given to `Plexus::event()`', $row[1]);
         $this->assertStringContainsString('The file replaces every setting, the trigger\'s mode among them, so a file written before the trigger was turned on returns it to watching.', $row[1]);
+    }
+
+    // Fails without: the changelog's line on the pages that read every stored run for the last run of each time
+    public function test_the_changelog_says_the_schedules_page_no_longer_reads_every_run()
+    {
+        // The whole page, since a release moves the line from Unreleased under its own heading.
+        $this->assertStringContainsString("On MySQL, the Schedules page and a flow's page no longer read every stored run to find the last run of each time.", $this->page('CHANGELOG.md'));
     }
 }

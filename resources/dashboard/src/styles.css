@@ -44,6 +44,10 @@
   --spacing-gutter: clamp(16px, 2.5vw, 40px);
   --container-frame: 1760px;
 
+  /* The window from which the head's sections stand in one line (head:); narrower, "Menu" folds them (max-head:). In rem, as
+     Tailwind's own breakpoints: it sorts those of two units wrongly. */
+  --breakpoint-head: 62.5rem;
+
   --font-sans: 'Instrument Sans Variable', 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 }
@@ -122,10 +126,10 @@
   }
 }
 
-/* The motion of the head's menu, in a window under 768 px and for a reader who has not asked for less of it: the panel grows
+/* The motion of the head's menu, under its fold and for a reader who has not asked for less of it: the panel grows
    to its rows' height while each row (`--row` is its place) comes in 22 ms after the one above; closing, they go together. */
 @layer components {
-  @variant max-md {
+  @variant max-head {
     @variant motion-safe {
       .head-menu .head-panel {
         transition: grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1);

@@ -3,11 +3,11 @@ import { changed as answered, ranAgo } from './scheduler'
 import { fits } from './tables'
 
 // The trigger of a flow that starts at a record or at a Laravel event, as it is read: the box on the flow's page, the
-// canvas, the list of runs and the page of a refused run. They read the demo's three flows of workbench/database/seeders/
-// DemoSeeder.php, listened(): `order-follow-up`, whose trigger only watches the record `orders` and has kept the newest
-// 100 of the 4,012 firings it counted; `paid-thanks`, which is on for the event `order-paid` and has two done runs and
-// one refused; and `paid-order-thanks`, which is on for an order that comes to be paid, makes one run of an order's
-// events within 30 seconds, and has two done runs and two that wait. What the demo has no row for (fields the
+// canvas, the list of runs and the page of a refused run. They read three flows of listened() in workbench/database/
+// seeders/DemoSeeder.php: `order-follow-up`, whose trigger only watches the record `orders` and has kept the newest 100
+// of the 4,012 firings it counted; `paid-thanks`, which is on for the event `order-paid` and has two done runs and one
+// refused; and `paid-order-thanks`, which is on for an order that comes to be paid, makes one run of an order's events
+// within 30 seconds, and has four done runs, one refused and two that wait. What the demo has no row for (fields the
 // application changed, a value of 5,000 characters, a scheduler that runs) is the real answer changed, never the HTML.
 // It writes nothing: listener-setting.spec.ts sets the mode, on a demo of its own.
 
@@ -305,11 +305,11 @@ test("an event's runs and a record's are found by who triggered them, and the re
   await expect(page.getByText(/by the event order-paid/)).toBeVisible()
 
   await page.goto('/plexus/runs?triggered_by=record')
-  await expect(rows).toHaveCount(2)
-  for (const at of [0, 1]) {
-    await expect(rows.nth(at).getByText('Paid order, thanks', { exact: false })).toBeVisible()
-    await expect(rows.nth(at).getByText('Done', { exact: true })).toBeVisible()
-    await expect(rows.nth(at).getByRole('cell', { name: 'record', exact: true })).toBeVisible()
+  await expect(rows).toHaveCount(5)
+  for (const [words, found] of [['Done', 4], ['Refused', 1]] as const) {
+    const those = rows.filter({ has: page.getByText(words, { exact: true }) })
+      .filter({ has: page.getByRole('cell', { name: 'record', exact: true }) }).filter({ hasText: 'Paid order, thanks' })
+    await expect(those).toHaveCount(found)
   }
 })
 

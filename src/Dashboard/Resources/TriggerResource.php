@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Route;
@@ -26,7 +27,7 @@ use NeuroMomentum\Plexus\Triggers\Mode;
 /**
  * How a flow is started, as the dashboard reads it: what its active version starts at, its schedules, its hook's
  * address and tokens (never a token's hash), what of it sleeps, and its listening trigger. A read: nothing is closed,
- * expired or marked used. Two statements at most run, one settings read for missed(), and those of ListenerResource.
+ * expired or marked used. Five statements at most run, one settings read for missed(), and those of ListenerResource.
  */
 final class TriggerResource
 {
@@ -271,8 +272,9 @@ final class TriggerResource
     }
 
     /**
-     * Each entry's last run, by its name lowered, in one statement: the greatest id per caller among the flow's
-     * scheduled runs of the entries' callers.
+     * Each entry's last run, by its name lowered: the greatest id of each caller, which MariaDB and MySQL find in an
+     * index alone, then the runs of those ids (MySQL reads every run for `id in (select max(id) ...)`). Where a
+     * caller's newest run is not a schedule's, the schedule's own are asked for, which may read every run.
      *
      * @param  list<array{name: string, cron: string, timezone: string, on: bool, input: mixed}>  $entries
      * @param  array<string, \DateTimeInterface>  $since  filled with each last run's time, by the same name lowered
@@ -285,13 +287,12 @@ final class TriggerResource
         }
 
         $callers = array_map(fn (array $entry) => Schedules::caller($entry['name']), $entries);
-        $rows = Run::query()
-            ->whereIn('id', Run::query()
-                ->where('flow_id', $flow->getKey())->where('triggered_by', StartedBy::SCHEDULE)->whereIn('caller', $callers)
-                ->groupBy('caller')->selectRaw('max(id)'))
-            ->select(['id', 'status', 'failure', 'caller', 'queued_at', 'started_at', 'cost_usd'])
-            ->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')])
-            ->get();
+        $newest = fn (Builder $runs): Collection => self::runsOf($runs->where('flow_id', $flow->getKey())->whereIn('caller', $callers)
+            ->groupBy('caller')->selectRaw('max(id) as newest')->pluck('newest')->all());
+        $rows = $newest(Run::query());
+        if ($rows->contains(fn (Run $run) => $run->triggered_by !== StartedBy::SCHEDULE)) {
+            $rows = $newest(Run::query()->where('triggered_by', StartedBy::SCHEDULE));
+        }
 
         $zones = [];
         foreach ($entries as $entry) {
@@ -306,24 +307,50 @@ final class TriggerResource
             if (isset($last[$name]) && $last[$name]['id'] > $row->getKey()) {
                 continue;
             }
-            $at = $row->queued_at ?? $row->started_at;
+            $at = self::askedAt($row);
             if ($at === null) {
                 unset($since[$name]);
             } else {
                 $since[$name] = $at->toDateTimeImmutable();
             }
-            $last[$name] = [
-                'id' => $row->getKey(),
-                'status' => $row->status,
-                'failure' => $row->failure,
-                'expired' => RunResource::readsExpired($row),
-                'at' => $at === null ? null : $at->copy()->setTimezone($this->zone($zones[$caller] ?? 'UTC'))->format(self::FORMAT),
-                'cost_usd' => $row->cost_usd,
-                'called_model' => (bool) $row->getAttribute('called_model'),
-            ];
+            $last[$name] = self::lastRun($row, $this->zone($zones[$caller] ?? 'UTC'));
         }
 
         return $last;
+    }
+
+    /**
+     * The runs of these ids, read with what lastRun() says of one.
+     *
+     * @param  array<int, int>  $ids
+     * @return Collection<int, Run>
+     */
+    public static function runsOf(array $ids): Collection
+    {
+        return Run::query()
+            ->whereIn('id', $ids)
+            ->select(['id', 'triggered_by', 'status', 'failure', 'caller', 'queued_at', 'started_at', 'cost_usd'])
+            ->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')])
+            ->get();
+    }
+
+    /** @return array<string, mixed> a run of runsOf() as the last one of a time or of a trigger, its moment in $zone */
+    public static function lastRun(Run $run, \DateTimeZone $zone): array
+    {
+        return [
+            'id' => $run->getKey(),
+            'status' => $run->status,
+            'failure' => $run->failure,
+            'expired' => RunResource::readsExpired($run),
+            'at' => self::askedAt($run)?->copy()->setTimezone($zone)->format(self::FORMAT),
+            'cost_usd' => $run->cost_usd,
+            'called_model' => (bool) $run->getAttribute('called_model'),
+        ];
+    }
+
+    private static function askedAt(Run $run): ?CarbonInterface
+    {
+        return $run->queued_at ?? $run->started_at;
     }
 
     private function zone(string $name): \DateTimeZone

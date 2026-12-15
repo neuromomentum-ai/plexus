@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { atRest, menuOf, openSections, sectionsOf } from './head'
+import { atRest, HEAD_FROM, menuOf, openSections, sectionsOf } from './head'
 
 // The demo is seeded (workbench/database/seeders/DemoSeeder.php): its flow `decide` is listed on Flows.
 test('the dashboard opens on Flows, which lists the seeded flow', async ({ page }) => {
@@ -38,10 +38,10 @@ async function withBack(page: Page, back: { label: string; url: string }): Promi
 
 const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
-test('a host that names no way back gets none: the head holds the brand and the eight sections', async ({ page }) => {
+test('a host that names no way back gets none: the head holds the brand and the nine sections', async ({ page }) => {
   await page.goto('/plexus/flows')
   await expect(page.getByRole('heading', { name: 'Flows', level: 1 })).toBeVisible()
-  await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+  await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
 })
 
 test('the way back a host names is one link at the head\'s far end, after the sections, and leaves the dashboard', async ({ page }) => {
@@ -53,9 +53,9 @@ test('the way back a host names is one link at the head\'s far end, after the se
   const back = head.getByRole('link', { name: 'Admin panel', exact: true })
   await expect(back).toHaveCount(1)
   await expect(back).toHaveAttribute('href', '/admin')
-  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', 'Admin panel'])
+  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', 'Admin panel'])
   // It is no section of the dashboard, and stands at the far end of the head's row.
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveCount(8)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveCount(9)
   const last = (await head.getByRole('link', { name: 'Settings', exact: true }).boundingBox())!
   const at = (await back.boundingBox())!
   expect(at.x).toBeGreaterThan(last.x + last.width)
@@ -69,7 +69,7 @@ test('the way back a host names is one link at the head\'s far end, after the se
   await expect(page).toHaveURL(/\/admin$/)
 })
 
-// Fails without: the way back as the menu's last row under 768 px, its long label wrapped there.
+// Fails without: the way back as the menu's last row under the head's fold, its long label wrapped there.
 test('at the width of a phone the way back is the last row of the menu, and a long label and a long count scroll nothing sideways', async ({ page }) => {
   const label = 'Administration of the harbour office and its workshop'
   await withBack(page, { label, url: 'https://example.com/admin' })
@@ -147,13 +147,13 @@ test('at 640 px every link of the head is inside the window and reached by the k
 
 // Fails without: the wide head's links in the keyboard's reach, where the focus is not handed to the menu's button, and a long way back
 // that wraps in place of widening the head.
-test('at 768 px every link of the head is inside the window and reached by the keyboard, with a count and a long way back', async ({ page }) => {
+test(`at ${HEAD_FROM} px every link of the head is inside the window and reached by the keyboard, with a count and a long way back`, async ({ page }) => {
   const label = 'Administration of the harbour office and its workshop'
   await withBack(page, { label, url: '/admin' })
   await page.route('**/plexus/api/waits?kind=person', (route) =>
     route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 12, can: { approve: true } } }),
   )
-  await page.setViewportSize({ width: 768, height: 800 })
+  await page.setViewportSize({ width: HEAD_FROM, height: 800 })
   await page.goto('/plexus/skills')
   await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
   await expect(menuOf(page)).toBeHidden()
@@ -164,7 +164,7 @@ test('at 768 px every link of the head is inside the window and reached by the k
   for (const link of await head.getByRole('link').all()) {
     const box = (await link.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(0)
-    expect(box.x + box.width).toBeLessThanOrEqual(768)
+    expect(box.x + box.width).toBeLessThanOrEqual(HEAD_FROM)
     expect(box.height).toBeGreaterThanOrEqual(44)
   }
 
@@ -198,6 +198,7 @@ test('the section a page is under is marked: as the page on its own page, as the
     ['/plexus/runs', 'Runs', 'page'],
     [`/plexus/runs/${runs.runs[0]!.id}`, 'Runs', 'true'],
     ['/plexus/schedules', 'Schedules', 'page'],
+    ['/plexus/triggers', 'Triggers', 'page'],
     ['/plexus/evaluations', 'Evaluations', 'page'],
     ['/plexus/evaluations/1', 'Evaluations', 'true'],
     [`/plexus/evaluations/1/plays/${play}`, 'Evaluations', 'true'],

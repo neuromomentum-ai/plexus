@@ -18,7 +18,7 @@ use Workbench\App\DemoOrderPaid;
 use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\Database\Seeders\DemoSeeder;
 
-/** The demo's flows that start at a record and at an event: what resources/dashboard/e2e/listener.spec.ts and listener-setting.spec.ts stand on. */
+/** The demo's flows that start at a record and at an event: what listener.spec.ts, listener-setting.spec.ts and triggers-page.spec.ts of resources/dashboard/e2e stand on. */
 class DemoListenersTest extends TestCase
 {
     use RefreshDatabase;
@@ -120,13 +120,13 @@ class DemoListenersTest extends TestCase
         [$first, $deepest, $refused] = Run::query()->where('triggered_by', 'event')->orderBy('id')->get()->all();
 
         $this->assertSame(
-            [[5, $first->getKey()], ['event:order-paid', "event:order-paid:refused:chain:{$refused->queued_at->format('Y-m-d\TH:i')}", $deepest->getKey(), 6, $first->getKey()]],
+            [[5, $first->getKey()], ['event:order-paid', "event:order-paid:refused:chain:{$refused->queued_at->utc()->format('Y-m-d\TH:i')}", $deepest->getKey(), 6, $first->getKey()]],
             [[$deepest->origin_depth, $deepest->chain_run_id], [$refused->caller, $refused->request_key, $refused->origin_run_id, $refused->origin_depth, $refused->chain_run_id]],
         );
     }
 
-    // Fails without: the flow whose trigger has conditions and a window, on, its two done runs and its two firings an hour from their time, which is kept in UTC.
-    public function test_the_flow_with_conditions_and_a_window_has_two_done_runs_and_two_firings_that_wait(): void
+    // Fails without: the flow whose trigger has conditions and a window, on, its runs, the last of which cost money, and its two firings an hour from their time, which is kept in UTC.
+    public function test_the_flow_with_conditions_and_a_window_has_four_done_runs_one_refused_and_two_firings_that_wait(): void
     {
         $listener = $this->getJson('/plexus/api/flows/paid-order-thanks')->assertOk()->json('trigger.listener');
         $runs = $this->getJson('/plexus/api/runs?triggered_by=record')->assertOk()->json('runs');
@@ -135,7 +135,11 @@ class DemoListenersTest extends TestCase
             ['orders', ['created', 'updated'], 'on', [['field' => 'status', 'is' => 'changed', 'value' => null], ['field' => 'status', 'is' => 'equals', 'value' => 'paid']], ['seconds' => 30, 'subject' => true], 2],
             array_map(fn (string $key) => $listener[$key], ['source', 'events', 'mode', 'when', 'coalesce', 'pending']),
         );
-        $this->assertSame([['paid-order-thanks', 'done'], ['paid-order-thanks', 'done']], array_map(fn (array $run) => [$run['flow']['slug'], $run['status']], $runs));
+        $this->assertSame(['paid-order-thanks'], array_values(array_unique(array_column(array_column($runs, 'flow'), 'slug'))));
+        $this->assertSame(
+            [['done', null], ['refused', 'rate'], ['done', null], ['done', null], ['done', null]],
+            array_map(fn (array $run) => [$run['status'], $run['failure']], $runs),
+        );
 
         $this->assertSame(0, $this->app->make(Pending::class)->sweep()['started']);
         $flow = Flow::where('slug', 'paid-order-thanks')->sole();
@@ -149,7 +153,32 @@ class DemoListenersTest extends TestCase
         }
     }
 
-    // Fails without: the three flows seeded before `conversed` and `fenced`: the first run of the list, which other browser tests make into theirs, would be a refused one.
+    // Fails without: the four flows of the Triggers page: one off, and the runs of each within the day, the last of one with a cost.
+    public function test_the_triggers_page_lists_four_flows_with_their_last_runs_and_their_day(): void
+    {
+        $read = $this->getJson('/plexus/api/triggers')->assertOk()->json();
+
+        $this->assertNull($read['queue']);
+        $this->assertSame([
+            ['order-archive', ['deleted'], 'off', null, ['started' => 0, 'refused' => 0]],
+            ['order-follow-up', ['created', 'updated'], 'trial', null, ['started' => 0, 'refused' => 0]],
+            ['paid-order-thanks', ['created', 'updated'], 'on', ['done', null, '0.003000'], ['started' => 4, 'refused' => 1]],
+            ['paid-thanks', [], 'on', ['refused', 'chain', null], ['started' => 2, 'refused' => 1]],
+        ], array_map(fn (array $flow) => [
+            $flow['slug'], $flow['listener']['events'], $flow['listener']['mode'],
+            $flow['last'] === null ? null : [$flow['last']['status'], $flow['last']['failure'], $flow['last']['cost_usd']], $flow['day'],
+        ], $read['flows']));
+    }
+
+    // Fails without: a refusal for the rate stored as Firings::ask() stores one.
+    public function test_the_run_refused_for_the_rate_is_stored_as_a_firing_stores_it(): void
+    {
+        $refused = Run::query()->where('triggered_by', 'record')->where('status', 'refused')->sole();
+
+        $this->assertSame(['record:orders', "record:orders:refused:rate:{$refused->queued_at->utc()->format('Y-m-d\TH:i')}"], [$refused->caller, $refused->request_key]);
+    }
+
+    // Fails without: the four flows seeded before `conversed` and `fenced`: the first run of the list, which other browser tests make into theirs, would be a refused one.
     public function test_the_runs_listed_first_are_those_they_were(): void
     {
         $first = Run::query()->with('flow')->orderByDesc('id')->limit(6)->get()->map(fn (Run $run) => $run->flow->slug)->all();

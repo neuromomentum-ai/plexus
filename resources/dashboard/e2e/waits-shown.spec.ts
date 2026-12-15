@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { closeSections, menuOf, openSections, pressAndHold } from './head'
+import { closeSections, HEAD_FROM, menuOf, openSections, pressAndHold } from './head'
 
 // A run that waits, for a person or a time, and one that was stopped, on a run's page, and what waits in the head, the runs
 // list and a flow's card. The demo's seed (workbench/database/seeders/DemoSeeder.php) holds the flow `reviewed` and no run of
@@ -692,62 +692,63 @@ test('the head counts the runs that wait for a person and leads to them', async 
   await expect(page.getByText(/^Status: /)).toHaveCount(0)
 
   await sections(page).filter({ hasText: 'Flows' }).click()
-  await expect(sections(page)).toHaveCount(8)
+  await expect(sections(page)).toHaveCount(9)
 })
 
-// Fails without: the count in the head's row under 768 px, out of sight while the list's own is shown.
-test('under 768 px the count stands beside the button with the mark of a run that waits, and beside Runs in the open menu', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 })
-  await counted(page, () => 2)
-  await page.goto('/plexus/flows')
+for (const width of [375, HEAD_FROM - 1]) {
+  // Fails without: the count in the head's row under its fold, out of sight while the list's own is shown.
+  test(`at ${width} px the count stands beside the button with the mark of a run that waits, and beside Runs in the open menu`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 })
+    await counted(page, () => 2)
+    await page.goto('/plexus/flows')
 
-  const count = page.getByRole('banner').getByRole('link', { name: '2 runs wait for a person', exact: true })
-  const inList = sections(page).and(count)
-  await expect(count).toHaveText('2')
-  const at = (await count.boundingBox())!
-  const button = (await menuOf(page).boundingBox())!
-  expect(at.height).toBeGreaterThanOrEqual(44)
-  expect(Math.abs(at.y + at.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(1)
-  expect(at.x + at.width).toBeLessThanOrEqual(button.x)
-  expect(await count.locator('svg').evaluate((mark) => mark.nextSibling?.textContent?.trim())).toBe('2')
+    const count = page.getByRole('banner').getByRole('link', { name: '2 runs wait for a person', exact: true })
+    const inList = sections(page).and(count)
+    await expect(count).toHaveText('2')
+    const at = (await count.boundingBox())!
+    const button = (await menuOf(page).boundingBox())!
+    expect(at.height).toBeGreaterThanOrEqual(44)
+    expect(Math.abs(at.y + at.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(1)
+    expect(at.x + at.width).toBeLessThanOrEqual(button.x)
+    expect(await count.locator('svg').evaluate((mark) => mark.nextSibling?.textContent?.trim())).toBe('2')
 
-  await openSections(page)
-  await expect(count).toHaveCount(1)
-  await expect(inList).toHaveCount(1)
-  expect((await inList.boundingBox())!.y).toBe((await sections(page).filter({ hasText: 'Runs' }).boundingBox())!.y)
+    await openSections(page)
+    await expect(count).toHaveCount(1)
+    await expect(inList).toHaveCount(1)
+    expect((await inList.boundingBox())!.y).toBe((await sections(page).filter({ hasText: 'Runs' }).boundingBox())!.y)
 
-  await page.setViewportSize({ width: 1280, height: 812 })
-  await expect(count).toHaveCount(1)
-  await expect(inList).toHaveCount(1)
+    await page.setViewportSize({ width: 1280, height: 812 })
+    await expect(count).toHaveCount(1)
+    await expect(inList).toHaveCount(1)
 
-  await page.setViewportSize({ width: 375, height: 812 })
-  await closeSections(page)
-  await count.click()
-  await expect(page).toHaveURL(/\/plexus\/runs\?status=waiting$/)
+    await page.setViewportSize({ width, height: 812 })
+    await closeSections(page)
+    await count.click()
+    await expect(page).toHaveURL(/\/plexus\/runs\?status=waiting$/)
 
-  // Pressed in the menu on the page it leads to, it closes the menu alone.
-  await openSections(page)
-  await count.click()
-  await expect(menuOf(page)).toBeFocused()
-  await expect(inList).toHaveCount(0)
+    // Pressed in the menu on the page it leads to, it closes the menu alone.
+    await openSections(page)
+    await count.click()
+    await expect(menuOf(page)).toBeFocused()
+    await expect(inList).toHaveCount(0)
 
-  // The rest of the row, past the count, is Runs' own.
-  await openSections(page)
-  const row = (await inList.boundingBox())!
-  await page.mouse.click(340, row.y + row.height / 2)
-  await expect(page).toHaveURL(/\/plexus\/runs$/)
-})
+    // The rest of the row, past the count, is Runs' own.
+    await openSections(page)
+    const row = (await inList.boundingBox())!
+    await page.mouse.click(340, row.y + row.height / 2)
+    await expect(page).toHaveURL(/\/plexus\/runs$/)
+  })
+}
 
-// Fails without: the sections side by side with no room between them under 1024 px; the last would go to a row of its own
-// whenever a run waits.
+// Fails without: the count on the sections' own line, beside the brand, from the width where the head unfolds.
 for (const total of [3, 12]) {
-  test(`at 768 px the sections stand in one row with a count of ${total} beside Runs`, async ({ page }) => {
-    await page.setViewportSize({ width: 768, height: 900 })
+  test(`at ${HEAD_FROM} px the sections stand in one row with a count of ${total} beside Runs`, async ({ page }) => {
+    await page.setViewportSize({ width: HEAD_FROM, height: 900 })
     await counted(page, () => total)
     await page.goto('/plexus/flows')
     await expect(page.getByRole('link', { name: `${total} runs wait for a person`, exact: true })).toBeVisible()
 
-    await expect(sections(page)).toHaveCount(9)
+    await expect(sections(page)).toHaveCount(10)
     const tops = await sections(page).evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)))
     expect(new Set(tops).size, tops.join(', ')).toBe(1)
     const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!
@@ -830,7 +831,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
     }
   })
   await expect(page.getByText('Running', { exact: true }).first()).toBeVisible()
-  await expect(sections(page)).toHaveCount(8)
+  await expect(sections(page)).toHaveCount(9)
 
   playing = false
   total = 1
@@ -839,7 +840,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
 
   await page.clock.runFor(1_000)
   await page.getByRole('button', { name: 'Yes', exact: true }).click()
-  await expect(sections(page)).toHaveCount(8)
+  await expect(sections(page)).toHaveCount(9)
 })
 
 const listed = (id: number, run: number, change: Row = {}): Row => wait(id, 1, { step: 3, waiting_since: null, run_id: run, flow: { slug: 'daily-news', name: 'Daily news' }, ...change })
@@ -980,12 +981,12 @@ test('the Runs link takes the focus of the count when nothing waits any more', a
   const next = await withWaits(page, '/plexus/flows')
   await page.getByRole('link', { name: '1 run waits for a person', exact: true }).focus()
   await next([])
-  await expect(sections(page)).toHaveCount(8)
+  await expect(sections(page)).toHaveCount(9)
   await expect(sections(page).filter({ hasText: 'Runs' })).toBeFocused()
 })
 
 // Fails without: the button given the focus of the row's count when that goes, and one count shown in each state of the menu.
-test('under 768 px the button takes the focus of the count when nothing waits any more, and in the open menu the Runs link does', async ({ page }) => {
+test('under the head\'s fold the button takes the focus of the count when nothing waits any more, and in the open menu the Runs link does', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   const next = await withWaits(page, '/plexus/flows')
   const count = page.getByRole('banner').getByRole('link', { name: '1 run waits for a person', exact: true })
@@ -1009,7 +1010,7 @@ test('under 768 px the button takes the focus of the count when nothing waits an
 })
 
 // Fails without: the row's count out of the keyboard's reach from the press that opens the menu, while its number still fades.
-test('under 768 px the count beside the button takes no focus while the menu unfolds', async ({ page }) => {
+test('under the head\'s fold the count beside the button takes no focus while the menu unfolds', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await counted(page, () => 2)
   await page.goto('/plexus/flows')

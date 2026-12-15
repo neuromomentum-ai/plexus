@@ -83,6 +83,24 @@ final class Pending
     }
 
     /**
+     * How many firings of each flow wait, in one statement; none for no flow.
+     *
+     * @param  list<int>  $flowIds
+     * @return array<int, int> the count by the flow's id; a flow with none is absent
+     */
+    public static function waitingOf(array $flowIds): array
+    {
+        if ($flowIds === []) {
+            return [];
+        }
+
+        return Firing::query()->whereIn('flow_id', $flowIds)->where('state', Firing::PENDING)
+            ->selectRaw('flow_id, count(*) as total')->groupBy('flow_id')
+            ->toBase()->pluck('total', 'flow_id')
+            ->map(fn ($count) => (int) $count)->all();
+    }
+
+    /**
      * Asks for the run of each firing whose time has passed, the oldest A_TICK, by the mode its trigger has now.
      * `refused` counts the runs stored so, one a flow, a reason and a minute; `fault` is the first throw, without its
      * values, and costs that firing alone. The caller asks Listener::migrated() first.

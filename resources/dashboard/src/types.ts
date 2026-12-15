@@ -1344,3 +1344,21 @@ export interface SchedulesRead {
   can: { trigger: boolean }
   flows: SchedulesFlow[]
 }
+
+/** One flow of `GET api/triggers`: the listener as the flow's page has it, every key the server always gives, the last run its trigger asked for, and the runs of the last 24 hours. */
+export interface TriggersFlow {
+  slug: string
+  name: string
+  listener: Required<FlowListener>
+  last: ScheduleLast | null
+  day: { started: number; refused: number }
+}
+
+/** What `GET api/triggers` answers: whether the tables are there, the queue's sentence, the reader's ability, the names the application registers and the flows. */
+export interface TriggersRead {
+  migrated: boolean
+  queue: string | null
+  can: { trigger: boolean }
+  registered: { records: string[]; events: string[] }
+  flows: TriggersFlow[]
+}

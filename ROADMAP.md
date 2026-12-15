@@ -28,6 +28,7 @@ Two versions add a trigger: the end of another flow's run, in v0.5.3 above, and 
 
 ### v0.5.4: Flows call flows
 
+- **A flow says what its input holds.** A flow's trigger is planned to list the fields of its input, each with a name, a type and whether it is required. "Run now", a schedule's input and a case's turn then draw a form from that list and check what is typed against it, and a sub-flow node fills in the called flow's fields.
 - **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences apply, and the called run is a run of its own.
 - **The called version is pinned.** The caller's version holds the exact version of the called flow and runs only that one. An evaluation of the caller plays the called version too, so the gate proves what runs. A new version of the called flow reaches a caller through a new version of the caller and its evaluation.
 - **Who is affected.** Before a new version of a called flow is activated, the dashboard lists the flows that call it and the version each of them runs.
@@ -35,6 +36,11 @@ Two versions add a trigger: the end of another flow's run, in v0.5.3 above, and 
 ### v0.5.5: A mail starts a flow
 
 - **An incoming mail starts a flow.** Your application receives the mail and hands it to Plexus with one call. The sender, the recipient, the subject and the text go into the run's input. Plexus itself is not planned to receive mail. The trigger keeps the triggers' rules.
+
+### v0.5.6: Forms in place of JSON
+
+- **A form for every structured setting.** Where the dashboard asks for JSON of a fixed shape today, such as a condition node's cases, a trigger's conditions, a classify node's classes, an output node's data, a tool node's arguments and a check's lists, it is planned to draw rows with choices instead. JSON stays only as a way out, and it is checked.
+- **Choices in place of typed names.** A node, a port or a class that a setting names is planned to be chosen from those the flow has.
 
 ### v0.6.0: Flow control
 

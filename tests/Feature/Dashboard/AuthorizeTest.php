@@ -227,6 +227,16 @@ class AuthorizeTest extends TestCase
         $this->assertSame(['plexus.can:viewPlexus'], array_values(array_filter($read->gatherMiddleware(), fn ($one) => is_string($one) && str_starts_with($one, 'plexus.'))));
     }
 
+    // Fails without: the route of the read among those of the viewPlexus group, with no ability of its own
+    public function test_the_read_of_every_trigger_is_behind_viewplexus_alone(): void
+    {
+        $read = Route::getRoutes()->getByName('plexus.api.triggers');
+        $this->assertNotNull($read);
+        $this->assertSame(['GET', 'HEAD'], $read->methods());
+        $this->assertSame('plexus/api/triggers', $read->uri());
+        $this->assertSame(['plexus.can:viewPlexus'], array_values(array_filter($read->gatherMiddleware(), fn ($one) => is_string($one) && str_starts_with($one, 'plexus.'))));
+    }
+
     public function test_no_other_route_carries_the_ability_to_run_or_to_trigger(): void
     {
         $others = collect(Route::getRoutes()->getRoutes())

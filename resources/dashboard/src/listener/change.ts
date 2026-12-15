@@ -24,7 +24,7 @@ interface ListenerPage extends Pick<ReturnType<typeof useTimeChanges>, 'busy' | 
 }
 
 /** What the application gives may have changed with no change of the stamp: a refusal has the box read again, unless the session has ended. */
-async function saveMode(slug: string, mode: Mode, stamp: string): Promise<Outcome> {
+export async function saveMode(slug: string, mode: Mode, stamp: string): Promise<Outcome> {
   try {
     return writeOutcome(200, await put<unknown>(`flows/${encodeURIComponent(slug)}/trigger`, { mode, stamp }))
   } catch (error) {

@@ -1,15 +1,17 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
 
-// The mode of a record's trigger, set for real on the flow's page: the question before it is turned on, the way back to
-// watching, and what a save from an old read and a refusal say. It writes the mode of the demo's flow `order-follow-up`
-// and nothing of another flow, and after each test has the trigger watch again, also when one fails. Each mode it sets,
-// by a press or in putting it back, leaves a line in that flow's history of settings, which stays. The seeded count of
-// 4,012 and the seeded firings are the first test's alone: a trigger that watches again counts from then, and no write
-// brings the earlier watch back. It shares the demo of triggers-writing.spec.ts, which reads the flow `decide` alone.
-// How the box looks is listener.spec.ts's.
+// The mode of a record's trigger, set for real on the flow's page and, at the end of this file, on the Triggers page: the
+// question before it is turned on, the way back to watching, and what a save from an old read and a refusal say. It writes
+// the modes of the demo's flows `order-follow-up`, from its own page, and `order-archive`, from the Triggers page, and
+// after each test has the first watch again and the second off, also when one fails. Each mode it sets, by a press or in
+// putting it back, leaves a line in that flow's history of settings, which stays. The seeded count of 4,012 and the seeded
+// firings are the first test's alone: a trigger that watches again counts from then, and no write brings the earlier watch
+// back. It shares the demo of triggers-writing.spec.ts, which reads the flow `decide` alone.
+// How the box looks is listener.spec.ts's, and how the Triggers page does triggers-page.spec.ts's.
 
 const PAGE = '/plexus/flows/order-follow-up/versions'
 const API = '/plexus/api/flows/order-follow-up'
+const ARCHIVE = '/plexus/api/flows/order-archive'
 const FLOW = /\/plexus\/api\/flows\/order-follow-up$/
 const PUT = /\/plexus\/api\/flows\/order-follow-up\/trigger$/
 const UNREAD = 'The flow could not be read again: try once more, or reload the page.'
@@ -17,24 +19,25 @@ const STALE = 'The trigger had been changed since the page read it. It is read a
 
 type Mode = 'on' | 'off' | 'trial'
 
-async function listenerOf(api: APIRequestContext): Promise<{ mode: Mode; stamp: string }> {
-  return ((await (await api.get(API)).json()) as { trigger: { listener: { mode: Mode; stamp: string } } }).trigger.listener
+async function listenerOf(api: APIRequestContext, flow = API): Promise<{ mode: Mode; stamp: string }> {
+  return ((await (await api.get(flow)).json()) as { trigger: { listener: { mode: Mode; stamp: string } } }).trigger.listener
 }
 
-async function setTo(api: APIRequestContext, mode: Mode): Promise<void> {
-  const { mode: now, stamp } = await listenerOf(api)
+async function setTo(api: APIRequestContext, mode: Mode, flow = API): Promise<void> {
+  const { mode: now, stamp } = await listenerOf(api, flow)
   if (now === mode) {
     return
   }
 
   const token = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')?.value ?? ''
-  const answer = await api.put(`${API}/trigger`, { data: { mode, stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token) } })
+  const answer = await api.put(`${flow}/trigger`, { data: { mode, stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token) } })
   expect(answer.status(), await answer.text()).toBe(200)
 }
 
 test.afterEach(async ({ page, request }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await setTo(request, 'trial')
+  await setTo(request, 'off', ARCHIVE)
 })
 
 test.use({ viewport: { width: 1280, height: 1040 } })
@@ -232,4 +235,28 @@ test('a refusal stands in the question, the box behind it is read again, and aft
   await expect(questionOf(page)).toBeHidden()
   await expect(partOf(page).getByRole('button')).toHaveText(['Turn off'])
   await expect(partOf(page)).toBeFocused()
+})
+
+// Fails without: the write of the Triggers page, its sentence, the list read again after it and the focus kept in the row.
+test('on the Triggers page a trigger is turned on after the question and turned off, and its row says so', async ({ page }) => {
+  await page.goto('/plexus/triggers')
+  const row = page.getByRole('region', { name: 'The triggers', exact: true }).getByRole('row').filter({ has: page.getByRole('link', { name: 'Order archive', exact: true }) })
+  const modeOf = row.getByRole('cell').nth(2)
+  await expect(modeOf).toHaveText('Off')
+
+  await row.getByRole('button', { name: 'Turn on the trigger of Order archive', exact: true }).click()
+  const question = page.getByRole('dialog', { name: 'Turn the trigger of Order archive on?', exact: true })
+  await expect(question).toContainText('From now on each event of orders that is deleted starts a run of this flow, and a run may spend.')
+  await question.getByRole('button', { name: 'Turn on', exact: true }).click()
+
+  await expect(question).toBeHidden()
+  await expect(said(page, 'The trigger of Order archive is on.')).toBeVisible()
+  await expect(modeOf).toHaveText('On')
+  await expect(row.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
+  await expect(row.getByRole('button', { name: 'Have the trigger of Order archive watch only', exact: true })).toBeFocused()
+
+  await row.getByRole('button', { name: 'Turn off the trigger of Order archive', exact: true }).click()
+  await expect(said(page, 'The trigger of Order archive is off.')).toBeVisible()
+  await expect(modeOf).toHaveText('Off')
+  await expect(row.getByRole('button')).toHaveText(['Watch only', 'Turn on'])
 })

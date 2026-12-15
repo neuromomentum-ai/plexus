@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test'
 
-/** The button that unfolds the head's sections, drawn under 768 px. */
+/** The width of the window from which the head's sections stand in one line: `--breakpoint-head` of src/styles.css, in px. */
+export const HEAD_FROM = 1000
+
+/** The button that unfolds the head's sections, drawn under `HEAD_FROM`. */
 export const menuOf = (page: Page) => page.getByRole('banner').getByRole('button', { name: 'Menu', exact: true })
 
 /** The links of the head's sections that a reader has now: none while the menu of a narrow window is closed. */

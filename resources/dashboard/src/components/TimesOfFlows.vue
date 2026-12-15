@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref } from 'vue'
 import ContextMenu from './ContextMenu.vue'
-import RunCost from './RunCost.vue'
-import RunStatus from './RunStatus.vue'
-import { runCost } from '../format'
-import { type CloseHow, item as menuItem } from '../graph/menus'
+import LastRun from './LastRun.vue'
+import { item as menuItem } from '../graph/menus'
+import { focusOne, useRowMenu } from '../rowMenu'
 import { keepsFocus } from '../rows'
-import { RUN_STATUS } from '../runs/names'
-import { lastAt, lastReason, rowMissedWords, rowNextWords, type Row } from '../schedules/page'
+import { rowMissedWords, rowNextWords, type Row } from '../schedules/page'
 import { TIME } from '../schedules/write'
 import { switchWords } from '../triggerWrite'
 
@@ -19,8 +17,6 @@ const emit = defineEmits<{ edit: [slug: string, name: string]; switch: [slug: st
 const CAPTION = 'Times of every flow, the soonest first'
 const NO_RUN = 'No run yet'
 const OPEN = 'Open the flow'
-/** The room between a row's "⋯" and the menu under it. */
-const MENU_GAP = 4
 const STATE = {
   on: { word: 'On', pill: 'border-solid border-pass-ink text-pass-ink' },
   off: { word: 'Off', pill: 'border-solid border-line-strong text-muted' },
@@ -54,7 +50,7 @@ const items = computed(() => {
       state: STATE[state],
       warnings: [rowMissedWords(entry), entry.fault].filter((one) => one !== null),
       next: { words: next.words, ink: TONE[next.tone], whole: next.tone === 'plain' },
-      last: entry.last === null ? null : { run: entry.last, at: lastAt(entry.last.at), reason: lastReason(entry.last), ink: entry.last.status === RUN_STATUS.failed ? 'text-fail-ink' : '', priced: runCost(entry.last).hidden === null },
+      last: entry.last,
       actions:
         props.may && state !== 'asleep'
           ? [
@@ -69,86 +65,9 @@ const items = computed(() => {
 
 const box = ref<HTMLElement | null>(null)
 
-/** Gives the focus to the first that takes it: what the width hides takes none. */
-const focusOne = (of: (HTMLElement | null)[]): boolean =>
-  of.some((one) => {
-    one?.focus()
-
-    return one !== null && document.activeElement === one
-  })
-
 const found = (selector: string): HTMLElement[] => [...(box.value?.querySelectorAll<HTMLElement>(selector) ?? [])]
 
-type Place = { x: number; y: number }
-
-/** The open menu: the row it is of, where it stands in the window, the "⋯" that opened it and where that stood. */
-const menu = shallowRef<{ key: string; at: Place; opener: HTMLElement; stood: Place } | null>(null)
-/** The row of the open menu, while it is listed and something can be done with it. */
-const menuRow = computed(() => items.value.find((row) => row.key === menu.value?.key && row.actions.length > 0) ?? null)
-
-/** The bottom right corner of an element in the page, wherever the page is scrolled to. */
-function placeOf(element: HTMLElement): Place {
-  const { right, bottom } = element.getBoundingClientRect()
-
-  return { x: right + window.scrollX, y: bottom + window.scrollY }
-}
-
-/** A press outside keeps the focus it took. Else the menu's "⋯" gets it, or the list when that is gone or hidden. */
-function closeMenu(how: CloseHow): void {
-  const was = menu.value
-  menu.value = null
-
-  if (was !== null && how !== 'outside') {
-    focusOne([was.opener, box.value])
-  }
-}
-
-function toggleMenu(key: string, opener: HTMLElement): void {
-  if (menu.value?.opener === opener) {
-    closeMenu('escape')
-  } else if (!props.busy) {
-    const { right, bottom } = opener.getBoundingClientRect()
-    menu.value = { key, at: { x: right, y: bottom + MENU_GAP }, opener, stood: placeOf(opener) }
-  }
-}
-
-/** Closed first, with the focus on its "⋯": the page gives the focus back to what held it when the act began. */
-function choose(action: string): void {
-  const chosen = menuRow.value?.actions.find((one) => one.action === action)
-  closeMenu('escape')
-  chosen?.act()
-}
-
-/** The menu is placed once: it closes when its row is gone or its "⋯" has moved, by more than a rounding. */
-function checkMenu(): void {
-  const is = menu.value
-
-  if (is === null) {
-    return
-  }
-
-  const { x, y } = placeOf(is.opener)
-
-  if (menuRow.value === null || Math.abs(x - is.stood.x) > 1 || Math.abs(y - is.stood.y) > 1) {
-    closeMenu('moved')
-  }
-}
-
-watch(items, checkMenu, { flush: 'post' })
-
-// The size of the list, and of the page around it: a line or a warning that comes or goes above moves the rows.
-watch(menu, (is, _, onCleanup) => {
-  const list = box.value
-
-  if (is === null || list === null || typeof ResizeObserver === 'undefined') {
-    return
-  }
-
-  const observer = new ResizeObserver(checkMenu)
-  observer.observe(list)
-  observer.observe(list.parentElement!)
-  onCleanup(() => observer.disconnect())
-})
+const { menu, menuRow, toggleMenu, closeMenu, choose } = useRowMenu(box, items, () => props.busy === true)
 
 /** Gives the focus to the first button of a time's row, or to its link when it has none; false when there is no row. */
 function focusTime(slug: string, name: string): boolean {
@@ -209,9 +128,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
             <td :class="cell" class="min-w-[156px]"><span :class="[next.ink, next.whole ? 'whitespace-nowrap' : '']">{{ next.words }}</span></td>
             <td :class="cell" class="w-[178px] min-w-40 @min-[1100px]/times:w-auto @min-[1100px]/times:min-w-44">
               <span v-if="last !== null" class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <RouterLink :to="`/runs/${last.run.id}`" class="whitespace-nowrap font-medium text-ink underline">Run {{ last.run.id }}</RouterLink>
-                <RunStatus :status="last.run.status" :expired="last.run.expired" />
-                <span class="text-muted">{{ last.at }}<template v-if="last.reason !== ''">{{ ' ' }}<span class="mx-1">·</span> <span :class="last.ink">{{ last.reason }}</span></template><template v-if="last.priced">{{ ' ' }}<span class="mx-1">·</span> <RunCost :run="last.run" /></template></span>
+                <LastRun :run="last" />
               </span>
               <span v-else class="text-muted">{{ NO_RUN }}</span>
             </td>
@@ -255,11 +172,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
         <div><span class="text-muted">Next:</span>{{ ' ' }}<span :class="next.ink">{{ next.words }}</span></div>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span class="text-muted">Last:</span>
-          <template v-if="last !== null">
-            <RouterLink :to="`/runs/${last.run.id}`" class="whitespace-nowrap font-medium text-ink underline">Run {{ last.run.id }}</RouterLink>
-            <RunStatus :status="last.run.status" :expired="last.run.expired" />
-            <span class="text-muted">{{ last.at }}<template v-if="last.reason !== ''">{{ ' ' }}<span class="mx-1">·</span> <span :class="last.ink">{{ last.reason }}</span></template><template v-if="last.priced">{{ ' ' }}<span class="mx-1">·</span> <RunCost :run="last.run" /></template></span>
-          </template>
+          <LastRun v-if="last !== null" :run="last" />
           <span v-else class="text-muted">{{ NO_RUN }}</span>
         </div>
         <div v-if="actions.length > 0" class="mt-auto flex gap-1.5 pt-1">

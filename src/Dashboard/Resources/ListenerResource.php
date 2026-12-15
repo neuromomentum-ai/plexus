@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use NeuroMomentum\Plexus\Models\Firing;
@@ -50,11 +51,30 @@ final class ListenerResource
         }
 
         $row = self::row($flow);
-        $fixed = $trigger->differs($this->registry);
-        $mode = Mode::of($flow, $trigger, $this->registry);
         $since = $this->watchedSince($flow, $trigger, $row);
         $newest = $since === null ? [] : $this->recorded($flow, $since)->limit(self::NEWEST)->get()->all();
         $kept = $since === null ? 0 : min(Firing::KEPT, $this->recorded($flow, $since)->count());
+
+        return [
+            ...$this->withoutRecorded($flow, $trigger, $row, fn () => Pending::waiting($flow), SchedulesResource::scheduler(...)),
+            'firings' => array_map(self::firing(...), $newest),
+            'more' => $kept > count($newest),
+            'kept' => $kept,
+        ];
+    }
+
+    /**
+     * What of() answers, with nothing said of what was recorded, from what was read of the flow already. Each closure
+     * is called only where its key is the trigger's: $waiting for `pending`, $scheduler for `scheduler`.
+     *
+     * @param  Closure(): int  $waiting
+     * @param  Closure(): array<string, mixed>  $scheduler
+     * @return array<string, mixed>
+     */
+    public function withoutRecorded(Flow $flow, Trigger $trigger, ?Listener $row, Closure $waiting, Closure $scheduler): array
+    {
+        $fixed = $trigger->differs($this->registry);
+        $mode = Mode::of($flow, $trigger, $this->registry);
 
         return [
             'kind' => $trigger->kind,
@@ -70,12 +90,12 @@ final class ListenerResource
             'fixed' => $fixed,
             'watched' => $fixed ? null : ($row->watched ?? 0),
             'watched_since' => $fixed ? null : EvaluationResource::date($row?->watched_since),
-            'firings' => array_map(self::firing(...), $newest),
-            'more' => $kept > count($newest),
-            'kept' => $kept,
-            'pending' => $trigger->coalesce !== null && $mode === Mode::ON ? Pending::waiting($flow) : 0,
+            'firings' => [],
+            'more' => false,
+            'kept' => 0,
+            'pending' => $trigger->coalesce !== null && $mode === Mode::ON ? $waiting() : 0,
             // Who asks for the runs of a window: without it none starts.
-            'scheduler' => $trigger->coalesce === null ? null : SchedulesResource::scheduler(),
+            'scheduler' => $trigger->coalesce === null ? null : $scheduler(),
             'stamp' => self::stamp($flow, $trigger),
         ];
     }

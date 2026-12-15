@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { buttons, facts, lead, LISTENER, mayNotWords, modeWords, noteParts, pendingWords, pill, schedulerWords } from '../listener'
+import { buttons, facts, lead, LISTENER, mayNotWords, modeWords, noteParts, pendingWords, schedulerWords } from '../listener'
 import type { FlowListener, KeptFiring } from '../types'
+import ModePill from './ModePill.vue'
 import StartedFirings from './StartedFirings.vue'
+import WarningLine from './WarningLine.vue'
 
 /** A record's or an event's trigger in the box that says how a flow is started: what it listens to, its mode and what it recorded. */
 const props = defineProps<{ listener: FlowListener; slug: string; may: boolean; queue: string | null; busy?: boolean; firings: KeptFiring[]; more: boolean; loading?: boolean }>()
@@ -13,7 +15,6 @@ const whole = ref<HTMLElement | null>(null)
 const part = ref<HTMLElement | null>(null)
 
 const opening = computed(() => lead(props.listener))
-const state = computed(() => pill(props.listener.mode))
 const said = computed(() => modeWords(props.listener, props.queue))
 /** What waits is said where the mode's sentence is, and nowhere while the box shows a warning in its place. */
 const waiting = computed(() => (said.value === null ? null : pendingWords(props.listener)))
@@ -53,7 +54,6 @@ watch(actions, async () => {
 defineExpose({ focus })
 
 const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
-const pillInk = { warn: 'border-dashed border-warn-ink text-warn-ink', good: 'border-solid border-pass text-pass-ink', muted: 'border-solid border-edge text-muted' }
 const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink'
 </script>
 
@@ -82,17 +82,11 @@ const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-s
         >
           <p class="m-0 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
             <span :id="`${ids}-label`" class="font-semibold">{{ LISTENER.label }}</span>
-            <span :id="`${ids}-mode`" class="whitespace-nowrap rounded-full border px-2 text-[13px]" :class="pillInk[state.tone]">{{ state.word }}</span>
+            <ModePill :id="`${ids}-mode`" :mode="listener.mode" />
           </p>
-          <p v-for="(line, i) in warnings" :id="`${ids}-warning-${i}`" :key="i" class="m-0 flex max-w-[80ch] items-start gap-1.5 text-warn-ink">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
-            <span class="min-w-0"><template v-for="(words, w) in line" :key="w"><b v-if="words.strong" class="font-semibold">{{ words.text }}</b><template v-else>{{ words.text }}</template></template></span>
-          </p>
+          <WarningLine v-for="(line, i) in warnings" :id="`${ids}-warning-${i}`" :key="i" :parts="line" />
           <p v-if="said !== null" :id="`${ids}-said`" class="m-0 max-w-[80ch]">{{ said.before }}<b v-if="said.strong !== null" class="font-semibold">{{ said.strong }}</b>{{ said.after }}</p>
-          <p v-if="unasked !== null" :id="`${ids}-unasked`" class="m-0 flex max-w-[80ch] items-start gap-1.5 text-warn-ink">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
-            <span class="min-w-0">{{ unasked }}</span>
-          </p>
+          <WarningLine v-if="unasked !== null" :id="`${ids}-unasked`" :parts="[{ text: unasked, strong: false }]" />
           <p v-if="waiting !== null" :id="`${ids}-waiting`" class="m-0 max-w-[80ch]">{{ waiting }}</p>
           <p v-if="actions.length > 0" class="m-0 flex flex-wrap gap-2">
             <!-- Keyed by its mode: none turns into another under the focus. -->

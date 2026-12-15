@@ -20,6 +20,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /** The flow file: what leaves one installation as JSON and enters another as a draft, never as an active version. */
@@ -205,21 +206,25 @@ class Portable
         // Found before the transaction, so that the transaction's first read of the flow is the one that holds it.
         $known = Flow::query()->where('slug', $slug)->value('id');
 
+        // Share mode lets a run of the flow be stored meanwhile. In a caller's own transaction the row is held for
+        // update, as an activation there would ask for it after the import has taken the version's.
+        $hold = OpenTransactions::on(PlexusConfig::db()->getName()) === []
+            ? fn (mixed $id) => Flow::query()->whereKey($id)->sharedLock()->first()
+            : fn (mixed $id) => Flow::query()->whereKey($id)->lockForUpdate()->first();
+
         try {
-            [$version, $line, $notes, $made, $settles] = PlexusConfig::db()->transaction(function () use ($known, $slug, $name, $settings, $graph, $knowledge, $skills, $note, $set, $evaluation, $notes, $holdsSettings, $carry, $author) {
-                // The flow's row is held in share mode before any version's is written: an activation holds it for
-                // update before it writes the flow's versions, so the two never deadlock (a moved layout writes this
-                // version, and inserting a carried evaluation checks its foreign key against the flow's row). As the
+            [$version, $line, $notes, $made, $settles] = PlexusConfig::db()->transaction(function () use ($hold, $known, $slug, $name, $settings, $graph, $knowledge, $skills, $note, $set, $evaluation, $notes, $holdsSettings, $carry, $author) {
+                // The flow's row is held before any version's is written (see Flow): a moved layout writes this version,
+                // and inserting a carried evaluation checks its foreign key against the flow's row. As the
                 // transaction's first read of the flow, it also has every later read see the flow as it stands once
                 // held; not so for a flow made by another after it was looked for above, which firstOrCreate() reads
-                // first, nor when the host's own transaction read it before. Share mode lets a run of the flow be
-                // stored meanwhile; a flow made here is this transaction's.
-                $flow = $known === null ? null : Flow::query()->whereKey($known)->sharedLock()->first();
+                // first, nor when the host's own transaction read it before. A flow made here is this transaction's.
+                $flow = $known === null ? null : $hold($known);
                 if ($flow === null) {
                     // Settings belong to the installation: a file sets them only when it makes the flow, and so do its cases.
                     $flow = Flow::firstOrCreate(['slug' => $slug], ['name' => $name, 'settings' => $settings]);
                     if (! $flow->wasRecentlyCreated) {
-                        Flow::query()->whereKey($flow->getKey())->sharedLock()->first();
+                        $hold($flow->getKey());
                     }
                 }
                 if ($flow->wasRecentlyCreated && $set !== null) {

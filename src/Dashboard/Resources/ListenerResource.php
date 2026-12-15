@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Pending;
@@ -34,6 +35,9 @@ final class ListenerResource
 
     /** How many versions before the active one are asked whether the stored mode was given to their trigger. */
     private const EARLIER = 20;
+
+    /** The end of a value that was cut. */
+    private const CUT = '…';
 
     public function __construct(private readonly Registry $registry) {}
 
@@ -142,8 +146,11 @@ final class ListenerResource
     /** @return array<string, mixed> one kept firing; fields that are none are an empty object */
     private static function firing(Firing $firing): array
     {
-        $input = is_array($firing->input) ? $firing->input : [];
+        // Read once: the model decodes the whole text at each read.
+        $input = $firing->input;
+        $input = is_array($input) ? $input : [];
         $fields = $input['fields'] ?? [];
+        [$fields, $cut] = self::bounded($fields, self::storedFields($firing, $fields));
 
         return [
             'id' => $firing->getKey(),
@@ -152,7 +159,73 @@ final class ListenerResource
             'subject' => $firing->subject,
             'changed' => $input['changed'] ?? [],
             'fields' => $fields === [] ? new \stdClass : $fields,
+            'cut' => $cut,
         ];
+    }
+
+    /**
+     * The fields as the stored text decodes them, an object kept as an object. Read only where a value is a list or an
+     * object; null where it is not, and where that text holds none.
+     *
+     * @return object|list<mixed>|null
+     */
+    private static function storedFields(Firing $firing, mixed $fields): object|array|null
+    {
+        if (! is_array($fields) || ! in_array(true, array_map('is_array', $fields), true)) {
+            return null;
+        }
+
+        $text = $firing->getAttributes()['input'] ?? null;
+        $stored = is_string($text) ? json_decode($text) : null;
+        $kept = is_object($stored) ? ($stored->fields ?? null) : null;
+
+        return is_object($kept) || is_array($kept) ? $kept : null;
+    }
+
+    /**
+     * Each value of the fields bounded by Lengths::LINE, and whether any was cut.
+     *
+     * @param  object|list<mixed>|null  $stored  the fields with their objects kept as objects
+     * @return array{mixed, bool}
+     */
+    private static function bounded(mixed $fields, object|array|null $stored): array
+    {
+        if (! is_array($fields)) {
+            return [$fields, false];
+        }
+
+        $cut = false;
+        foreach ($fields as $name => $value) {
+            $kept = is_object($stored) ? ($stored->{(string) $name} ?? $value) : ($stored[$name] ?? $value);
+            [$fields[$name], $wasCut] = self::bound($value, $kept);
+            $cut = $cut || $wasCut;
+        }
+
+        return [$fields, $cut];
+    }
+
+    /**
+     * A string, a list or an object (as its JSON) of more than Lengths::LINE characters comes as its first characters and
+     * CUT. One that cannot be written as JSON comes as CUT alone. Anything else comes as it is.
+     *
+     * @param  mixed  $stored  the value with its objects kept as objects
+     * @return array{mixed, bool}
+     */
+    private static function bound(mixed $value, mixed $stored): array
+    {
+        $text = match (true) {
+            is_string($value) => $value,
+            is_array($value) => json_encode($stored, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION),
+            is_float($value) && ! is_finite($value) => false,
+            default => null,
+        };
+
+        return match (true) {
+            $text === null => [$value, false],
+            $text === false => [self::CUT, true],
+            mb_strlen($text) > Lengths::LINE => [mb_substr($text, 0, Lengths::LINE).self::CUT, true],
+            default => [$value, false],
+        };
     }
 
     /** @return list<string> a record's events in their one order; [] for an event */

@@ -77,6 +77,17 @@ describe('StartedFirings', () => {
     expect(rows(root)[0]!.querySelector('code')?.textContent).toBe(`{ "body": "${value}" }`)
   })
 
+  // Fails without: the line drawn inside the row of a cut firing, and drawn for no row that was not cut or whose server does not say.
+  it('says under a row that was cut that its values are cut, and under no other', () => {
+    const older = firingOf(3)
+    delete older.cut
+    const { root } = draw({ firings: [{ ...firingOf(1), cut: true }, firingOf(2), older] })
+    const said = rows(root).map((row) => row.querySelector('p')?.textContent ?? null)
+
+    expect(said).toEqual(['Values longer than 255 characters are cut here. A run gets them whole.', null, null])
+    expect(rows(root)[0]!.querySelector('p')!.previousElementSibling?.tagName).toBe('CODE')
+  })
+
   // Fails without: the press held while `loading`, and the button's own word for it.
   it('asks for more once while the earlier ones are read, and says that it reads them', async () => {
     const { root, props, asked } = draw()

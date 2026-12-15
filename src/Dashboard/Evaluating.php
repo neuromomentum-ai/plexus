@@ -3,10 +3,10 @@
 namespace NeuroMomentum\Plexus\Dashboard;
 
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
-use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Estimate;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
+use NeuroMomentum\Plexus\Evaluation\ReadCases;
 use NeuroMomentum\Plexus\Evaluation\Spending;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
@@ -41,21 +41,7 @@ final class Evaluating
      */
     public function ofVersion(Version $version): array
     {
-        $flow = $version->flow()->firstOrFail();
-        $read = $this->read($version, $flow);
-        $set = $read['set'];
-        $refusal = $read['refusal'] ?? $this->playing($version->getKey());
-
-        return $this->shape(
-            $flow,
-            $set === null ? null : count($set->cases()) * $set->runs(),
-            $set === null ? null : count($set->cases()),
-            $set?->runs(),
-            '0',
-            "php artisan plexus:eval {$flow->slug} {$version->number}",
-            $refusal,
-            $read['unpriced'],
-        );
+        return $this->readVersion($version)[0];
     }
 
     /**
@@ -65,13 +51,39 @@ final class Evaluating
      */
     public function ofEvaluation(Evaluation $evaluation): array
     {
+        return $this->readEvaluation($evaluation)[0];
+    }
+
+    /** @return array{0: array<string, mixed>, 1: ?ReadCases} ofVersion(), and the cases it was made of */
+    private function readVersion(Version $version): array
+    {
+        $flow = $version->flow()->firstOrFail();
+        $read = $this->read($version, $flow);
+        $set = $read['cases']?->set;
+        $refusal = $read['refusal'] ?? $this->playing($version->getKey());
+
+        return [$this->shape(
+            $flow,
+            $set === null ? null : count($set->cases()) * $set->runs(),
+            $set === null ? null : count($set->cases()),
+            $set?->runs(),
+            '0',
+            "php artisan plexus:eval {$flow->slug} {$version->number}",
+            $refusal,
+            $read['unpriced'],
+        ), $read['cases']];
+    }
+
+    /** @return array{0: array<string, mixed>, 1: ?ReadCases} ofEvaluation(), and the cases it was made of */
+    private function readEvaluation(Evaluation $evaluation): array
+    {
         $version = $evaluation->version()->firstOrFail();
         $flow = $version->flow()->firstOrFail();
         $read = $this->read($version, $flow);
-        $set = $read['set'];
+        $set = $read['cases']?->set;
         $refusal = $read['refusal'] ?? $this->playing($version->getKey(), $evaluation->getKey()) ?? $this->unreplayable($evaluation);
 
-        return $this->shape(
+        return [$this->shape(
             $flow,
             $set === null ? null : $this->evaluator->missing($evaluation, $set),
             $set === null ? null : count($set->cases()),
@@ -80,7 +92,7 @@ final class Evaluating
             "php artisan plexus:eval {$flow->slug} --replay={$evaluation->getKey()}",
             $refusal,
             $read['unpriced'],
-        );
+        ), $read['cases']];
     }
 
     /**
@@ -92,14 +104,18 @@ final class Evaluating
      */
     public function start(Version $version, \stdClass $body): array
     {
-        $shape = $this->ofVersion($version);
-        $limit = $this->check($shape, $body, null);
-        if (is_array($limit)) {
-            return $limit;
+        $limit = Estimate::limit($body->limit ?? null);
+        if ($limit === null) {
+            return self::noLimit();
+        }
+        [$shape, $cases] = $this->readVersion($version);
+        $refused = $this->check($shape, $limit, $body, null);
+        if ($refused !== null) {
+            return $refused;
         }
 
         try {
-            $opened = $this->underTheCeiling(fn () => $this->alone((int) $version->flow_id, $version->getKey(), null, $limit, '0.00', fn () => $this->evaluator->open($version, null, $limit, true)));
+            $opened = $this->underTheCeiling(fn () => $this->alone((int) $version->flow_id, $version->getKey(), null, $limit, '0.00', fn () => $this->evaluator->open($version, null, $limit, true, $cases)));
         } catch (CheckThrew $threw) {
             // A check that threw on this read and not on the reading above: told as the refusal it is, from the estimate shown.
             return $this->checkThrew($threw, $version->flow()->firstOrFail()->slug, $shape);
@@ -130,15 +146,19 @@ final class Evaluating
      */
     public function replay(Evaluation $evaluation, \stdClass $body): array
     {
-        $shape = $this->ofEvaluation($evaluation);
-        $limit = $this->check($shape, $body, $evaluation);
-        if (is_array($limit)) {
-            return $limit;
+        $limit = Estimate::limit($body->limit ?? null);
+        if ($limit === null) {
+            return self::noLimit();
+        }
+        [$shape, $cases] = $this->readEvaluation($evaluation);
+        $refused = $this->check($shape, $limit, $body, $evaluation);
+        if ($refused !== null) {
+            return $refused;
         }
 
         try {
             $spent = self::cents(self::micros((string) $evaluation->cost_usd));
-            $reopened = $this->underTheCeiling(fn () => $this->alone((int) $evaluation->flow_id, (int) $evaluation->version_id, $evaluation->getKey(), $limit, $spent, fn () => $this->evaluator->reopen($evaluation, $limit, true)));
+            $reopened = $this->underTheCeiling(fn () => $this->alone((int) $evaluation->flow_id, (int) $evaluation->version_id, $evaluation->getKey(), $limit, $spent, fn () => $this->evaluator->reopen($evaluation, $limit, true, $cases)));
         } catch (CheckThrew $threw) {
             // Nothing was changed: the transaction is rolled back.
             return $this->checkThrew($threw, $evaluation->version()->firstOrFail()->flow()->firstOrFail()->slug, $shape);
@@ -252,19 +272,25 @@ final class Evaluating
     }
 
     /**
-     * The limit the body gives when a start or replay may go on; else the answer that refuses it, in the order a
-     * person can act on: the limit as written, a refusal, no worker, a changed estimate, a replay's limit not above
-     * what is spent, the month's ceiling. Money is compared in whole cents of what was shown.
+     * The answer to a limit that is not one. It needs nothing read, so it comes before the cases are, and their checks.
+     *
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    private static function noLimit(): array
+    {
+        return [422, ['message' => 'Write the limit as a number of USD with a point, such as 2.50.']];
+    }
+
+    /**
+     * The answer that refuses a start or replay under this limit, or null when it may go on, in the order a person can
+     * act on: a refusal, no worker, a changed estimate, a replay's limit not above what is spent, the month's ceiling.
+     * Money is compared in whole cents of what was shown.
      *
      * @param  array<string, mixed>  $shape  what the estimate says now
-     * @return string|array{0: int, 1: array<string, mixed>}
+     * @return array{0: int, 1: array<string, mixed>}|null
      */
-    private function check(array $shape, \stdClass $body, ?Evaluation $replayed): string|array
+    private function check(array $shape, string $limit, \stdClass $body, ?Evaluation $replayed): ?array
     {
-        $limit = Estimate::limit($body->limit ?? null);
-        if ($limit === null) {
-            return [422, ['message' => 'Write the limit as a number of USD with a point, such as 2.50.']];
-        }
         if ($shape['refusal'] !== null) {
             return [409, ['message' => $shape['refusal']] + $shape];
         }
@@ -284,7 +310,7 @@ final class Evaluating
             return [422, ['message' => "The limit must be more than what the evaluation has spent, {$spent} USD."]];
         }
 
-        return self::passesTheCeiling($limit, $spent, $shape['month']['left'], $shape['month']['ceiling']) ?? $limit;
+        return self::passesTheCeiling($limit, $spent, $shape['month']['left'], $shape['month']['ceiling']);
     }
 
     /**
@@ -332,7 +358,7 @@ final class Evaluating
      * that cannot be read, a graph this application cannot run, changed components, no cases, cases that do not
      * validate, models with no price. Nothing is thrown: what cannot be read is the refusal.
      *
-     * @return array{set: ?CaseSet, refusal: ?array<string, mixed>, unpriced: list<string>}
+     * @return array{cases: ?ReadCases, refusal: ?array<string, mixed>, unpriced: list<string>}
      */
     private function read(Version $version, Flow $flow): array
     {
@@ -366,7 +392,7 @@ final class Evaluating
             default => null,
         };
 
-        return ['set' => $set, 'refusal' => $refusal, 'unpriced' => $unpriced];
+        return ['cases' => $set === null ? null : new ReadCases($set, $flow), 'refusal' => $refusal, 'unpriced' => $unpriced];
     }
 
     /**

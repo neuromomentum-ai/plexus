@@ -1081,7 +1081,7 @@ class FiringCaptureTest extends TestCase
         $this->assertSame([], $this->handled);
     }
 
-    // Fails without: the checks called inside the transaction that Flow::save() opens for a change of the cases
+    // Fails without: Flow::save() calling the checks inside its transaction, and the dashboard's save before its own
     public function test_an_event_a_check_puts_off_to_the_commit_is_heard_as_the_cases_are_stored(): void
     {
         config(['app.key' => 'base64:'.base64_encode(str_repeat('k', 32))]);
@@ -1109,7 +1109,8 @@ class FiringCaptureTest extends TestCase
         $case = ['turns' => ['Goodbye.']] + $this->casesAsking('raises')['cases'][0];
         $this->putJson('/plexus/api/flows/plain/cases/doing-1', ['case' => $case, 'stamp' => Flow::bySlug('plain')->cases_hash])->assertOk();
 
-        $this->assertSame(['at-the-commit'], $heard());
+        // The dashboard calls the checks before its transaction: the event is raised during the check, and not heard.
+        $this->assertSame([], $heard());
     }
 
     // Fails without: settle()'s catch (thrown at the commit, it would also keep the host's callbacks from being called)

@@ -4,13 +4,16 @@ namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\Connectors\ConnectorInterface;
 use Illuminate\Queue\NullQueue;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
+use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Checks;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
@@ -19,7 +22,9 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Tests\Support\HoldsAToolGone;
+use NeuroMomentum\Plexus\Tests\Support\RecordsChecks;
 use NeuroMomentum\Plexus\Tests\Support\ThrowsOnALaterRead;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,6 +33,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class EvaluatingEndpointTest extends TestCase
 {
     use HoldsAToolGone;
+    use RecordsChecks;
     use RefreshDatabase;
 
     private const CASES = ['declining-1', 'declining-2', 'answering-1', 'answering-2'];
@@ -1250,12 +1256,24 @@ class EvaluatingEndpointTest extends TestCase
         return $asked;
     }
 
-    /** The ends_at check as it was, throwing $kind on every ask after the first $reads whole reads of the set, or only on the asks up to $until when that is given. */
-    private function outageAfter(int $reads, string $kind, ?int $until = null): void
+    /** Moves the stored hash, as a write of the cases would: a set read before it is read again under the rows. */
+    private function moveTheStoredHash(): void
+    {
+        DB::table('plexus_flows')->where('slug', 'decide')->update(['cases_hash' => str_repeat('b', 64)]);
+    }
+
+    /**
+     * The ends_at check as it was, throwing $kind on every ask after the first $reads, or only on those up to $until
+     * when that is given. With $moved, the first ask moves the stored hash.
+     */
+    private function outageAfter(int $reads, string $kind, ?int $until = null, bool $moved = false): void
     {
         $asked = 0;
-        $this->app->make(Registry::class)->check('ends_at', function (...$given) use (&$asked, $reads, $kind, $until) {
+        $this->app->make(Registry::class)->check('ends_at', function (...$given) use (&$asked, $reads, $kind, $until, $moved) {
             $asked++;
+            if ($moved && $asked === 1) {
+                $this->moveTheStoredHash();
+            }
             if ($asked > $reads && ($until === null || $asked <= $until)) {
                 throw new $kind('The host broke.');
             }
@@ -1272,15 +1290,15 @@ class EvaluatingEndpointTest extends TestCase
 
     private const CHECK_SENTENCE = "The check ends_at could not be asked: it failed on the application's side.";
 
-    // Fails without: `$this->evaluator->open($version, null, $limit, true)` and the `catch (CheckThrew)` in Evaluating::start: the check throws only on the second read, open()'s, and works again at the third, so that without the catch the CheckThrew falls to the generic catch, whose read works again, and is thrown on: a 500; without `true`, the host's exception comes out of open() and, the read working again, is thrown on by the generic catch: a 500, for every kind
+    // Fails without: `$this->evaluator->open($version, null, $limit, true, $cases)` and the `catch (CheckThrew)` in Evaluating::start: the stored hash has moved, so open() reads again, and the check throws only on that second read and works again at the third, so that without the catch the CheckThrew falls to the generic catch, whose read works again, and is thrown on: a 500; without `true`, the host's exception comes out of open() and, the read working again, is thrown on by the generic catch: a 500, for every kind
     #[DataProvider('kindsOfException')]
     public function test_a_start_whose_opening_meets_a_check_that_throws_after_the_first_read_is_refused_with_the_checks_sentence(string $kind): void
     {
         $this->open();
         $version = $this->version();
         $read = $this->asksOfOneRead();
-        // ofVersion() makes one whole read before open() makes its own: the check throws on the first ask of that second one and works again after it.
-        $this->outageAfter($read, $kind, $read + 1);
+        // open() makes a whole read of its own, as the stored hash has moved: the check throws on its first ask alone.
+        $this->outageAfter($read, $kind, $read + 1, moved: true);
         Exceptions::fake();
 
         $start = $this->start($version, ['limit' => 3]);
@@ -1324,7 +1342,7 @@ class EvaluatingEndpointTest extends TestCase
         Exceptions::assertReported($kind);
     }
 
-    // Fails without: `$this->evaluator->reopen($evaluation, $limit, true)` and the `catch (CheckThrew)` in Evaluating::replay: the check throws only on the first ask of the third read, the reopening's, and works again after it. Without the catch, every kind is answered with the CheckThrew's own message as the refusal and no problems; without `true`, a \RuntimeException is answered with the host's own message and any other kind is a 500
+    // Fails without: `$this->evaluator->reopen($evaluation, $limit, true, $cases)` and the `catch (CheckThrew)` in Evaluating::replay: the stored hash has moved, so the reopening reads again, and the check throws only on the first ask of the third read, the reopening's, and works again after it. Without the catch, every kind is answered with the CheckThrew's own message as the refusal and no problems; without `true`, a \RuntimeException is answered with the host's own message and any other kind is a 500
     #[DataProvider('kindsOfException')]
     public function test_a_replay_whose_reopening_meets_a_check_that_throws_after_two_reads_and_works_again_is_refused_with_the_checks_sentence(string $kind): void
     {
@@ -1334,7 +1352,7 @@ class EvaluatingEndpointTest extends TestCase
         $failed = $this->errored($version);
         $turn = $failed->turn;
         $read = $this->asksOfOneRead();
-        $this->outageAfter(2 * $read, $kind, 2 * $read + 1);
+        $this->outageAfter(2 * $read, $kind, 2 * $read + 1, moved: true);
         Exceptions::fake();
 
         $replay = $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
@@ -1358,8 +1376,8 @@ class EvaluatingEndpointTest extends TestCase
     {
         $this->open();
         $version = $this->version();
-        // ofVersion() reads once, open() twice, and the hand-off is the third read: the check throws from the first ask of it on.
-        $this->outageAfter(2 * $this->asksOfOneRead(), $kind);
+        // open() takes the cases of the reading before it, so the hand-off is the second: the check throws from it on.
+        $this->outageAfter($this->asksOfOneRead(), $kind);
         Exceptions::fake();
 
         $start = $this->start($version, ['limit' => 3]);
@@ -1386,8 +1404,8 @@ class EvaluatingEndpointTest extends TestCase
         $version = $this->version();
         $this->evaluation($version, '2.00');
         $failed = $this->errored($version);
-        // ofEvaluation() reads twice, reopen() is the third and the hand-off the fourth: the check throws from the first ask of it on.
-        $this->outageAfter(3 * $this->asksOfOneRead(), $kind);
+        // ofEvaluation() reads twice, reopen() takes its cases, the hand-off is the third: the check throws from it on.
+        $this->outageAfter(2 * $this->asksOfOneRead(), $kind);
         Exceptions::fake();
 
         $replay = $this->replay($failed, ['limit' => '3.00', 'estimate' => '1.20']);
@@ -1424,6 +1442,139 @@ class EvaluatingEndpointTest extends TestCase
         $this->assertStringNotContainsString('The host broke.', $estimate->getContent());
         Exceptions::assertReportedCount(1);
         Exceptions::assertReported($kind);
+    }
+
+    /** version(), its cases with the check that records. */
+    private function recordedVersion(): Version
+    {
+        $version = $this->version();
+        $this->app->make(Plexus::class)->cases('decide', $this->recording(Flow::sole()->cases));
+
+        return $version;
+    }
+
+    /** @return array{0: CaseSet, 1: \Closure(): int} another set of the flow, sound, and the write of it by a query */
+    private function anotherSet(): array
+    {
+        $others = CaseSet::fromArray(['runs' => 2] + Flow::sole()->cases, $this->app->make(Registry::class));
+
+        return [$others, fn () => DB::table('plexus_flows')->update(['cases' => json_encode($others->toArray(), JSON_PRESERVE_ZERO_FRACTION), 'cases_hash' => $others->hash()])];
+    }
+
+    // Fails without: Evaluating::start() handing the cases it read to open(), which uses them under the rows
+    public function test_a_start_calls_no_check_under_its_rows(): void
+    {
+        $this->open();
+        $version = $this->recordedVersion();
+
+        $levels = $this->checkLevelsOf(fn () => $this->start($version, ['limit' => 3])->assertCreated());
+
+        $this->assertSame([PlexusConfig::db()->transactionLevel()], array_values(array_unique($levels)));
+        $this->assertSame(Flow::sole()->cases_hash, Evaluation::sole()->cases_hash);
+    }
+
+    // Fails without: Evaluating::replay() handing the cases it read to reopen(), which uses them under the rows
+    public function test_a_replay_calls_no_check_under_its_rows(): void
+    {
+        $this->open();
+        $failed = $this->errored($this->recordedVersion());
+
+        $levels = $this->checkLevelsOf(fn () => $this->replay($failed, ['limit' => 3])->assertOk());
+
+        $this->assertSame([PlexusConfig::db()->transactionLevel()], array_values(array_unique($levels)));
+        $this->assertSame('running', $failed->fresh()->status);
+    }
+
+    // Fails without: the column read beside the set compared with the row's, and not the set's own hash
+    public function test_a_start_and_a_replay_of_cases_whose_stored_hash_is_not_their_own_call_no_check_under_their_rows(): void
+    {
+        $this->open();
+        $version = $this->recordedVersion();
+        $own = Flow::sole()->cases_hash;
+        $failed = $this->errored($version);
+        // As MySQL leaves a set with a number it gives back otherwise, such as 1e25.
+        DB::table('plexus_flows')->update(['cases_hash' => str_repeat('a', 64)]);
+
+        $levels = $this->checkLevelsOf(function () use ($version, $failed) {
+            $this->replay($failed, ['limit' => 3])->assertOk();
+            $failed->fresh()->update(['status' => 'error', 'finished_at' => now()]);
+            $this->start($version, ['limit' => 3])->assertCreated();
+        });
+
+        $this->assertSame([PlexusConfig::db()->transactionLevel()], array_values(array_unique($levels)));
+        $this->assertSame([$own, $own], Evaluation::query()->orderBy('id')->pluck('cases_hash')->all(), 'Each holds the hash of the set it plays.');
+    }
+
+    // Fails without: open() reading the cases again where the flow's cases_hash is not the one read beside the set
+    public function test_a_start_whose_cases_changed_since_its_read_plays_the_set_stored_now(): void
+    {
+        $this->open();
+        $version = $this->recordedVersion();
+        [$others, $store] = $this->anotherSet();
+        $this->atNextCheck = $store;
+
+        $this->start($version, ['limit' => 3])->assertCreated();
+
+        $evaluation = Evaluation::sole();
+        $this->assertSame([$others->hash(), 2], [$evaluation->cases_hash, $evaluation->runs]);
+    }
+
+    // Fails without: reopen() reading the cases again where the flow's cases_hash is not the one read beside the set
+    public function test_a_replay_whose_cases_changed_since_its_last_read_is_refused_and_changes_nothing(): void
+    {
+        $this->open();
+        $failed = $this->errored($this->recordedVersion());
+        [, $store] = $this->anotherSet();
+        $once = count($this->checkLevelsOf(fn () => Flow::sole()->caseSet($this->app->make(Registry::class))));
+        // At the first call of the second reading, the last before the rows: its flow is read by then.
+        $wait = function () use (&$wait, $store, $once) {
+            count($this->checkLevels) > $once ? $store() : $this->atNextCheck = $wait;
+        };
+        $this->atNextCheck = $wait;
+        $this->checkLevels = [];
+
+        $this->replay($failed, ['limit' => 3])->assertStatus(409)
+            ->assertJsonPath('message', "The flow's cases have changed since this evaluation: play a new one.");
+
+        $this->assertSame(['error', 0], [$failed->fresh()->status, $failed->fresh()->turn]);
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: caseSetOrProblems() in Evaluating::read(), which tells a check that throws as the refusal it is
+    public function test_a_check_that_throws_at_the_read_of_a_start_is_answered_as_today(): void
+    {
+        $this->open();
+        $version = $this->recordedVersion();
+        Exceptions::fake();
+        $begun = 0;
+        Event::listen(TransactionBeginning::class, function () use (&$begun) {
+            $begun++;
+        });
+        $this->atNextCheck = fn () => throw new \RuntimeException('The host broke.');
+
+        $levels = $this->checkLevelsOf(fn () => $this->start($version, ['limit' => 3])->assertStatus(409)
+            ->assertJsonPath('message', "The flow decide's stored cases no longer validate here:")
+            ->assertJsonPath('refusal', "The flow decide's stored cases no longer validate here:")
+            ->assertJsonPath('problems', ["The check records could not be asked: it failed on the application's side."])
+            ->assertJsonPath('plays', null));
+
+        $this->assertSame([[PlexusConfig::db()->transactionLevel()], 0, 0], [$levels, $begun, Evaluation::count()]);
+        Exceptions::assertReportedCount(1);
+    }
+
+    // Fails without: the limit judged before the cases are read
+    public function test_a_limit_that_is_no_number_is_refused_before_any_check_is_called(): void
+    {
+        $this->open();
+        $version = $this->recordedVersion();
+        $failed = $this->errored($version);
+
+        $levels = $this->checkLevelsOf(function () use ($version, $failed) {
+            $this->start($version, ['limit' => '1,50'])->assertStatus(422);
+            $this->replay($failed, ['limit' => '1,50'])->assertStatus(422);
+        });
+
+        $this->assertSame([], $levels);
     }
 
     public function test_an_estimate_of_nothing_is_not_found(): void
@@ -1509,10 +1660,14 @@ class EvaluatingEndpointTest extends TestCase
         $failed = $this->errored($version);
         $turn = $failed->turn;
         $read = $this->asksOfOneRead();
-        // ofEvaluation() reads the set twice; the reopening's read is the third and misses every good example, and the reading made again works.
+        // ofEvaluation() reads the set twice. The reopening reads it again, as the stored hash has moved, and misses
+        // every good example; the reading made again works.
         $asked = 0;
         $this->app->make(Registry::class)->check('ends_at', function (...$given) use (&$asked, $read) {
             $asked++;
+            if ($asked === 1) {
+                $this->moveTheStoredHash();
+            }
             if ($asked > 2 * $read && $asked <= 3 * $read) {
                 return 'It ended elsewhere.';
             }

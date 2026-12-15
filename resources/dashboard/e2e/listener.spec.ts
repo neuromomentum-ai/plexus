@@ -375,15 +375,19 @@ for (const width of WIDTHS) {
 
 // Fails without: a stored key and a stored value that break anywhere, beside the trigger and under it.
 for (const width of [375, 1280]) {
-  test(`at ${width} px a key of 191 letters and a value of 5,000 wrap where they stand`, async ({ page }) => {
+  test(`at ${width} px a key of 191 letters and a value cut at 255 wrap where they stand`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
     await changed(page, (listener) => {
       const [first, second] = listener.firings as Row[]
       Object.assign(first!, { subject: 'k'.repeat(191), changed: ['f'.repeat(64), 'g'.repeat(64)] })
-      Object.assign(second!, { fields: { id: 4713, note: 'v'.repeat(5000), ['n'.repeat(64)]: [{ 'deep': 'w'.repeat(300) }] } })
+      // As the API gives a firing whose values were longer than 255 characters: cut, with a list as the text of its JSON.
+      Object.assign(second!, { fields: { id: 4713, note: `${'v'.repeat(255)}…`, ['n'.repeat(64)]: `[{"deep":"${'w'.repeat(245)}…` }, cut: true })
     })
     const box = await shown(page, 'order-follow-up', RECORD)
     await expect(recordedOf(box).getByRole('listitem').nth(0)).toContainText(`orders ${'k'.repeat(191)}`)
+    const cutLine = 'Values longer than 255 characters are cut here. A run gets them whole.'
+    await expect(recordedOf(box).getByRole('listitem').nth(1).getByText(cutLine)).toBeVisible()
+    await expect(recordedOf(box).getByText(cutLine)).toHaveCount(1)
     await holds(page, box)
     await page.screenshot({ path: `test-results/listener/long-${width}.png`, animations: 'disabled', fullPage: true })
   })

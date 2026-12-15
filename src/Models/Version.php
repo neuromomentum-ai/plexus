@@ -24,6 +24,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Triggers\Listeners;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use NeuroMomentum\Plexus\VersionCopies;
@@ -955,27 +956,52 @@ class Version extends Model
     public const CASES_UNREADABLE = 'The flow\'s cases no longer validate here, so the version\'s mark was not checked against its evaluations.';
 
     /**
-     * Puts the mark in line with {@see Evaluation::latestCounting()}: a pass marks and returns null, a failure takes
-     * the mark and returns a line, kept in {@see $reconciled}. With none counting it stays (unreadable cases: a line).
-     * It holds the version's row from its first read to its write and decides from the row as stored, so of two
-     * settles at once the second reads what the first wrote. Inside a transaction that has already read, MariaDB,
-     * MySQL and SQLite read the evaluations from that transaction's snapshot; PostgreSQL reads afresh.
+     * Puts the mark in line with {@see Evaluation::latestCounting()}: a failure that takes it is told as a line, as are
+     * cases that do not read. The host's checks are called before the version's row is held, but in a caller's own
+     * transaction while it is held, and until that ends a run of this version waits to be stored.
      */
     public function reconcile(): ?string
     {
-        // One read of the flow's stored set, under the row's lock, decides both the latest counting evaluation and,
-        // when none counts, the line: read again for the line, a check that throws only some of the time could leave
-        // a set that did not read unsaid.
-        $read = [null, null];
+        // A first read fixes what a transaction on MariaDB or MySQL sees of the evaluations: the one that waits for the
+        // row comes first there. One that has read before sees them as they were at that read.
+        if ($this->inACallersTransaction()) {
+            return $this->reconciling($this->flowAndCases(...));
+        }
 
-        return $this->reconciling(function () use (&$read) {
-            $flow = Flow::find($this->flow_id);
-            $read = $flow?->caseSetOrProblems(app(Registry::class)) ?? [null, null];
+        [$flow, $read] = $this->flowAndCases();
 
-            return $read[0] === null ? null : Evaluation::latestCountingUnder($this, $flow, $read[0]);
-        }, function () use (&$read) {
-            return $read[1] !== null;
-        });
+        // With no set that reads, no evaluation counts and the mark stays: the row is read and not held.
+        if ($read[0] === null) {
+            $row = static::query()->useWritePdo()->whereKey($this->getKey())->first();
+
+            return $this->reconciled = $this->takesRow($row) && $read[1] !== null ? self::CASES_UNREADABLE : null;
+        }
+
+        return $this->reconciling(fn () => Flow::whereKey($this->flow_id)->toBase()->value('cases_hash') === $flow->cases_hash
+            ? [$flow, $read]
+            : $this->flowAndCases());
+    }
+
+    /** Whether the caller has a transaction of its own open here, which keeps until its end every row taken in it. */
+    private function inACallersTransaction(): bool
+    {
+        return OpenTransactions::on(DB::connection($this->getConnectionName())->getName()) !== [];
+    }
+
+    /**
+     * The version's flow as it is stored and what {@see Flow::caseSetOrProblems()} answers of it. One read decides both
+     * the latest counting evaluation and, when none counts, the line: read again for the line, a check that throws only
+     * some of the time could leave a set that did not read unsaid.
+     *
+     * @return array{0: ?Flow, 1: array{0: ?CaseSet, 1: ?list<string>}}
+     */
+    private function flowAndCases(): array
+    {
+        // A model read without its flow_id takes it from the stored row.
+        $id = $this->getAttributes()['flow_id'] ?? static::query()->useWritePdo()->whereKey($this->getKey())->toBase()->value('flow_id');
+        $flow = Flow::query()->useWritePdo()->find($id);
+
+        return [$flow, $flow?->caseSetOrProblems(app(Registry::class)) ?? [null, null]];
     }
 
     /**
@@ -989,36 +1015,39 @@ class Version extends Model
      */
     public function reconcileUnder(Flow $flow, array $read): ?string
     {
-        return $this->reconciling(
-            fn () => $read[0] === null ? null : Evaluation::latestCountingUnder($this, $flow, $read[0]),
-            fn () => $read[1] !== null,
-        );
+        return $this->reconciling(fn () => [$flow, $read]);
+    }
+
+    /** Puts the row as stored in this model; false, and nothing changed, where the row is gone. */
+    private function takesRow(?self $row): bool
+    {
+        if ($row === null) {
+            return false;
+        }
+        $this->setRawAttributes($row->getAttributes(), true);
+
+        return true;
     }
 
     /**
-     * The body of {@see reconcile()}: $find finds the latest counting evaluation, under the row's lock, and
-     * $unreadable says, when none counts, whether that is because the flow's cases do not read here.
+     * The body of {@see reconcile()}, under the version's row: $cases, asked once the row is held, gives the flow and
+     * what its cases read as, which the latest counting evaluation is found under.
      *
-     * @param  \Closure(): ?Evaluation  $find
-     * @param  \Closure(): bool  $unreadable
+     * @param  \Closure(): array{0: ?Flow, 1: array{0: ?CaseSet, 1: ?list<string>}}  $cases
      */
-    private function reconciling(\Closure $find, \Closure $unreadable): ?string
+    private function reconciling(\Closure $cases): ?string
     {
-        return DB::connection($this->getConnectionName())->transaction(function () use ($find, $unreadable) {
-            $row = static::query()->whereKey($this->getKey())->lockForUpdate()->first();
-
-            // A row that is gone changes nothing.
-            if ($row === null) {
+        return DB::connection($this->getConnectionName())->transaction(function () use ($cases) {
+            // The decision is the row's as stored: of two settles at once, the second reads what the first wrote.
+            if (! $this->takesRow(static::query()->whereKey($this->getKey())->lockForUpdate()->first())) {
                 return $this->reconciled = null;
             }
 
-            // The decision is the row's as stored: of two settles at once, the second reads what the first wrote.
-            $this->setRawAttributes($row->getAttributes(), true);
-
-            $latest = $find();
+            [$flow, $read] = $cases();
+            $latest = $read[0] === null ? null : Evaluation::latestCountingUnder($this, $flow, $read[0]);
 
             if ($latest === null) {
-                return $this->reconciled = $unreadable() ? self::CASES_UNREADABLE : null;
+                return $this->reconciled = $read[1] !== null ? self::CASES_UNREADABLE : null;
             }
 
             if ($latest->status === EvaluationStatus::PASSED) {
@@ -1125,8 +1154,19 @@ class Version extends Model
         return null;
     }
 
+    /**
+     * In a caller's own transaction the flow's row is held from before the checks of its cases are called until that
+     * transaction ends, and each run of the flow waits until then to be stored.
+     */
     public function activate(): void
     {
+        // First the flow's row (see Flow): the settle takes the version's, which is held there to the end too. The read
+        // locks, so it fixes no snapshot for the settle. One that asked for a flow_id the model lacks would: left out.
+        $flow = $this->getAttributes()['flow_id'] ?? null;
+        if ($flow !== null && $this->inACallersTransaction()) {
+            Flow::query()->whereKey($flow)->lockForUpdate()->value('id');
+        }
+
         $why = $this->whyNotActivatable();
         if ($why !== null) {
             throw new CannotActivate($why);

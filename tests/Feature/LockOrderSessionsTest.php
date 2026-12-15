@@ -4,27 +4,39 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Dashboard\Evaluating;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Evaluation;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\TwoSessions;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Pending;
+use NeuroMomentum\Plexus\Triggers\Trigger;
+use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Lock order of a flow's row and a version's row. An activation locks the flow for update, then writes its versions; an
- * evaluation start and an import lock the flow first too, in share mode (a foreign key check waits on it like a locking
- * read), so none holds a version while waiting for a flow. The other session holds the flow as an activation would.
+ * evaluation start, an import and an event that is kept lock the flow first too, in share mode (a foreign key check
+ * waits on it like a locking read; an import in a caller's transaction for update), and a run's insert asks for it
+ * first, so none holds a version while waiting for a flow. The other session holds the flow as an activation would.
  */
 class LockOrderSessionsTest extends TestCase
 {
+    use ListeningFlow;
     use TwoSessions;
     use WithoutSkillsMigration;
 
@@ -90,12 +102,12 @@ class LockOrderSessionsTest extends TestCase
         return (object) ['limit' => '2.00', 'estimate' => $estimate];
     }
 
-    /** The other session holds the flow's row, as an activation does, until it rolls back; this one waits a second. */
-    private function holdTheFlow(Flow $flow): void
+    /** The other session holds the flow's row, as an activation or (in share mode) an event does; this one waits a second. */
+    private function holdTheFlow(Flow $flow, string $lock = 'for update'): void
     {
         $other = $this->otherSession();
         $other->beginTransaction();
-        $other->select('select id from plexus_flows where id = ? for update', [$flow->getKey()]);
+        $other->select("select id from plexus_flows where id = ? {$lock}", [$flow->getKey()]);
         DB::connection()->statement('set session innodb_lock_wait_timeout = 1');
     }
 
@@ -117,7 +129,7 @@ class LockOrderSessionsTest extends TestCase
         $message = null;
         try {
             $then();
-        } catch (QueryException $error) {
+        } catch (PDOException $error) {
             $message = $error->getMessage();
         }
 
@@ -203,5 +215,237 @@ class LockOrderSessionsTest extends TestCase
 
         $this->assertSame($version->getKey(), $again->getKey());
         $this->assertSame(['x' => 40, 'y' => 120], Version::findOrFail($version->getKey())->layout['start']);
+    }
+
+    // Fails without: an import in a caller's transaction holding the flow's row for update from its start (in share mode
+    // it goes beside the event, and holds the version as an activation after it waits for the event's flow)
+    public function test_an_import_in_a_callers_transaction_waits_for_an_event_before_it_writes_a_version(): void
+    {
+        $version = $this->decide();
+        $file = $this->decideFile();
+        $file['version']['graph']['nodes'][0]['position'] = ['x' => 40, 'y' => 120];
+        $this->holdTheFlow($version->flow, 'lock in share mode');
+
+        [$sent, $message] = $this->sent(fn () => DB::transaction(fn () => $this->app->make(Plexus::class)->import($file)));
+
+        $this->assertMatchesRegularExpression('/Lock wait timeout.* from `plexus_flows` .*for update/', (string) $message);
+        $this->assertSame([], $this->versionsHeld($sent));
+    }
+
+    // Fails without: the flow's row taken before the settle by an activation in a caller's transaction
+    public function test_an_activation_in_a_callers_transaction_waits_for_the_flows_row_before_it_holds_the_versions(): void
+    {
+        $flow = $this->listens('trial');
+        $this->holdTheFlow($flow, 'lock in share mode');
+
+        [$sent, $message] = $this->sent(fn () => DB::transaction(fn () => $flow->activeVersion->activate()));
+
+        $this->assertMatchesRegularExpression('/Lock wait timeout.* from `plexus_flows` .*for update/', (string) $message);
+        $this->assertSame([], $this->versionsHeld($sent));
+    }
+
+    /** @return array<string, array{string, ?int}> the trigger's mode and its window */
+    public static function triggersThatKeep(): array
+    {
+        return [
+            'one that watches' => ['trial', null],
+            'one that watches, with a window' => ['trial', 30],
+            'one that is on, with a window' => ['on', 30],
+        ];
+    }
+
+    /** A flow that listens to the orders. Another is made first, so that its id is not its version's. */
+    private function listens(string $mode, ?int $coalesce = null): Flow
+    {
+        Flow::create(['slug' => 'aside', 'name' => 'Aside']);
+        Queue::fake();
+
+        return $this->listening(mode: $mode, coalesce: $coalesce);
+    }
+
+    /**
+     * An order saved while another process holds the flow's row for two seconds. What that process then says on its
+     * standard error: it asks for the version's row without waiting, as the version's holder would be waited for.
+     */
+    private function askedForTheVersionWhileAnOrderWaits(Flow $flow): string
+    {
+        [$process, $pipes, $first] = $this->startProcess(
+            'another-write.php', '2',
+            json_encode([['select id from plexus_flows where id = ? for update', [$flow->getKey()]]]),
+            json_encode([['select id from plexus_versions where id = ? for update nowait', [$flow->active_version_id]]]),
+        );
+        try {
+            $this->assertSame('held 1', $first, 'The other process: '.$this->processErrors($pipes));
+
+            $started = microtime(true);
+            Order::create(['status' => 'open', 'total' => 1]);
+            $elapsed = microtime(true) - $started;
+            $errors = $this->processErrors($pipes);
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+        $this->assertGreaterThanOrEqual(1.5, $elapsed, 'The save did not wait for the flow\'s row: '.$errors);
+
+        return $errors;
+    }
+
+    /** Sets MariaDB's innodb_snapshot_isolation for this session, as newer versions have it on; MySQL has none. */
+    private function seeAsASnapshotDoes(): void
+    {
+        if (DB::select("show variables like 'innodb_snapshot_isolation'") !== []) {
+            DB::statement('set session innodb_snapshot_isolation = on');
+        }
+    }
+
+    // Fails without: the flow's locking read in Listeners::holding(), before the insert of the firing
+    #[DataProvider('triggersThatKeep')]
+    public function test_a_kept_firing_waits_for_the_flows_row_before_it_holds_the_versions(string $mode, ?int $coalesce): void
+    {
+        Exceptions::fake();
+        $flow = $this->listens($mode, $coalesce);
+
+        $this->assertSame('', $this->askedForTheVersionWhileAnOrderWaits($flow), 'The version\'s row was held.');
+
+        Exceptions::assertNothingReported();
+        $this->assertSame(1, Firing::count());
+    }
+
+    // Fails without: the same read: what waits too long and is named in the report is that read, and not the insert;
+    // and the read of the flow's id alone, so that its cases are never loaded
+    #[DataProvider('triggersThatKeep')]
+    public function test_a_firing_that_waits_too_long_for_the_flows_row_is_reported_and_not_kept(string $mode, ?int $coalesce): void
+    {
+        Exceptions::fake();
+        $flow = $this->listens($mode, $coalesce);
+        $this->holdTheFlow($flow);
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        $this->assertCount(1, Exceptions::reported());
+        $this->assertMatchesRegularExpression('/code HY000, 1205 .*: select `id` from `plexus_flows` .*lock in share mode$/', Exceptions::reported()[0]->getMessage());
+        $this->assertSame([0, 0], [Firing::count(), Listener::sole()->watched]);
+
+        $this->otherSession()->rollBack();
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        $this->assertSame(1, Firing::count());
+    }
+
+    // Fails without: the update of Pending::record() after the flow's locking read (it would check the version's key,
+    // then wait for the flow's while it holds the version)
+    public function test_a_tick_that_records_an_event_of_a_version_no_longer_active_waits_for_the_flow_first(): void
+    {
+        $flow = $this->listens('on', 30);
+        Order::create(['status' => 'open', 'total' => 1]);
+        $next = Version::draft($flow, Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['created', 'updated'], 'coalesce_seconds' => 30]],
+            ['id' => 'keep-too', 'type' => 'keeps'],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'keep-too']]], $this->app->make(Registry::class)));
+        $next->activate();
+        // Watching from now, set as a host might write it: the flow's save would settle what waits at once.
+        $settings = ['trigger' => ['listens' => Trigger::of($next)->mark(), 'mode' => 'trial']];
+        DB::table('plexus_flows')->where('id', $flow->getKey())->update(['settings' => json_encode($settings)]);
+        $this->travel(31)->seconds();
+        $this->holdTheFlow($flow);
+
+        $fault = $this->app->make(Pending::class)->sweep()['fault'];
+
+        $this->assertMatchesRegularExpression('/code HY000, 1205 .*: select `id` from `plexus_flows` .*lock in share mode$/', (string) $fault?->getMessage());
+    }
+
+    // Fails without: an index of plexus_runs that begins with flow_id and stands before the one of version_id
+    public function test_a_runs_insert_asks_for_the_flows_row_before_the_versions(): void
+    {
+        $flow = $this->listens('on');
+
+        $this->assertSame('', $this->askedForTheVersionWhileAnOrderWaits($flow), 'The version\'s row was held.');
+
+        $this->assertSame(1, Run::count());
+    }
+
+    // Fails without: the update of keep() outside the transaction of its insert, which would hold the gap it locks
+    public function test_an_event_that_opens_its_window_leaves_another_subjects_free_to_open(): void
+    {
+        $flow = $this->listens('on', 30);
+        $other = $this->otherSession();
+        $other->statement('set session innodb_lock_wait_timeout = 1');
+        $opened = false;
+        DB::connection()->beforeExecuting(function (string $sql) use ($flow, $other, &$opened) {
+            if (! $opened && str_contains($sql, 'insert ignore into `plexus_firings`')) {
+                $opened = $other->table('plexus_firings')->insert([
+                    'flow_id' => $flow->getKey(), 'version_id' => $flow->active_version_id, 'kind' => 'record', 'source' => 'orders',
+                    'input' => '{}', 'state' => Firing::PENDING, 'pending_key' => str_repeat('0', 64),
+                ]);
+            }
+        });
+        Exceptions::fake();
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        Exceptions::assertNothingReported();
+        $this->assertTrue($opened);
+        $this->assertSame(2, Firing::count());
+    }
+
+    // Fails without: the look and the count kept out of one transaction, on MariaDB with innodb_snapshot_isolation on
+    public function test_two_events_recorded_at_once_by_a_trigger_with_a_window_are_both_counted(): void
+    {
+        $flow = $this->listens('trial', 30);
+        $this->seeAsASnapshotDoes();
+        $counted = false;
+        DB::connection()->beforeExecuting(function (string $sql) use ($flow, &$counted) {
+            if (! $counted && str_contains($sql, 'update `plexus_listeners`')) {
+                $counted = $this->otherSession()->table('plexus_listeners')->where('flow_id', $flow->getKey())->increment('watched') === 1;
+            }
+        });
+        Exceptions::fake();
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        Exceptions::assertNothingReported();
+        $this->assertTrue($counted);
+        $this->assertSame([2, 1], [Listener::sole()->watched, Firing::count()]);
+    }
+
+    // Fails without: the trim outside the transaction, on MariaDB with innodb_snapshot_isolation on
+    public function test_an_event_is_kept_where_another_session_deletes_an_old_one_as_the_kept_are_trimmed(): void
+    {
+        $flow = $this->listens('trial');
+        $firing = [
+            'flow_id' => $flow->getKey(), 'version_id' => $flow->active_version_id, 'kind' => 'record', 'source' => 'orders',
+            'input' => '{}', 'state' => Firing::TRIAL,
+        ];
+        DB::table('plexus_firings')->insert(array_fill(0, Firing::KEPT + 2, $firing));
+        $oldest = Firing::query()->min('id');
+        $this->seeAsASnapshotDoes();
+        $deleted = false;
+        DB::connection()->beforeExecuting(function (string $sql) use ($oldest, &$deleted) {
+            if (! $deleted && str_contains($sql, 'delete from `plexus_firings`')) {
+                $deleted = $this->otherSession()->table('plexus_firings')->delete($oldest) === 1;
+            }
+        });
+        Exceptions::fake();
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        Exceptions::assertNothingReported();
+        $this->assertTrue($deleted);
+        $this->assertSame([1, Firing::KEPT], [Listener::sole()->watched, Firing::count()]);
+    }
+
+    // Fails without: holding() beginning no transaction inside one that the application began on the PDO itself
+    #[DataProvider('triggersThatKeep')]
+    public function test_an_event_inside_a_transaction_that_laravel_did_not_begin_is_kept_in_it(string $mode, ?int $coalesce): void
+    {
+        Exceptions::fake();
+        $this->listens($mode, $coalesce);
+
+        DB::connection()->getPdo()->beginTransaction();
+        Order::create(['status' => 'open', 'total' => 1]);
+        $kept = Firing::count();
+        DB::connection()->getPdo()->rollBack();
+
+        Exceptions::assertNothingReported();
+        $this->assertSame([1, 0], [$kept, Firing::count()]);
     }
 }

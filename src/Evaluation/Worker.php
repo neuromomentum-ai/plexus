@@ -45,7 +45,7 @@ final class Worker
      *
      * @param  class-string  $job
      */
-    private static function connection(string $job): mixed
+    public static function connection(string $job): mixed
     {
         $routed = null;
         if (PlexusConfig::queueConnection() === null && app()->bound('queue.routes')) {

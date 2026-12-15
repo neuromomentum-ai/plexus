@@ -12,10 +12,12 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
+use NeuroMomentum\Plexus\Tests\Support\RecordsChecks;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class CaseHistoryTest extends TestCase
 {
+    use RecordsChecks;
     use RefreshDatabase;
 
     /** The fixture's set, with $change over its top level. */
@@ -263,5 +265,69 @@ class CaseHistoryTest extends TestCase
         $this->assertSameStored($this->refused(), $stored->cases);
         $this->assertSame($hash, $stored->cases_hash);
         $this->assertSame(1, $flow->caseChanges()->count());
+    }
+
+    // Fails without: the model's saving hook taking the kept read, or storeCases() letting go of it after its save
+    public function test_a_set_already_read_is_stored_with_no_second_reading_and_serves_that_one_save()
+    {
+        $flow = $this->flow();
+        $set = $this->recording($this->set());
+        $read = $this->normal($set);
+
+        $this->assertSame([], $this->checkLevelsOf(fn () => $flow->storeCases($read)));
+
+        $stored = Flow::bySlug('support');
+        $this->assertSameStored($read->toArray(), $stored->cases);
+        $this->assertSame($read->hash(), $stored->cases_hash);
+        $change = $flow->caseChanges()->sole();
+        $this->assertSame([null, $read->hash()], [$change->hash_before, $change->hash_after]);
+
+        $flow->update(['cases' => null]);
+        $this->assertNotSame([], $this->checkLevelsOf(fn () => $flow->update(['cases' => $read->toArray()])));
+    }
+
+    // Fails without: storeCases() letting go of the read when its save throws
+    public function test_a_save_that_fails_keeps_no_read_for_the_next()
+    {
+        $flow = $this->flow();
+        $read = $this->normal($this->recording($this->set()));
+        $fails = true;
+        CaseChange::creating(function () use (&$fails) {
+            if ($fails) {
+                throw new \RuntimeException('x');
+            }
+        });
+
+        try {
+            $flow->storeCases($read);
+            $this->fail('The save did not fail with its history row.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('x', $e->getMessage());
+        }
+        $this->assertNull(Flow::bySlug('support')->cases);
+
+        $fails = false;
+        $this->assertNotSame([], $this->checkLevelsOf(fn () => $flow->save()));
+        $this->assertSame($read->hash(), Flow::bySlug('support')->cases_hash);
+    }
+
+    // Fails without: the saving hook comparing the kept read's array with the cases about to be stored
+    public function test_cases_a_hosts_saving_hook_changes_are_read_and_hashed_though_a_read_is_kept()
+    {
+        // Registered before the model is first made, so it is asked before the package's own hook.
+        Flow::saving(function (Flow $flow) {
+            if (is_array($flow->cases)) {
+                $flow->cases = ['runs' => 2] + $flow->cases;
+            }
+        });
+        $flow = $this->flow();
+
+        $flow->storeCases($this->normal($this->set()));
+
+        $expected = $this->normal($this->set(['runs' => 2]));
+        $stored = Flow::bySlug('support');
+        $this->assertSameStored($expected->toArray(), $stored->cases);
+        $this->assertSame($expected->hash(), $stored->cases_hash);
+        $this->assertSame($expected->hash(), $flow->caseChanges()->sole()->hash_after);
     }
 }

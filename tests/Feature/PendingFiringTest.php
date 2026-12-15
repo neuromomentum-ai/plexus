@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Closure;
 use Illuminate\Contracts\Bus\Dispatcher;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
@@ -257,16 +258,15 @@ class PendingFiringTest extends TestCase
         $sent = $this->statementsOf(fn () => $order->update(['note' => 'Second.']));
 
         Exceptions::assertNothingReported();
-        // As the guide counts them.
-        $this->assertCount(
-            in_array(DB::connection()->getDriverName(), ['mariadb', 'mysql'], true) ? 5 : 2,
-            array_filter($sent, fn (string $sql) => str_contains($sql, 'plexus_firings')),
-        );
+        // As the guide counts them, after the three that find the flow.
+        $guide = in_array(DB::connection()->getDriverName(), ['mariadb', 'mysql'], true) ? 7 : 2;
+        $ofPlexus = array_filter($sent, fn (string $sql) => preg_match('/\borders\b/', $sql) !== 1);
+        $this->assertCount(3 + $guide, $ofPlexus, implode("\n", $ofPlexus));
         $this->assertSame(['open'], $this->statuses());
         $this->assertNothingStarted();
     }
 
-    /** @return array<string, array{string, int}> the mode, and the statements of one firing */
+    /** @return array<string, array{string, int}> the mode, and the statements of one firing on SQLite */
     public static function firingsWithNoWindow(): array
     {
         return ['on' => ['on', 5], 'trial' => ['trial', 6]];
@@ -282,7 +282,8 @@ class PendingFiringTest extends TestCase
         $sent = $this->statementsOf(fn () => $order->update(['status' => 'paid']));
 
         $ofPlexus = array_values(array_filter($sent, fn (string $sql) => preg_match('/\borders\b/', $sql) !== 1));
-        $this->assertCount($statements, $ofPlexus, implode("\n", $ofPlexus));
+        $read = $mode === 'trial' && DB::connection()->getDriverName() !== 'sqlite' ? 1 : 0;
+        $this->assertCount($statements + $read, $ofPlexus, implode("\n", $ofPlexus));
         $this->assertSame($mode === 'on' ? [2, 0, 0] : [0, 2, 2], [Run::count(), Firing::count(), $this->watched($flow)]);
         $this->assertSame(0, Pending::waiting($flow));
     }
@@ -775,6 +776,121 @@ class PendingFiringTest extends TestCase
         $this->assertSame([['started' => 1], 1], [$other, Run::count()]);
         $begun = Firing::sole();
         $this->assertSame(['paid', Pending::key($flow, '7')], [$begun->input['fields']['status'], $begun->pending_key]);
+    }
+
+    /** @return array<string, array{string, ?int}> the mode and the window */
+    public static function triggersThatKeep(): array
+    {
+        return ['recorded' => ['trial', null], 'recorded, with a window' => ['trial', 30], 'kept to wait' => ['on', 30]];
+    }
+
+    // Fails without: the insert sent where the locking read found no flow, which tells that the event was lost
+    #[DataProvider('triggersThatKeep')]
+    public function test_an_event_whose_flow_is_deleted_meanwhile_is_reported_and_not_kept(string $mode, ?int $coalesce): void
+    {
+        Exceptions::fake();
+        $flow = $this->listening(mode: $mode, coalesce: $coalesce);
+        $deleted = false;
+        DB::listen(function (QueryExecuted $query) use ($flow, &$deleted) {
+            if (! $deleted && preg_match('/^select .*plexus_versions/', $query->sql) === 1) {
+                $deleted = true;
+                DB::table('plexus_flows')->delete($flow->getKey());
+            }
+        });
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        $this->assertTrue($deleted);
+        $this->assertCount(1, Exceptions::reported());
+        // MariaDB and MySQL ignore the foreign key that fails too, where an insert ignores the key that is taken.
+        $this->assertMatchesRegularExpression(
+            $mode === 'on' && in_array(DB::connection()->getDriverName(), ['mariadb', 'mysql'], true)
+                ? '/^The firing of orders could not be kept\.$/'
+                : '/^A database statement failed .*: insert (or ignore )?into .plexus_firings. /',
+            Exceptions::reported()[0]->getMessage(),
+        );
+        $this->assertSame(0, Firing::count());
+    }
+
+    /** Gives Plexus a SQLite file of its own, outside the test's transaction. Answers a second connection to it. */
+    private function onAFile(): Connection
+    {
+        $file = tempnam(sys_get_temp_dir(), 'plexus');
+        $sqlite = ['driver' => 'sqlite', 'database' => $file, 'prefix' => '', 'foreign_key_constraints' => true, 'journal_mode' => 'WAL', 'busy_timeout' => 1000];
+        config(['database.connections.plexus_file' => $sqlite, 'database.connections.plexus_writer' => $sqlite, 'plexus.connection' => 'plexus_file']);
+        $this->beforeApplicationDestroyed(function () use ($file) {
+            DB::purge('plexus_file');
+            DB::purge('plexus_writer');
+            array_map('unlink', array_filter([$file, "{$file}-wal", "{$file}-shm"], 'is_file'));
+        });
+        $this->artisan('migrate', ['--database' => 'plexus_file'])->assertExitCode(0);
+
+        return DB::connection('plexus_writer');
+    }
+
+    // Fails without: holding() reading no flow on SQLite, which refuses at once a write after an outdated read
+    #[DataProvider('triggersThatKeep')]
+    public function test_an_event_is_kept_on_sqlite_where_another_connection_writes_just_before_its_insert(string $mode, ?int $coalesce): void
+    {
+        $this->assertKeptWhereAnotherWritesJustBefore($this->onAFile(), $mode, $coalesce);
+    }
+
+    // Fails without: the drivers whose flow's row is read first named, so that a driver of another name reads nothing
+    public function test_an_event_is_kept_on_a_driver_of_the_hosts_own_name_as_on_sqlite(): void
+    {
+        $writer = $this->onAFile();
+        (fn () => $this->config['driver'] = 'libsql')->call(DB::connection('plexus_file'));
+
+        $this->assertKeptWhereAnotherWritesJustBefore($writer, 'trial', null);
+    }
+
+    /** An order saved where $writer, another connection to Plexus's file, writes just before the firing's insert. */
+    private function assertKeptWhereAnotherWritesJustBefore(Connection $writer, string $mode, ?int $coalesce): void
+    {
+        Exceptions::fake();
+        $this->listening(mode: $mode, coalesce: $coalesce);
+        $written = false;
+        DB::connection('plexus_file')->beforeExecuting(function (string $sql) use ($writer, &$written) {
+            if (! $written && preg_match('/^insert .*plexus_firings/', $sql) === 1) {
+                $written = $writer->table('plexus_flows')->insert(['slug' => 'other', 'name' => 'Other', 'settings' => '{}']);
+            }
+        });
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        $this->assertSame([], array_map(fn (\Throwable $fault) => $fault->getMessage(), Exceptions::reported()));
+        $this->assertTrue($written);
+        $this->assertSame(1, Firing::count());
+    }
+
+    // Fails without: the count outside the transaction of the insert, whose fault would take the event with it
+    public function test_a_recorded_event_that_could_not_be_counted_is_reported_and_stays_kept(): void
+    {
+        Exceptions::fake();
+        $flow = $this->listening(mode: 'trial');
+        DB::beforeExecuting(function (string $sql) {
+            if (preg_match('/^update .*plexus_listeners/', $sql) === 1) {
+                throw new RuntimeException('Not counted.');
+            }
+        });
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        $this->assertSame(['Not counted.'], array_map(fn (\Throwable $fault) => $fault->getMessage(), Exceptions::reported()));
+        $this->assertSame([1, 0], [Firing::count(), $this->watched($flow)]);
+    }
+
+    // Fails without: the trim outside that transaction: a fault of it is reported, and the event stays kept and counted
+    public function test_a_recorded_event_stays_kept_and_counted_where_the_trim_throws(): void
+    {
+        Exceptions::fake();
+        $flow = $this->listening(mode: 'trial');
+        $this->beforeTheFirst('select', fn () => throw new RuntimeException('Not trimmed.'));
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        $this->assertSame(['Not trimmed.'], array_map(fn (\Throwable $fault) => $fault->getMessage(), Exceptions::reported()));
+        $this->assertSame([1, 1], [Firing::count(), $this->watched($flow)]);
     }
 
     // Fails without: the row taken by its key. Taken by its id it may deadlock with keep() on MariaDB and MySQL

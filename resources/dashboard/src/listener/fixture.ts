@@ -2,7 +2,7 @@ import type { FlowListener, KeptFiring } from '../types'
 
 const STAMP = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
 
-const recordFiring = (id: number, at: string, event: string, subject: string, changed: string[], fields: Record<string, unknown>): KeptFiring => ({ id, at, event, subject, changed, fields })
+const recordFiring = (id: number, at: string, event: string, subject: string, changed: string[], fields: Record<string, unknown>): KeptFiring => ({ id, at, event, subject, changed, fields, cut: false })
 
 /** A record trigger that only watches, as board V1 shows it. */
 export function listenerOf(over: Partial<FlowListener> = {}): FlowListener {
@@ -33,7 +33,7 @@ export function listenerOf(over: Partial<FlowListener> = {}): FlowListener {
 
 /** An event trigger that only watches: no events of its own and no fields, and its firings name neither an event nor a subject. */
 export function eventListenerOf(over: Partial<FlowListener> = {}): FlowListener {
-  const firing = (id: number, at: string, fields: Record<string, unknown>): KeptFiring => ({ id, at, event: null, subject: null, changed: [], fields })
+  const firing = (id: number, at: string, fields: Record<string, unknown>): KeptFiring => ({ id, at, event: null, subject: null, changed: [], fields, cut: false })
 
   return listenerOf({
     kind: 'event',

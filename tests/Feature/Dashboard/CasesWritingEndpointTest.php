@@ -13,12 +13,15 @@ use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Tests\Support\RecordsChecks;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /** A flow's case set changed one case at a time, or by its own fields, under casePlexus and from the stamp the page read. */
 class CasesWritingEndpointTest extends TestCase
 {
+    use RecordsChecks;
     use RefreshDatabase;
     use ScheduledFlow;
 
@@ -461,6 +464,90 @@ class CasesWritingEndpointTest extends TestCase
         }
         $this->assertSame($set, $this->stored());
         $this->assertSame($changes, $this->changes());
+    }
+
+    // Fails without: CaseWriting::write() reading both sets before its transaction, or the model taking the read
+    public function test_a_save_of_a_case_calls_no_check_inside_a_transaction_of_its_own(): void
+    {
+        $this->app->make(Plexus::class)->cases('decide', $this->recording($this->fixture()));
+        $set = $this->fixture();
+
+        $levels = $this->checkLevelsOf(function () use ($set) {
+            $this->saveCase('answering-2', ['case' => $this->answering(['turns' => ['How long do 3 steps take?']]), 'stamp' => $this->stamp()])->assertOk();
+            $this->addCase(['case' => $this->answering(['id' => 'answering-3']), 'stamp' => $this->stamp()])->assertOk();
+            $this->deleteCase('declining-2', ['stamp' => $this->stamp()])->assertOk();
+            $this->setFields(['runs' => 4, 'groups' => $set['groups'], 'judge' => null, 'stamp' => $this->stamp()])->assertOk();
+        });
+
+        $this->assertSame([PlexusConfig::db()->transactionLevel()], array_values(array_unique($levels)));
+    }
+
+    // Fails without: the model taking the set that was read, with the whole float and the empty map it holds
+    public function test_a_save_reads_the_stored_set_once_and_the_changed_set_once(): void
+    {
+        $set = $this->recording($this->fixture());
+        $set['groups']['declining']['threshold'] = 1;
+        $set['judge'] = ['provider' => 'anthropic', 'model' => 'judge-1', 'instructions' => 'Flag what is made up.', 'options' => []];
+        $this->app->make(Plexus::class)->cases('decide', $set);
+        $changed = $set;
+        $changed['cases'][3]['turns'] = ['How long do 3 steps take?'];
+        $once = fn (array $set) => count($this->checkLevelsOf(fn () => $this->normal($set)));
+        $expected = $once($set) + $once($changed);
+        $this->assertGreaterThan(0, $expected);
+
+        $levels = $this->checkLevelsOf(fn () => $this->saveCase('answering-2', ['case' => $changed['cases'][3], 'stamp' => $this->stamp()])->assertOk());
+
+        $this->assertCount($expected, $levels);
+        $this->assertSameStored($this->normal($changed), $this->stored());
+    }
+
+    // Fails without: the row's cases_hash compared with the stamp again once the row is held
+    public function test_a_save_whose_cases_changed_between_its_read_and_its_lock_is_refused_as_stale(): void
+    {
+        $set = $this->recording($this->fixture());
+        $this->app->make(Plexus::class)->cases('decide', $set);
+        $others = CaseSet::fromArray(['runs' => 9] + $set, $this->app->make(Registry::class));
+        $changes = $this->changes();
+        $this->atNextCheck = fn () => DB::table('plexus_flows')->where('slug', 'decide')
+            ->update(['cases' => json_encode($others->toArray(), JSON_PRESERVE_ZERO_FRACTION), 'cases_hash' => $others->hash()]);
+
+        $this->saveCase('answering-2', ['case' => $this->answering(['turns' => ['How long do 3 steps take?']]), 'stamp' => $this->stamp()])
+            ->assertStatus(409)->assertExactJson(['message' => self::STALE]);
+
+        $this->assertSameStored($others->toArray(), $this->stored());
+        $this->assertSame([$others->hash(), $changes], [$this->stamp(), $this->changes()]);
+    }
+
+    // Fails without: the sets read before the transaction of CaseWriting::write()
+    public function test_a_check_that_throws_is_answered_before_any_row_is_taken(): void
+    {
+        $this->app->make(Plexus::class)->cases('decide', $this->recording($this->fixture()));
+        Exceptions::fake();
+        $before = $this->stored();
+        $this->atNextCheck = fn () => throw new \RuntimeException('The host broke.');
+
+        $levels = $this->checkLevelsOf(fn () => $this->saveCase('answering-2', ['case' => $this->answering(), 'stamp' => $this->stamp()])
+            ->assertStatus(422)->assertExactJson(['message' => "The check records could not be asked: it failed on the application's side."]));
+
+        $this->assertSame([PlexusConfig::db()->transactionLevel()], $levels);
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The host broke.');
+        $this->assertSame($before, $this->stored());
+    }
+
+    // Fails without: a set equal to the one stored left in the key order it is stored in (MySQL has its own)
+    public function test_a_save_that_changes_nothing_does_not_write_the_flow(): void
+    {
+        $set = $this->stored();
+        $set['cases'] = array_map(fn (array $case) => array_reverse($case, true), $set['cases']);
+        DB::table('plexus_flows')->where('slug', 'decide')->update(['cases' => json_encode($set, JSON_PRESERVE_ZERO_FRACTION)]);
+        $row = fn () => DB::table('plexus_flows')->where('slug', 'decide')->first(['cases', 'cases_hash', 'updated_at']);
+        $before = $row();
+        $this->travel(5)->minutes();
+
+        $this->saveCase('answering-2', ['case' => $this->stored()['cases'][3], 'stamp' => $this->stamp()])
+            ->assertOk()->assertExactJson(['saved' => true, 'stamp' => $before->cases_hash]);
+
+        $this->assertEquals($before, $row());
     }
 
     public function test_the_gate_is_asked_by_its_own_name(): void

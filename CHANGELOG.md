@@ -6,6 +6,25 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A queued run that loses its job to a rollback now ends at once and says why, and your checks of a flow's cases no longer keep the flow's runs waiting while they are called.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. There is no migration.
+
+### Changed
+
+- On a queue connection with `after_commit`, a run asked for inside transactions on several database connections starts after the last of them commits. It used to start once the innermost one had committed. See [Running a flow in the background](docs/guides/background-runs.md#running-a-flow-in-the-background).
+- When the dashboard saves a case, when an evaluation is started there or ends, and when a version is activated, your checks (`Plexus::check()`) are no longer called inside a transaction of Plexus's own. So an event marked `ShouldDispatchAfterCommit` that a check raises there, or a start that it puts off with `DB::afterCommit()`, comes while the check is called and starts nothing. It used to come at the commit and could start a real run. See [Playing an evaluation](docs/guides/evaluating.md#playing-an-evaluation) for when the checks are still called inside one.
+- A run that a rollback closes (see "Fixed") calls your listener of `RunEnded` while the rollback is under way. A record that the listener then saves on the connection that rolled back starts the flows that listen to it, as any save does. What the listener puts off with `DB::afterCommit()` is done at once when no other transaction is open.
+- The dashboard's API refuses a spending limit of an evaluation that is not written as a number before it calls your checks.
+- An import inside a transaction of your own holds the flow's row for update until that transaction ends, so the flow's runs and events wait until then. It used to hold the row in share mode, and they went on beside it.
+
+### Fixed
+
+- When a transaction on another database connection than Plexus's rolled back, a queued run could be left with no job. It stayed `queued` until it expired, after 15 minutes unless you set another time. It is now closed at once as `failed`, with the failure `queue` and the error `The run was not handed to the queue: a transaction open when it was asked for was rolled back.`, and `RunEnded` is raised for it, also to a queued listener. This holds on a queue connection with `after_commit`, and on a `database` queue whose job went into the transaction that rolled back. See [Running a flow in the background](docs/guides/background-runs.md#running-a-flow-in-the-background).
+- Plexus held the row of the flow or of its version while it called the checks of the flow's cases, so a check that calls a model could make a chat or an event of that flow wait for seconds. The checks are now called before any of these rows is held: when a case is saved in the dashboard, when an evaluation is started there or ends, and when a version is activated. Inside a transaction of your own an activation still calls them while it holds the version's row, and it holds the flow's row as well, from its start until that transaction ends. See [The gate](docs/guides/evaluating.md#the-gate).
+- On MariaDB and MySQL, an event that a trigger records, or keeps until its window ends, could meet an activation of the same flow in a deadlock. The event now takes its rows in the order the activation does, so one waits for the other. On PostgreSQL, an import and an activation inside a transaction of your own could meet such an event in a deadlock. They now take the flow's row first and hold it until your transaction ends.
+- The dashboard was sent every value whole of the events that a watching trigger recorded, so a record with a long text made the answers for the flow's page and the canvas large. A value longer than 255 characters is now cut there and ends with `…`, and the page says so under the event. In the API each such event has the new key `cut`, and a list or an object whose JSON is longer than that comes as a text. The stored event and a run's input keep every value whole. See "What a watching trigger recorded" in [The dashboard](docs/guides/dashboard.md).
+
 ## [0.5.1] - 2026-12-14
 
 A trigger at a record or an event can hold conditions, so that only some events start a run, and can make one run of the events of one record that come within a time you set. There is a third example flow, and a command that brings in every example at once.

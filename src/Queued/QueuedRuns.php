@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Queued;
 use Illuminate\Contracts\Bus\Dispatcher;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Playing;
+use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Fences\Breaker;
@@ -21,6 +22,7 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\Lock;
+use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
 
@@ -124,14 +126,19 @@ class QueuedRuns
             return $run->refresh();
         }
 
-        // On a connection the host set to hand jobs over after the commit, the job waits for the commit as the queue
-        // would make it wait, so that it never comes before its row; but the waiting is this call's, so a hand-over
-        // that fails at the commit closes the row at once, as one outside a transaction does. The job itself carries
-        // beforeCommit(), so that the queue does not hold it back a second time. Where this call does not wait, the
-        // job is left as it was, and the queue makes its own choice (a failover's member, a routed connection).
+        // On a connection the host set to hand jobs over after the commit, the job waits for every transaction that is
+        // open here, so that it comes before neither its row nor the host's other changes; but the waiting is this
+        // call's, so a hand-over that fails at the last commit closes the row at once, as one outside a transaction
+        // does, and so does a rollback. The job itself carries beforeCommit(), so that the queue does not hold it back
+        // a second time. Where this call does not wait, the job is left as it was, and the queue makes its own choice
+        // (a failover's member, a routed connection).
         if (self::afterCommit() && app()->bound('db.transactions')) {
             $job->beforeCommit();
-            app('db.transactions')->addCallback(fn () => $this->handOver($run, $job));
+            OpenTransactions::after(
+                OpenTransactions::all(),
+                fn () => $this->handOver($run, $job, atCommit: true),
+                fn (string $connection) => $this->rolledBack($run, $connection),
+            );
         } else {
             $this->handOver($run, $job);
         }
@@ -148,7 +155,12 @@ class QueuedRuns
         }
     }
 
-    private function handOver(Run $run, RunQueued $job): void
+    /**
+     * Hands the job over. One that went into an open transaction of a `database` queue goes with that one's rollback.
+     *
+     * @param  bool  $atCommit  the run's row was stored for good before what is open here began
+     */
+    private function handOver(Run $run, RunQueued $job, bool $atCommit = false): void
     {
         try {
             app(Dispatcher::class)->dispatch($job);
@@ -157,22 +169,60 @@ class QueuedRuns
 
             throw $error;
         }
+
+        $database = self::queueDatabase();
+        if ($database !== null) {
+            OpenTransactions::after(
+                OpenTransactions::on($database),
+                fn () => null,
+                fn (string $connection) => $atCommit ? $this->closeRolledBack($run) : $this->rolledBack($run, $connection),
+            );
+        }
     }
 
-    /** Closes the row as not handed over, and raises the event; the queue's own message may name a host or a table. */
-    private function notHanded(Run $run): void
+    /**
+     * Closes a run whose job a rollback on $connection kept from the queue. On the row's own connection the row went
+     * with it: those open as the run was asked for are the ones that hold its row.
+     */
+    private function rolledBack(Run $run, string $connection): void
     {
-        // The row says only that it was not handed over.
-        if ($run->close(['status' => RunStatus::FAILED, 'failure' => RunFailure::QUEUE, 'error' => Run::NOT_HANDED, 'finished_at' => now()], RunStatus::QUEUED)) {
+        if ($connection !== $run->getConnection()->getName()) {
+            $this->closeRolledBack($run);
+        }
+    }
+
+    /**
+     * Closes the run once no transaction is open on its row's connection, whichever way each ends: one begun since may
+     * roll back and leave the row. Called as the host handles its own exception: nothing is let out.
+     */
+    private function closeRolledBack(Run $run): void
+    {
+        OpenTransactions::after(OpenTransactions::on($run->getConnection()->getName()), function () use ($run) {
+            try {
+                $this->notHanded($run, Run::ROLLED_BACK);
+            } catch (\Throwable $failure) {
+                Reporting::quietly(self::reportable($run, $failure));
+            }
+        }, fn () => $this->closeRolledBack($run));
+    }
+
+    /** Closes the row with $why, never the queue's own message, which may name a host or a table; raises the event. */
+    private function notHanded(Run $run, string $why = Run::NOT_HANDED): void
+    {
+        if ($run->close(['status' => RunStatus::FAILED, 'failure' => RunFailure::QUEUE, 'error' => $why, 'finished_at' => now()], RunStatus::QUEUED)) {
             try {
                 $this->ended($run);
             } catch (\Throwable $listener) {
-                // The queue's exception is the one let out; a listener that threw is reported, for a run that a
-                // firing asked for without what a statement of it was given: the record's fields may be among that.
-                $ofAFiring = in_array($run->triggered_by, [StartedBy::RECORD, StartedBy::EVENT], true);
-                report($ofAFiring ? Reporting::withoutValues($listener) : $listener);
+                // The exception let out is the queue's, or the host's own at a rollback.
+                report(self::reportable($run, $listener));
             }
         }
+    }
+
+    /** $failure; for a run a firing asked for, without what a statement was given: a record's fields may be in that. */
+    private static function reportable(Run $run, \Throwable $failure): \Throwable
+    {
+        return in_array($run->triggered_by, [StartedBy::RECORD, StartedBy::EVENT], true) ? Reporting::withoutValues($failure) : $failure;
     }
 
     /** Whether the host's queue connection hands jobs over after the commit, read as the queue's connectors read it. */
@@ -181,6 +231,22 @@ class QueuedRuns
         $name = PlexusConfig::queueConnectionOrDefault();
 
         return is_string($name) && (bool) config("queue.connections.{$name}.after_commit");
+    }
+
+    /**
+     * The database connection that the jobs of runs are written on, where the queue connection Plexus uses is a
+     * `database` one; null for any other driver, a failover's too, and where a host's queue route sends them elsewhere.
+     */
+    private static function queueDatabase(): ?string
+    {
+        $name = PlexusConfig::queueConnectionOrDefault();
+        if (! is_string($name) || config("queue.connections.{$name}.driver") !== 'database' || Worker::connection(RunQueued::class) !== $name) {
+            return null;
+        }
+        $database = config("queue.connections.{$name}.connection") ?: config('database.default');
+
+        // Laravel takes a name with its suffix for one side of a connection, and keeps transactions under the name.
+        return is_string($database) ? preg_replace('/::(read|write)$/', '', $database) : null;
     }
 
     /**

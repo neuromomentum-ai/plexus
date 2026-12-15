@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Lengths;
+use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
 use Throwable;
@@ -161,7 +162,8 @@ class Firings
 
             return;
         }
-        $firing->save();
+        // The insert alone: a fault of the count or of the trim after it is reported, and the event stays kept.
+        Listeners::holding($flow, fn () => $firing->save());
         Listeners::recorded($row);
     }
 
@@ -310,15 +312,8 @@ class Firings
         try {
             $open = self::awaited($connection);
             if ($open !== []) {
-                $left = count($open);
-                foreach ($open as $transaction) {
-                    // One that rolls back calls nothing, so the last is never reached and the firing is dropped.
-                    $transaction->addCallback(function () use (&$left, $fired, $connection) {
-                        if (--$left === 0) {
-                            $this->settle($fired, $connection ?? self::plexusConnection());
-                        }
-                    });
-                }
+                // One that rolls back calls nothing: the firing is dropped.
+                OpenTransactions::after($open, fn () => $this->settle($fired, $connection ?? self::plexusConnection()));
 
                 return;
             }
@@ -351,16 +346,10 @@ class Firings
      */
     private static function awaited(?string $connection): array
     {
-        if (! app()->bound('db.transactions')) {
-            return [];
-        }
-
-        $open = app('db.transactions')->callbackApplicableTransactions();
         if ($connection === null) {
-            return $open->values()->all();
+            return OpenTransactions::all();
         }
-        $on = fn (?string $name) => $open->last(fn (DatabaseTransactionRecord $transaction) => $transaction->connection === $name);
-        $innermost = $on($connection) ?? $on(self::plexusConnection());
+        $innermost = OpenTransactions::innermostOn($connection) ?? OpenTransactions::innermostOn(self::plexusConnection());
 
         return $innermost === null ? [] : [$innermost];
     }

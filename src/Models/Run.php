@@ -36,6 +36,9 @@ class Run extends Model
     /** What a run says that was asked for and could not be handed to the queue; the queue's own message is never stored. */
     public const NOT_HANDED = 'The run could not be handed to the queue.';
 
+    /** What a run says whose job a rollback kept from the queue as it waited for the commits, or took out of it. */
+    public const ROLLED_BACK = 'The run was not handed to the queue: a transaction open when it was asked for was rolled back.';
+
     public $timestamps = false;
 
     protected $table = 'plexus_runs';

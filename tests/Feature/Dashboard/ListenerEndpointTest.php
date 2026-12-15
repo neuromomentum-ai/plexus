@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -173,7 +174,7 @@ class ListenerEndpointTest extends TestCase
         $ids = $this->ids($flow);
         $created = fn (int $newest, int $id) => [
             'id' => $ids[$newest], 'at' => '2026-12-13T08:00:20+00:00', 'event' => 'created', 'subject' => (string) $id, 'changed' => [],
-            'fields' => ['id' => $id, 'status' => 'new', 'total' => 129.5],
+            'fields' => ['id' => $id, 'status' => 'new', 'total' => 129.5], 'cut' => false,
         ];
         $last = $order->getKey();
         $this->assertSameStored([
@@ -193,7 +194,7 @@ class ListenerEndpointTest extends TestCase
             'firings' => [
                 [
                     'id' => $ids[0], 'at' => '2026-12-13T08:00:25+00:00', 'event' => 'updated', 'subject' => (string) $last, 'changed' => ['status', 'total'],
-                    'fields' => ['id' => $last, 'status' => 'paid', 'total' => 58],
+                    'fields' => ['id' => $last, 'status' => 'paid', 'total' => 58], 'cut' => false,
                 ],
                 $created(1, $last), $created(2, $last - 1), $created(3, $last - 2), $created(4, $last - 3),
             ],
@@ -373,6 +374,133 @@ class ListenerEndpointTest extends TestCase
         $listener = json_decode($this->getJson('/plexus/api/flows/paid')->assertOk()->getContent())->trigger->listener;
 
         $this->assertEquals([new \stdClass], array_column($listener->firings, 'fields'));
+    }
+
+    /** One firing kept as a trigger in trial keeps it, whose fields are the JSON text given. */
+    private function keepFields(Flow $flow, string $fieldsJson): int
+    {
+        return (int) Firing::query()->insertGetId([
+            'flow_id' => $flow->getKey(), 'version_id' => $flow->active_version_id, 'kind' => 'record', 'source' => 'orders', 'event' => 'created',
+            'subject' => '1', 'input' => '{"fields":'.$fieldsJson.',"changed":["body"]}', 'state' => 'trial', 'created_at' => now(),
+        ]);
+    }
+
+    // Fails without: each value of a kept firing's fields bounded to 255 characters, `cut` in the firing, and the stored row left whole.
+    public function test_a_long_value_of_a_kept_firing_comes_cut_and_the_row_says_so(): void
+    {
+        $flow = $this->listening(mode: null);
+        $id = $this->keepFields($flow, json_encode(['body' => str_repeat('a', 300), 'id' => 4]));
+
+        $firing = $this->listener()['firings'][0];
+
+        $this->assertSameStored(['body' => str_repeat('a', 255).'…', 'id' => 4], $firing['fields']);
+        $this->assertTrue($firing['cut']);
+        $this->assertSame('cut', array_key_last($firing));
+        $this->assertSameStored(['body' => str_repeat('a', 300), 'id' => 4], Firing::query()->findOrFail($id)->input['fields']);
+    }
+
+    // Fails without: the bound at more than 255, so that a value of exactly 255 comes whole.
+    public function test_a_value_at_the_bound_comes_whole(): void
+    {
+        $flow = $this->listening(mode: null);
+        $this->keepFields($flow, json_encode(['body' => str_repeat('a', 255)]));
+
+        $firing = $this->listener()['firings'][0];
+
+        $this->assertSame([['body' => str_repeat('a', 255)], false], [$firing['fields'], $firing['cut']]);
+    }
+
+    // Fails without: the cut by characters, not by bytes.
+    public function test_a_value_of_letters_of_several_bytes_is_cut_by_characters(): void
+    {
+        $flow = $this->listening(mode: null);
+        $this->keepFields($flow, json_encode(['whole' => str_repeat('ž', 255), 'long' => str_repeat('ž', 256)], JSON_UNESCAPED_UNICODE));
+
+        $firing = $this->listener()['firings'][0];
+
+        $this->assertSameStored(['whole' => str_repeat('ž', 255), 'long' => str_repeat('ž', 255).'…'], $firing['fields']);
+        $this->assertTrue($firing['cut']);
+    }
+
+    // Fails without: a list or an object longer than 255 characters of JSON given as its JSON text, cut, and the short ones as they are.
+    public function test_a_long_list_comes_as_one_cut_string_and_short_ones_as_they_are(): void
+    {
+        $flow = $this->listening(mode: null);
+        $ids = range(1000, 1999);
+        $this->keepFields($flow, json_encode(['ids' => $ids, 'few' => [1, 2], 'one' => ['a' => 'b'], 'n' => 5, 'on' => true, 'none' => null]));
+
+        $firing = $this->listener()['firings'][0];
+
+        $this->assertSame(mb_substr(json_encode($ids), 0, 255).'…', $firing['fields']['ids']);
+        $this->assertSame([[1, 2], ['a' => 'b'], 5, true, null], [$firing['fields']['few'], $firing['fields']['one'], $firing['fields']['n'], $firing['fields']['on'], $firing['fields']['none']]);
+        $this->assertTrue($firing['cut']);
+    }
+
+    // Fails without: the text of a cut list written with JSON_UNESCAPED_UNICODE and JSON_UNESCAPED_SLASHES.
+    public function test_the_text_of_a_cut_list_keeps_letters_and_slashes_as_they_are(): void
+    {
+        $flow = $this->listening(mode: null);
+        $this->keepFields($flow, json_encode(['rows' => [['ž/' => str_repeat('b', 300)]]], JSON_UNESCAPED_UNICODE));
+
+        $this->assertSame('[{"ž/":"'.str_repeat('b', 247).'…', $this->listener()['firings'][0]['fields']['rows']);
+    }
+
+    // Fails without: a whole float written with its fraction in the text of a cut list, as the stored input has it.
+    public function test_a_whole_float_in_a_cut_list_keeps_its_fraction(): void
+    {
+        $flow = $this->listening(mode: null);
+        $this->keepFields($flow, '{"rows":[1.0,2.5,"'.str_repeat('c', 300).'"]}');
+
+        $this->assertStringStartsWith('[1.0,2.5,"cc', $this->listener()['firings'][0]['fields']['rows']);
+    }
+
+    // Fails without: an object told from a list in the text of a cut value, though its keys are 0, 1, 2.
+    public function test_an_object_in_a_cut_value_stays_an_object(): void
+    {
+        $flow = $this->listening(mode: null);
+        $this->keepFields($flow, '{"a":{"0":"x","1":"y","2":"'.str_repeat('d', 300).'"},"b":["x","y","'.str_repeat('d', 300).'"]}');
+
+        $fields = $this->listener()['firings'][0]['fields'];
+
+        $this->assertStringStartsWith('{"0":"x","1":"y","2":"dd', $fields['a']);
+        $this->assertStringStartsWith('["x","y","dd', $fields['b']);
+    }
+
+    // Fails without: the older firings bounded where firings() reads them, with `cut` in each.
+    public function test_the_earlier_kept_firings_are_bounded_too(): void
+    {
+        $flow = $this->listening(mode: null);
+        $this->keepFields($flow, json_encode(['body' => str_repeat('a', 300)]));
+        $this->keep($flow, 1);
+
+        $firings = $this->firings()['firings'];
+
+        $this->assertSame([[['id' => 1], false], [['body' => str_repeat('a', 255).'…'], true]], array_map(fn (array $firing) => [$firing['fields'], $firing['cut']], $firings));
+    }
+
+    // Fails without: a value that cannot be written as JSON given as the cut mark alone, and not thrown on.
+    public function test_a_value_that_cannot_be_written_as_json_comes_as_the_cut_mark_and_never_fails_the_read(): void
+    {
+        $flow = $this->listening(mode: null);
+        try {
+            $this->keepFields($flow, '{"big":1e999,"list":[1e999,"x"],"id":4}');
+        } catch (QueryException) {
+            $this->markTestSkipped("The database's JSON type refuses a number out of range.");
+        }
+
+        $firing = $this->listener()['firings'][0];
+
+        $this->assertSameStored(['big' => '…', 'list' => '…', 'id' => 4], $firing['fields']);
+        $this->assertTrue($firing['cut']);
+    }
+
+    // Fails without: an object inside a cut value kept an object where the event's fields are themselves a list.
+    public function test_an_object_in_a_cut_value_of_fields_that_are_a_list_stays_an_object(): void
+    {
+        $flow = $this->listening(mode: null);
+        $this->keepFields($flow, '[{"0":"'.str_repeat('z', 300).'"},"b"]');
+
+        $this->assertStringStartsWith('{"0":"zz', $this->listener()['firings'][0]['fields'][0]);
     }
 
     // Fails without: the route of the firings inside the viewPlexus group, and its 404 for a flow that is not there.
@@ -1002,13 +1130,17 @@ class ListenerEndpointTest extends TestCase
         $levels = [];
         DB::beforeExecuting(function (string $sql) use (&$levels) {
             if (str_contains($sql, 'plexus_firings')) {
-                $levels[] = DB::connection()->transactionLevel();
+                $what = preg_match('/^update .*plexus_firings. set .state./', $sql) === 1 ? 'recorded' : 'other';
+                $levels[$what][] = DB::connection()->transactionLevel();
             }
         });
 
         $this->setMode($mode)->assertOk();
 
-        $this->assertSame([$outside], array_values(array_unique($levels)));
+        // The update that records them goes in a transaction of its own that holds the flow's row first, but on SQLite.
+        $held = DB::connection()->getDriverName() === 'sqlite' ? 0 : 1;
+        $expected = ['other' => [$outside]] + ($mode === 'trial' ? ['recorded' => [$outside + $held]] : []);
+        $this->assertSame($expected, array_map(fn (array $at) => array_values(array_unique($at)), $levels));
         $this->assertSame($states, Firing::query()->orderBy('id')->pluck('state')->all());
         $this->assertSame($watched, Listener::query()->where('flow_id', $flow->getKey())->sole()->watched);
 

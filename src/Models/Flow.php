@@ -21,6 +21,10 @@ use NeuroMomentum\Plexus\Triggers\Listeners;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
+/**
+ * A flow. A transaction that takes both its row and the row of one of its versions takes the flow's first: of two such
+ * transactions one then waits for the other, and never each for the other.
+ */
 class Flow extends Model
 {
     use KeepsJson;
@@ -59,12 +63,14 @@ class Flow extends Model
      */
     private ?array $casesBefore = null;
 
+    /** The set that storeCases() is storing, for the saving hook of that save; null in every other save. */
+    private ?CaseSet $casesRead = null;
+
     protected static function booted(): void
     {
-        // One way in for cases, Plexus::cases()'s, an import's or a host's own update(): a set is stored only as the rules
-        // read it, normalised and with its hash, so a host's write stores what Plexus::cases() would. A set the rules
-        // refuse throws InvalidCases and nothing is stored. A save that leaves the cases alone never reads them, so a
-        // stored set that does not validate here blocks no other save.
+        // One way in for cases, whoever saves them: a set is stored only as the rules read it, normalised and with its
+        // hash. One they refuse throws InvalidCases and nothing is stored. A save that leaves the cases alone never
+        // reads them, so a stored set that does not validate here blocks no other save.
         static::saving(function (self $flow) {
             $flow->casesBefore = null;
             if (! $flow->isDirty('cases')) {
@@ -82,7 +88,10 @@ class Flow extends Model
             if (! is_array($flow->cases)) {
                 throw new InvalidCases(['cases must be an object']);
             }
-            $set = CaseSet::fromArray($flow->cases, app(Registry::class));
+            // A set storeCases() was given is not read again, unless a host's own hook has changed the cases since.
+            $set = $flow->casesRead?->toArray() === $flow->cases
+                ? $flow->casesRead
+                : CaseSet::fromArray($flow->cases, app(Registry::class));
             $flow->cases = $set->toArray();
             $flow->cases_hash = $set->hash();
         });
@@ -167,6 +176,23 @@ class Flow extends Model
         }
 
         return $this->getConnection()->transaction(fn () => parent::save($options));
+    }
+
+    /**
+     * Saves the flow with the cases of a set already read. The save, which may hold the flow's row, then calls none
+     * of the checks these cases use, unless a host's own hook changes them. The read serves this one save.
+     *
+     * @internal the dashboard's writes of cases store by it; a host stores a set with Plexus::cases()
+     */
+    public function storeCases(CaseSet $read): bool
+    {
+        $this->cases = $read->toArray();
+        $this->casesRead = $read;
+        try {
+            return $this->save();
+        } finally {
+            $this->casesRead = null;
+        }
     }
 
     /**

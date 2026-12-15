@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Evaluation\Fatal;
+use NeuroMomentum\Plexus\Evaluation\ReadCases;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
@@ -31,12 +32,14 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Shown;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\RecordsChecks;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class EvaluatorTest extends TestCase
 {
+    use RecordsChecks;
     use RefreshDatabase;
     use WatchesTheLibrary;
 
@@ -2848,7 +2851,29 @@ class EvaluatorTest extends TestCase
         $this->assertSame(0, Evaluation::query()->count());
     }
 
-    // Fails without: `$this->replayableAsStored($evaluation, true)` in Evaluator::wouldReplay: the host's own exception is let out
+    // Fails without: ReadCases::setOf() in open() and reopen(), its compare of the column, or its refusal of null
+    public function test_open_and_reopen_take_the_cases_read_only_while_the_flow_holds_their_hash()
+    {
+        $this->store($this->recording($this->cases()));
+        $flow = Flow::sole();
+        $set = $flow->caseSet($this->app->make(Registry::class));
+        $own = new ReadCases($set, $flow);
+        $asked = fn (?ReadCases $read) => count($this->checkLevelsOf(function () use ($read) {
+            $evaluation = $this->evaluator()->open($this->version, null, '1.00', true, $read);
+            $this->evaluator()->stop($evaluation, null);
+            $this->evaluator()->reopen($evaluation, '1.00', true, $read);
+        }));
+
+        $this->assertSame(0, $asked($own));
+        $twice = $asked(null);
+        $this->assertGreaterThan(0, $twice);
+        $this->assertSame($twice, $asked(new ReadCases($set, (new Flow)->setRawAttributes(['cases_hash' => str_repeat('a', 64)]))));
+        DB::table('plexus_flows')->update(['cases_hash' => null]);
+        $this->assertSame($twice, $asked(new ReadCases($set, new Flow)), 'A set with no hash beside it is never used.');
+        $this->assertSame([$set->hash()], Evaluation::query()->distinct()->pluck('cases_hash')->all());
+    }
+
+    // Fails without: `$this->replayableAsStored($evaluation, true, null)` in Evaluator::wouldReplay: the host's own exception is let out
     public function test_would_replay_names_a_check_that_throws()
     {
         $evaluation = $this->erroredEvaluation();

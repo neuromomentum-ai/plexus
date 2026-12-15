@@ -2,14 +2,17 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use NeuroMomentum\Plexus\Dashboard\CaseWriting;
 use NeuroMomentum\Plexus\Dashboard\FenceWriting;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Models\CaseChange;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
@@ -17,6 +20,7 @@ use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\Support\TwoSessions;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use RuntimeException;
 
 /**
  * Writes that take the flow's row while another process holds it and commits a change. No RefreshDatabase: the rows are
@@ -183,5 +187,55 @@ class FlowRowSessionsTest extends TestCase
         $this->assertSame([409, ['message' => CaseWriting::STALE]], $answer, $errors);
         $this->assertSame($others->hash(), DB::table('plexus_flows')->where('id', $flow->getKey())->value('cases_hash'), 'The hash is the other\'s.');
         $this->assertSame($before, CaseChange::count(), 'The refused save recorded no case change.');
+    }
+
+    /** @return array{0: Flow, 1: array<string, mixed>, 2: CaseSet} the flow, its first case edited, another set */
+    private function editedCase(): array
+    {
+        $flow = $this->scheduled([]);
+        $this->app->make(Plexus::class)->cases('decide', ['runs' => 1] + json_decode(file_get_contents(__DIR__.'/../fixtures/decide.cases.json'), true));
+        $flow = $flow->fresh();
+        $edited = ['turns' => ['What does a flow cost, then?']] + $flow->cases['cases'][0];
+
+        return [$flow, $edited, CaseSet::fromArray(['runs' => 2] + $flow->cases, $this->app->make(Registry::class))];
+    }
+
+    // Fails without: the row read and its cases_hash compared with the stamp in every attempt of CaseWriting::write()
+    public function test_a_save_of_a_case_tried_again_after_a_deadlock_is_refused_as_stale_when_the_cases_changed_between(): void
+    {
+        [$flow, $edited, $others] = $this->editedCase();
+        $before = CaseChange::count();
+        $attempts = 0;
+        CaseChange::creating(function () use (&$attempts) {
+            $attempts++;
+            throw new RuntimeException('Deadlock found when trying to get lock');
+        });
+        Event::listen(function (TransactionRolledBack $rolledBack) use ($flow, $others) {
+            if ($rolledBack->connection->transactionLevel() === 0) {
+                DB::table('plexus_flows')->where('id', $flow->getKey())->update(['cases' => json_encode($others->toArray()), 'cases_hash' => $others->hash()]);
+            }
+        });
+
+        $answer = app(CaseWriting::class)->save($flow, $edited['id'], $edited, $flow->cases_hash);
+
+        $this->assertSame([409, ['message' => CaseWriting::STALE]], $answer);
+        $this->assertSame(1, $attempts);
+        $this->assertSame($others->hash(), DB::table('plexus_flows')->where('id', $flow->getKey())->value('cases_hash'), 'The hash is the other\'s.');
+        $this->assertSame($before, CaseChange::count());
+    }
+
+    // Fails without: ->useWritePdo() on the first read of CaseWriting::write() (a replica behind has an older stamp)
+    public function test_a_save_of_a_case_reads_the_flow_where_it_is_written(): void
+    {
+        [$flow, $edited] = $this->editedCase();
+        DB::connection()->setReadPdo(fn () => throw new RuntimeException('Read from the replica.'));
+
+        try {
+            [$status] = app(CaseWriting::class)->save($flow, $edited['id'], $edited, $flow->cases_hash);
+        } finally {
+            DB::connection()->setReadPdo(null);
+        }
+
+        $this->assertSame(200, $status);
     }
 }

@@ -72,6 +72,7 @@ onUpdated(() => {
           <span v-for="(fact, i) in firingFacts(listener, firing)" :key="i" class="min-w-0 [overflow-wrap:anywhere]">{{ fact }}</span>
         </RowFacts>
         <code class="block whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [font-variant-ligatures:none] [overflow-wrap:anywhere]">{{ firingFields(firing) }}</code>
+        <p v-if="firing.cut === true" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ LISTENER.cut }}</p>
       </li>
     </ul>
     <p v-if="foot !== null || more" class="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line pt-2.5 text-muted">

@@ -61,7 +61,8 @@ final class Pending
 
                 return;
             }
-            if (Firing::query()->insertOrIgnore($row) > 0) {
+            // The update stays outside: it locks a gap where no row has the key, and two new subjects would deadlock.
+            if (Listeners::holding($flow, fn () => Firing::query()->insertOrIgnore($row)) > 0) {
                 return;
             }
             // MariaDB and MySQL count no row as changed when it holds these very values already. Asked from the second
@@ -243,9 +244,9 @@ final class Pending
      */
     private static function record(Builder $firings, Flow $flow): int
     {
-        $recorded = $firings->update([
+        $recorded = Listeners::holding($flow, fn () => $firings->update([
             'state' => Firing::TRIAL, 'due_at' => null, 'pending_key' => null, 'created_at' => now(), 'version_id' => $flow->active_version_id,
-        ]);
+        ]));
         $listener = $recorded === 0 ? null : Listener::query()->where('flow_id', $flow->getKey())->first();
         if ($listener !== null) {
             Listeners::recorded($listener, $recorded);

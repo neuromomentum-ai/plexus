@@ -54,7 +54,7 @@ class Evaluator
      */
     public function play(Version $version, ?int $runs = null, ?Closure $progress = null): Evaluation
     {
-        [$evaluation, $flow, $set] = $this->opened($version, $runs, null, false);
+        [$evaluation, $flow, $set] = $this->opened($version, $runs, null, false, null);
 
         // A new row is at its first turn, as open() stores it.
         return $this->playOut($evaluation, $version, $flow, $set, 0, $progress);
@@ -63,6 +63,7 @@ class Evaluator
     /**
      * Opens an evaluation of the version and plays nothing: playOne() plays it, one (case, run) a call. $limit, a
      * decimal string of USD, is stored as given: the evaluation is closed before a play once its cost reaches it.
+     * With $read, the cases the caller has read, no check is called while the flow still holds them.
      *
      * @throws ComponentsChanged when the host's components are not those the version was made with
      * @throws InvalidGraph when the version's stored graph does not validate, with each problem named
@@ -70,9 +71,9 @@ class Evaluator
      * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
      * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */
-    public function open(Version $version, ?int $runs = null, ?string $limit = null, bool $naming = false): Evaluation
+    public function open(Version $version, ?int $runs = null, ?string $limit = null, bool $naming = false, ?ReadCases $read = null): Evaluation
     {
-        return $this->opened($version, $runs, $limit, $naming)[0];
+        return $this->opened($version, $runs, $limit, $naming, $read)[0];
     }
 
     /**
@@ -80,7 +81,7 @@ class Evaluator
      *
      * @return array{0: Evaluation, 1: Flow, 2: CaseSet}
      */
-    private function opened(Version $version, ?int $runs, ?string $limit, bool $naming): array
+    private function opened(Version $version, ?int $runs, ?string $limit, bool $naming, ?ReadCases $read): array
     {
         // Before any row: an evaluation of components changed since would be recorded under a hash it is not of.
         if ($version->componentsChanged()) {
@@ -89,7 +90,7 @@ class Evaluator
 
         // Read afresh, not from the version's loaded relation: the case set played is the one stored now.
         $flow = $version->flow()->firstOrFail();
-        $set = $flow->caseSet($this->registry, $naming) ?? throw new \RuntimeException("The flow {$flow->slug} has no cases to play.");
+        $set = $read?->setOf($flow) ?? $flow->caseSet($this->registry, $naming) ?? throw new \RuntimeException("The flow {$flow->slug} has no cases to play.");
         $runs ??= $set->runs();
         if ($runs < 1) {
             throw new \InvalidArgumentException('An evaluation plays at least one run.');
@@ -167,7 +168,7 @@ class Evaluator
      */
     public function replay(Evaluation $evaluation, ?Closure $progress = null): Evaluation
     {
-        [$version, $flow, $set] = $this->reopened($evaluation, null, false);
+        [$version, $flow, $set] = $this->reopened($evaluation, null, false, null);
 
         return $this->playOut($evaluation, $version, $flow, $set, $evaluation->turn, $progress);
     }
@@ -175,6 +176,7 @@ class Evaluator
     /**
      * Makes an evaluation that ended in an error running again, as another turn under $limit (null for none), and
      * plays nothing: playOne() plays what it lacks. Its reason, gate and comparison are cleared.
+     * $read is as open() has it.
      *
      * @throws NotReplayable when the evaluation did not end in an error, or the flow's case set is not the
      *                       one it played; nothing is changed
@@ -183,21 +185,21 @@ class Evaluator
      * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
      * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */
-    public function reopen(Evaluation $evaluation, ?string $limit = null, bool $naming = false): Evaluation
+    public function reopen(Evaluation $evaluation, ?string $limit = null, bool $naming = false, ?ReadCases $read = null): Evaluation
     {
-        $this->reopened($evaluation, $limit, $naming);
+        $this->reopened($evaluation, $limit, $naming, $read);
 
         return $evaluation;
     }
 
     /**
-     * reopen(), answering the version, flow and case set replayable() read.
+     * reopen(), answering the version, flow and case set it plays.
      *
      * @return array{0: Version, 1: Flow, 2: CaseSet}
      */
-    private function reopened(Evaluation $evaluation, ?string $limit, bool $naming): array
+    private function reopened(Evaluation $evaluation, ?string $limit, bool $naming, ?ReadCases $read): array
     {
-        $read = $this->replayable($evaluation, $naming);
+        $replayed = $this->inError($evaluation, $naming, $read);
 
         // Claimed in one conditional update, so two replays of one evaluation never play the same results twice.
         // resumed_at is when plexus:prune starts counting its quiet: its start and results are old, the replay is not.
@@ -223,7 +225,7 @@ class Evaluator
         // An error says nothing of its case, so it is played again; its run and thread stay, ordinary rows prune removes.
         $evaluation->results()->where('result', PlayResult::ERROR)->delete();
 
-        return $read;
+        return $replayed;
     }
 
     /**
@@ -276,12 +278,22 @@ class Evaluator
      */
     public function replayable(Evaluation $evaluation, bool $naming = false): array
     {
+        return $this->inError($evaluation, $naming, null);
+    }
+
+    /**
+     * replayable(), with the cases its caller may have read.
+     *
+     * @return array{0: Version, 1: Flow, 2: CaseSet}
+     */
+    private function inError(Evaluation $evaluation, bool $naming, ?ReadCases $read): array
+    {
         $evaluation->refresh();
         if ($evaluation->status !== EvaluationStatus::ERROR) {
             throw new NotReplayable(self::notAnError($evaluation->status));
         }
 
-        return $this->replayableAsStored($evaluation, $naming);
+        return $this->replayableAsStored($evaluation, $naming, $read);
     }
 
     /**
@@ -303,7 +315,7 @@ class Evaluator
             throw new NotReplayable(self::notAnError($evaluation->status));
         }
 
-        return $this->replayableAsStored($evaluation, true);
+        return $this->replayableAsStored($evaluation, true, null);
     }
 
     /**
@@ -311,12 +323,12 @@ class Evaluator
      *
      * @return array{0: Version, 1: Flow, 2: CaseSet}
      */
-    private function replayableAsStored(Evaluation $evaluation, bool $naming): array
+    private function replayableAsStored(Evaluation $evaluation, bool $naming, ?ReadCases $read): array
     {
         $version = $evaluation->version()->firstOrFail();
         $flow = $version->flow()->firstOrFail();
         // The results that stand were judged against the set the evaluation played: another set's are no part of them.
-        $set = $flow->caseSet($this->registry, $naming);
+        $set = $read?->setOf($flow) ?? $flow->caseSet($this->registry, $naming);
         if ($set === null || $set->hash() !== $evaluation->cases_hash) {
             throw new NotReplayable("The flow's cases have changed since this evaluation: play a new one.");
         }

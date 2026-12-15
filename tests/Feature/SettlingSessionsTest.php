@@ -10,12 +10,14 @@ use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
+use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\TwoSessions;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use RuntimeException;
 
 /**
  * Two settles of one version at once, as two sessions. Without RefreshDatabase, whose transaction nothing else could
@@ -128,5 +130,69 @@ class SettlingSessionsTest extends TestCase
         $this->assertGreaterThanOrEqual(1.5, $elapsed, 'The settle did not wait for the row.');
         $this->assertSame('The version was passed and is a draft again: its latest evaluation failed.', $line);
         $this->assertNull(Version::find($version->getKey())->passed_at);
+    }
+
+    // Fails without: ->useWritePdo() on the reads of reconcile() outside its transaction (a replica may be behind)
+    public function test_a_settle_reads_the_flow_and_the_version_where_they_are_written(): void
+    {
+        $read = Version::find($this->passedThenFailed()->getKey());
+        $unread = Version::find($read->getKey());
+        DB::connection()->setReadPdo(fn () => throw new RuntimeException('Read from the replica.'));
+
+        try {
+            $line = $read->reconcile();
+            $this->app->make(Plexus::class)->check('is_fixed', fn () => throw new RuntimeException('The host broke.'));
+            $unreadable = $unread->reconcile();
+        } finally {
+            DB::connection()->setReadPdo(null);
+        }
+
+        $this->assertSame('The version was passed and is a draft again: its latest evaluation failed.', $line);
+        $this->assertSame(Version::CASES_UNREADABLE, $unreadable);
+        $this->assertNull($unread->passed_at);
+    }
+
+    // Fails without: the version's row taken before any other read in a caller's transaction (a plain read ahead of the
+    // wait would fix the snapshot the evaluations are read from)
+    public function test_a_settle_in_a_callers_transaction_that_waited_for_the_row_reads_the_change_committed_meanwhile(): void
+    {
+        $version = $this->passedThenFailed();
+        $later = Evaluation::query()->where('status', 'failed')->sole();
+        Evaluation::query()->whereKey($later->getKey())->update(['status' => 'running', 'finished_at' => null]);
+        $model = Version::find($version->getKey());
+        [$process, $pipes, $first] = $this->startProcess('another-settle.php', (string) $version->getKey(), (string) $later->getKey());
+        try {
+            $this->assertSame('locked', $first, 'The other process: '.$this->processErrors($pipes));
+
+            $line = DB::transaction(fn () => $model->reconcile());
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+
+        $this->assertSame('The version was passed and is a draft again: its latest evaluation failed.', $line);
+        $this->assertNull(Version::find($version->getKey())->passed_at);
+    }
+
+    // Fails without: the flow's row taken by a locking read ahead of the settle (a plain one would fix the snapshot the
+    // evaluations are read from, and the version be activated on a pass that a failure has taken back)
+    public function test_an_activation_in_a_callers_transaction_that_waited_sees_the_failure_committed_meanwhile(): void
+    {
+        $version = $this->passedThenFailed();
+        $later = Evaluation::query()->where('status', 'failed')->sole();
+        Evaluation::query()->whereKey($later->getKey())->update(['status' => 'running', 'finished_at' => null]);
+        $model = Version::find($version->getKey());
+        [$process, $pipes, $first] = $this->startProcess('another-settle.php', (string) $version->getKey(), (string) $later->getKey());
+        $refusal = null;
+        try {
+            $this->assertSame('locked', $first, 'The other process: '.$this->processErrors($pipes));
+
+            DB::transaction(fn () => $model->activate());
+        } catch (CannotActivate $refused) {
+            $refusal = $refused->getMessage();
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+
+        $this->assertSame('A version that calls a model needs a passed evaluation.', $refusal);
     }
 }

@@ -8,9 +8,9 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
 
 /**
- * Changes a flow's case set by one case or by its own fields (runs, groups, judge), and nothing else of the flow. One
- * transaction re-reads the flow's row for update, compares the page's stamp with `cases_hash`, applies the change,
- * checks the result and saves through the model, as `Plexus::cases()` does.
+ * Changes a flow's case set by one case or by its own fields (runs, groups, judge), and nothing else of the flow. The
+ * stamp is compared with `cases_hash` and the changed set checked as `Plexus::cases()` checks one; a transaction then
+ * holds the flow's row, compares once more and saves through the model.
  */
 final class CaseWriting
 {
@@ -123,55 +123,74 @@ final class CaseWriting
     }
 
     /**
-     * The one transaction every write runs in. $change is handed the stored set (null when there is none) and gives the
-     * set as it would be with the change and the index of the case it wrote (null for none), or a refusal: a status and
-     * its answer.
+     * Every write. The sets are read, and the host's checks called, with no row held; then a transaction takes the row.
+     * $change gets the stored set (null for none) and gives the changed set and the index of the case it wrote (null
+     * for none), or a refusal: a status and its answer.
      *
      * @param  \Closure(?array): array{0: int|array, 1: int|array|null}  $change
      * @return array{0: int, 1: array<string, mixed>}
      */
     private function write(Flow $flow, ?string $stamp, string $unsound, \Closure $change): array
     {
-        return (new Flow)->getConnection()->transaction(function () use ($flow, $stamp, $unsound, $change) {
+        // On the write connection, as the locking read below is: a replica may not hold the save that gave the stamp.
+        $row = Flow::query()->useWritePdo()->whereKey($flow->getKey())->first();
+        if (($refusal = self::refusal($row, $stamp)) !== null) {
+            return $refusal;
+        }
+
+        $set = is_array($row->cases) ? $row->cases : null;
+
+        try {
+            // A stored set this application cannot read is never rewritten from a page: the console is the way out.
+            if ($set !== null && ($faults = CaseSet::faults($set, $this->registry)) !== []) {
+                return [422, ['message' => self::UNREADABLE, 'problems' => (object) ['set' => array_column($faults, 1)]]];
+            }
+
+            [$changed, $index] = $change($set);
+            if (is_int($changed)) {
+                return [$changed, $index];
+            }
+
+            [$read, $faults] = CaseSet::readOrFaults($changed, $this->registry);
+        } catch (CheckThrew $threw) {
+            report($threw->getPrevious());
+
+            return [422, ['message' => $threw->getMessage()]];
+        }
+        if ($read === null) {
+            return [422, ['message' => $unsound, 'problems' => CaseSet::grouped(self::ownId($faults, $changed, $index), $index)]];
+        }
+
+        return (new Flow)->getConnection()->transaction(function () use ($flow, $stamp, $changed, $read) {
             $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
-            if ($row === null) {
-                return [404, ['message' => 'Not found.']];
+            if (($refusal = self::refusal($row, $stamp)) !== null) {
+                return $refusal;
             }
 
-            $stored = $row->cases_hash;
-            if ($stored === null ? $stamp !== null : ($stamp === null || ! hash_equals($stored, $stamp))) {
-                return [409, ['message' => self::STALE]];
-            }
-
-            $set = is_array($row->cases) ? $row->cases : null;
-
-            try {
-                // A stored set this application cannot read is never rewritten from a page: the console is the way out.
-                if ($set !== null && ($faults = CaseSet::faults($set, $this->registry)) !== []) {
-                    return [422, ['message' => self::UNREADABLE, 'problems' => (object) ['set' => array_column($faults, 1)]]];
-                }
-
-                [$changed, $index] = $change($set);
-                if (is_int($changed)) {
-                    return [$changed, $index];
-                }
-
-                $faults = CaseSet::faults($changed, $this->registry);
-            } catch (CheckThrew $threw) {
-                report($threw->getPrevious());
-
-                return [422, ['message' => $threw->getMessage()]];
-            }
-            if ($faults !== []) {
-                return [422, ['message' => $unsound, 'problems' => CaseSet::grouped(self::ownId($faults, $changed, $index), $index)]];
-            }
-
-            // The model stores it normalised, with its hash, and records the change under the dashboard's mark.
+            // The model stores the set with its hash and records the change under the dashboard's mark. A set equal to
+            // the stored one leaves the cases as they stand, in the key order the database gives them.
             $row->cases = $changed;
-            $row->save();
+            $row->isDirty('cases') ? $row->storeCases($read) : $row->save();
 
             return [200, ['saved' => true, 'stamp' => $row->cases_hash]];
         }, 3);
+    }
+
+    /**
+     * Why a write from this stamp is refused on the row as it is read: the flow is gone, or its cases have changed.
+     *
+     * @return array{0: int, 1: array<string, mixed>}|null
+     */
+    private static function refusal(?Flow $row, ?string $stamp): ?array
+    {
+        if ($row === null) {
+            return [404, ['message' => 'Not found.']];
+        }
+        $stored = $row->cases_hash;
+
+        return ($stored === null ? $stamp !== null : ($stamp === null || ! hash_equals($stored, $stamp)))
+            ? [409, ['message' => self::STALE]]
+            : null;
     }
 
     /**

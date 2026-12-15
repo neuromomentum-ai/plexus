@@ -939,6 +939,8 @@ export interface KeptFiring {
   subject: string | null
   changed: string[]
   fields: Record<string, unknown>
+  /** Whether a value of `fields` was cut by the server; an older server does not say. */
+  cut?: boolean
 }
 
 /** A condition of a trigger as the server reads it: `value` is a list for `in`, and null for `changed`. */

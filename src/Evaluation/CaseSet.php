@@ -60,6 +60,20 @@ final class CaseSet
     }
 
     /**
+     * The set where it has no fault, else null with the faults as faults() gives them: one reading for both.
+     *
+     * @return array{0: ?self, 1: list<array{0: list<int|string>, 1: string}>}
+     *
+     * @throws CheckThrew
+     */
+    public static function readOrFaults(array $set, Registry $registry): array
+    {
+        [$normal, $faults] = self::read($set, $registry, true);
+
+        return [$faults === [] ? new self($normal, $registry) : null, $faults];
+    }
+
+    /**
      * A case tried as the rules would read it in the stored set, storing nothing: its group against the stored
      * groups, its id against the stored cases other than the one at $originalId. Examples are played once the case is
      * sound; `why` is the checks' reason, or PROVES_NOTHING for a bad one that passes.

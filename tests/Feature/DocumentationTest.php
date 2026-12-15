@@ -716,9 +716,11 @@ class DocumentationTest extends TestCase
         $this->giveMode($this->version, 'on');
         $on = [$sent(['total' => 4]), $sent(['total' => 5])];
 
-        $this->assertSame([0, [4, 2], [2, 2]], [$unmet, $watching, $on]);
+        // On SQLite the flow's row is not read before an event is kept.
+        $read = DB::connection()->getDriverName() === 'sqlite' ? 0 : 1;
+        $this->assertSame([0, [4 + $read, 2], [2 + $read, 2]], [$unmet, $watching, $on]);
         $cost = $this->between('### What an event costs', "\n### ", 'docs/guides/triggers.md');
-        foreach (['does not meet the trigger\'s conditions costs nothing more', 'sends one more', 'two in all', 'sends two statements', 'equal to the one that waits sends five'] as $count) {
+        foreach (['does not meet the trigger\'s conditions costs nothing more', 'sends one more', 'two in all', 'sends three statements, on SQLite two, and a later one two', 'equal to the one that waits sends seven'] as $count) {
             $this->assertStringContainsString($count, $cost);
         }
     }
@@ -750,9 +752,10 @@ class DocumentationTest extends TestCase
         }
         $full = $sent() - $names - $flow;
 
-        $this->assertSame([2, 2, 3, 4], [$names, $flow, $trial, $full]);
+        $read = DB::connection()->getDriverName() === 'sqlite' ? 0 : 1;
+        $this->assertSame([2, 2, 3 + $read, 4 + $read], [$names, $flow, $trial, $full]);
         $cost = $this->between('### What an event costs', "\n### ", 'docs/guides/triggers.md');
-        foreach (['one query for each name its class has', 'two queries more', 'three or four statements more'] as $count) {
+        foreach (['one query for each name its class has', 'two queries more', 'begin and the commit of a transaction are not counted', 'four or five statements more, on SQLite three or four'] as $count) {
             $this->assertStringContainsString($count, $cost);
         }
 
@@ -6950,6 +6953,80 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('a check of a case (`Plexus::check()`)', $this->between('### A tool that starts a flow', "\n### ", 'docs/reference/extending.md'));
     }
 
+    // Fails without: the triggers guide's words that a check called at an activation puts off no event to the commit
+    public function test_the_triggers_guide_says_that_an_activation_calls_the_checks_outside_a_transaction()
+    {
+        $late = $this->between('- An event marked `ShouldDispatchAfterCommit`', "\n- ", 'docs/guides/triggers.md');
+        $this->assertStringContainsString('When the dashboard saves a case or a version is activated, they are called outside one', $late);
+        $this->assertStringContainsString('raised while the check is called and starts nothing', $late);
+    }
+
+    // Fails without: the triggers guide's words on the rows an event waits for, held a moment and after the checks of the cases were called
+    public function test_the_triggers_guide_says_which_rows_an_event_waits_for()
+    {
+        $cost = $this->between('### What an event costs', "\n### ", 'docs/guides/triggers.md');
+        $this->assertStringNotContainsString('for as long as your checks take', $cost);
+        $this->assertStringNotContainsString('Keep a check that calls a model', $cost);
+        $this->assertStringContainsString('The checks of a flow\'s cases are called before these rows are taken', $cost);
+        $this->assertStringContainsString('inside a transaction of your own', $cost);
+    }
+
+    // Fails without: the two guides' words on a run whose job a rollback took away, with the sentence the run holds, and whose commit a job waits for
+    public function test_the_guides_say_what_a_rollback_does_to_a_queued_run()
+    {
+        $asked = $this->between('**Inside a transaction.**', "\n\n", 'docs/guides/background-runs.md');
+        $event = $this->between('- With several database connections,', "\n- ", 'docs/guides/triggers.md');
+        foreach ([$asked, $event] as $part) {
+            foreach (['`'.Run::ROLLED_BACK.'`', 'closed at once as `failed`', '`'.RunFailure::QUEUE.'`', '`after_commit`', '`database` queue'] as $said) {
+                $this->assertStringContainsString($said, $part);
+            }
+        }
+
+        $this->assertStringContainsString('after the last of the transactions open at that moment has committed', $asked);
+        $this->assertStringContainsString('Plexus does not watch for this', $asked);
+        $this->assertStringNotContainsString('committed at once, and expires', $asked);
+    }
+
+    // Fails without: the dashboard guide's line under a cut row, quoted from listener.ts, the bound and the key `cut` in both reads
+    public function test_the_dashboard_guide_says_that_long_values_are_cut()
+    {
+        $this->assertSame(1, preg_match("/ cut: '([^']+)'/", file_get_contents(__DIR__.'/../../resources/dashboard/src/listener.ts'), $line));
+        $this->assertStringContainsString("`{$line[1]}`", $this->between('**What a watching trigger recorded.**', "\n\n", 'docs/guides/dashboard.md'));
+
+        $read = $this->between('What a watching trigger recorded is read by `GET api/flows/{slug}/firings`', "\n\n", 'docs/guides/dashboard.md');
+        foreach (['`{id, at, event, subject, changed, fields, cut}`', 'longer than '.Lengths::LINE.' characters', '`…`', 'how many fields there are'] as $said) {
+            $this->assertStringContainsString($said, $read);
+        }
+        $this->assertStringContainsString('`cut`', $this->between('- `firings`, the five newest', "\n", 'docs/guides/dashboard.md'));
+    }
+
+    // Fails without: the dashboard guide's order of a save of cases, the checks before the flow's row is held
+    public function test_the_dashboard_guide_says_that_a_save_of_cases_calls_the_checks_before_it_holds_the_flow()
+    {
+        $writes = $this->between('The writes are four, each under `casePlexus`', "\n\n", 'docs/guides/dashboard.md');
+        $this->assertStringNotContainsString('In one transaction each write reads the flow\'s row again', $writes);
+        $this->assertStringContainsString('all before it holds the flow\'s row', $writes);
+        $this->assertStringContainsString('compares the stamp once more', $writes);
+    }
+
+    // Fails without: the evaluating guide's order of a settle, what a host's own transaction makes of it, and which moments call the checks inside a transaction
+    public function test_the_evaluating_guide_says_when_the_checks_are_called_while_a_row_is_held()
+    {
+        $gate = $this->between('A version\'s mark follows its **latest counting evaluation**', "\n\n", 'docs/guides/evaluating.md');
+        $this->assertStringNotContainsString('from its first read to its write', $gate);
+        $this->assertStringContainsString('A settle first reads the flow\'s cases, which calls their checks, and then holds the version\'s row', $gate);
+        $this->assertStringContainsString('Inside a transaction of your own', $gate);
+
+        $check = $this->between('**A check starts nothing.**', "\n\n", 'docs/guides/evaluating.md');
+        $this->assertSame(1, preg_match('/Plexus calls the checks inside one of its own [^.]+\./', $check, $inside));
+        foreach (['`Plexus::cases()`', '`plexus:cases`', 'an import', 'is overruled'] as $moment) {
+            $this->assertStringContainsString($moment, $inside[0]);
+        }
+        foreach (['dashboard', 'activated', 'started'] as $moment) {
+            $this->assertStringNotContainsString($moment, $inside[0]);
+        }
+    }
+
     // Fails without: the migration's line on what holds until it has run, its index's cost and what a rollback leaves
     public function test_the_installation_page_says_what_the_chains_migration_costs_and_how_to_roll_it_back()
     {
@@ -7064,6 +7141,23 @@ class DocumentationTest extends TestCase
             '## [0.5.1]' => ['There is no migration.', '`php artisan plexus:install`', '`php artisan queue:restart`', '`plexus:schedule` runs every minute', 'is met by no event', 'If you go back to 0.5.0'],
             "\n### Added\n" => ['`when`', 'up to '.Conditions::MOST.' conditions', '`coalesce_seconds`', 'from '.Trigger::WINDOW_LEAST.' to '.Trigger::WINDOW_MOST, '`subject:`', '"Only when"', '"One run for"', '`firing:{id}`', '(docs/guides/triggers.md#only-some-events-start-a-run)', '(docs/guides/triggers.md#one-run-for-several-events)'],
             "\n### Fixed\n" => ['`php artisan plexus:activate`', 'cannot start a run on this host', '"Off at once."', 'the newest version too'],
+        ];
+        foreach ($said as $heading => $words) {
+            foreach ($words as $one) {
+                $this->assertStringContainsString($one, $part($heading));
+            }
+        }
+    }
+
+    // Fails without: the changelog's lines on the job's waiting and its closed run, the checks and the rows, the deadlock and the cut values, and what to run
+    public function test_the_changelog_says_what_the_four_mends_change()
+    {
+        $parts = preg_split('/(?=\n### )/', $this->between('## [Unreleased]', "\n## [0.5.1]", 'CHANGELOG.md'));
+        $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
+        $said = [
+            '## [Unreleased]' => ['There is no migration.', '`php artisan plexus:install`', '`php artisan queue:restart`'],
+            "\n### Changed\n" => ['`after_commit`', 'after the last of them commits', '`ShouldDispatchAfterCommit`', 'starts nothing', 'your listener of `RunEnded`'],
+            "\n### Fixed\n" => ['`'.Run::ROLLED_BACK.'`', 'with the failure `'.RunFailure::QUEUE.'`', 'before any of these rows is held', 'deadlock', 'longer than '.Lengths::LINE.' characters', '`cut`'],
         ];
         foreach ($said as $heading => $words) {
             foreach ($words as $one) {

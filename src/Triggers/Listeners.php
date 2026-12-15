@@ -2,11 +2,13 @@
 
 namespace NeuroMomentum\Plexus\Triggers;
 
+use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /** The one row of each flow whose active version listens to a record or an event. */
 final class Listeners
@@ -40,6 +42,38 @@ final class Listeners
     public static function watchAgain(Flow $flow): void
     {
         Listener::query()->where('flow_id', $flow->getKey())->update(self::watchedFromNow());
+    }
+
+    /**
+     * Runs $then, one statement that writes a firing's version, with the flow's row held first (see Flow): alone it
+     * would take the version's first. In the transaction that is open, though the application began it on the PDO
+     * itself, else in one of its own. On a driver not named here, as SQLite, it runs $then alone.
+     */
+    public static function holding(Flow $flow, Closure $then): mixed
+    {
+        $connection = PlexusConfig::db();
+        // First, so that the flow is held before the version. On PostgreSQL the lock an insert's check of the foreign key
+        // takes: it goes beside a plain update of the flow, where `for share` would wait for its commit.
+        $read = Flow::query()->whereKey($flow->getKey());
+        $read = match ($connection->getDriverName()) {
+            'mysql', 'mariadb' => $read->sharedLock(),
+            'pgsql' => $read->lock('for key share'),
+            default => null,
+        };
+        // SQLite locks the whole file: a read would hold nothing, and fail the statement if another wrote since. Nor is
+        // a transaction begun: on PHP 8.3 its PDO does not see one a statement began, and SQLite refuses a second.
+        if ($read === null) {
+            return $then();
+        }
+        $held = function () use ($read, $then): mixed {
+            $read->value('id');
+
+            return $then();
+        };
+
+        $inOne = $connection->transactionLevel() === 0 && $connection->getPdo()->inTransaction();
+
+        return $inOne ? $held() : $connection->transaction($held);
     }
 
     /** Counts $many firings of the row's flow just stored in trial, and deletes those past the newest Firing::KEPT. */

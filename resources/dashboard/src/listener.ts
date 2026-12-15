@@ -8,7 +8,7 @@ import type { FlowListener, KeptFiring, ListenerCondition } from './types'
 
 type Mode = FlowListener['mode']
 
-export const LISTENER = { label: 'The trigger', recorded: 'What it would have started, newest first', more: 'Show 20 more', reading: 'Reading…', unread: 'The earlier ones could not be read.' } as const
+export const LISTENER = { label: 'The trigger', recorded: 'What it would have started, newest first', more: 'Show 20 more', reading: 'Reading…', unread: 'The earlier ones could not be read.', cut: 'Values longer than 255 characters are cut here. A run gets them whole.' } as const
 
 const FAILED = 'The trigger could not be set.'
 const STALE = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'

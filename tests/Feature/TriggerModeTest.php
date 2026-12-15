@@ -685,8 +685,10 @@ class TriggerModeTest extends TestCase
         $outside = DB::connection()->transactionLevel();
         $states = $levels = [];
         DB::beforeExecuting(function (string $sql) use (&$levels) {
-            if (preg_match('/^(?:delete|update) .*plexus_firings/', $sql) === 1) {
-                $levels[] = DB::connection()->transactionLevel();
+            // What settles them: a delete, or the update that records them. An event's own update of the one that waits
+            // sets its version first.
+            if (preg_match('/^(delete) .*plexus_firings|^(update) .*plexus_firings. set .state./', $sql, $verb) === 1) {
+                $levels[$verb[1] ?: $verb[2]][] = DB::connection()->transactionLevel();
             }
         });
         foreach (['trial', 'off'] as $mode) {
@@ -697,7 +699,9 @@ class TriggerModeTest extends TestCase
         }
 
         $this->assertSame(['trial' => ['trial'], 'off' => ['trial']], $states);
-        $this->assertSame([$outside], array_values(array_unique($levels)));
+        // The update of those recorded goes in a transaction of its own that holds the flow's row first, but on SQLite.
+        $held = DB::connection()->getDriverName() === 'sqlite' ? 0 : 1;
+        $this->assertSame(['update' => [$outside + $held], 'delete' => [$outside]], array_map(fn (array $at) => array_values(array_unique($at)), $levels));
         $this->assertSame(1, $this->watched($flow)[0]);
 
         $this->command(['--trigger' => 'on']);

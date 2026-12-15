@@ -97,7 +97,7 @@ final class Pending
         return Firing::query()->whereIn('flow_id', $flowIds)->where('state', Firing::PENDING)
             ->selectRaw('flow_id, count(*) as total')->groupBy('flow_id')
             ->toBase()->pluck('total', 'flow_id')
-            ->map(fn ($count) => (int) $count)->all();
+            ->map(fn (int|string $count): int => (int) $count)->all();
     }
 
     /**

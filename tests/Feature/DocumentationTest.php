@@ -788,7 +788,7 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the guide's sentence that every trigger is listed on the dashboard's Triggers page, with its link
-    public function test_the_triggers_guide_names_the_page()
+    public function test_the_triggers_guide_names_the_page(): void
     {
         $watches = $this->between('### A new trigger only watches', "\n### ", 'docs/guides/triggers.md');
 
@@ -4349,7 +4349,7 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the guide's sentences on the head's menu, each with the width the stylesheet folds the head under.
-    public function test_the_guide_says_the_head_is_one_row_with_a_menu_button_under_its_fold()
+    public function test_the_guide_says_the_head_is_one_row_with_a_menu_button_under_its_fold(): void
     {
         $guide = $this->page('docs/guides/dashboard.md');
         $styles = file_get_contents(__DIR__.'/../../resources/dashboard/src/styles.css');
@@ -6737,7 +6737,7 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the guide's part of the Triggers page, its sentences as the page's source writes them
-    public function test_the_dashboard_page_has_a_part_of_the_triggers_page()
+    public function test_the_dashboard_page_has_a_part_of_the_triggers_page(): void
     {
         $dashboard = $this->page('docs/guides/dashboard.md');
         $sources = __DIR__.'/../../resources/dashboard/src/';
@@ -6803,7 +6803,7 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the route and each key of its answer, a row's, a last run's and a day's, as the server writes them
-    public function test_the_dashboard_page_says_what_the_read_of_every_trigger_answers()
+    public function test_the_dashboard_page_says_what_the_read_of_every_trigger_answers(): void
     {
         Gate::define('viewPlexus', fn ($user = null) => true);
         $flow = $this->listening();
@@ -7255,7 +7255,7 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the changelog's lines on the Triggers page, its read, the head's fold and its widths, what to run
-    public function test_the_changelog_says_what_v052_adds()
+    public function test_the_changelog_says_what_v052_adds(): void
     {
         // From the first version's heading, so the part holds when a release names it.
         $parts = preg_split('/(?=\n### )/', $this->between("\n## [", "\n## [0.5.1]", 'CHANGELOG.md'));
@@ -7330,7 +7330,7 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the changelog's line on the pages that read every stored run for the last run of each time
-    public function test_the_changelog_says_the_schedules_page_no_longer_reads_every_run()
+    public function test_the_changelog_says_the_schedules_page_no_longer_reads_every_run(): void
     {
         // The whole page, since a release moves the line from Unreleased under its own heading.
         $this->assertStringContainsString("On MySQL, the Schedules page and a flow's page no longer read every stored run to find the last run of each time.", $this->page('CHANGELOG.md'));

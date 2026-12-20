@@ -15,7 +15,7 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 - **No key kept unread.** The boxes that took any key are planned to go from the package's own nodes, a case's checks and examples and the judge. A stored key that no field describes is shown and can be removed.
 - **A model's temperature.** A temperature is planned as a field of a node that calls a model and of the judge, for the models that take one.
 - **Fields for your own guards and checks.** Your application is planned to say the fields of its own guards and checks, so that the dashboard asks for each by its kind.
-- **Unsaved edits are kept.** Unsaved edits are planned to be kept as a draft in the browser, on the canvas and on every form that asks before you leave it. Reopening the page offers to continue them or discard them.
+- **Unsaved edits are kept.** Unsaved edits are planned to be kept as a draft in the browser for 30 days, on the canvas and on every form that asks before you leave it. Reopening the page offers to continue them or discard them, and a list in the head shows what is kept.
 
 ## Next
 

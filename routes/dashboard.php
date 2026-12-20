@@ -20,6 +20,7 @@ use NeuroMomentum\Plexus\Http\Controllers\SchedulesController;
 use NeuroMomentum\Plexus\Http\Controllers\SettingsController;
 use NeuroMomentum\Plexus\Http\Controllers\ShellController;
 use NeuroMomentum\Plexus\Http\Controllers\SkillsController;
+use NeuroMomentum\Plexus\Http\Controllers\StartsController;
 use NeuroMomentum\Plexus\Http\Controllers\ThreadsController;
 use NeuroMomentum\Plexus\Http\Controllers\TriggersController;
 use NeuroMomentum\Plexus\Http\Controllers\VersionsController;
@@ -84,6 +85,12 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     // What a trigger at a record or an event recorded while it watches, twenty a page, newest first; ?before=<id> answers
     // those older than it. Every reader may read them.
     Route::get('api/flows/{slug}/firings', [ListenerController::class, 'firings'])->name('plexus.api.flows.firings');
+    // What the flow's trigger caught, twenty with their inputs whole, newest first, for one whom runPlexus or casePlexus
+    // allows: no gate in front of a route can say "or", so the controller asks both, each by its own name.
+    Route::get('api/flows/{slug}/starts', [StartsController::class, 'index'])->name('plexus.api.flows.starts');
+    // The names and types of the fields of the newest start of an event the flow caught, and no value; every reader may
+    // read them. The parameter is {name}: a host may bind {export} and {import} to models.
+    Route::get('api/flows/{slug}/event-fields/{name}', [StartsController::class, 'eventFields'])->name('plexus.api.flows.event-fields');
     // Sets the mode of a flow's trigger at a record or an event from the stamp the page read: a setting of the flow, which
     // changes no version.
     Route::put('api/flows/{slug}/trigger', [ListenerController::class, 'save'])

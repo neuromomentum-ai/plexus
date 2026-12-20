@@ -1246,7 +1246,7 @@ test.describe('Components', () => {
     })
     await page.goto('/plexus/components')
     const tools = page.getByRole('region', { name: 'Tools', exact: true }).getByRole('listitem')
-    await expect(tools).toHaveText(['lookup', 'send_message'])
+    await expect(tools).toHaveText(['lookup', 'look_up', 'send_message'])
     await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Node types', 'Tools', 'Guards', 'History builders', 'Sources', 'Priced models'])
   })
 })

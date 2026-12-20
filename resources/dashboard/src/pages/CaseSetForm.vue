@@ -9,13 +9,14 @@ import { borderOf } from '../components/fields/style'
 import { useApprovalNodes } from '../cases/nodes'
 import { firstGroup, formFaults, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, type CaseForm, type SetForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
+import { alertShown, announceCases, CASES, controlIn, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
 import { faultsTried, sendTry, triedAbove } from '../cases/try'
 import { NO_READ, savedWords, setLegend } from '../cases/words'
 import { edited } from '../fences/page'
 import { useLeaving } from '../leaving'
 import { flowPageTitle, focusHeading } from '../navigation'
 import { useResource } from '../resource'
+import { formOfTakes, useKept } from '../startFields'
 import type { CasesAnswer, FlowShown } from '../types'
 
 /**
@@ -67,16 +68,20 @@ const tried = ref<TryOutcome | null>(null)
 const busy = ref<'save' | 'try' | null>(null)
 let own = false
 
+// What the flow's newest kept start of the event names, where its trigger is an event's that names nothing; null while it is read.
+const kept = useKept(() => props.slug, () => data.value?.takes)
+
 // The form starts from the set as read, once what its first case needs is known too, and again when it is read anew.
 watch(
-  [data, nodes],
-  ([answer, asked]) => {
-    if (answer === null || asked === null) {
+  [data, nodes, kept],
+  ([answer, asked, read]) => {
+    if (answer === null || asked === null || read === null) {
       return
     }
 
     stamp.value = answer.stamp
-    opened.value = { set: toSetForm(answer.set), first: answer.set === null ? newCase([''], asked) : null }
+    const { fields, source } = formOfTakes(answer.takes, read)
+    opened.value = { set: toSetForm(answer.set), first: answer.set === null ? newCase([''], asked, fields, source) : null }
     form.value = clone(opened.value)
     outcome.value = null
     tried.value = null
@@ -211,7 +216,7 @@ async function toSummary(): Promise<void> {
 function toField(target: string): void {
   const field = document.getElementById(idOf(target))
   field?.scrollIntoView({ block: 'center' })
-  field?.focus()
+  controlIn(field)?.focus()
 }
 
 async function save(): Promise<void> {
@@ -529,6 +534,8 @@ const JUDGE_LINES = [
             :tried="tried"
             :id-of="idOf"
             :heading="CASES.firstCase"
+            :takes="data?.takes ?? null"
+            :slug="slug"
             @typed="typed"
             @moved="moved"
           />

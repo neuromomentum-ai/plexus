@@ -12,6 +12,8 @@ class JudgeNode extends Node
 {
     use CallsTheModel;
 
+    private const DEFAULT_SUBJECT = '{{ last.text }}';
+
     private const SCHEMA = [
         'type' => 'object',
         'properties' => [
@@ -67,7 +69,7 @@ class JudgeNode extends Node
     {
         return [
             ['key' => 'rubric', 'label' => 'Rubric', 'kind' => 'long_text', 'help' => 'The judge\'s instructions, to which the documents of the knowledge are appended. Required.'],
-            ['key' => 'subject', 'label' => 'Subject', 'kind' => 'long_text', 'help' => 'The reply to check, a template that is {{ last.text }} when left empty.'],
+            ['key' => 'subject', 'label' => 'Subject', 'kind' => 'long_text', 'help' => 'The reply to check, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_SUBJECT],
             ['key' => 'retries', 'label' => 'Retries', 'kind' => 'number', 'help' => 'How many failures go to the fail port before exhausted, from 0 to 5; 1 when left empty.'],
             ['key' => 'feedback_for', 'label' => 'Feedback for the agent', 'kind' => 'text', 'help' => 'The id of an agent node that gets the reason of a failure as feedback on its next call.'],
             ...ModelFields::form(),
@@ -78,12 +80,21 @@ class JudgeNode extends Node
     /** Only the subject is a template (the rubric is sent as it is); it is {{ last.text }} when absent. */
     public function reads(array $config): array
     {
-        return self::placeholders($config['subject'] ?? null, '{{ last.text }}');
+        return self::placeholders($config['subject'] ?? null, self::DEFAULT_SUBJECT);
+    }
+
+    public function gives(array $config): ?array
+    {
+        return [
+            ['path' => 'verdict', 'type' => 'string'],
+            ['path' => 'reason', 'type' => 'string'],
+            ['path' => 'attempt', 'type' => 'integer'],
+        ];
     }
 
     public function run(array $config, RunContext $context): Outcome
     {
-        $subject = Template::render($config['subject'] ?? '{{ last.text }}', $context);
+        $subject = Template::render($config['subject'] ?? self::DEFAULT_SUBJECT, $context);
 
         $prompt = "The input's text:\n".Template::render('{{ input.text }}', $context)."\n\nThe reply to check:\n{$subject}";
         $context->given(['prompt' => $prompt]);

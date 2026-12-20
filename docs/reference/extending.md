@@ -42,6 +42,8 @@ class LookupTool implements Tool
 }
 ```
 
+The tool's `schema()` names its arguments. A `tool` node that gives it an argument the schema does not name is refused by the dashboard's save and noted by an import. A tool that cannot be made there, or whose schema cannot be read or names no argument, has its arguments taken as they are.
+
 A node type is a class that extends `Node`. Extend it rather than implementing the `NodeType` interface directly: the interface may gain methods, and `Node` gives each a default. A node type names its type, its ports for a config, and runs:
 
 <!-- sample: node-class -->
@@ -78,11 +80,62 @@ class ShoutNode extends Node
 
 A node type may also override `problems(array $config)` to name what is wrong with a config (the import then refuses the file), `uses(array $config)` to list the components a config names, as `tool:<name>`, `guard:<name>` or `history:<name>` (see "A component version"; like `ports()` and `problems()` it must not throw on a malformed config), `trigger()`, `callsModel()` (true keeps a version from activation until it has passed an evaluation) and `bounds()` (the list of the node's ports by which a cycle through it always ends; a judge returns `['fail']`). Return a `Usage` in the `Outcome` to have the step's tokens and cost recorded. Call `$context->given([...])` with what the node read from the run, before anything that can throw, to have it stored as the step's `input`.
 
-A type that extends `Node` also overrides `reads(array $config): array` to answer the dot paths its `run()` reads from the run with that config (`nodes.ask.prompt`, `input.text`), as the built-in types do. The browser's check and an import's notes use them to name a reading of a node the graph does not hold, and the canvas shows them: the node's panel lists them under "Reads from the run", and the question before a node is deleted names the nodes that read it. A type that extends a built-in one inherits its readings; a type that does not say has none, and a rename or a delete that breaks what it reads is then not named. It must not throw: a type that throws there is skipped.
+A type that extends `Node` also overrides `reads(array $config): array` to answer the dot paths its `run()` reads from the run with that config (`nodes.ask.prompt`, `input.text`), as the built-in types do. The browser's check and an import's notes use them to name a reading of a node the graph does not hold, or of a key the node does not give (see `gives()` below), and the canvas shows them: the node's panel lists them under "Reads from the run", and the question before a node is deleted names the nodes that read it. A type that extends a built-in one inherits its readings; a type that does not say has none, and a rename or a delete that breaks what it reads is then not named. It must not throw: a type that throws there is skipped.
+
+A type that extends `Node` may also override `gives(array $config): ?array` to say what its node puts out with that config. It returns a list of rows. Each row has a `path` under `nodes.<id>` and a `type`, one of `string`, `number`, `integer`, `boolean`, `group` and `any`. A row may also have `list`, which is `true`, `false` or left out: `true` says the value is a list of that type, and `false` says the same as leaving it out. Name every key the node can put out, by any port and from `resume()` as well. The dashboard's save refuses a draft whose setting reads a key that `gives()` does not name, so a key left out there refuses a draft that would run. Return `[]` for a node that puts out nothing. The default answers null, which says nothing: a reading of such a node is never refused. A type that throws in `gives()`, or answers anything but a list of such rows, is read the same way. See [What a node gives](node-types.md#what-a-node-gives) for the built-in types.
+
+<!-- sample: node-gives -->
+```php
+<?php
+
+namespace App\Plexus;
+
+use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Engine\Template;
+use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Nodes\Outcome;
+
+class TallyNode extends Node
+{
+    public function type(): string
+    {
+        return 'tally';
+    }
+
+    public function ports(array $config): array
+    {
+        return ['out'];
+    }
+
+    public function reads(array $config): array
+    {
+        return self::placeholders($config['text'] ?? null, '{{ input.text }}');
+    }
+
+    public function gives(array $config): ?array
+    {
+        return [
+            ['path' => 'words', 'type' => 'integer'],
+            ['path' => 'longest', 'type' => 'string'],
+        ];
+    }
+
+    public function run(array $config, RunContext $context): Outcome
+    {
+        $text = Template::render($config['text'] ?? '{{ input.text }}', $context);
+        $words = preg_split('/\s+/', trim($text), -1, PREG_SPLIT_NO_EMPTY);
+        usort($words, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
+
+        return new Outcome('out', ['words' => count($words), 'longest' => $words[0] ?? '']);
+    }
+}
+```
+
+A later node reads `{{ nodes.tally.words }}`. A setting that reads `{{ nodes.tally.lines }}` is refused by the save with `reads nodes.tally.lines, and tally gives no lines`.
 
 A node type can make the run wait, as the built-in `approval` and `delay` do (see [Waiting for a person or a time](../guides/waiting.md)). It extends `Node` and implements `NeuroMomentum\Plexus\Nodes\Waits` too. Its `run()` returns `new Outcome(wait: WaitFor::person($shown, $until))` to wait for a person's answer until a limit, or `new Outcome(wait: WaitFor::time($until))` to wait for a time. `$until` may be in any time zone: the wait is due at that moment. When the wait is over, `resume()` is called instead of `run()`, with the config, the context as it was when the run stopped, and an `Answer`: its `answer` (`yes`, `no`, `none` when nobody answered in time, or `passed` for a time), `note`, `by`, `at`, `round` and `due`. It returns the `Outcome` the run goes on with. That outcome cannot wait again: to ask a second time, lead the graph back to the node. A `question` in the node's config is what the mail and the dashboard's API show as the question. What `resume()` spends is added to the node's step and counts to the day that step started. A flow with a chat trigger may not hold a type that implements `Waits`, and a type that returns a wait without implementing it fails the run at that node. In an evaluation a person's answer comes from the case's `approvals`, and a time passes at once.
 
-A node type that extends `Node` may describe its settings with `form()`, so that the dashboard shows them as a form to one who may edit. It returns a list of fields. A field is an array with a `key` (the setting's name in the config), a `label` and a `kind`, which is one of `text`, `long_text`, `number`, `choice`, `names`, `toggle`, `json` and `schema` (a JSON Schema of an object, edited as a list of named properties while each is of a simple type, else as JSON; see [Editing a node's settings](../guides/building-a-flow.md)); it may also have a `help` (one sentence, shown under the field), `options` and `also`. `options` belongs to a `choice` and a `names` field: it is the name of a list the application holds (`models`, `tools`, `guards`, `histories`, `knowledge`, `skills`, `records` or `events`), or a fixed list, given as strings or as a map of each value to its label. `also` goes beside such a name and lists, in the same two ways, values that are offered as well as the names it holds. A key that no field describes stays editable under "Other settings", and a type that has no `form()` is edited as one JSON field, "Settings". A form changes how a config is filled in and nothing of how it is checked: `problems()` still decides.
+A node type that extends `Node` may describe its settings with `form()`, so that the dashboard shows them as a form to one who may edit. It returns a list of fields. A field is an array with a `key` (the setting's name in the config), a `label` and a `kind`, which is one of `text`, `long_text`, `number`, `choice`, `names`, `toggle`, `json`, `schema`, `fields`, `arguments`, `values`, `cases` and `conditions` (`schema` is a JSON Schema of an object, edited as a list of named properties while each is of a simple type, else as JSON; `fields` is a list of named fields with their types, as a trigger's `input` holds it, edited as rows, see [`trigger.manual`](node-types.md#triggermanual); for both see [Editing a node's settings](../guides/building-a-flow.md)). The last four hold what a built-in setting of the same shape holds: `arguments` a `tool` node's `arguments`, `values` an `output`'s `data`, `cases` a `condition`'s `cases` and `conditions` a record or event trigger's `when`. The dashboard edits a field of these four kinds as rows, and shows a stored value that rows cannot draw as it is stored, with "Start with rows" (see [Editing a node's settings](../guides/building-a-flow.md)). A field of the kind `json` stays a JSON field. A field may also have a `help` (one sentence, shown under the field), `options` and `also`. `options` belongs to a `choice` and a `names` field: it is the name of a list the application holds (`models`, `tools`, `guards`, `histories`, `knowledge`, `skills`, `records` or `events`), or a fixed list, given as strings or as a map of each value to its label. `also` goes beside such a name and lists, in the same two ways, values that are offered as well as the names it holds. A `long_text` field may carry `'template' => true`, which says its text is a template that takes values of the run, and beside it a `default`, the template the node reads when the setting is left empty: the built-in `agent` gives its `prompt` `'default' => '{{ input.text }}'`. The dashboard draws such a field as a text with values, in which a value of the run is chosen from a list and stands as one piece. A key that no field describes stays editable under "Other settings", and a type that has no `form()` is edited as one JSON field, "Settings". A form changes how a config is filled in and nothing of how it is checked: `problems()` still decides.
 
 <!-- sample: node-form -->
 ```php
@@ -242,9 +295,9 @@ An entry is never sent to a model by the package. The default `thread` history i
 
 ### A record or an event that starts a flow
 
-`Plexus::record($name, $class, $fields, $version)` names an Eloquent model that a flow may start at, and the fields of it that may go into a run. `Plexus::event($name, $class, $fields, $version, $subject)` names a Laravel event, with a closure that returns the fields. Call both in a service provider's `boot()`. `Plexus::withoutTriggers($work)` runs a closure and returns what it returns, and no record and no event starts a flow inside it. [Triggers](../guides/triggers.md) describes all three, and how a new trigger watches before it starts anything.
+`Plexus::record($name, $class, $fields, $version)` names an Eloquent model that a flow may start at, and the fields of it that may go into a run. Each field may name its type. `Plexus::event($name, $class, $fields, $version, $subject, $holds)` names a Laravel event, with a closure that returns the fields. Its `holds` names those fields for the dashboard, each with a type or none. Call both in a service provider's `boot()`. `Plexus::withoutTriggers($work)` runs a closure and returns what it returns, and no record and no event starts a flow inside it. [Triggers](../guides/triggers.md) describes all three, and how a new trigger watches before it starts anything.
 
-A flow's version holds the version of the record or event it listens to, as it holds a tool's. A record's is made of its class, the names of its fields and the `version` you give. Change any of them, and the flow has to be drafted again before its trigger can start runs. An event's is the `version` you give and nothing else. Plexus does not see a change of its class or of its closure, so a trigger that is on goes on with fields that no evaluation saw. Give the event another `version` whenever you change either.
+A flow's version holds the version of the record or event it listens to, as it holds a tool's. A record's is made of its class, the names of its fields and the `version` you give. The types of its fields are left out, so adding them moves no hash. Change any of the three, and the flow has to be drafted again before its trigger can start runs. An event's is the `version` you give and nothing else. Plexus does not see a change of its class or of its closure, so a trigger that is on goes on with fields that no evaluation saw. Give the event another `version` whenever you change either.
 
 **An event's subject.** A trigger may make one run of events that belong together and come within a few seconds (see `coalesce_seconds` of [`trigger.event`](node-types.md#triggerevent)). Events of a record belong together when they have the same record's key. For an event of your own, your code says it, with a closure given as `subject:`. The closure gets the event, and events with the same answer belong together:
 
@@ -348,4 +401,4 @@ Each feed is read within 10 seconds in all, from connecting to the last byte of 
 {"id": "news", "type": "tool", "config": {"tool": "read_feed", "arguments": {"items": "{{ input.items }}"}}}
 ```
 
-An `items` list in a case's input then reaches the tool as JSON text, and the flow plays the same news every time, with no network. The example flow `examples/news.json` is built this way: each of its cases carries three items, and a run that carries none reads the feed named `laravel`.
+An `items` list in a case's input then reaches the tool as JSON text, and the flow plays the same news every time, with no network. The example flow `examples/news.json` is built this way: each of its cases carries three items, and a run that carries none reads the feed named `laravel`. Its trigger names what a run is given: a `text`, and `items`, a list of groups whose fields are `feed`, `title` (required), `link` (required), `published` and `summary`, each a text. So an item without a title or a link is refused before the run starts, and the dashboard draws a case's items as a form, an item to a box.

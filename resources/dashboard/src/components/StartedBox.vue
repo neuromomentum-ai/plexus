@@ -11,7 +11,7 @@ import { TOKEN } from '../tokens'
 import type { FlowListener, FlowTrigger, KeptFiring, ListedToken, RunNowRead } from '../types'
 
 // `firings` are the rows shown of what a watching trigger recorded: the flow's own read, and the earlier ones the page added to it.
-const props = defineProps<{ trigger: FlowTrigger; active: number | null; slug: string; can: { run: boolean; trigger: boolean }; runNow: RunNowRead | null; busy?: boolean; alert?: string | null; readAt?: Date | null; failedAt?: Date | null; firings: KeptFiring[]; moreKept: boolean; loadingFirings: boolean }>()
+const props = defineProps<{ trigger: FlowTrigger; active: number | null; slug: string; can: { run: boolean; trigger: boolean }; runNow: RunNowRead | null; busy?: boolean; alert?: string | null; readAt?: Date | null; failedAt?: Date | null; firings: KeptFiring[]; moreKept: boolean; loadingFirings: boolean; timeNotes?: Record<string, string[]> }>()
 defineEmits<{ run: []; add: []; edit: [name: string]; switch: [name: string]; remove: [name: string]; makeToken: []; removeToken: [token: ListedToken]; setMode: [mode: FlowListener['mode']]; moreFirings: [] }>()
 
 const headingId = useId()
@@ -88,7 +88,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
 
     <template v-if="trigger.kind === 'trigger.schedule'">
       <p v-if="trigger.schedules.length === 0" class="m-0 max-w-[80ch] text-warn-ink">{{ NO_TIME }}</p>
-      <StartedTimeList v-else :entries="trigger.schedules" :may="can.trigger" :busy="busy" awake :queued="trigger.queue !== null" @edit="(name) => $emit('edit', name)" @switch="(name) => $emit('switch', name)" @remove="(name) => $emit('remove', name)" />
+      <StartedTimeList v-else :entries="trigger.schedules" :may="can.trigger" :busy="busy" awake :queued="trigger.queue !== null" :notes="timeNotes" @edit="(name) => $emit('edit', name)" @switch="(name) => $emit('switch', name)" @remove="(name) => $emit('remove', name)" />
       <p v-if="can.trigger" class="m-0">
         <button type="button" :aria-disabled="busy ? 'true' : undefined" class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink" @click="$emit('add')">
           {{ TIME.add }}
@@ -127,7 +127,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
     <!-- Times and tokens the active version does not start, after the awake block, so it is not pushed down: listed as the awake ones are, with no "Next:" and no "Add a time". -->
     <template v-if="trigger.kind !== 'trigger.schedule' && trigger.schedules.length > 0">
       <p class="m-0 mt-1 font-semibold">{{ TIMES_ASLEEP_HEADING }}</p>
-      <StartedTimeList :entries="trigger.schedules" :may="can.trigger" :busy="busy" :awake="false" :queued="trigger.queue !== null" @edit="(name) => $emit('edit', name)" @switch="(name) => $emit('switch', name)" @remove="(name) => $emit('remove', name)" />
+      <StartedTimeList :entries="trigger.schedules" :may="can.trigger" :busy="busy" :awake="false" :queued="trigger.queue !== null" :notes="timeNotes" @edit="(name) => $emit('edit', name)" @switch="(name) => $emit('switch', name)" @remove="(name) => $emit('remove', name)" />
       <p class="m-0 max-w-[80ch] text-muted">{{ TIMES_ASLEEP_WORDS(can.trigger) }}</p>
     </template>
     <template v-if="trigger.kind !== 'trigger.webhook' && trigger.hooks.tokens.length > 0">

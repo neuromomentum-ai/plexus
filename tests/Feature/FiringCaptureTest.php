@@ -146,6 +146,24 @@ class FiringCaptureTest extends TestCase
         ], $this->handled[0]->input);
     }
 
+    // Fails without: a record's fields read by their names alone, whatever types the application gave them
+    public function test_a_record_registered_with_types_captures_what_one_registered_without_them_does(): void
+    {
+        $this->plexus()->record('typed', Order::class, ['id' => 'integer', 'status' => 'string', 'total']);
+        $this->plexus()->record('plain', Order::class, ['id', 'status', 'total']);
+
+        $order = $this->order();
+
+        $inputs = [];
+        foreach ($this->handled as $fired) {
+            $inputs[$fired->source] = array_diff_key($fired->input, ['record' => true]);
+        }
+        ksort($inputs);
+        $this->assertSame(['plain', 'typed'], array_keys($inputs));
+        $this->assertSame(['id' => $order->getKey(), 'status' => 'open', 'total' => 10], $inputs['typed']['fields']);
+        $this->assertSame($inputs['plain'], $inputs['typed']);
+    }
+
     // Fails without: getAttribute(), and what it answers written as JSON with a whole float's fraction kept
     public function test_a_field_is_read_as_the_application_reads_it(): void
     {

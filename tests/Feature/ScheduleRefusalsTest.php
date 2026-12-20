@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Tests\Support\HoldsAToolGone;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\WithoutQueuedMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -26,6 +27,7 @@ class ScheduleRefusalsTest extends TestCase
     use HoldsAToolGone;
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
     use WithoutQueuedMigration;
 
     /** A row such as an entry of the flow `decide` could have left, started this many minutes before now. */
@@ -66,6 +68,35 @@ class ScheduleRefusalsTest extends TestCase
         $this->assertSame([0, ["Run {$second->getKey()} of decide already holds this minute of the schedule every-minute."]], $this->tick('2026-12-07 06:01:40'));
         $this->assertSame(2, Run::count());
         Event::assertDispatchedTimes(RunEnded::class, 1);
+    }
+
+    // Fails without: Schedules::fire() catching InputDoesNotFit, where the entry failed in the command's catch and no run was stored
+    public function test_a_time_whose_input_does_not_fit_is_stored_refused_as_input_and_the_next_entry_is_asked_for()
+    {
+        Queue::fake();
+        Event::fake([RunEnded::class]);
+        $flow = $this->scheduled([$this->entry('morning', '* * * * *', input: []), $this->entry('fits', '* * * * *', input: ['order' => 'a1'])]);
+        $this->withInput($flow, [['name' => 'order', 'type' => 'string', 'required' => true]]);
+
+        [$code, $lines] = $this->tick('2026-12-07 06:00:00');
+
+        $refused = Run::query()->where('caller', 'schedule:morning')->sole();
+        $this->assertSame(
+            ['refused', 'input', 'schedule', [], ['text' => 'The time morning gave an input that version 2 does not take: order is required. Nothing was played and nothing was spent.']],
+            [$refused->status, $refused->failure, $refused->triggered_by, $refused->input, $refused->output],
+        );
+        $this->assertNotNull($refused->finished_at);
+        $this->assertSame('schedule:morning:2026-12-07T08:00+02:00', $refused->request_key);
+        $fits = Run::query()->where('caller', 'schedule:fits')->sole();
+        $this->assertSame('queued', $fits->status);
+        $this->assertSame([0, ["Stored run {$refused->getKey()} of decide as refused (input) for the schedule morning.", "Asked for run {$fits->getKey()} of decide for the schedule fits."]], [$code, $lines]);
+        Queue::assertPushed(RunQueued::class, 1);
+        Event::assertDispatchedTimes(RunEnded::class, 1);
+
+        // The same minute ticked again finds the stored refusal.
+        $this->assertSame(2, Run::count());
+        $this->tick('2026-12-07 06:00:40');
+        $this->assertSame(2, Run::count());
     }
 
     public function test_two_ticks_of_one_minute_leave_one_run_and_no_refused_row_whatever_the_overlap_says()

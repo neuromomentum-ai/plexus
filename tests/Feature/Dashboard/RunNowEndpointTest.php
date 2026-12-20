@@ -28,6 +28,7 @@ use NeuroMomentum\Plexus\Queued\Config;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /** "Run now": one run of the flow's active version asked for on the queue, as manual, credited to who pressed. */
@@ -35,6 +36,9 @@ class RunNowEndpointTest extends TestCase
 {
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
+
+    private const ORDER = [['name' => 'order', 'type' => 'integer', 'required' => true]];
 
     protected function defineEnvironment($app)
     {
@@ -100,11 +104,33 @@ class RunNowEndpointTest extends TestCase
         $this->flow->update(['active_version_id' => $this->version->getKey()]);
         $this->assertSame([503, "Nothing can be run from here: this host's queue would play the run inside the request."], $this->said($send($body)));
         config(['plexus.queue.connection' => 'database']);
+        $this->withInput($this->flow, self::ORDER);
+        $this->assertSame([422, 'The input does not fit what the flow takes.'], $this->said($send($body)));
+        $body = '{"input":{"text":"Hello","order":1}}';
         $this->assertSame([503, "The flow's budget is spent."], $this->said($send($body)));
         $this->flow->update(['settings' => []]);
         $this->assertSame([202, null], $this->said($send($body)));
 
         $this->assertSame(2, Run::query()->count(), 'The spent run, and the last asking alone.');
+    }
+
+    // Fails without: "Run now" answering InputDoesNotFit with its 422, the problems under `input.` and no run, where it was a 500
+    public function test_an_input_that_does_not_fit_is_422_with_its_problems_under_input_and_counts_against_no_limit(): void
+    {
+        $this->scheduled([$this->entry()], ['limits' => [['name' => 'each', 'max' => 1, 'per_hours' => 1, 'by' => 'caller']]]);
+        $this->withInput($this->flow, self::ORDER);
+
+        $answer = $this->send('{"input":{}}');
+
+        $this->assertSame(422, $answer->getStatusCode());
+        $this->assertSame(
+            ['message' => 'The input does not fit what the flow takes.', 'problems' => ['input.order' => ['order is required']]],
+            $answer->json(),
+        );
+        $this->assertSame(0, Run::query()->count());
+        Queue::assertNothingPushed();
+
+        $this->assertSame(202, $this->send('{"input":{"order":3}}')->getStatusCode(), 'The refused press used none of the one run an hour.');
     }
 
     // Fails without: an empty PLEXUS_QUEUE_CONNECTION read as the default connection, where "Run now" answered 503.

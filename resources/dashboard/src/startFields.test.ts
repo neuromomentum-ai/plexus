@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from './api'
+import { eventFields, formOfTakes, keptFields, recordFields, startForm, startOf, withSource } from './startFields'
+import type { InputTakes, TypedName } from './types'
+
+const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+
+vi.mock('./api', async (original) => ({ ...(await original<typeof import('./api')>()), get }))
+
+afterEach(() => {
+  get.mockReset()
+})
+
+/** An order: an id that is a whole number, a status that is a text, a total whose type is not named. */
+const ORDER: TypedName[] = [
+  { name: 'id', type: 'integer', list: false },
+  { name: 'status', type: 'string', list: false },
+  { name: 'total', type: 'any', list: false },
+]
+
+const field = (name: string, more: Record<string, unknown> = {}) => ({ name, type: 'string', list: false, required: false, values: [], fields: [], ...more })
+
+const takes = (more: Partial<InputTakes>): InputTakes => ({ version: 4, trigger: 'trigger.manual', source: null, on: [], named: [], fields: null, ...more })
+
+describe('recordFields', () => {
+  // Fails without: the form of what a record gives: its event among the trigger's, its key, its fields by type and its changed as ticks.
+  it("is the form for an order that is listened to when created and updated", () => {
+    expect(recordFields(ORDER, ['created', 'updated'])).toEqual([
+      field('event', { values: ['created', 'updated'] }),
+      field('key'),
+      field('fields', { type: 'group', fields: [field('id', { type: 'integer' }), field('status'), field('total', { type: 'any' })] }),
+      field('changed', { list: true, values: ['id', 'status', 'total'] }),
+    ])
+  })
+})
+
+describe('eventFields', () => {
+  const kept: TypedName[] = [{ name: 'order', type: 'integer', list: false }]
+
+  // Fails without: an event nobody names the fields of, and that was never caught, drawn as a form of nothing.
+  it('is null where neither the registration nor a kept start names a field', () => {
+    expect(eventFields([], [])).toBeNull()
+  })
+
+  // Fails without: what the application names read second to what a start happened to hold.
+  it('is the fields the registration names where it names any, else those of the kept start, inside `fields`', () => {
+    expect(eventFields([{ name: 'total', type: 'number', list: false }], kept)).toEqual([field('fields', { type: 'group', fields: [field('total', { type: 'number' })] })])
+    expect(eventFields([], kept)).toEqual([field('fields', { type: 'group', fields: [field('order', { type: 'integer' })] })])
+  })
+})
+
+describe('startOf and startForm', () => {
+  // Fails without: a record's or an event's flow read as one whose trigger names a list, and given a text box.
+  it("reads a record's and an event's trigger from what the version takes, and no other", () => {
+    const record = startOf(takes({ trigger: 'trigger.record', source: 'orders', on: ['updated'], named: ORDER }))!
+    const event = startOf(takes({ trigger: 'trigger.event', source: 'order-paid' }))!
+
+    expect(record).toEqual({ kind: 'record', name: 'orders', named: ORDER, on: ['updated'] })
+    expect(startForm(record, [])).toEqual(recordFields(ORDER, ['updated']))
+    expect(startForm(event, [])).toBeNull()
+    expect(startForm(event, ORDER)).toEqual(eventFields([], ORDER))
+    expect([startOf(takes({})), startOf(takes({ trigger: 'trigger.record' })), startOf(null)]).toEqual([null, null, null])
+  })
+
+  // Fails without: the record's or the event's name left out of what is given, or a name the form holds put in its place.
+  it("writes the record's or the event's name first, over one the input holds", () => {
+    expect(withSource({ kind: 'record', name: 'orders', named: [], on: [] }, { key: '1042', record: 'carts' })).toEqual({ record: 'orders', key: '1042' })
+    expect(Object.keys(withSource({ kind: 'event', name: 'order-paid', named: [], on: [] }, { fields: {} }))).toEqual(['event', 'fields'])
+  })
+})
+
+describe('keptFields', () => {
+  // Fails without: the one read of the fields of the newest kept start of an event, by flow and by event.
+  it('reads the fields of the newest start the flow kept of the event, and none where the read is refused', async () => {
+    get.mockResolvedValueOnce({ fields: [{ name: 'order', type: 'integer', list: false }] })
+
+    expect(await keptFields('thanks note', 'order.paid')).toEqual([{ name: 'order', type: 'integer', list: false }])
+    expect(get).toHaveBeenCalledWith('flows/thanks%20note/event-fields/order.paid')
+
+    get.mockRejectedValueOnce(new ApiError(403))
+
+    expect(await keptFields('thanks-note', 'order-paid')).toEqual([])
+  })
+
+  // Fails without: only a refusal or a missing flow read as nothing kept, so a failed read is not said as none caught.
+  it('reads a missing flow as nothing kept and another failure as unread', async () => {
+    get.mockRejectedValueOnce(new ApiError(404))
+    expect(await keptFields('thanks-note', 'order-paid')).toEqual([])
+    get.mockRejectedValueOnce(new ApiError(500))
+    expect(await keptFields('thanks-note', 'order-paid')).toBe('unread')
+    get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect(await keptFields('thanks-note', 'order-paid')).toBe('unread')
+  })
+})
+
+describe('formOfTakes', () => {
+  // Fails without: a case's turn of a record's flow drawn by the list a record trigger never has, so as a text box.
+  it("is the form of what a record or an event gives, with its source, and else the form of the trigger's list", () => {
+    const record = takes({ trigger: 'trigger.record', source: 'orders', on: ['updated'], named: ORDER })
+    const listed = takes({ fields: [{ name: 'order', type: 'integer' }] })
+
+    expect(formOfTakes(record, [])).toEqual({ fields: recordFields(ORDER, ['updated']), source: startOf(record) })
+    expect(formOfTakes(listed, [])).toEqual({ fields: [field('order', { type: 'integer' })], source: null })
+    expect(formOfTakes(null, [])).toEqual({ fields: null, source: null })
+  })
+})

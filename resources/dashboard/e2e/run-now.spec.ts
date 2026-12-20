@@ -204,25 +204,18 @@ test('when the flow cannot be read again, Run now opens nothing and the box says
   expect(sent).toHaveLength(0)
 })
 
-test('a JSON object is sent as it stands, a list is refused under the field, and an empty text is an empty input', async ({ page }) => {
+test('a flow that names no field is given its text, and no button offers a JSON object', async ({ page }) => {
   await opened(page)
   const sent = asked(page, QUEUED)
   await pressed(page)
 
   const dialog = dialogOf(page)
-  await dialog.getByRole('button', { name: 'Give a JSON object instead' }).click()
-  await expect(dialog.getByText("Sent as the run's input, as it stands.")).toBeVisible()
-  await fieldOf(page).fill('[1]')
-  await runButton(dialog).click()
-  await expect(dialog.getByText('This is not a JSON object.')).toBeVisible()
-  await expect(fieldOf(page)).toHaveAttribute('aria-invalid', 'true')
-  expect(sent).toHaveLength(0)
-
-  await fieldOf(page).fill('{"order": 1042}')
+  await expect(dialog.getByRole('button', { name: 'Give a JSON object instead' })).toHaveCount(0)
+  await fieldOf(page).fill('Order 1042')
   await runButton(dialog).click()
   await expect(page).toHaveURL(/\/plexus\/runs\/9001$/)
   expect(sent).toHaveLength(1)
-  expect(sent[0]!.postDataJSON()).toEqual({ input: { order: 1042 } })
+  expect(sent[0]!.postDataJSON()).toEqual({ input: { text: 'Order 1042' } })
 })
 
 test('an empty text sends an empty input', async ({ page }) => {
@@ -501,3 +494,178 @@ test('at 375 px nothing scrolls sideways, the dialog included', async ({ page })
   expect(frame!.x).toBeGreaterThanOrEqual(0)
   expect(frame!.x + frame!.width).toBeLessThanOrEqual(375)
 })
+
+// The seeded flows order-note and tenders (DemoSeeder::taking()), whose manual triggers name fields: their reads are the
+// demo's own, changed only where the demo would refuse a press now, and every POST of their runs is answered with a made answer.
+const noteDialogOf = (page: Page, slug = 'order-note') => page.getByRole('dialog', { name: `Run ${slug} now` })
+
+/** The page of a seeded flow that takes fields, and its dialog opened. */
+async function noteOpened(page: Page, slug = 'order-note', kind = "by hand, from the application's code or the console"): Promise<void> {
+  await page.route(new RegExp(`/plexus/api/flows/${slug}$`), (route) =>
+    changed<{ run_now: Read | null }>(route, (body) => {
+      if (body.run_now !== null) {
+        Object.assign(body.run_now, { refusal: null, reason: null })
+      }
+    }),
+  )
+  await page.goto(`/plexus/flows/${slug}/versions`)
+  await runButton(box(page, kind)).click()
+  await expect(noteDialogOf(page, slug)).toBeVisible()
+}
+
+/** Every request to ask for a run of a seeded flow, as it is sent, answered `answer`. */
+function noteAsked(page: Page, answer: { status: number; body: unknown }, slug = 'order-note'): Request[] {
+  const sent: Request[] = []
+
+  void page.route(new RegExp(`/plexus/api/flows/${slug}/runs$`), async (route) => {
+    if (route.request().method() !== 'POST') {
+      return route.fallback()
+    }
+
+    sent.push(route.request())
+
+    return route.fulfill({ status: answer.status, json: answer.body })
+  })
+
+  return sent
+}
+
+const REFUSED = { status: 422, body: { message: 'The input does not fit what the flow takes.', problems: { 'input.order': ['order is required'] } } }
+
+// Fails without: the form of the active version's list in the place of the text box, and a 422's sentence under its field.
+test('a flow whose trigger names fields asks for each, and a refused press puts the sentence under its field', async ({ page }) => {
+  const sent = noteAsked(page, REFUSED)
+  await noteOpened(page)
+
+  const dialog = noteDialogOf(page)
+  const order = dialog.getByRole('textbox', { name: /^order/ })
+  await expect(order).toBeFocused()
+  await expect(dialog.getByRole('combobox', { name: /^tone/ })).toHaveValue('')
+  await expect(dialog.getByText('tags', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'What the run is given' })).toHaveCount(0)
+
+  await runButton(dialog).click()
+  await expect(order).toHaveAttribute('aria-invalid', 'true')
+  await expect(order).toHaveAccessibleDescription(/order is required/)
+  await expect(order).toBeFocused()
+  expect(sent).toHaveLength(1)
+  expect(sent[0]!.postDataJSON()).toEqual({ input: {} })
+
+  await order.fill('1042')
+  await expect(order).not.toHaveAttribute('aria-invalid', 'true')
+})
+
+// Fails without: the form held to the dialog's width; a field's box, a group's box or a sentence would scroll the page sideways.
+for (const width of [375, 768, 1280, 1920, 2560]) {
+  test(`at ${width} px the forms of order-note, refused or not, and of tenders, with its group, stand in the dialog`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    noteAsked(page, REFUSED)
+    await noteOpened(page)
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/run-now/order-note-${width}.png`, animations: 'disabled' })
+
+    await runButton(noteDialogOf(page)).click()
+    await expect(noteDialogOf(page).getByText('order is required', { exact: true })).toBeVisible()
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/run-now/order-note-refused-${width}.png`, animations: 'disabled' })
+
+    await noteOpened(page, 'tenders')
+    const dialog = noteDialogOf(page, 'tenders')
+    await expect(dialog.getByRole('group', { name: /^notice/ })).toBeVisible()
+    await expect(dialog.getByRole('textbox', { name: /^title/ })).toBeFocused()
+    // A text box drawn as the dialog opens is one control high, measured once the dialog is shown.
+    expect(Math.abs((await dialog.getByRole('textbox', { name: /^title/ }).boundingBox())!.height - 32)).toBeLessThanOrEqual(2)
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/run-now/tenders-${width}.png`, animations: 'disabled' })
+  })
+}
+
+/** The news example's list, a text and a list of groups, which no seeded flow takes. */
+const NEWS_FIELDS = [
+  { name: 'text', type: 'string' },
+  { name: 'items', type: 'group', list: true, fields: [
+    { name: 'feed', type: 'string' },
+    { name: 'title', type: 'string', required: true },
+    { name: 'link', type: 'string', required: true },
+    { name: 'published', type: 'string' },
+    { name: 'summary', type: 'string' },
+  ] },
+]
+
+// Fails without: a list of groups held to the dialog's width; an item's box or its buttons would scroll the page sideways.
+for (const width of [375, 768, 1280, 1920, 2560]) {
+  test(`at ${width} px a list of groups with two items stands in the dialog of Run now`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    await page.route(/\/plexus\/api\/flows\/order-note$/, (route) =>
+      changed<{ run_now: (Read & { takes: { fields: unknown[] | null } }) | null }>(route, (body) => {
+        Object.assign(body.run_now!, { refusal: null, reason: null })
+        body.run_now!.takes.fields = NEWS_FIELDS
+      }),
+    )
+    await page.goto('/plexus/flows/order-note/versions')
+    await runButton(box(page, "by hand, from the application's code or the console")).click()
+    const dialog = noteDialogOf(page)
+    await dialog.getByRole('button', { name: 'Add an item to items', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Add an item to items', exact: true }).click()
+    await expect(dialog.getByRole('group', { name: /^Item \d$/ })).toHaveCount(2)
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    // An item's three buttons stand on one line.
+    const first = dialog.getByRole('group', { name: 'Item 1', exact: true })
+    const tops = await Promise.all(['Move up item 1', 'Move down item 1', 'Remove item 1'].map(async (name) => (await first.getByRole('button', { name, exact: true }).boundingBox())!.y))
+    expect(new Set(tops).size).toBe(1)
+    await scan(page)
+    await page.screenshot({ path: `test-results/run-now/news-items-${width}.png`, animations: 'disabled' })
+  })
+}
+
+const RECORD_BOX = "by a record's event"
+
+// Fails without: the form of what a record gives, filled from a firing the trigger caught, and that input sent whole.
+test('a flow that starts at a record is filled from a firing, and sends what it held', async ({ page }) => {
+  const sent = noteAsked(page, QUEUED, 'order-follow-up')
+  const starts = page.waitForResponse(/\/plexus\/api\/flows\/order-follow-up\/starts$/)
+  await noteOpened(page, 'order-follow-up', RECORD_BOX)
+  const caught = ((await (await starts).json()) as { starts: { input: Row }[] }).starts[0]!.input
+  const dialog = noteDialogOf(page, 'order-follow-up')
+
+  await dialog.getByRole('combobox', { name: 'Fill it from a firing', exact: true }).selectOption({ index: 1 })
+  await expect(dialog.getByRole('textbox', { name: /^key/ })).toHaveValue(String(caught.key))
+  await runButton(dialog).click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]!.postDataJSON()).toEqual({ input: caught })
+})
+
+// Fails without: the sentence that nothing names the event's fields, in the place of a form or a box to type JSON in, and a button that is off.
+test('a flow that starts at an event nothing names the fields of says so, and its button is off', async ({ page }) => {
+  const sent = noteAsked(page, QUEUED, 'thanks-note')
+  await noteOpened(page, 'thanks-note', 'by an event')
+  const dialog = noteDialogOf(page, 'thanks-note')
+
+  await expect(dialog.getByText(/^Nothing says which fields the event order-paid holds: /)).toBeVisible()
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await expect(runButton(dialog)).toHaveAttribute('aria-disabled', 'true')
+  await runButton(dialog).click({ force: true })
+  await expect(dialog).toBeVisible()
+  expect(sent).toHaveLength(0)
+})
+
+// Fails without: the form of a record's firing, and the sentence of an event nothing names, held to the dialog's width.
+for (const width of [375, 768, 1280, 1920, 2560]) {
+  test(`at ${width} px the dialogs of a flow that starts at a record and one that starts at an event stand in the window`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    await noteOpened(page, 'order-follow-up', RECORD_BOX)
+    await noteDialogOf(page, 'order-follow-up').getByRole('combobox', { name: 'Fill it from a firing', exact: true }).selectOption({ index: 1 })
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/run-now/order-follow-up-${width}.png`, animations: 'disabled' })
+
+    await noteOpened(page, 'thanks-note', 'by an event')
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/run-now/thanks-note-${width}.png`, animations: 'disabled' })
+  })
+}

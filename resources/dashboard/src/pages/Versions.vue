@@ -35,7 +35,7 @@ import { useResource } from '../resource'
 import { FLOW_UNREAD } from '../runNow'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
 import { useHeld } from '../schedules/held'
-import { entriesOf, TIME } from '../schedules/write'
+import { entriesOf, savedWords } from '../schedules/write'
 import { deleteOutcome, TOKEN } from '../tokens'
 import { heldSkillsLines } from '../skills/words'
 import { useActivate } from '../versions/activate'
@@ -192,10 +192,12 @@ function wasAsked(run: number): void {
 const scheduleForm = ref<InstanceType<typeof ScheduleForm> | null>(null)
 const scheduleEntries = computed(() => (shown.value === null ? [] : entriesOf(shown.value.trigger)))
 const { held, hold, holdAgain } = useHeld<TimesRead>(
-  () => ({ entries: scheduleEntries.value, stamp: shown.value?.trigger.stamp ?? '' }),
+  () => ({ entries: scheduleEntries.value, stamp: shown.value?.trigger.stamp ?? '', takes: shown.value?.trigger.takes ?? null, runsNow: shown.value?.trigger.runs_now ?? null }),
   () => reloadShown(true),
 )
 const timeSaid = ref<string | null>(null)
+/** What the last save said of its time, by its name: drawn under that time in the box. */
+const timeNotes = ref<Record<string, string[]>>({})
 const sayTime = useSay(timeSaid)
 
 function addTime(): void {
@@ -210,17 +212,18 @@ function editTime(name: string): void {
 
   if (!busy.value && entry !== undefined) {
     hold()
-    void scheduleForm.value?.open({ slug: props.slug, entry })
+    void scheduleForm.value?.open({ slug: props.slug, entry, misfit: shown.value?.trigger.schedules.find((one) => one.name === name)?.misfit })
   }
 }
 
 /** A time saved: an old refusal goes, the flow is read again, quietly, and the page says so where it is still that flow's. */
-async function timeSaved(name: string, flow: string): Promise<void> {
+async function timeSaved(name: string, flow: string, warnings: string[]): Promise<void> {
   boxAlert.value = null
   await settle(() => reloadShown(true))
 
   if (flow === props.slug) {
-    sayTime(TIME.saved(name))
+    timeNotes.value = warnings.length > 0 ? { [name]: warnings } : {}
+    sayTime(savedWords(name, warnings))
   }
 }
 
@@ -402,6 +405,7 @@ const rows = computed(() =>
     v-if="shown"
     ref="startedBox"
     :trigger="shown.trigger"
+    :time-notes="timeNotes"
     :active="shown.flow.active_version?.number ?? null"
     :slug="slug"
     :can="shown.can"
@@ -596,7 +600,16 @@ const rows = computed(() =>
 
   <EvaluateVersion v-if="data?.can.evaluate" ref="evaluateDialog" @started="wasStarted" />
 
-  <ScheduleForm v-if="shown?.can.trigger" ref="scheduleForm" :entries="held?.entries ?? []" :stamp="held?.stamp ?? ''" @saved="timeSaved" @stale="holdAgain" />
+  <ScheduleForm
+    v-if="shown?.can.trigger"
+    ref="scheduleForm"
+    :entries="held?.entries ?? []"
+    :stamp="held?.stamp ?? ''"
+    :takes="held?.takes ?? null"
+    :runs-now="held?.runsNow ?? null"
+    @saved="timeSaved"
+    @stale="holdAgain"
+  />
 
   <MakeToken v-if="shown?.can.trigger || makeToken?.isOpen" ref="makeToken" :slug="slug" @made="tokenMade" @failed="reloadShown(true)" />
   <AskFirst v-if="shown?.can.trigger || question?.isOpen" ref="question" @done="refocus?.()" @gone="refocus?.()" />

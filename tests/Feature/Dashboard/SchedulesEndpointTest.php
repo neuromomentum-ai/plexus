@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Gate;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\WithoutTicksMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -20,6 +21,7 @@ class SchedulesEndpointTest extends TestCase
 {
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
     use WithoutTicksMigration;
 
     protected function defineEnvironment($app)
@@ -85,10 +87,26 @@ class SchedulesEndpointTest extends TestCase
         $trigger = $this->getJson('/plexus/api/flows/decide')->assertOk()->json('trigger');
 
         $this->assertCount(1, $flows);
-        $this->assertSame(['slug', 'name', 'active', 'kind', 'asleep', 'stamp', 'schedules'], array_keys($flows[0]));
+        $this->assertSame(['slug', 'name', 'active', 'kind', 'asleep', 'stamp', 'schedules', 'takes', 'runs_now'], array_keys($flows[0]));
         $this->assertSame(['decide', 'Decide', 1, 'trigger.schedule', null], [$flows[0]['slug'], $flows[0]['name'], $flows[0]['active'], $flows[0]['kind'], $flows[0]['asleep']]);
         $this->assertSame(['2026-12-07T07:00:00+02:00', '0.030000'], [$flows[0]['schedules'][0]['missed'], $flows[0]['schedules'][0]['last']['cost_usd']]);
         $this->assertSame([$trigger['schedules'], $trigger['stamp']], [$flows[0]['schedules'], $flows[0]['stamp']]);
+    }
+
+    // Fails without: `takes` read of the newest version and `runs_now` of the active one, in TriggerResource::times()
+    public function test_a_flow_takes_what_its_newest_version_names_and_says_which_version_runs_now(): void
+    {
+        $this->scheduled([$this->entry('morning', '0 7 * * *', input: [])]);
+        $fields = [['name' => 'order', 'type' => 'integer', 'required' => true]];
+        $newest = $this->withInput($this->flow, $fields);
+        $this->flow->update(['active_version_id' => $this->version->getKey()]);
+
+        $flow = $this->schedules()['flows'][0];
+        $trigger = $this->getJson('/plexus/api/flows/decide')->assertOk()->json('trigger');
+
+        $this->assertSame(['version' => 2, 'trigger' => 'trigger.schedule', 'source' => null, 'on' => [], 'named' => [], 'fields' => $fields], $flow['takes']);
+        $this->assertSame([2, 1, 1], [$newest->number, $flow['runs_now'], $flow['active']]);
+        $this->assertSame([$flow['takes'], $flow['runs_now']], [$trigger['takes'], $trigger['runs_now']]);
     }
 
     // Fails without: the trigger asked beside the times; a flow with no time yet could be given none on the page

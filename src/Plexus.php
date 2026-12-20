@@ -9,6 +9,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
@@ -18,6 +19,7 @@ use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
@@ -84,10 +86,10 @@ class Plexus
      * application reads it. Call it in a service provider; the same name again replaces the first.
      *
      * @param  class-string  $class  this class alone, not those that extend it
-     * @param  list<string>  $fields
-     * @param  ?string  $version  enters the hash of every version that listens to it, after the class and the fields
+     * @param  array<int|string, string>  $fields  each a name, or a name => its type ("integer", "string[]")
+     * @param  ?string  $version  enters the hash of every version that listens to it, after the class and the names
      *
-     * @throws \InvalidArgumentException when the name or a field does not fit, or no field is given
+     * @throws \InvalidArgumentException when the name, a field or a type does not fit, or no field is given
      */
     public function record(string $name, string $class, array $fields, ?string $version = null): void
     {
@@ -103,12 +105,14 @@ class Plexus
      * @param  Closure(object): array<string, mixed>  $fields
      * @param  ?string  $version  enters the hash of every version that listens to it
      * @param  null|Closure(object): (string|int|null)  $subject  a trigger may make one run of events with one subject
+     * @param  array<int|string, string>  $holds  the fields $fields answers, named for the dashboard as a record's are;
+     *                                            what the closure answers is not checked against it
      *
-     * @throws \InvalidArgumentException when the name does not fit
+     * @throws \InvalidArgumentException when the name, or a field or a type of $holds, does not fit
      */
-    public function event(string $name, string $class, Closure $fields, ?string $version = null, ?Closure $subject = null): void
+    public function event(string $name, string $class, Closure $fields, ?string $version = null, ?Closure $subject = null, array $holds = []): void
     {
-        $this->registry->event($name, $class, $fields, $version, $subject);
+        $this->registry->event($name, $class, $fields, $version, $subject, $holds);
         app(Listening::class)->event($class);
     }
 
@@ -262,7 +266,8 @@ class Plexus
      * A refused run is returned unsaved, `refused`, and nothing has been called. On a thread, a refusal by a fence
      * or by the chain's bound leaves an entry `refused`; one made while evaluating() is true leaves none.
      *
-     * @throws UnknownFlow|NoActiveVersion|NotOfThisFlow before a run starts; a run that fails is returned, never thrown
+     * @throws UnknownFlow|NoActiveVersion|NotOfThisFlow|InputDoesNotFit before a run starts; a run that fails is
+     *                                                                   returned, never thrown
      */
     public function run(string $flow, array $input, ?Thread $thread = null, ?Version $version = null, ?string $caller = null, ?string $tag = null): Run
     {
@@ -285,6 +290,8 @@ class Plexus
         if ($this->evaluating()) {
             return $this->refusedWhileEvaluating($flow, $version, $thread, $trigger, $caller, $tag, $input, $starter);
         }
+
+        InputFields::check($version, $input);
 
         // A flow with a limit has its row stored under its lock and played after the lock is let go. Its deadline is
         // reckoned before the lock is asked, as a flow with none reckons it before its row, so the wait for the lock
@@ -426,9 +433,9 @@ class Plexus
      * one, an `after_commit` connection hands the job over at the commit (a failure then closes the run as not handed
      * over), and on another the job may come before the row is committed, which leaves the run to expire.
      *
-     * @throws UnknownFlow|NoActiveVersion before anything is stored; \InvalidArgumentException for a key out of
-     *                                     bounds; and whatever the queue throws when the job cannot be handed over,
-     *                                     after the run was closed as failed
+     * @throws UnknownFlow|NoActiveVersion|InputDoesNotFit before anything is stored; \InvalidArgumentException for a
+     *                                                     key out of bounds; and whatever the queue throws when the job
+     *                                                     cannot be handed over, after the run was closed as failed
      */
     public function queue(string $flow, array $input, ?string $caller = null, ?string $tag = null, ?string $key = null): Run
     {

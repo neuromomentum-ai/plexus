@@ -1,0 +1,52 @@
+[
+    {"case": "no list", "input": null, "chat": false, "problems": [], "read": null},
+    {"case": "an empty list", "input": [], "chat": false, "problems": [], "read": null},
+    {"case": "an empty list on a chat trigger", "input": [], "chat": true, "problems": [], "read": null},
+    {"case": "a text", "input": "x", "chat": false, "problems": ["input must be a list of fields"], "read": null},
+    {"case": "one field not in a list", "input": {"name": "a", "type": "string"}, "chat": false, "problems": ["input must be a list of fields"], "read": null},
+    {"case": "a list that holds a text", "input": [{"name": "a", "type": "string"}, "b"], "chat": false, "problems": ["input must be a list of fields"], "read": null},
+    {"case": "a name twice", "input": [{"name": "tone", "type": "string"}, {"name": "tone", "type": "number"}, {"name": "tone", "type": "boolean"}], "chat": false, "problems": ["input names tone twice"], "read": null},
+    {"case": "no name", "input": [{"type": "string"}], "chat": false, "problems": ["input has a field whose name is not a letter or _ and then letters, digits or _"], "read": null},
+    {"case": "a name that starts with a digit", "input": [{"name": "1st", "type": "string"}], "chat": false, "problems": ["input has a field whose name is not a letter or _ and then letters, digits or _"], "read": null},
+    {"case": "a type that is none of the five", "input": [{"name": "a", "type": "x"}], "chat": false, "problems": ["input.a has no type"], "read": null},
+    {"case": "no type", "input": [{"name": "a"}], "chat": false, "problems": ["input.a has no type"], "read": null},
+    {"case": "values on a number", "input": [{"name": "tone", "type": "number", "one_of": ["warm"]}], "chat": false, "problems": ["input.tone may be one of some values only where it is a text"], "read": null},
+    {"case": "values on a list of texts", "input": [{"name": "tone", "type": "string", "list": true, "one_of": ["warm"]}], "chat": false, "problems": ["input.tone may be one of some values only where it is a text"], "read": null},
+    {"case": "a group with no fields", "input": [{"name": "customer", "type": "group"}], "chat": false, "problems": ["input.customer is a group and must hold fields that are no groups"], "read": null},
+    {"case": "a group with an empty list", "input": [{"name": "customer", "type": "group", "fields": []}], "chat": false, "problems": ["input.customer is a group and must hold fields that are no groups"], "read": null},
+    {"case": "a group in a group", "input": [{"name": "customer", "type": "group", "fields": [{"name": "address", "type": "group", "fields": [{"name": "street", "type": "string"}]}]}], "chat": false, "problems": ["input.customer is a group and must hold fields that are no groups"], "read": null},
+    {"case": "a list of groups", "input": [{"name": "items", "type": "group", "list": true, "fields": [{"name": "title", "type": "string", "required": true}]}], "chat": false, "problems": [], "read": [{"name": "items", "type": "group", "list": true, "fields": [{"name": "title", "type": "string", "required": true}]}]},
+    {"case": "a list of groups with no fields", "input": [{"name": "items", "type": "group", "list": true}], "chat": false, "problems": ["input.items is a group and must hold fields that are no groups"], "read": null},
+    {"case": "a list of groups in a group", "input": [{"name": "customer", "type": "group", "fields": [{"name": "items", "type": "group", "list": true, "fields": [{"name": "title", "type": "string"}]}]}], "chat": false, "problems": ["input.customer is a group and must hold fields that are no groups"], "read": null},
+    {"case": "a list of groups in a list of groups", "input": [{"name": "items", "type": "group", "list": true, "fields": [{"name": "parts", "type": "group", "list": true, "fields": [{"name": "title", "type": "string"}]}]}], "chat": false, "problems": ["input.items is a group and must hold fields that are no groups"], "read": null},
+    {"case": "a group in a list of groups", "input": [{"name": "items", "type": "group", "list": true, "fields": [{"name": "address", "type": "group", "fields": [{"name": "street", "type": "string"}]}]}], "chat": false, "problems": ["input.items is a group and must hold fields that are no groups"], "read": null},
+    {"case": "values on a list of groups", "input": [{"name": "items", "type": "group", "list": true, "one_of": ["warm"], "fields": [{"name": "title", "type": "string"}]}], "chat": false, "problems": ["input.items may be one of some values only where it is a text"], "read": null},
+    {"case": "text on a chat trigger", "input": [{"name": "text", "type": "string"}], "chat": true, "problems": ["input names text, which a chat trigger always has"], "read": null},
+    {"case": "text on a manual trigger", "input": [{"name": "text", "type": "string"}], "chat": false, "problems": [], "read": [{"name": "text", "type": "string"}]},
+    {"case": "a group's field with no type", "input": [{"name": "customer", "type": "group", "fields": [{"name": "email", "type": "x"}]}], "chat": false, "problems": ["input.customer.email has no type"], "read": null},
+    {"case": "a name twice in a group", "input": [{"name": "customer", "type": "group", "fields": [{"name": "email", "type": "string"}, {"name": "email", "type": "string"}]}], "chat": false, "problems": ["input.customer names email twice"], "read": null},
+    {"case": "a group's field with no name", "input": [{"name": "customer", "type": "group", "fields": [{"type": "string"}]}], "chat": false, "problems": ["input.customer has a field whose name is not a letter or _ and then letters, digits or _"], "read": null},
+    {"case": "two problems, in the order of the fields", "input": [{"name": "a", "type": "x"}, {"name": "a", "type": "string"}], "chat": false, "problems": ["input.a has no type", "input names a twice"], "read": null},
+    {
+        "case": "a sound list with a group, values and a list",
+        "input": [
+            {"name": "customer", "type": "group", "required": true, "fields": [{"name": "email", "type": "string", "required": true}, {"name": "age", "type": "integer"}]},
+            {"name": "tone", "type": "string", "one_of": ["warm", "plain"]},
+            {"name": "tags", "type": "string", "list": true},
+            {"name": "paid", "type": "boolean"},
+            {"name": "total", "type": "number", "list": true, "required": true}
+        ],
+        "chat": false,
+        "problems": [],
+        "read": [
+            {"name": "customer", "type": "group", "required": true, "fields": [{"name": "email", "type": "string", "required": true}, {"name": "age", "type": "integer"}]},
+            {"name": "tone", "type": "string", "one_of": ["warm", "plain"]},
+            {"name": "tags", "type": "string", "list": true},
+            {"name": "paid", "type": "boolean"},
+            {"name": "total", "type": "number", "list": true, "required": true}
+        ]
+    },
+    {"case": "a chat trigger's list begins with its text", "input": [{"name": "order", "type": "integer", "required": true}], "chat": true, "problems": [], "read": [{"name": "text", "type": "string", "required": true}, {"name": "order", "type": "integer", "required": true}]},
+    {"case": "keys that are not true, and keys no field has, are not read", "input": [{"name": "a", "type": "number", "required": "yes", "list": false, "note": "kept nowhere"}, {"name": "b", "type": "string", "required": false, "list": 1}], "chat": false, "problems": [], "read": [{"name": "a", "type": "number"}, {"name": "b", "type": "string"}]},
+    {"case": "values that are no list of texts are none", "input": [{"name": "a", "type": "string", "one_of": []}, {"name": "b", "type": "string", "one_of": ["warm", 1]}, {"name": "c", "type": "number", "one_of": "warm"}], "chat": false, "problems": [], "read": [{"name": "a", "type": "string"}, {"name": "b", "type": "string"}, {"name": "c", "type": "number"}]}
+]

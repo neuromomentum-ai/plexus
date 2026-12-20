@@ -16,6 +16,7 @@ describe('failureWords', () => {
     ['unpriced', 'a model with no price'],
     ['overlap', 'the run before it had not ended'],
     ['chain', 'the chain of runs reached its depth'],
+    ['input', 'its input did not fit'],
   ])('says %s in words', (code, words) => {
     expect(failureWords(code)).toBe(words)
   })

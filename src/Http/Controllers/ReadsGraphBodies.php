@@ -5,7 +5,11 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Finite;
+use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
+use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Graph\NodeProblems;
+use NeuroMomentum\Plexus\Graph\Pieces;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 
@@ -60,20 +64,27 @@ trait ReadsGraphBodies
     }
 
     /**
-     * What the graph reads of a node it does not hold: each reader's sentences by its id, as Graph::unread() words
-     * them, and, when the version edited from is given, the graph's own sentence for a case set whose judge is shown
-     * a node that is not there. A case set that cannot be read here is not looked at.
+     * What a run does not ask of the graph: each node's gone pieces by its id, as Pieces words them, then a trigger's
+     * `input` list's, and, with the version edited from, the graph's sentence for a case set whose judge is shown a
+     * node not there. `cases` is that version's case set; null with no version or set, or where it cannot be read.
      *
-     * @return array{nodes: array<int|string, list<string>>, graph: list<string>}
+     * @return array{
+     *     nodes: array<int|string, list<string>>,
+     *     graph: list<string>,
+     *     pieces: array{gives: array, states: array, gone: array},
+     *     cases: ?CaseSet,
+     * }
      */
     private function unread(array $graph, Registry $registry, ?Version $from): array
     {
-        $found = ['nodes' => Graph::unread($graph, $registry), 'graph' => []];
+        $pieces = (new Pieces($registry, SkillResource::toolDescriptions($registry, app())->arguments(...)))->of($graph);
+        $found = ['nodes' => NodeProblems::merged($pieces['gone'], Graph::inputProblems($graph)), 'graph' => [], 'pieces' => $pieces, 'cases' => null];
 
         [$set, $problems] = $from?->flow?->caseSetOrProblems($registry) ?? [null, null];
         if ($problems !== null) {
             return $found;
         }
+        $found['cases'] = $set;
         $asked = $set?->judge()['asked'] ?? null;
 
         if (is_string($asked) && preg_match('/^nodes\.([^.]+)(\..*)?$/s', $asked, $path) === 1) {

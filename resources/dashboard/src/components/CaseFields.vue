@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { nextTick, reactive, ref, toRaw, useId } from 'vue'
-import { newCheck, newExample, newTurn, setCheck, turnAsJson, turnAsText, type CaseForm, type CheckForm, type ExampleForm } from '../cases/form'
+import { computed, nextTick, reactive, ref, toRaw, useId } from 'vue'
+import { filledTurn, newCheck, newExample, newTurn, setCheck, turnEdited, turnFaults, turnUnshown, type CaseForm, type CheckForm, type ExampleForm } from '../cases/form'
 import type { TryOutcome } from '../cases/outcome'
-import { CASES, optionHelp } from '../cases/page'
+import { CASES, controlIn, optionHelp } from '../cases/page'
+import { alsoGivenParts, type FormState } from '../runInputForm'
+import { TIME } from '../schedules/write'
+import { KEPT_UNREAD, NOTHING_NAMED } from '../startFields'
+import type { InputTakes } from '../types'
 import CaseApprovals from './CaseApprovals.vue'
 import FieldFaults from './FieldFaults.vue'
+import FillFromStart from './FillFromStart.vue'
+import InputForm from './InputForm.vue'
 import { borderOf } from './fields/style'
 
 /**
  * The fields of a case: id and group, turns, the answers the flow's version asks for, checks with their options, and
  * good and bad examples. The form is the page's, changed in place; the page says what the server answered by field
  * (`faults`, `idOf`). `typed` and `moved` tell the page of a field typed, a row added or removed, a check chosen anew.
+ * A turn is the form of the fields the newest version names, or a text box where it names none.
  */
 const props = defineProps<{
   form: CaseForm
@@ -21,13 +28,21 @@ const props = defineProps<{
   idOf: (path: string) => string
   /** The heading of the first part: "The case" on its own page, "Its first case" beside a set made with it. */
   heading?: string
+  /** What the newest version takes: whose fields the turns are, and whether a turn may be filled from an earlier run. */
+  takes?: InputTakes | null
+  slug: string
 }>()
 
 const emit = defineEmits<{ typed: [path: string]; moved: [prefix: string] }>()
 
 const ids = useId()
 
-const errorsOf = (path: string): string[] => props.faults[path] ?? []
+/** The faults said at a place; at a turn, those that name no field its form draws, which stand under their fields. */
+const errorsOf = (path: string): string[] => {
+  const turn = /^turns\.(\d+)$/.exec(path)
+
+  return turn === null ? (props.faults[path] ?? []) : faultsOfTurn(Number(turn[1])).left
+}
 const invalid = (path: string) => (errorsOf(path).length > 0 ? 'true' : undefined)
 const errorId = (path: string) => `${props.idOf(path)}-error`
 const described = (path: string, ...others: (string | null | undefined)[]) =>
@@ -62,11 +77,11 @@ function choose(at: number, use: string): void {
 
 async function focusAfter(path: string): Promise<void> {
   await nextTick()
-  document.getElementById(props.idOf(path))?.focus()
+  controlIn(document.getElementById(props.idOf(path)))?.focus()
 }
 
 function addTurn(): void {
-  props.form.turns.push(newTurn())
+  props.form.turns.push(newTurn(props.form.fields))
   emit('typed', `turns.${props.form.turns.length - 1}`)
   void focusAfter(`turns.${props.form.turns.length - 1}`)
 }
@@ -77,11 +92,45 @@ function removeTurn(at: number): void {
   void focusAfter('turns.0')
 }
 
-function switchTurn(at: number): void {
-  const turn = props.form.turns[at]!
-  props.form.turns[at] = turn.asJson ? turnAsText(turn) : turnAsJson(turn)
+/** Whose fields the turns are, said above them; null where a turn is a text box. */
+const whose = computed(() => (props.form.fields !== null && props.takes !== null && props.takes !== undefined ? TIME.fieldsOf(props.takes.version) : null))
+
+/** A turn of a flow started by hand, at a time or by a webhook may be filled from an earlier run; one started at a record or an event, from a firing. */
+const fillKind = computed(() => {
+  const trigger = props.takes?.trigger ?? ''
+
+  return ['trigger.manual', 'trigger.schedule', 'trigger.webhook'].includes(trigger) ? 'run' : props.form.source !== null && props.form.fields !== null ? 'firing' : null
+})
+
+/** Whether the turns are a chat flow's, whose first field is the trigger's own text. */
+const chat = computed(() => props.form.fields?.[0]?.chatText === true)
+
+/** The fields a turn's form draws: none for a box, and a chat turn's text stands in its own box. */
+const formFields = computed(() => (props.form.fields === null ? [] : chat.value ? props.form.fields.slice(1) : props.form.fields))
+
+/** A turn's refused sentences, parted into the problems its form draws under their fields and the rest. */
+function faultsOfTurn(at: number): { problems: Record<string, string[]>; left: string[] } {
+  return turnFaults(props.faults[`turns.${at}`] ?? [], formFields.value, props.form.turns[at]?.state ?? {})
+}
+
+const chatTextOf = (state: FormState): string => {
+  const text = state.text
+
+  return text !== undefined && 'text' in text ? text.text : ''
+}
+
+/** The line of a turn's other keys: the keys it is also given that its box or its form does not show; null for none. */
+const alsoOf = (at: number) => alsoGivenParts(turnUnshown(props.form.turns[at]!, props.form.fields, props.form.source), props.form.fields === null ? 'box' : 'form')
+const moreId = (at: number): string | null => (alsoOf(at) === null ? null : `${ids}-turn-${at}-more`)
+
+function setState(at: number, state: FormState): void {
+  props.form.turns[at] = turnEdited(props.form.turns[at]!, state)
   emit('typed', `turns.${at}`)
-  void focusAfter(`turns.${at}`)
+}
+
+function fill(at: number, input: Record<string, unknown>): void {
+  props.form.turns[at] = { ...filledTurn(input, props.form.fields), key: props.form.turns[at]!.key }
+  emit('typed', `turns.${at}`)
 }
 
 const addCheckButton = ref<HTMLButtonElement | null>(null)
@@ -123,6 +172,7 @@ const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line 
 const headingClass = 'm-0 text-base font-semibold leading-6'
 const buttonClass = 'h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink'
 const linkButtonClass = 'cursor-pointer border-0 bg-transparent p-0 text-ink underline'
+const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
 const rowClass = 'm-0 flex min-w-0 flex-col gap-2 border-0 border-t border-solid border-line p-0 pt-3.5'
 const legendClass = 'float-left mb-1 w-full p-0 font-semibold'
 const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2 text-[13px] font-normal ${does ? 'border-pass text-pass-ink' : 'border-fail text-fail'}`
@@ -171,36 +221,72 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
     <div class="flex flex-col gap-1">
       <h2 :id="`${ids}-turns`" :class="headingClass">{{ CASES.said }}</h2>
       <p class="m-0 max-w-[80ch] text-muted">{{ CASES.saidHelp }}</p>
+      <p v-if="whose !== null" class="m-0 max-w-[80ch] text-muted">{{ whose }}</p>
     </div>
-    <div v-for="(turn, at) in form.turns" :key="at" class="flex min-w-0 flex-col gap-1">
-      <label :for="idOf(`turns.${at}`)" :class="labelClass">{{ CASES.turn(at + 1) }}</label>
-      <textarea
-        v-if="turn.asJson"
-        :id="idOf(`turns.${at}`)"
-        v-model="turn.json"
-        rows="3"
-        spellcheck="false"
-        :aria-invalid="invalid(`turns.${at}`)"
-        :aria-describedby="described(`turns.${at}`, `${ids}-turn-${at}-help`)"
-        :class="[areaClass, borderOf(errorsOf(`turns.${at}`).length > 0), 'font-mono text-[13px]']"
-        @input="emit('typed', `turns.${at}`)"
-      ></textarea>
-      <textarea
-        v-else
-        :id="idOf(`turns.${at}`)"
-        v-model="turn.text"
-        rows="2"
-        :aria-invalid="invalid(`turns.${at}`)"
-        :aria-describedby="described(`turns.${at}`, `${ids}-turn-${at}-help`)"
-        :class="[areaClass, borderOf(errorsOf(`turns.${at}`).length > 0)]"
-        @input="emit('typed', `turns.${at}`)"
-      ></textarea>
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p :id="`${ids}-turn-${at}-help`" :class="helpClass">{{ turn.asJson ? CASES.turnJsonHelp : CASES.turnHelp }}</p>
-        <button type="button" :class="linkButtonClass" @click="switchTurn(at)">{{ turn.asJson ? CASES.asText : CASES.asJson }}</button>
-        <button v-if="form.turns.length > 1" type="button" :aria-label="CASES.removeTurn(at + 1)" :class="linkButtonClass" @click="removeTurn(at)">{{ CASES.remove }}</button>
+    <div v-for="(turn, at) in form.turns" :key="turn.key" class="flex min-w-0 flex-col gap-1">
+      <FillFromStart v-if="fillKind !== null" :id="`${ids}-turn-${at}-fill`" :slug="slug" :kind="fillKind" class="mb-2" @fill="fill(at, $event)">
+        <p :class="helpClass">{{ CASES.keptInCase }}</p>
+      </FillFromStart>
+      <!-- The place a fault of the turn links to: the turn's box, or the first control of its form. -->
+      <!-- A chat flow's turn is its text first, in the turn's own box, and the fields its trigger names under it. -->
+      <div v-if="form.fields !== null && chat" :id="idOf(`turns.${at}`)" class="flex min-w-0 flex-col gap-1">
+        <label :for="`${ids}-turn-${at}-text`" :class="labelClass">{{ CASES.turn(at + 1) }}</label>
+        <textarea
+          :id="`${ids}-turn-${at}-text`"
+          :value="chatTextOf(turn.state)"
+          rows="2"
+          :aria-invalid="invalid(`turns.${at}`)"
+          :aria-describedby="described(`turns.${at}`, `${ids}-turn-${at}-help`, moreId(at))"
+          :class="[areaClass, borderOf(errorsOf(`turns.${at}`).length > 0)]"
+          @input="setState(at, { ...turn.state, text: { text: ($event.target as HTMLTextAreaElement).value } })"
+        ></textarea>
+        <p :id="`${ids}-turn-${at}-help`" :class="helpClass">{{ CASES.turnHelp }}</p>
+        <InputForm
+          v-if="form.fields.length > 1"
+          :id="`${ids}-turn-${at}`"
+          bare
+          :fields="form.fields.slice(1)"
+          :model-value="turn.state"
+          :problems="faultsOfTurn(at).problems"
+          class="mt-2"
+          @update:model-value="setState(at, $event)"
+        />
       </div>
+      <div v-else-if="form.fields !== null" :id="idOf(`turns.${at}`)" class="min-w-0">
+        <InputForm
+          :id="`${ids}-turn-${at}`"
+          :heading="CASES.turn(at + 1)"
+          :fields="form.fields"
+          :model-value="turn.state"
+          :problems="faultsOfTurn(at).problems"
+          :note="described(`turns.${at}`, moreId(at))"
+          @update:model-value="setState(at, $event)"
+        />
+      </div>
+      <!-- Nothing names the fields of the event the flow starts at, or they could not be read: there is no form to fill, and no text the run would be given. -->
+      <p v-else-if="form.source !== null" :id="idOf(`turns.${at}`)" class="m-0 min-w-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5 [overflow-wrap:anywhere]">
+        {{ (form.source.unread ? KEPT_UNREAD : NOTHING_NAMED).before }}<code :class="codeClass">{{ form.source.name }}</code>{{ (form.source.unread ? KEPT_UNREAD : NOTHING_NAMED).after }}
+      </p>
+      <template v-else>
+        <label :for="idOf(`turns.${at}`)" :class="labelClass">{{ CASES.turn(at + 1) }}</label>
+        <textarea
+          :id="idOf(`turns.${at}`)"
+          v-model="turn.text"
+          rows="2"
+          :aria-invalid="invalid(`turns.${at}`)"
+          :aria-describedby="described(`turns.${at}`, `${ids}-turn-${at}-help`, moreId(at))"
+          :class="[areaClass, borderOf(errorsOf(`turns.${at}`).length > 0)]"
+          @input="emit('typed', `turns.${at}`)"
+        ></textarea>
+        <p :id="`${ids}-turn-${at}-help`" :class="helpClass">{{ CASES.turnHelp }}</p>
+      </template>
+      <p v-if="moreId(at) !== null" :id="moreId(at)!" :class="helpClass">
+        <template v-for="(part, place) in alsoOf(at)" :key="place"><code v-if="part.code" :class="codeClass">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+      </p>
       <FieldFaults :id="errorId(`turns.${at}`)" :lines="errorsOf(`turns.${at}`)" />
+      <div v-if="form.turns.length > 1">
+        <button type="button" :aria-label="CASES.removeTurn(at + 1)" :class="linkButtonClass" @click="removeTurn(at)">{{ CASES.remove }}</button>
+      </div>
     </div>
     <div>
       <button type="button" :class="buttonClass" @click="addTurn">{{ CASES.addTurn }}</button>

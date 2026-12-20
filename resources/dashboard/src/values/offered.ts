@@ -1,0 +1,227 @@
+/** What can be chosen at a node: the run's input, each node that can have run before it and the step before, by the graph alone. */
+import type { Graph } from '../graph/edit'
+import { typeWords } from '../graph/shape'
+import type { Given, GraphNode, TypedName } from '../types'
+
+/** One value that can be chosen: its whole path, its key in words, its type as the node gives it, and whether it is a list. */
+export interface Offered {
+  path: string
+  words: string
+  type: string
+  list: boolean
+}
+
+/** What one source offers, under its heading; `byHand` asks for a key the source cannot name, and what the key follows. */
+export interface Source {
+  key: string
+  heading: string
+  rows: Offered[]
+  byHand: { sentence: string; prefix: string } | null
+  mayNotRun: boolean
+}
+
+const SAYS_NOTHING = 'This type does not say what it gives.'
+
+const NAMES_NO_FIELD = "This flow's trigger names no field."
+
+const NOTHING_NAMES_FIELDS = 'Nothing names the fields of this event.'
+
+/** A node's type as a thing, `an agent`, `a judge`; a type with no words of its own as it is named. */
+function aType(type: string): string {
+  const words = typeWords(type)
+
+  if (words === type) {
+    return type
+  }
+
+  return `${/^[aeiou]/i.test(words) ? 'an' : 'a'} ${words.toLowerCase()}`
+}
+
+/** The trigger whose input the run is given: the first node that starts a run, as the server picks it. */
+function triggerOf(graph: Graph): GraphNode | null {
+  return graph.nodes.find((node) => node.trigger === true) ?? null
+}
+
+/** What a node gives; null where its type says nothing or the check has not answered yet. */
+const givenOf = (node: GraphNode | undefined): Given[] | null => node?.gives ?? null
+
+/** The ids each id can be reached from in one step, or reaches in one step, in the edges' order. */
+function neighbours(graph: Graph, back: boolean): Map<string, string[]> {
+  const next = new Map<string, string[]>()
+
+  for (const edge of graph.edges) {
+    const [from, to] = back ? [edge.to, edge.from] : [edge.from, edge.to]
+    next.set(from, [...(next.get(from) ?? []), to])
+  }
+
+  return next
+}
+
+/** Every id reached from `start` in one step or more, never through `without`. */
+function reached(next: Map<string, string[]>, start: string, without: string | null = null): Set<string> {
+  const seen = new Set<string>()
+  const walk = [...(next.get(start) ?? [])]
+
+  while (walk.length > 0) {
+    const id = walk.shift()!
+
+    if (id === without || seen.has(id)) {
+      continue
+    }
+
+    seen.add(id)
+    walk.push(...(next.get(id) ?? []))
+  }
+
+  return seen
+}
+
+/** Every node `id` can be reached from, `id` itself where it stands in a loop, in the graph's order. */
+export function ranBefore(graph: Graph, id: string): string[] {
+  const before = reached(neighbours(graph, true), id)
+
+  return [...new Set(graph.nodes.map((node) => node.id))].filter((node) => before.has(node))
+}
+
+/** Whether `id` cannot be reached from the trigger once `node` is taken out; true where no trigger stands. */
+export function onEveryWay(graph: Graph, node: string, id: string): boolean {
+  const trigger = triggerOf(graph)
+
+  if (trigger === null || trigger.id === node) {
+    return true
+  }
+
+  return !reached(neighbours(graph, false), trigger.id, node).has(id)
+}
+
+/** The nodes the step before stops at: walking back, a node that gives nothing is passed through, each node once. */
+export function stepBefore(graph: Graph, id: string): string[] {
+  const before = neighbours(graph, true)
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
+  const passed = new Set<string>()
+  const stops: string[] = []
+  const walk = [...(before.get(id) ?? [])]
+
+  while (walk.length > 0) {
+    const at = walk.shift()!
+
+    if (passed.has(at)) {
+      continue
+    }
+
+    passed.add(at)
+    const given = givenOf(nodes.get(at))
+
+    if (given !== null && given.length === 0) {
+      walk.push(...(before.get(at) ?? []))
+    } else {
+      stops.push(at)
+    }
+  }
+
+  return stops
+}
+
+/** What a source gives with every row past a list left out, as a list's items are not offered. */
+function unlisted(given: readonly Given[]): Given[] {
+  const lists = given.filter((row) => row.list === true).map((row) => `${row.path}.`)
+
+  return given.filter((row) => !lists.some((list) => row.path.startsWith(list)))
+}
+
+/** The rows of what a source gives under `at`, none past a list. */
+function rowsOf(given: readonly Given[], at: string): Offered[] {
+  return unlisted(given)
+    .map((row) => ({ path: `${at}${row.path}`, words: row.path.split('.').join(' › '), type: row.type, list: row.list === true }))
+}
+
+/** What the run is given: the trigger's rows, a chat's text and the event's kept fields where nothing names them. */
+function inputOf(trigger: GraphNode, kept: readonly TypedName[]): Source {
+  const source = { key: 'input', heading: 'What this run is given', mayNotRun: false }
+  const given = givenOf(trigger)
+
+  if (given === null) {
+    const text: Given[] = trigger.type === 'trigger.chat' ? [{ path: 'text', type: 'string' }] : []
+
+    return { ...source, rows: rowsOf(text, 'input.'), byHand: { sentence: NAMES_NO_FIELD, prefix: 'input.' } }
+  }
+
+  if (trigger.type === 'trigger.event' && !given.some((row) => row.path.startsWith('fields.'))) {
+    const fields: Given[] = kept.map((field) => ({ path: `fields.${field.name}`, type: field.type, ...(field.list ? { list: true as const } : {}) }))
+
+    return { ...source, rows: rowsOf([...given, ...fields], 'input.'), byHand: { sentence: NOTHING_NAMES_FIELDS, prefix: 'input.fields.' } }
+  }
+
+  return { ...source, rows: rowsOf(given, 'input.'), byHand: null }
+}
+
+/**
+ * What the nodes the step before stops at all give, typed where they agree; nothing where one says nothing. Null where
+ * the walk back finds no node.
+ */
+function lastOf(graph: Graph, id: string, trigger: GraphNode | null): Source | null {
+  const source = { key: 'last', heading: 'The step before', mayNotRun: false }
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
+  const stops = stepBefore(graph, id)
+  const silent = stops.find((stop) => givenOf(nodes.get(stop)) === null)
+
+  if (stops.length === 0) {
+    return null
+  }
+
+  if (silent !== undefined) {
+    const sentence = silent === trigger?.id ? NAMES_NO_FIELD : SAYS_NOTHING
+
+    return { ...source, rows: [], byHand: { sentence, prefix: 'last.' } }
+  }
+
+  const [first, ...others] = stops.map((stop) => unlisted(givenOf(nodes.get(stop))!))
+  const rows = first!.flatMap((row): Given[] => {
+    const same = others.map((given) => given.find((other) => other.path === row.path))
+
+    if (same.some((other) => other === undefined)) {
+      return []
+    }
+
+    const agree = same.every((other) => other!.type === row.type && (other!.list === true) === (row.list === true))
+
+    return [agree ? row : { path: row.path, type: 'any' }]
+  })
+
+  return { ...source, rows: rowsOf(rows, 'last.'), byHand: null }
+}
+
+/**
+ * What can be chosen at node `id`: what the run is given where a trigger stands, each node that can have run before it
+ * that gives something, then the step before where a node stands before it. `kept` is what the flow's newest kept
+ * start of an event names.
+ */
+export function sourcesFor(graph: Graph, id: string, kept: readonly TypedName[] = []): Source[] {
+  const trigger = triggerOf(graph)
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
+
+  const before = ranBefore(graph, id)
+    .filter((at) => at !== trigger?.id)
+    .flatMap((at): Source[] => {
+      const node = nodes.get(at)!
+      const given = givenOf(node)
+
+      if (given !== null && given.length === 0) {
+        return []
+      }
+
+      return [
+        {
+          key: at,
+          heading: `${at}, ${aType(node.type)}`,
+          rows: given === null ? [] : rowsOf(given, `nodes.${at}.`),
+          byHand: given === null ? { sentence: SAYS_NOTHING, prefix: `nodes.${at}.` } : null,
+          mayNotRun: at === id || !onEveryWay(graph, at, id),
+        },
+      ]
+    })
+
+  const last = lastOf(graph, id, trigger)
+
+  return [...(trigger === null ? [] : [inputOf(trigger, kept)]), ...before, ...(last === null ? [] : [last])]
+}

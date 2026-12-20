@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus;
 
 use Carbon\Carbon;
 use NeuroMomentum\Plexus\Dashboard\NewFlow;
+use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Evaluation\PlayResult;
@@ -14,6 +15,7 @@ use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Graph\NodeProblems;
+use NeuroMomentum\Plexus\Graph\Pieces;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -194,10 +196,13 @@ class Portable
         $note = $file['version']['note'] ?? null;
         $note = is_string($note) ? $note : null;
 
-        // A setting that reads a node the file's graph does not hold is imported as it is, and told: a run reads it as nothing.
+        // A setting that reads a piece the file's graph does not give, and a tool's argument the tool does not name,
+        // are imported as they are, and told: a run reads such a piece as nothing. So is a trigger's `input` list that
+        // cannot be read: a run reads it as no list.
         $notes = [];
         $holdsSettings = is_array($file['flow'] ?? null) && array_key_exists('settings', $file['flow']);
-        foreach (Graph::unread($raw, $this->registry) as $id => $sentences) {
+        $pieces = new Pieces($this->registry, SkillResource::toolDescriptions($this->registry, app())->arguments(...));
+        foreach (NodeProblems::merged($pieces->of($raw)['gone'], Graph::inputProblems($raw)) as $id => $sentences) {
             foreach ($sentences as $sentence) {
                 $notes[] = "{$id} {$sentence}.";
             }

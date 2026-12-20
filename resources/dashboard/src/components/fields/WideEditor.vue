@@ -92,7 +92,10 @@ defineExpose({ open })
     <div v-if="shown" class="box-border flex h-full min-h-0 flex-col gap-2 p-4">
       <h2 :id="`${ids}-heading`" class="m-0 text-base font-semibold leading-6 text-ink">{{ heading }}</h2>
       <p v-if="help !== null" :id="`${ids}-help`" :class="[noteClass, 'text-muted']">{{ help }}</p>
+      <!-- A field that draws its own editor gives it here, in the place of the dialog's text, named and described as that text is. -->
+      <slot v-if="$slots.default" :labelled-by="`${ids}-heading`" :described-by="described" />
       <textarea
+        v-else
         :value="text"
         :aria-labelledby="`${ids}-heading`"
         :aria-describedby="described"
@@ -107,7 +110,7 @@ defineExpose({ open })
         <span class="min-w-0 [overflow-wrap:anywhere]">{{ changed }}</span>
       </p>
       <p v-if="error !== null" :id="`${ids}-error`" role="alert" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]"><path d="M7 2.5v5M7 10.5v.5" /></svg>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
         <span class="min-w-0 [overflow-wrap:anywhere]">{{ error }}</span>
       </p>
       <div class="flex items-center justify-between gap-3">

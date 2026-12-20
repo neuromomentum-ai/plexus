@@ -186,7 +186,7 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
     public static function properties(array $schema): array
     {
         $ordered = self::ordered($schema);
-        $required = array_flip($ordered['required'] ?? []);
+        $required = array_flip(array_values(array_filter(is_array($ordered['required'] ?? null) ? $ordered['required'] : [], 'is_string')));
         $properties = [];
 
         foreach ($ordered['properties'] ?? [] as $name => $definition) {

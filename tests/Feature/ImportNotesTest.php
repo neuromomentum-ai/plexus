@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\Gate;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class ImportNotesTest extends TestCase
@@ -181,6 +184,60 @@ class ImportNotesTest extends TestCase
         $this->assertCount(3, $notes);
         $this->assertSame('route reads nodes.decide.structured.kind, and the graph has no node decide.', $notes[0]);
         $this->assertSame(self::SETTINGS_NOTE, $notes[2]);
+    }
+
+    // Fails without: Graph::inputProblems() among the notes of Portable's import, after the readings' notes.
+    public function test_a_triggers_list_that_cannot_be_read_is_imported_and_noted(): void
+    {
+        $file = $this->file();
+        $file['version']['graph']['nodes'][0] = ['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => [['name' => 'a', 'type' => 'x']]]];
+        $file['version']['graph']['nodes'][4]['config']['text'] = '{{ nodes.gone.text }}';
+
+        [$version, , $notes] = $this->plexus()->importReport($file);
+
+        $this->assertSame([
+            'answered reads nodes.gone.text, and the graph has no node gone.',
+            'start input.a has no type.',
+        ], $notes);
+        $this->assertSameStored([['name' => 'a', 'type' => 'x']], $version->graph['nodes'][array_search('start', array_column($version->graph['nodes'], 'id'), true)]['config']['input']);
+    }
+
+    // Fails without: the import noting Pieces' gone sentences, with the tools' arguments, where it noted Graph::unread()'s.
+    public function test_a_file_that_holds_gone_pieces_is_imported_and_noted_in_node_order(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->record('order', 'App\\Order', ['id' => 'integer', 'status']);
+        $registry->tool('lookup', LookupTool::class);
+        $file = $this->file();
+        $file['version']['graph']['nodes'][0] = ['id' => 'start', 'type' => 'trigger.record', 'config' => ['record' => 'order', 'on' => ['created']]];
+        $file['version']['graph']['nodes'][3]['config']['text'] = '{{ nodes.decide.structured.txt }}';
+        $file['version']['graph']['nodes'][4]['config']['text'] = '{{ input.fields.zzz }}';
+        $file['version']['graph']['nodes'][] = ['id' => 'look', 'type' => 'tool', 'config' => ['tool' => 'lookup', 'arguments' => ['q' => 'x', 'extra' => 'y']]];
+        $file['version']['graph']['edges'][0] = ['from' => 'start', 'port' => 'out', 'to' => 'look'];
+        $file['version']['graph']['edges'][] = ['from' => 'look', 'port' => 'out', 'to' => 'decide'];
+
+        [$version, , $notes] = $this->plexus()->importReport($file);
+
+        $this->assertSame('draft', $version->state);
+        $this->assertSame([
+            'declined reads nodes.decide.structured.txt, and decide gives no structured.txt.',
+            'answered reads input.fields.zzz, and the record order has no field zzz.',
+            'look lookup takes no argument named extra.',
+        ], $notes);
+    }
+
+    // Fails without: ToolDescriptions::read() taking a schema that names no argument as not said, so no argument is noted.
+    public function test_a_file_whose_tool_names_no_argument_in_its_schema_is_imported_with_no_note(): void
+    {
+        $this->app->make(Registry::class)->tool('quiet', QuietTool::class);
+        $file = $this->file();
+        $file['version']['graph']['nodes'][] = ['id' => 'look', 'type' => 'tool', 'config' => ['tool' => 'quiet', 'arguments' => ['to' => 'x']]];
+        $file['version']['graph']['edges'][0] = ['from' => 'start', 'port' => 'out', 'to' => 'look'];
+        $file['version']['graph']['edges'][] = ['from' => 'look', 'port' => 'out', 'to' => 'decide'];
+
+        [, , $notes] = $this->plexus()->importReport($file);
+
+        $this->assertSame([], $notes);
     }
 
     public function test_the_console_prints_the_notes_after_the_versions_line(): void

@@ -252,6 +252,32 @@ final class CaseSet
         return $this->set['cases'];
     }
 
+    /**
+     * For each node id the cases name, in a check's `node`, an example's `ended_at` or an approval's answers, how many
+     * cases name it, by id in strcmp order. An example's route and earlier outputs are not read.
+     *
+     * @return array<string, int>
+     */
+    public function namedNodes(): array
+    {
+        $named = [];
+        foreach ($this->set['cases'] as $case) {
+            $ids = array_map('strval', array_keys($case['approvals'] ?? []));
+            foreach ($case['checks'] as $check) {
+                $ids[] = $check['node'] ?? null;
+            }
+            foreach ([...$case['good'], ...$case['bad']] as $example) {
+                $ids[] = $example['ended_at'] ?? null;
+            }
+            foreach (array_unique(array_filter($ids, fn (mixed $id) => is_string($id) && $id !== '')) as $id) {
+                $named[$id] = ($named[$id] ?? 0) + 1;
+            }
+        }
+        uksort($named, fn (int|string $a, int|string $b) => strcmp((string) $a, (string) $b));
+
+        return $named;
+    }
+
     /** The first fatal answer's reason, else the first miss's, each prefixed with the check's name. */
     public function verdict(array $case, array $output, array $turns, array $earlier = []): Verdict
     {
@@ -617,10 +643,10 @@ final class CaseSet
         foreach ($turns as $index => $turn) {
             if (is_string($turn) && $turn !== '') {
                 $normal[] = ['text' => $turn];
-            } elseif (is_array($turn) && ! array_is_list($turn) && is_string($turn['text'] ?? null)) {
+            } elseif (is_array($turn) && $turn !== [] && ! array_is_list($turn) && (! array_key_exists('text', $turn) || is_string($turn['text']))) {
                 $normal[] = $turn;
             } else {
-                $faults[] = [[...$at, $index], "{$name}: turn ".($index + 1).' must be a non-empty string or an object with a text'];
+                $faults[] = [[...$at, $index], "{$name}: turn ".($index + 1).' must be a non-empty string or an object'];
             }
         }
 

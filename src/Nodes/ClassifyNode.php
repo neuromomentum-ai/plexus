@@ -19,6 +19,8 @@ class ClassifyNode extends Node
 {
     use CallsTheModel;
 
+    private const DEFAULT_INPUT = '{{ input.text }}';
+
     private const NAME = '/^[a-z0-9_]+$/';
 
     public function __construct(private readonly Registry $registry, private readonly Caller|\Closure $caller) {}
@@ -113,7 +115,7 @@ class ClassifyNode extends Node
         return [
             ['key' => 'classes', 'label' => 'Classes', 'kind' => 'json', 'help' => 'The classes by name, each an object whose labels map a label to its meaning, with 2 to 20 labels to a class. Required.'],
             ['key' => 'route', 'label' => 'Route', 'kind' => 'text', 'help' => 'The name of the class whose labels are the ports; it may be left empty only when there is one class.'],
-            ['key' => 'input', 'label' => 'Input', 'kind' => 'long_text', 'help' => 'The message to classify, a template that is {{ input.text }} when left empty.'],
+            ['key' => 'input', 'label' => 'Input', 'kind' => 'long_text', 'help' => 'The message to classify, a template that is {{ input.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_INPUT],
             ['key' => 'instructions', 'label' => 'Instructions', 'kind' => 'long_text', 'help' => 'Your own instructions, placed before the ones Plexus writes from the classes.'],
             ...ModelFields::form(),
             ['key' => 'knowledge', 'label' => 'Knowledge', 'kind' => 'names', 'help' => 'Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library\'s others. A base of the library is copied into the version when it is saved, and left out again when no node names it.', 'options' => 'knowledge'],
@@ -125,7 +127,22 @@ class ClassifyNode extends Node
     /** Only the input is a template (the instructions and the classes are sent as they are); it is {{ input.text }} when absent. */
     public function reads(array $config): array
     {
-        return self::placeholders($config['input'] ?? null, '{{ input.text }}');
+        return self::placeholders($config['input'] ?? null, self::DEFAULT_INPUT);
+    }
+
+    /** The label of each class in the order a run puts them out, the reason, and the text and finish of a stop. */
+    public function gives(array $config): ?array
+    {
+        $classes = $config['classes'] ?? null;
+        $names = is_array($classes) && ! array_is_list($classes)
+            ? array_map('strval', array_keys(Canonical::inKeyOrder($classes)))
+            : [];
+        $rows = [];
+        foreach (array_unique([...$names, 'reason', 'text', 'finish']) as $name) {
+            $rows[] = ['path' => $name, 'type' => 'string'];
+        }
+
+        return $rows;
     }
 
     public function run(array $config, RunContext $context): Outcome
@@ -139,7 +156,7 @@ class ClassifyNode extends Node
         $classes = Canonical::inKeyOrder($classes);
 
         $messages = $this->history($config, $context, 'none');
-        $prompt = Template::render($config['input'] ?? '{{ input.text }}', $context);
+        $prompt = Template::render($config['input'] ?? self::DEFAULT_INPUT, $context);
         $context->given(['prompt' => $prompt, 'messages' => $messages]);
 
         $spec = new AgentSpec(

@@ -7,11 +7,13 @@ use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Events\RunEnded;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
@@ -57,7 +59,7 @@ class QueuedRuns
      * @param  bool  $atOnce  for a firing, asked inside a host's save after the commits it needs: waits for the flow's
      *                        lock LOCK_SECONDS at most and hands the job over in this call
      *
-     * @throws \InvalidArgumentException|NoActiveVersion
+     * @throws \InvalidArgumentException|NoActiveVersion|InputDoesNotFit
      */
     public function ask(Flow $flow, #[\SensitiveParameter] array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null, ?\Closure $refusedKey = null, bool $atOnce = false): Run
     {
@@ -71,6 +73,7 @@ class QueuedRuns
         }
 
         $version = $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
+        InputFields::check($version, $input);
 
         $starter = $origin?->columns() ?? [];
         $admit = fn () => app(Fences::class)->admit($flow, $version, null, $caller, $tag, function () use ($flow, $version, $input, $by, $caller, $tag, $key, $starter) {

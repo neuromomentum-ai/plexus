@@ -16,7 +16,9 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Tests\Support\RecordsChecks;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Tools\ReadFeed;
 
 /** A flow's case set changed one case at a time, or by its own fields, under casePlexus and from the stamp the page read. */
 class CasesWritingEndpointTest extends TestCase
@@ -24,6 +26,7 @@ class CasesWritingEndpointTest extends TestCase
     use RecordsChecks;
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
 
     private const STALE = 'The cases of this flow have been changed since the page read them: read them again.';
 
@@ -293,7 +296,7 @@ class CasesWritingEndpointTest extends TestCase
             ->assertStatus(422);
         $this->assertSame(['message' => self::SET_UNSOUND, 'problems' => [
             'group' => ['answering-2: group ghost is not one of the groups'],
-            'turns' => ['0' => ['answering-2: turn 1 must be a non-empty string or an object with a text']],
+            'turns' => ['0' => ['answering-2: turn 1 must be a non-empty string or an object']],
         ]], $answer->json());
         $this->assertStringContainsString('"turns":{"0":[', $answer->getContent());
 
@@ -384,7 +387,7 @@ class CasesWritingEndpointTest extends TestCase
         $answer = $this->saveCase('declining-1', ['case' => $case, 'stamp' => $this->stamp()])->assertStatus(422);
 
         $this->assertSame(['message' => self::CASE_UNSOUND, 'problems' => [
-            'turns' => ['0' => ['declining-1: turn 1 must be a non-empty string or an object with a text']],
+            'turns' => ['0' => ['declining-1: turn 1 must be a non-empty string or an object']],
             'checks' => [
                 '0' => ['phrases' => ['declining-1: check 1 (contains_any) phrases must be a non-empty list of strings']],
                 '1' => ['use' => ['declining-1: check 2 uses gone_check, which is not registered']],
@@ -656,5 +659,54 @@ class CasesWritingEndpointTest extends TestCase
         file_put_contents($path, json_encode($set));
 
         return $path;
+    }
+
+    // Fails without: the written case's turns checked against the newest version's list, in CaseWriting::write()
+    public function test_a_case_whose_turn_does_not_fit_the_newest_list_is_refused_and_the_stored_set_still_reads(): void
+    {
+        $this->withInput(Flow::bySlug('decide'), [['name' => 'order', 'type' => 'integer', 'required' => true]]);
+        $before = $this->stored();
+        $turns = ['turns' => [['text' => 'How long do 3 steps take?'], ['text' => 'And 4?', 'order' => 'x']]];
+        $problems = ['turns' => [
+            '0' => ['answering-2: turn 1 does not fit the input of version 2: order is required'],
+            '1' => ['answering-2: turn 2 does not fit the input of version 2: order must be a whole number'],
+        ]];
+
+        $this->saveCase('answering-2', ['case' => $this->answering($turns), 'stamp' => $this->stamp()])
+            ->assertStatus(422)->assertExactJson(['message' => self::CASE_UNSOUND, 'problems' => $problems]);
+        $this->addCase(['case' => $this->answering(['id' => 'answering-3'] + $turns), 'stamp' => $this->stamp()])
+            ->assertStatus(422)->assertExactJson(['message' => self::CASE_UNSOUND, 'problems' => ['turns' => [
+                '0' => ['answering-3: turn 1 does not fit the input of version 2: order is required'],
+                '1' => ['answering-3: turn 2 does not fit the input of version 2: order must be a whole number'],
+            ]]]);
+        $this->assertSame($before, $this->stored());
+
+        // The stored set's own turns fit no better, and it reads: only a case written is checked.
+        $this->assertCount(4, CaseSet::fromArray($this->stored(), $this->app->make(Registry::class))->cases());
+        $this->saveCase('answering-2', ['case' => $this->answering(['turns' => [['text' => 'How long do 3 steps take?', 'order' => 7]]]), 'stamp' => $this->stamp()])->assertOk();
+    }
+
+    // Fails without: the first case of a set checked as any written case is
+    public function test_the_first_case_of_a_set_is_checked_against_the_newest_list(): void
+    {
+        $this->scheduled([$this->entry()], slug: 'empty');
+        $this->withInput($this->flow, [['name' => 'order', 'type' => 'integer', 'required' => true]]);
+
+        $this->setFields(['runs' => 2, 'groups' => ['answering' => ['kind' => 'quality']], 'judge' => null, 'case' => $this->answering(), 'stamp' => null], 'empty')
+            ->assertStatus(422)->assertExactJson(['message' => self::SET_UNSOUND, 'problems' => ['turns' => ['0' => ['answering-2: turn 1 does not fit the input of version 2: order is required']]]]);
+        $this->assertNull($this->stored('empty'));
+    }
+
+    // Fails without: the cases of examples/news.json fitting the list its trigger names, which a case's save checks.
+    public function test_the_news_examples_first_case_saved_as_read_keeps_its_turn_as_stored(): void
+    {
+        $news = __DIR__.'/../../../examples/news.json';
+        $this->app->make(Plexus::class)->tool('read_feed', ReadFeed::class, '1');
+        $this->artisan('plexus:import', ['file' => $news])->assertExitCode(0);
+        $read = $this->getJson('/plexus/api/flows/news/cases')->assertOk();
+
+        $this->saveCase('published', ['case' => $read->json('set.cases.0'), 'stamp' => $read->json('stamp')], 'news')->assertOk();
+
+        $this->assertSameStored(json_decode(file_get_contents($news), true)['cases']['cases'][0]['turns'], $this->stored('news')['cases'][0]['turns']);
     }
 }

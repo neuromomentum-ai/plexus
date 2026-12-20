@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
@@ -153,6 +154,17 @@ class ExampleFlowTest extends TestCase
         $this->assertSame(['published', 'rewritten-after-a-no', 'nobody-answered'], array_column($set->cases(), 'id'));
         $this->assertSame(2, $set->runs());
         $this->assertSameStored(['publishing' => ['kind' => 'quality', 'threshold' => 0.8]], $set->groups());
+    }
+
+    // Fails without: the list examples/news.json's trigger names, which a case's turn is drawn by: its text and its items.
+    public function test_the_news_examples_trigger_names_a_text_and_a_list_of_feed_items()
+    {
+        $fields = InputFields::of($this->importedNews()->graph);
+
+        $this->assertSame(['text', 'items'], array_column($fields, 'name'));
+        $this->assertTrue($fields[1]['list']);
+        $this->assertSame(['feed', 'title', 'link', 'published', 'summary'], array_column($fields[1]['fields'], 'name'));
+        $this->assertSame(['title', 'link'], array_column(array_filter($fields[1]['fields'], fn (array $field) => ($field['required'] ?? false) === true), 'name'));
     }
 
     // Fails without: the example's agent and judge, which keep its version a draft until an evaluation has passed.

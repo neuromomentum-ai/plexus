@@ -121,6 +121,14 @@ export function formUnread(mayEdit: boolean, registry: ResourceState): string | 
   return mayEdit && (registry === 'failed' || registry === 'forbidden') ? 'The form for these settings could not be read: they are shown as stored.' : null
 }
 
+/**
+ * Whether the canvas reads the registry: for a version this application can run, by one who may edit and by one who
+ * may only view, whose panel then draws pieces and what a run is given; never by one who may arrange and not edit.
+ */
+export function readsRegistry(version: { can: { edit: boolean; change: boolean }; readable: boolean } | null): boolean {
+  return version !== null && version.readable && (version.can.edit || !version.can.change)
+}
+
 /** The refusal of a save while the graph is still the one that was refused (the next edit makes a new graph); else none. */
 export function refusalShown<R extends { of: object }>(refusal: R | null, current: object | null): R | null {
   return refusal !== null && refusal.of === current ? refusal : null

@@ -10,7 +10,9 @@ use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
+use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
@@ -84,6 +86,15 @@ class Evaluate extends Command
         }
         if ($set === null) {
             $this->error("The flow {$flow->slug} has no cases to play; store some with plexus:cases.");
+
+            return self::FAILURE;
+        }
+        $misfits = InputFields::turnsMisfit($version, $set);
+        if ($misfits !== []) {
+            $this->error(TurnsDoNotFit::sentence(count($misfits), $version->number));
+            foreach ($misfits as $misfit) {
+                $this->line($misfit);
+            }
 
             return self::FAILURE;
         }

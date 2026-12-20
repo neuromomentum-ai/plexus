@@ -27,16 +27,25 @@ describe('originLine', () => {
 })
 
 describe('renamedWords', () => {
-  it('says where the node was named and that other settings are not changed', () => {
-    expect(renamedWords('ask')).toBe(
-      'Renamed from ask. Settings of other nodes that read ask are not changed: the line under the graph names each one the check knows of.',
-    )
+  it('says where the node was named, and how many settings now read the new id', () => {
+    // Fails without: the count of settings in the line, one in its own words, none left unsaid.
+    expect(renamedWords('sort', 'rank', 0, 0, null)).toBe('Renamed from sort.')
+    expect(renamedWords('sort', 'rank', 1, 0, null)).toBe('Renamed from sort. 1 setting that reads sort now reads rank.')
+    expect(renamedWords('sort', 'rank', 3, 0, null)).toBe('Renamed from sort. 3 settings that read sort now read rank.')
   })
 
-  it('names an odd id each time it appears', () => {
-    expect(renamedWords('a-1_B')).toBe(
-      'Renamed from a-1_B. Settings of other nodes that read a-1_B are not changed: the line under the graph names each one the check knows of.',
+  it('says how many cases name the old id and are not changed', () => {
+    // Fails without: the cases' sentence, one in its own words.
+    expect(renamedWords('sort', 'rank', 0, 1, null)).toBe('Renamed from sort. 1 case names sort; it is not changed.')
+    expect(renamedWords('sort', 'rank', 3, 2, null)).toBe('Renamed from sort. 3 settings that read sort now read rank. 2 cases name sort; they are not changed.')
+  })
+
+  it("ends with the save's sentence where the cases' judge is shown a path of the old id, and not of another", () => {
+    // Fails without: the judge's sentence, said only for a path of `from`.
+    expect(renamedWords('sort', 'rank', 1, 2, 'nodes.sort.structured.text')).toBe(
+      "Renamed from sort. 1 setting that reads sort now reads rank. 2 cases name sort; they are not changed. The cases' judge is shown nodes.sort.structured.text, and the graph has no node sort.",
     )
+    expect(renamedWords('sort', 'rank', 0, 0, 'nodes.sorted.text')).toBe('Renamed from sort.')
   })
 })
 
@@ -77,6 +86,11 @@ describe('portRows', () => {
       { port: 'declined', to: '' },
       { port: 'else', to: 'x' },
     ])
+  })
+
+  // Fails without: a port with no name, such as a new case's, left out of the rows.
+  it('has no row for a port with no name', () => {
+    expect(portRows({ id: 'route', ports: ['five', ''] }, [])).toEqual([{ port: 'five', to: '' }])
   })
 
   it('adds, after them, a port a connection leaves by that the node does not list', () => {

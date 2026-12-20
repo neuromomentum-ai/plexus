@@ -34,7 +34,7 @@ class DemoSchedulesTest extends TestCase
     }
 
     // Fails without: the demo holds no time that runs, so the Schedules page has nothing to list but the sleeping time of `fenced`.
-    public function test_the_times_are_one_missed_one_to_come_one_off_and_two_asleep(): void
+    public function test_the_times_are_one_missed_one_to_come_one_off_and_three_asleep(): void
     {
         $read = $this->getJson('/plexus/api/schedules')->assertOk()->json();
 
@@ -52,6 +52,7 @@ class DemoSchedulesTest extends TestCase
             'daily-news/morning' => [true, '2026-12-13T07:00:00+02:00', null, null, null, null],
             'daily-news/month-end' => [false, null, null, null, null, null],
             'old-report/nightly' => [true, null, null, null, null, $sleeps],
+            'order-note/morning' => [true, null, null, null, null, $sleeps],
         ], $times);
     }
 

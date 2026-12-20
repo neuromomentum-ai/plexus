@@ -8,13 +8,14 @@ import PageState from '../components/PageState.vue'
 import { useApprovalNodes } from '../cases/nodes'
 import { caseBody, formFaults, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed } from '../cases/page'
+import { alertShown, announceCases, CASES, controlIn, fieldFor, idRefusal, placed } from '../cases/page'
 import { faultsTried, sendTry, triedAbove } from '../cases/try'
 import { confirmDelete, NO_READ, savedWords } from '../cases/words'
 import { edited } from '../fences/page'
 import { useLeaving } from '../leaving'
 import { focusHeading } from '../navigation'
 import { useResource } from '../resource'
+import { formOfTakes, useKept } from '../startFields'
 import type { CasesAnswer, FlowShown } from '../types'
 
 /**
@@ -73,15 +74,19 @@ let own = false
 // The cases and the flow are being read again: the form stays as it is until both are there.
 let again = false
 
-/** The form starts from the case as read, once the approval nodes are known too. */
+/** What the flow's newest kept start of the event names, where its trigger is an event's that names nothing; null while it is read. */
+const kept = useKept(() => props.slug, () => data.value?.takes)
+
+/** The form starts from the case as read, once the approval nodes and what an event's kept start names are known too. */
 function begin(): void {
-  if (data.value === null || nodes.value === null) {
+  if (data.value === null || nodes.value === null || kept.value === null) {
     return
   }
 
   stamp.value = data.value.stamp
   originalId.value = found.value?.id ?? null
-  opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value) : toForm(found.value, registryMap.value, nodes.value)
+  const { fields, source } = formOfTakes(data.value.takes, kept.value)
+  opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value, fields, source) : toForm(found.value, registryMap.value, nodes.value, fields, source)
   form.value = clone(opened.value)
   outcome.value = null
   tried.value = null
@@ -89,7 +94,7 @@ function begin(): void {
 
 // It starts again when the cases are read anew or another case is opened here.
 watch(
-  [data, nodes, () => props.id],
+  [data, nodes, () => props.id, kept],
   ([, , id], [, , before]) => {
     if (!again || id !== before) {
       begin()
@@ -165,7 +170,7 @@ async function toSummary(): Promise<void> {
 function toField(target: string): void {
   const field = document.getElementById(idOf(target))
   field?.scrollIntoView({ block: 'center' })
-  field?.focus()
+  controlIn(field)?.focus()
 }
 
 /** What the form finds itself before anything is sent: a JSON field that is no JSON object, and the id `new`. */
@@ -362,7 +367,18 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
             </p>
           </div>
 
-          <CaseFields :form="form" :registry="registry" :groups="groups" :faults="said.byField" :tried="tried" :id-of="idOf" @typed="typed" @moved="moved" />
+          <CaseFields
+            :form="form"
+            :registry="registry"
+            :groups="groups"
+            :faults="said.byField"
+            :tried="tried"
+            :id-of="idOf"
+            :takes="data.takes ?? null"
+            :slug="slug"
+            @typed="typed"
+            @moved="moved"
+          />
 
           <div class="flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
             <button type="button" :aria-disabled="busy !== null ? 'true' : undefined" :class="[buttonClass, 'border-line-strong bg-surface text-ink']" @click="tryChecks">

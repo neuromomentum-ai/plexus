@@ -1,4 +1,5 @@
 import type { FlowTrigger } from '../types'
+import { put } from '../runInputForm'
 
 /**
  * What the dashboard says while one who may set a flow's times writes them: the words of the form of a time, the list the
@@ -37,6 +38,8 @@ export const TIME = {
   leaveQuestion: 'Leave without saving? Your edits to this time are not stored.',
   saved: (name: string): string => `${name} is saved.`,
   unknownZone: (zone: string): string => `${zone} (not known on this host)`,
+  fieldsOf: (version: number): string => `The fields are those version ${version} names, the newest version of the flow.`,
+  runsNow: (version: number): string => `Version ${version}, the active one, runs this time now.`,
 } as const
 
 /** A time as it is saved: the five keys the server keeps, in order. */
@@ -65,11 +68,15 @@ const FIELDS: readonly Field[] = ['name', 'cron', 'timezone', 'input', 'on']
 export interface SaveOutcome {
   saved: boolean
   fields: Record<Field, string[]>
+  /** The sentences of the input's fields, by their paths: the form says each under the field it names. */
+  inputs: Record<string, string[]>
   alert: string | null
   stale: boolean
   stamp: string | null
   /** The host's own sentences, when its check refused the times: the form says them above its fields. */
   application: string[]
+  /** What a save that went through says of the entry: the active version does not take its input. */
+  warnings: string[]
 }
 
 const SESSION_ENDED = 'Your session has ended: reload the page to save.'
@@ -88,18 +95,21 @@ const messageOf = (body: unknown): string | null => {
 }
 
 /**
- * What an answer of a save means, for the entry at `place` of the list sent. A 422's problems of that place are said under
- * their fields with the place taken off; every other sentence (another place's, the list's, the stamp's, the other settings')
- * in the alert as it stands, and the message when nothing is named, so none is ever silent.
+ * What an answer of a save means for the entry at `place` of the list sent: a 422's sentences of that place under their
+ * fields, the place taken off, those of the input's fields by their paths, every other in the alert as it stands (the
+ * message when nothing is named, so none is ever silent); a 200's warnings of that place.
  */
 export function saveOutcome(status: number, body: unknown, place: number): SaveOutcome {
   const fields: Record<Field, string[]> = { name: [], cron: [], timezone: [], input: [], on: [] }
-  const refused = (alert: string, stale = false): SaveOutcome => ({ saved: false, fields, alert, stale, stamp: null, application: [] })
+  const inputs: Record<string, string[]> = {}
+  const refused = (alert: string, stale = false): SaveOutcome => ({ saved: false, fields, inputs, alert, stale, stamp: null, application: [], warnings: [] })
 
   if (status === 200) {
     const stamp = isObject(body) && typeof body.stamp === 'string' ? body.stamp : null
 
-    return { saved: true, fields, alert: null, stale: false, stamp, application: [] }
+    const warnings = isObject(body) && isObject(body.warnings) ? sentences(body.warnings[String(place)]) : []
+
+    return { saved: true, fields, inputs, alert: null, stale: false, stamp, application: [], warnings }
   }
 
   if (status === 422) {
@@ -108,7 +118,7 @@ export function saveOutcome(status: number, body: unknown, place: number): SaveO
     const application = sentences(problems.application)
 
     if (application.length > 0) {
-      return { saved: false, fields, alert: messageOf(body) ?? APPLICATION, stale: false, stamp: null, application }
+      return { saved: false, fields, inputs, alert: messageOf(body) ?? APPLICATION, stale: false, stamp: null, application, warnings: [] }
     }
 
     const others: string[] = []
@@ -117,7 +127,9 @@ export function saveOutcome(status: number, body: unknown, place: number): SaveO
     for (const [key, value] of Object.entries(problems)) {
       if (key === String(place) && isObject(value)) {
         for (const [field, lines] of Object.entries(value)) {
-          if (FIELDS.includes(field as Field)) {
+          if (field.startsWith('input.')) {
+            put(inputs, field.slice('input.'.length), sentences(lines))
+          } else if (FIELDS.includes(field as Field)) {
             fields[field as Field] = sentences(lines).map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : line))
           } else {
             others.push(...sentences(lines))
@@ -132,9 +144,9 @@ export function saveOutcome(status: number, body: unknown, place: number): SaveO
       }
     }
 
-    const named = FIELDS.some((field) => fields[field].length > 0)
+    const named = FIELDS.some((field) => fields[field].length > 0) || Object.keys(inputs).length > 0
 
-    return { saved: false, fields, alert: others.length > 0 ? others.join(' ') : named ? null : (messageOf(body) ?? FAILED), stale: false, stamp: null, application: [] }
+    return { saved: false, fields, inputs, alert: others.length > 0 ? others.join(' ') : named ? null : (messageOf(body) ?? FAILED), stale: false, stamp: null, application: [], warnings: [] }
   }
 
   if (status === 409) {
@@ -178,4 +190,9 @@ export function checkOutcome(status: number, body: unknown): ScheduleCheck | nul
     problems: { cron: sentences(problems.cron), timezone: sentences(problems.timezone) },
     timezones: body.timezones.filter((zone): zone is string => typeof zone === 'string'),
   }
+}
+
+/** What the page says of a time saved: that it is saved, then each warning of its save. */
+export function savedWords(name: string, warnings: readonly string[]): string {
+  return [TIME.saved(name), ...warnings].join(' ')
 }

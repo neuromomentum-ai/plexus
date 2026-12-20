@@ -45,33 +45,29 @@ describe('pastedInto', () => {
     expect(pasted.edges).toEqual([edge('a-2', 'out', 'b-2'), edge('b-2', 'out', 'b-2')])
   })
 
-  it('says which pasted node still reads a copied id the paste renamed', () => {
-    // Fails without: the stale list in pastedInto().
-    const clip = clipping([node('lang'), node('other_language', { reads: ['nodes.lang.text', 'input.text', 'nodes.lang.text'] })], [], {})
+  it('gives a pasted node that reads another pasted one the new id of that one, and leaves a reading of a node outside the paste', () => {
+    // Fails without: the copies' configs given through reread() in copiesOf().
+    const reader = node('other_language', { config: { prompt: '{{ nodes.lang.text }} and {{ nodes.outside.text }}' }, reads: ['nodes.lang.text', 'nodes.outside.text'] })
+    const clip = clipping([node('lang'), reader], [], {})
     const pasted = pastedInto({ nodes: [node('lang')], edges: [] }, clip)
 
     expect(pasted.pairs).toEqual([['lang', 'lang-2'], ['other_language', 'other_language']])
-    expect(pasted.stale).toEqual([{ node: 'other_language', reads: 'lang', now: 'lang-2' }])
+    expect(pasted.nodes[1]).toMatchObject({ config: { prompt: '{{ nodes.lang-2.text }} and {{ nodes.outside.text }}' }, reads: ['nodes.lang-2.text', 'nodes.outside.text'] })
+    expect('stale' in pasted).toBe(false)
   })
 
-  it('says nothing is stale when the id kept, and when what is read was not copied', () => {
-    // Fails without: the `renamed` test (the pair's two ids differing) of the stale list.
-    const clip = clipping([node('lang'), node('other_language', { reads: ['nodes.lang.text', 'nodes.outside.text'] })], [], {})
+  it('keeps the settings byte for byte where every id is kept', () => {
+    // Fails without: only a placeholder whose path moves written anew in reread().
+    const clip = clipping([node('lang'), node('other_language', { config: { prompt: '{{nodes.lang.text}}' } })], [], {})
 
-    expect(pastedInto({ nodes: [], edges: [] }, clip).stale).toEqual([])
-    expect(pastedInto({ nodes: [node('other_language'), node('x')], edges: [] }, clip).stale).toEqual([])
+    expect(pastedInto({ nodes: [], edges: [] }, clip).nodes[1]!.config).toEqual({ prompt: '{{nodes.lang.text}}' })
   })
 
-  it('counts a node that reads its own copied id, once for each id it reads', () => {
-    // Fails without: the own id being among those a node's reads are tested against.
-    const clip = clipping([node('a', { reads: ['nodes.a.text'] }), node('b', { reads: ['nodes.a.x', 'nodes.b.y', 'nodes.a.z'] })], [], {})
-    const pasted = pastedInto({ nodes: [node('a'), node('b')], edges: [] }, clip)
+  it('gives a node that reads its own state the id it is pasted under', () => {
+    // Fails without: the node's own id among those its config is reread by.
+    const clip = clipping([node('a', { config: { prompt: 'Again: {{ feedback.a.reason }}' } })], [], {})
 
-    expect(pasted.stale).toEqual([
-      { node: 'a-2', reads: 'a', now: 'a-2' },
-      { node: 'b-2', reads: 'a', now: 'a-2' },
-      { node: 'b-2', reads: 'b', now: 'b-2' },
-    ])
+    expect(pastedInto({ nodes: [node('a')], edges: [] }, clip).nodes[0]!.config).toEqual({ prompt: 'Again: {{ feedback.a-2.reason }}' })
   })
 
   it('leaves a trigger out with its connections, and re-bases the places to the nodes that are pasted', () => {
@@ -93,7 +89,7 @@ describe('pastedInto', () => {
     // Fails without: the empty case of the box and the places in pastedInto().
     const clip = clipping([node('start', { trigger: true })], [], {})
 
-    expect(pastedInto({ nodes: [], edges: [] }, clip)).toEqual({ nodes: [], edges: [], pairs: [], triggers: ['start'], stale: [], places: {}, size: { width: 0, height: 0 } })
+    expect(pastedInto({ nodes: [], edges: [] }, clip)).toEqual({ nodes: [], edges: [], pairs: [], triggers: ['start'], places: {}, size: { width: 0, height: 0 } })
   })
 
   it('keys the places by the id the node has here', () => {
@@ -117,13 +113,13 @@ describe('pastedInto', () => {
 
   it('pastes a node named __proto__, with the place of an own key and nothing polluted', () => {
     // Fails without: Object.fromEntries for the places; an assignment on a plain object sets the prototype.
-    const json = '{"plexus":"nodes","v":1,"source":{"flow":{"slug":"s","name":"n"},"version":{"id":1,"number":1}},"nodes":[{"id":"__proto__","type":"agent","known":true,"trigger":false,"calls_model":true,"ports":["out"],"config":{"__proto__":{"polluted":true}},"at":{"x":5,"y":5}},{"id":"b","type":"agent","known":true,"trigger":false,"calls_model":true,"ports":["out"],"reads":["nodes.__proto__.x"],"config":{},"at":{"x":105,"y":5}}],"edges":[{"from":"__proto__","port":"out","to":"b"}]}'
+    const json = '{"plexus":"nodes","v":1,"source":{"flow":{"slug":"s","name":"n"},"version":{"id":1,"number":1}},"nodes":[{"id":"__proto__","type":"agent","known":true,"trigger":false,"calls_model":true,"ports":["out"],"config":{"__proto__":{"polluted":true}},"at":{"x":5,"y":5}},{"id":"b","type":"agent","known":true,"trigger":false,"calls_model":true,"ports":["out"],"reads":["nodes.__proto__.x"],"config":{"text":"{{ nodes.__proto__.x }}"},"at":{"x":105,"y":5}}],"edges":[{"from":"__proto__","port":"out","to":"b"}]}'
     const clip = clipFrom(JSON.parse(json))!
     const pasted = pastedInto({ nodes: [node('__proto__')], edges: [] }, clip)
 
     expect(pasted.pairs).toEqual([['__proto__', '__proto__-2'], ['b', 'b']])
     expect(Object.keys(pasted.places)).toEqual(['__proto__-2', 'b'])
-    expect(pasted.stale).toEqual([{ node: 'b', reads: '__proto__', now: '__proto__-2' }])
+    expect(pasted.nodes[1]!.config).toEqual({ text: '{{ nodes.__proto__-2.x }}' })
     expect(pasted.edges).toEqual([edge('__proto__-2', 'out', 'b')])
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
 

@@ -2,20 +2,30 @@
 import { computed, h, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { ApiError, failureOf, post, put } from '../api'
 import { useLeaving } from '../leaving'
-import { inputOf, modeOf, type InputMode } from '../runInput'
+import { inputOf, notInBox, textOf } from '../runInput'
+import { alsoGivenParts, changedPaths, formFieldsOf, inputFrom, stateFrom, unshown, untouchedAsRead, type FormState } from '../runInputForm'
 import { cronFor, cronOf, nextWords, pickedOf, type Picked, type Repeats } from '../schedules/cron'
 import { checkOutcome, type Entry, saveOutcome, scheduleBody, type ScheduleCheck, TIME, withEntry } from '../schedules/write'
+import type { InputTakes } from '../types'
+import type { InputField } from './fields/inputFields'
+import InputForm from './InputForm.vue'
 import RunInput from './RunInput.vue'
 import { borderOf, errorClass, roomyControlClass, roomyLabelClass, roomyNoteClass } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
 
 /**
- * The form of a time: `open()` takes the time to edit or none, and `flows` when it asks first which flow it is for.
- * The server says the expression in words 300 ms after the last change, an older asking dropped. A save sends the whole
- * list the page gives for that flow, from its stamp. While it is in flight Escape does nothing.
+ * The form of a time: `open()` takes the time to edit or none, and `flows` when it asks first which flow it is for. The
+ * server says the expression in words 300 ms after the last change, an older asking dropped. A save sends the whole list
+ * the page gives for that flow, from its stamp, the input as the newest version asks. In flight, Escape does nothing.
  */
-const props = defineProps<{ entries: Entry[]; stamp: string }>()
-const emit = defineEmits<{ saved: [name: string, slug: string]; stale: []; flow: [slug: string] }>()
+const props = defineProps<{
+  entries: Entry[]
+  stamp: string
+  /** What the flow's newest version takes, and the number of the active one, which runs the time. */
+  takes?: InputTakes | null
+  runsNow?: number | null
+}>()
+const emit = defineEmits<{ saved: [name: string, slug: string, warnings: string[]]; stale: []; flow: [slug: string] }>()
 
 type FlowChoice = { slug: string; name: string }
 
@@ -35,8 +45,8 @@ const Problems = (given: { lines: string[]; id: string }) =>
         { id: given.id, class: 'flex flex-col gap-1' },
         given.lines.map((line) =>
           h('p', { class: errorClass }, [
-            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: 'mt-0.5 flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]' }, [
-              h('path', { d: 'M7 2.5v5M7 10.5v.5' }),
+            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: 'mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]' }, [
+              h('path', { d: 'M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1' }),
             ]),
             h('span', { class: 'min-w-0 [overflow-wrap:anywhere]' }, line),
           ]),
@@ -87,7 +97,88 @@ const stored = ref<string | null>(null)
 const picked = ref<Picked>(pickedOf('0 8 * * *'))
 const name = ref('')
 const zone = ref('UTC')
-const typed = ref<{ mode: InputMode; text: string }>({ mode: 'text', text: '' })
+const typed = ref('')
+// The input the time was stored with: the keys the box does not show go back with a save.
+const storedInput = ref<Record<string, unknown>>({})
+// The form of the newest version's list, where it names fields; the box where it names none.
+const fields = computed(() => formFieldsOf(props.takes))
+const inputForm = ref<InstanceType<typeof InputForm> | null>(null)
+const inputBox = ref<HTMLElement | null>(null)
+const state = ref<FormState>({})
+// The paths of the form the person has changed since it opened.
+const touched = ref<string[]>([])
+// The flow and the list the form was drawn for.
+let builtFor = { slug: '', list: 'null' }
+// The sentences of the input's fields, by their paths: the stored input's misfit as the form opens, then a save's.
+const inputProblems = ref<Record<string, string[]>>({})
+/** The line of the stored keys the form does not show. */
+const alsoGiven = computed(() => (fields.value === null ? null : alsoGivenParts(unshown(fields.value, storedInput.value), 'form')))
+/** Whose list the form draws, and the version that runs the time where that is another. */
+const whose = computed(() => {
+  const newest = props.takes?.version
+
+  if (fields.value === null || newest === undefined) {
+    return null
+  }
+
+  return [TIME.fieldsOf(newest), ...(props.runsNow !== null && props.runsNow !== undefined && props.runsNow !== newest ? [TIME.runsNow(props.runsNow)] : [])].join(' ')
+})
+/** What the box says of the input: the save's sentences of it, and of its fields, which the box does not draw. */
+const boxProblems = computed(() => [...problems.value.input, ...Object.values(inputProblems.value).flat()])
+/** What the time would be given now, by the form or by the box. */
+const given = (): Record<string, unknown> => (fields.value === null ? inputOf(typed.value, storedInput.value) : givenBy(fields.value))
+
+/**
+ * What the form of `list` gives. A stored time keeps each field the person has not touched as it was stored, so the
+ * save's check refuses a value the list no longer takes.
+ */
+function givenBy(list: readonly InputField[]): Record<string, unknown> {
+  if (original.value === null) {
+    return inputFrom(list, state.value, storedInput.value)
+  }
+
+  if (touched.value.length === 0) {
+    return storedInput.value
+  }
+
+  const written = inputFrom(list, state.value, storedInput.value)
+  untouchedAsRead(list, written, storedInput.value, touched.value)
+
+  return written
+}
+
+/** The form's state as the person changed it, each path whose state changed marked as theirs. */
+function stateEdited(next: FormState): void {
+  touched.value = [...new Set([...touched.value, ...changedPaths(state.value, next)])]
+  state.value = next
+  inputEdited()
+}
+
+// Another list: the form of the newest version's list, filled with what was given in the last one's. The same list
+// read again leaves the form as it is.
+watch(fields, (now, before) => {
+  const list = JSON.stringify(now)
+
+  if (!shown.value || (slug.value === builtFor.slug && list === builtFor.list)) {
+    return
+  }
+
+  const carried = before === null ? inputOf(typed.value, storedInput.value) : givenBy(before)
+
+  if (slug.value !== builtFor.slug || (before === null && typed.value !== textOf(storedInput.value))) {
+    touched.value = (now ?? []).map((field) => field.name)
+  }
+
+  builtFor = { slug: slug.value, list }
+  typed.value = textOf(carried)
+  state.value = now === null ? {} : stateFrom(now, carried)
+})
+
+/** What is given changed: what was said of it goes. */
+function inputEdited(): void {
+  inputProblems.value = {}
+  typedIn('input')
+}
 const on = ref(true)
 const openedAs = ref('')
 // The zone the form opened with, which stays the first of the zones offered.
@@ -99,13 +190,12 @@ const problems = ref<Record<Field, string[]>>({ name: [], cron: [], timezone: []
 const alert = ref<string | null>(null)
 /** The host's own sentences, when its check refused the save: said above the fields, under the alert that names them. */
 const application = ref<string[]>([])
-const inputProblem = ref<string | null>(null)
 // Closing the dialog is answered for: confirmed, saved, or nothing to lose.
 let closingOk = false
 /** When the reader last answered the question of closing: Escape in a time field is told to the dialog twice, and is asked once. */
 let questionedAt = Number.NEGATIVE_INFINITY
 
-const snapshot = (): string => JSON.stringify([slug.value, name.value, picked.value, zone.value, typed.value, on.value])
+const snapshot = (): string => JSON.stringify([slug.value, name.value, picked.value, zone.value, typed.value, state.value, on.value])
 const edited = computed(() => shown.value && snapshot() !== openedAs.value)
 
 useLeaving(() => (edited.value && !closingOk ? TIME.leaveQuestion : null))
@@ -267,7 +357,7 @@ function forgetSave(): void {
   problems.value = { name: [], cron: [], timezone: [], input: [], on: [] }
   alert.value = null
   application.value = []
-  inputProblem.value = null
+  inputProblems.value = {}
 }
 
 /** Another flow: what is typed stays, and what a save said of the other one goes. Not while a save is in flight. */
@@ -313,7 +403,11 @@ const browserZone = (): string => {
   }
 }
 
-async function open(what: { slug: string; entry: Entry | null; flows?: FlowChoice[]; note?: string }): Promise<void> {
+async function open(what: { slug: string; entry: Entry | null; flows?: FlowChoice[]; note?: string; misfit?: Record<string, string[]> }): Promise<void> {
+  // What the newest version takes comes with the page's props for this flow, which its next render sets; the focus is
+  // given back to what held it when the form was asked for.
+  const opener = document.activeElement
+  await nextTick()
   slug.value = what.slug
   flows.value = what.flows ?? []
   note.value = what.note ?? ''
@@ -325,13 +419,18 @@ async function open(what: { slug: string; entry: Entry | null; flows?: FlowChoic
   openedZone.value = zone.value
   // A stored zone is the host's to name; a new time's is the browser's, which the first answer confirms or replaces.
   zoneKnown.value = what.entry !== null
-  typed.value = modeOf(what.entry === null ? {} : what.entry.input)
+  storedInput.value = what.entry?.input ?? {}
+  typed.value = textOf(storedInput.value)
+  state.value = fields.value === null ? {} : stateFrom(fields.value, storedInput.value)
+  touched.value = []
+  builtFor = { slug: slug.value, list: JSON.stringify(fields.value) }
   on.value = what.entry?.on ?? true
   forgetSave()
+  inputProblems.value = what.misfit ?? {}
   checked.value = null
   closingOk = false
   openedAs.value = snapshot()
-  await modal.show(() => flowSelect.value ?? nameInput.value)
+  await modal.show(() => flowSelect.value ?? nameInput.value, opener)
   stopAsking()
   void sendCheck()
 }
@@ -346,12 +445,12 @@ function dismiss(): void {
 }
 
 function focusFirst(): void {
-  const first = FIELDS.find((field) => (field === 'input' ? inputProblem.value !== null : problems.value[field].length > 0))
+  const first = FIELDS.find((field) => problems.value[field].length > 0 || (field === 'input' && Object.keys(inputProblems.value).length > 0))
   const targets: Record<Field, () => { focus: () => void } | null | undefined> = {
     name: () => nameInput.value,
     cron: () => (picked.value.repeats === 'cron' ? cronInput.value : picked.value.repeats === 'month' ? dayInput.value : atInput.value),
     timezone: () => zoneSelect.value,
-    input: () => runInput.value,
+    input: () => (fields.value === null ? runInput.value : (inputBox.value?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? inputForm.value)),
     on: () => switchInput.value,
   }
 
@@ -367,7 +466,7 @@ async function submit(): Promise<void> {
 
   const to = slug.value
   const cron = cronFor(picked.value, stored.value)
-  const given = inputOf(typed.value.mode, typed.value.text)
+  const input = given()
 
   if (cron === null || pickerProblems.value.length > 0) {
     await nextTick()
@@ -376,15 +475,7 @@ async function submit(): Promise<void> {
     return
   }
 
-  if ('problem' in given) {
-    inputProblem.value = given.problem
-    await nextTick()
-    focusFirst()
-
-    return
-  }
-
-  const entry: Entry = { name: name.value, cron, timezone: zone.value, input: given.input, on: on.value }
+  const entry: Entry = { name: name.value, cron, timezone: zone.value, input, on: on.value }
   const list = withEntry(props.entries, original.value, entry)
   const place = list.indexOf(entry)
 
@@ -392,8 +483,8 @@ async function submit(): Promise<void> {
   let outcome: ReturnType<typeof saveOutcome>
 
   try {
-    await put<unknown>(`flows/${encodeURIComponent(to)}/schedules`, scheduleBody(list, props.stamp))
-    outcome = saveOutcome(200, { saved: true }, place)
+    const answer = await put<unknown>(`flows/${encodeURIComponent(to)}/schedules`, scheduleBody(list, props.stamp))
+    outcome = saveOutcome(200, answer, place)
   } catch (error) {
     const fault = failureOf(error)
     outcome = saveOutcome(fault.status, fault.body, place)
@@ -404,12 +495,13 @@ async function submit(): Promise<void> {
   if (outcome.saved) {
     closingOk = true
     modal.close()
-    emit('saved', entry.name, to)
+    emit('saved', entry.name, to, outcome.warnings)
 
     return
   }
 
   problems.value = outcome.fields
+  inputProblems.value = outcome.inputs
   alert.value = outcome.alert
   application.value = outcome.application
   await nextTick()
@@ -608,7 +700,32 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
         <p v-else-if="said.kind === 'unread'" class="m-0 text-muted">{{ TIME.unread }}</p>
       </div>
 
-      <RunInput :id="ids" ref="runInput" v-model="typed" :problem="inputProblem" roomy />
+      <div v-if="fields !== null" ref="inputBox" class="flex min-w-0 flex-col gap-1">
+        <p v-if="whose !== null" :class="helpClass">{{ whose }}</p>
+        <Problems :id="idOf('input-error')" :lines="problems.input" />
+        <InputForm
+          :id="idOf('input')"
+          ref="inputForm"
+          :model-value="state"
+          :fields="fields"
+          :problems="inputProblems"
+          :note="alsoGiven !== null ? idOf('input-more') : undefined"
+          @update:model-value="stateEdited"
+        />
+        <p v-if="alsoGiven !== null" :id="idOf('input-more')" :class="helpClass">
+          <template v-for="(part, at) in alsoGiven" :key="at"><code v-if="part.code" :class="codeClass">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+        </p>
+      </div>
+      <RunInput
+        v-else
+        :id="ids"
+        ref="runInput"
+        v-model="typed"
+        :problem="boxProblems.length > 0 ? boxProblems.join(' ') : null"
+        :also="notInBox(storedInput)"
+        roomy
+        @update:model-value="inputEdited"
+      />
 
       <div class="flex min-w-0 flex-col gap-1">
         <label class="flex min-h-7 cursor-pointer items-center gap-2">

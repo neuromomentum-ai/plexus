@@ -120,7 +120,38 @@ class GraphResourceTest extends TestCase
             ],
         ]);
 
-        $this->assertSame(['id' => 'x', 'type' => 'host.gone', 'known' => false, 'trigger' => null, 'calls_model' => null, 'ports' => ['alpha', 'zeta'], 'reads' => [], 'config' => ['a' => 1]], $this->node($graph, 'x'));
+        $x = $this->node($graph, 'x');
+        $this->assertEquals((object) [], $x['states']);
+        $this->assertSame(['id' => 'x', 'type' => 'host.gone', 'known' => false, 'trigger' => null, 'calls_model' => null, 'ports' => ['alpha', 'zeta'], 'reads' => [], 'gives' => null, 'config' => ['a' => 1]], array_diff_key($x, ['states' => true]));
+        $this->assertSame(['id', 'type', 'known', 'trigger', 'calls_model', 'ports', 'reads', 'gives', 'states', 'config'], array_keys($x));
+        $this->assertStringContainsString('"gives":null,"states":{}', json_encode($x), 'No state is an object in JSON.');
+    }
+
+    // Fails without: GraphResource::node() taking gives and states from one Pieces answer of the graph it is given
+    public function test_a_node_holds_what_it_gives_and_the_state_of_each_path_it_reads(): void
+    {
+        $answerConfig = ['prompt' => '{{ nodes.gone.text }} {{ input.text }}'];
+        $graph = $this->of([
+            'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.chat'],
+                ['id' => 'answer', 'type' => 'agent', 'config' => $answerConfig],
+            ],
+            'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'answer']],
+        ]);
+
+        $answer = $this->node($graph, 'answer');
+        $this->assertSame($this->registry()->nodeType('agent')->gives($answerConfig), $answer['gives']);
+        $this->assertNotNull($answer['gives']);
+        $this->assertEquals((object) ['nodes.gone.text' => 'gone', 'input.text' => 'known'], $answer['states']);
+    }
+
+    // Fails without: a node whose id Graph::held() does not keep given gives null and states {} where Pieces answers nothing
+    public function test_a_node_whose_id_pieces_does_not_hold_gives_nothing_and_has_no_state(): void
+    {
+        $node = $this->node($this->of(['nodes' => [['id' => 'a b', 'type' => 'agent']], 'edges' => []]), 'a b');
+
+        $this->assertSame(['input.text'], $node['reads']);
+        $this->assertSame([null, '{}'], [$node['gives'], json_encode($node['states'])]);
     }
 
     public function test_a_node_holds_what_its_type_reads_from_the_run_with_its_config(): void

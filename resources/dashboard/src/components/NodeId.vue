@@ -58,7 +58,7 @@ defineExpose({ focus: () => input.value?.focus() })
       </button>
     </div>
     <p v-if="problem !== null" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]"><path d="M7 2.5v5M7 10.5v.5" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ problem }}</span>
     </p>
     <p v-if="same" :id="sameId" :class="pressed ? 'm-0 min-w-0 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]' : 'sr-only'">The id is the same: type another to rename.</p>

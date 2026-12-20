@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -26,6 +27,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 class VersionsEndpointTest extends TestCase
 {
     use RefreshDatabase;
+    use TakesInput;
     use WatchesTheLibrary;
     use WithoutKnowledgeMigration;
 
@@ -67,7 +69,8 @@ class VersionsEndpointTest extends TestCase
         $this->assertSame(['slug' => 'decide', 'name' => 'Decide, then act', 'active_version' => ['id' => $version->getKey(), 'number' => 1, 'hash' => $version->hash, 'evaluation' => null, 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]]], $body['flow']);
         $this->assertSame(['answered', 'decide', 'declined', 'route', 'start'], array_column($body['graph']['nodes'], 'id'));
         $decide = collect($body['graph']['nodes'])->firstWhere('id', 'decide');
-        $this->assertSame(['id', 'type', 'known', 'trigger', 'calls_model', 'ports', 'reads', 'config'], array_keys($decide));
+        $this->assertSame(['id', 'type', 'known', 'trigger', 'calls_model', 'ports', 'reads', 'gives', 'states', 'config'], array_keys($decide));
+        $this->assertSame(['input.text' => 'known'], $decide['states']);
         $this->assertSame(['input.text'], $decide['reads']);
         $this->assertSame(['nodes.decide.structured.kind'], collect($body['graph']['nodes'])->firstWhere('id', 'route')['reads']);
         $this->assertSame('agent', $decide['type']);
@@ -97,7 +100,7 @@ class VersionsEndpointTest extends TestCase
         $body = $this->get('/plexus/api/versions/'.$version->getKey())->assertOk()->getContent();
 
         $this->assertStringContainsString('"positions":{}', $body);
-        $this->assertStringContainsString('"id":"start","type":"trigger.chat","known":true,"trigger":true,"calls_model":false,"ports":["out"],"reads":[],"config":{}', $body);
+        $this->assertStringContainsString('"id":"start","type":"trigger.chat","known":true,"trigger":true,"calls_model":false,"ports":["out"],"reads":[],"gives":null,"states":{},"config":{}', $body);
     }
 
     public function test_knowledge_is_named_and_never_shown(): void
@@ -919,5 +922,32 @@ class VersionsEndpointTest extends TestCase
             ['name' => '1', 'documents' => 1, 'bytes' => 1, 'library' => null],
         ], $body['held_knowledge']);
         $this->assertSame(['behind' => [], 'gone' => ['0']], $body['documents']['library']);
+    }
+
+    // Fails without: `times_misfit` in VersionResource::summarised(), each of the flow's times read against the version's list
+    public function test_a_listed_version_says_which_of_the_flows_times_give_an_input_it_does_not_take(): void
+    {
+        $version = $this->decide();
+        $flow = Flow::bySlug('decide');
+        $time = fn (string $name, array $input) => ['name' => $name, 'cron' => '0 7 * * *', 'timezone' => 'UTC', 'input' => $input, 'on' => $name === 'morning'];
+        $flow->update(['active_version_id' => $version->getKey(), 'settings' => ['schedules' => [$time('morning', ['text' => 'Hi']), $time('evening', ['text' => 'Hi', 'order' => 7])]]]);
+        $this->withInput($flow, [['name' => 'order', 'type' => 'integer', 'required' => true]]);
+
+        $versions = array_column($this->getJson('/plexus/api/flows/decide/versions')->assertOk()->json('versions'), 'times_misfit', 'number');
+
+        $this->assertSame([2 => ['The time morning gives an input that version 2 does not take: order is required. Its runs are refused until the time is changed.'], 1 => []], $versions);
+    }
+
+    // Fails without: a time that is switched off skipped, since its runs are never refused
+    public function test_a_listed_version_says_nothing_of_a_time_that_is_switched_off(): void
+    {
+        $version = $this->decide();
+        $flow = Flow::bySlug('decide');
+        $flow->update(['active_version_id' => $version->getKey(), 'settings' => ['schedules' => [['name' => 'night', 'cron' => '0 2 * * *', 'timezone' => 'UTC', 'input' => ['text' => 'Hi'], 'on' => false]]]]);
+        $this->withInput($flow, [['name' => 'order', 'type' => 'integer', 'required' => true]]);
+
+        $versions = array_column($this->getJson('/plexus/api/flows/decide/versions')->assertOk()->json('versions'), 'times_misfit', 'number');
+
+        $this->assertSame([2 => [], 1 => []], $versions);
     }
 }

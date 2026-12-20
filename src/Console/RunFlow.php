@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Console;
 
 use Illuminate\Console\Command;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
@@ -52,7 +53,7 @@ class RunFlow extends Command
             } else {
                 $run = $plexus->run($flow->slug, ['text' => (string) $this->option('input')], version: $version);
             }
-        } catch (UnknownFlow|NoActiveVersion|NotOfThisFlow $error) {
+        } catch (UnknownFlow|NoActiveVersion|NotOfThisFlow|InputDoesNotFit $error) {
             $this->error($error->getMessage());
 
             return self::FAILURE;

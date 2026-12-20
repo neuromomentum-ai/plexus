@@ -20,14 +20,17 @@ export interface Reading {
   coded: boolean
 }
 
-/** A template's placeholder, as the engine finds one (Engine\Template): `{{ path }}`, with any space inside the braces. */
-const PLACEHOLDER = /\{\{\s*([^{}\s]+)\s*\}\}/g
+/**
+ * A template's placeholder, as the engine finds one (Engine\Template): `{{ path }}`, with any space inside the braces.
+ * A space is one of the six ASCII ones PCRE's `\s` reads with no /u; a no-break space is part of a path.
+ */
+export const PLACEHOLDER = /\{\{[ \t\n\v\f\r]*([^{} \t\n\v\f\r]+)[ \t\n\v\f\r]*\}\}/g
 
 /**
  * Whether a string anywhere in the value reads the path: it is the path of one of its placeholders, or the string is the
  * path itself (the path a setting names). A longer path that begins with it, or a mention of it in prose, is not it.
  */
-function holds(value: unknown, path: string): boolean {
+export function holds(value: unknown, path: string): boolean {
   if (typeof value === 'string') {
     return value === path || [...value.matchAll(PLACEHOLDER)].some((found) => found[1] === path)
   }

@@ -94,6 +94,19 @@ class CaseSetTest extends TestCase
         $this->assertSame(['text' => 'Say hello.', 'fixed' => false], $built->toArray()['cases'][0]['good'][0]);
     }
 
+    // Fails without: namedNodes() counting each case once for every node its checks, its examples' ends and its approvals name
+    public function test_named_nodes_counts_the_cases_that_name_each_node()
+    {
+        $set = $this->withCase([
+            'approvals' => ['review' => [['answer' => 'yes']]],
+            'bad' => [['text' => 'It costs 500 euros.', 'ended_at' => 'answered'], ['text' => 'Hi.', 'ended_at' => 5]],
+        ]);
+
+        $named = CaseSet::fromArray($set, $this->registry())->namedNodes();
+
+        $this->assertSame(['answered' => 4, 'declined' => 3, 'review' => 1], $named);
+    }
+
     // Fails without: approvals kept only where written, so no stored hash moves.
     public function test_a_case_keeps_its_approvals_only_when_it_holds_them()
     {
@@ -195,7 +208,26 @@ class CaseSetTest extends TestCase
     public function test_an_object_turn_may_have_an_empty_text_but_a_string_turn_may_not()
     {
         $this->assertSame([], $this->problems($this->withCase(['turns' => [['text' => '']]])));
-        $this->assertProblem('declining-1: turn 1 must be a non-empty string or an object with a text', $this->withCase(['turns' => ['']]));
+        $this->assertProblem('declining-1: turn 1 must be a non-empty string or an object', $this->withCase(['turns' => ['']]));
+    }
+
+    // Fails without: a turn with no text, such as an event's fields, is refused as unsound
+    public function test_an_object_turn_may_have_no_text_and_is_kept_as_given()
+    {
+        $turn = ['event' => 'updated', 'key' => '7'];
+
+        $this->assertSame([], $this->problems($this->withCase(['turns' => [$turn]])));
+        $this->assertSame([$turn], CaseSet::fromArray($this->withCase(['turns' => [$turn]]), $this->registry())->cases()[0]['turns']);
+    }
+
+    // Fails without: an empty object or a text that is no string, null included, is let through
+    public function test_an_empty_turn_and_a_turn_whose_text_is_no_string_are_refused()
+    {
+        $sentence = 'declining-1: turn 1 must be a non-empty string or an object';
+
+        $this->assertProblem($sentence, $this->withCase(['turns' => [[]]]));
+        $this->assertProblem($sentence, $this->withCase(['turns' => [['text' => 5]]]));
+        $this->assertProblem($sentence, $this->withCase(['turns' => [['text' => null, 'x' => 1]]]));
     }
 
     public function test_a_normalised_set_normalises_to_itself()
@@ -247,7 +279,7 @@ class CaseSetTest extends TestCase
         $this->assertProblem('cases.0 has no id', $this->withCase([], 'id'));
         $this->assertProblem('declining-1: group ghost is not one of the groups', $this->withCase(['group' => 'ghost']));
         $this->assertProblem('declining-1: has no turns', $this->withCase(['turns' => []]));
-        $this->assertProblem('declining-1: turn 2 must be a non-empty string or an object with a text', $this->withCase(['turns' => ['ok', ['no' => 'text']]]));
+        $this->assertProblem('declining-1: turn 2 must be a non-empty string or an object', $this->withCase(['turns' => ['ok', ['text' => 5]]]));
         $this->assertProblem('declining-1: has no checks', $this->withCase(['checks' => []]));
         $this->assertProblem('declining-1: check 1 uses ghost, which is not registered', $this->withCase(['checks' => [['use' => 'ghost']]]));
         $this->assertProblem('declining-1: check 1 (ends_at) needs node', $this->withCase(['checks' => [['use' => 'ends_at']]]));

@@ -47,6 +47,15 @@ class DelayNode extends Node implements Waits
         ];
     }
 
+    /** What the run puts out when it goes on after the wait. */
+    public function gives(array $config): ?array
+    {
+        return [
+            ['path' => 'until', 'type' => 'string'],
+            ['path' => 'waited_seconds', 'type' => 'integer'],
+        ];
+    }
+
     public function run(array $config, RunContext $context): Outcome
     {
         $until = now()->addSeconds((int) self::seconds($config));

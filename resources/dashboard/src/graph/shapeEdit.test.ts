@@ -130,10 +130,11 @@ describe('withoutNodes', () => {
 })
 
 describe('renamed', () => {
-  it('changes the node id and the ends of its connections, and nothing else', () => {
+  it('changes the node id and the ends of its connections, and no setting where none reads it', () => {
     const given = graph()
-    const next = renamed(given, 'b', 'x')
+    const { graph: next, changed } = renamed(given, 'b', 'x')
 
+    expect(changed).toBe(0)
     expect(next.nodes.map((one) => one.id)).toEqual(['a', 'x', 'c'])
     expect(next.nodes[1]).toEqual({ ...given.nodes[1], id: 'x' })
     expect(next.nodes[0]).toBe(given.nodes[0])
@@ -143,11 +144,50 @@ describe('renamed', () => {
   it('answers the same object for an id the graph lacks', () => {
     const given = graph()
 
-    expect(renamed(given, 'zzz', 'x')).toBe(given)
+    expect(renamed(given, 'zzz', 'x').graph).toBe(given)
   })
 
   it('does not look at the new id: the check is idProblem', () => {
-    expect(renamed(graph(), 'b', 'a b').nodes[1]!.id).toBe('a b')
+    expect(renamed(graph(), 'b', 'a b').graph.nodes[1]!.id).toBe('a b')
+  })
+
+  it('rewrites the settings of every node that reads it, its own among them, and counts them', () => {
+    // Fails without: each node's config given through reread() in renamed().
+    const given = frozen({
+      nodes: [
+        node('sort', 'agent', { prompt: 'Again: {{ feedback.sort.reason }}' }),
+        node('check', 'judge', { feedback_for: 'sort', rubric: 'Short.' }),
+        node('route', 'condition', { cases: [{ port: 'calm', path: 'nodes.sort.structured.tone', equals: 'calm' }] }),
+        node('reply', 'output', { text: '{{ nodes.sort.text }}', data: { tone: '{{ nodes.sort.structured.tone }}' } }),
+        node('other', 'output', { text: '{{ nodes.check.text }}' }),
+      ],
+      edges: [],
+    })
+    const { graph: next, changed } = renamed(given, 'sort', 'rank')
+
+    expect(changed).toBe(5)
+    expect(next.nodes.map((one) => one.config)).toEqual([
+      { prompt: 'Again: {{ feedback.rank.reason }}' },
+      { feedback_for: 'rank', rubric: 'Short.' },
+      { cases: [{ port: 'calm', path: 'nodes.rank.structured.tone', equals: 'calm' }] },
+      { text: '{{ nodes.rank.text }}', data: { tone: '{{ nodes.rank.structured.tone }}' } },
+      { text: '{{ nodes.check.text }}' },
+    ])
+    expect(next.nodes[0]!.id).toBe('rank')
+    expect(next.nodes[4]).toBe(given.nodes[4])
+  })
+
+  it("moves a reader's readings and their states where a setting holds them, and leaves a reading in the type's code", () => {
+    // Fails without: rereadNode() moving `reads` and the keys of `states` by the new config.
+    const reader = node('reply', 'output', { text: '{{ nodes.sort.text }}' })
+    const given = frozen({
+      nodes: [node('sort'), { ...reader, reads: ['nodes.sort.text', 'nodes.sort.structured.kept'], states: { 'nodes.sort.text': 'known' as const, 'nodes.sort.structured.kept': 'unsaid' as const } }],
+      edges: [],
+    })
+    const moved = renamed(given, 'sort', 'rank').graph.nodes[1]!
+
+    expect(moved.reads).toEqual(['nodes.rank.text', 'nodes.sort.structured.kept'])
+    expect(moved.states).toEqual({ 'nodes.rank.text': 'known', 'nodes.sort.structured.kept': 'unsaid' })
   })
 })
 
@@ -318,7 +358,7 @@ describe('sameGraph', () => {
     expect(sameGraph(given, { ...given, nodes: [given.nodes[0]!, { ...given.nodes[1]!, type: 'judge' }, given.nodes[2]!] })).toBe(false)
     expect(sameGraph(given, withoutNode(given, 'c'))).toBe(false)
     expect(sameGraph(given, withNode(given, 'agent', 'd'))).toBe(false)
-    expect(sameGraph(given, renamed(given, 'b', 'x'))).toBe(false)
+    expect(sameGraph(given, renamed(given, 'b', 'x').graph)).toBe(false)
   })
 
   it('tells a connection more, less or elsewhere', () => {

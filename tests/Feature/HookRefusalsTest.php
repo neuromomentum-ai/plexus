@@ -18,6 +18,7 @@ use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Tests\Support\HookedFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /** A request that records the argument of each call of getContent(): what the package read of a body, and how. */
@@ -45,6 +46,7 @@ class HookRefusalsTest extends TestCase
 {
     use HookedFlow;
     use RefreshDatabase;
+    use TakesInput;
 
     private const UNAUTHENTICATED = [401, '{"message":"Unauthenticated."}', 'Bearer', 'no-store, private', 'application/json', []];
 
@@ -407,6 +409,26 @@ class HookRefusalsTest extends TestCase
         $this->assertSame(0, Run::count());
         Queue::assertNothingPushed();
         Event::assertNotDispatched(RunEnded::class);
+    }
+
+    // Fails without: the hook answering InputDoesNotFit with its 422 and the problems, where the catch of \Throwable made it a 500
+    public function test_an_input_that_does_not_fit_the_flows_list_is_422_with_its_problems_and_stores_nothing()
+    {
+        $flow = $this->hooked();
+        [, $token] = $this->token();
+        $this->withInput($flow, [['name' => 'order', 'type' => 'integer', 'required' => true]]);
+
+        $answer = $this->hook('decide', $token, '{}');
+
+        $this->assertSame(422, $answer->getStatusCode());
+        $this->assertSame(
+            ['message' => 'The input does not fit what the flow takes.', 'problems' => ['order' => ['order is required']]],
+            $answer->json(),
+        );
+        $this->assertSame(0, Run::count());
+        Queue::assertNothingPushed();
+
+        $this->assertSame(202, $this->hook('decide', $token, '{"order":3}')->getStatusCode());
     }
 
     public function test_a_queue_that_would_play_the_run_inside_the_request_is_503_and_asks_nothing()

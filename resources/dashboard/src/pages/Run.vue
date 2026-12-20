@@ -404,7 +404,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 
         <div v-if="refused !== null" ref="refusedAlert" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5 text-fail-ink">
           <p class="m-0 flex items-start gap-1.5 font-semibold">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-[3px] flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]"><path d="M7 2.5v5M7 10.5v.5" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ refused.sentence }}</span>
           </p>
           <p v-if="refused.readAgain" class="m-0 ml-5">{{ WAIT.readAgain }}</p>

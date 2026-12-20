@@ -80,7 +80,7 @@ class ConditionNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'cases', 'label' => 'Cases', 'kind' => 'json', 'help' => 'The cases, tried in order; the first that holds names the port, and else is the port when none does. Required.'],
+            ['key' => 'cases', 'label' => 'Cases', 'kind' => 'cases', 'help' => 'Tried in order. The first that holds names the port the run leaves by. Required.'],
         ];
     }
 
@@ -95,6 +95,12 @@ class ConditionNode extends Node
         }
 
         return $paths;
+    }
+
+    /** Nothing: it only chooses the port. */
+    public function gives(array $config): ?array
+    {
+        return [];
     }
 
     public function run(array $config, RunContext $context): Outcome

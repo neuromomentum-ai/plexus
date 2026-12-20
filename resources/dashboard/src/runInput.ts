@@ -1,50 +1,32 @@
-/** What a run is given: a text, which the run reads as `{"text": …}`, or a JSON object as it stands. Pure functions, shared by every dialog that asks for an input. */
-export type InputMode = 'text' | 'json'
-
+/** What a run is given as a text, which the run reads as `{"text": …}`. Pure functions, shared by every dialog that asks for an input. */
 export const RUN_INPUT = {
   label: 'What the run is given',
   asText: "Sent as the run's text.",
-  toJson: 'Give a JSON object instead',
-  asJson: "Sent as the run's input, as it stands.",
-  toText: 'Give a text instead',
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** How a stored input is shown: `{}` and a lone text as a text, any other object as JSON, and what is no object as JSON with nothing typed. */
-export function modeOf(input: unknown): { mode: InputMode; text: string } {
-  if (!isObject(input)) {
-    return { mode: 'json', text: '' }
-  }
-
-  const keys = Object.keys(input)
-
-  if (keys.length === 0) {
-    return { mode: 'text', text: '' }
-  }
-
-  if (keys.length === 1 && typeof input.text === 'string' && input.text !== '') {
-    return { mode: 'text', text: input.text }
-  }
-
-  return { mode: 'json', text: JSON.stringify(input, null, 2) }
+/** The text a box shows of a stored input: its `text` where that is a string. */
+export function textOf(input: unknown): string {
+  return isObject(input) && typeof input.text === 'string' ? input.text : ''
 }
 
-/** What is sent for what is typed: the text as typed, or the JSON object; a problem, in words, when the JSON is none. */
-export function inputOf(mode: InputMode, text: string): { input: Record<string, unknown> } | { problem: string } {
-  if (mode === 'text') {
-    return { input: text === '' ? {} : { text } }
+/** The stored keys the box does not show: every one but a `text` that is a string. */
+export function notInBox(input: unknown): string[] {
+  return isObject(input) ? Object.keys(input).filter((key) => key !== 'text' || typeof input.text !== 'string') : []
+}
+
+/**
+ * What is sent for what is typed: the text as `text`, beside the stored keys the box does not show. An empty box sends
+ * no `text`, unless the stored one was empty too or is no string.
+ */
+export function inputOf(text: string, stored: unknown = {}): Record<string, unknown> {
+  const kept = isObject(stored) ? stored : {}
+  const shown = typeof kept.text === 'string'
+
+  if (text === '' && !(shown && kept.text === '')) {
+    return shown ? Object.fromEntries(Object.entries(kept).filter(([key]) => key !== 'text')) : { ...kept }
   }
 
-  try {
-    const parsed: unknown = JSON.parse(text)
-
-    if (isObject(parsed)) {
-      return { input: parsed }
-    }
-  } catch {
-    // Said below, as for any other text that is no object.
-  }
-
-  return { problem: 'This is not a JSON object.' }
+  return 'text' in kept ? { ...kept, text } : { text, ...kept }
 }

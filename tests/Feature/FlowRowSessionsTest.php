@@ -224,7 +224,8 @@ class FlowRowSessionsTest extends TestCase
         $this->assertSame($before, CaseChange::count());
     }
 
-    // Fails without: ->useWritePdo() on the first read of CaseWriting::write() (a replica behind has an older stamp)
+    // Fails without: ->useWritePdo() on the first read of CaseWriting::write() (a replica behind has an older stamp), or
+    // on the newest version's read InputFields::newest() gives the save
     public function test_a_save_of_a_case_reads_the_flow_where_it_is_written(): void
     {
         [$flow, $edited] = $this->editedCase();

@@ -140,6 +140,8 @@ class NothingIsWrittenTest extends TestCase
             'plexus.api.flows.cases' => ['api/flows/decide/cases'],
             'plexus.api.flows.case-changes' => ['api/flows/decide/case-changes', 'api/flows/decide/case-changes?page=2', "api/flows/decide/case-changes?change={$change->getKey()}"],
             'plexus.api.flows.firings' => ['api/flows/decide/firings', 'api/flows/decide/firings?before=1'],
+            'plexus.api.flows.starts' => ['api/flows/decide/starts'],
+            'plexus.api.flows.event-fields' => ['api/flows/decide/event-fields/order-paid'],
             'plexus.api.schedules' => ['api/schedules'],
             'plexus.api.triggers' => ['api/triggers'],
             'plexus.api.versions.show' => ["api/versions/{$version->getKey()}"],

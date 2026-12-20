@@ -1,0 +1,114 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Unit;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\Type;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\ToolDescriptions;
+use NeuroMomentum\Plexus\Tools\ReadFeed;
+
+class ToolDescriptionsTest extends TestCase
+{
+    private Registry $registry;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->registry = $this->app->make(Registry::class);
+    }
+
+    private function descriptions(): ToolDescriptions
+    {
+        return new ToolDescriptions($this->registry, $this->app);
+    }
+
+    // Fails without: arguments() reading the names and the descriptions of the tool's schema, in its order.
+    public function test_the_arguments_of_a_tool_are_the_names_of_its_schema_with_their_descriptions(): void
+    {
+        $this->registry->tool('read_feed', ReadFeed::class);
+        $this->registry->tool('lookup', LookupTool::class);
+
+        $this->assertSame([
+            ['name' => 'feeds', 'description' => 'The names of the feeds to read, separated by commas.'],
+            ['name' => 'limit', 'description' => 'The most items to give from each feed, 1 to 50; 20 when not given.'],
+            ['name' => 'since_hours', 'description' => 'Leave out items published more than this many hours ago, 1 to 8760; 36 when not given.'],
+            ['name' => 'items', 'description' => 'A JSON list of items to use instead of fetching feeds: [{"feed", "title", "link", "published", "summary"}].'],
+        ], $this->descriptions()->arguments('read_feed'));
+        $this->assertSame([['name' => 'q', 'description' => null]], $this->descriptions()->arguments('lookup'));
+    }
+
+    // Fails without: the catch around the making of the tool in arguments().
+    public function test_a_tool_that_cannot_be_made_has_no_arguments_and_no_description(): void
+    {
+        $this->registry->tool('broken', fn () => throw new \RuntimeException('cannot be made here'));
+        $descriptions = $this->descriptions();
+
+        $this->assertNull($descriptions->arguments('broken'));
+        $this->assertNull($descriptions->of('broken'));
+    }
+
+    // Fails without: the catch around the reading of the schema, apart from the description's.
+    public function test_a_schema_that_cannot_be_read_leaves_the_arguments_null_and_the_description_as_read(): void
+    {
+        $this->registry->tool('own_type', fn () => new class extends LookupTool
+        {
+            public function schema(JsonSchema $schema): array
+            {
+                return ['q' => new class extends Type {}];
+            }
+        });
+        $descriptions = $this->descriptions();
+
+        $this->assertNull($descriptions->arguments('own_type'));
+        $this->assertSame('Looks a word up.', $descriptions->of('own_type'));
+    }
+
+    // Fails without: a description that is not UTF-8 cleaned as the tool's own description is.
+    public function test_an_arguments_description_that_is_not_utf_8_is_cleaned(): void
+    {
+        $this->registry->tool('latin', fn () => new class extends LookupTool
+        {
+            public function schema(JsonSchema $schema): array
+            {
+                return ['q' => $schema->string()->description("A caf\xE9.")];
+            }
+        });
+
+        $this->assertSame([['name' => 'q', 'description' => 'A caf?.']], $this->descriptions()->arguments('latin'));
+    }
+
+    // Fails without: an argument whose name is not UTF-8 left out, so the registry's answer can still be encoded.
+    public function test_an_argument_whose_name_is_not_utf_8_is_left_out(): void
+    {
+        $this->registry->tool('latin_name', fn () => new class extends LookupTool
+        {
+            public function schema(JsonSchema $schema): array
+            {
+                return ["caf\xE9" => $schema->string(), 'q' => $schema->string()];
+            }
+        });
+
+        $this->assertSame([['name' => 'q', 'description' => null]], $this->descriptions()->arguments('latin_name'));
+    }
+
+    // Fails without: one making of the tool kept for of() and arguments() together.
+    public function test_a_tool_is_made_once_for_its_description_and_its_arguments(): void
+    {
+        $made = 0;
+        $this->registry->tool('counted', function () use (&$made) {
+            $made++;
+
+            return new LookupTool;
+        });
+        $descriptions = $this->descriptions();
+
+        $descriptions->arguments('counted');
+        $descriptions->of('counted');
+        $descriptions->arguments('counted');
+
+        $this->assertSame(1, $made);
+    }
+}

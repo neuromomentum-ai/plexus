@@ -195,7 +195,7 @@ test.describe('the canvas', () => {
   }
 
   // Fails without: the two types in the palette, the card's line, the dashed box and the fields of the record in its form.
-  test("offers the two triggers, and says of a record's what it listens to, that it only watches and which fields may go", async ({ page }) => {
+  test("offers the two triggers, and says of a record's what it listens to, that it only watches and what a run is given", async ({ page }) => {
     await canvas(page)
     const types = page.getByRole('region', { name: 'Node types' })
     const group = types.locator(':scope > div').filter({ has: page.getByRole('heading', { name: 'Start and end', level: 2 }) })
@@ -213,9 +213,31 @@ test.describe('the canvas', () => {
     for (const [event, ticked] of [['Created', true], ['Updated', true], ['Deleted', false]] as const) {
       await expect(panel.getByRole('checkbox', { name: event, exact: true })).toBeChecked({ checked: ticked })
     }
-    const fields = panel.getByRole('group', { name: 'Fields that may go', exact: true })
-    await expect(fields).toHaveText(/^Fields that may go\s*id, status, total\s*Read from your application's code and not changed here\. No other field of the record goes into a run\.$/)
+    const fields = panel.getByRole('group', { name: 'What a run is given', exact: true })
+    await expect(fields.getByText('Named where your application registers the record, and read here.', { exact: true })).toBeVisible()
+    await expect(fields.getByRole('listitem')).toHaveText([
+      /^record\s+Text, always orders$/,
+      /^event\s+Text, one of created, updated$/,
+      /^key\s+Text$/,
+      /^fields › id\s+Whole number$/,
+      /^fields › status\s+Text$/,
+      /^fields › total\s+any value: its type is not named$/,
+      /^changed\s+List of texts$/,
+    ])
     await expect(fields.locator('input, select, textarea, button')).toHaveCount(0)
+  })
+
+  // Fails without: the registry read for one who may only view, so the read-only panel says what a run is given.
+  test("says to one who may only view what a record's run is given, read only", async ({ page }) => {
+    await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Viewer': '1' })
+    await page.goto('/plexus/flows/order-follow-up/versions/1')
+    await cardOf(page, 'trigger').click()
+    const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
+    const fields = panel.getByRole('group', { name: 'What a run is given', exact: true })
+
+    await expect(fields.getByText('Named where your application registers the record, and read here.', { exact: true })).toBeVisible()
+    await expect(fields.getByRole('listitem')).toHaveCount(7)
+    await expect(panel.locator('input, select, textarea')).toHaveCount(0)
   })
 
   // Fails without: the canvas saying which version is drawn: version 1 would read as the trigger the flow listens with, and say that it watches now.
@@ -281,8 +303,13 @@ test.describe('the canvas', () => {
     await expect(panel.getByText('orders: created, updated. On.', { exact: true })).toBeVisible()
     await expect(page.getByText('Watches first.')).toHaveCount(0)
 
-    const conditions = panel.getByRole('textbox', { name: 'Conditions', exact: true })
-    expect(JSON.parse(await conditions.inputValue())).toEqual([{ field: 'status', changed: true }, { field: 'status', equals: 'paid' }])
+    const conditions = panel.getByRole('group', { name: 'Conditions', exact: true })
+    await expect(conditions.getByRole('combobox', { name: 'Field', exact: true })).toHaveCount(2)
+    for (const [at, is] of ['changed', 'equals'].entries()) {
+      await expect(conditions.getByRole('combobox', { name: 'Field', exact: true }).nth(at)).toHaveValue('status')
+      await expect(conditions.getByRole('combobox', { name: 'How it is compared', exact: true }).nth(at)).toHaveValue(is)
+    }
+    await expect(conditions.getByRole('textbox', { name: 'What it is compared with', exact: true })).toHaveValue('paid')
     await expect(panel.getByRole('spinbutton', { name: 'One run for the events of', exact: true })).toHaveValue('30')
   })
 })
@@ -350,7 +377,7 @@ for (const width of WIDTHS) {
 }
 
 for (const width of WIDTHS) {
-  // Fails without: what the box says wrapped within it, and the field of the conditions as tall as its text.
+  // Fails without: what the box says wrapped within it, and the rows of the conditions within the panel.
   test(`at ${width} px the conditions and the window are not cut, on the flow's page and on the canvas`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
     const box = await shown(page, 'paid-order-thanks', RECORD)
@@ -366,7 +393,7 @@ for (const width of WIDTHS) {
     await expect(row.or(cardOf(page, 'trigger'))).toBeVisible()
     await row.or(cardOf(page, 'trigger')).click()
     const panel = page.getByRole('complementary', { name: 'trigger', exact: true })
-    await expect(panel.getByRole('textbox', { name: 'Conditions', exact: true })).toBeVisible()
+    await expect(panel.getByRole('group', { name: 'Conditions', exact: true })).toBeVisible()
     await holds(page, panel)
     await panel.screenshot({ path: `test-results/listener/panel-${width}.png`, animations: 'disabled' })
     await page.screenshot({ path: `test-results/listener/canvas-${width}.png`, animations: 'disabled' })

@@ -4,6 +4,7 @@
  */
 import type { GraphEdge, GraphNode } from '../types'
 import { sameConfig, type Graph } from './edit'
+import { rereadNode } from './readers'
 import { edgeKey, type Positions } from './shape'
 
 type Config = Record<string, unknown>
@@ -66,17 +67,28 @@ export function withoutNodes(graph: Graph, ids: readonly string[]): Graph {
   return { nodes: graph.nodes.filter((node) => !gone.has(node.id)), edges: graph.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to)) }
 }
 
-/** The graph with the node's id changed, and so the ends of every connection that named it. The new id is not checked: see `idProblem`. */
-export function renamed(graph: Graph, from: string, to: string): Graph {
+/**
+ * The graph with the node's id changed, the ends of every connection that named it, and each setting that reads it (the
+ * node's own too), with how many settings were rewritten. The new id is not checked: see `idProblem`.
+ */
+export function renamed(graph: Graph, from: string, to: string): { graph: Graph; changed: number } {
   if (!has(graph, from) || from === to) {
-    return graph
+    return { graph, changed: 0 }
   }
 
   const end = (id: string): string => (id === from ? to : id)
+  const ids = new Map([[from, to]])
+  let changed = 0
+  const nodes = graph.nodes.map((node) => {
+    const read = rereadNode(node, ids)
+    changed += read.changed
+
+    return node.id === from ? { ...read.node, id: to } : read.node
+  })
 
   return {
-    nodes: graph.nodes.map((node) => (node.id === from ? { ...node, id: to } : node)),
-    edges: graph.edges.map((edge) => (edge.from === from || edge.to === from ? { ...edge, from: end(edge.from), to: end(edge.to) } : edge)),
+    graph: { nodes, edges: graph.edges.map((edge) => (edge.from === from || edge.to === from ? { ...edge, from: end(edge.from), to: end(edge.to) } : edge)) },
+    changed,
   }
 }
 

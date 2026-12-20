@@ -115,7 +115,7 @@ test('the list holds the times of every flow in order, and no button for one who
   await page.goto('/plexus/schedules')
 
   const rows = table(page).locator('tbody').getByRole('row')
-  await expect(rows).toHaveCount(5)
+  await expect(rows).toHaveCount(6)
   for (const [at, [flow, time, when, next, last]] of (
     [
       ['Request sorter', /^poll\s*On$/, /^Every 15 minutes\s*UTC · \*\/15 \* \* \* \*\s*A time came and started no run: \d+ \w+ \d{4}, \d\d:(00|15|30|45)\.$/, /^\d+ \w+ \d{4}, \d\d:(00|15|30|45)$/, 'No run yet'],
@@ -123,6 +123,7 @@ test('the list holds the times of every flow in order, and no button for one who
       ['Daily news', /^month-end\s*Off$/, /^On day 1 of every month at 07:00\s*Europe\/Vilnius · 0 7 1 \* \*$/, 'None while it is off', 'No run yet'],
       ['Fenced', /^monday-morning\s*Asleep$/, new RegExp(`^Every Monday at 08:00\\s*Europe/Vilnius · 0 8 \\* \\* 1\\s*${SLEEPS}$`), 'None while it is asleep', 'No run yet'],
       ['Old report', /^nightly\s*Asleep$/, new RegExp(`^Every day at 02:00\\s*UTC · 0 2 \\* \\* \\*\\s*${SLEEPS}$`), 'None while it is asleep', 'No run yet'],
+      ['Order note', /^morning\s*Asleep$/, new RegExp(`^Every day at 08:00\\s*UTC · 0 8 \\* \\* \\*\\s*${SLEEPS}$`), 'None while it is asleep', 'No run yet'],
     ] as const
   ).entries()) {
     const cells = rows.nth(at).getByRole('cell')
@@ -139,7 +140,7 @@ test('the list holds the times of every flow in order, and no button for one who
     await expect(dot).toHaveCSS('margin-left', '4px')
     await expect(dot).toHaveCSS('margin-right', '4px')
   }
-  await expect(page.getByText('5 times in 4 flows: 2 on, 1 off, 2 asleep.', { exact: true })).toBeVisible()
+  await expect(page.getByText('6 times in 5 flows: 2 on, 1 off, 3 asleep.', { exact: true })).toBeVisible()
   await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
 })
 
@@ -171,7 +172,7 @@ for (const [words, title, change] of [
 /** The list is drawn as the table or as the cards, and nothing in it ends beyond its edge or scrolls sideways. */
 async function fits(page: Page, asTable: boolean): Promise<void> {
   await expect(table(page)).toHaveCount(asTable ? 1 : 0)
-  await expect(cards(page)).toHaveCount(asTable ? 0 : 5)
+  await expect(cards(page)).toHaveCount(asTable ? 0 : 6)
   await holds(page, page.getByRole('region', { name: 'The times' }))
   // A card beside another one can spill into it inside the list's own edge.
   expect(await page.getByRole('region', { name: 'The times' }).locator('li:visible, td:visible').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent.trim().slice(0, 40)))).toEqual([])
@@ -192,7 +193,7 @@ for (const width of [1280, 1440, 1920, 2560]) {
     await page.setViewportSize({ width, height: 1040 })
     await changed(page, withRun)
     await page.goto('/plexus/schedules')
-    await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+    await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
     await expect(table(page).getByRole('button', { name: /^Switch off / })).toHaveCount(2)
     await pillBesideName(page)
@@ -200,7 +201,7 @@ for (const width of [1280, 1440, 1920, 2560]) {
 
     await page.setExtraHTTPHeaders(VIEWER)
     await page.reload()
-    await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+    await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
     await expect(table(page).getByRole('button')).toHaveCount(0)
     await pillBesideName(page)
     await fits(page, true)
@@ -224,7 +225,7 @@ for (const width of [375, TWO_FROM, TABLE_FROM - 1, TABLE_FROM, BUTTONS_FROM - 1
       }
     })
     await page.goto('/plexus/schedules')
-    await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+    await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
     const menus = width >= TABLE_FROM && width < BUTTONS_FROM
     await expect(page.getByRole('main').getByRole('button', { name: /^Switch off / })).toHaveCount(menus ? 0 : 2)
@@ -241,7 +242,7 @@ for (const width of WIDTHS) {
       withRun(read)
     })
     await page.goto('/plexus/schedules')
-    await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+    await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
     await fits(page, width >= TABLE_FROM)
     // The head's brand keeps its height where the nine sections stand under it.
@@ -255,7 +256,7 @@ for (const width of WIDTHS) {
       expect(add.width).toBe((await cards(page).first().boundingBox())!.width)
     }
     if (width < TABLE_FROM) {
-      expect((await cards(page).last().getByRole('link', { name: 'Open the flow Old report', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      expect((await cards(page).getByRole('link', { name: 'Open the flow Old report', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
       // Fails without: the link's target let into the room at the bottom of an asleep time's card; it would have 12 px more.
       const rooms = await cards(page).evaluateAll((all) => all.map((card) => {
         const words = document.createRange()
@@ -276,7 +277,7 @@ for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
     await page.setViewportSize({ width, height: 1040 })
     await changed(page, withRun)
     await page.goto('/plexus/schedules')
-    await expect(cards(page)).toHaveCount(5)
+    await expect(cards(page)).toHaveCount(6)
 
     const drawn = await cards(page).evaluateAll((all) => all.map((card) => {
       const { x, y, width, height, right, bottom } = card.getBoundingClientRect()
@@ -286,7 +287,7 @@ for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
     }))
     const [first, second, third] = drawn as [typeof drawn[0], typeof drawn[0], typeof drawn[0]]
 
-    expect(drawn.map((card) => card.buttons)).toEqual([...Array(3).fill(Array(3).fill(two ? 32 : 44)), [], []])
+    expect(drawn.map((card) => card.buttons)).toEqual([...Array(3).fill(Array(3).fill(two ? 32 : 44)), [], [], []])
     expect(new Set([first.room, second.room, third.room]).size).toBe(1)
     if (two) {
       expect([second.y, second.height, third.x]).toEqual([first.y, first.height, first.x])
@@ -305,7 +306,7 @@ test('where the line breaks the dot stays with the timezone and the expression g
     read.flows.forEach((flow) => flow.schedules.filter((time) => time.name === 'poll').forEach((time) => Object.assign(time, { words: null })))
   })
   await page.goto('/plexus/schedules')
-  await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+  await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
   let broken = 0
   for (const width of [375, 420, TWO_FROM, 700, 730, 768, 800, 850, TABLE_FROM, 1000]) {
@@ -515,7 +516,7 @@ for (const width of [375, 1280]) {
     const flow = dialog.getByRole('combobox', { name: 'Flow', exact: true })
     await expect(flow).toBeFocused()
     await expect(flow.getByRole('option')).toHaveText(['Request sorter', 'Daily news', 'Stock check'])
-    await expect(flow).toHaveAccessibleDescription('The flows whose active version starts at a schedule trigger. 2 flows are not listed: Fenced and Old report.')
+    await expect(flow).toHaveAccessibleDescription('The flows whose active version starts at a schedule trigger. 3 flows are not listed: Fenced, Old report and Order note.')
     await flow.selectOption({ label: 'Daily news' })
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('evening')
     await dialog.getByLabel('At', { exact: true }).fill('18:00')

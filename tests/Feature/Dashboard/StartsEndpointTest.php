@@ -1,0 +1,224 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
+use NeuroMomentum\Plexus\Models\Firing;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\Order;
+use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
+use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
+use NeuroMomentum\Plexus\Tests\TestCase;
+
+/** What a flow's trigger caught, and the fields of an event it caught, as the dashboard reads them. */
+class StartsEndpointTest extends TestCase
+{
+    use ListeningFlow;
+    use RefreshDatabase;
+    use WithoutChainMigration;
+
+    protected function defineEnvironment($app)
+    {
+        parent::defineEnvironment($app);
+        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+        Gate::define('runPlexus', fn (?Authenticatable $user) => true);
+        Queue::fake();
+        $this->travelTo('2026-12-17 08:00:00');
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function starts(string $slug): array
+    {
+        return $this->getJson("/plexus/api/flows/{$slug}/starts")->assertOk()->json('starts');
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function eventFields(string $slug, string $name): array
+    {
+        return $this->getJson("/plexus/api/flows/{$slug}/event-fields/{$name}")->assertOk()->json('fields');
+    }
+
+    /** A run of the flow's version, stored at this moment. */
+    private function ran(string $by, array $input, string $status = 'done'): Run
+    {
+        return Run::create([
+            'flow_id' => $this->flow->getKey(), 'version_id' => $this->version->getKey(), 'triggered_by' => $by,
+            'status' => $status, 'input' => $input, 'started_at' => now(),
+        ]);
+    }
+
+    /** A firing as a trigger in trial keeps it, stored at this moment. */
+    private function kept(string $kind, string $source, ?string $event, ?string $subject, string $input): void
+    {
+        Firing::query()->insert([
+            'flow_id' => $this->flow->getKey(), 'version_id' => $this->version->getKey(), 'kind' => $kind, 'source' => $source,
+            'event' => $event, 'subject' => $subject, 'input' => $input, 'state' => Firing::TRIAL, 'created_at' => now(),
+        ]);
+    }
+
+    // Fails without: StartsResource::fromRun() answering a record's run with its input whole, and the newest first.
+    public function test_a_listening_flow_answers_the_runs_it_started_with_their_inputs_whole_the_newest_first(): void
+    {
+        $this->listening(fields: ['id', 'status', 'note']);
+        $order = Order::create(['status' => 'new', 'total' => 10, 'note' => str_repeat('n', 300)]);
+        $this->travel(5)->seconds();
+        $order->update(['status' => 'paid']);
+
+        $starts = $this->starts('follow-up');
+
+        $this->assertCount(2, $starts);
+        $key = (string) $order->getKey();
+        $this->assertSame(['at', 'by', 'version', 'source', 'event', 'subject', 'input'], array_keys($starts[0]));
+        $this->assertSame(['2026-12-17T08:00:05+00:00', 'record', 1, 'orders', 'updated', $key], array_slice(array_values($starts[0]), 0, 6));
+        $this->assertSame(['2026-12-17T08:00:00+00:00', 'record', 1, 'orders', 'created', $key], array_slice(array_values($starts[1]), 0, 6));
+        $this->assertSame(['status'], $starts[0]['input']['changed']);
+        $this->assertSame(str_repeat('n', 300), $starts[1]['input']['fields']['note']);
+        $this->assertEquals(Run::query()->orderBy('id')->pluck('input')->reverse()->values()->all(), array_column($starts, 'input'));
+    }
+
+    // Fails without: StartsResource::fromFiring() and the firings a trial kept, `by` their kind and `version` null.
+    public function test_a_flow_in_trial_answers_the_firings_it_kept(): void
+    {
+        $this->listeningToEvent(mode: 'trial');
+        event(new OrderPaid(Order::create(['status' => 'paid', 'total' => 58]), 58.5));
+
+        $this->assertSame([[
+            'at' => '2026-12-17T08:00:00+00:00', 'by' => 'event', 'version' => null, 'source' => 'order-paid', 'event' => null,
+            'subject' => null, 'input' => ['event' => 'order-paid', 'fields' => ['order' => 1, 'total' => 58.5]],
+        ]], $this->starts('paid'));
+    }
+
+    // Fails without: the newest 20 of the runs and of the firings, merged by time and cut to 20.
+    public function test_runs_and_firings_are_merged_by_time_and_twenty_of_them_are_answered(): void
+    {
+        $this->listening();
+        for ($start = 0; $start < 25; $start++) {
+            $this->travel(1)->seconds();
+            if ($start % 2 === 0) {
+                $this->ran('record', ['record' => 'orders', 'event' => 'created', 'key' => (string) $start, 'fields' => ['id' => $start], 'changed' => []]);
+            } else {
+                $this->kept('record', 'orders', 'created', (string) $start, '{"record":"orders","event":"created","key":"'.$start.'","fields":{"id":'.$start.'},"changed":[]}');
+            }
+        }
+
+        $starts = $this->starts('follow-up');
+
+        $this->assertSame(array_map('strval', range(24, 5)), array_column($starts, 'subject'));
+        $this->assertSame([1, null], [$starts[0]['version'], $starts[1]['version']]);
+    }
+
+    // Fails without: the runs started by hand, at a time or by a webhook for a flow that starts so, a refused one too.
+    public function test_a_flow_started_by_hand_answers_its_runs_by_hand_at_a_time_and_by_a_webhook(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'by-hand');
+        $this->ran('manual', ['topic' => 'first']);
+        $this->travel(1)->seconds();
+        $this->ran('schedule', ['topic' => 'refused'], 'refused');
+        $this->travel(1)->seconds();
+        $this->ran('webhook', ['topic' => 'hooked', 'tags' => []]);
+        $this->travel(1)->seconds();
+        $this->ran('evaluation', ['topic' => 'played']);
+        $this->ran('chat', ['text' => 'Hi']);
+        $null = $this->ran('manual', ['topic' => 'none']);
+        DB::table('plexus_runs')->where('id', $null->getKey())->update(['input' => 'null']);
+
+        $starts = $this->starts('by-hand');
+
+        $this->assertSameStored([
+            ['at' => '2026-12-17T08:00:02+00:00', 'by' => 'webhook', 'version' => 1, 'source' => null, 'event' => null, 'subject' => null, 'input' => ['topic' => 'hooked', 'tags' => []]],
+            ['at' => '2026-12-17T08:00:01+00:00', 'by' => 'schedule', 'version' => 1, 'source' => null, 'event' => null, 'subject' => null, 'input' => ['topic' => 'refused']],
+            ['at' => '2026-12-17T08:00:00+00:00', 'by' => 'manual', 'version' => 1, 'source' => null, 'event' => null, 'subject' => null, 'input' => ['topic' => 'first']],
+        ], $starts);
+    }
+
+    // Fails without: an input's empty object answered as an object, read from the stored text.
+    public function test_an_empty_object_in_an_input_is_answered_as_an_object(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'by-hand');
+        $this->ran('manual', ['topic' => 'first', 'extra' => new \stdClass]);
+
+        $this->assertStringContainsString('"extra":{}', $this->get('/plexus/api/flows/by-hand/starts')->assertOk()->getContent());
+    }
+
+    // Fails without: an empty list for a chat flow and for a flow with no version.
+    public function test_a_chat_flow_and_a_flow_with_no_version_answer_no_starts(): void
+    {
+        $this->flowAt(['type' => 'trigger.chat'], null, 'chat');
+        $this->ran('chat', ['text' => 'Hi']);
+        $this->ran('manual', ['text' => 'By hand']);
+        Flow::create(['slug' => 'no-version', 'name' => 'No version']);
+
+        $this->assertSame([], $this->starts('chat'));
+        $this->assertSame([], $this->starts('no-version'));
+        $this->getJson('/plexus/api/flows/missing/starts')->assertNotFound();
+        $this->getJson('/plexus/api/flows/missing/event-fields/order-paid')->assertNotFound();
+    }
+
+    // Fails without: the controller's ask for runPlexus or casePlexus before `starts`, and none before `event-fields`.
+    public function test_starts_need_running_or_cases_and_event_fields_need_viewing_alone(): void
+    {
+        $this->listeningToEvent();
+        Gate::define('runPlexus', fn (?Authenticatable $user) => false);
+        Gate::define('casePlexus', fn (?Authenticatable $user) => false);
+
+        $this->getJson('/plexus/api/flows/paid/starts')->assertForbidden();
+        $this->getJson('/plexus/api/flows/missing/starts')->assertForbidden();
+        $this->getJson('/plexus/api/flows/paid/event-fields/order-paid')->assertOk();
+
+        Gate::define('casePlexus', fn (?Authenticatable $user) => true);
+        $this->getJson('/plexus/api/flows/paid/starts')->assertOk();
+    }
+
+    // Fails without: the names and types of the newest kept start of the event asked for, and of no other event.
+    public function test_event_fields_answer_the_names_and_types_of_the_newest_start_of_that_event(): void
+    {
+        $this->listeningToEvent();
+        event(new OrderPaid(Order::create(['status' => 'paid', 'total' => 58]), 58.5));
+        $this->travel(1)->seconds();
+        $this->ran('event', ['event' => 'order-shipped', 'fields' => ['carrier' => 'post']]);
+        $this->travel(1)->seconds();
+        $this->kept('event', 'order-shipped', null, null, '{"event":"order-shipped","fields":{"tags":["a","b"],"counts":[1,2],'
+            .'"rates":[1.5],"flags":[true],"mixed":[1,"a"],"empty":[],"group":{"a":1},"none":null,"sent":false,"12":"x"}}');
+
+        $this->assertSame([
+            ['name' => 'order', 'type' => 'integer', 'list' => false],
+            ['name' => 'total', 'type' => 'number', 'list' => false],
+        ], $this->eventFields('paid', 'order-paid'));
+        $this->assertSame([
+            ['name' => '12', 'type' => 'string', 'list' => false],
+            ['name' => 'counts', 'type' => 'integer', 'list' => true],
+            ['name' => 'empty', 'type' => 'any', 'list' => false],
+            ['name' => 'flags', 'type' => 'boolean', 'list' => true],
+            ['name' => 'group', 'type' => 'any', 'list' => false],
+            ['name' => 'mixed', 'type' => 'any', 'list' => false],
+            ['name' => 'none', 'type' => 'any', 'list' => false],
+            ['name' => 'rates', 'type' => 'number', 'list' => true],
+            ['name' => 'sent', 'type' => 'boolean', 'list' => false],
+            ['name' => 'tags', 'type' => 'string', 'list' => true],
+        ], $this->eventFields('paid', 'order-shipped'));
+        $this->assertSame([], $this->eventFields('paid', 'never-caught'));
+        $this->assertStringNotContainsString('58.5', $this->get('/plexus/api/flows/paid/event-fields/order-paid')->getContent());
+    }
+
+    // Fails without: event-fields reading runs started by an event alone, so a record's run of `updated` is not one.
+    public function test_a_record_run_is_no_start_of_an_event_named_as_its_record_event(): void
+    {
+        $this->listening();
+        $this->ran('record', ['record' => 'orders', 'event' => 'updated', 'key' => '1', 'fields' => ['id' => 1], 'changed' => []]);
+        $this->kept('record', 'updated', 'updated', '1', '{"record":"updated","event":"updated","key":"1","fields":{"id":1},"changed":[]}');
+
+        $this->assertSame([], $this->eventFields('follow-up', 'updated'));
+    }
+}

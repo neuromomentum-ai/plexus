@@ -25,6 +25,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Tests\Support\HoldsAToolGone;
 use NeuroMomentum\Plexus\Tests\Support\RecordsChecks;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\ThrowsOnALaterRead;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -35,6 +36,7 @@ class EvaluatingEndpointTest extends TestCase
     use HoldsAToolGone;
     use RecordsChecks;
     use RefreshDatabase;
+    use TakesInput;
 
     private const CASES = ['declining-1', 'declining-2', 'answering-1', 'answering-2'];
 
@@ -353,6 +355,67 @@ class EvaluatingEndpointTest extends TestCase
         Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The host broke.');
         $this->assertSame(0, Evaluation::query()->count());
         Queue::assertNothingPushed();
+    }
+
+    /**
+     * Version 2 of the decide flow, whose input names an order that is a text, with the cases stored before it: one
+     * turn gives the order as a number, and with $both a second turn does too.
+     */
+    private function listedVersion(bool $both = false): Version
+    {
+        $version = $this->version();
+        $set = ['runs' => 5] + json_decode(file_get_contents(__DIR__.'/../../fixtures/decide.cases.json'), true);
+        $set['cases'][2]['turns'] = [['text' => 'What do you build?', 'order' => 5]];
+        if ($both) {
+            $set['cases'][1]['turns'][1] = ['text' => 'Now say hello.', 'order' => 7];
+        }
+        $this->app->make(Plexus::class)->cases('decide', $set);
+
+        $version->flow->update(['active_version_id' => $version->getKey()]);
+
+        return $this->withInput($version->flow, [['name' => 'order', 'type' => 'string']]);
+    }
+
+    // Fails without: the arm of Evaluating::read() that asks InputFields::turnsMisfit()
+    public function test_turns_that_do_not_fit_the_versions_input_are_the_refusal_of_the_estimate_and_the_start(): void
+    {
+        $this->open();
+        $listed = $this->listedVersion();
+        $sentence = '1 turn does not fit the input version 2 names, so nothing is played:';
+
+        $this->estimate($listed)->assertOk()
+            ->assertJsonPath('refusal', $sentence)
+            ->assertJsonPath('problems', ['answering-1, turn 1: order must be a text']);
+        $this->start($listed, ['limit' => '2.50'])->assertStatus(409)
+            ->assertJsonPath('message', $sentence)
+            ->assertJsonPath('refusal', $sentence)
+            ->assertJsonPath('problems', ['answering-1, turn 1: order must be a text']);
+
+        $this->assertSame(0, Evaluation::count());
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: TurnsDoNotFit::sentence() counting the turns in its plural
+    public function test_two_turns_that_do_not_fit_are_counted_in_the_refusal(): void
+    {
+        $this->open();
+        $listed = $this->listedVersion(true);
+
+        $this->estimate($listed)->assertOk()
+            ->assertJsonPath('refusal', '2 turns do not fit the input version 2 names, so nothing is played:')
+            ->assertJsonPath('problems', ['declining-2, turn 2: order must be a text', 'answering-1, turn 1: order must be a text']);
+    }
+
+    // Fails without: the read of a replay leaving the turns unchecked
+    public function test_the_replay_estimate_does_not_check_the_turns_again(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $failed = $this->errored($version);
+        $this->storeTriggerConfig($version, ['input' => [['name' => 'order', 'type' => 'string', 'required' => true]]]);
+        $this->estimate($version)->assertOk()->assertJsonPath('refusal', '5 turns do not fit the input version 1 names, so nothing is played:');
+
+        $this->replayEstimate($failed)->assertOk()->assertJsonPath('refusal', null);
     }
 
     public function test_the_replay_estimate_counts_what_the_evaluation_lacks_and_what_it_has_spent(): void

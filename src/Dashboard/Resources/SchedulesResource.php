@@ -19,7 +19,8 @@ final class SchedulesResource
     public function of(Request $request): array
     {
         $queue = $this->trigger->scheduleQueue();
-        // Two statements whatever the number of flows, and never `cases`, which may be large.
+        // Two statements whatever the number of flows, and never `cases`, which may be large; then the newest version
+        // of each flow listed, its id, number and graph alone.
         $flows = Flow::query()
             ->with(['activeVersion' => fn (BelongsTo $version) => $version->select(['id', 'number', 'graph'])])
             ->orderBy('id')
@@ -49,7 +50,7 @@ final class SchedulesResource
         } catch (\Throwable $e) {
             report($e);
             // A stamp that no save takes: a true one beside this empty list would let a save delete the times not read.
-            $times = ['kind' => $this->kind($flow), 'schedules' => [], 'asleep' => null, 'stamp' => ''];
+            $times = ['kind' => $this->kind($flow), 'schedules' => [], 'asleep' => null, 'stamp' => '', 'takes' => null, 'runs_now' => $flow->activeVersion?->number];
         }
 
         return [
@@ -60,6 +61,8 @@ final class SchedulesResource
             'asleep' => $times['asleep'],
             'stamp' => $times['stamp'],
             'schedules' => $times['schedules'],
+            'takes' => $times['takes'],
+            'runs_now' => $times['runs_now'],
         ];
     }
 

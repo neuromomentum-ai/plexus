@@ -26,6 +26,8 @@ const answerOf = (nodes: (GraphNode & { problems: string[] })[], problems: strin
   graph: { nodes, edges: [] },
   problems,
   valid,
+  cases_name: {},
+  cases_judge: null,
 })
 
 describe('withChecked', () => {
@@ -48,6 +50,19 @@ describe('withChecked', () => {
     const merged = withChecked(typed, answerOf([{ ...node('a', { reads: ['nodes.b.text'] }), problems: [] }]))
 
     expect(merged.nodes[0]!.reads).toEqual(['nodes.b.text'])
+    expect(merged.nodes[0]!.config).toEqual({ prompt: '{{ nodes.b.text }}' })
+  })
+
+  it('takes what the node gives and the state of each path it reads from the answer, never the config', () => {
+    // Fails without: `gives: found.gives, states: found.states` in withChecked().
+    const typed = graphOf(node('a', { gives: null, states: {}, config: { prompt: '{{ nodes.b.text }}' } }))
+    const gives = [{ path: 'text', type: 'string' as const }]
+    const answer = answerOf([{ ...node('a', { gives, states: { 'nodes.b.text': 'gone' }, config: { prompt: 'older' } }), problems: [] }])
+
+    const merged = withChecked(typed, answer)
+
+    expect(merged.nodes[0]!.gives).toEqual(gives)
+    expect(merged.nodes[0]!.states).toEqual({ 'nodes.b.text': 'gone' })
     expect(merged.nodes[0]!.config).toEqual({ prompt: '{{ nodes.b.text }}' })
   })
 

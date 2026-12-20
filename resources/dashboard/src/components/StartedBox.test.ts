@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, ref, type Ref } from 'vue'
 import StartedBox from './StartedBox.vue'
 import { listenerOf } from '../listener/fixture'
@@ -452,5 +452,41 @@ describe('StartedBox: a flow a record starts', () => {
     app.unmount()
     root.remove()
     heading.remove()
+  })
+})
+
+describe('StartedBox: a save that went through with a warning', () => {
+  const WARNING = "Version 4, which runs now, does not take this: order is required. This time's runs are refused until version 5 is activated."
+  const entry = (name: string): ScheduleEntry => ({ name, cron: '0 7 * * *', words: 'Every day at 07:00', timezone: 'UTC', on: true, last: null, next: null, fault: null, input: {} })
+
+  // Fails without: the notes of the last save handed down to the time they are of, and drawn there with no alert.
+  it('says the warning under the time it is of, and under no other', () => {
+    const { root, app } = draw({ trigger: { ...trigger, schedules: [entry('morning'), entry('evening')] }, timeNotes: { morning: [WARNING] } })
+    const items = [...root.querySelectorAll('li')]
+
+    expect(items[0]!.textContent).toContain(WARNING)
+    expect(items[1]!.textContent).not.toContain(WARNING)
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    app.unmount()
+  })
+
+  // Fails without: the notes keyed by their place; two worded the same share a key, which Vue warns of on the next drawing.
+  it('draws two warnings worded the same as two lines among others', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const notes = ref<Record<string, string[]>>({ morning: ['Version 6 is newer.', WARNING] })
+    const root = document.createElement('div')
+    const app = createApp({
+      render: () => h(StartedBox, { trigger: { ...trigger, schedules: [entry('morning')] }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS, timeNotes: notes.value }),
+    })
+    app.mount(root)
+    const lines = () => [...root.querySelectorAll('li p')].map((line) => line.textContent).filter((text) => text?.startsWith('Version'))
+
+    expect(lines()).toEqual(['Version 6 is newer.', WARNING])
+    notes.value = { morning: [WARNING, WARNING, 'Version 6 is newer.'] }
+    await nextTick()
+    expect(lines()).toEqual([WARNING, WARNING, 'Version 6 is newer.'])
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('Duplicate keys')
+    warn.mockRestore()
+    app.unmount()
   })
 })

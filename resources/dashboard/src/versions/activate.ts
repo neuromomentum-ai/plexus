@@ -5,6 +5,7 @@ import { day } from '../format'
 import { sameConfig } from '../graph/edit'
 import { pageWordsOf } from '../graph/words'
 import { focusHeading } from '../navigation'
+import type { NotePart } from '../skills/words'
 import type { ActivatedVersion, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
 
@@ -83,6 +84,52 @@ export function triggerOnParagraph(version: { trigger_on?: boolean; trigger_queu
   return queue === null ? "This version's trigger was turned on before: it starts runs as soon as the version is active." : `This version's trigger was turned on before. ${queue}`
 }
 
+/** What the dialog says of each of the flow's times whose input the version does not take, as the server words it. */
+export function timesMisfitLines(version: { times_misfit?: string[] }): string[] {
+  return version.times_misfit ?? []
+}
+
+/** A field's dot path as the server begins a problem with it: names of letters, digits and _, and places in a list. */
+const PATH = /^[A-Za-z_]\w*(?:\.\w+)*$/
+
+/**
+ * A sentence of times_misfit in pieces, the time's name and the field each of its problems begins with in code type,
+ * read by the server's fixed frame for version `number`; a sentence of another frame stays one piece of words.
+ */
+export function misfitParts(line: string, number: number): NotePart[] {
+  const frame = new RegExp(`^The time (.+?) gives an input that version ${number} does not take: (.+)(\\. Its runs are refused until the time is changed\\.)$`, 's')
+  const found = frame.exec(line)
+
+  if (found === null) {
+    return [{ text: line, code: false }]
+  }
+
+  const [name, problems, end] = [found[1]!, found[2]!.split('; '), found[3]!]
+  const parts: NotePart[] = [{ text: 'The time ', code: false }, { text: name, code: true }, { text: ` gives an input that version ${number} does not take: `, code: false }]
+
+  problems.forEach((problem, at) => {
+    const space = problem.indexOf(' ')
+    const first = space === -1 ? problem : problem.slice(0, space)
+    const path = PATH.test(first) ? first : ''
+
+    parts.push(...(path === '' ? [] : [{ text: path, code: true }]), { text: `${problem.slice(path.length)}${at < problems.length - 1 ? '; ' : ''}`, code: false })
+  })
+  parts.push({ text: end, code: false })
+
+  // Words that stand side by side are one piece.
+  return parts.reduce<NotePart[]>((joined, part) => {
+    const last = joined[joined.length - 1]
+
+    if (last !== undefined && !last.code && !part.code) {
+      last.text += part.text
+    } else if (part.text !== '') {
+      joined.push({ ...part })
+    }
+
+    return joined
+  }, [])
+}
+
 /** Whether the node is the version's trigger as it stores it, by whatever id: its type and its settings. */
 const storedAs = (version: Pick<VersionDetail, 'graph'>, node: Pick<GraphNode, 'type' | 'config'>): boolean =>
   version.graph.nodes.some((one) => one.type === node.type && sameConfig(one.config, node.config))
@@ -148,7 +195,7 @@ export function refusalLines(status: number, body: unknown): string[] {
 
 /** What the page read again says of the version pressed; null when the page has nothing to show (its list is gone). */
 export interface ActivateRead {
-  version: { id: number; number: number; state: string; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean; trigger_queue?: string | null } | null
+  version: { id: number; number: number; state: string; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean; trigger_queue?: string | null; times_misfit?: string[] } | null
   may: boolean
   why: string | null
   flow: string

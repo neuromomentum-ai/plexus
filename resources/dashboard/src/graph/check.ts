@@ -23,7 +23,7 @@ export function withChecked(graph: Graph, answer: GraphCheck): Graph {
 
       return found === undefined
         ? node
-        : { ...node, ports: found.ports, known: found.known, trigger: found.trigger, calls_model: found.calls_model, reads: found.reads, problems: found.problems }
+        : { ...node, ports: found.ports, known: found.known, trigger: found.trigger, calls_model: found.calls_model, reads: found.reads, gives: found.gives, states: found.states, problems: found.problems }
     }),
     edges: graph.edges,
   }

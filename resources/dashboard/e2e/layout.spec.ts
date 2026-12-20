@@ -1029,7 +1029,7 @@ for (const width of [375, 768, 1280, 2560]) {
 
       expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
       const panel = await box(panelOf(page))
-      const controls = panelOf(page).locator('textarea, input, select')
+      const controls = panelOf(page).locator('textarea, input, select, [contenteditable="true"]')
       expect(await controls.count()).toBeGreaterThan(5)
       for (const control of await controls.all()) {
         const at = await box(control)
@@ -1121,7 +1121,7 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
       await expect(panelOf(page).getByText('options › output_config › effort has a field of its own above.', { exact: true })).toBeVisible()
 
       const panel = await box(panelOf(page))
-      for (const control of await panelOf(page).locator('textarea, input, select').all()) {
+      for (const control of await panelOf(page).locator('textarea, input, select, [contenteditable="true"]').all()) {
         const at = await box(control)
         expect(at.x + at.width, 'a control ends inside the panel').toBeLessThanOrEqual(panel.x + panel.width + 0.5)
       }
@@ -1130,7 +1130,8 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
 
       const startRow = page.getByRole('button', { name: 'start Chat trigger' })
       await ((await startRow.isVisible()) ? startRow.click() : page.locator('.vue-flow__node[data-id="start"]').click({ position: { x: 20, y: 40 } }))
-      await expect(panelOf(page).getByText('A trigger has no settings.', { exact: true })).toBeVisible()
+      await expect(panelOf(page).getByLabel('Input', { exact: true })).toBeVisible()
+      await expect(panelOf(page).getByText('A trigger has no settings.', { exact: true })).toHaveCount(0)
       // The button says it is disabled (aria-disabled) yet is pressed all the same, as a hand would.
       await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click({ force: true })
       await expect(panelOf(page).getByText('The id is the same: type another to rename.', { exact: true })).toBeVisible()
@@ -2230,3 +2231,36 @@ test.describe('behind a modal dialog, in a window of 375 by 240 that neither the
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before)
   })
 })
+
+// A trigger's list that holds a list of groups, for one who may edit; nothing is saved.
+for (const width of [375, 768, 1280, 1920, 2560]) {
+  test.describe(`a trigger's list with a list of groups at ${width} px`, () => {
+    test.use({ viewport: { width, height: 1700 }, extraHTTPHeaders: {} })
+
+    // Fails without: a group's own rows held to the panel's width; the inner Name and Type would scroll the page sideways.
+    test('stands inside the panel, under axe, nothing scrolling sideways', async ({ page }) => {
+      await page.goto('/plexus/flows/order-note/versions/1')
+      const row = page.getByRole('button', { name: 'start Manual trigger' })
+      const card = page.locator('.vue-flow__node[data-id="start"]')
+      await expect(row.or(card)).toBeVisible()
+      await ((await row.isVisible()) ? row.click() : card.click({ position: { x: 20, y: 40 } }))
+      await panelOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
+      await panelOf(page).getByRole('group', { name: 'New field', exact: true }).getByLabel('Name', { exact: true }).fill('items')
+      const items = panelOf(page).getByRole('group', { name: 'items', exact: true })
+      await items.getByLabel('Type', { exact: true }).first().selectOption({ label: 'List of groups' })
+      await items.getByRole('button', { name: 'Add a field to items', exact: true }).click()
+      await items.getByRole('group', { name: 'New field', exact: true }).getByLabel('Name', { exact: true }).fill('title')
+      await expect(items.getByRole('group', { name: 'title', exact: true })).toBeVisible()
+
+      const panel = await box(panelOf(page))
+      for (const control of await panelOf(page).locator('textarea, input, select').all()) {
+        const at = await box(control)
+        expect(at.x + at.width, 'a control ends inside the panel').toBeLessThanOrEqual(panel.x + panel.width + 0.5)
+      }
+      expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
+      await scan(page)
+      await items.screenshot({ path: `test-results/layout/trigger-list-${width}.png`, animations: 'disabled' })
+      await page.screenshot({ path: `test-results/layout/trigger-list-page-${width}.png`, animations: 'disabled' })
+    })
+  })
+}

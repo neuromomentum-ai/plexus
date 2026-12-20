@@ -3,8 +3,10 @@
 namespace NeuroMomentum\Plexus\Nodes;
 
 use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Triggers\Conditions;
+use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /** Starts a run at an event of a record an application registered. */
@@ -67,8 +69,32 @@ class RecordTrigger extends Node
         return [
             ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'One of the records your application registered in its code.', 'options' => 'records'],
             ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => 'At least one.', 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
-            ['key' => 'when', 'label' => 'Conditions', 'kind' => 'json', 'help' => 'A list of at most ten, all of which must hold, as [{"field": "status", "equals": "paid"}]. Each names a field and one of changed, equals, not_equals and in. Left empty, every event counts.'],
+            ['key' => 'when', 'label' => 'Conditions', 'kind' => 'conditions', 'help' => 'At most ten, all of which must hold. With none, every event counts.'],
             ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run.'],
+        ];
+    }
+
+    /**
+     * What a firing holds, the record's fields as the application registered them; null where the record is not
+     * registered here.
+     *
+     * @return ?list<array{path: string, type: string, list?: true}>
+     */
+    public function gives(array $config): ?array
+    {
+        $record = $config['record'] ?? null;
+        if (! is_string($record) || ! $this->registry->hasRecord($record)) {
+            return null;
+        }
+        $source = $this->registry->recordSource($record);
+
+        return [
+            ['path' => 'record', 'type' => 'string'],
+            ['path' => 'event', 'type' => 'string'],
+            ['path' => 'key', 'type' => 'string'],
+            ['path' => 'fields', 'type' => 'group'],
+            ...InputFields::rows(RecordSource::typedAll($source->fields, $source->types), 'fields.'),
+            ['path' => 'changed', 'type' => 'string', 'list' => true],
         ];
     }
 

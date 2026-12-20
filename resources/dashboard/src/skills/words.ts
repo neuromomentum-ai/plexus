@@ -136,7 +136,7 @@ export function holderName(version: { number: number; flow: { slug: string; name
 }
 
 /** Names as a sentence joins them, each in the monospaced face. */
-function joinedCode(names: readonly string[]): NotePart[] {
+export function joinedCode(names: readonly string[]): NotePart[] {
   return names.flatMap((name, index): NotePart[] => {
     const joint = index === 0 ? [] : [{ text: index === names.length - 1 ? ' and ' : ', ', code: false }]
 

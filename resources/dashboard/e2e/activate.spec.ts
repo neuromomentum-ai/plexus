@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { storedTextOf, typeInto } from './values'
 
 // Activating a version, from the canvas and from the list of versions, against the demo's seeded flow `releasable`
 // (workbench/database/seeders/DemoSeeder.php): version 1, a chat trigger and an output, is active; version 2, which calls
@@ -283,8 +284,8 @@ test('with an edit not saved, one sentence says to save or discard it, for Evalu
 
   await page.locator('.vue-flow__node[data-id="reply"]').click()
   const text = page.getByRole('complementary').getByLabel('Text', { exact: true })
-  await expect(text).toHaveValue('Hello. How can I help?')
-  await text.fill('Hello. How may I help?')
+  expect(await storedTextOf(text)).toBe('Hello. How can I help?')
+  await typeInto(text, 'Hello. How may I help?')
   await expect(page.getByText('Edited, not saved. Version 1 is active.', { exact: true })).toBeVisible()
   await expect(activateOf(page)).toHaveAttribute('aria-disabled', 'true')
   expect(await describedBy(activateOf(page), page)).toEqual([UNSAVED])
@@ -362,6 +363,54 @@ test('where the read says the trigger would be on at once, version 2\'s dialog s
   await expect(dialogOf(page)).toHaveCount(0)
   expect(sent).toEqual([])
 })
+
+// Fails without: the version's `times_misfit` drawn in the dialog, which describes it; the press is not stopped by it.
+test("where a time of the flow gives what version 2 does not take, version 2's dialog says so and its button stays", async ({ page }) => {
+  const misfit = 'The time morning gives an input that version 2 does not take: order is required. Its runs are refused until the time is changed.'
+  const sent = activationsOf(page)
+  await page.route('**/plexus/api/flows/releasable/versions', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { versions: { number: number; times_misfit?: string[] }[] }
+    for (const version of body.versions) {
+      version.times_misfit = version.number === 2 ? [misfit] : []
+    }
+    await route.fulfill({ response: answer, json: body })
+  })
+  await versionsOpened(page)
+
+  await rowButtonOf(page, 2).click()
+  await expect(dialogOf(page).getByText(misfit, { exact: true })).toBeVisible()
+  expect(await describedBy(dialogOf(page), page)).toEqual([misfit])
+  await expect(dialogOf(page).getByRole('button', { name: 'Activate version 2' })).not.toHaveAttribute('aria-disabled', 'true')
+  await scan(page)
+
+  await page.keyboard.press('Escape')
+  await expect(dialogOf(page)).toHaveCount(0)
+  expect(sent).toEqual([])
+})
+
+// Fails without: the dialog's notes held to its width where a time's sentence is long.
+for (const width of [375, 768, 1280, 1920, 2560]) {
+  test(`at ${width} px version 2's dialog with a time it does not take stands whole in the window`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    const misfit = 'The time morning gives an input that version 2 does not take: order is required; tone must be one of warm, plain. Its runs are refused until the time is changed.'
+    await page.route('**/plexus/api/flows/releasable/versions', async (route) => {
+      const answer = await route.fetch()
+      const body = (await answer.json()) as { versions: { number: number; times_misfit?: string[] }[] }
+      for (const version of body.versions) {
+        version.times_misfit = version.number === 2 ? [misfit] : []
+      }
+      await route.fulfill({ response: answer, json: body })
+    })
+    await versionsOpened(page)
+
+    await rowButtonOf(page, 2).click()
+    await expect(dialogOf(page).getByText(misfit, { exact: true })).toBeVisible()
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/activate/times-misfit-${width}.png`, animations: 'disabled' })
+  })
+}
 
 // Fails without: the `trigger_on` of the version's own answer, which the canvas reads, handed to the dialog.
 test('the dialog from the canvas says so too, by what the version itself answers; Escape changes nothing', async ({ page }) => {

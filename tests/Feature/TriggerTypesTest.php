@@ -80,8 +80,8 @@ class TriggerTypesTest extends TestCase
     {
         $node = $this->app->make(Registry::class)->nodeType($type);
 
-        $this->assertSame([$type, ['out'], true, false, [], [], [], []], [
-            $node->type(), $node->ports([]), $node->trigger(), $node->callsModel(), $node->problems([]), $node->uses([]), $node->bounds(), $node->form(),
+        $this->assertSame([$type, ['out'], true, false, [], [], [], ['input']], [
+            $node->type(), $node->ports([]), $node->trigger(), $node->callsModel(), $node->problems([]), $node->uses([]), $node->bounds(), array_column($node->form(), 'key'),
         ]);
         $outcome = $node->run([], new RunContext(['text' => 'Hi', 'week' => 49]));
         $this->assertSame(['out', ['text' => 'Hi', 'week' => 49]], [$outcome->port, $outcome->output]);

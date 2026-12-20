@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
-import { activateQuestion, documentsParagraph, overruleLines, refusalLines, triggerOnParagraph } from '../versions/activate'
+import { activateQuestion, documentsParagraph, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
 import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
@@ -27,9 +27,11 @@ const overrules = ref<ReturnType<typeof overruleLines>>(null)
 const documents = ref<string | null>(null)
 // Said when activating turns the version's trigger on at once.
 const triggerOn = ref<string | null>(null)
+// Said of each of the flow's times whose input the version does not take: activating is refused nothing for it.
+const timesMisfit = ref<string[]>([])
 
 async function open(
-  version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean; trigger_queue?: string | null },
+  version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean; trigger_queue?: string | null; times_misfit?: string[] },
   flow: string,
   active: number | null,
 ): Promise<void> {
@@ -37,6 +39,7 @@ async function open(
   overrules.value = overruleLines(version.passed_by)
   documents.value = documentsParagraph(version)
   triggerOn.value = triggerOnParagraph(version)
+  timesMisfit.value = timesMisfitLines(version)
   lines.value = []
   await modal.show(() => cancelButton.value)
 }
@@ -67,7 +70,11 @@ async function submit(): Promise<void> {
 }
 
 const describedBy = computed(() => {
-  const named = [...(documents.value !== null ? [`${ids}-documents`] : []), ...(triggerOn.value !== null ? [`${ids}-trigger`] : [])]
+  const named = [
+    ...(documents.value !== null ? [`${ids}-documents`] : []),
+    ...(triggerOn.value !== null ? [`${ids}-trigger`] : []),
+    ...timesMisfit.value.map((_, at) => `${ids}-misfit-${at}`),
+  ]
 
   return shown.value && named.length > 0 ? named.join(' ') : undefined
 })
@@ -90,6 +97,10 @@ defineExpose({ open })
       <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ activateQuestion(target.flow, target.number, target.active) }}</p>
       <p v-if="documents !== null" :id="`${ids}-documents`" class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ documents }}</p>
       <p v-if="triggerOn !== null" :id="`${ids}-trigger`" class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ triggerOn }}</p>
+      <!-- A line more, marked by the red bar, the time and each field in code type. -->
+      <p v-for="(line, at) in timesMisfit" :id="`${ids}-misfit-${at}`" :key="at" class="m-0 min-w-0 border-l-2 border-solid border-fail pl-3 text-ink [overflow-wrap:anywhere]">
+        <template v-for="(part, place) in misfitParts(line, target.number)" :key="place"><code v-if="part.code" class="font-mono text-[13px]">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+      </p>
 
       <div v-if="overrules !== null" class="flex min-w-0 flex-col gap-1">
         <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ overrules.heading }}</p>

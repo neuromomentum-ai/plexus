@@ -20,6 +20,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /** The times of a flow, saved together from the stamp the page read; no other setting and no other row moves. */
@@ -27,6 +28,7 @@ class SchedulesWritingEndpointTest extends TestCase
 {
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
 
     private const STALE = 'The times of this flow have been changed since the page read them: read them again.';
 
@@ -653,5 +655,91 @@ class SchedulesWritingEndpointTest extends TestCase
 
         $this->assertSame('The times have problems.', $answer->json('message'));
         $this->assertSame(['timezone' => ['settings.schedules.0.timezone must be a UTF-8 string of at most 100 characters']], $answer->json('problems.0'));
+    }
+
+    /** The flow `decide` with one time stored, its trigger then given a list of one required whole number, `order`. */
+    private function takingOrder(array $entry): void
+    {
+        $this->scheduled([$entry]);
+        $this->withInput($this->flow, [['name' => 'order', 'type' => 'integer', 'required' => true]]);
+    }
+
+    // Fails without: the check of a time that is new against the newest version's list, in ScheduleWriting::save()
+    public function test_a_time_whose_input_does_not_fit_the_newest_list_is_refused_by_its_field_and_nothing_is_stored(): void
+    {
+        $this->takingOrder($this->entry('morning', input: ['order' => 7]));
+        $before = $this->stored();
+
+        $answer = $this->save(['schedules' => [$this->entry('morning', input: ['order' => 7]), $this->entry('evening', input: ['text' => 'Hi'])], 'stamp' => $this->stamp()])->assertStatus(422);
+
+        $this->assertSame(['message' => 'The times have problems.', 'problems' => [1 => ['input.order' => ['order is required']]]], $answer->json());
+        $this->assertSame($before, $this->stored());
+    }
+
+    // Fails without: the times keep() tells apart as stored, left out of the check; a time whose runs are refused could not be left or switched off
+    public function test_a_stored_time_that_no_longer_fits_is_saved_as_it_is_or_switched_off_and_is_refused_when_switched_on(): void
+    {
+        $morning = $this->entry('morning', input: ['text' => 'Hi']);
+        $this->takingOrder($morning);
+        $evening = $this->entry('evening', input: ['order' => 7]);
+
+        $this->save(['schedules' => [$morning, $evening], 'stamp' => $this->stamp()])->assertOk()->assertJsonMissingPath('warnings');
+        $this->save(['schedules' => [['on' => false] + $morning, $evening], 'stamp' => $this->stamp()])->assertOk();
+
+        $answer = $this->save(['schedules' => [$morning, $evening], 'stamp' => $this->stamp()])->assertStatus(422);
+        $this->assertSame([0 => ['input.order' => ['order is required']]], $answer->json('problems'));
+        $this->assertFalse(Flow::bySlug('decide')->settings['schedules'][0]['on']);
+    }
+
+    // Fails without: the warning of a time that fits the newest version's list and not the active one's
+    public function test_a_time_that_fits_the_newest_version_and_not_the_active_one_is_stored_with_a_warning(): void
+    {
+        $this->takingOrder($this->entry('morning', input: ['order' => 7]));
+        $this->withInput($this->flow, [['name' => 'note', 'type' => 'string']]);
+        $this->flow->update(['active_version_id' => $this->flow->versions()->where('number', 2)->value('id')]);
+        $evening = $this->entry('evening', input: ['text' => 'Hi']);
+
+        $answer = $this->save(['schedules' => [$this->entry('morning', input: ['order' => 7]), $evening], 'stamp' => $this->stamp()])->assertOk();
+
+        $this->assertSame([1 => ["Version 2, which runs now, does not take this: order is required. This time's runs are refused until version 3 is activated."]], $answer->json('warnings'));
+        $this->assertStringContainsString('"warnings":{"1":[', $answer->getContent());
+        $this->assertSameStored($evening, Flow::bySlug('decide')->settings['schedules'][1]);
+    }
+
+    // Fails if a flow whose versions name no field had its times checked: any object is saved, as it was
+    public function test_a_flow_with_no_list_saves_any_object(): void
+    {
+        $this->scheduled([]);
+        $input = ['anything' => 'goes', 'count' => 3];
+
+        $this->save(['schedules' => [$this->entry('morning', input: $input)], 'stamp' => $this->stamp()])->assertOk()->assertJsonMissingPath('warnings');
+
+        $this->assertSameStored($input, Flow::bySlug('decide')->settings['schedules'][0]['input']);
+    }
+
+    // Fails without: each entry's `misfit` in TriggerResource::schedules(), read against the newest version's list
+    public function test_the_read_says_where_a_stored_time_no_longer_fits(): void
+    {
+        $this->takingOrder($this->entry('morning', input: ['text' => 'Hi']));
+        $this->flow->update(['settings' => ['schedules' => [$this->entry('morning', input: ['text' => 'Hi']), $this->entry('evening', input: ['order' => 7])]]]);
+
+        $answer = $this->getJson('/plexus/api/flows/decide')->assertOk();
+
+        $this->assertSame([['order' => ['order is required']], []], array_column($answer->json('trigger.schedules'), 'misfit'));
+        $this->assertStringContainsString('"misfit":{}', $answer->getContent());
+    }
+
+    // Fails without: the active version's list read where the newest version names none, in ScheduleWriting::misfits()
+    public function test_a_time_the_active_list_refuses_is_stored_with_a_warning_where_the_newest_version_names_no_list(): void
+    {
+        $this->takingOrder($this->entry('morning', input: ['order' => 7]));
+        $this->withInput($this->flow, []);
+        $this->flow->update(['active_version_id' => $this->flow->versions()->where('number', 2)->value('id')]);
+        $evening = $this->entry('evening', input: ['text' => 'Hi']);
+
+        $answer = $this->save(['schedules' => [$this->entry('morning', input: ['order' => 7]), $evening], 'stamp' => $this->stamp()])->assertOk();
+
+        $this->assertSame([1 => ["Version 2, which runs now, does not take this: order is required. This time's runs are refused until version 3 is activated."]], $answer->json('warnings'));
+        $this->assertSameStored($evening, Flow::bySlug('decide')->settings['schedules'][1]);
     }
 }

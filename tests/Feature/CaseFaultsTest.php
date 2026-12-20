@@ -108,7 +108,7 @@ class CaseFaultsTest extends TestCase
             [['groups', 'answering', 'threshold'], 'groups.answering.threshold must be a number above 0 and at most 1'],
             [['judge', 'instructions'], 'judge.instructions must be a non-empty string'],
             [['judge', 'timeout'], 'judge.timeout must be a whole number of seconds from 1 to 600'],
-            [['cases', 0, 'turns', 0], 'declining-1: turn 1 must be a non-empty string or an object with a text'],
+            [['cases', 0, 'turns', 0], 'declining-1: turn 1 must be a non-empty string or an object'],
             [['cases', 2, 'checks', 1, 'phrases'], 'answering-1: check 2 (contains_any) phrases must be a non-empty list of strings'],
         ], $faults);
     }
@@ -128,7 +128,7 @@ class CaseFaultsTest extends TestCase
                 'threshold' => ['groups.answering.threshold must be a number above 0 and at most 1'],
             ]],
             'judge' => ['instructions' => ['judge.instructions must be a non-empty string'], 'timeout' => ['judge.timeout must be a whole number of seconds from 1 to 600']],
-            'set' => ['declining-1: turn 1 must be a non-empty string or an object with a text'],
+            'set' => ['declining-1: turn 1 must be a non-empty string or an object'],
             'bad' => ['0' => ['answering-1: bad example 1 passes its checks']],
         ], $grouped);
         $this->assertStringContainsString('"bad":{"0":[', json_encode(CaseSet::grouped($faults, 2)));

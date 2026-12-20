@@ -192,13 +192,13 @@ test('the Evaluation of a flow this application cannot run', async ({ page }) =>
 
 test('Schedules', async ({ page }) => {
   await page.goto('/plexus/schedules')
-  await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+  await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
   await scan(page)
 })
 
 test('Triggers', async ({ page }) => {
   await page.goto('/plexus/triggers')
-  await expect(page.getByText(/^4 triggers: /)).toBeVisible()
+  await expect(page.getByText(/^5 triggers: /)).toBeVisible()
   await scan(page)
 })
 
@@ -409,11 +409,11 @@ test('the canvas of a flow that waits, with the form of its approval open', asyn
   await scan(page)
 })
 
-// Fails without: a name for the group of the fields that may go, and for each tick of the events.
+// Fails without: a name for the group of what a run is given, and for each tick of the events.
 test("the canvas of a flow that starts at a record, with its trigger's form open", async ({ page }) => {
   await page.goto('/plexus/flows/order-follow-up/versions/1')
   await page.locator('.vue-flow__node[data-id="trigger"]').click()
-  await expect(page.getByRole('complementary', { name: 'trigger' }).getByRole('group', { name: 'Fields that may go', exact: true })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'trigger' }).getByRole('group', { name: 'What a run is given', exact: true })).toBeVisible()
   await scan(page)
 })
 
@@ -576,13 +576,13 @@ test.describe('at the width of a phone', () => {
 
   test('Schedules', async ({ page }) => {
     await page.goto('/plexus/schedules')
-    await expect(page.getByText(/^5 times in 4 flows/)).toBeVisible()
+    await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
     await scan(page)
   })
 
   test('Triggers', async ({ page }) => {
     await page.goto('/plexus/triggers')
-    await expect(page.getByText(/^4 triggers: /)).toBeVisible()
+    await expect(page.getByText(/^5 triggers: /)).toBeVisible()
     await scan(page)
   })
 

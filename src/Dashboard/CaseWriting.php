@@ -4,13 +4,14 @@ namespace NeuroMomentum\Plexus\Dashboard;
 
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
 
 /**
  * Changes a flow's case set by one case or by its own fields (runs, groups, judge), and nothing else of the flow. The
- * stamp is compared with `cases_hash` and the changed set checked as `Plexus::cases()` checks one; a transaction then
- * holds the flow's row, compares once more and saves through the model.
+ * stamp is compared with `cases_hash`, the set checked as `Plexus::cases()` checks one and the case written by what
+ * the newest version takes; a transaction then holds the flow's row, compares once more and saves through the model.
  */
 final class CaseWriting
 {
@@ -160,6 +161,10 @@ final class CaseWriting
         if ($read === null) {
             return [422, ['message' => $unsound, 'problems' => CaseSet::grouped(self::ownId($faults, $changed, $index), $index)]];
         }
+        $misfits = $index === null ? [] : self::misfits($row, $read->cases()[$index], $index);
+        if ($misfits !== []) {
+            return [422, ['message' => $unsound, 'problems' => CaseSet::grouped($misfits, $index)]];
+        }
 
         return (new Flow)->getConnection()->transaction(function () use ($flow, $stamp, $changed, $read) {
             $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
@@ -215,6 +220,32 @@ final class CaseWriting
                 ? [['cases', $index, 'id'], "{$id}: the id is used twice"]
                 : $fault;
         }, $faults);
+    }
+
+    /**
+     * Where the turns of the case written, as the set reads it, do not fit what the flow's newest version takes: a
+     * fault a turn, its sentences joined. A stored case that is not written is not asked.
+     *
+     * @return list<array{0: list<int|string>, 1: string}>
+     */
+    private static function misfits(Flow $flow, array $case, int $index): array
+    {
+        // On the write connection, as the flow's row is read: a replica may not hold the version just saved.
+        $newest = InputFields::newest($flow, forSave: true);
+        $fields = $newest === null || ! is_array($newest->graph) ? null : InputFields::of($newest->graph);
+        if ($fields === null) {
+            return [];
+        }
+
+        $faults = [];
+        foreach ($case['turns'] as $turn => $given) {
+            $problems = InputFields::misfits($fields, $given);
+            if ($problems !== []) {
+                $faults[] = [['cases', $index, 'turns', $turn], "{$case['id']}: turn ".($turn + 1)." does not fit the input of version {$newest->number}: ".InputFields::sentences($problems)];
+            }
+        }
+
+        return $faults;
     }
 
     /** The place of the case of exactly this id in the stored set; null when it holds none, or there is no set. */

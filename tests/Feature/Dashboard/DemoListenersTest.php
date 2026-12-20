@@ -153,8 +153,8 @@ class DemoListenersTest extends TestCase
         }
     }
 
-    // Fails without: the four flows of the Triggers page: one off, and the runs of each within the day, the last of one with a cost.
-    public function test_the_triggers_page_lists_four_flows_with_their_last_runs_and_their_day(): void
+    // Fails without: the five flows of the Triggers page: two off, and the runs of each within the day, the last of one with a cost.
+    public function test_the_triggers_page_lists_five_flows_with_their_last_runs_and_their_day(): void
     {
         $read = $this->getJson('/plexus/api/triggers')->assertOk()->json();
 
@@ -164,6 +164,7 @@ class DemoListenersTest extends TestCase
             ['order-follow-up', ['created', 'updated'], 'trial', null, ['started' => 0, 'refused' => 0]],
             ['paid-order-thanks', ['created', 'updated'], 'on', ['done', null, '0.003000'], ['started' => 4, 'refused' => 1]],
             ['paid-thanks', [], 'on', ['refused', 'chain', null], ['started' => 2, 'refused' => 1]],
+            ['thanks-note', [], 'off', null, ['started' => 0, 'refused' => 0]],
         ], array_map(fn (array $flow) => [
             $flow['slug'], $flow['listener']['events'], $flow['listener']['mode'],
             $flow['last'] === null ? null : [$flow['last']['status'], $flow['last']['failure'], $flow['last']['cost_usd']], $flow['day'],

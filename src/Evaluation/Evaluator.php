@@ -9,6 +9,8 @@ use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
+use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
@@ -51,6 +53,7 @@ class Evaluator
      * @throws InvalidGraph when the version's stored graph does not validate, with each problem named
      * @throws \RuntimeException when the version's flow has no case set
      * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
+     * @throws TurnsDoNotFit when a case's turn does not fit the input the version names; no row is written
      */
     public function play(Version $version, ?int $runs = null, ?Closure $progress = null): Evaluation
     {
@@ -69,6 +72,7 @@ class Evaluator
      * @throws InvalidGraph when the version's stored graph does not validate, with each problem named
      * @throws \RuntimeException when the version's flow has no case set
      * @throws InvalidCases when the flow's stored cases do not validate, with each problem named
+     * @throws TurnsDoNotFit when a case's turn does not fit the input the version names; no row is written
      * @throws CheckThrew with $naming, when a check of the stored set, or its validator, throws
      */
     public function open(Version $version, ?int $runs = null, ?string $limit = null, bool $naming = false, ?ReadCases $read = null): Evaluation
@@ -94,6 +98,10 @@ class Evaluator
         $runs ??= $set->runs();
         if ($runs < 1) {
             throw new \InvalidArgumentException('An evaluation plays at least one run.');
+        }
+        $misfits = InputFields::turnsMisfit($version, $set);
+        if ($misfits !== []) {
+            throw new TurnsDoNotFit($version->number, $misfits);
         }
 
         $evaluation = Evaluation::create([

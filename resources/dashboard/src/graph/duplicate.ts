@@ -1,5 +1,6 @@
 import type { GraphEdge, GraphNode } from '../types'
 import type { Graph } from './edit'
+import { rereadNode } from './readers'
 
 /** A counter: `-N` at the end, N a whole number of 2 or more written without a leading 0. */
 const COUNTED = /^(.*)-([2-9]|[1-9][0-9]+)$/
@@ -33,7 +34,8 @@ export const copied = (config: Record<string, unknown>): Record<string, unknown>
 /**
  * The copies of nodes, in order, each non-trigger node under `freeId` of every id taken so far, so no two copies clash. Only
  * connections with both ends copied are copied; what a check found wrong with a node is left out. `pairs` hold each id as
- * given and as copied; `triggers` lists the trigger ids left out.
+ * given and as copied; `triggers` lists the trigger ids left out. A copy that reads a copied node reads it by the id of its
+ * copy.
  */
 export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[], edges: readonly GraphEdge[]): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
   const used = new Set(taken)
@@ -62,9 +64,10 @@ export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[]
     made.push({ ...kept, id: copy, ports: [...found.ports], config: copied(found.config), ...(found.reads === undefined ? {} : { reads: [...found.reads] }) })
   }
 
+  const reread = made.map((copy) => rereadNode(copy, copies).node)
   const following = edges.filter((edge) => copies.has(edge.from) && copies.has(edge.to)).map((edge) => ({ from: copies.get(edge.from)!, port: edge.port, to: copies.get(edge.to)! }))
 
-  return { nodes: made, edges: following, pairs, triggers }
+  return { nodes: reread, edges: following, pairs, triggers }
 }
 
 /**

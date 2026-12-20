@@ -154,6 +154,13 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     tell(words)
   }
 
+  /** Puts `now` on the status line where it still says `was`, no saying counted: a rename's words once the check answers. */
+  function restate(was: string, now: string): void {
+    if (said.value === was) {
+      said.value = now
+    }
+  }
+
   function choose(ids: readonly string[]): void {
     held.value = [...ids]
     tell(choiceWords(chosen.value))
@@ -258,8 +265,11 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     return true
   }
 
-  /** Renames a node, its place and its choice following; answers the sentence when the id is refused, else null. */
-  function rename(from: string, to: string): string | null {
+  /**
+   * Renames a node, its place, its choice and every setting that reads it following; answers the sentence when the id is
+   * refused, else null. The status line says what `words` make of how many settings followed, else what is chosen.
+   */
+  function rename(from: string, to: string, words?: (changed: number) => string): string | null {
     if (!options.mayEdit()) {
       return null
     }
@@ -279,7 +289,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
 
         places.value = Object.fromEntries(Object.entries(places.value).map(([key, at]) => [key === from ? to : key, at]))
         held.value = held.value.map((id) => (id === from ? to : id))
-        settle(choiceWords(chosen.value))
+        settle(words === undefined ? choiceWords(chosen.value) : words(edit.renameChanged()))
       },
     )
 
@@ -562,10 +572,13 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     place,
     choose,
     say,
+    restate,
     seal,
     add,
     remove,
     rename,
+    /** How many settings the last rename rewrote. */
+    renameChanged: edit.renameChanged,
     connect,
     disconnect,
     duplicate,

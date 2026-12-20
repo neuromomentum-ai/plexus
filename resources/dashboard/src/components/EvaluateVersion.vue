@@ -347,7 +347,7 @@ defineExpose({ open, close })
             @input="written"
           />
           <p v-if="fieldProblem !== null" :id="`${ids}-problem`" :key="problemPresses" role="alert" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]"><path d="M7 2.5v5M7 10.5v.5" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ fieldProblem }}</span>
           </p>
           <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">The limit is checked between plays, so an evaluation can pass it by what one play costs.</p>

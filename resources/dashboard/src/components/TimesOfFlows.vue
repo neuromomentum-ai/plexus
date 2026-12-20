@@ -10,8 +10,8 @@ import { TIME } from '../schedules/write'
 import { switchWords } from '../triggerWrite'
 
 // `labels`: what each flow is called, by its slug. `plays`: whether the queue lets the times run, as rowsOf takes it.
-// `said`: whether the sign above says that it does not.
-const props = defineProps<{ rows: Row[]; labels: Map<string, string>; may: boolean; busy?: boolean; plays: boolean; said?: boolean }>()
+// `said`: whether the sign above says that it does not. `notes`: what the last save said of a time, by `{slug}/{name}`.
+const props = defineProps<{ rows: Row[]; labels: Map<string, string>; may: boolean; busy?: boolean; plays: boolean; said?: boolean; notes?: Record<string, string[]> }>()
 const emit = defineEmits<{ edit: [slug: string, name: string]; switch: [slug: string, name: string]; remove: [slug: string, name: string] }>()
 
 const CAPTION = 'Times of every flow, the soonest first'
@@ -48,7 +48,7 @@ const items = computed(() => {
       menu: `Actions for the time ${entry.name}${of}`,
       page: `/flows/${flow.slug}/versions`,
       state: STATE[state],
-      warnings: [rowMissedWords(entry), entry.fault].filter((one) => one !== null),
+      warnings: [rowMissedWords(entry), entry.fault, ...(props.notes?.[id] ?? [])].filter((one) => one !== null),
       next: { words: next.words, ink: TONE[next.tone], whole: next.tone === 'plain' },
       last: entry.last,
       actions:

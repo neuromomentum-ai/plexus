@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { CaseData, CaseSetData } from '../types'
-import { caseBody, checkOptions, firstGroup, formFaults, newCase, newExample, newGroup, newTurn, setBody, setFaults, setCheck, toCase, toForm, toSetForm, toSetPayload, tryBody, turnAsJson, turnAsText } from './form'
+import { recordFields, type StartSource } from '../startFields'
+import type { FormState, ItemsState } from '../runInputForm'
+import { fieldsFrom } from '../components/fields/inputFields'
+import { caseBody, checkOptions, filledTurn, firstGroup, formFaults, newCase, newExample, newGroup, newTurn, setBody, setFaults, setCheck, toCase, toForm, toSetForm, toSetPayload, tryBody, turnEdited, turnFaults, turnUnshown } from './form'
 
 /** A case holding every kind of key the form does not show. */
 const everything = (): CaseData => ({
@@ -178,33 +181,124 @@ describe('toForm and toCase', () => {
   })
 })
 
-describe('a turn as JSON', () => {
-  it('switches to the whole turn as JSON, and sends it as an object', () => {
-    const form = toForm(everything())
-    const turn = turnAsJson(form.turns[1]!)
+/** A chat flow's list as the cases' read gives it: its text first, a whole number that is required, a text of two values. */
+const CHAT = fieldsFrom([
+  { name: 'text', type: 'string', required: true },
+  { name: 'order', type: 'integer', required: true },
+  { name: 'tone', type: 'string', one_of: ['warm', 'plain'] },
+])!
 
-    expect(turn.asJson).toBe(true)
-    expect(JSON.parse(turn.json)).toEqual({ text: 'And PDFs?', lang: 'lt', meta: { a: 1 } })
+/** A list that names no text, as a flow started by hand may. */
+const BY_HAND = fieldsFrom([
+  { name: 'order', type: 'integer', required: true },
+  { name: 'tone', type: 'string', one_of: ['warm', 'plain'] },
+])!
 
-    turn.json = '{"text":"Edited","lang":"en"}'
-    expect(toCase({ ...form, turns: [turn] }).turns).toEqual([{ text: 'Edited', lang: 'en' }])
+const caseOf = (turns: unknown[]): CaseData => ({ id: 'a', group: 'g', turns, checks: [], good: [], bad: [] })
+
+describe('a turn drawn by the fields the newest version names', () => {
+  // Fails without: a turn written by inputFrom() of its fields' state.
+  it("writes the fields' values, and nothing for one left at Not given", () => {
+    const form = toForm(caseOf([{ text: 'Hi' }]), {}, [], CHAT)
+    form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, order: { text: '1042' } })
+
+    expect(form.turns[0]!.state.tone).toEqual({ choice: '' })
+    expect(toCase(form).turns).toEqual([{ text: 'Hi', order: 1042 }])
   })
 
-  it('sends JSON that is no JSON as typed, and says so', () => {
-    const turn = turnAsJson(newTurn())
-    turn.json = '{"text": '
-    const form = { ...newCase(['a']), turns: [turn] }
+  // Fails without: the keys no field names kept in the turn's rest.
+  it('opens a stored turn with the keys no field names in its rest, and writes them back', () => {
+    const form = toForm(caseOf([{ text: 'Hi', order: 1042, more: true }]), {}, [], CHAT)
 
-    expect(toCase(form).turns).toEqual(['{"text": '])
-    expect(formFaults(form)['turns.0']).toEqual(['This is not JSON.'])
+    expect(form.turns[0]!.rest).toEqual({ more: true })
+    expect(toCase(form).turns).toEqual([{ text: 'Hi', order: 1042, more: true }])
   })
 
-  it('switches back to text from JSON that is an object with a text', () => {
-    const turn = turnAsJson(toForm(everything()).turns[1]!)
-    turn.json = '{"text":"Edited","lang":"en"}'
-    const back = turnAsText(turn)
+  // Fails without: a turn of a list with no text written from its fields alone.
+  it('writes no text for a list that names none', () => {
+    const form = newCase(['g'], [], BY_HAND)
+    form.turns[0]!.state = { ...form.turns[0]!.state, order: { text: '7' } }
 
-    expect(back).toMatchObject({ asJson: false, text: 'Edited', object: true, rest: { lang: 'en' } })
+    expect(toCase(form).turns).toEqual([{ order: 7 }])
+  })
+
+  // Fails without: an empty new turn of a list that names no text written as the text '' and refused in the wrong sentence.
+  it('writes an empty new turn of a list that names no text as an object without text', () => {
+    expect(toCase(newCase(['g'], [], BY_HAND)).turns).toEqual([{}])
+  })
+
+  // Fails without: a turn read as a string written back as one while it holds only its text.
+  it('keeps a turn read as a string a string', () => {
+    expect(toCase(toForm(caseOf(['Hi']), {}, [], CHAT)).turns).toEqual(['Hi'])
+    expect(toCase(newCase(['g'], [], CHAT)).turns).toEqual([''])
+  })
+
+  // Fails without: a new turn given a state other than the fields' empty one.
+  it('gives a new turn the empty state of the fields', () => {
+    expect(newTurn(BY_HAND).state).toEqual({ order: { text: '' }, tone: { choice: '' } })
+  })
+})
+
+/** A chat flow's list whose tone is a text of two values and whose note is a text. */
+const TONED = fieldsFrom([
+  { name: 'text', type: 'string', required: true },
+  { name: 'tone', type: 'string', one_of: ['warm', 'plain'] },
+  { name: 'note', type: 'string' },
+])!
+
+describe('a turn whose stored values the newest list no longer takes', () => {
+  // Fails without: a field the person has not touched written back as stored, so that the save's check refuses it.
+  it('writes back untouched what the fields cannot hold: a number in a choice of texts, a number in a text', () => {
+    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }]), {}, [], TONED)
+
+    expect(toCase(form).turns).toEqual([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }])
+  })
+
+  // Fails without: a required choice the turn does not hold shown at its first value, or written while untouched.
+  it('gives a required choice the turn does not hold no value while it is untouched', () => {
+    const fields = fieldsFrom([{ name: 'text', type: 'string', required: true }, { name: 'mood', type: 'string', required: true, one_of: ['a', 'b'] }, { name: 'urgent', type: 'boolean', required: true }])
+    const form = toForm(caseOf([{ text: 'Hi' }]), {}, [], fields)
+
+    expect(form.turns[0]!.state).toMatchObject({ mood: { choice: '' }, urgent: { choice: '' } })
+    form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, text: { text: 'Hello' } })
+    expect(toCase(form).turns).toEqual([{ text: 'Hello' }])
+    expect(newTurn(fields).state).toMatchObject({ mood: { choice: '' }, urgent: { choice: '' } })
+  })
+
+  // Fails without: turnEdited() marking the fields whose state changed as the person's.
+  it('writes a touched field from the form, and the others as stored', () => {
+    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }]), {}, [], TONED)
+    form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, tone: { choice: 'plain' } })
+
+    expect(form.turns[0]!.touched).toEqual(['tone'])
+    expect(toCase(form).turns).toEqual([{ text: 'Hi', tone: 'plain', note: 1042 }])
+  })
+})
+
+describe('a turn as a text box', () => {
+  // Fails without: an empty box written without a text where the turn was read without one.
+  it('writes no text where the turn was read without one and the box is left empty', () => {
+    expect(toCase(toForm(caseOf([{ items: [1] }]))).turns).toEqual([{ items: [1] }])
+    expect(toCase(toForm(caseOf([{ text: 5, ready: true }]))).turns).toEqual([{ text: 5, ready: true }])
+  })
+})
+
+describe('filledTurn', () => {
+  // Fails without: a fill putting the start's text in the box and its other keys in the rest.
+  it('puts the text in the box and the other keys in the rest where no field is named', () => {
+    const turn = filledTurn({ text: 'Three items.', items: [{ title: 'A' }] }, null)
+
+    expect(turn).toMatchObject({ text: 'Three items.', object: true, rest: { items: [{ title: 'A' }] } })
+    expect(toCase({ ...newCase(['g']), turns: [turn] }).turns).toEqual([{ items: [{ title: 'A' }], text: 'Three items.' }])
+  })
+
+  // Fails without: a fill putting the start's input in the fields by stateFrom(), its unnamed keys in the rest.
+  it("puts the named keys in the fields' state and the others in the rest", () => {
+    const turn = filledTurn({ order: 1042, tone: 'warm', channel: 'mail' }, BY_HAND)
+
+    expect(turn.state).toEqual({ order: { text: '1042' }, tone: { choice: 'warm' } })
+    expect(turn.rest).toEqual({ channel: 'mail' })
+    expect(toCase({ ...newCase(['g'], [], BY_HAND), turns: [turn] }).turns).toEqual([{ order: 1042, tone: 'warm', channel: 'mail' }])
   })
 })
 
@@ -335,5 +429,93 @@ describe('firstGroup', () => {
 
   it('keeps a group chosen otherwise', () => {
     expect(firstGroup('declining', 'answering', 'answer')).toBe('declining')
+  })
+})
+
+describe('a turn of a flow that starts at a record', () => {
+  const source: StartSource = { kind: 'record', name: 'orders', named: [{ name: 'id', type: 'integer', list: false }], on: ['updated'] }
+  const fields = recordFields(source.named, source.on)
+  const caught = { record: 'orders', event: 'updated', key: '1042', fields: { id: 1042 }, changed: ['id'] }
+
+  // Fails without: the record's name written into a turn made in the form, where the form never asks for it.
+  it("writes a new turn with the record's name, and a filled one as it was caught", () => {
+    const made = newCase(['g'], [], fields, source)
+    made.turns[0] = turnEdited(made.turns[0]!, { ...made.turns[0]!.state, key: { text: '7' } })
+    const filled = newCase(['g'], [], fields, source)
+    filled.turns[0] = filledTurn(caught, fields)
+
+    expect(toCase(made).turns).toEqual([{ record: 'orders', key: '7', changed: [] }])
+    expect(toCase(filled).turns).toEqual([caught])
+  })
+
+  // Fails without: the other keys' line naming the record's name, which the turn is always given and the form never shows.
+  it("does not name the record's name among the keys the form does not show", () => {
+    expect(turnUnshown(filledTurn({ ...caught, note: 'x' }, fields), fields, source)).toEqual(['note'])
+  })
+})
+
+describe('a turn whose group is touched in one field', () => {
+  // Fails without: untouched judged by path, so a field beside the one edited inside a group is written back as stored.
+  it("writes back as stored the fields of a record's group the person did not touch", () => {
+    const any = (name: string) => ({ name, type: 'any' as const, list: false })
+    const source: StartSource = { kind: 'record', name: 'order', named: [{ name: 'id', type: 'integer', list: false }, any('paid'), any('note'), any('meta')], on: ['updated'] }
+    const fields = recordFields(source.named, source.on)
+    const stored = { record: 'order', event: 'updated', key: '7', fields: { id: 7, paid: true, note: null, meta: { a: 1 } } }
+    const form = toForm(caseOf([stored]), {}, [], fields, source)
+    const state = form.turns[0]!.state
+    const group = state.fields as { group: FormState }
+    form.turns[0] = turnEdited(form.turns[0]!, { ...state, fields: { ...group, group: { ...group.group, id: { text: '8' } } } })
+
+    expect(form.turns[0]!.touched).toEqual(['fields.id'])
+    expect(toCase(form).turns).toEqual([{ ...stored, fields: { id: 8, paid: true, note: null, meta: { a: 1 } } }])
+  })
+
+  // Fails without: an item kept in place written back as stored where the person touched another item's field.
+  it('writes back as stored the items of a list of groups the person did not touch, and the untouched fields of the one edited', () => {
+    const fields = fieldsFrom([{ name: 'items', type: 'group', list: true, fields: [{ name: 'title', type: 'string' }, { name: 'value', type: 'number' }] }])!
+    const stored = { items: [{ title: 'A', value: '5' }, { title: 'B', value: 'x' }] }
+    const form = toForm(caseOf([stored]), {}, [], fields)
+    const items = form.turns[0]!.state.items as ItemsState
+    form.turns[0] = turnEdited(form.turns[0]!, { items: { ...items, items: [items.items[0]!, { ...items.items[1]!, title: { text: 'C' } }] } })
+
+    expect(form.turns[0]!.touched).toEqual(['items.1.title'])
+    expect(toCase(form).turns).toEqual([{ items: [{ title: 'A', value: '5' }, { title: 'C', value: 'x' }] }])
+  })
+})
+
+describe('turnFaults', () => {
+  const fields = fieldsFrom([
+    { name: 'items', type: 'group', list: true, fields: [{ name: 'title', type: 'string', required: true }, { name: 'link', type: 'string', required: true }] },
+    { name: 'ready', type: 'boolean' },
+  ])!
+  const state: FormState = { items: { items: [{ title: { text: 'A' }, link: { text: 'x' } }, { title: { text: 'B' }, link: { text: '' } }] }, ready: { choice: '' } }
+
+  // Fails without: a refused turn's sentence parted by the paths it names, so each stands under the field it names.
+  it('puts each problem of a turn under the field it names, and keeps in the turn the ones that name none it draws', () => {
+    expect(turnFaults(['published: turn 1 does not fit the input of version 7: items.1.link is required; ready must be true or false'], fields, state)).toEqual({
+      problems: { 'items.1.link': ['items.1.link is required'], ready: ['ready must be true or false'] },
+      left: [],
+    })
+    expect(turnFaults(['published: turn 1 does not fit the input of version 7: items.3.link is required; ready must be true or false'], fields, state)).toEqual({
+      problems: { ready: ['ready must be true or false'] },
+      left: ['published: turn 1 does not fit the input of version 7: items.3.link is required'],
+    })
+  })
+
+  // Fails without: a problem kept under its path as an own key, where toString is read from the prototype and __proto__ sets it.
+  it('puts a problem under a field named like a member of every object', () => {
+    const named = fieldsFrom([{ name: 'toString', type: 'string' }, { name: '__proto__', type: 'string' }])!
+    const faults = turnFaults(['a: turn 1 does not fit the input of version 7: toString must be a text; __proto__ must be a text'], named, { toString: { text: '' }, ['__proto__']: { text: '' } })
+
+    expect(JSON.stringify(faults)).toBe('{"problems":{"toString":["toString must be a text"],"__proto__":["__proto__ must be a text"]},"left":[]}')
+  })
+
+  // Fails without: a sentence of another kind, or a turn drawn as a box, cut at a guessed place.
+  it('keeps whole in the turn a sentence of another kind, and every sentence where no field is drawn', () => {
+    expect(turnFaults(['Turns must be a list.'], fields, state)).toEqual({ problems: {}, left: ['Turns must be a list.'] })
+    expect(turnFaults(['a: turn 1 does not fit the input of version 7: ready must be true or false'], [], {})).toEqual({
+      problems: {},
+      left: ['a: turn 1 does not fit the input of version 7: ready must be true or false'],
+    })
   })
 })

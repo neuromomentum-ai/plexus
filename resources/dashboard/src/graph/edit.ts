@@ -253,17 +253,25 @@ export function useEditedGraph(stored: () => Graph | null) {
     }
   }
 
-  /** Renames a node; answers the sentence of what is wrong with the new id (and then nothing changes), else null. */
+  /** How many settings the last rename rewrote; 0 after one refused or to the same id. */
+  let renameChanged = 0
+
+  /**
+   * Renames a node, with every setting that reads it; answers the sentence of what is wrong with the new id (and then
+   * nothing changes), else null.
+   */
   function rename(from: string, to: string): string | null {
     const base = stored()
     const here = base === null ? null : now(base)
     const problem = idProblem(here?.graph ?? { nodes: [], edges: [] }, from, to)
+    renameChanged = 0
 
     if (problem !== null || base === null || here === null) {
       return problem
     }
 
-    const next = renamed(here.graph, from, to)
+    const { graph: next, changed } = renamed(here.graph, from, to)
+    renameChanged = changed
 
     if (next !== here.graph) {
       here.origins.set(to, here.origins.get(from) ?? null)
@@ -351,5 +359,5 @@ export function useEditedGraph(stored: () => Graph | null) {
     held.value = made
   }
 
-  return { graph, isEdited, origin, setConfig, add, remove, removeMany, rename, connect, disconnect, insert, disconnectAll, reset, snapshot, restore }
+  return { graph, isEdited, origin, setConfig, add, remove, removeMany, rename, renameChanged: (): number => renameChanged, connect, disconnect, insert, disconnectAll, reset, snapshot, restore }
 }

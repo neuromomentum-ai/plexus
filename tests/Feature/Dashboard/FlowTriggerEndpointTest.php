@@ -85,23 +85,23 @@ class FlowTriggerEndpointTest extends TestCase
 
         $trigger = $this->trigger();
 
-        $this->assertSame(['kind', 'schedules', 'hooks', 'asleep', 'queue', 'stamp', 'listener'], array_keys($trigger));
+        $this->assertSame(['kind', 'schedules', 'hooks', 'asleep', 'queue', 'stamp', 'takes', 'runs_now', 'listener'], array_keys($trigger));
         $this->assertSame('trigger.schedule', $trigger['kind']);
         $this->assertSame([
             [
                 'name' => 'monday-morning', 'cron' => '0 8 * * 1', 'words' => 'Every Monday at 08:00', 'timezone' => 'Europe/Vilnius', 'on' => true,
                 'last' => ['id' => $last->getKey(), 'status' => 'done', 'failure' => null, 'expired' => false, 'at' => '2026-12-07T08:00:00+02:00', 'cost_usd' => '0.030000', 'called_model' => false],
                 // Each entry carries its input, for a page that saves the whole list.
-                'next' => '2026-12-14T08:00:00+02:00', 'fault' => null, 'input' => ['text' => 'Summarise last week.'], 'missed' => null,
+                'next' => '2026-12-14T08:00:00+02:00', 'fault' => null, 'input' => ['text' => 'Summarise last week.'], 'misfit' => [], 'missed' => null,
             ],
             [
                 'name' => 'month-end', 'cron' => '0 7 1 * *', 'words' => 'On day 1 of every month at 07:00', 'timezone' => 'Europe/Vilnius', 'on' => false,
                 'last' => ['id' => $refused->getKey(), 'status' => 'refused', 'failure' => 'budget', 'expired' => false, 'at' => '2026-12-01T07:00:00+02:00', 'cost_usd' => null, 'called_model' => false],
-                'next' => null, 'fault' => null, 'input' => ['text' => 'Summarise last week.'], 'missed' => null,
+                'next' => null, 'fault' => null, 'input' => ['text' => 'Summarise last week.'], 'misfit' => [], 'missed' => null,
             ],
             [
                 'name' => 'odd', 'cron' => '0 9-17 * * *', 'words' => null, 'timezone' => 'America/New_York', 'on' => true,
-                'last' => null, 'next' => '2026-12-07T09:00:00-05:00', 'fault' => null, 'input' => ['text' => 'Summarise last week.'], 'missed' => null,
+                'last' => null, 'next' => '2026-12-07T09:00:00-05:00', 'fault' => null, 'input' => ['text' => 'Summarise last week.'], 'misfit' => [], 'missed' => null,
             ],
         ], $trigger['schedules']);
         $this->assertSame([[], null], [$trigger['asleep'], $trigger['queue']]);
@@ -732,7 +732,7 @@ class FlowTriggerEndpointTest extends TestCase
         });
         $times = $this->app->make(TriggerResource::class)->times(Flow::bySlug('decide'), true);
 
-        $this->assertSame(['kind', 'schedules', 'asleep', 'stamp'], array_keys($times));
+        $this->assertSame(['kind', 'schedules', 'asleep', 'stamp', 'takes', 'runs_now'], array_keys($times));
         $this->assertSame([$trigger['kind'], $trigger['schedules'], null, $trigger['stamp']], [$times['kind'], json_decode(json_encode($times['schedules']), true), $times['asleep'], $times['stamp']]);
         $this->assertSame([1, 0], [$this->named($sql, 'plexus_flows'), $this->named($sql, 'plexus_hook_tokens')]);
     }

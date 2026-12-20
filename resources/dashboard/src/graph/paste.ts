@@ -2,7 +2,6 @@ import type { GraphEdge, GraphNode } from '../types'
 import type { Clip } from './clipboard'
 import { copiesOf } from './duplicate'
 import type { Graph } from './edit'
-import { nodeRead } from './reads'
 import { cardSize, type Positions } from './shape'
 
 export interface Pasted {
@@ -11,8 +10,6 @@ export interface Pasted {
   /** The id as copied, and the id it has here; the same when it was free. */
   pairs: [string, string][]
   triggers: string[]
-  /** A pasted node that still reads a copied id which the paste renamed. */
-  stale: { node: string; reads: string; now: string }[]
   /** Each pasted node's place from the top-left corner of the pasted, by its id here. */
   places: Positions
   /** The box of the pasted cards, by `cardSize`. */
@@ -21,28 +18,11 @@ export interface Pasted {
 
 /**
  * What a paste of a clip makes in a graph: `copiesOf` over the graph's ids, so a node keeps its id where free and nothing is
- * replaced. Triggers are left out. `stale` says which pasted node still reads a renamed copied id; `places` are re-based
- * to the top-left of the pasted nodes, `size` is the box of their cards.
+ * replaced. Triggers are left out. A pasted node that reads another pasted one reads it by the id that one is given here.
+ * `places` are re-based to the top-left of the pasted nodes, `size` is the box of their cards.
  */
 export function pastedInto(graph: Graph, clip: Clip): Pasted {
   const made = copiesOf(new Set(graph.nodes.map((node) => node.id)), clip.nodes.map(({ at: _at, ...node }) => node), clip.edges)
-  const renamed = new Map(made.pairs.filter(([was, now]) => was !== now))
-  const stale: Pasted['stale'] = []
-
-  for (const node of made.nodes) {
-    const seen = new Set<string>()
-
-    for (const path of node.reads ?? []) {
-      const read = nodeRead(path)
-      const now = read === null ? undefined : renamed.get(read)
-
-      if (read !== null && now !== undefined && !seen.has(read)) {
-        seen.add(read)
-        stale.push({ node: node.id, reads: read, now })
-      }
-    }
-  }
-
   const at = new Map(clip.nodes.map((node) => [node.id, node.at]))
   const where = made.pairs.map(([was, now]) => [now, at.get(was)!] as const)
   const left = Math.min(...where.map(([, place]) => place.x))
@@ -55,7 +35,6 @@ export function pastedInto(graph: Graph, clip: Clip): Pasted {
     edges: made.edges,
     pairs: made.pairs,
     triggers: made.triggers,
-    stale,
     places,
     size: { width: Math.max(0, ...boxes.map(({ place, card }) => place.x + card.width)), height: Math.max(0, ...boxes.map(({ place, card }) => place.y + card.height)) },
   }

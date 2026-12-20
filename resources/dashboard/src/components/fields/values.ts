@@ -28,6 +28,35 @@ export function saysNoSettings(node: GraphNode, form: Field[], stored: Config | 
   return node.trigger === true && form.length === 0 && empty(node.config) && (stored === null || empty(stored))
 }
 
+/**
+ * A stored map of names to texts as rows of a name and its text, in the stored order; null for any other value. An
+ * empty map arrives as an empty list; a stored null is no rows.
+ */
+export function namedTexts(value: unknown): { name: string; text: string }[] | null {
+  if (value === null) {
+    return []
+  }
+
+  if (Array.isArray(value)) {
+    return value.length === 0 ? [] : null
+  }
+
+  if (!isObject(value)) {
+    return null
+  }
+
+  const rows = Object.entries(value).map(([name, text]) => ({ name, text }))
+
+  return rows.every((row) => typeof row.text === 'string') ? (rows as { name: string; text: string }[]) : null
+}
+
+/** The rows as a map of names to texts, a row with no name left out; nothing when no row is left. */
+export function namedMap(rows: { name: string; text: string }[]): Record<string, string> | undefined {
+  const kept = rows.filter((row) => row.name !== '')
+
+  return kept.length === 0 ? undefined : Object.fromEntries(kept.map((row) => [row.name, row.text]))
+}
+
 /** What a text input's text becomes: the key's value, or nothing when the input was emptied. */
 export function textFrom(text: string): string | undefined {
   return text === '' ? undefined : text

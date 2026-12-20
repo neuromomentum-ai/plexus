@@ -13,12 +13,14 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\ThrowsOnALaterRead;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class EvaluateCommandTest extends TestCase
 {
     use RefreshDatabase;
+    use TakesInput;
 
     private Version $version;
 
@@ -481,6 +483,26 @@ class EvaluateCommandTest extends TestCase
         $this->assertSame([], $fake->specs, 'Nothing was called.');
         $this->assertSame('error', $evaluation->fresh()->status);
         $this->assertSame(1, Evaluation::count());
+    }
+
+    // Fails without: plexus:eval asking InputFields::turnsMisfit() before its estimate
+    public function test_the_command_names_the_turns_that_do_not_fit_the_versions_input_and_plays_nothing()
+    {
+        $set = $this->cases(['runs' => 1]);
+        $set['cases'][2]['turns'] = [['text' => 'What do you build?', 'order' => 5]];
+        $this->store($set);
+        $this->version->flow->update(['active_version_id' => $this->version->getKey()]);
+        $this->withInput($this->version->flow, [['name' => 'order', 'type' => 'string']]);
+        $fake = $this->fake();
+
+        $this->artisan('plexus:eval', ['flow' => 'decide', '--yes' => true])
+            ->expectsOutputToContain('1 turn does not fit the input version 2 names, so nothing is played:')
+            ->expectsOutputToContain('answering-1, turn 1: order must be a text')
+            ->doesntExpectOutputToContain('Estimated cost')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $fake->specs, 'Nothing was called.');
+        $this->assertSame(0, Evaluation::count());
     }
 
     // A guard, passing at once: plexus:eval reads the stored set at its start, before the question and any play, and

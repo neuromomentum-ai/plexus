@@ -9,7 +9,8 @@ import type { ScheduleEntry } from '../types'
 
 // The list of a flow's times, as the box draws it awake and asleep: one markup, so the two cannot drift. An asleep time has no
 // "Next:" and no missed line, for nothing starts it.
-const props = defineProps<{ entries: ScheduleEntry[]; may: boolean; busy?: boolean; awake: boolean; queued: boolean }>()
+// `notes`: what the last save said of a time, by its name.
+const props = defineProps<{ entries: ScheduleEntry[]; may: boolean; busy?: boolean; awake: boolean; queued: boolean; notes?: Record<string, string[]> }>()
 defineEmits<{ edit: [name: string]; switch: [name: string]; remove: [name: string] }>()
 
 // A row is keyed by its time's name, unique in a flow, so a time deleted or added above it leaves it as it was. A name that
@@ -80,6 +81,7 @@ const items = computed(() => {
         <span v-else class="text-muted">{{ words.none }}</span>
       </p>
       <p v-if="missed !== null" class="m-0 max-w-[80ch] text-warn-ink">{{ missed }}</p>
+      <p v-for="(note, at) in notes?.[entry.name] ?? []" :key="at" class="m-0 max-w-[80ch] text-warn-ink [overflow-wrap:anywhere]">{{ note }}</p>
       <p v-if="entry.fault !== null" class="m-0 text-warn-ink">{{ entry.fault }}</p>
       <p v-else-if="awake && words.next !== null" class="m-0" :class="words.next === NEVER_WORDS ? 'text-warn-ink' : entry.on ? '' : 'text-muted'">{{ words.next }}</p>
     </li>

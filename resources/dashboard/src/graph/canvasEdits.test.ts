@@ -186,6 +186,47 @@ describe('useCanvasEdits, each command and its undo and redo', () => {
     expect(edits.said.value).toBe('Redone: rename answer to writer.')
   })
 
+  it('rewrites the readers with the node as one edit, holds their count, and one Undo takes back every reading', () => {
+    // Fails without: the count of the last rename held by rename().
+    const { read, edits } = setUp()
+    read.value = { ...stored(), nodes: stored().nodes.map((one) => (one.id === 'answered' ? { ...one, config: { text: '{{ nodes.answer.text }}' } } : one)) }
+
+    expect(edits.rename('answer', 'writer')).toBeNull()
+    expect(edits.renameChanged()).toBe(1)
+    expect(edits.graph.value!.nodes.find((one) => one.id === 'answered')!.config).toEqual({ text: '{{ nodes.writer.text }}' })
+
+    edits.undo()
+
+    expect(edits.graph.value).toBe(read.value)
+  })
+
+  // Fails without: the words given to rename() put on the status line with the count, in the place of the choice's sentence.
+  it('says on the status line what the words given make of the count of settings the rename rewrote', () => {
+    const { read, edits } = setUp()
+    read.value = { ...stored(), nodes: stored().nodes.map((one) => (one.id === 'answered' ? { ...one, config: { text: '{{ nodes.answer.text }}' } } : one)) }
+
+    expect(edits.rename('answer', 'writer', (changed) => `Renamed, ${changed} read it.`)).toBeNull()
+    expect(edits.said.value).toBe('Renamed, 1 read it.')
+  })
+
+  // Fails without: restate() putting its words only where the line still says the earlier ones, with no saying counted.
+  it('restates the line only where it still says what it said', () => {
+    const { edits } = setUp()
+    edits.rename('answer', 'writer', () => 'Renamed from answer.')
+    const times = edits.saidTimes.value
+
+    edits.restate('Renamed from answer.', 'Renamed from answer. 1 case names answer; it is not changed.')
+
+    expect(edits.said.value).toBe('Renamed from answer. 1 case names answer; it is not changed.')
+    expect(edits.saidTimes.value).toBe(times)
+
+    edits.choose(['route'])
+    const chose = edits.said.value
+    edits.restate('Renamed from answer. 1 case names answer; it is not changed.', 'Renamed from answer.')
+
+    expect(edits.said.value).toBe(chose)
+  })
+
   it('answers the sentence of a refused id and changes nothing', () => {
     const { read, edits } = setUp()
 
@@ -1139,7 +1180,6 @@ const pasted = (): Pasted => ({
     ['other_language', 'other_language-2'],
   ],
   triggers: [],
-  stale: [],
   places: { 'lang-2': { x: 0, y: 0 }, 'other_language-2': { x: 150, y: 40 } },
   size: { width: 400, height: 150 },
 })

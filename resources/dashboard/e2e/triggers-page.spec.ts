@@ -160,13 +160,14 @@ test('the list holds the trigger of every flow in the order of their names, with
   await page.goto('/plexus/triggers')
 
   await expect(table(page).getByRole('columnheader')).toHaveText(['Flow', 'Listens to', 'Mode', 'Last run', 'In the last 24 hours', 'Actions'])
-  await expect(rows(page)).toHaveCount(4)
+  await expect(rows(page)).toHaveCount(5)
   for (const [at, [flow, listens, mode, last, day, buttons]] of (
     [
       ['Order archive', 'Record orders: deleted', 'Off', 'No run yet', 'None', ['Watch only', 'Turn on']],
       ['Order follow-up', 'Record orders: created, updated', /^Watching only\s*4,012 runs would have started\s*since 9 Dec 2026, 14:20 UTC$/, 'No run yet', 'None', ['Turn on', 'Turn off']],
       ['Paid order, thanks', /^Record orders: created, updated\s*2 conditions · one run for the events of one record within 30 seconds$/, /^On\s*2 runs wait for their time\.$/, new RegExp(`^Run \\d+\\s*Done\\s*${AT}\\s*0\\.00300 USD$`), '4 started, 1 refused', ['Watch only', 'Turn off']],
       ['Paid, thanks', 'Event order-paid', 'On', new RegExp(`^Run \\d+\\s*Refused\\s*${AT}\\u00a0· the chain of runs reached its depth$`), '2 started, 1 refused', ['Watch only', 'Turn off']],
+      ['Thanks note', 'Event order-paid', 'Off', 'No run yet', 'None', ['Watch only', 'Turn on']],
     ] as const
   ).entries()) {
     const cells = rows(page).nth(at).getByRole('cell')
@@ -177,7 +178,7 @@ test('the list holds the trigger of every flow in the order of their names, with
     await expect(cells.nth(4)).toHaveText(day)
     await expect(rows(page).nth(at).getByRole('button')).toHaveText([...buttons])
   }
-  await expect(page.getByText('4 triggers: 2 on, 1 watching only, 1 off.', { exact: true })).toBeVisible()
+  await expect(page.getByText('5 triggers: 2 on, 1 watching only, 2 off.', { exact: true })).toBeVisible()
   await expect(page.getByText(/^What a trigger listens to is part of a flow's version /)).toBeVisible()
 
   const refused = rowOf(page, 'Paid, thanks').getByRole('link', { name: /^Run \d+$/ })
@@ -291,7 +292,7 @@ for (const [from, to, name] of [
 for (const width of WIDTHS) {
   test(`at ${width} px nothing scrolls sideways or is cut, and the triggers are ${width < TABLE_FROM ? 'cards' : 'a table'}`, async ({ page }) => {
     await open(page, width)
-    await fits(page, width, 4)
+    await fits(page, width, 5)
     await page.screenshot({ path: `test-results/triggers/page-${width}.png`, animations: 'disabled', fullPage: true })
 
     await changed(page, drawing)
@@ -306,7 +307,7 @@ for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
   const two = width >= TWO_FROM
   test(`at ${width} px the cards stand ${two ? 'two beside each other, as high as each other, with the buttons of the table' : 'one under another, with buttons across the card'}`, async ({ page }) => {
     await open(page, width)
-    await expect(cards(page)).toHaveCount(4)
+    await expect(cards(page)).toHaveCount(5)
 
     const drawn = await cards(page).evaluateAll((all) => all.map((card) => {
       const { x, y, width, height, right, bottom } = card.getBoundingClientRect()
@@ -316,7 +317,7 @@ for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
     }))
     const [first, second, third] = drawn as [typeof drawn[0], typeof drawn[0], typeof drawn[0]]
 
-    expect(drawn.map((card) => card.buttons)).toEqual(Array(4).fill(Array(2).fill(two ? 32 : 44)))
+    expect(drawn.map((card) => card.buttons)).toEqual(Array(5).fill(Array(2).fill(two ? 32 : 44)))
     expect(new Set(drawn.map((card) => card.room.toFixed(1))).size).toBe(1)
     if (two) {
       expect([second.y, second.height, third.x]).toEqual([first.y, first.height, first.x])
@@ -453,7 +454,7 @@ for (const width of [375, 1280]) {
     await page.setExtraHTTPHeaders(VIEWER)
     await open(page, width)
 
-    await fits(page, width, 4)
+    await fits(page, width, 5)
     await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
     await expect(page.getByText("A trigger is turned on by someone who may set a flow's times, or with php artisan plexus:settings {flow} --trigger=on.", { exact: true })).toBeVisible()
     await page.screenshot({ path: `test-results/triggers/reader-${width}.png`, animations: 'disabled', fullPage: true })
@@ -461,7 +462,7 @@ for (const width of [375, 1280]) {
   })
 
   for (const [words, change, sentences] of [
-    ['queue', (read: Read) => { read.queue = QUEUE }, [QUEUE, 'A trigger that watches still records. Set a queue connection that a worker plays.', '4 triggers: 2 on, 1 watching only, 1 off.']],
+    ['queue', (read: Read) => { read.queue = QUEUE }, [QUEUE, 'A trigger that watches still records. Set a queue connection that a worker plays.', '5 triggers: 2 on, 1 watching only, 2 off.']],
     ['no-tables', (read: Read) => { Object.assign(read, { migrated: false, flows: [] }) }, ['Triggers need tables that are not in this database yet.', 'Run php artisan migrate. Until then no record and no event starts a flow.']],
     ['nothing', (read: Read) => { Object.assign(read, { flows: [], registered: { records: ['orders', 'products', 'invoices'], events: ['order-paid'] } }) }, ['No flow starts at a record or an event yet.', 'Give a flow a version that starts at a record trigger or an event trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.', 'Your application registers the records orders, products and invoices and the event order-paid.']],
     ['nothing-registered', (read: Read) => { Object.assign(read, { flows: [], registered: { records: [], events: [] } }) }, ['No flow starts at a record or an event yet.', 'Your application registers no record and no event. It names them in its code with Plexus::record() and Plexus::event(); then a flow can start at one.']],
@@ -494,7 +495,7 @@ for (const width of [375, TWO_FROM, TABLE_FROM - 1, TABLE_FROM, BUTTONS_FROM - 1
       })
     })
     await open(page, width)
-    await fits(page, width, 4)
+    await fits(page, width, 5)
     await page.screenshot({ path: `test-results/triggers/long-${width}.png`, animations: 'disabled', fullPage: true })
   })
 }

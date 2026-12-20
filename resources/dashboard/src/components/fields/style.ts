@@ -2,6 +2,8 @@
 export const labelClass = 'text-[13px] font-medium leading-[18px] text-ink'
 export const controlClass = 'h-8 w-full min-w-0 rounded-lg border bg-surface px-2 text-ink'
 export const areaClass = 'block w-full min-w-0 resize-y rounded-lg border bg-surface px-3 py-2 leading-5 text-ink'
+/** A text box that starts one line high, as high as a control, and grows to its text. */
+export const lineAreaClass = 'block w-full min-w-0 resize-none rounded-lg border bg-surface px-3 py-[5px] leading-5 text-ink'
 export const errorClass = 'm-0 flex items-start gap-1.5 text-[13px] leading-[18px] text-fail-ink'
 
 /** The text of a field opened wide: it takes the height the dialog has left and scrolls inside itself, and is not resized by hand. */

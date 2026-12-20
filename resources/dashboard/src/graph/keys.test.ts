@@ -301,6 +301,13 @@ describe('keyTargetOf', () => {
     expect(keyTargetOf(made('<div contenteditable="false"><b id="t"></b></div>')).field).toBe(false)
   })
 
+  it("is a field on a piece's button, which is not editable itself but stands inside an editor", () => {
+    // Fails without: keyTargetOf() looking for an editable ancestor past the piece's own `contenteditable="false"`.
+    const piece = '<div contenteditable="true"><span contenteditable="false"><button id="t"></button></span></div>'
+
+    expect(keyTargetOf(made(piece))).toEqual({ field: true, apart: false })
+  })
+
   it('is apart inside a menu, a menubar, a dialog and an element with the role dialog', () => {
     // Fails without: any of the four selectors of `apart` in keyTargetOf().
     expect(keyTargetOf(made('<div role="menu"><button id="t"></button></div>')).apart).toBe(true)

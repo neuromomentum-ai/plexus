@@ -32,6 +32,7 @@ final class RunNamesTest extends TestCase
         $this->assertSame('queue', RunFailure::QUEUE);
         $this->assertSame('stopped', RunFailure::STOPPED);
         $this->assertSame('chain', RunFailure::CHAIN);
+        $this->assertSame('input', RunFailure::INPUT);
     }
 
     public function test_a_runs_kind_of_start_is_the_word_its_row_holds(): void

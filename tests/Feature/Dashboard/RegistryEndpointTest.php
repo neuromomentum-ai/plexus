@@ -16,6 +16,7 @@ use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -49,9 +50,41 @@ class RegistryEndpointTest extends TestCase
         $registry->event('paid', 'App\\Paid', fn () => []);
 
         $answer = $this->getJson('/plexus/api/registry')->assertOk();
-        $this->assertSame([['name' => 'accounts', 'fields' => ['email']], ['name' => 'orders', 'fields' => ['id', 'total']]], $answer->json('records'));
+        $this->assertSame(['accounts', 'orders'], array_column($answer->json('records'), 'name'));
+        $this->assertSame([['email'], ['id', 'total']], array_column($answer->json('records'), 'fields'));
         $this->assertSame(['paid', 'shipped'], $answer->json('events'));
         $this->assertSame([], $answer->json('sources'));
+    }
+
+    // Fails without: `typed` on each record and `event_details`, each field's type read by RecordSource::typed()
+    public function test_the_registry_gives_each_field_of_a_record_and_of_an_event_its_type(): void
+    {
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('event_details', []);
+
+        $registry = $this->app->make(Registry::class);
+        $registry->record('orders', 'App\\Order', ['tags' => 'number[]', 'note', 'id' => 'integer']);
+        $registry->event('shipped', 'App\\Shipped', fn () => []);
+        $registry->event('paid', 'App\\Paid', fn () => [], holds: ['total' => 'number', 'email', 'lines' => 'string[]']);
+
+        $answer = $this->getJson('/plexus/api/registry')->assertOk();
+        $this->assertSame([[
+            'name' => 'orders',
+            'fields' => ['id', 'note', 'tags'],
+            'typed' => [
+                ['name' => 'id', 'type' => 'integer', 'list' => false],
+                ['name' => 'note', 'type' => 'any', 'list' => false],
+                ['name' => 'tags', 'type' => 'number', 'list' => true],
+            ],
+        ]], $answer->json('records'));
+        $this->assertSame([
+            ['name' => 'paid', 'holds' => [
+                ['name' => 'email', 'type' => 'any', 'list' => false],
+                ['name' => 'lines', 'type' => 'string', 'list' => true],
+                ['name' => 'total', 'type' => 'number', 'list' => false],
+            ]],
+            ['name' => 'shipped', 'holds' => []],
+        ], $answer->json('event_details'));
+        $this->assertSame(['paid', 'shipped'], $answer->json('events'));
     }
 
     public function test_the_registry_lists_the_built_in_node_types_and_what_each_is(): void
@@ -60,12 +93,12 @@ class RegistryEndpointTest extends TestCase
 
         $this->assertSame([true, false], [$nodes['trigger.chat']['trigger'], $nodes['trigger.chat']['calls_model']]);
         foreach (['trigger.schedule', 'trigger.webhook'] as $type) {
-            $this->assertSame([true, false, []], [$nodes[$type]['trigger'], $nodes[$type]['calls_model'], $nodes[$type]['form']], $type);
+            $this->assertSame([true, false, ['input']], [$nodes[$type]['trigger'], $nodes[$type]['calls_model'], array_column($nodes[$type]['form'], 'key')], $type);
         }
         $this->assertSame([false, true], [$nodes['agent']['trigger'], $nodes['agent']['calls_model']]);
         $this->assertSame([false, false], [$nodes['output']['trigger'], $nodes['output']['calls_model']]);
         $this->assertSame('instructions', $nodes['agent']['form'][0]['key']);
-        $this->assertSame([], $nodes['trigger.chat']['form']);
+        $this->assertSame(['input'], array_column($nodes['trigger.chat']['form'], 'key'));
 
         $types = $nodes->keys()->all();
         $sorted = $types;
@@ -167,7 +200,7 @@ class RegistryEndpointTest extends TestCase
     {
         $response = $this->getJson('/plexus/api/registry')->assertOk();
 
-        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events'], array_keys($response->json()));
+        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events', 'event_details'], array_keys($response->json()));
     }
 
     public function test_the_skills_are_the_usable_ones_of_the_library_sorted_and_without_their_instructions(): void
@@ -264,12 +297,21 @@ class RegistryEndpointTest extends TestCase
 
         $this->assertSame(['broken', 'lookup', 'missing', 'not_a_tool', 'send_message'], $response->json('tools'));
         $this->assertSame([
-            ['name' => 'broken', 'description' => null, 'brought_by' => []],
-            ['name' => 'lookup', 'description' => 'Looks a word up.', 'brought_by' => ['plain-words']],
-            ['name' => 'missing', 'description' => null, 'brought_by' => []],
-            ['name' => 'not_a_tool', 'description' => null, 'brought_by' => []],
-            ['name' => 'send_message', 'description' => 'Looks a word up.', 'brought_by' => ['draft-message', 'plain-words']],
+            ['name' => 'broken', 'description' => null, 'brought_by' => [], 'arguments' => null],
+            ['name' => 'lookup', 'description' => 'Looks a word up.', 'brought_by' => ['plain-words'], 'arguments' => [['name' => 'q', 'description' => null]]],
+            ['name' => 'missing', 'description' => null, 'brought_by' => [], 'arguments' => null],
+            ['name' => 'not_a_tool', 'description' => null, 'brought_by' => [], 'arguments' => null],
+            ['name' => 'send_message', 'description' => 'Looks a word up.', 'brought_by' => ['draft-message', 'plain-words'], 'arguments' => [['name' => 'q', 'description' => null]]],
         ], $response->json('tool_details'));
+    }
+
+    // Fails without: ToolDescriptions::read() taking a schema that names no argument as not said.
+    public function test_a_tool_whose_schema_names_no_argument_does_not_say_its_arguments(): void
+    {
+        $this->app->make(Registry::class)->tool('quiet', QuietTool::class);
+
+        $this->getJson('/plexus/api/registry')->assertOk()
+            ->assertJsonPath('tool_details', [['name' => 'quiet', 'description' => 'Looks a word up.', 'brought_by' => [], 'arguments' => null]]);
     }
 
     public function test_a_tool_that_cannot_be_made_or_whose_description_throws_has_none_and_nothing_is_reported(): void
@@ -289,9 +331,9 @@ class RegistryEndpointTest extends TestCase
 
         $this->getJson('/plexus/api/registry')->assertOk()
             ->assertJsonPath('tool_details', [
-                ['name' => 'broken', 'description' => null, 'brought_by' => []],
-                ['name' => 'missing', 'description' => null, 'brought_by' => []],
-                ['name' => 'odd', 'description' => null, 'brought_by' => []],
+                ['name' => 'broken', 'description' => null, 'brought_by' => [], 'arguments' => null],
+                ['name' => 'missing', 'description' => null, 'brought_by' => [], 'arguments' => null],
+                ['name' => 'odd', 'description' => null, 'brought_by' => [], 'arguments' => [['name' => 'q', 'description' => null]]],
             ]);
         Exceptions::assertNothingReported();
     }
@@ -307,7 +349,7 @@ class RegistryEndpointTest extends TestCase
         });
 
         $this->getJson('/plexus/api/registry')->assertOk()
-            ->assertJsonPath('tool_details', [['name' => 'latin', 'description' => 'Looks a caf? up.', 'brought_by' => []]]);
+            ->assertJsonPath('tool_details', [['name' => 'latin', 'description' => 'Looks a caf? up.', 'brought_by' => [], 'arguments' => [['name' => 'q', 'description' => null]]]]);
     }
 
     public function test_the_registry_makes_each_tool_once_a_request_and_again_in_the_next(): void

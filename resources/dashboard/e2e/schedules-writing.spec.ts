@@ -58,8 +58,8 @@ interface Say {
 }
 
 /** The flow's page, its answer about `decide` made one with an active version 4 started at a schedule, and the three times. */
-async function opened(page: Page, options: { viewer?: boolean; run?: boolean } = {}): Promise<Say> {
-  const now: Say = { stamp: STAMP, reads: 0, list: STORED }
+async function opened(page: Page, options: { viewer?: boolean; run?: boolean; list?: Stored[]; takes?: Row; runsNow?: number; misfit?: Record<string, Row> } = {}): Promise<Say> {
+  const now: Say = { stamp: STAMP, reads: 0, list: options.list ?? STORED }
 
   if (options.viewer === true) {
     await page.setExtraHTTPHeaders(VIEWER)
@@ -70,7 +70,9 @@ async function opened(page: Page, options: { viewer?: boolean; run?: boolean } =
       now.reads += 1
       body.trigger = {
         kind: 'trigger.schedule',
-        schedules: now.list.map(SERVED),
+        schedules: now.list.map((entry) => ({ ...SERVED(entry), misfit: options.misfit?.[entry.name] ?? {} })),
+        takes: options.takes ?? null,
+        runs_now: options.runsNow ?? 4,
         hooks: { address: null, off: 'No address answers on this host.', tokens: [] },
         asleep: [],
         queue: null,
@@ -339,26 +341,103 @@ test('a typed expression that is wrong says so under its field, and a week with 
   expect(sent).toHaveLength(0)
 })
 
-test('a JSON input that is no object is refused where it is typed, and nothing is sent', async ({ page }) => {
-  const now = await opened(page)
+test('a stored input that holds more than a text keeps its other keys, the box names them, and no button offers JSON', async ({ page }) => {
+  const kept: Stored = { ...ODD, input: { text: 'Count them.', city: 'Vilnius' } }
+  const now = await opened(page, { list: [MONDAY, MONTH_END, kept] })
   const sent = saved(page, now)
-  const dialog = await adding(page)
+  const dialog = await editing(page, 'odd')
 
-  await nameOf(dialog).fill('with-json')
-  await dialog.getByRole('button', { name: 'Give a JSON object instead' }).click()
-  await inputOf(dialog).fill('[1]')
-  await saveOf(dialog).click()
+  await expect(dialog.getByRole('button', { name: 'Give a JSON object instead' })).toHaveCount(0)
+  await expect(inputOf(dialog)).toHaveValue('Count them.')
+  await expect(inputOf(dialog)).toHaveAccessibleDescription("Sent as the run's text. The run is also given city, which this box does not show.")
 
-  await expect(dialog.getByText('This is not a JSON object.')).toBeVisible()
-  await expect(inputOf(dialog)).toBeFocused()
-  expect(sent).toHaveLength(0)
-
-  await inputOf(dialog).fill('{"city": "Vilnius"}')
+  await inputOf(dialog).fill('Count them all.')
   await saveOf(dialog).click()
   await expect(dialog).toBeHidden()
-  expect(sent).toHaveLength(1)
-  expect((sent[0]!.postDataJSON() as { schedules: Stored[] }).schedules[3]).toEqual({ name: 'with-json', cron: '0 8 * * *', timezone: 'UTC', input: { city: 'Vilnius' }, on: true })
+  expect((sent[0]!.postDataJSON() as { schedules: Stored[] }).schedules[2]).toEqual({ ...kept, input: { text: 'Count them all.', city: 'Vilnius' } })
 })
+
+/** What version 5 of the flow takes: the fields of order-note. */
+const ORDER_NOTE: Row = {
+  version: 5,
+  trigger: 'trigger.schedule',
+  source: null,
+  on: [],
+  named: [],
+  fields: [{ name: 'order', type: 'integer', required: true }, { name: 'tone', type: 'string', one_of: ['warm', 'plain'] }, { name: 'tags', type: 'string', list: true }],
+}
+
+test('a time of a flow whose newest version names fields: its fields, whose list they are, and the stored misfit under its field', async ({ page }) => {
+  const now = await opened(page, { takes: ORDER_NOTE, runsNow: 4, misfit: { 'monday-morning': { order: ['order is required'] } } })
+  const sent = saved(page, now)
+  const dialog = await editing(page, 'monday-morning')
+
+  await expect(dialog.getByText('The fields are those version 5 names, the newest version of the flow. Version 4, the active one, runs this time now.', { exact: true })).toBeVisible()
+  const order = dialog.getByRole('textbox', { name: /^order/ })
+  await expect(order).toHaveAttribute('aria-invalid', 'true')
+  await expect(order).toHaveAccessibleDescription(/order is required/)
+  await expect(dialog.getByRole('combobox', { name: /^tone/ })).toHaveValue('')
+  await expect(dialog.getByText('The run is also given text, which this form does not show.', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Give a JSON object instead' })).toHaveCount(0)
+  await scan(page)
+
+  await order.fill('1042')
+  await expect(order).not.toHaveAttribute('aria-invalid', 'true')
+  await saveOf(dialog).click()
+  await expect(dialog).toBeHidden()
+  expect((sent[0]!.postDataJSON() as { schedules: Stored[] }).schedules[0]!.input).toEqual({ order: 1042, text: "Summarise last week's conversations." })
+})
+
+test('a save whose input the newest version refuses says the sentence under its field', async ({ page }) => {
+  const now = await opened(page, { takes: ORDER_NOTE })
+  const sent = saved(page, now, { status: 422, body: { message: 'The times have problems.', problems: { 3: { 'input.order': ['order is required'] } } } })
+  const dialog = await adding(page)
+
+  await nameOf(dialog).fill('evening')
+  await saveOf(dialog).click()
+  const order = dialog.getByRole('textbox', { name: /^order/ })
+  await expect(order).toHaveAccessibleDescription(/order is required/)
+  await expect(order).toBeFocused()
+  expect(sent).toHaveLength(1)
+})
+
+test('a save that goes through with a warning says it with the save and under its time', async ({ page }) => {
+  const warning = "Version 4, which runs now, does not take this: order is required. This time's runs are refused until version 5 is activated."
+  const now = await opened(page, { takes: ORDER_NOTE, runsNow: 4 })
+  const evening: Stored = { name: 'evening', cron: '0 8 * * *', timezone: 'UTC', input: { order: 7 }, on: true }
+  saved(page, now, { ...SAVED, body: { saved: true, stamp: 'b'.repeat(64), warnings: { 3: [warning] } }, list: [...STORED, evening] })
+  const dialog = await adding(page)
+
+  await nameOf(dialog).fill('evening')
+  await dialog.getByRole('textbox', { name: /^order/ }).fill('7')
+  await saveOf(dialog).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(`evening is saved. ${warning}`, { exact: true })).toBeVisible()
+  await expect(entryOf(page, 'evening')).toContainText(warning)
+  await expect(entryOf(page, 'monday-morning')).not.toContainText(warning)
+})
+
+// Fails without: the form of a time held to its dialog's width, with the sentences of whose list it is and a misfit.
+for (const width of [375, 768, 1280, 1920, 2560]) {
+  test(`at ${width} px the form of a time with fields, and with a stored misfit, stands in its dialog`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1040 })
+    await opened(page, { takes: ORDER_NOTE, runsNow: 4, misfit: { 'monday-morning': { order: ['order is required'] } } })
+
+    let dialog = await adding(page)
+    await expect(dialog.getByRole('textbox', { name: /^order/ })).toBeVisible()
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/schedules-writing/fields-${width}.png`, animations: 'disabled' })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+
+    dialog = await editing(page, 'monday-morning')
+    await expect(dialog.getByText('order is required', { exact: true })).toBeVisible()
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await scan(page)
+    await page.screenshot({ path: `test-results/schedules-writing/misfit-${width}.png`, animations: 'disabled' })
+  })
+}
 
 test('a save the server refuses: a field says its sentence, a list read before another save is read again, and a refusal of the ability stands', async ({ page }) => {
   const now = await opened(page)

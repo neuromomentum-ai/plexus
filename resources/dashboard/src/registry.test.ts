@@ -20,8 +20,8 @@ const registry: Registry = {
     { name: 'plain-words', description: 'Says it plainly.', tools: [] },
   ],
   tool_details: [
-    { name: 'lookup', description: 'Looks a word up.', brought_by: [] },
-    { name: 'search', description: null, brought_by: [] },
+    { name: 'lookup', description: 'Looks a word up.', brought_by: [], arguments: [{ name: 'q', description: null }] },
+    { name: 'search', description: null, brought_by: [], arguments: null },
   ],
 }
 
@@ -114,7 +114,7 @@ describe('optionsOf', () => {
 
   // Fails without: the `records` and `events` cases of namesOf().
   it("offers the registered records' and events' names, and none when the registry sends neither", () => {
-    const registered = { ...registry, records: [{ name: 'orders', fields: ['total'] }, { name: 'users', fields: [] }], events: ['order-paid'] }
+    const registered = { ...registry, records: [{ name: 'orders', fields: ['total'], typed: [{ name: 'total', type: 'any' as const, list: false }] }, { name: 'users', fields: [], typed: [] }], events: ['order-paid'] }
 
     expect(optionsOf(choice('records'), { ...context, registry: registered }).map((o) => o.value)).toEqual(['orders', 'users'])
     expect(optionsOf(choice('events'), { ...context, registry: registered }).map((o) => o.value)).toEqual(['order-paid'])

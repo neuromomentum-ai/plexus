@@ -2,23 +2,34 @@
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { fieldWas, otherSettings, type Graph } from '../graph/edit'
 import { count } from '../format'
-import { knowledgeNamedByAnother, namedByAnother, optionsOf, type OptionContext } from '../registry'
+import { fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, type OptionContext } from '../registry'
 import { basePageOf } from '../knowledge/library'
 import { knowledgeOptionLines, READ_THE_BASE } from '../knowledge/words'
 import { READ_THE_SKILL, skillOptionLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
+import { givenLines, GIVEN, keptFields, type KeptRead } from '../startFields'
 import type { Field, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
 import ChoiceField from './fields/ChoiceField.vue'
 import EffortField from './fields/EffortField.vue'
+import ArgumentsField from './fields/ArgumentsField.vue'
+import CasesField from './fields/CasesField.vue'
+import ConditionsField from './fields/ConditionsField.vue'
+import DataField from './fields/DataField.vue'
+import FieldsField from './fields/FieldsField.vue'
 import JsonField from './fields/JsonField.vue'
 import LongTextField from './fields/LongTextField.vue'
 import NamesField from './fields/NamesField.vue'
 import NumberField from './fields/NumberField.vue'
 import SchemaField from './fields/SchemaField.vue'
 import TextField from './fields/TextField.vue'
+import ValueText from './fields/ValueText.vue'
 import ToggleField from './fields/ToggleField.vue'
+import TakenFields from './TakenFields.vue'
+import { fieldsFrom } from './fields/inputFields'
+import { casesFrom } from '../values/cases'
+import { conditionsFrom } from '../values/conditions'
 import { labelClass } from './fields/style'
-import { inEventOrder, MAY_GO, mayGo, noneRegistered, writesEventsInOrder } from './fields/registered'
+import { inEventOrder, noneRegistered, startSource, writesEventsInOrder } from './fields/registered'
 import {
   changedLine,
   effortChoice,
@@ -28,6 +39,7 @@ import {
   givenOffer,
   heldPath,
   keepIfSame,
+  namedTexts,
   OTHER_KEY,
   refuseOthers,
   saysNoSettings,
@@ -46,6 +58,8 @@ import {
  */
 const props = defineProps<{
   node: GraphNode
+  /** The flow's slug: an event trigger's fields are read from the flow's newest kept start where the registration names none. */
+  slug: string
   form: Field[]
   stored: Graph
   /** The id this node has in the stored graph (a renamed node's fields are compared with it); null for an added node, whose fields are compared with nothing. */
@@ -67,13 +81,49 @@ const emit = defineEmits<{
   change: [config: Record<string, unknown>]
   /** A JSON field's text is not one the config can take: `key` is the field's, or the one of the keys no field covers. */
   invalid: [key: string, invalid: boolean]
+  /** Undo or Redo asked from inside a field. */
+  history: [step: 'undo' | 'redo']
+  /** A field ended a step of its own: nothing typed after joins the change before. */
+  seal: []
 }>()
 
 const ids = useId()
 
 const context = computed<OptionContext>(() => ({ registry: props.registry, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph }))
 const rows = computed(() => fieldRows(props.form))
-const may = computed(() => mayGo(props.node, props.form, props.registry))
+const source = computed(() => startSource(props.node, props.form, props.registry))
+/** What the graph's trigger starts from: the panel's own node where it is one, else the first node that starts runs. */
+const start = computed(() => {
+  const trigger = props.graph.nodes.find((one) => one.trigger === true)
+
+  return source.value ?? (trigger === undefined ? null : startSource(trigger, fieldsOf(props.registry, trigger.type), props.registry))
+})
+/** What the newest kept start of the trigger's event names, read where its registration names none; null while read. */
+const kept = ref<KeptRead | null>(null)
+const keptOf = computed(() => (start.value?.kind === 'event' && start.value.named.length === 0 ? start.value.name : null))
+/** The same fields, for the values a field offers: none while they are read or where they could not be. */
+const keptNames = computed(() => (Array.isArray(kept.value) ? kept.value : []))
+
+watch(
+  keptOf,
+  async (event) => {
+    kept.value = null
+
+    if (event === null) {
+      return
+    }
+
+    const fields = await keptFields(props.slug, event)
+
+    // An answer for an event chosen before this one is not this one's.
+    if (keptOf.value === event) {
+      kept.value = fields
+    }
+  },
+  { immediate: true },
+)
+
+const given = computed(() => (source.value === null ? null : givenLines(source.value, kept.value)))
 const config = computed(() => props.node.config)
 
 const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
@@ -199,8 +249,26 @@ watch(config, () => {
   }
 })
 
+/** What an emptied field goes back to: a stored empty value, never one that rows cannot draw. */
+function emptiedTo(field: Field): { set: boolean; value: unknown } {
+  const was = wasOf(field.key)
+
+  const drawn =
+    field.kind === 'fields'
+      ? fieldsFrom(was.value) !== null
+      : field.kind === 'cases'
+        ? was.value === undefined || casesFrom(was.value) !== null
+        : field.kind === 'conditions'
+          ? was.value === undefined || conditionsFrom(was.value) !== null
+          : field.kind === 'arguments' || field.kind === 'values'
+            ? was.value === undefined || namedTexts(was.value) !== null
+            : true
+
+  return drawn ? was : { set: false, value: undefined }
+}
+
 function set(field: Field, value: unknown): void {
-  const next = withField(config.value, field, writesEventsInOrder(props.node, field) ? inEventOrder(value) : value, wasOf(field.key))
+  const next = withField(config.value, field, writesEventsInOrder(props.node, field) ? inEventOrder(value) : value, emptiedTo(field))
 
   // A skill left unticked is dropped from what is given at once, in the same edit.
   // What is given at once is written in the order of the skills, so two agents set alike are one version.
@@ -269,6 +337,22 @@ const note = 'm-0 text-[13px] leading-[18px]'
       <div :class="row.length === 2 ? row2 : row.length === 3 ? row3 : 'flex min-w-0 flex-col'">
         <div v-for="field in row" :key="field.key" class="flex min-w-0 flex-col gap-1">
           <TextField v-if="field.kind === 'text'" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" @update="set(field, $event)" />
+          <ValueText
+            v-else-if="field.kind === 'long_text' && field.template === true"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :node-id="node.id"
+            :help="helpOf(field)"
+            :changed="slots.get(field)!.line"
+            :graph="graph"
+            :problems="problems"
+            :kept="keptNames"
+            @update="set(field, $event)"
+            @history="emit('history', $event)"
+            @seal="emit('seal')"
+          />
           <LongTextField
             v-else-if="field.kind === 'long_text'"
             :field="field"
@@ -344,6 +428,84 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @invalid="flag(field.key, $event)"
             @choose="views.set(field.key, $event)"
           />
+          <FieldsField
+            v-else-if="field.kind === 'fields'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :node-id="node.id"
+            :help="helpOf(field)"
+            :changed="slots.get(field)!.line"
+            :chat="node.type === 'trigger.chat'"
+            :sentences="problems.filter((problem) => problem.startsWith(`${field.key} `) || problem.startsWith(`${field.key}.`))"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+          />
+          <CasesField
+            v-else-if="field.kind === 'cases'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :node-id="node.id"
+            :help="helpOf(field)"
+            :changed="slots.get(field)!.line"
+            :graph="graph"
+            :problems="problems"
+            :kept="keptNames"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+          />
+          <ArgumentsField
+            v-else-if="field.kind === 'arguments'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :node-id="node.id"
+            :changed="slots.get(field)!.line"
+            :graph="graph"
+            :registry="registry"
+            :problems="problems"
+            :tool="typeof config.tool === 'string' ? config.tool : null"
+            :kept="keptNames"
+            @update="set(field, $event)"
+            @history="emit('history', $event)"
+            @seal="emit('seal')"
+          />
+          <DataField
+            v-else-if="field.kind === 'values'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :node-id="node.id"
+            :help="helpOf(field)"
+            :changed="slots.get(field)!.line"
+            :graph="graph"
+            :problems="problems"
+            :kept="keptNames"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+            @history="emit('history', $event)"
+            @seal="emit('seal')"
+          />
+          <ConditionsField
+            v-else-if="field.kind === 'conditions'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :help="helpOf(field)"
+            :trigger="node.type"
+            :on="Array.isArray(config.on) ? config.on.filter((one): one is string => typeof one === 'string') : []"
+            :source="source"
+            :kept="keptNames"
+            :problems="problems"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+          />
           <JsonField
             v-else
             :field="field"
@@ -356,7 +518,8 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
           />
-          <p v-if="slots.get(field)!.help !== null" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
+          <!-- The input's rows, the cases, the conditions and the data say their help under their label, as the boards draw it; the arguments and a text with values, their own. -->
+          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
             <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code class="font-mono text-[12px] text-ink">{{ slots.get(field)!.none!.code }}</code>.</template>
             <template v-else>{{ field.help }}</template>
           </p>
@@ -376,15 +539,8 @@ const note = 'm-0 text-[13px] leading-[18px]'
       </div>
     </template>
 
-    <!-- What the application's code registered for the chosen name: read, never edited here. -->
-    <div v-if="may !== null" role="group" :aria-labelledby="`${ids}-may`" class="flex min-w-0 flex-col gap-1">
-      <span :id="`${ids}-may`" :class="labelClass">{{ MAY_GO }}</span>
-      <span class="min-w-0 text-[13px] leading-[18px] [overflow-wrap:anywhere]">
-        <template v-if="'fields' in may"><template v-for="(name, i) in may.fields" :key="name">{{ i === 0 ? '' : ', ' }}<code class="font-mono text-[13px]">{{ name }}</code></template></template>
-        <template v-else>{{ may.text }}</template>
-      </span>
-      <p :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">{{ may.help }}</p>
-    </div>
+    <!-- What a run of the chosen record or event is given, as its registration or a kept start names it: read, never edited here. -->
+    <TakenFields v-if="given !== null" :heading="GIVEN.heading" :note="given.note" :lines="given.lines" />
 
     <p v-if="noSettings" :class="[note, 'text-muted']">A trigger has no settings.</p>
     <div v-else class="flex min-w-0 flex-col gap-1">

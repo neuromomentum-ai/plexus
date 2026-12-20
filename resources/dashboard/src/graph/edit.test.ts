@@ -442,6 +442,17 @@ describe('useEditedGraph, the shape of the graph', () => {
     expect(edit.graph.value).toBe(read.value)
   })
 
+  it('holds how many settings the last rename rewrote, and none after a rename refused', () => {
+    // Fails without: the count of renamed() kept by rename().
+    const { edit } = setUp({ nodes: [node('b'), node('c', { text: '{{ nodes.b.text }}', note: '{{ nodes.b.structured.note }}' }, 'output')], edges: [] })
+
+    expect(edit.rename('b', 'x')).toBeNull()
+    expect(edit.renameChanged()).toBe(2)
+    expect(edit.graph.value!.nodes[1]!.config).toEqual({ text: '{{ nodes.x.text }}', note: '{{ nodes.x.structured.note }}' })
+    expect(edit.rename('x', 'c')).toBe('Another node is named c.')
+    expect(edit.renameChanged()).toBe(0)
+  })
+
   it('connects a port, replacing where it led, and disconnects it', () => {
     const { edit } = setUp()
 

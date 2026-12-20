@@ -7,6 +7,8 @@ use NeuroMomentum\Plexus\Engine\Template;
 
 class OutputNode extends Node
 {
+    private const DEFAULT_TEXT = '{{ last.text }}';
+
     public function type(): string
     {
         return 'output';
@@ -51,20 +53,32 @@ class OutputNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The text of the answer, a template that is {{ last.text }} when left empty.'],
-            ['key' => 'data', 'label' => 'Data', 'kind' => 'json', 'help' => 'Extra named values, each a template; the names text, fixed, ended_at and route are the output\'s own and may not be used.'],
+            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The text of the answer, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_TEXT],
+            ['key' => 'data', 'label' => 'Data', 'kind' => 'values', 'help' => 'Extra named values of the answer. The names text, fixed, ended_at and route are the output\'s own and may not be used.'],
         ];
     }
 
     /** The text is a template, {{ last.text }} when absent, and so is each data value. */
     public function reads(array $config): array
     {
-        $paths = self::placeholders($config['text'] ?? null, '{{ last.text }}');
+        $paths = self::placeholders($config['text'] ?? null, self::DEFAULT_TEXT);
         foreach (is_array($config['data'] ?? null) ? $config['data'] : [] as $template) {
             array_push($paths, ...self::placeholders($template));
         }
 
         return $paths;
+    }
+
+    /** The text and whether it is fixed, then each name of the data; a name the output writes itself is named once. */
+    public function gives(array $config): ?array
+    {
+        $data = is_array($config['data'] ?? null) ? array_filter(array_keys($config['data']), 'is_string') : [];
+        $rows = [['path' => 'text', 'type' => 'string'], ['path' => 'fixed', 'type' => 'boolean']];
+        foreach (array_diff($data, ['text', 'fixed']) as $name) {
+            $rows[] = ['path' => $name, 'type' => 'string'];
+        }
+
+        return $rows;
     }
 
     public function run(array $config, RunContext $context): Outcome
@@ -74,7 +88,7 @@ class OutputNode extends Node
             $data[$name] = Template::render($template, $context);
         }
 
-        $template = $config['text'] ?? '{{ last.text }}';
+        $template = $config['text'] ?? self::DEFAULT_TEXT;
         $text = Template::render($template, $context);
 
         // Without a placeholder in the text or in any data value the output is the flow's own words, whatever they

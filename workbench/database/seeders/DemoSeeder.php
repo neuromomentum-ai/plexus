@@ -35,6 +35,7 @@ use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use Workbench\App\DemoCaller;
+use Workbench\App\LookUpTool;
 use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\App\SendMessageTool;
 
@@ -209,6 +210,12 @@ class DemoSeeder extends Seeder
         $this->waited($plexus);
 
         $this->timed($plexus, (new Flow)->getConnection());
+
+        // After `timed`, so that its flows keep their ids; none of these has a run.
+        $this->taking($plexus, (new Flow)->getConnection());
+
+        // Last, so that every flow before it keeps its id; it has no run.
+        $this->rated($plexus);
     }
 
     /**
@@ -367,7 +374,7 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * Four flows for the Schedules page (e2e/schedules-page.spec.ts), seeded last and without a run: a time that was
+     * Four flows for the Schedules page (e2e/schedules-page.spec.ts), seeded late and without a run: a time that was
      * missed, one to come, one off, one asleep, and a flow with a schedule trigger and no time. The scheduler's tick is
      * twelve minutes old, so the page warns: no scheduler runs on the demo.
      */
@@ -396,6 +403,49 @@ class DemoSeeder extends Seeder
         }
 
         Tick::record(Tick::SCHEDULE, now()->subMinutes(12));
+    }
+
+    /**
+     * Three flows for e2e/run-now.spec.ts, seeded after the times and without a run: `order-note`, whose
+     * trigger names an order, a tone and tags, with a time `morning`; `tenders`, whose list holds a group; and `thanks-note`,
+     * off, at the event `order-paid`, which names no fields and which it has never caught.
+     */
+    private function taking(Plexus $plexus, Connection $db): void
+    {
+        $flow = function (string $slug, string $name, array $trigger) use ($plexus): Version {
+            $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
+                'note' => 'Says it is done.',
+                'graph' => ['schema' => 1, 'nodes' => [
+                    ['id' => 'start', 'position' => ['x' => 0, 'y' => 80]] + $trigger,
+                    ['id' => 'done', 'type' => 'output', 'position' => ['x' => 320, 'y' => 80], 'config' => ['text' => 'Done.']],
+                ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'done']]],
+            ]]);
+            $version = Version::findOrFail($version->getKey());
+            $version->activate();
+
+            return $version;
+        };
+
+        $flow('order-note', 'Order note', ['type' => 'trigger.manual', 'config' => ['input' => [
+            ['name' => 'order', 'type' => 'integer', 'required' => true],
+            ['name' => 'tone', 'type' => 'string', 'one_of' => ['warm', 'plain']],
+            ['name' => 'tags', 'type' => 'string', 'list' => true],
+        ]]]);
+        $db->table('plexus_flows')->where('slug', 'order-note')->update(['settings' => json_encode(['schedules' => [
+            ['name' => 'morning', 'cron' => '0 8 * * *', 'timezone' => 'UTC', 'input' => ['order' => 1042, 'tone' => 'warm', 'tags' => ['late', 'fragile']], 'on' => true],
+        ]])]);
+
+        $flow('tenders', 'Tenders', ['type' => 'trigger.manual', 'config' => ['input' => [
+            ['name' => 'notice', 'type' => 'group', 'required' => true, 'fields' => [
+                ['name' => 'title', 'type' => 'string', 'required' => true],
+                ['name' => 'value', 'type' => 'number'],
+                ['name' => 'above_threshold', 'type' => 'boolean'],
+            ]],
+            ['name' => 'documents', 'type' => 'string', 'list' => true],
+        ]]]);
+
+        $noting = $flow('thanks-note', 'Thanks note', ['type' => 'trigger.event', 'config' => ['event' => 'order-paid']]);
+        Mode::set(Flow::findOrFail($noting->flow_id), Trigger::of($noting), Mode::OFF);
     }
 
     /**
@@ -1207,6 +1257,77 @@ class DemoSeeder extends Seeder
                 ],
             ],
         ]]);
+    }
+
+    /**
+     * The flow `rated` (e2e/rows.spec.ts, untouched.spec.ts, shape.spec.ts): a tool of two arguments holding a third,
+     * `extra`; an output with data; a keyed `cases` map comparing the whole number `stars` with "5". One setting reads
+     * `sort`; the flow's one case and its judge name it.
+     */
+    private function rated(Plexus $plexus): void
+    {
+        if (! app(Registry::class)->hasTool('look_up')) {
+            $plexus->tool('look_up', LookUpTool::class);
+        }
+
+        $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'rated', 'name' => 'Rated'], 'version' => [
+            'note' => 'Thanks a reviewer by the stars given.',
+            'graph' => [
+                'schema' => 1,
+                'nodes' => [
+                    ['id' => 'start', 'type' => 'trigger.chat', 'position' => ['x' => 0, 'y' => 120]],
+                    ['id' => 'rate', 'type' => 'agent', 'position' => ['x' => 320, 'y' => 120], 'config' => [
+                        'model' => 'demo-model',
+                        'instructions' => 'Read the review and give its stars, 1 to 5.',
+                        'output' => ['type' => 'object', 'properties' => [
+                            'stars' => ['type' => 'integer'],
+                            'text' => ['type' => 'string'],
+                        ], 'required' => ['stars', 'text']],
+                    ]],
+                    ['id' => 'route', 'type' => 'condition', 'position' => ['x' => 640, 'y' => 120], 'config' => ['cases' => [
+                        'first' => ['port' => 'five', 'path' => 'nodes.rate.structured.stars', 'equals' => '5'],
+                        'later' => ['port' => 'one', 'path' => 'nodes.rate.structured.stars', 'equals' => 1],
+                    ]]],
+                    ['id' => 'sort', 'type' => 'agent', 'position' => ['x' => 960, 'y' => 0], 'config' => [
+                        'model' => 'demo-model',
+                        'instructions' => 'Thank the reviewer in one sentence.',
+                    ]],
+                    ['id' => 'look', 'type' => 'tool', 'position' => ['x' => 960, 'y' => 240], 'config' => [
+                        'tool' => 'look_up',
+                        'arguments' => ['topic' => '{{ input.text }}', 'extra' => 'Kept.'],
+                    ]],
+                    ['id' => 'reply', 'type' => 'output', 'position' => ['x' => 1280, 'y' => 120], 'config' => [
+                        'text' => '{{ nodes.sort.text }}',
+                        'data' => ['stars' => '{{ nodes.rate.structured.stars }}'],
+                    ]],
+                ],
+                'edges' => [
+                    ['from' => 'start', 'port' => 'out', 'to' => 'rate'],
+                    ['from' => 'rate', 'port' => 'out', 'to' => 'route'],
+                    ['from' => 'route', 'port' => 'five', 'to' => 'sort'],
+                    ['from' => 'route', 'port' => 'one', 'to' => 'look'],
+                    ['from' => 'route', 'port' => 'else', 'to' => 'reply'],
+                    ['from' => 'sort', 'port' => 'out', 'to' => 'reply'],
+                    ['from' => 'look', 'port' => 'out', 'to' => 'reply'],
+                ],
+            ],
+        ]]);
+
+        $plexus->cases('rated', [
+            'runs' => 1,
+            'groups' => ['thanking' => ['kind' => 'quality']],
+            'judge' => self::JUDGE + ['asked' => 'nodes.sort.text'],
+            'cases' => [
+                [
+                    'id' => 'thanking-1',
+                    'group' => 'thanking',
+                    'turns' => ['Five stars, the parcel came the next day.'],
+                    'checks' => [['use' => 'left_by', 'node' => 'sort', 'port' => 'out']],
+                    'good' => [['route' => [['node' => 'sort', 'port' => 'out']]]],
+                    'bad' => [['route' => [['node' => 'look', 'port' => 'out']]]],
+                ],
+            ],
+        ]);
     }
 
     /** The prices hold while the demo's flows are played here, and only then: config/plexus.php is not changed. */

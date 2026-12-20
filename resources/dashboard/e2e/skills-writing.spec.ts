@@ -2,8 +2,8 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
 
 // Writing the library of skills: a skill made, opened, edited and deleted in the dashboard, against the demo's seed
-// (workbench/database/seeders/DemoSeeder.php): the file `draft-message`, which brings `send_message` (the one tool the
-// demo registers); a `draft-message` written here that the file hides; `office-hours`, written here; and the file
+// (workbench/database/seeders/DemoSeeder.php): the file `draft-message`, which brings `send_message` (one of the two tools
+// the demo registers); a `draft-message` written here that the file hides; `office-hours`, written here; and the file
 // `price-list`, which cannot be used.
 //
 // It writes the library, which other files read and count: it runs in a project of its own, on a demo and a database of

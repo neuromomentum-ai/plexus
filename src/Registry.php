@@ -234,10 +234,11 @@ class Registry
     }
 
     /**
-     * @param  list<string>  $fields  the fields of the record a flow may be started with; only these are ever read
+     * @param  array<int|string, string>  $fields  the fields of the record a flow may be started with, each a name or a
+     *                                             name => its type; only these are ever read
      * @param  ?string  $version  stands in the hash of a version that uses this record, after the class and fields
      *
-     * @throws InvalidArgumentException when the name or a field does not fit, or no field is given
+     * @throws InvalidArgumentException when the name, a field or a type does not fit, or no field is given
      */
     public function record(string $name, string $class, array $fields, ?string $version = null): void
     {
@@ -245,24 +246,25 @@ class Registry
         if ($fields === []) {
             throw new InvalidArgumentException('A record names at least one field.');
         }
-        foreach ($fields as $field) {
-            if (! is_string($field) || preg_match(RecordSource::FIELD, $field) !== 1) {
-                throw new InvalidArgumentException('A field\'s name is a letter or _ and then letters, digits or _, 64 at most: "'.(is_string($field) ? $field : get_debug_type($field)).'".');
-            }
-        }
+        $this->checkFields($fields);
 
-        $this->recordSources[$name] = new RecordSource($name, $class, $fields, $version);
+        $named = RecordSource::named($fields);
+        $this->recordSources[$name] = new RecordSource($name, $class, array_keys($named), $version, array_filter($named, fn (?string $type) => $type !== null));
     }
 
     /**
      * @param  Closure(object): array<string, mixed>  $fields  the event to the fields a flow may be started with
      * @param  null|Closure(object): (string|int|null)  $subject  the event to what it is gathered by
+     * @param  array<int|string, string>  $holds  the fields $fields answers, each a name or a name => its type
+     *
+     * @throws InvalidArgumentException when the name, or a field or a type of $holds, does not fit
      */
-    public function event(string $name, string $class, Closure $fields, ?string $version = null, ?Closure $subject = null): void
+    public function event(string $name, string $class, Closure $fields, ?string $version = null, ?Closure $subject = null, array $holds = []): void
     {
         $this->checkSourceName($name);
+        $this->checkFields($holds);
 
-        $this->eventSources[$name] = new EventSource($name, $class, $fields, $version, $subject);
+        $this->eventSources[$name] = new EventSource($name, $class, $fields, $version, $subject, RecordSource::named($holds));
     }
 
     public function hasRecord(string $name): bool
@@ -319,6 +321,20 @@ class Registry
     {
         if (preg_match(Settings::SCHEDULE_NAME, $name) !== 1) {
             throw new InvalidArgumentException("A source's name is 1 to 64 of A-Z, a-z, 0-9, _ and -: \"{$name}\".");
+        }
+    }
+
+    /** @param  array<int|string, mixed>  $fields  each a name, or a name => its type */
+    private function checkFields(array $fields): void
+    {
+        foreach ($fields as $key => $value) {
+            $field = is_int($key) ? $value : $key;
+            if (! is_string($field) || preg_match(RecordSource::FIELD, $field) !== 1) {
+                throw new InvalidArgumentException('A field\'s name is a letter or _ and then letters, digits or _, 64 at most: "'.(is_string($field) ? $field : get_debug_type($field)).'".');
+            }
+            if (is_string($key) && (! is_string($value) || preg_match(RecordSource::TYPE, $value) !== 1)) {
+                throw new InvalidArgumentException('A field\'s type is string, number, integer or boolean, with [] after it for a list: "'.(is_string($value) ? $value : get_debug_type($value)).'" for '.$key.'.');
+            }
         }
     }
 

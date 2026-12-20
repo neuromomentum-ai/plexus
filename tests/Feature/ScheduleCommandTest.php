@@ -24,6 +24,7 @@ use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -34,6 +35,7 @@ class ScheduleCommandTest extends TestCase
     use ListeningFlow;
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
     use WithoutChainMigration;
     use WithoutWaitsMigration;
 
@@ -268,6 +270,19 @@ class ScheduleCommandTest extends TestCase
         ], $lines);
         $this->assertSame(0, $code);
         Queue::assertPushed(RunQueued::class, 4);
+    }
+
+    // Fails without: the command reading a refused run of a time whose input does not fit as the entry's failure and exiting 1
+    public function test_a_time_whose_input_does_not_fit_is_stored_refused_and_the_command_exits_0()
+    {
+        Queue::fake();
+        $this->withInput($this->scheduled([$this->entry('monday-morning', input: [])]), [['name' => 'order', 'type' => 'string', 'required' => true]]);
+
+        [$code, $lines] = $this->tick('2026-12-07 06:00:00');
+
+        $run = Run::sole();
+        $this->assertSame([0, ["Stored run {$run->getKey()} of decide as refused (input) for the schedule monday-morning."], 'input'], [$code, $lines, $run->failure]);
+        Queue::assertNothingPushed();
     }
 
     public function test_a_run_the_fences_refuse_is_stored_refused_with_its_reason_and_its_key()

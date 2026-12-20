@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Plexus;
 use Workbench\App\DemoCaller;
 use Workbench\App\DemoOrder;
 use Workbench\App\DemoOrderPaid;
+use Workbench\App\LookUpTool;
 use Workbench\App\SendMessageTool;
 
 /**
@@ -102,6 +103,8 @@ class DemoServiceProvider extends ServiceProvider
         // The tool the demo's skill `draft-message` brings, so that a version may hold the skill. Run only by the
         // demo's Caller for the model `demo-agent`; every other model answers from the spec alone.
         $this->app->make(Plexus::class)->tool('send_message', SendMessageTool::class);
+        // The tool of the flow `rated`, whose two arguments its tool node's panel draws as rows. It is never run.
+        $this->app->make(Plexus::class)->tool('look_up', LookUpTool::class);
 
         self::sources($this->app->make(Plexus::class));
         $this->loadMigrationsFrom(dirname(__DIR__, 2).'/database/migrations');
@@ -117,7 +120,7 @@ class DemoServiceProvider extends ServiceProvider
     /** Names what a flow of the demo may start at. The seeder calls it too, for a test that seeds without this provider. */
     public static function sources(Plexus $plexus): void
     {
-        $plexus->record('orders', DemoOrder::class, fields: ['id', 'status', 'total']);
+        $plexus->record('orders', DemoOrder::class, fields: ['id' => 'integer', 'status' => 'string', 'total']);
         $plexus->event('order-paid', DemoOrderPaid::class, fn (DemoOrderPaid $event) => ['order' => $event->order, 'total' => $event->total], version: '1');
     }
 }

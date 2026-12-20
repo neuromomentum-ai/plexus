@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /** A flow's case set as those who may export or change it read it, and the counts every reader of the flow is given. */
@@ -19,6 +20,7 @@ class CasesReadEndpointTest extends TestCase
 {
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
 
     private const REFUSED = "Reading a flow's cases needs a permission you do not have.";
 
@@ -57,7 +59,7 @@ class CasesReadEndpointTest extends TestCase
 
         $answer = $this->getJson('/plexus/api/flows/decide/cases')->assertOk();
 
-        $this->assertSame(['set', 'stamp', 'problems', 'checks', 'changes', 'can_change', 'active'], array_keys($answer->json()));
+        $this->assertSame(['set', 'stamp', 'problems', 'checks', 'changes', 'can_change', 'active', 'takes', 'runs_now'], array_keys($answer->json()));
         $this->assertSame($flow->cases, $answer->json('set'));
         $this->assertSame($flow->cases_hash, $answer->json('stamp'));
         $this->assertSame([], $answer->json('problems'));
@@ -67,6 +69,20 @@ class CasesReadEndpointTest extends TestCase
         $this->assertSame('code', $answer->json('changes.0.via'));
         $this->assertNull($answer->json('changes.0.hash_before'));
         $this->assertSame($flow->cases_hash, $answer->json('changes.0.hash_after'));
+    }
+
+    // Fails without: `takes` of the newest version and `runs_now` of the active one in CaseResource::of()
+    public function test_the_set_is_read_with_what_the_newest_version_takes_and_which_version_runs_now(): void
+    {
+        $flow = $this->withCases(export: true, change: false);
+        $fields = [['name' => 'order', 'type' => 'integer', 'required' => true]];
+        $this->withInput($flow, $fields);
+        $flow->update(['active_version_id' => $this->version->getKey()]);
+
+        $answer = $this->getJson('/plexus/api/flows/decide/cases')->assertOk();
+
+        $this->assertSame(['version' => 2, 'trigger' => 'trigger.schedule', 'source' => null, 'on' => [], 'named' => [], 'fields' => $fields], $answer->json('takes'));
+        $this->assertSame(1, $answer->json('runs_now'));
     }
 
     public function test_one_whom_caseplexus_allows_reads_it_too_and_may_change_it(): void

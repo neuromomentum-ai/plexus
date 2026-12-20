@@ -18,9 +18,12 @@ use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\ManualTrigger;
+use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\LookupTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -595,6 +598,35 @@ class PortableTest extends TestCase
             'route reads nodes.decide.structured.kind, and the graph has no node decide.',
             'answered reads nodes.decide.structured.text, and the graph has no node decide.',
         ], $notes);
+    }
+
+    // Fails without: Portable's import taking Pieces' gone sentences where it took Graph::unread()'s.
+    public function test_a_file_that_reads_a_key_its_node_does_not_give_is_imported_and_noted()
+    {
+        $file = $this->file();
+        $file['version']['graph']['nodes'][4]['config']['text'] = '{{ nodes.decide.structured.txt }}';
+
+        [$version, , $notes] = $this->portable()->importReport($file);
+
+        $this->assertSame('draft', $version->state);
+        $this->assertSame(['answered reads nodes.decide.structured.txt, and decide gives no structured.txt.'], $notes);
+    }
+
+    // Fails without: the tools' arguments read for the registry Portable is given, not the container's.
+    public function test_a_portable_on_a_registry_of_its_own_judges_a_tools_arguments_by_that_registry()
+    {
+        $own = new Registry;
+        $own->node(new ManualTrigger);
+        $own->node(new ToolNode($own, $this->app));
+        $own->tool('lookup', LookupTool::class);
+        $file = ['plexus' => 1, 'flow' => ['slug' => 'look', 'name' => 'Look'], 'version' => ['graph' => ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'look', 'type' => 'tool', 'config' => ['tool' => 'lookup', 'arguments' => ['q' => 'x', 'extra' => 'y']]],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'look']]], 'knowledge' => []]];
+
+        $notes = (new Portable($own))->importReport($file)[2];
+
+        $this->assertSame(['look lookup takes no argument named extra.'], $notes);
     }
 
     public function test_a_file_whose_readings_all_resolve_reports_no_notes_and_import_answers_the_version_alone()

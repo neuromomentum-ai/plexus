@@ -15,6 +15,8 @@ class AgentNode extends Node
 {
     use CallsTheModel;
 
+    private const DEFAULT_PROMPT = '{{ input.text }}';
+
     public function __construct(private readonly Registry $registry, private readonly Caller|\Closure $caller) {}
 
     public function type(): string
@@ -252,7 +254,7 @@ class AgentNode extends Node
     {
         return [
             ['key' => 'instructions', 'label' => 'Instructions', 'kind' => 'long_text', 'help' => 'The system instructions the model is given, to which the documents of the knowledge are appended. Required.'],
-            ['key' => 'prompt', 'label' => 'Prompt', 'kind' => 'long_text', 'help' => 'The message the model is asked, a template that is {{ input.text }} when left empty.'],
+            ['key' => 'prompt', 'label' => 'Prompt', 'kind' => 'long_text', 'help' => 'The message the model is asked, a template that is {{ input.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_PROMPT],
             ...ModelFields::form(),
             ['key' => 'knowledge', 'label' => 'Knowledge', 'kind' => 'names', 'help' => 'Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library\'s others. A base of the library is copied into the version when it is saved, and left out again when no node names it.', 'options' => 'knowledge'],
             ['key' => 'tools', 'label' => 'Tools', 'kind' => 'names', 'help' => 'Names of registered tools the model may call.', 'options' => 'tools'],
@@ -268,7 +270,46 @@ class AgentNode extends Node
     /** Only the prompt is a template (the instructions are sent as they are); it is {{ input.text }} when absent. */
     public function reads(array $config): array
     {
-        return self::placeholders($config['prompt'] ?? null, '{{ input.text }}');
+        return self::placeholders($config['prompt'] ?? null, self::DEFAULT_PROMPT);
+    }
+
+    /** The reply, and under `structured` each property of the structured answer in the order a run asks for them. */
+    public function gives(array $config): ?array
+    {
+        $output = $config['output'] ?? null;
+        $structured = [];
+        if (is_array($output) && ($output['type'] ?? null) === 'object' && is_array($output['properties'] ?? null)) {
+            foreach (FlowAgent::properties($output) as $name => [$definition]) {
+                $structured[] = ['path' => "structured.{$name}", ...self::typeOf($definition)];
+            }
+        }
+
+        return [
+            ['path' => 'text', 'type' => 'string'],
+            ['path' => 'finish', 'type' => 'string'],
+            ['path' => 'structured', 'type' => 'group'],
+            ...$structured,
+            ['path' => 'tool_calls', 'type' => 'any'],
+            ['path' => 'turns', 'type' => 'integer'],
+        ];
+    }
+
+    /**
+     * A property's type as a row of gives() names it: a text, a number, an integer or a yes or no, a list of one of
+     * them, or any for every other schema.
+     *
+     * @return array{type: string, list?: true}
+     */
+    private static function typeOf(mixed $definition): array
+    {
+        $scalars = ['string', 'number', 'integer', 'boolean'];
+        $type = is_array($definition) ? ($definition['type'] ?? null) : null;
+        if (in_array($type, $scalars, true)) {
+            return ['type' => $type];
+        }
+        $item = $type === 'array' && is_array($definition['items'] ?? null) ? ($definition['items']['type'] ?? null) : null;
+
+        return in_array($item, $scalars, true) ? ['type' => $item, 'list' => true] : ['type' => 'any'];
     }
 
     public function run(array $config, RunContext $context): Outcome
@@ -297,7 +338,7 @@ class AgentNode extends Node
             $messages[] = ['role' => 'assistant', 'text' => (string) $feedback['reply']] + ($loaded === [] ? [] : ['loaded' => $loaded]);
             $prompt = "That reply was not accepted: {$feedback['reason']} Write the reply again.";
         } else {
-            $prompt = Template::render($config['prompt'] ?? '{{ input.text }}', $context);
+            $prompt = Template::render($config['prompt'] ?? self::DEFAULT_PROMPT, $context);
             if ($context->nodeId !== null) {
                 $context->set($asked, $prompt);
                 $context->forget($carried);

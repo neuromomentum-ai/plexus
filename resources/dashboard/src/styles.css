@@ -387,3 +387,93 @@ a.primary-action:hover {
     0 0 0 7.5px var(--color-end-halo);
   pointer-events: none;
 }
+
+/* A text with values (ValueText.vue): its editor drawn as the form's text box, `--rows` lines high at the least, and
+   each value of the run as one piece in its state. Outside a layer, so that it outranks the theme the editor injects. */
+.value-text .cm-editor {
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.value-text.is-refused .cm-editor {
+  border-color: var(--color-fail);
+}
+
+.value-text .cm-editor.cm-focused {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+.value-text .cm-scroller {
+  font-family: var(--font-sans);
+  line-height: 20px;
+}
+
+/* The least height stands on the words and not on the box around them, so that a press under the last line lands in them. */
+.value-text .cm-content {
+  min-height: calc(var(--rows, 4) * 20px + 16px);
+  padding: 8px 12px;
+}
+
+.value-text .cm-line {
+  padding: 0;
+}
+
+/* In the wide view the editor takes the height the dialog leaves and scrolls inside itself. */
+.value-text-tall .cm-editor {
+  height: 100%;
+}
+
+.value-text-tall .cm-scroller {
+  overflow: auto;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.value-text-tall .cm-content {
+  min-height: 100%;
+}
+
+.cm-piece {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  margin: 0 1px;
+  padding: 0 4px 0 6px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 4px;
+  background: var(--color-badge);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  vertical-align: baseline;
+}
+
+.cm-piece > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cm-piece-unsaid {
+  border-style: dashed;
+}
+
+.cm-piece-gone {
+  border-color: var(--color-fail);
+  background: var(--color-fail-tint);
+  color: var(--color-fail-ink);
+}
+
+.cm-piece-remove {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

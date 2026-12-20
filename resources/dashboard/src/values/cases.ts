@@ -1,0 +1,151 @@
+/** A condition's cases as rows, read from and written to the shape the node stores: pure, so each is tested alone. */
+
+/** How a case compares: `exists` is "is there", `missing` is "is not there", both stored under `exists`. */
+export type Compare = 'equals' | 'in' | 'matches' | 'exists' | 'missing'
+export type Kind = 'string' | 'number' | 'boolean'
+export type Compared = string | number | boolean
+
+/**
+ * A case as a row: the value of each way of comparing, and `more`, the stored keys the row does not show. `none`, read
+ * for "is" alone, holds that "is" holds no value: such a row, and one that is one of no value, is stored with no way
+ * of comparing.
+ */
+export interface CaseRow {
+  port: string
+  path: string
+  compare: Compare
+  value: Compared
+  values: Compared[]
+  pattern: string
+  more: Record<string, unknown>
+  none?: boolean
+}
+
+/** The ways of comparing, in the order the choice offers them. */
+export const COMPARES: readonly Compare[] = ['equals', 'in', 'matches', 'exists', 'missing']
+
+const OPERATORS = ['equals', 'in', 'matches', 'exists']
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isCompared = (value: unknown): value is Compared => typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+
+function caseFrom(stored: unknown): CaseRow | null {
+  if (!isObject(stored) || typeof stored.port !== 'string' || typeof stored.path !== 'string') {
+    return null
+  }
+
+  const given = OPERATORS.filter((operator) => Object.prototype.hasOwnProperty.call(stored, operator))
+
+  if (given.length === 0) {
+    const more = Object.fromEntries(Object.entries(stored).filter(([key]) => key !== 'port' && key !== 'path'))
+
+    return { port: stored.port, path: stored.path, compare: 'equals', value: '', values: [], pattern: '', more, none: true }
+  }
+
+  if (given.length !== 1) {
+    return null
+  }
+
+  const operator = given[0]!
+  const held = stored[operator]
+  const more = Object.fromEntries(Object.entries(stored).filter(([key]) => key !== 'port' && key !== 'path' && key !== operator))
+  const row: CaseRow = { port: stored.port, path: stored.path, compare: 'equals', value: '', values: [], pattern: '', more }
+
+  if (operator === 'equals') {
+    return isCompared(held) ? { ...row, value: held } : null
+  }
+
+  if (operator === 'in') {
+    return Array.isArray(held) && held.every(isCompared) ? { ...row, compare: 'in', values: [...held] } : null
+  }
+
+  if (operator === 'matches') {
+    return typeof held === 'string' ? { ...row, compare: 'matches', pattern: held } : null
+  }
+
+  return typeof held === 'boolean' ? { ...row, compare: held ? 'exists' : 'missing' } : null
+}
+
+/**
+ * The rows of a stored `cases`, a list or a keyed map in its order; null where rows cannot write it back unchanged,
+ * a map with a key of digits alone among them, which JavaScript orders otherwise than the node reads it.
+ */
+export function casesFrom(stored: unknown): CaseRow[] | null {
+  if (!Array.isArray(stored) && !isObject(stored)) {
+    return null
+  }
+
+  if (isObject(stored) && Object.keys(stored).some((key) => /^\d+$/.test(key))) {
+    return null
+  }
+
+  const rows = Object.values(stored).map(caseFrom)
+
+  return rows.every((row) => row !== null) ? (rows as CaseRow[]) : null
+}
+
+/**
+ * Each case as the node stores it: `port`, `path`, its one operator, none for a row of no value, then the keys the row
+ * does not show.
+ */
+export function casesToStore(rows: readonly CaseRow[]): Record<string, unknown>[] {
+  return rows.map((row) => {
+    const operator = {
+      equals: { equals: row.value },
+      in: { in: [...row.values] },
+      matches: { matches: row.pattern },
+      exists: { exists: true },
+      missing: { exists: false },
+    }[row.compare]
+
+    const valueless = (row.compare === 'equals' && row.none === true) || (row.compare === 'in' && row.values.length === 0)
+
+    return { port: row.port, path: row.path, ...(valueless ? {} : operator), ...row.more }
+  })
+}
+
+export function kindOf(value: unknown): Kind | null {
+  return isCompared(value) ? (typeof value as Kind) : null
+}
+
+type Typed = { type: string; list?: boolean } | null
+
+/** The kind a known type fixes; null where the person chooses it: for any type, one not said, a group, a list. */
+export function kindFor(given: Typed): Kind | null {
+  if (given === null || given.list === true) {
+    return null
+  }
+
+  return ({ string: 'string', number: 'number', integer: 'number', boolean: 'boolean' } as Record<string, Kind>)[given.type] ?? null
+}
+
+/** The ways a new case may compare a value of the type: a group or a list is there or not, and equals nothing else. */
+export function comparesFor(given: Typed): Compare[] {
+  return given !== null && (given.list === true || given.type === 'group') ? ['exists', 'missing'] : [...COMPARES]
+}
+
+/** Whether a value of the type is never `===` to the value: one of another kind, or a fraction where it is whole. */
+export function neverEqual(given: Typed, value: Compared): boolean {
+  if (given === null || given.type === 'any') {
+    return false
+  }
+
+  return kindFor(given) !== kindOf(value) || (given.type === 'integer' && !Number.isInteger(value))
+}
+
+/** A number as JSON writes one, so a text such as `0x10`, ` 5` or `Infinity` is none. */
+const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
+
+/** A typed text in a kind: a number's text as the number, "Yes" and "No" as a yes or no; null for what is none. */
+export function read(text: string, kind: Kind): Compared | null {
+  if (kind === 'string') {
+    return text
+  }
+
+  if (kind === 'boolean') {
+    return text === 'Yes' ? true : text === 'No' ? false : null
+  }
+
+  return NUMBER.test(text) && Number.isFinite(Number(text)) ? Number(text) : null
+}

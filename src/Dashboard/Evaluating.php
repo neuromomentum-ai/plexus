@@ -13,6 +13,8 @@ use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
+use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
 use NeuroMomentum\Plexus\Models\Evaluation;
@@ -58,7 +60,7 @@ final class Evaluating
     private function readVersion(Version $version): array
     {
         $flow = $version->flow()->firstOrFail();
-        $read = $this->read($version, $flow);
+        $read = $this->read($version, $flow, false);
         $set = $read['cases']?->set;
         $refusal = $read['refusal'] ?? $this->playing($version->getKey());
 
@@ -79,7 +81,7 @@ final class Evaluating
     {
         $version = $evaluation->version()->firstOrFail();
         $flow = $version->flow()->firstOrFail();
-        $read = $this->read($version, $flow);
+        $read = $this->read($version, $flow, true);
         $set = $read['cases']?->set;
         $refusal = $read['refusal'] ?? $this->playing($version->getKey(), $evaluation->getKey()) ?? $this->unreplayable($evaluation);
 
@@ -356,11 +358,12 @@ final class Evaluating
     /**
      * The flow's case set and the first refusal a start and a replay share: the host's own reason, a month's ceiling
      * that cannot be read, a graph this application cannot run, changed components, no cases, cases that do not
-     * validate, models with no price. Nothing is thrown: what cannot be read is the refusal.
+     * validate, models with no price. Nothing is thrown: what cannot be read is the refusal. A start's read also
+     * refuses turns that do not fit the version's input; a replay's does not, as a replay is not checked again.
      *
      * @return array{cases: ?ReadCases, refusal: ?array<string, mixed>, unpriced: list<string>}
      */
-    private function read(Version $version, Flow $flow): array
+    private function read(Version $version, Flow $flow, bool $replay): array
     {
         [$set, $problems] = $flow->caseSetOrProblems($this->registry);
         $unreadable = $problems === null ? null : new InvalidCases($problems);
@@ -377,6 +380,7 @@ final class Evaluating
 
         $why = $this->registry->whyUnableToEvaluate();
         $ceiling = Spending::ceilingProblem();
+        $misfits = $set === null || $replay ? [] : InputFields::turnsMisfit($version, $set);
 
         $refusal = match (true) {
             $why !== null => ['refusal' => $why],
@@ -388,6 +392,7 @@ final class Evaluating
             $changed => ['refusal' => ComponentsChanged::SENTENCE],
             $set === null && $unreadable === null => ['refusal' => "The flow {$flow->slug} has no cases to play."],
             $unreadable !== null => ['refusal' => InvalidCases::unreadable($flow->slug), 'problems' => $unreadable->problems()],
+            $misfits !== [] => ['refusal' => TurnsDoNotFit::sentence(count($misfits), $version->number), 'problems' => $misfits],
             $unpriced !== [] => ['refusal' => 'Give these models a price on the Settings page or in config/plexus.php first.'],
             default => null,
         };

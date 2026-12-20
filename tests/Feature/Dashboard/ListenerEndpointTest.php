@@ -1002,7 +1002,8 @@ class ListenerEndpointTest extends TestCase
 
         $this->assertNull($this->app->make(TriggerResource::class)->of($flow)['listener']);
 
-        $this->assertSame([['plexus_versions', 'plexus_hook_tokens'], 0], [$sent, $asked]);
+        // The active version, the newest one and the tokens: the listener asks nothing of its own.
+        $this->assertSame([['plexus_versions', 'plexus_versions', 'plexus_hook_tokens'], 0], [$sent, $asked]);
     }
 
     /** How many statements the read of the flow's trigger sends once its active version is there. */

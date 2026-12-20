@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -90,9 +91,43 @@ class GraphCheckEndpointTest extends TestCase
         $this->assertTrue($nodes['route']['known']);
         $this->assertCount(4, $response->json('graph.edges'));
         foreach ($response->json('graph.nodes') as $node) {
-            $this->assertSame(['id', 'type', 'known', 'trigger', 'calls_model', 'ports', 'reads', 'config', 'problems'], array_keys($node));
+            $this->assertSame(['id', 'type', 'known', 'trigger', 'calls_model', 'ports', 'reads', 'gives', 'states', 'config', 'problems'], array_keys($node));
         }
         $this->assertSame(['nodes.decide.structured.kind'], $nodes['route']['reads'], 'What the node reads from the run, as it is sent.');
+        $this->assertSame(['nodes.decide.structured.kind' => 'known'], $nodes['route']['states']);
+        $this->assertSame($this->app->make(Registry::class)->nodeType('output')->gives($nodes['answered']['config']), $nodes['answered']['gives']);
+    }
+
+    // Fails without: answer() giving the cases of the version edited from as cases_name and their judge's path as cases_judge
+    public function test_the_answer_says_how_many_cases_name_each_node_and_the_path_their_judge_is_shown(): void
+    {
+        $this->open();
+        $version = $this->version();
+        $from = ['from' => $version->getKey()];
+
+        $none = $this->checkGraph($this->graphOf(), $from)->assertOk();
+        $this->storeCases(['asked' => 'nodes.decide.structured.text']);
+        $named = $this->checkGraph($this->graphOf(), $from)->assertOk();
+        $without = $this->checkGraph($this->graphOf())->assertOk();
+        $this->storeCases([]);
+        $unasked = $this->checkGraph($this->graphOf(), $from)->assertOk();
+
+        $this->assertStringContainsString('"cases_name":{},"cases_judge":null', $none->getContent(), 'A flow with no cases names no node, in an object.');
+        $this->assertSame(['answered' => 4, 'declined' => 3], $named->json('cases_name'));
+        $this->assertSame('nodes.decide.structured.text', $named->json('cases_judge'));
+        $this->assertStringContainsString('"cases_name":{},"cases_judge":null', $without->getContent(), 'Without from no cases are read.');
+        $this->assertSame([['answered' => 4, 'declined' => 3], null], [$unasked->json('cases_name'), $unasked->json('cases_judge')]);
+    }
+
+    // Fails without: GraphResource::of() states sent as an object even where a node reads nothing
+    public function test_a_node_that_reads_nothing_has_its_states_as_an_object(): void
+    {
+        $this->open();
+
+        $response = $this->checkGraph($this->graphOf())->assertOk();
+
+        $start = collect(json_decode($response->getContent())->graph->nodes)->firstWhere('id', 'start');
+        $this->assertEquals(new \stdClass, $start->states);
     }
 
     #[DataProvider('newTriggers')]
@@ -303,6 +338,32 @@ class GraphCheckEndpointTest extends TestCase
         $this->assertSame([], $nodes['declined']['problems']);
     }
 
+    /** @return array<string, array{0: mixed, 1: string}> a trigger's input that cannot be read, and its sentence */
+    public static function unreadableLists(): array
+    {
+        return [
+            'a field of no type' => [[['name' => 'a', 'type' => 'x']], 'input.a has no type'],
+            'a text' => ['x', 'input must be a list of fields'],
+        ];
+    }
+
+    // Fails without: Graph::inputProblems() merged where ReadsGraphBodies::unread() gives the live check its sentences.
+    #[DataProvider('unreadableLists')]
+    public function test_a_draft_of_a_stored_version_whose_trigger_holds_a_list_that_cannot_be_read_is_not_valid(mixed $input, string $sentence): void
+    {
+        $this->open();
+        $file = $this->fixture('decide');
+        $file['version']['graph']['nodes'][0] = ['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => $input]];
+        $version = $this->app->make(Plexus::class)->import($file);
+
+        $response = $this->checkGraph($file['version']['graph'], ['from' => $version->getKey()])->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $this->assertFalse($response->json('valid'));
+        $this->assertSame([], $response->json('problems'));
+        $this->assertSame([$sentence], $nodes['start']['problems']);
+    }
+
     public function test_a_graph_whose_readings_all_resolve_is_as_before(): void
     {
         $this->open();
@@ -330,6 +391,60 @@ class GraphCheckEndpointTest extends TestCase
         $this->assertStringContainsString('instructions', $problems[0]);
         $this->assertSame('reads nodes.gone.text, and the graph has no node gone', $problems[1]);
         $this->assertSame('knowledge "gone" is not in this version.', $problems[2]);
+    }
+
+    /** A manual trigger, an agent `sort`, and an agent `reply` whose prompt is the one given. */
+    private function sorted(string $prompt): array
+    {
+        return ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'sort', 'type' => 'agent', 'config' => ['instructions' => 'Sort it.']],
+            ['id' => 'reply', 'type' => 'agent', 'config' => ['instructions' => 'Reply.', 'prompt' => $prompt]],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'sort'],
+            ['from' => 'sort', 'port' => 'out', 'to' => 'reply'],
+        ]];
+    }
+
+    // Fails without: ReadsGraphBodies::unread() taking Pieces' gone sentences where it took Graph::unread()'s.
+    public function test_a_key_the_node_does_not_give_is_the_readers_problem(): void
+    {
+        $this->open();
+
+        $response = $this->checkGraph($this->sorted('{{ nodes.sort.txt }}'))->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $this->assertFalse($response->json('valid'));
+        $this->assertSame([], $response->json('problems'));
+        $this->assertSame(['reads nodes.sort.txt, and sort gives no txt'], $nodes['reply']['problems']);
+        $this->assertSame([], $nodes['sort']['problems']);
+    }
+
+    // Fails without: ToolDescriptions::read() taking a schema that names no argument as not said, so no argument is judged.
+    public function test_an_argument_of_a_tool_whose_schema_names_none_is_no_problem(): void
+    {
+        $this->open();
+        $this->app->make(Registry::class)->tool('quiet', QuietTool::class);
+        $graph = $this->graphOf();
+        $graph['nodes'][] = ['id' => 'look', 'type' => 'tool', 'config' => ['tool' => 'quiet', 'arguments' => ['to' => 'x']]];
+        $graph['edges'][0] = ['from' => 'start', 'port' => 'out', 'to' => 'look'];
+        $graph['edges'][] = ['from' => 'look', 'port' => 'out', 'to' => 'decide'];
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $this->assertSame([], collect($response->json('graph.nodes'))->keyBy('id')['look']['problems']);
+        $this->assertTrue($response->json('valid'));
+    }
+
+    // Fails without: the input of a manual trigger with no list read as not said, never gone.
+    public function test_a_prompt_that_reads_the_input_of_a_manual_trigger_with_no_list_is_valid(): void
+    {
+        $this->open();
+
+        $response = $this->checkGraph($this->sorted('{{ input.text }}'))->assertOk();
+
+        $this->assertTrue($response->json('valid'));
+        $this->assertSame([], collect($response->json('graph.nodes'))->pluck('problems')->flatten()->all());
     }
 
     public function test_the_judges_path_to_a_node_that_is_not_there_is_the_graphs_own_problem(): void

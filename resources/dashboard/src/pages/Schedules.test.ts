@@ -723,3 +723,40 @@ describe("Schedules: the focus over the minute's read", () => {
     expect(document.activeElement).toBe(document.body)
   })
 })
+
+describe('Schedules: a flow whose newest version names fields', () => {
+  const TAKES = { version: 5, trigger: 'trigger.schedule', source: null, on: [], named: [], fields: [{ name: 'order', type: 'integer', required: true }] }
+  const WARNING = "Version 4, which runs now, does not take this: order is required. This time's runs are refused until version 5 is activated."
+  const ORDERED = flow('request-sorter', 'Request sorter', [entry('morning', { input: { text: 'Hi' }, misfit: { order: ['order is required'] } })], { stamp: 's1', takes: TAKES, runs_now: 4 })
+
+  // Fails without: the flow's takes and the entry's misfit handed from the page to the form it opens.
+  it('opens Edit with the fields of the newest version and the misfit under its field', async () => {
+    await opened(all({ flows: [NEWS, ORDERED] }))
+    await press('Edit the time morning of Request sorter')
+    await nextTick()
+
+    expect(dialog()?.textContent).toContain('The fields are those version 5 names, the newest version of the flow. Version 4, the active one, runs this time now.')
+    const order = dialog()!.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!
+    expect(order.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(`${order.id}--problem`)?.textContent).toContain('order is required')
+  })
+
+  // Fails without: a save's warnings drawn under the time's row, where they stay once the dialog is gone.
+  it("says a save's warnings under the time's row", async () => {
+    put.mockResolvedValueOnce({ saved: true, stamp: 's2', warnings: { 0: [WARNING] } })
+    await opened(all({ flows: [NEWS, ORDERED] }))
+    await press('Edit the time morning of Request sorter')
+    await nextTick()
+    const order = dialog()!.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!
+    order.value = '7'
+    order.dispatchEvent(new Event('input'))
+    await nextTick()
+    await save()
+
+    expect(dialog()).toBeNull()
+    const row = root.querySelector('tr[data-time="request-sorter/morning"]')!
+    expect(row.textContent).toContain(WARNING)
+    expect(root.querySelector('tr[data-time="daily-news/morning"]')!.textContent).not.toContain(WARNING)
+    expect(row.querySelector('[role="alert"]')).toBeNull()
+  })
+})

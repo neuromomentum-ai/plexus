@@ -3,9 +3,11 @@
 namespace NeuroMomentum\Plexus\Queued;
 
 use Cron\CronExpression;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /**
@@ -100,6 +102,12 @@ class Schedules
             return $runs->refuse($flow, $flow->activeVersion, $entry['input'], StartedBy::SCHEDULE, self::caller($name), null, $key, new Refusal('overlap', ''));
         }
 
-        return $runs->ask($flow, $entry['input'], StartedBy::SCHEDULE, self::caller($name), null, $key, true);
+        try {
+            return $runs->ask($flow, $entry['input'], StartedBy::SCHEDULE, self::caller($name), null, $key, true);
+        } catch (InputDoesNotFit $misfit) {
+            $text = "The time {$name} gave an input that version {$misfit->version} does not take: {$misfit->sentences()}. Nothing was played and nothing was spent.";
+
+            return $runs->refuse($flow, $flow->activeVersion, $entry['input'], StartedBy::SCHEDULE, self::caller($name), null, $key, new Refusal(RunFailure::INPUT, $text));
+        }
     }
 }

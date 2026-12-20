@@ -72,6 +72,7 @@ class ChecksTest extends TestCase
         $this->assertNull(Checks::noNewNumbers(['text' => 'No numbers here.'], [], [], $turns));
         $this->assertSame('the text holds numbers no turn does: 40', Checks::noNewNumbers(['text' => '3 flows or 40.'], [], [], $turns));
         $this->assertSame('the text holds numbers no turn does: 31', Checks::noNewNumbers(['text' => 'A flow of 31.'], [], [], [['text' => '3 flows']]));
+        $this->assertSame('the text holds numbers no turn does: 3', Checks::noNewNumbers(['text' => 'A flow of 3.'], [], [], [['event' => 'updated']]));
     }
 
     public function test_matches_none_returns_a_reason_when_a_pattern_cannot_be_applied_to_the_text()

@@ -12,6 +12,7 @@ import {
   noteAfterSave,
   opensAsList,
   formUnread,
+  readsRegistry,
   panelFoot,
   refusalShown,
   saveReason,
@@ -617,5 +618,17 @@ describe('waitsHint', () => {
     expect(waitsHint([{ type: 'trigger.chat' }, { type: 'agent' }])).toBeNull()
     expect(waitsHint([{ type: 'acme.approval' }])).toBeNull()
     expect(waitsHint([])).toBeNull()
+  })
+})
+
+describe('readsRegistry', () => {
+  // Fails without: the registry read for one who may only view, whose panel draws pieces and what a run is given, and
+  // still not for one who may arrange and not edit, nor for a version this application cannot run.
+  it('is read by one who may edit or only view a version this application can run, and not by one who arranges', () => {
+    expect(readsRegistry({ can: { edit: true, change: true }, readable: true })).toBe(true)
+    expect(readsRegistry({ can: { edit: false, change: false }, readable: true })).toBe(true)
+    expect(readsRegistry({ can: { edit: false, change: true }, readable: true })).toBe(false)
+    expect(readsRegistry({ can: { edit: false, change: false }, readable: false })).toBe(false)
+    expect(readsRegistry(null)).toBe(false)
   })
 })

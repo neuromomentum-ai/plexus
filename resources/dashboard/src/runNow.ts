@@ -1,3 +1,4 @@
+import { under } from './runInputForm'
 import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
 
@@ -79,8 +80,32 @@ const messageOf = (body: unknown): string | null => {
   return typeof message === 'string' && message !== '' ? message : null
 }
 
+/** What a press came to; `fields` holds a 422's problems of the input's fields, by their paths, where it names any. */
+export interface RunOutcome {
+  run: number | null
+  alert: string | null
+  refused: boolean
+  again: boolean
+  fields?: Record<string, string[]>
+}
+
+/** The lists of sentences of a problems object, by key; what is no list of texts is left out. */
+function sentencesByKey(problems: unknown): Record<string, string[]> {
+  if (typeof problems !== 'object' || problems === null || Array.isArray(problems)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(problems).flatMap(([key, lines]) => {
+      const kept = Array.isArray(lines) ? lines.filter((line): line is string => typeof line === 'string' && line !== '') : []
+
+      return kept.length > 0 ? [[key, kept]] : []
+    }),
+  )
+}
+
 /** What the route's answer means: the run's number, and whether a 200 says it was asked for by an earlier press; or a sentence, and whether the refusal takes the button away. */
-export function runOutcome(status: number, body: unknown): { run: number | null; alert: string | null; refused: boolean; again: boolean } {
+export function runOutcome(status: number, body: unknown): RunOutcome {
   const failed = { run: null, alert: RUN_NOW.failed, refused: false, again: false }
   const message = messageOf(body)
 
@@ -98,8 +123,14 @@ export function runOutcome(status: number, body: unknown): { run: number | null;
   }
 
   if (status === 422) {
-    const problem = (body as { problems?: { input?: unknown } } | null)?.problems?.input
+    const problems = (body as { problems?: unknown } | null)?.problems
+    const fields = under(sentencesByKey(problems), 'input.')
+    const problem = (problems as { input?: unknown } | null | undefined)?.input
     const sentence = Array.isArray(problem) ? problem.find((one): one is string => typeof one === 'string') : typeof problem === 'string' ? problem : undefined
+
+    if (Object.keys(fields).length > 0) {
+      return { run: null, alert: sentence ?? null, refused: false, again: false, fields }
+    }
 
     return sentence !== undefined || message !== null ? { run: null, alert: sentence ?? message, refused: false, again: false } : failed
   }

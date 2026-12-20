@@ -13,7 +13,7 @@ import { QUIET_READ_LIMIT_MS, useResource } from '../resource'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
 import { useHeld } from '../schedules/held'
 import { countsWords, labelsOf, noteWords, notOfferedWords, offered, REREAD_MS, rowsOf, signOf, unread, wasRead } from '../schedules/page'
-import { type Entry, entriesOf, TIME } from '../schedules/write'
+import { type Entry, entriesOf, savedWords, TIME } from '../schedules/write'
 import type { SchedulesFlow, SchedulesRead } from '../types'
 
 /** The longest time counted on from a read. A newer one is due by then: past it the page is late, not the scheduler. */
@@ -55,6 +55,8 @@ const mayAdd = computed(() => may.value && choices.value.length > 0)
 
 /** What was done last, said in a line of the page's own. */
 const said = ref<string | null>(null)
+/** What the last save said of its time, by `{slug}/{name}`: drawn under that time's row. */
+const timeNotes = ref<Record<string, string[]>>({})
 const say = useSay(said)
 
 /** The flow of that slug when its times are known: one that was not read is never written to. */
@@ -146,16 +148,16 @@ const chosen = ref('')
 const formTimes = computed(() => {
   const flow = held.value?.find((one) => one.slug === chosen.value)
 
-  return { entries: flow === undefined ? [] : entriesOf(flow), stamp: flow?.stamp ?? '' }
+  return { entries: flow === undefined ? [] : entriesOf(flow), stamp: flow?.stamp ?? '', takes: flow?.takes ?? null, runsNow: flow?.runs_now ?? null }
 })
 
-function openForm(slug: string, entry: Entry | null): void {
+function openForm(slug: string, entry: Entry | null, misfit?: Record<string, string[]>): void {
   pressed = document.activeElement
   hold()
   chosen.value = slug
 
   if (entry !== null) {
-    void scheduleForm.value?.open({ slug, entry })
+    void scheduleForm.value?.open({ slug, entry, misfit })
 
     return
   }
@@ -177,15 +179,16 @@ function editTime(slug: string, name: string): void {
   const entry = flow === undefined ? undefined : entriesOf(flow).find((one) => one.name === name)
 
   if (!busy.value && entry !== undefined) {
-    openForm(slug, entry)
+    openForm(slug, entry, flow?.schedules.find((one) => one.name === name)?.misfit)
   }
 }
 
-async function timeSaved(name: string, slug: string): Promise<void> {
+async function timeSaved(name: string, slug: string, warnings: string[]): Promise<void> {
   const time = called(slug, name)
   alert.value = null
   await settle(() => readWritten({ slug, name }))
-  say(TIME.saved(time))
+  timeNotes.value = warnings.length > 0 ? { [`${slug}/${name}`]: warnings } : {}
+  say(savedWords(time, warnings))
   await land()
 }
 
@@ -291,7 +294,7 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
     <StaleLine :state="state" :failed-at="quietFailedAt" :read-at="readAt" />
     <SchedulerSign v-if="sign" :sign="sign" />
 
-    <TimesOfFlows v-if="rows.length > 0" ref="times" :rows="rows" :labels="labels" :may="may" :busy="busy" :plays="plays" :said="sign?.kind === 'queue'" @edit="editTime" @switch="flip" @remove="askToDelete" />
+    <TimesOfFlows v-if="rows.length > 0" ref="times" :rows="rows" :labels="labels" :may="may" :busy="busy" :plays="plays" :said="sign?.kind === 'queue'" :notes="timeNotes" @edit="editTime" @switch="flip" @remove="askToDelete" />
     <p v-for="flow in lost" :key="flow.slug" class="m-0 text-warn-ink [overflow-wrap:anywhere]">
       The times of <RouterLink :to="`/flows/${flow.slug}/versions`" class="font-medium text-ink underline">{{ nameOf(flow.slug) }}</RouterLink> could not be read.
     </p>
@@ -314,6 +317,16 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
   </PageState>
 
   <!-- Kept while they are open: a read made for them must not take them away with what was typed. -->
-  <ScheduleForm v-if="may || scheduleForm?.isOpen" ref="scheduleForm" :entries="formTimes.entries" :stamp="formTimes.stamp" @flow="(slug) => (chosen = slug)" @saved="timeSaved" @stale="holdAgain" />
+  <ScheduleForm
+    v-if="may || scheduleForm?.isOpen"
+    ref="scheduleForm"
+    :entries="formTimes.entries"
+    :stamp="formTimes.stamp"
+    :takes="formTimes.takes"
+    :runs-now="formTimes.runsNow"
+    @flow="(slug) => (chosen = slug)"
+    @saved="timeSaved"
+    @stale="holdAgain"
+  />
   <AskFirst v-if="may || askDelete?.isOpen" ref="askDelete" />
 </template>

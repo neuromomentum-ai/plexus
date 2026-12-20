@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Events\RunEnded;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Fences\Breaker;
@@ -27,13 +28,22 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class QueuedRunsTest extends TestCase
 {
+    use ClosureFlow;
+    use ListeningFlow;
     use QueuedFlow;
     use RefreshDatabase;
+    use TakesInput;
+
+    private const ORDER = [['name' => 'order', 'type' => 'integer', 'required' => true]];
 
     protected function setUp(): void
     {
@@ -647,5 +657,67 @@ class QueuedRunsTest extends TestCase
 
         $this->assertNull($runs->held($this->flow, 'order-7'));
         $this->assertNotNull($runs->held($other, 'order-7'));
+    }
+
+    // Fails without: QueuedRuns::ask() checking the input against the list of the version it takes, before it writes
+    public function test_queue_throws_for_an_input_that_does_not_fit_and_stores_and_queues_nothing()
+    {
+        Queue::fake();
+        $this->withInput($this->flowThat('orders'), self::ORDER);
+
+        try {
+            $this->plexus()->queue('orders', []);
+            $this->fail('An input that does not fit should be thrown.');
+        } catch (InputDoesNotFit $error) {
+            $this->assertSame(['order' => ['order is required']], $error->problems());
+        }
+        $this->assertSame(0, Run::count());
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: ask() answering the key's holder before it reads a version and checks the input
+    public function test_a_key_that_is_held_answers_its_run_for_an_input_that_does_not_fit()
+    {
+        Queue::fake();
+        $flow = $this->flowThat('orders');
+        $holder = $this->plexus()->queue('orders', ['order' => 1], key: 'order-1');
+        $this->withInput($flow, self::ORDER);
+
+        $again = $this->plexus()->queue('orders', [], key: 'order-1');
+
+        $this->assertTrue($again->is($holder));
+        $this->assertSame(['order' => 1], $again->input);
+        Queue::assertPushed(RunQueued::class, 1);
+    }
+
+    // Fails without: the check asked where a run is asked for, and never by the job that plays its row
+    public function test_a_queued_row_whose_input_does_not_fit_is_played_by_its_job()
+    {
+        $flow = $this->flowThat('orders');
+        $version = $this->withInput($flow, self::ORDER);
+        $row = Run::create([
+            'flow_id' => $flow->getKey(), 'version_id' => $version->getKey(), 'triggered_by' => 'manual',
+            'status' => 'queued', 'input' => ['more' => 'x'], 'queued_at' => now(), 'started_at' => now(),
+        ]);
+
+        (new RunQueued($row->getKey(), 270, time()))->handle($this->app->make(QueuedRuns::class));
+
+        $this->assertSame(['done', ['more' => 'x']], [$row->fresh()->status, $row->fresh()->input]);
+    }
+
+    // Fails without: InputFields reading the list of a manual, chat, webhook or schedule trigger alone
+    public function test_a_record_trigger_given_a_list_by_hand_is_started_by_a_firing_whatever_its_input()
+    {
+        Queue::fake();
+        $flow = $this->listening(mode: null);
+        $this->storeTriggerConfig($flow->activeVersion, ['record' => 'orders', 'on' => ['created', 'updated'], 'input' => self::ORDER]);
+        // The mode is given to the trigger's whole config, so it is given to the config as stored.
+        $this->giveMode($flow->fresh()->activeVersion, 'on');
+
+        Order::create(['status' => 'open', 'total' => 1]);
+
+        $run = Run::query()->where('flow_id', $flow->getKey())->sole();
+        $this->assertSame(['record', 'queued'], [$run->triggered_by, $run->status]);
+        Queue::assertPushed(RunQueued::class, 1);
     }
 }

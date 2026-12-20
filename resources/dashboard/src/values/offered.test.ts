@@ -1,0 +1,294 @@
+import { describe, expect, it } from 'vitest'
+import { typeName } from '../components/fields/inputFields'
+import type { Graph } from '../graph/edit'
+import type { Given, GraphEdge, GraphNode } from '../types'
+import { onEveryWay, ranBefore, sourcesFor, stepBefore, type Source } from './offered'
+
+const node = (id: string, type: string, gives: Given[] | null | undefined, trigger = false): GraphNode => ({
+  id,
+  type,
+  known: true,
+  trigger,
+  calls_model: false,
+  ports: [],
+  config: {},
+  ...(gives === undefined ? {} : { gives }),
+})
+
+const edge = (from: string, to: string, port = 'out'): GraphEdge => ({ from, port, to })
+
+const manual = (gives: Given[] | null = [{ path: 'order', type: 'string' }]): GraphNode => node('start', 'trigger.manual', gives, true)
+
+const AGENT: Given[] = [
+  { path: 'text', type: 'string' },
+  { path: 'structured', type: 'group' },
+  { path: 'structured.tags', type: 'string', list: true },
+]
+
+const source = (sources: Source[], key: string): Source => sources.find((found) => found.key === key)!
+
+/** A line of trigger, agent `sort` and agent `write`. */
+const line: Graph = {
+  nodes: [manual(), node('sort', 'agent', AGENT), node('write', 'agent', AGENT)],
+  edges: [edge('start', 'sort'), edge('sort', 'write')],
+}
+
+/** A condition after `sort` leads to `a` or to `b`, and both lead to `end`. */
+const branch: Graph = {
+  nodes: [
+    manual(),
+    node('sort', 'agent', AGENT),
+    node('route', 'condition', []),
+    node('a', 'agent', [
+      { path: 'text', type: 'string' },
+      { path: 'score', type: 'integer' },
+      { path: 'note', type: 'string' },
+    ]),
+    node('b', 'agent', [
+      { path: 'text', type: 'string' },
+      { path: 'score', type: 'number' },
+    ]),
+    node('end', 'output', []),
+  ],
+  edges: [edge('start', 'sort'), edge('sort', 'route'), edge('route', 'a', 'yes'), edge('route', 'b', 'else'), edge('a', 'end'), edge('b', 'end')],
+}
+
+/** `write`, then a judge `check` whose `fail` leads back to `write`. */
+const loop: Graph = {
+  nodes: [
+    manual(),
+    node('write', 'agent', AGENT),
+    node('check', 'judge', [{ path: 'verdict', type: 'string' }]),
+    node('done', 'output', []),
+  ],
+  edges: [edge('start', 'write'), edge('write', 'check'), edge('check', 'done', 'pass'), edge('check', 'write', 'fail')],
+}
+
+describe('sourcesFor', () => {
+  // Fails without: the order of input, each node that ran before, then last.
+  it('offers what the run is given, each node before and the step before, in that order', () => {
+    const sources = sourcesFor(line, 'write')
+
+    expect(sources.map((found) => [found.key, found.heading])).toEqual([
+      ['input', 'What this run is given'],
+      ['sort', 'sort, an agent'],
+      ['last', 'The step before'],
+    ])
+    expect(source(sources, 'input').rows).toEqual([{ path: 'input.order', words: 'order', type: 'string', list: false }])
+    expect(source(sources, 'sort')).toMatchObject({ mayNotRun: false, byHand: null })
+    expect(source(sources, 'sort').rows.map((row) => [row.path, row.words])).toEqual([
+      ['nodes.sort.text', 'text'],
+      ['nodes.sort.structured', 'structured'],
+      ['nodes.sort.structured.tags', 'structured › tags'],
+    ])
+    expect(source(sources, 'last').rows.map((row) => row.path)).toEqual(['last.text', 'last.structured', 'last.structured.tags'])
+    expect(source(sources, 'last').byHand).toBeNull()
+  })
+
+  // Fails without: a row past a list of groups being left out.
+  it('offers a list of groups as one row and none of its items fields', () => {
+    const trigger = manual([
+      { path: 'items', type: 'group', list: true },
+      { path: 'items.title', type: 'string' },
+    ])
+    const rows = source(sourcesFor({ nodes: [trigger, node('write', 'agent', AGENT)], edges: [edge('start', 'write')] }, 'write'), 'input').rows
+
+    expect(rows.map((row) => [row.words, typeName(row.type, row.list)])).toEqual([['items', 'List of groups']])
+  })
+
+  // Fails without: mayNotRun, and the step before taking only the keys every node it stops at gives.
+  it('marks a node off some way as one that may not have run, and the step before offers what both ways give', () => {
+    const sources = sourcesFor(branch, 'end')
+
+    expect(sources.map((found) => found.key)).toEqual(['input', 'sort', 'a', 'b', 'last'])
+    expect(source(sources, 'sort').mayNotRun).toBe(false)
+    expect(source(sources, 'a').mayNotRun).toBe(true)
+    expect(source(sources, 'b').mayNotRun).toBe(true)
+    expect(source(sources, 'last').rows).toEqual([
+      { path: 'last.text', words: 'text', type: 'string', list: false },
+      { path: 'last.score', words: 'score', type: 'any', list: false },
+    ])
+  })
+
+  // Fails without: a node's heading as design §8 words it, its type with an article and in lower case.
+  it('heads a node by its id and its type as a thing, a type with no words as it is named', () => {
+    const graph: Graph = {
+      nodes: [manual(), node('sort', 'agent', AGENT), node('check', 'judge', [{ path: 'verdict', type: 'string' }]), node('crm', 'crm.lookup', null), node('write', 'agent', AGENT)],
+      edges: [edge('start', 'sort'), edge('sort', 'check'), edge('check', 'crm'), edge('crm', 'write')],
+    }
+
+    expect(sourcesFor(graph, 'write').map((found) => found.heading)).toEqual(['What this run is given', 'sort, an agent', 'check, a judge', 'crm, crm.lookup', 'The step before'])
+  })
+
+  // Fails without: a node standing in a loop with the reader, itself among them, being offered as one that may not have run.
+  it('offers the nodes of a loop, the reader itself among them, as ones that may not have run', () => {
+    const sources = sourcesFor(loop, 'write')
+
+    expect(sources.map((found) => found.key)).toEqual(['input', 'write', 'check', 'last'])
+    expect(source(sources, 'write').mayNotRun).toBe(true)
+    expect(source(sources, 'check').mayNotRun).toBe(true)
+  })
+
+  // Fails without: the walk back passing through a node that gives nothing.
+  it('takes the step before from the node before a condition', () => {
+    const graph: Graph = {
+      nodes: [manual(), node('sort', 'agent', AGENT), node('route', 'condition', []), node('next', 'output', [])],
+      edges: [edge('start', 'sort'), edge('sort', 'route'), edge('route', 'next', 'yes')],
+    }
+
+    expect(source(sourcesFor(graph, 'next'), 'last').rows.map((row) => row.path)).toEqual(['last.text', 'last.structured', 'last.structured.tags'])
+  })
+
+  // Fails without: only the nodes this node can be reached from being offered.
+  it('does not offer a node that cannot have run before', () => {
+    expect(sourcesFor(line, 'sort').map((found) => found.key)).toEqual(['input', 'last'])
+  })
+
+  // Fails without: the step before being left out where the walk back finds no node.
+  it('offers no step before at a node with nothing before it', () => {
+    const graph: Graph = { nodes: [manual(), node('alone', 'agent', AGENT)], edges: [] }
+
+    expect(sourcesFor(graph, 'alone').map((found) => found.key)).toEqual(['input'])
+  })
+
+  // Fails without: no input offered where the graph has no trigger, so nothing says the trigger names no field.
+  it('offers no input where the graph has no trigger', () => {
+    const graph: Graph = { nodes: [node('sort', 'agent', AGENT), node('write', 'agent', AGENT)], edges: [edge('sort', 'write')] }
+
+    expect(sourcesFor(graph, 'write').map((found) => found.key)).toEqual(['sort', 'last'])
+  })
+
+  // Fails without: each stop's rows past a list left out before the step before merges them.
+  it('offers no item field as the step before where its stops disagree on a list', () => {
+    const graph: Graph = {
+      nodes: [
+        manual(),
+        node('route', 'condition', []),
+        node('a', 'agent', [
+          { path: 'items', type: 'group', list: true },
+          { path: 'items.title', type: 'string' },
+        ]),
+        node('b', 'agent', [
+          { path: 'items', type: 'group' },
+          { path: 'items.title', type: 'string' },
+        ]),
+        node('end', 'output', []),
+      ],
+      edges: [edge('start', 'route'), edge('route', 'a', 'yes'), edge('route', 'b', 'else'), edge('a', 'end'), edge('b', 'end')],
+    }
+
+    expect(source(sourcesFor(graph, 'end'), 'last').rows.map((row) => row.path)).toEqual(['last.items'])
+  })
+
+  // Fails without: a source that says nothing asking for its key by hand.
+  it('asks for a key by hand under a type that does not say what it gives, before or after the check answers', () => {
+    for (const gives of [null, undefined]) {
+      const graph: Graph = {
+        nodes: [manual(), node('crm', 'crm.lookup', gives), node('write', 'agent', AGENT)],
+        edges: [edge('start', 'crm'), edge('crm', 'write')],
+      }
+      const sources = sourcesFor(graph, 'write')
+
+      expect(source(sources, 'crm')).toMatchObject({ heading: 'crm, crm.lookup', rows: [], byHand: { sentence: 'This type does not say what it gives.', prefix: 'nodes.crm.' } })
+      expect(source(sources, 'last')).toMatchObject({ rows: [], byHand: { sentence: 'This type does not say what it gives.', prefix: 'last.' } })
+    }
+  })
+
+  // Fails without: the trigger's sentence and box where it names no field.
+  it('asks for a key under a manual trigger with no list', () => {
+    const input = source(sourcesFor({ nodes: [manual(null), node('write', 'agent', AGENT)], edges: [edge('start', 'write')] }, 'write'), 'input')
+
+    expect(input).toMatchObject({ rows: [], byHand: { sentence: "This flow's trigger names no field.", prefix: 'input.' } })
+  })
+
+  // Fails without: the chat trigger's text offered where its list names nothing, and the step before then saying nothing.
+  it('offers text under a chat trigger with no list, with the box, and no text as the step before', () => {
+    const chat = node('start', 'trigger.chat', null, true)
+    const sources = sourcesFor({ nodes: [chat, node('write', 'agent', AGENT)], edges: [edge('start', 'write')] }, 'write')
+
+    expect(source(sources, 'input')).toMatchObject({
+      rows: [{ path: 'input.text', words: 'text', type: 'string', list: false }],
+      byHand: { sentence: "This flow's trigger names no field.", prefix: 'input.' },
+    })
+    expect(source(sources, 'last')).toMatchObject({ rows: [], byHand: { sentence: "This flow's trigger names no field.", prefix: 'last.' } })
+  })
+
+  // Fails without: the trigger's rows coming under input alone.
+  it('offers a registered record trigger under input alone, with no box', () => {
+    const record = node(
+      'start',
+      'trigger.record',
+      [
+        { path: 'record', type: 'string' },
+        { path: 'event', type: 'string' },
+        { path: 'key', type: 'string' },
+        { path: 'fields', type: 'group' },
+        { path: 'fields.total', type: 'integer' },
+        { path: 'changed', type: 'string', list: true },
+      ],
+      true,
+    )
+    const sources = sourcesFor({ nodes: [record, node('write', 'agent', AGENT)], edges: [edge('start', 'write')] }, 'write')
+
+    expect(sources.map((found) => found.key)).toEqual(['input', 'last'])
+    expect(source(sources, 'input').byHand).toBeNull()
+    expect(source(sources, 'input').rows.map((row) => row.words)).toEqual(['record', 'event', 'key', 'fields', 'fields › total', 'changed'])
+  })
+
+  // Fails without: the kept fields and the box under an event trigger whose fields nothing names.
+  it('offers the kept fields of an event nothing names, and the box after fields', () => {
+    const event = node(
+      'start',
+      'trigger.event',
+      [
+        { path: 'event', type: 'string' },
+        { path: 'fields', type: 'any' },
+      ],
+      true,
+    )
+    const graph: Graph = { nodes: [event, node('write', 'agent', AGENT)], edges: [edge('start', 'write')] }
+    const input = source(sourcesFor(graph, 'write', [{ name: 'total', type: 'integer', list: false }]), 'input')
+
+    expect(input.rows.map((row) => [row.path, row.words, row.type])).toEqual([
+      ['input.event', 'event', 'string'],
+      ['input.fields', 'fields', 'any'],
+      ['input.fields.total', 'fields › total', 'integer'],
+    ])
+    expect(input.byHand).toEqual({ sentence: 'Nothing names the fields of this event.', prefix: 'input.fields.' })
+  })
+
+  // Fails without: an event trigger that is not registered being read as a trigger that names no field.
+  it('asks for a key under an event trigger that is not registered here', () => {
+    const event = node('start', 'trigger.event', null, true)
+    const input = source(sourcesFor({ nodes: [event, node('write', 'agent', AGENT)], edges: [edge('start', 'write')] }, 'write', [{ name: 'total', type: 'integer', list: false }]), 'input')
+
+    expect(input).toMatchObject({ rows: [], byHand: { sentence: "This flow's trigger names no field.", prefix: 'input.' } })
+  })
+})
+
+describe('ranBefore', () => {
+  // Fails without: the walk back along every edge, in the graph's order.
+  it('is every node this one can be reached from, in the graph order', () => {
+    expect(ranBefore(branch, 'end')).toEqual(['start', 'sort', 'route', 'a', 'b'])
+    expect(ranBefore(loop, 'write')).toEqual(['start', 'write', 'check'])
+    expect(ranBefore(line, 'start')).toEqual([])
+  })
+})
+
+describe('onEveryWay', () => {
+  // Fails without: the node being taken out before the walk from the trigger.
+  it('is whether the node cannot be reached from the trigger without it', () => {
+    expect(onEveryWay(branch, 'sort', 'end')).toBe(true)
+    expect(onEveryWay(branch, 'a', 'end')).toBe(false)
+    expect(onEveryWay(loop, 'check', 'write')).toBe(false)
+  })
+})
+
+describe('stepBefore', () => {
+  // Fails without: the walk back stopping at the nearest nodes that give something.
+  it('is the nearest nodes before that give something', () => {
+    expect(stepBefore(branch, 'end')).toEqual(['a', 'b'])
+    expect(stepBefore(branch, 'a')).toEqual(['sort'])
+    expect(stepBefore(line, 'start')).toEqual([])
+  })
+})

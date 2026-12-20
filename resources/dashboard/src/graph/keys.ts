@@ -20,10 +20,11 @@ export function keyTargetOf(element: EventTarget | null): { field: boolean; apar
     return { field: false, apart: false }
   }
 
-  const editable = element.closest('[contenteditable]')
+  // A piece in an editor is not editable itself, yet a key on it is the editor's: the editable element is looked for past it.
+  const editable = element.closest('[contenteditable]:not([contenteditable="false"])')
 
   return {
-    field: element.closest('input, textarea, select') !== null || (editable !== null && editable.getAttribute('contenteditable') !== 'false'),
+    field: element.closest('input, textarea, select') !== null || editable !== null,
     apart: element.closest('[role="menu"], [role="menubar"], dialog, [role="dialog"]') !== null,
   }
 }

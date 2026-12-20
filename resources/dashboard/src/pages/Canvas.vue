@@ -29,6 +29,7 @@ import {
   noteAfterSave,
   opensAsList,
   panelFoot,
+  readsRegistry,
   refusalShown,
   saveReason,
   shownVersion,
@@ -131,7 +132,7 @@ async function open(): Promise<void> {
 const layout = useLayoutSave(() => version.value?.id ?? null)
 const canChange = computed(() => version.value?.can.change === true)
 
-// The registry is read once, and only for one who may edit a version this application can run. Until it has arrived,
+// One who may edit a version this application can run edits it once the registry is read. Until it has arrived,
 // and if it cannot be read, the panel is the read-only one.
 const mayEdit = computed(() => version.value?.can.edit === true && version.value.readable)
 
@@ -201,7 +202,7 @@ const shownGraph = computed(() => {
 
   return refused.value === null ? checked : withProblems(checked, refused.value.nodes)
 })
-const registry = useResource<Registry>(() => (mayEdit.value ? 'registry' : null))
+const registry = useResource<Registry>(() => (readsRegistry(version.value ?? null) ? 'registry' : null))
 const editing = computed(() => mayEdit.value && registry.state.value === 'ready' && registry.data.value !== null)
 /**
  * The column of node types, from which a node is added: for one who may edit, while the registry is read and once it
@@ -654,14 +655,29 @@ function connectPort(from: string, port: string, to: string): void {
   edits.connect(from, port, to)
 }
 
-/** The id a node has just been renamed to and the one it had before; said by the panel until another node is chosen. */
-const renamed = ref<{ from: string; to: string } | null>(null)
-watch(selected, (now) => {
-  if (renamed.value !== null && renamed.value.to !== now) {
+/**
+ * The id a node has just been renamed to, the one it had before and how many settings the rename rewrote; said by the
+ * status line until it says something else, with what the check answers of the flow's cases as it stands.
+ */
+const renamed = ref<{ from: string; to: string; changed: number } | null>(null)
+/** What the status line says of a rename, with the flow's cases as the check's answer counts them, none before it. */
+function renameWords(from: string, to: string, changed: number): string {
+  const answer = check.answer.value
+
+  return renamedWords(from, to, changed, answer !== null && Object.hasOwn(answer.cases_name, from) ? answer.cases_name[from]! : 0, answer?.cases_judge ?? null)
+}
+const renameSaid = computed(() => (renamed.value === null ? '' : renameWords(renamed.value.from, renamed.value.to, renamed.value.changed)))
+// The check answers after the rename: what it says of the cases is added to the line while the line still says the rename.
+watch(renameSaid, (now, was) => {
+  if (was !== '' && now !== '') {
+    edits.restate(was, now)
+  }
+})
+watch(edits.said, (now) => {
+  if (renamed.value !== null && now !== renameSaid.value) {
     renamed.value = null
   }
 })
-const renameSaid = computed(() => (renamed.value !== null && renamed.value.to === selected.value ? renamedWords(renamed.value.from) : ''))
 
 /** The panel's rename: the sentence when the id is refused; else the node has its new id and focus is on its field, made anew. */
 function renameSelected(to: string): string | null {
@@ -671,10 +687,10 @@ function renameSelected(to: string): string | null {
     return null
   }
 
-  const problem = edits.rename(from, to)
+  const problem = edits.rename(from, to, (changed) => renameWords(from, to, changed))
 
   if (problem === null && from !== to) {
-    renamed.value = { from, to }
+    renamed.value = { from, to, changed: edits.renameChanged() }
     void nextTick(() => panel.value?.focusId())
   }
 
@@ -1595,9 +1611,11 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           :started="selectedStarted"
           :started-may="mayTrigger"
           :unchecked="isEdited && checkUnanswered"
-          :said="renameSaid"
           :epoch="formEpoch"
           :rename="renameSelected"
+          :form="registry.data.value === null ? undefined : fieldsOf(registry.data.value, selectedNode.type)"
+          :slug="slug"
+          :registry="registry.data.value"
           class="lg:w-[clamp(340px,26vw,440px)] lg:flex-none lg:overflow-y-auto lg:[contain:size]"
           @select="choose"
           @leave="edits.seal()"
@@ -1609,6 +1627,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
             <NodeForm
               v-if="editing"
               :node="selectedNode"
+              :slug="slug"
               :form="fieldsOf(registry.data.value, selectedNode.type)"
               :stored="version.graph"
               :was="edits.origin(selectedNode.id)"
@@ -1622,6 +1641,8 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
               :problems="selectedNode.problems ?? []"
               @change="edits.setConfig(id, $event)"
               @invalid="(key: string, invalid: boolean) => flag(id, key, invalid)"
+              @history="(step: 'undo' | 'redo') => (step === 'undo' ? undo() : redo())"
+              @seal="edits.seal()"
             />
           </template>
           <button

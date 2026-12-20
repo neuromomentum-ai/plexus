@@ -78,6 +78,20 @@ describe('runOutcome', () => {
     expect(runOutcome(422, { message: 'Bad.' })).toEqual({ run: null, alert: 'Bad.', refused: false, again: false })
   })
 
+  // Fails without: a 422's problems read by field, so "order is required" would stand in the alert and under no field.
+  it('reads the problems of the fields of the input by their paths, and says no alert', () => {
+    const body = { message: 'The input does not fit what the flow takes.', problems: { 'input.order': ['order is required'], 'input.notice.title': ['notice.title is required'] } }
+
+    expect(runOutcome(422, body)).toEqual({ run: null, alert: null, refused: false, again: false, fields: { order: ['order is required'], 'notice.title': ['notice.title is required'] } })
+  })
+
+  // Fails without: the whole input's sentence kept in the alert beside the fields' sentences; it would be lost.
+  it('says the whole input\'s sentence in the alert where the fields have sentences too', () => {
+    const body = { message: 'The input does not fit what the flow takes.', problems: { input: ['The input is too deep.'], 'input.order': ['order is required'] } }
+
+    expect(runOutcome(422, body)).toEqual({ run: null, alert: 'The input is too deep.', refused: false, again: false, fields: { order: ['order is required'] } })
+  })
+
   it('reads the other statuses', () => {
     expect(runOutcome(403, null).alert).toBe(RUN_NOW.notAllowed)
     expect(runOutcome(401, null).alert).toBe(RUN_NOW.sessionEnded)

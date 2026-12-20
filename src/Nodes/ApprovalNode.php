@@ -63,7 +63,7 @@ class ApprovalNode extends Node implements Waits
     {
         return [
             ['key' => 'question', 'label' => 'Question', 'kind' => 'text', 'help' => 'What the person is asked, as "Publish this?". Required.'],
-            ['key' => 'show', 'label' => 'Show', 'kind' => 'long_text', 'help' => 'What the person reads before answering, a template, as "{{ nodes.draft.text }}". Required.'],
+            ['key' => 'show', 'label' => 'Show', 'kind' => 'long_text', 'help' => 'What the person reads before answering, a template, as "{{ nodes.draft.text }}". Required.', 'template' => true],
             ['key' => 'limit', 'label' => 'Limit', 'kind' => 'text', 'help' => 'How long it waits for an answer, as "5 hours" or "3 days", from 1 hour to 30 days. 3 days when left empty.'],
             ['key' => 'rounds', 'label' => 'Rounds', 'kind' => 'number', 'help' => 'How many times a no leads back, from 1 to 10. 3 when left empty.'],
             ['key' => 'feedback_for', 'label' => 'Feedback for', 'kind' => 'text', 'help' => 'The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason.'],
@@ -74,6 +74,18 @@ class ApprovalNode extends Node implements Waits
     public function reads(array $config): array
     {
         return self::placeholders($config['show'] ?? null);
+    }
+
+    /** What the answer puts out when the run goes on; a note, a person and a time may be left null. */
+    public function gives(array $config): ?array
+    {
+        return [
+            ['path' => 'answer', 'type' => 'string'],
+            ['path' => 'note', 'type' => 'string'],
+            ['path' => 'by', 'type' => 'string'],
+            ['path' => 'at', 'type' => 'string'],
+            ['path' => 'round', 'type' => 'integer'],
+        ];
     }
 
     /** How many times a no leads back: the config's `rounds`, or 3 when it is absent or null. */

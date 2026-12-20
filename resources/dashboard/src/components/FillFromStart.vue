@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { ApiError, get } from '../api'
+import { shortDate } from '../format'
+import type { FlowStart, StartsAnswer } from '../types'
+import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
+
+/**
+ * A choice among the starts the flow kept with what they were given, newest first: a chosen one fills the form below.
+ * Nothing is drawn where the read answers none, is refused or finds no flow; another failure is said. The slot stands
+ * under the help.
+ */
+const props = defineProps<{ id: string; slug: string; kind: 'firing' | 'run' }>()
+const emit = defineEmits<{ fill: [input: Record<string, unknown>] }>()
+
+const WORDS = {
+  firing: { label: 'Fill it from a firing', help: "What this flow's trigger caught, newest first. The fields below take what it held.", unread: "What this flow's trigger caught could not be read. Fill the fields by hand, or reload the page." },
+  run: { label: 'Fill it from an earlier run', help: "This flow's runs that kept what they were given, newest first. The fields below take what it was given.", unread: 'The earlier runs could not be read. Fill the fields by hand, or reload the page.' },
+}
+
+/** How a run started, by its `triggered_by`. */
+const HOW: Record<string, string> = { manual: 'by hand', schedule: 'at a time', webhook: 'by a webhook' }
+
+const starts = ref<FlowStart[]>([])
+const chosen = ref('')
+// The read failed otherwise than by a refusal or a missing flow.
+const unread = ref(false)
+
+/** A firing by what it caught: `{event}, {source} {subject}, {date and time}`, each part it lacks left out. */
+const firingWords = (start: FlowStart): string =>
+  [start.event, [start.source, start.subject].filter((part) => part !== null && part !== '').join(' '), shortDate(start.at, false)].filter((part) => part !== null && part !== '').join(', ')
+
+const wordsOf = (start: FlowStart): string =>
+  props.kind === 'run' ? `${shortDate(start.at, false)}, ${HOW[start.by] ?? start.by}, version ${start.version ?? ''}` : firingWords(start)
+
+onMounted(async () => {
+  try {
+    const answer = await get<StartsAnswer>(`flows/${encodeURIComponent(props.slug)}/starts`)
+    starts.value = Array.isArray(answer.starts) ? answer.starts : []
+  } catch (error) {
+    starts.value = []
+    unread.value = !(error instanceof ApiError && (error.status === 403 || error.status === 404))
+  }
+})
+
+function choose(value: string): void {
+  chosen.value = value
+  const start = starts.value[Number(value)]
+
+  if (value !== '' && start !== undefined) {
+    emit('fill', { ...start.input })
+  }
+}
+</script>
+
+<template>
+  <div v-if="starts.length > 0" class="flex min-w-0 flex-col gap-1">
+    <label :for="`${id}-choice`" :class="labelClass">{{ WORDS[kind].label }}</label>
+    <select
+      :id="`${id}-choice`"
+      :value="chosen"
+      :aria-describedby="`${id}-help`"
+      :class="[controlClass, borderOf(false), 'cursor-pointer']"
+      @change="choose(($event.target as HTMLSelectElement).value)"
+    >
+      <!-- Nothing is chosen until a start is: a fill changes what the form holds. -->
+      <option value="" disabled></option>
+      <option v-for="(start, at) in starts" :key="at" :value="String(at)">{{ wordsOf(start) }}</option>
+    </select>
+    <p :id="`${id}-help`" :class="[noteClass, 'text-muted']">{{ WORDS[kind].help }}</p>
+    <slot />
+  </div>
+  <p v-else-if="unread" :class="[noteClass, 'text-muted']">{{ WORDS[kind].unread }}</p>
+</template>

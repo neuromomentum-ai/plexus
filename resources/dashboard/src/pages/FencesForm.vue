@@ -89,8 +89,8 @@ const Problems = (given: { lines: string[]; id: string }) =>
         { id: given.id, class: 'flex flex-col gap-1' },
         given.lines.map((line) =>
           h('p', { class: errorClass }, [
-            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: 'mt-0.5 flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]' }, [
-              h('path', { d: 'M7 2.5v5M7 10.5v.5' }),
+            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: 'mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]' }, [
+              h('path', { d: 'M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1' }),
             ]),
             h('span', { class: 'min-w-0 [overflow-wrap:anywhere]' }, line),
           ]),

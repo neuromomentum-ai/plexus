@@ -42,13 +42,11 @@ export const CASES = {
   id: 'Its id',
   idHelp: 'Letters, digits, ., _ and -; unique in the set, whatever the case of its letters.',
   groupLabel: 'Its group',
-  said: 'What is said',
+  said: 'Turns',
   saidHelp: 'One turn after another, on one thread.',
   turn: (number: number): string => `Turn ${number}`,
   turnHelp: 'The run is given this as its text.',
-  turnJsonHelp: 'A JSON object: its text, and what else the run is given.',
-  asJson: 'Give the turn a JSON object instead',
-  asText: 'Give the turn as text',
+  keptInCase: "A case keeps what these fields hold, and goes with the flow's export. Change what should not be kept.",
   addTurn: 'Add a turn',
   removeTurn: (number: number): string => `Remove turn ${number}`,
   checks: 'Its checks',
@@ -147,6 +145,10 @@ export const CASES = {
 export const NEW_ID = 'new'
 
 export const hasCasePage = (id: string): boolean => id !== NEW_ID
+
+/** The control a fault's link or a new row moves to: the place itself where it is one, else the first control inside it. */
+export const controlIn = (place: HTMLElement | null): HTMLElement | null =>
+  place === null || place.matches('input, textarea, select, button') ? place : (place.querySelector<HTMLElement>('input, textarea, select, button') ?? place)
 
 /** What the form says of an id it refuses before any save: the address of the form of a new case. */
 export const idRefusal = (id: string): string | null => (id.trim() === NEW_ID ? CASES.newIsAddress : null)

@@ -759,9 +759,9 @@ test.describe('Ctrl+V', () => {
     await scan(page)
   })
 
-  // A pin of pastedInto() and pastedWords(), here on the page: route reads `nodes.answer.structured.kind` (the API's
-  // `reads` of a condition name `answer`), and the reading is not rewritten.
-  test('on answer and route copied says route-2 still reads answer, not answer-2', async ({ page }) => {
+  // A pin of pastedInto() and copiesOf(), here on the page: route reads `nodes.answer.structured.kind`, and its copy reads
+  // the copy of answer by the id that copy is given.
+  test('on answer and route copied pastes route-2 reading answer-2', async ({ page }) => {
     await layoutsOf(page)
     await opened(page)
     await clickCard(page, 'answer')
@@ -770,7 +770,10 @@ test.describe('Ctrl+V', () => {
     await expect(saidOf(page)).toHaveText('2 nodes copied from version 1.')
 
     await page.keyboard.press('Control+v')
-    await expect(saidOf(page)).toHaveText('Pasted 2 nodes as answer-2 and route-2. route-2 still reads answer, not answer-2.')
+    await expect(saidOf(page)).toHaveText('Pasted 2 nodes as answer-2 and route-2.')
+    await clickCard(page, 'route-2')
+    await checkAnswered(page)
+    await expect(panelOf(page).getByRole('group', { name: 'Reads from the run' }).getByRole('listitem')).toHaveText(['nodes.answer-2.structured.kind Go to answer-2'])
   })
 
   // A pin of paste() in canvasEdits.ts, which says a trigger left out and records nothing for a trigger alone (its
@@ -1057,7 +1060,7 @@ test.describe('a tooltip of the bar after a press', () => {
     await expect(tipOf(page)).toHaveText(/^Paste 3 nodes answer, route and declined\s*Ctrl\+V$/)
 
     await paste.click()
-    await expect(saidOf(page)).toHaveText(/^Pasted 3 nodes as answer-2, route-2 and declined-2\. /)
+    await expect(saidOf(page)).toHaveText('Pasted 3 nodes as answer-2, route-2 and declined-2.')
     await checkAnswered(page)
     await expect(tipOf(page)).toHaveCount(0)
     await expect(paste).toBeFocused()

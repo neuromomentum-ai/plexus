@@ -1,5 +1,6 @@
 /** What the node's panel says of editing the graph's shape, and the rows of its port choices: pure, so each is tested alone. */
 import type { GraphEdge } from '../types'
+import { nodeRead } from './reads'
 import { compare } from './shape'
 
 /**
@@ -19,9 +20,16 @@ export function originLine(id: string, origin: string | null, version: number, s
   return origin === id ? null : `Named ${origin} in version ${version}.`
 }
 
-/** Said after a rename, until another node is chosen: `from` is the id the node had just before. */
-export function renamedWords(from: string): string {
-  return `Renamed from ${from}. Settings of other nodes that read ${from} are not changed: the line under the graph names each one the check knows of.`
+/**
+ * Said after a rename, until another node is chosen: `from` is the id the node had just before, `changed` the settings
+ * rewritten, `cases` how many of the flow's cases name `from`, `judge` the path the cases' judge is shown.
+ */
+export function renamedWords(from: string, to: string, changed: number, cases: number, judge: string | null): string {
+  const settings = changed === 0 ? [] : [changed === 1 ? `1 setting that reads ${from} now reads ${to}.` : `${changed} settings that read ${from} now read ${to}.`]
+  const named = cases === 0 ? [] : [cases === 1 ? `1 case names ${from}; it is not changed.` : `${cases} cases name ${from}; they are not changed.`]
+  const shown = judge !== null && nodeRead(judge) === from ? [`The cases' judge is shown ${judge}, and the graph has no node ${from}.`] : []
+
+  return [`Renamed from ${from}.`, ...settings, ...named, ...shown].join(' ')
 }
 
 /** Who reads a node: up to three by id, and past three their number with the first three; empty for none. */
@@ -63,13 +71,14 @@ export function connectionsOf(edges: readonly GraphEdge[], id: string): number {
 
 /**
  * The rows of a node's port choices: each port the node lists, in its order, then each port a connection leaves by that
- * it does not list (by name). `to` is where the first connection leaving that port leads, '' when none does.
+ * it does not list (by name); none for a port with no name. `to` is where the first connection leaving that port leads,
+ * '' when none does.
  */
 export function portRows(node: { id: string; ports: readonly string[] }, edges: readonly GraphEdge[]): { port: string; to: string }[] {
   const leaving = edges.filter((edge) => edge.from === node.id)
   const extra = [...new Set(leaving.map((edge) => edge.port))].filter((port) => !node.ports.includes(port)).sort(compare)
 
-  return [...node.ports, ...extra].map((port) => ({ port, to: leaving.find((edge) => edge.port === port)?.to ?? '' }))
+  return [...node.ports, ...extra].filter((port) => port !== '').map((port) => ({ port, to: leaving.find((edge) => edge.port === port)?.to ?? '' }))
 }
 
 /** What the button beside a port's choice says: it chooses the node the port leads to. */

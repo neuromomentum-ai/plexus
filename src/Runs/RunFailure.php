@@ -22,4 +22,7 @@ final class RunFailure
 
     /** A run refused because it was asked for while an evaluation played a run or a check was called. */
     public const string EVALUATING = 'evaluating';
+
+    /** A run refused because its input does not fit the fields its version's trigger names. */
+    public const string INPUT = 'input';
 }

@@ -14,7 +14,16 @@
         "graph": {
             "schema": 1,
             "nodes": [
-                {"id": "start", "type": "trigger.schedule"},
+                {"id": "start", "type": "trigger.schedule", "config": {"input": [
+                    {"name": "text", "type": "string"},
+                    {"name": "items", "type": "group", "list": true, "fields": [
+                        {"name": "feed", "type": "string"},
+                        {"name": "title", "type": "string", "required": true},
+                        {"name": "link", "type": "string", "required": true},
+                        {"name": "published", "type": "string"},
+                        {"name": "summary", "type": "string"}
+                    ]}
+                ]}},
                 {"id": "read", "type": "tool", "config": {
                     "tool": "read_feed",
                     "arguments": {"feeds": "laravel", "limit": "10", "since_hours": "24", "items": "{{ input.items }}"}

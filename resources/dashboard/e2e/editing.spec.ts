@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
+import { storedTextOf, typeInto } from './values'
 
 // Editing a node's settings and saving a version, against the demo's seeded flow `editable`
 // (workbench/database/seeders/DemoSeeder.php): one version, five nodes (a chat trigger, the agent `answer`, a condition
@@ -263,8 +264,8 @@ test('JSON that does not parse is named, keeps its text, and blocks the save', a
   await expect(saveButton(page, 2)).toHaveAttribute('aria-disabled', 'true')
 
   // Typing elsewhere keeps what was typed here, and the error with it.
-  await panelOf(page).getByLabel('Prompt', { exact: true }).fill('Say it twice.')
-  await expect(panelOf(page).getByLabel('Prompt', { exact: true })).toHaveValue('Say it twice.')
+  await typeInto(panelOf(page).getByLabel('Prompt', { exact: true }), 'Say it twice.')
+  expect(await storedTextOf(panelOf(page).getByLabel('Prompt', { exact: true }))).toBe('Say it twice.')
   await expect(others).toHaveValue('{')
   await expect(error).toBeVisible()
   await expect(page.getByText('A field holds what cannot be sent: mend it to save.', { exact: true })).toBeVisible()
@@ -540,13 +541,13 @@ test('a text of fifty thousand characters opens wide, and the textarea scrolls, 
   expect(found.height).toBeLessThan(now.window)
 })
 
-test('a trigger says it has no settings, and has no Settings field', async ({ page }) => {
-  // Fails without: the paragraph `v-if="noSettings"` of NodeForm.vue.
+test('a built-in trigger has its Input field, and does not say it has no settings', async ({ page }) => {
+  // Fails without: the `input` field of the chat trigger's form().
   await opened(page)
   await cardOf(page, 'start').click()
 
-  await expect(panelOf(page).getByText('A trigger has no settings.', { exact: true })).toBeVisible()
-  await expect(panelOf(page).getByRole('textbox', { name: 'Settings', exact: true })).toHaveCount(0)
+  await expect(panelOf(page).getByLabel('Input', { exact: true })).toBeVisible()
+  await expect(panelOf(page).getByText('A trigger has no settings.', { exact: true })).toHaveCount(0)
 })
 
 test('"Add a note" stands only while edited; its row takes the focus, the note is posted, kept after a refusal, and cleared by Discard', async ({ page }) => {
@@ -871,6 +872,5 @@ test.describe('one who may only view', () => {
     await pastTheCheck(page)
     expect(sent).toEqual([])
     expect(requests.filter((one) => !one.startsWith('GET '))).toEqual([])
-    expect(requests.filter((one) => one.includes('/registry'))).toEqual([])
   })
 })

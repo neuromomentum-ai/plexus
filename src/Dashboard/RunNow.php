@@ -4,8 +4,10 @@ namespace NeuroMomentum\Plexus\Dashboard;
 
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Spend;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -34,26 +36,27 @@ final class RunNow
     /**
      * The first thing that stops a press, in the order it is asked: the host's own reason (asked first, and not
      * caught: a closure that throws is let out), the flow's having no active version, a queue that would play the run
-     * inside the request, then the flow's fences, in the words the hook's address says them in.
+     * inside the request, the input where one is given and the active version takes fields it does not fit, then the
+     * flow's fences, in the words the hook's address says them in.
      *
-     * @return array{message: string, reason: string, status: int}|null
+     * @return array{message: string, reason: string, status: int, problems?: array<string, list<string>>}|null
      */
-    public function refusal(Flow $flow, ?string $actor): ?array
+    public function refusal(Flow $flow, ?string $actor, ?array $input = null): ?array
     {
         $why = $this->registry->whyUnableToQueue();
         if ($why !== null) {
             return ['message' => $why, 'reason' => 'host', 'status' => 503];
         }
 
-        return $this->unlessHost($flow, $actor);
+        return $this->unlessHost($flow, $actor, $input);
     }
 
     /**
-     * What a press meets once the host has had its say: the flow's version, the queue, the fences.
+     * What a press meets once the host has had its say: the flow's version, the queue, the input, the fences.
      *
-     * @return array{message: string, reason: string, status: int}|null
+     * @return array{message: string, reason: string, status: int, problems?: array<string, list<string>>}|null
      */
-    private function unlessHost(Flow $flow, ?string $actor): ?array
+    private function unlessHost(Flow $flow, ?string $actor, ?array $input = null): ?array
     {
         $version = $flow->activeVersion;
         if ($version === null) {
@@ -64,6 +67,14 @@ final class RunNow
             return ['message' => "Nothing can be run from here: this host's queue would play the run inside the request.", 'reason' => 'queue', 'status' => 503];
         }
 
+        if ($input !== null) {
+            try {
+                InputFields::check($version, $input);
+            } catch (InputDoesNotFit $misfit) {
+                return self::misfit($misfit) + ['reason' => 'input'];
+            }
+        }
+
         $refusal = app(Fences::class)->check($flow, $version, null, self::caller($actor), null);
 
         return $refusal === null ? null : $this->fence($refusal->reason, $refusal->text);
@@ -71,10 +82,10 @@ final class RunNow
 
     /**
      * What the flow's page reads of "Run now" for one who may press it: the active version, whether it calls a model,
-     * what a press would meet (as {@see refusal()} says it) and the day's spend. A host closure that throws is
-     * reported and read as the reason `host`, any other fault as `fault`; a read is never refused for either.
+     * what a press would meet (as {@see refusal()} says it), the day's spend and what the version takes. A host
+     * closure that throws is reported and read as the reason `host`, any other fault as `fault`; a read is never refused.
      *
-     * @return array{version: ?int, calls_model: ?bool, refusal: ?string, reason: ?string, spent: array{amount: string, currency: string, day: ?string}}
+     * @return array{version: ?int, calls_model: ?bool, refusal: ?string, reason: ?string, spent: array{amount: string, currency: string, day: ?string, partial: bool}, takes: ?array<string, mixed>}
      */
     public function read(Flow $flow, ?string $actor): array
     {
@@ -115,6 +126,7 @@ final class RunNow
             'refusal' => $refusal['message'] ?? null,
             'reason' => $refusal['reason'] ?? null,
             'spent' => $this->spent($flow),
+            'takes' => $version === null ? null : InputFields::taken($version, $this->registry),
         ];
     }
 
@@ -174,13 +186,19 @@ final class RunNow
             }
         }
 
-        $refusal = $this->refusal($flow, $actor);
+        $refusal = $this->refusal($flow, $actor, $input);
         if ($refusal !== null) {
-            return [$refusal['status'], ['message' => $refusal['message'], 'reason' => $refusal['reason']]];
+            return [$refusal['status'], isset($refusal['problems'])
+                ? ['message' => $refusal['message'], 'problems' => $refusal['problems']]
+                : ['message' => $refusal['message'], 'reason' => $refusal['reason']]];
         }
 
         try {
             $run = app(QueuedRuns::class)->ask($flow, $input, StartedBy::MANUAL, self::caller($actor), null, $key);
+        } catch (InputDoesNotFit $misfit) {
+            $refused = self::misfit($misfit);
+
+            return [$refused['status'], ['message' => $refused['message'], 'problems' => $refused['problems']]];
         } catch (\Throwable $thrown) {
             // The queue's own words may name a host: the row says it was not handed over, and the answer says less.
             report($thrown);
@@ -198,6 +216,21 @@ final class RunNow
 
         // A key's holder that came between the look and the asking is told of as the first press is told of it again.
         return [$run->wasRecentlyCreated ? 202 : 200, ['run' => $run->getKey(), 'status' => $run->status]];
+    }
+
+    /**
+     * An input the active version does not take: 422, the problems keyed by the dot path under `input`.
+     *
+     * @return array{message: string, problems: array<string, list<string>>, status: int}
+     */
+    private static function misfit(InputDoesNotFit $misfit): array
+    {
+        $problems = [];
+        foreach ($misfit->problems() as $path => $sentences) {
+            $problems['input.'.$path] = $sentences;
+        }
+
+        return ['message' => InputDoesNotFit::SENTENCE, 'problems' => $problems, 'status' => 422];
     }
 
     /**

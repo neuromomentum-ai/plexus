@@ -13,6 +13,7 @@ const WORDS: Readonly<Record<string, string>> = Object.freeze({
   unpriced: 'a model with no price',
   overlap: 'the run before it had not ended',
   chain: 'the chain of runs reached its depth',
+  input: 'its input did not fit',
   stopped: 'stopped',
 })
 

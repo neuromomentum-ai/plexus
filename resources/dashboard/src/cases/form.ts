@@ -1,3 +1,6 @@
+import type { InputField } from '../components/fields/inputFields'
+import { changedPaths, inputFrom, ownOf, placed, put, stateFrom, unshown, untouchedAsRead, type FormState } from '../runInputForm'
+import { withSource, type StartSource } from '../startFields'
 import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
 
@@ -92,51 +95,136 @@ const number = (typed: string, whole: boolean): number | string => {
 // ---- Turns ----
 
 export interface TurnForm {
+  /** What the text box holds, where the newest version names no field. */
   text: string
   /** Whether it was read as an object: written as one, with `rest` beside its text. */
   object: boolean
-  /** The keys of a turn object other than its text, as read. */
+  /** Whether it was read with a text: one read without and left empty is written without. */
+  texted: boolean
+  /** The keys of the turn that neither the box nor a field shows, as read. */
   rest: Rest
-  /** Whether the turn is given as a JSON object instead of its text. */
-  asJson: boolean
-  json: string
+  /** What the fields hold, where the newest version names fields. */
+  state: FormState
+  /** The turn as read or filled; none for a new one. A field the person has not touched is written as it holds it. */
+  stored?: unknown
+  /** The fields whose state the person has changed. */
+  touched: string[]
+  /** The turn's own key while the form is open, which stays with it when the turns above it move. */
+  key: number
 }
 
-export const newTurn = (): TurnForm => ({ text: '', object: false, rest: {}, asJson: false, json: '' })
+let turnKeys = 0
 
-function turnForm(turn: unknown): TurnForm {
+export const newTurn = (fields: readonly InputField[] | null = null): TurnForm => ({
+  text: '',
+  object: false,
+  texted: true,
+  rest: {},
+  state: fields === null ? {} : stateFrom(fields, {}),
+  touched: [],
+  key: turnKeys++,
+})
+
+/** A turn given as an object, its text in the box or its keys in the fields, and what neither shows in `rest`. */
+export function filledTurn(input: Rest, fields: readonly InputField[] | null): TurnForm {
+  const texted = typeof input.text === 'string'
+
+  if (fields !== null) {
+    return { text: '', object: true, texted, rest: without(input, fields.map((field) => field.name)), state: stateFrom(fields, input), stored: input, touched: [], key: turnKeys++ }
+  }
+
+  return { text: texted ? (input.text as string) : '', object: true, texted, rest: without(input, texted ? ['text'] : []), state: {}, stored: input, touched: [], key: turnKeys++ }
+}
+
+function turnForm(turn: unknown, fields: readonly InputField[] | null): TurnForm {
   if (isObject(turn)) {
-    return { text: typeof turn.text === 'string' ? turn.text : shownText(turn.text), object: true, rest: without(turn, ['text']), asJson: false, json: '' }
+    return filledTurn(turn, fields)
   }
 
-  return { ...newTurn(), text: shownText(turn) }
+  const text = shownText(turn)
+
+  return fields === null ? { ...newTurn(), text } : { ...filledTurn(text === '' ? {} : { text }, fields), object: false, stored: turn }
 }
 
-const turnObject = (turn: TurnForm): Rest => ({ ...turn.rest, text: turn.text })
-
-/** The turn given as a JSON object: its text and everything it carries, as the field starts from. */
-export const turnAsJson = (turn: TurnForm): TurnForm => ({ ...turn, asJson: true, json: JSON.stringify(turnObject(turn)) })
-
-/** The turn given as text again, from the JSON object typed when that is an object with a text; otherwise as it stands. */
-export function turnAsText(turn: TurnForm): TurnForm {
-  const parsed = parse(turn.json)
-
-  if (parsed.ok && isObject(parsed.value) && typeof parsed.value.text === 'string') {
-    return { text: parsed.value.text, object: true, rest: without(parsed.value, ['text']), asJson: false, json: '' }
-  }
-
-  return { ...turn, asJson: false }
+/** The turn with the fields' new state, each path whose state changed marked as the person's. */
+export function turnEdited(turn: TurnForm, state: FormState): TurnForm {
+  return { ...turn, state, touched: [...new Set([...turn.touched, ...changedPaths(turn.state, state)])] }
 }
 
-/** A turn as it is written: the JSON typed (as typed when it is no JSON), else its text, as an object when it was read as one. */
-function writeTurn(turn: TurnForm): unknown {
-  if (turn.asJson) {
-    const parsed = parse(turn.json)
-
-    return parsed.ok ? parsed.value : turn.json
+/**
+ * A turn as it is written: by its text, or by its fields, where a field the person has not touched keeps the value it
+ * was read with, so that the save's check refuses one the list no longer takes. As an object when it was read as one or
+ * holds more than its text; with the record's or the event's name where the flow starts at one.
+ */
+function writeTurn(turn: TurnForm, fields: readonly InputField[] | null, source: StartSource | null): unknown {
+  if (fields === null) {
+    return turn.object ? { ...turn.rest, ...(turn.text === '' && !turn.texted ? {} : { text: turn.text }) } : turn.text
   }
 
-  return turn.object ? turnObject(turn) : turn.text
+  if (turn.stored !== undefined && turn.touched.length === 0) {
+    return turn.stored
+  }
+
+  const written = inputFrom(fields, turn.state, turn.rest)
+
+  if (turn.stored !== undefined) {
+    const read: Rest = isObject(turn.stored) ? turn.stored : typeof turn.stored === 'string' && turn.stored !== '' ? { text: turn.stored } : {}
+
+    untouchedAsRead(fields, written, read, turn.touched)
+  }
+
+  if (source !== null) {
+    return withSource(source, written)
+  }
+
+  const keys = Object.keys(written)
+
+  const text = typeof written.text === 'string' || (written.text === undefined && fields.some((field) => field.name === 'text'))
+
+  return !turn.object && keys.every((key) => key === 'text') && text ? (written.text ?? '') : written
+}
+
+/**
+ * A turn's refused sentences parted by the paths they name: each problem whose path the drawn `fields` place goes
+ * under its field, and the rest stay in the turn, still headed by their case and turn.
+ */
+export function turnFaults(lines: readonly string[], fields: readonly InputField[], state: FormState): { problems: Record<string, string[]>; left: string[] } {
+  const problems: Record<string, string[]> = {}
+  const left: string[] = []
+
+  for (const line of lines) {
+    const found = /^(.*? does not fit the input of version \d+: )(.+)$/s.exec(line)
+
+    if (found === null || fields.length === 0) {
+      left.push(line)
+      continue
+    }
+
+    const unplaced = found[2]!.split('; ').filter((problem) => {
+      const path = problem.split(' ')[0]!
+
+      if (!placed(fields, state, path)) {
+        return true
+      }
+
+      put(problems, path, [...(ownOf(problems, path) ?? []), problem])
+
+      return false
+    })
+
+    if (unplaced.length > 0) {
+      left.push(`${found[1]}${unplaced.join('; ')}`)
+    }
+  }
+
+  return { problems, left }
+}
+
+/** The keys a turn is also given that its box or its fields do not show, as the line under it names them; never the record's or the event's name. */
+export function turnUnshown(turn: TurnForm, fields: readonly InputField[] | null, source: StartSource | null = null): string[] {
+  const keys = fields === null ? Object.keys(turn.rest) : unshown(fields, inputFrom(fields, turn.state, turn.rest))
+
+  return source === null ? keys : keys.filter((key) => key !== source.kind)
 }
 
 // ---- Checks ----
@@ -262,6 +350,10 @@ export interface CaseForm {
   bad: ExampleForm[]
   /** The keys of the case the form does not show, as read. */
   rest: Rest
+  /** The fields of the newest version its turns are drawn by; null where it names none, and a turn is a text box. */
+  fields: InputField[] | null
+  /** The record or the event the flow starts at, whose name a turn written from the fields is given; null for another trigger. */
+  source: StartSource | null
 }
 
 const CASE_KEYS = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad']
@@ -269,29 +361,39 @@ const CASE_KEYS = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad']
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
 /** The form of a case as read; `registry` is each registered check's name with the options it requires, `nodes` the version's approval nodes. */
-export function toForm(read: CaseData, registry: Record<string, string[]> = {}, nodes: readonly string[] = []): CaseForm {
+export function toForm(
+  read: CaseData,
+  registry: Record<string, string[]> = {},
+  nodes: readonly string[] = [],
+  fields: InputField[] | null = null,
+  source: StartSource | null = null,
+): CaseForm {
   return {
     id: shownText(read.id),
     group: shownText(read.group),
-    turns: list(read.turns).map(turnForm),
+    turns: list(read.turns).map((turn) => turnForm(turn, fields)),
     approvals: approvalsForm(read.approvals, nodes),
     checks: list(read.checks).map((check) => checkForm(check, registry)),
     good: list(read.good).map(exampleForm),
     bad: list(read.bad).map(exampleForm),
     rest: without(read, CASE_KEYS),
+    fields,
+    source,
   }
 }
 
 /** A case to make: one turn, one good and one bad example, no check, the first group, and no answer yet at the approval `nodes`. */
-export const newCase = (groups: string[], nodes: readonly string[] = []): CaseForm => ({
+export const newCase = (groups: string[], nodes: readonly string[] = [], fields: InputField[] | null = null, source: StartSource | null = null): CaseForm => ({
   id: '',
   group: groups[0] ?? '',
-  turns: [newTurn()],
+  turns: [newTurn(fields)],
   approvals: approvalsForm(undefined, nodes),
   checks: [],
   good: [newExample()],
   bad: [newExample()],
   rest: {},
+  fields,
+  source,
 })
 
 /**
@@ -309,24 +411,16 @@ export function toCase(form: CaseForm): CaseData {
     ...(approvals === undefined ? {} : { approvals }),
     id: form.id,
     group: form.group,
-    turns: form.turns.map(writeTurn),
+    turns: form.turns.map((turn) => writeTurn(turn, form.fields, form.source)),
     checks: form.checks.map((check) => ({ use: check.use, ...checkOptions(check) })),
     good: form.good.map(writeExample),
     bad: form.bad.map(writeExample),
   }
 }
 
-/** What is wrong with the form's JSON fields, by place (`turns.0`, `checks.1.others`, `good.2.more`): a text that is no JSON object. */
+/** What is wrong with the form's JSON fields, by place (`checks.1.others`, `good.2.more`): a text that is no JSON object. */
 export function formFaults(form: CaseForm): Record<string, string[]> {
   const faults: Record<string, string[]> = {}
-
-  form.turns.forEach((turn, index) => {
-    const parsed = turn.asJson ? parse(turn.json) : null
-
-    if (parsed !== null && (!parsed.ok || !isObject(parsed.value))) {
-      faults[`turns.${index}`] = [parsed.ok ? OBJECT_FAULT : JSON_FAULT]
-    }
-  })
 
   form.checks.forEach((check, index) => {
     const fault = restFault(check.others)

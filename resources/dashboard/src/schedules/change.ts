@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
 import { deleteTimeWords, saidOf, switched, without } from '../triggerWrite'
+import type { InputTakes } from '../types'
 import { saveTimes } from './save'
 import type { Entry } from './write'
 
@@ -8,6 +9,9 @@ import type { Entry } from './write'
 export interface TimesRead {
   entries: Entry[]
   stamp: string
+  /** What the flow's newest version takes, and the number of the active one, for the form of a time. */
+  takes?: InputTakes | null
+  runsNow?: number | null
 }
 
 /** What the answer of a write means: done, or stale, or else refused with the sentence to say. */

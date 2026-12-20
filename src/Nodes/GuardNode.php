@@ -8,6 +8,8 @@ use NeuroMomentum\Plexus\Registry;
 
 class GuardNode extends Node
 {
+    private const DEFAULT_TEXT = '{{ last.text }}';
+
     public function __construct(private readonly Registry $registry) {}
 
     public function type(): string
@@ -54,19 +56,27 @@ class GuardNode extends Node
     {
         return [
             ['key' => 'use', 'label' => 'Guard', 'kind' => 'choice', 'help' => 'The name of a registered guard; the guard\'s own options, a fallback or a pattern, are set under "Other settings". Required.', 'options' => 'guards'],
-            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The text to guard, a template that is {{ last.text }} when left empty.'],
+            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The text to guard, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_TEXT],
         ];
     }
 
     /** The text is a template; it is {{ last.text }} when absent. */
     public function reads(array $config): array
     {
-        return self::placeholders($config['text'] ?? null, '{{ last.text }}');
+        return self::placeholders($config['text'] ?? null, self::DEFAULT_TEXT);
+    }
+
+    public function gives(array $config): ?array
+    {
+        return [
+            ['path' => 'text', 'type' => 'string'],
+            ['path' => 'changed', 'type' => 'boolean'],
+        ];
     }
 
     public function run(array $config, RunContext $context): Outcome
     {
-        $text = Template::render($config['text'] ?? '{{ last.text }}', $context);
+        $text = Template::render($config['text'] ?? self::DEFAULT_TEXT, $context);
         $context->given(['text' => $text]);
         $guarded = $this->registry->resolveGuard($config['use'])($text, $config, $context);
 

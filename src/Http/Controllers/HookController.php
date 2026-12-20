@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Finite;
 use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Http\IdempotencyKey;
@@ -125,6 +126,8 @@ class HookController
             }
 
             return $this->answer(['run' => $run->getKey(), 'status' => $run->status], $run->wasRecentlyCreated ? 202 : 200);
+        } catch (InputDoesNotFit $misfit) {
+            return $this->answer(['message' => InputDoesNotFit::SENTENCE, 'problems' => $misfit->problems()], 422);
         } catch (\Throwable $thrown) {
             report($thrown);
 

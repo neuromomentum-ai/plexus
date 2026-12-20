@@ -181,6 +181,15 @@ describe('duplicatedGroup', () => {
     expect(duplicatedGroup(graph(), ['nobody'])).toEqual({ nodes: [], edges: [], pairs: [], triggers: [] })
   })
 
+  it('gives a copy that reads another copy the new id of that one, and leaves a reading of a node outside the group', () => {
+    // Fails without: each copy's config given through reread() with the copied ids in copiesOf().
+    const reader = node('reply', { config: { text: '{{ nodes.sort.text }} and {{ nodes.outside.text }}' }, reads: ['nodes.sort.text', 'nodes.outside.text'] })
+    const made = duplicatedGroup({ nodes: [node('sort'), reader, node('outside')], edges: [] }, ['sort', 'reply'])
+
+    expect(made.nodes[1]).toMatchObject({ id: 'reply-2', config: { text: '{{ nodes.sort-2.text }} and {{ nodes.outside.text }}' }, reads: ['nodes.sort-2.text', 'nodes.outside.text'] })
+    expect(duplicatedGroup({ nodes: [node('sort'), reader], edges: [] }, ['reply']).nodes[0]!.config).toEqual(reader.config)
+  })
+
   it('copies in the order of the ids given, not of the graph', () => {
     // Fails without: the walk over `ids` (not over graph.nodes) in duplicatedGroup().
     expect(duplicatedGroup(graph(), ['route', 'check']).pairs).toEqual([['route', 'route-2'], ['check', 'check-2']])

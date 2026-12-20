@@ -1,3 +1,4 @@
+import type { StartSource } from '../../startFields'
 import type { Field, GraphNode, Registry } from '../../types'
 
 /** The events of a record trigger in the order a version stores them, so two people who tick alike make one version. */
@@ -32,13 +33,11 @@ export function noneRegistered(field: Field, registry: Registry | null): { befor
     : null
 }
 
-/** What a registered record or event, once chosen, may send into a run: a record's fields, or a sentence for an event. */
-export type MayGo = { fields: string[]; help: string } | { text: string; help: string }
-
-export const MAY_GO = 'Fields that may go'
-
-/** The read-only group of a record trigger or an event trigger whose chosen name is registered; null otherwise, and for any other type. */
-export function mayGo(node: GraphNode, form: Field[], registry: Registry | null): MayGo | null {
+/**
+ * The record or the event a record trigger or an event trigger has chosen, where it is registered: a record's typed
+ * fields and the events as ticked, in their order, or the fields the event's registration names. Null otherwise.
+ */
+export function startSource(node: GraphNode, form: Field[], registry: Registry | null): StartSource | null {
   const source = node.type === 'trigger.record' ? 'records' : node.type === 'trigger.event' ? 'events' : null
 
   if (source === null) {
@@ -54,9 +53,12 @@ export function mayGo(node: GraphNode, form: Field[], registry: Registry | null)
 
   if (source === 'records') {
     const record = (registry.records ?? []).find((one) => one.name === name)
+    const on = inEventOrder(node.config.on)
 
-    return record === undefined ? null : { fields: record.fields, help: "Read from your application's code and not changed here. No other field of the record goes into a run." }
+    return record === undefined ? null : { kind: 'record', name, named: record.typed, on: Array.isArray(on) ? on.filter((one): one is string => typeof one === 'string') : [] }
   }
 
-  return (registry.events ?? []).includes(name) ? { text: "What your application's code answers for this event.", help: 'Not changed here.' } : null
+  const holds = (registry.event_details ?? []).find((one) => one.name === name)?.holds ?? []
+
+  return (registry.events ?? []).includes(name) ? { kind: 'event', name, named: holds, on: [] } : null
 }

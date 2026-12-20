@@ -3,7 +3,9 @@ import { expect, test, type Page, type Request } from '@playwright/test'
 
 // The agent's structured answer as a list of properties, against the demo's seeded flow `editable`
 // (workbench/database/seeders/DemoSeeder.php): its agent `answer` asks for `kind`, a text that is `answer` or `decline`,
-// and `text`, a text, both required, in that order. The demo has no login: it allows editing.
+// and `text`, a text, both required, in that order. The demo has no login: it allows editing. Its `route` reads
+// `structured.kind` and its `answered` reads `structured.text`, and a draft that reads a property the answer does not
+// have is not saved: a test that saves renames and removes only properties it added.
 //
 // No test here stores a version: other tests of the suite count `editable`'s versions, and editing.spec.ts saves one
 // while these run, so no test here names the number the next save would make. The test of what a save carries sends it
@@ -104,22 +106,31 @@ test('a property added, renamed, made optional, moved and removed: the check is 
   await expect(listOf(page).getByRole('alert')).toHaveCount(0)
   await expect(listOf(page).locator('legend')).toHaveText(['kind', 'text', 'lang'])
 
+  await listOf(page).getByRole('button', { name: 'Add a property', exact: true }).click()
+  await page.keyboard.type('tone')
+  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'text', 'lang', 'tone'])
+
   // Renamed.
-  await propertyOf(page, 'text').getByLabel('Name', { exact: true }).fill('reply')
+  await propertyOf(page, 'tone').getByLabel('Name', { exact: true }).fill('mood')
   // Made optional: it goes among the others, by name.
-  await propertyOf(page, 'lang').getByLabel('Required', { exact: true }).uncheck()
-  await expect(propertyOf(page, 'lang').getByLabel('Required', { exact: true })).toBeFocused()
-  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'reply', 'lang'])
+  await propertyOf(page, 'text').getByLabel('Required', { exact: true }).uncheck()
+  await expect(propertyOf(page, 'text').getByLabel('Required', { exact: true })).toBeFocused()
+  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'lang', 'mood', 'text'])
   // Moved: the focus stays on the button, with the property.
-  await propertyOf(page, 'reply').getByRole('button', { name: 'Move up reply', exact: true }).click()
-  await expect(listOf(page).locator('legend')).toHaveText(['reply', 'kind', 'lang'])
-  await expect(propertyOf(page, 'reply').getByRole('button', { name: 'Move up reply', exact: true })).toBeFocused()
+  await propertyOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true }).click()
+  await propertyOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true }).click()
+  await expect(listOf(page).locator('legend')).toHaveText(['mood', 'kind', 'lang', 'text'])
+  await expect(propertyOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true })).toBeFocused()
   // Removed: the focus goes to Add a property.
-  await propertyOf(page, 'kind').getByRole('button', { name: 'Remove kind', exact: true }).click()
-  await expect(listOf(page).locator('legend')).toHaveText(['reply', 'lang'])
+  await propertyOf(page, 'lang').getByRole('button', { name: 'Remove lang', exact: true }).click()
+  await expect(listOf(page).locator('legend')).toHaveText(['mood', 'kind', 'text'])
   await expect(listOf(page).getByRole('button', { name: 'Add a property', exact: true })).toBeFocused()
 
-  const expected = { type: 'object', properties: { lang: { type: 'string' }, reply: { type: 'string' } }, required: ['reply'] }
+  const expected = {
+    type: 'object',
+    properties: { kind: { type: 'string', enum: ['answer', 'decline'] }, mood: { type: 'string' }, text: { type: 'string' } },
+    required: ['mood', 'kind'],
+  }
   await expect.poll(() => (checks.length === 0 ? null : outputIn(checks.at(-1)!))).toEqual(expected)
   await expect(saveOf(page)).not.toHaveAttribute('aria-disabled', 'true')
 

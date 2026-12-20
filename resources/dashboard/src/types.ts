@@ -108,6 +108,8 @@ export interface VersionSummary {
   evaluations: { id: number; status: string }[]
   evaluations_count: number
   documents: DocumentsAgainst
+  /** A sentence for each of the flow's times whose stored input this version does not take; absent from an older server. */
+  times_misfit?: string[]
 }
 
 /**
@@ -530,6 +532,16 @@ export interface PlayDetail {
   cases_current: boolean | null
 }
 
+/** One path a node puts out, with its type; `list` where the path holds a list of them. */
+export interface Given {
+  path: string
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'group' | 'any'
+  list?: true
+}
+
+/** Whether a path a node reads is known, not said or gone. */
+export type PieceState = 'known' | 'unsaid' | 'gone'
+
 /** A node of a stored graph, read from the JSON itself, so a node of a type this application does not register is shown too. */
 export interface GraphNode {
   id: string
@@ -547,6 +559,10 @@ export interface GraphNode {
    * order read, as its type says; none for a type that does not say. Absent on a node added here until a check answers.
    */
   reads?: string[]
+  /** What the node puts out, as its type says; null for a type that says nothing. Absent until the API answers. */
+  gives?: Given[] | null
+  /** The state of each path the node reads, by the path; absent until the API answers. */
+  states?: Record<string, PieceState>
   /** As stored: any value may come, and a nested empty object arrives as []. */
   config: Record<string, unknown>
   /** What a check of the graph found wrong with this node; absent on a graph the API did not check. */
@@ -631,12 +647,16 @@ export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowle
 export interface Field {
   key: string
   label: string
-  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema'
+  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions'
   help?: string
   /** Only on a `choice` and on `names`: a source's name, a fixed list of values, or values with their labels. */
   options?: OptionSource | string[] | Record<string, string>
   /** Only when `options` is a source: values offered beside the source's names, as a list or with labels. */
   also?: string[] | Record<string, string>
+  /** Only on a `long_text` whose text is a template, which takes values. */
+  template?: true
+  /** Only beside `template`: the template the node reads when the setting is left empty. */
+  default?: string
 }
 
 export interface RegistryNode {
@@ -676,17 +696,57 @@ export interface Registry {
   records?: RegistryRecord[]
   /** The events the application registered; absent from an older answer. */
   events?: string[]
+  /** Each event of `events`, in its order, with the fields the application says it holds; absent from an older answer. */
+  event_details?: EventDetail[]
 }
 
 export interface RegistryRecord {
   name: string
   fields: string[]
+  /** Each of `fields`, in its order, with its type. */
+  typed: TypedName[]
+}
+
+/** A field a record or an event names, with the type the application gave it: `any` where it gave none, and `list` for a list of that type. */
+export interface TypedName {
+  name: string
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'any'
+  list: boolean
+}
+
+export interface EventDetail {
+  name: string
+  holds: TypedName[]
+}
+
+/**
+ * What a version takes, as the reads give it: its number, its trigger's type, a record's or an event's name, the events
+ * a record's trigger listens to, the fields they name, and the fields its trigger names as stored; null where it names none.
+ */
+export interface InputTakes {
+  version: number
+  trigger: string | null
+  source: string | null
+  on: string[]
+  named: TypedName[]
+  fields: unknown[] | null
+}
+
+/** An argument a tool names, with the description its schema gives it. */
+export interface ToolArgument {
+  name: string
+  description: string | null
 }
 
 export interface ToolDetail {
   name: string
   description: string | null
   brought_by: string[]
+  /**
+   * The arguments the tool names, in its order; null when it cannot be made here, its schema cannot be read or names
+   * none.
+   */
+  arguments: ToolArgument[] | null
 }
 
 /** A base of the library that holds a document, as the registry lists it: counted, never read out. */
@@ -807,6 +867,10 @@ export interface GraphCheck {
   graph: { nodes: (GraphNode & { problems: string[] })[]; edges: GraphEdge[] }
   problems: string[]
   valid: boolean
+  /** How many of the cases of the flow edited from name each node; empty without `from` or when they cannot be read. */
+  cases_name: Record<string, number>
+  /** The path the cases' judge is shown, or null. */
+  cases_judge: string | null
 }
 
 /** What `POST flows/{slug}/versions` answers, with a 201 for a new version and a 200 for the one that already held this graph. */
@@ -917,6 +981,8 @@ export interface ScheduleEntry {
   fault: string | null
   /** What the time runs the flow with, an object; null for a stored value that is none. */
   input: Record<string, unknown> | null
+  /** Where the input does not fit what the newest version takes: sentences by the field's path, {} where it fits; absent from an older server. */
+  misfit?: Record<string, string[]>
   /** A time of the entry, in its own zone, that came more than two minutes ago and started no run; null when none did, or when the entry would not run. An older server says nothing of it. */
   missed?: string | null
 }
@@ -929,6 +995,20 @@ export interface ListedToken {
   author: string | null
   created_at: string | null
   last_used_at: string | null
+}
+
+/**
+ * A start of a flow kept with what it was given, as `GET flows/{slug}/starts` answers it: how it started, the number of
+ * its version (none for a trial's firing), a record's or an event's name, event and subject, and its whole input.
+ */
+export interface FlowStart {
+  at: string | null
+  by: string
+  version: number | null
+  source: string | null
+  event: string | null
+  subject: string | null
+  input: Record<string, unknown>
 }
 
 /** One firing a trigger kept while it only watched: when, which event, for which record, and what would have gone into the run. */
@@ -985,6 +1065,10 @@ export interface FlowTrigger {
   asleep: string[]
   queue: string | null
   listener?: FlowListener | null
+  /** What the newest version takes, which a time's form is drawn from; null with no version, absent from an older server. */
+  takes?: InputTakes | null
+  /** The number of the active version, which runs the times; null with none. */
+  runs_now?: number | null
   /** A hash of the stored times: a save of the list is made from the one the page read. */
   stamp: string
 }
@@ -1002,6 +1086,8 @@ export interface RunNowRead {
   reason: string | null
   /** `partial` is true when the day holds a model call that had no price, so `amount` is the least spent; an older server leaves it out. */
   spent: { amount: string; currency: string; day: string | null; partial?: boolean }
+  /** What the active version takes, which the form of "Run now" is drawn from; null with no active version, absent from an older server. */
+  takes?: InputTakes | null
 }
 
 /**
@@ -1139,6 +1225,15 @@ export interface CasesAnswer {
   can_change: boolean
   /** The active version's passing evaluation, and whether it was made on the set stored now (null when none is stored); null with no such evaluation. */
   active: { version: number; on_this_set: boolean | null } | null
+  /** What the newest version takes, which a case's turns are drawn by; null with no version, absent from an older server. */
+  takes?: InputTakes | null
+  /** The number of the active version; null with none. */
+  runs_now?: number | null
+}
+
+/** What `GET flows/{slug}/starts` answers: at most twenty, newest first. */
+export interface StartsAnswer {
+  starts: FlowStart[]
 }
 
 /** What `GET flows/{slug}/case-changes` answers: fifty to a page. */
@@ -1332,6 +1427,9 @@ export interface SchedulesFlow {
   asleep: string | null
   stamp: string
   schedules: ScheduleEntry[]
+  /** What the newest version takes, and the number of the active one, as `FlowTrigger` has them. */
+  takes?: InputTakes | null
+  runs_now?: number | null
 }
 
 /**

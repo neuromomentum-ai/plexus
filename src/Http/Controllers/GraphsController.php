@@ -45,7 +45,7 @@ class GraphsController
         return response()->json($this->answer($graph, $registry, $from));
     }
 
-    /** @return array{graph: array<string, mixed>, problems: list<string>, valid: bool} */
+    /** @return array{graph: array<string, mixed>, problems: list<string>, valid: bool, cases_name: object, cases_judge: ?string} */
     private function answer(array $graph, Registry $registry, ?Version $from): array
     {
         $check = Graph::check($graph, $registry);
@@ -63,7 +63,7 @@ class GraphsController
         // that names none reads nothing of the library.
         $problems = NodeProblems::merged($problems, Version::copiesFor($nodes, new Library, $from)['problems']);
 
-        $drawn = GraphResource::of($graph, $registry);
+        $drawn = GraphResource::of($graph, $registry, $unread['pieces']);
         foreach ($drawn['nodes'] as &$node) {
             $node['problems'] = $problems[$node['id']] ?? [];
         }
@@ -73,6 +73,17 @@ class GraphsController
         $own = [...$check['graph'], ...$unread['graph']];
         $valid = $own === [] && array_filter($problems) === [];
 
-        return ['graph' => $drawn, 'problems' => $own, 'valid' => $valid];
+        // The cases of the flow edited from, as unread() read them: none without `from` or where they cannot be read.
+        $cases = $unread['cases'];
+        $asked = $cases?->judge()['asked'] ?? null;
+
+        return [
+            'graph' => $drawn,
+            'problems' => $own,
+            'valid' => $valid,
+            // A map is an object in JSON, also when it is empty or its keys are digits.
+            'cases_name' => (object) ($cases?->namedNodes() ?? []),
+            'cases_judge' => is_string($asked) ? $asked : null,
+        ];
     }
 }

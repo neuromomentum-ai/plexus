@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { settingRows } from '../canvas'
 import { CONNECTING } from '../graph/editWords'
@@ -11,17 +11,29 @@ import { basePageOf } from '../knowledge/library'
 import { READ_THE_BASE, storedKnowledgeLines } from '../knowledge/words'
 import { READ_THE_SKILL, storedSkillLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
+import { GIVEN, givenLines, keptFields, type KeptRead } from '../startFields'
 import type { CanvasLine } from '../trigger'
-import type { GraphEdge, GraphNode, HeldBase, HeldSkill } from '../types'
+import type { Field, GraphEdge, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
+import { takenLines, takenOf } from './fields/inputFields'
+import { startSource } from './fields/registered'
+import ValueTextRead from './fields/ValueTextRead.vue'
+import ArgumentsField from './fields/ArgumentsField.vue'
+import CasesField from './fields/CasesField.vue'
+import ConditionsField from './fields/ConditionsField.vue'
+import DataField from './fields/DataField.vue'
+import { namedTexts } from './fields/values'
+import { casesFrom } from '../values/cases'
+import { conditionsFrom } from '../values/conditions'
 import JsonBlock from './JsonBlock.vue'
 import NodeId from './NodeId.vue'
 import PortChoice from './PortChoice.vue'
 import StartedLine from './StartedLine.vue'
+import TakenFields from './TakenFields.vue'
 
 /**
  * `scrolls`: the panel scrolls on its own (a tab stop). `editing`: the settings are the default slot's form, the id
  * a field (`rename` answers when refused) and each port a choice; `was`, `storedHas`, `versionNumber` say what the
- * node is to the stored version, `said` is a rename's status line, `epoch` changes when edits are given up.
+ * node is to the stored version, `epoch` changes when edits are given up.
  */
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }
@@ -32,7 +44,6 @@ const props = defineProps<{
   was?: string | null
   storedHas?: boolean
   versionNumber?: number
-  said?: string
   epoch?: number
   rename?: (to: string) => string | null
   /** The skills the open version holds its own copy of: said under a stored `skills` when the panel is read-only. */
@@ -43,6 +54,12 @@ const props = defineProps<{
   startedMay?: boolean
   /** The edited graph could not be checked: the readings are as stored, or as the edited copy holds them, and may be out of date; the panel says so. */
   unchecked?: boolean
+  /** The node type's form, by which a stored text with values is drawn with its pieces; none before the registry is read. */
+  form?: Field[]
+  /** The flow's slug, by which an event trigger's kept fields are read. */
+  slug?: string
+  /** The registry the form was read from, for what a stored setting's pieces name. */
+  registry?: Registry | null
 }>()
 const emit = defineEmits<{ select: [id: string]; connect: [port: string, to: string]; disconnect: [port: string]; leave: [] }>()
 
@@ -74,7 +91,7 @@ const model = computed(() => {
 
 /** One line a connection, as the list of nodes says them. */
 const lines = computed(() =>
-  shown.value.ports.flatMap((port): { port: string; to: string | null }[] => {
+  shown.value.ports.filter((port) => port !== '').flatMap((port): { port: string; to: string | null }[] => {
     const targets = drawn.value.edges
       .filter((edge) => edge.from === shown.value.id && edge.port === port)
       .map((edge) => edge.to)
@@ -107,7 +124,63 @@ function chosen(port: string, to: string): void {
  */
 const read = computed(() => readings(props.node, new Set(props.graph.nodes.map((node) => node.id))))
 
-const settings = computed(() => settingRows(shown.value.config))
+/** The fields a trigger's stored input names, drawn as lines in the place of its JSON; null where it is shown as stored. */
+const taken = computed(() => takenOf(shown.value.type, shown.value.config))
+const settings = computed(() => settingRows(shown.value.config).filter((setting) => taken.value === null || setting.key !== 'input'))
+
+/** A stored record's or event's trigger, read as the editor's form reads it; null for another node, or editing. */
+const source = computed(() => (props.editing === true ? null : startSource(shown.value, props.form ?? [], props.registry ?? null)))
+/** What the flow's newest kept start of the event names, where its registration names none; null while read. */
+const kept = ref<KeptRead | null>(null)
+const keptOf = computed(() => (props.slug !== undefined && source.value?.kind === 'event' && source.value.named.length === 0 ? source.value.name : null))
+
+watch(
+  keptOf,
+  async (event) => {
+    kept.value = null
+
+    if (event === null) {
+      return
+    }
+
+    const fields = await keptFields(props.slug!, event)
+
+    // An answer for an event shown before this one is not this one's.
+    if (keptOf.value === event) {
+      kept.value = fields
+    }
+  },
+  { immediate: true },
+)
+
+const given = computed(() => (source.value === null ? null : givenLines(source.value, kept.value)))
+/** Whether a stored setting is a text with values, drawn with its pieces: a string whose field takes values. */
+const templated = (key: string): boolean =>
+  typeof shown.value.config[key] === 'string' && (props.form ?? []).some((field) => field.key === key && field.kind === 'long_text' && field.template === true)
+
+/** The field of a stored setting drawn as cases in words: a `cases` field whose value holds a case rows can draw. */
+const casesField = (key: string): Field | null => {
+  const field = (props.form ?? []).find((one) => one.key === key && one.kind === 'cases')
+  const rows = casesFrom(shown.value.config[key])
+
+  return field !== undefined && rows !== null && rows.length > 0 ? field : null
+}
+
+/** The field of a stored setting drawn as conditions in words: a `conditions` field whose value holds one rows can draw. */
+const conditionsField = (key: string): Field | null => {
+  const field = (props.form ?? []).find((one) => one.key === key && one.kind === 'conditions')
+  const rows = conditionsFrom(shown.value.config[key])
+
+  return field !== undefined && rows !== null && rows.length > 0 ? field : null
+}
+
+/** The field of a stored setting drawn as names and their texts: arguments or data whose value is a map of texts that holds one. */
+const namedField = (key: string): Field | null => {
+  const field = (props.form ?? []).find((one) => one.key === key && (one.kind === 'arguments' || one.kind === 'values'))
+  const rows = namedTexts(shown.value.config[key])
+
+  return field !== undefined && rows !== null && rows.length > 0 ? field : null
+}
 
 /** Of the skills the node's stored `skills` names, those the version holds, with what is said of each. */
 const storedSkills = computed(() => storedSkillLines(shown.value.config.skills, props.heldSkills, props.versionNumber ?? 0))
@@ -143,8 +216,6 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
       <template v-if="editing && rename">
         <p v-if="origin !== null" class="m-0 min-w-0 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">{{ origin }}</p>
         <NodeId :key="`${node.id}-${epoch ?? 0}`" ref="identity" :id="node.id" :rename="rename" />
-        <!-- Always there, so a screen reader hears its words when they come; out of the way while it has none. -->
-        <p role="status" :class="said ? 'm-0 min-w-0 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]' : 'sr-only'">{{ said }}</p>
       </template>
 
       <div v-if="started" role="group" :aria-labelledby="`${ids}-started`" class="flex flex-col gap-1">
@@ -224,11 +295,15 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
       <div v-else class="flex flex-col gap-1">
         <h3 :class="label">Settings, as stored</h3>
         <p v-if="notice" role="status" class="m-0 text-[13px] leading-[18px] text-muted">{{ notice }}</p>
-        <p v-if="settings.length === 0" class="m-0 text-muted">No settings.</p>
-        <dl v-else class="m-0 flex flex-col gap-2.5">
+        <TakenFields v-if="taken !== null" heading="Input" :lines="takenLines(taken)" />
+        <p v-if="settings.length === 0 && taken === null" class="m-0 text-muted">No settings.</p>
+        <dl v-else-if="settings.length > 0" class="m-0 flex flex-col gap-2.5">
           <div v-for="(setting, i) in settings" :key="setting.key" class="flex min-w-0 flex-col gap-1">
             <dt :id="`${ids}-key-${i}`" class="break-all font-mono text-[13px] font-medium">{{ setting.key }}</dt>
-            <dd v-if="setting.as === 'text'" class="m-0 whitespace-pre-wrap break-words">{{ setting.text }}</dd>
+            <dd v-if="setting.as === 'text'" class="m-0 whitespace-pre-wrap break-words">
+              <ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" />
+              <template v-else>{{ setting.text }}</template>
+            </dd>
             <dd v-else-if="setting.as === 'empty'" class="m-0 font-mono text-[13px]">{{ setting.text }}</dd>
             <dd v-else-if="setting.as === 'long'" class="m-0">
               <!-- Text, never markup: a stored instruction is shown as it is, its line breaks kept. It scrolls, so a keyboard reaches it. -->
@@ -237,7 +312,68 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
                 :aria-labelledby="`${ids}-key-${i}`"
                 tabindex="0"
                 class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5"
-              >{{ setting.text }}</div>
+              ><ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" /><template v-else>{{ setting.text }}</template></div>
+            </dd>
+            <dd v-else-if="casesField(setting.key) !== null" class="m-0 min-w-0">
+              <CasesField
+                :key="`${shown.id}\u0000${setting.key}`"
+                :field="casesField(setting.key)!"
+                :value="setting.value"
+                :id="`${ids}-cases-${i}`"
+                described-by=""
+                :node-id="shown.id"
+                :help="null"
+                :changed="null"
+                :graph="graph"
+                :problems="[]"
+                read-only
+              />
+            </dd>
+            <dd v-else-if="conditionsField(setting.key) !== null" class="m-0 min-w-0">
+              <ConditionsField
+                :key="`${shown.id}\u0000${setting.key}`"
+                :field="conditionsField(setting.key)!"
+                :value="setting.value"
+                :id="`${ids}-conditions-${i}`"
+                described-by=""
+                :help="null"
+                :trigger="shown.type"
+                :on="[]"
+                :source="null"
+                :problems="[]"
+                read-only
+              />
+            </dd>
+            <dd v-else-if="namedField(setting.key) !== null" class="m-0 min-w-0">
+              <ArgumentsField
+                v-if="namedField(setting.key)!.kind === 'arguments'"
+                :key="`${shown.id}\u0000${setting.key}`"
+                :field="namedField(setting.key)!"
+                :value="setting.value"
+                :id="`${ids}-named-${i}`"
+                described-by=""
+                :node-id="shown.id"
+                :changed="null"
+                :graph="graph"
+                :registry="registry ?? null"
+                :problems="[]"
+                :tool="typeof shown.config.tool === 'string' ? shown.config.tool : null"
+                read-only
+              />
+              <DataField
+                v-else
+                :key="`${shown.id}\u0000${setting.key}`"
+                :field="namedField(setting.key)!"
+                :value="setting.value"
+                :id="`${ids}-named-${i}`"
+                described-by=""
+                :node-id="shown.id"
+                :help="null"
+                :changed="null"
+                :graph="graph"
+                :problems="[]"
+                read-only
+              />
             </dd>
             <dd v-else class="m-0 flex min-w-0 flex-col gap-2">
               <JsonBlock :key="`${shown.id}\u0000${setting.key}`" :value="setting.value" />
@@ -275,6 +411,7 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
             </dd>
           </div>
         </dl>
+        <TakenFields v-if="given !== null" :heading="GIVEN.heading" :note="given.note" :lines="given.lines" class="mt-2.5" />
       </div>
     </div>
   </aside>

@@ -71,7 +71,7 @@ class VersionResourceTest extends TestCase
         $this->assertSame([
             'id', 'number', 'state', 'note', 'author', 'hash', 'created_at', 'passed_at', 'nodes',
             'readable', 'problems', 'calls_model', 'components_changed', 'why_not_activatable', 'trigger_on', 'trigger_queue', 'trigger_off', 'evaluation', 'evaluation_checked',
-            'latest_evaluation', 'documents', 'evaluations', 'evaluations_count',
+            'latest_evaluation', 'documents', 'times_misfit', 'evaluations', 'evaluations_count',
         ], array_keys($summary));
         $this->assertSame($this->version->getKey(), $summary['id']);
         $this->assertSame(1, $summary['number']);

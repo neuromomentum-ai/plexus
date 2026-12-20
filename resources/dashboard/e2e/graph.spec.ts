@@ -439,7 +439,8 @@ test.describe('as one who may change', () => {
     await expect(heading).toBeVisible()
     await expect(heading).toBeFocused()
     // The condition's form: its one field holds the cases.
-    await expect(panelOf(page).getByLabel('Cases', { exact: true })).toBeVisible()
+    await expect(panelOf(page).getByRole('group', { name: 'Cases', exact: true })).toBeVisible()
+    await expect(panelOf(page).getByRole('group', { name: 'declined', exact: true }).getByLabel('Leaves by', { exact: true })).toHaveValue('declined')
 
     // For one who may change, each port is a choice of where it leads (shape.spec.ts owns what it does), and a button goes to its target.
     await expect(panelOf(page).getByLabel('else leads to', { exact: true })).toHaveValue('answered')

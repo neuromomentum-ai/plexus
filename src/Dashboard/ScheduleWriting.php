@@ -6,7 +6,9 @@ use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Exceptions\HostRefusedSettings;
 use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
 use NeuroMomentum\Plexus\Fences\Settings;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Version;
 
 /**
  * Saves a flow's list of times, and nothing else of the flow: in one transaction that reads the flow's row again for
@@ -50,6 +52,10 @@ final class ScheduleWriting
             [$schedules, $known] = self::keep($schedules, $stored);
 
             $problems = self::problems($schedules, $known);
+            [$misfits, $warnings] = self::misfits($row, $schedules, $known);
+            foreach ($misfits as $index => $fields) {
+                $problems[$index] = ($problems[$index] ?? []) + $fields;
+            }
             if ($problems !== []) {
                 return [422, ['message' => self::UNSOUND, 'problems' => (object) $problems]];
             }
@@ -66,8 +72,52 @@ final class ScheduleWriting
                 return [422, ['message' => self::OTHERS, 'problems' => ['settings' => $invalid->problems()]]];
             }
 
-            return [200, ['saved' => true, 'stamp' => TriggerResource::stamp($row->refresh())]];
+            return [200, ['saved' => true, 'stamp' => TriggerResource::stamp($row->refresh())] + ($warnings === [] ? [] : ['warnings' => (object) $warnings])];
         }, 3);
+    }
+
+    /**
+     * Where a time that is new, changed or switched on does not fit what the newest version takes: its sentences by
+     * place under `input.{path}`. And where it fits that, or the newest names no list, but not the active version's
+     * list, the sentence that says so, by place. A time kept as stored, or whose input is no object, is not asked.
+     *
+     * @param  list<int>  $known
+     * @return array{0: array<int, array<string, list<string>>>, 1: array<int, list<string>>}
+     */
+    private static function misfits(Flow $row, mixed $schedules, array $known): array
+    {
+        $newest = InputFields::newest($row);
+        if ($newest === null || ! is_array($schedules) || ! array_is_list($schedules)) {
+            return [[], []];
+        }
+        $fields = is_array($newest->graph) ? InputFields::of($newest->graph) : null;
+        $active = $row->active_version_id === null || (int) $row->active_version_id === $newest->getKey()
+            ? null
+            : Version::query()->whereKey($row->active_version_id)->first(['id', 'number', 'graph']);
+        $runs = $active === null || ! is_array($active->graph) ? null : InputFields::of($active->graph);
+        if ($fields === null && $runs === null) {
+            return [[], []];
+        }
+
+        $misfits = [];
+        $warnings = [];
+        foreach ($schedules as $index => $entry) {
+            $input = is_array($entry) ? ($entry['input'] ?? null) : null;
+            if (in_array($index, $known, true) || ! is_array($input) || ($input !== [] && array_is_list($input))) {
+                continue;
+            }
+            $problems = $fields === null ? [] : InputFields::misfits($fields, $input);
+            foreach ($problems as $path => $sentences) {
+                $misfits[$index]["input.{$path}"] = $sentences;
+            }
+            $older = $problems === [] && $runs !== null ? InputFields::misfits($runs, $input) : [];
+            if ($older !== []) {
+                $warnings[$index][] = "Version {$active->number}, which runs now, does not take this: ".InputFields::sentences($older)
+                    .". This time's runs are refused until version {$newest->number} is activated.";
+            }
+        }
+
+        return [$misfits, $warnings];
     }
 
     /**

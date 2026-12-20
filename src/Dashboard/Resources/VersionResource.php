@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
@@ -423,7 +424,35 @@ final class VersionResource
             'evaluation_checked' => $checked,
             'latest_evaluation' => $this->latest($version, $flow, $shown, $latest),
             'documents' => $this->documents($version),
+            'times_misfit' => is_array($graph) ? self::timesMisfit($version, $graph, $flow) : [],
         ] + ($evaluations ?? $this->evaluations($version));
+    }
+
+    /**
+     * A sentence for each of the flow's times that is on and whose stored input does not fit what this version takes,
+     * for the activation dialog; [] where the version names no field, or there is no flow.
+     *
+     * @return list<string>
+     */
+    private static function timesMisfit(Version $version, array $graph, ?Flow $flow): array
+    {
+        $fields = InputFields::of($graph);
+        $stored = $flow !== null && is_array($flow->settings) ? ($flow->settings['schedules'] ?? null) : null;
+        if ($fields === null || ! is_array($stored)) {
+            return [];
+        }
+
+        $sentences = [];
+        foreach ($stored as $entry) {
+            $time = is_array($entry) ? TriggerResource::asRead($entry) : null;
+            $problems = $time === null || ! $time['on'] ? [] : TriggerResource::misfit($fields, $time);
+            if ($problems !== []) {
+                $sentences[] = "The time {$time['name']} gives an input that version {$version->number} does not take: "
+                    .InputFields::sentences($problems).'. Its runs are refused until the time is changed.';
+            }
+        }
+
+        return $sentences;
     }
 
     /**

@@ -202,6 +202,26 @@ class AgentOutputDraftTest extends TestCase
         $this->assertSame($count, Version::count());
     }
 
+    /** @return array<string, array{0: mixed}> */
+    public static function requiredThatIsNoListOfNames(): array
+    {
+        return ['a string' => ['kind'], 'a list holding a list' => [[['kind']]], 'a list holding null' => [[null, 'kind']]];
+    }
+
+    // Fails without: FlowAgent::properties() flipping only the names of `required`, where it flipped the raw value.
+    #[DataProvider('requiredThatIsNoListOfNames')]
+    public function test_a_save_and_an_import_of_an_agent_whose_required_is_no_list_of_names_are_taken(mixed $required)
+    {
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+        Gate::define('editPlexus', fn (?Authenticatable $user) => true);
+        $output = ['type' => 'object', 'properties' => ['kind' => ['type' => 'string']], 'required' => $required];
+        $from = $this->app->make(Plexus::class)->import($this->file($output));
+
+        $response = $this->postJson('/plexus/api/flows/ao/versions', ['graph' => $this->graph($output), 'from' => $from->getKey()]);
+
+        $response->assertOk();
+    }
+
     /** @return list<array{0: string, 1: mixed}> */
     public static function propertiesThatAreNoSchema(): array
     {

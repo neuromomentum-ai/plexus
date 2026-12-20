@@ -4,21 +4,39 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
+use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Facades\Plexus as PlexusFacade;
+use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
+use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class PlexusApiTest extends TestCase
 {
+    use ApprovalFlow;
+    use ClosureFlow;
     use RefreshDatabase;
+    use TakesInput;
+
+    private const ORDER = [['name' => 'order', 'type' => 'integer', 'required' => true]];
 
     private function file(): array
     {
@@ -137,6 +155,29 @@ class PlexusApiTest extends TestCase
         $this->assertSame('manual', $run->triggered_by);
     }
 
+    // Fails without: Version::draft() and a run left without Pieces, so a key the node does not give renders as nothing.
+    public function test_a_version_drafted_in_code_that_reads_a_key_its_node_does_not_give_is_drafted_and_runs()
+    {
+        $registry = $this->app->make(Registry::class);
+        $flow = Flow::create(['slug' => 'sorted', 'name' => 'Sorted']);
+        $version = Version::draft($flow, Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'sort', 'type' => 'agent', 'config' => ['instructions' => 'Sort it.']],
+            ['id' => 'end', 'type' => 'output', 'config' => ['text' => '[{{ nodes.sort.txt }}]']],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'sort'],
+            ['from' => 'sort', 'port' => 'out', 'to' => 'end'],
+        ]], $registry), []);
+        $version->markPassed(['hash' => $version->hash, 'passed' => true]);
+        $version->activate();
+        $this->fake(new AgentResult('Sorted.', null, [], 'stop', new Usage('anthropic', 'm1', 1, 1)));
+
+        $run = $this->app->make(Plexus::class)->run('sorted', ['text' => 'hi']);
+
+        $this->assertSame(RunStatus::DONE, $run->status);
+        $this->assertSame('[]', $run->output['text']);
+    }
+
     public function test_the_active_version_runs_and_a_thread_makes_it_a_chat()
     {
         $plexus = $this->app->make(Plexus::class);
@@ -198,5 +239,92 @@ class PlexusApiTest extends TestCase
 
         $this->expectException(NotOfThisFlow::class);
         $plexus->run('decide', ['text' => 'hi'], $plexus->thread('other'), $a);
+    }
+
+    // Fails without: Plexus::run() checking the input against the list of the version it plays
+    public function test_run_throws_for_an_input_that_does_not_fit_and_stores_no_run()
+    {
+        $version = $this->withInput($this->flowThat('orders'), self::ORDER);
+
+        try {
+            $this->plexus()->run('orders', []);
+            $this->fail('An input that does not fit should be thrown.');
+        } catch (InputDoesNotFit $error) {
+            $this->assertSame(['order' => ['order is required']], $error->problems());
+            $this->assertSame($version->number, $error->version);
+        }
+        $this->assertSame(0, Run::count());
+    }
+
+    // Fails without: the input handed to the run as it was given, with a key the list does not name
+    public function test_an_input_that_fits_runs_with_what_it_was_given()
+    {
+        $this->withInput($this->flowThat('orders'), self::ORDER);
+
+        $run = $this->plexus()->run('orders', ['order' => 7, 'more' => 'x']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSameStored(['order' => 7, 'more' => 'x'], Run::sole()->input);
+    }
+
+    // Fails without: the check asked of the version that run() plays, the one given or else the active one
+    public function test_the_version_played_is_the_one_checked()
+    {
+        $flow = $this->flowThat('orders');
+        $plain = $flow->activeVersion;
+        $listed = $this->withInput($flow, self::ORDER);
+
+        $this->assertSame('done', $this->plexus()->run('orders', [], version: $plain)->status);
+
+        $flow->update(['active_version_id' => $plain->getKey()]);
+        $this->assertSame('done', $this->plexus()->run('orders', [])->status);
+        $this->expectException(InputDoesNotFit::class);
+        $this->plexus()->run('orders', [], version: $listed);
+    }
+
+    // Fails without: the check asked after the refusal while an evaluation plays a run, in run() and in queue()
+    public function test_while_an_evaluation_plays_run_and_queue_answer_the_refusal_whatever_the_input()
+    {
+        Queue::fake();
+        $this->withInput($this->flowThat('second'), self::ORDER);
+        $ran = $queued = null;
+        $first = $this->flowThat('first', function () use (&$ran, &$queued) {
+            $ran = $this->plexus()->run('second', []);
+            $queued = $this->plexus()->queue('second', []);
+        });
+
+        $this->app->make(Interpreter::class)->run($first->activeVersion, ['text' => 'Hi'], null, StartedBy::EVALUATION);
+
+        foreach ([$ran, $queued] as $answered) {
+            $this->assertInstanceOf(Run::class, $answered);
+            $this->assertSame([RunStatus::REFUSED, RunFailure::EVALUATING, false], [$answered->status, $answered->failure, $answered->exists]);
+        }
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: InputFields::of() answering null for a stored list it cannot read, so that nothing is checked
+    public function test_a_stored_version_whose_list_cannot_be_read_runs_unchecked()
+    {
+        $flow = $this->flowThat('orders');
+        $this->storeTriggerConfig($flow->activeVersion, ['input' => 'x']);
+
+        $this->assertSame('done', $this->plexus()->run('orders', [])->status);
+    }
+
+    // Fails without: the check asked where a start is asked for, and never by the interpreter as it begins or resumes
+    public function test_a_run_the_interpreter_begins_is_not_checked_as_it_waits_or_goes_on()
+    {
+        $this->fake($this->drafted('Draft one.'));
+        $this->news();
+        $version = $this->withInput($this->flow, self::ORDER);
+        $interpreter = $this->app->make(Interpreter::class);
+
+        $run = $interpreter->run($version, ['more' => 'x']);
+
+        $this->assertSame('waiting', $run->status);
+        $wait = $this->waitOf($run);
+        $this->answeredByHand($wait, 'yes');
+        $this->assertTrue($interpreter->resume($this->claimedByHand($wait), $wait));
+        $this->assertSame(['done', ['more' => 'x']], [$run->fresh()->status, $run->fresh()->input]);
     }
 }

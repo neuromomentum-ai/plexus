@@ -1,0 +1,167 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Dashboard\Resources;
+
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Model;
+use NeuroMomentum\Plexus\Models\Firing;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Triggers\Trigger;
+
+/**
+ * What a flow's trigger caught, each start with its input whole, and the names and types of the fields of an event it
+ * caught. A read: it sends selects alone.
+ */
+final class StartsResource
+{
+    /** How many starts one answer holds at most, the newest. */
+    private const NEWEST = 20;
+
+    /** The triggers whose flows answer the runs started by hand, at a time or by a webhook. */
+    private const BY_HAND = ['trigger.manual', 'trigger.schedule', 'trigger.webhook'];
+
+    /** A value's PHP type to the type a field is given; a float is a number. */
+    private const TYPES = ['string' => 'string', 'integer' => 'integer', 'double' => 'number', 'boolean' => 'boolean'];
+
+    public function __construct(private readonly Registry $registry) {}
+
+    /**
+     * The newest starts of the flow by the trigger of its newest version: runs started at a record or an event and the
+     * firings a trial kept, or runs started by hand, at a time or by a webhook. None for a chat or no version.
+     *
+     * @return list<array<string, mixed>> each {at, by, version, source, event, subject, input}
+     */
+    public function of(Flow $flow): array
+    {
+        $type = $flow->versions()->orderByDesc('number')->first()?->startsAt($this->registry);
+        if (in_array($type, self::BY_HAND, true)) {
+            return $this->runs($flow, [StartedBy::MANUAL, StartedBy::SCHEDULE, StartedBy::WEBHOOK]);
+        }
+        if (! isset(Trigger::KINDS[$type ?? ''])) {
+            return [];
+        }
+
+        $firings = Firing::query()->where('flow_id', $flow->getKey())->where('state', Firing::TRIAL)
+            ->orderByDesc('id')->limit(self::NEWEST)->get()->map(self::fromFiring(...))->all();
+        $starts = [...$this->runs($flow, [StartedBy::RECORD, StartedBy::EVENT]), ...$firings];
+        // Stored dates hold whole seconds, and a tie keeps its order: a run goes before a firing of the same second.
+        usort($starts, fn (array $one, array $other) => strcmp((string) $other['at'], (string) $one['at']));
+
+        return array_slice($starts, 0, self::NEWEST);
+    }
+
+    /**
+     * The names and types of the fields of the newest start the flow kept of the event: a run it started, or a firing
+     * a trial kept. Sorted by name; none where it kept none.
+     *
+     * @return list<array{name: string, type: string, list: bool}>
+     */
+    public function eventFields(Flow $flow, string $name): array
+    {
+        $run = Run::query()->where('flow_id', $flow->getKey())->where('triggered_by', StartedBy::EVENT)
+            ->where('input->event', $name)->orderByDesc('id')->first(['id', 'input', 'started_at']);
+        $firing = Firing::query()->where('flow_id', $flow->getKey())->where('state', Firing::TRIAL)
+            ->where('kind', StartedBy::EVENT)->where('source', $name)->orderByDesc('id')->first(['id', 'input', 'created_at']);
+        $newest = $firing !== null && ($run === null || $firing->created_at->greaterThan($run->started_at)) ? $firing : $run;
+        $input = $newest === null ? null : self::stored($newest);
+        $fields = is_object($input) ? ($input->fields ?? null) : null;
+        if (! is_object($fields)) {
+            return [];
+        }
+
+        $answer = [];
+        foreach (get_object_vars($fields) as $field => $value) {
+            $answer[] = ['name' => (string) $field, ...self::typeOf($value)];
+        }
+        usort($answer, fn (array $one, array $other) => strcmp($one['name'], $other['name']));
+
+        return $answer;
+    }
+
+    /**
+     * The newest runs of the flow started so, those whose stored input is no JSON null.
+     *
+     * @param  list<string>  $by
+     * @return list<array<string, mixed>>
+     */
+    private function runs(Flow $flow, array $by): array
+    {
+        return Run::query()->where('flow_id', $flow->getKey())->whereIn('triggered_by', $by)->whereNotNull('input')
+            ->with('version:id,number')->select(['id', 'version_id', 'triggered_by', 'input', 'started_at'])
+            ->lazyByIdDesc(self::NEWEST)
+            ->map(self::fromRun(...))->filter(fn (array $start) => $start['input'] !== null)
+            ->take(self::NEWEST)->values()->all();
+    }
+
+    /** @return array<string, mixed> */
+    private static function fromRun(Run $run): array
+    {
+        $input = self::stored($run);
+        $record = $run->triggered_by === StartedBy::RECORD;
+        $event = $run->triggered_by === StartedBy::EVENT;
+
+        return self::start($run->started_at, $run->triggered_by, $run->version === null ? null : (int) $run->version->number, $input, match (true) {
+            $record => [self::text($input, 'record'), self::text($input, 'event'), self::text($input, 'key')],
+            $event => [self::text($input, 'event'), null, null],
+            default => [null, null, null],
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private static function fromFiring(Firing $firing): array
+    {
+        return self::start($firing->created_at, $firing->kind, null, self::stored($firing), [
+            $firing->source,
+            $firing->event,
+            $firing->kind === StartedBy::RECORD ? $firing->subject : null,
+        ]);
+    }
+
+    /**
+     * @param  array{?string, ?string, ?string}  $caught  the source, the record's event and the subject
+     * @return array<string, mixed>
+     */
+    private static function start(?CarbonInterface $at, string $by, ?int $version, mixed $input, array $caught): array
+    {
+        return [
+            'at' => EvaluationResource::date($at),
+            'by' => $by,
+            'version' => $version,
+            'source' => $caught[0],
+            'event' => $caught[1],
+            'subject' => $caught[2],
+            'input' => $input,
+        ];
+    }
+
+    /** The stored input as its text decodes it, an object kept as an object. */
+    private static function stored(Model $row): mixed
+    {
+        $text = $row->getAttributes()['input'] ?? null;
+
+        return is_string($text) ? json_decode($text) : null;
+    }
+
+    private static function text(mixed $input, string $key): ?string
+    {
+        $value = is_object($input) ? ($input->{$key} ?? null) : null;
+
+        return is_string($value) ? $value : null;
+    }
+
+    /** @return array{type: string, list: bool} */
+    private static function typeOf(mixed $value): array
+    {
+        $type = self::TYPES[gettype($value)] ?? null;
+        if ($type !== null || ! is_array($value) || $value === []) {
+            return ['type' => $type ?? 'any', 'list' => false];
+        }
+
+        $types = array_unique(array_map(fn (mixed $item) => self::TYPES[gettype($item)] ?? 'any', $value));
+
+        return count($types) === 1 && reset($types) !== 'any' ? ['type' => reset($types), 'list' => true] : ['type' => 'any', 'list' => false];
+    }
+}

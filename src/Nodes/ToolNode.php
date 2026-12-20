@@ -79,7 +79,7 @@ class ToolNode extends Node
     {
         return [
             ['key' => 'tool', 'label' => 'Tool', 'kind' => 'choice', 'help' => 'The name of a registered tool. Required.', 'options' => 'tools'],
-            ['key' => 'arguments', 'label' => 'Arguments', 'kind' => 'json', 'help' => 'The tool\'s arguments, each a template; they reach the tool as strings.'],
+            ['key' => 'arguments', 'label' => 'Arguments', 'kind' => 'arguments', 'help' => 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.'],
         ];
     }
 
@@ -92,6 +92,11 @@ class ToolNode extends Node
         }
 
         return $paths;
+    }
+
+    public function gives(array $config): ?array
+    {
+        return [['path' => 'result', 'type' => 'string']];
     }
 
     public function run(array $config, RunContext $context): Outcome

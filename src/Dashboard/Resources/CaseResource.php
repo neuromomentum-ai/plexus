@@ -5,8 +5,10 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 
 /**
@@ -63,9 +65,17 @@ final class CaseResource
         ];
     }
 
-    /** @return array{set: ?array, stamp: ?string, problems: list<string>, checks: list<array{name: string, requires: list<string>}>, changes: list<array<string, mixed>>, can_change: bool, active: array{version: int, on_this_set: ?bool}|null} */
+    /**
+     * The set and what is said of it; `takes` is what the newest version takes, which a case's turn is drawn and saved
+     * by, and `runs_now` the active version's number.
+     *
+     * @return array{set: ?array, stamp: ?string, problems: list<string>, checks: list<array{name: string, requires: list<string>}>, changes: list<array<string, mixed>>, can_change: bool, active: array{version: int, on_this_set: ?bool}|null, takes: ?array<string, mixed>, runs_now: ?int}
+     */
     public function of(Flow $flow, bool $canChange): array
     {
+        $active = $flow->activeVersion()->first();
+        $newest = InputFields::newest($flow);
+
         return [
             'set' => is_array($flow->cases) ? $flow->cases : null,
             'stamp' => $flow->cases_hash,
@@ -74,7 +84,9 @@ final class CaseResource
             'checks' => array_map(fn (string $name) => ['name' => $name, 'requires' => $this->registry->checkRequires($name)], $this->registry->checks()),
             'changes' => $flow->caseChanges()->limit(self::RECENT)->get()->map(fn (CaseChange $change) => $this->history->row($change))->all(),
             'can_change' => $canChange,
-            'active' => $this->active($flow),
+            'active' => $this->active($flow, $active),
+            'takes' => $newest === null ? null : InputFields::taken($newest, $this->registry),
+            'runs_now' => $active?->number,
         ];
     }
 
@@ -85,9 +97,8 @@ final class CaseResource
      *
      * @return array{version: int, on_this_set: ?bool}|null
      */
-    private function active(Flow $flow): ?array
+    private function active(Flow $flow, ?Version $version): ?array
     {
-        $version = $flow->activeVersion()->first();
         $evaluation = $version?->passedBy();
         if ($version === null || $evaluation === null || $evaluation->status !== EvaluationStatus::PASSED) {
             return null;

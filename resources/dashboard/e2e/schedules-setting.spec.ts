@@ -56,7 +56,7 @@ const running = [/^(poll|morning)$/, /^(poll|morning)$/]
 
 test('a time is added to a flow, seen on its own page, edited, switched off and deleted, and the focus stays with it', async ({ page }) => {
   await page.goto('/plexus/schedules')
-  await expect(names(page)).toHaveText([...running, 'month-end', 'monday-morning', 'nightly'])
+  await expect(names(page)).toHaveText([...running, 'month-end', 'monday-morning', 'nightly', 'morning'])
 
   await test.step('added to the flow that is chosen', async () => {
     await addOf(page).click()
@@ -98,7 +98,7 @@ test('a time is added to a flow, seen on its own page, edited, switched off and 
     await button(page, 'Switch off the time evening of Stock check').click()
 
     await expect(said(page, 'evening of Stock check is off.')).toBeVisible()
-    await expect(names(page)).toHaveText([...running, 'month-end', 'evening', 'monday-morning', 'nightly'])
+    await expect(names(page)).toHaveText([...running, 'month-end', 'evening', 'monday-morning', 'nightly', 'morning'])
     await expect(rowOf(page, 'evening').getByText('Off', { exact: true })).toBeVisible()
     await expect(button(page, 'Edit the time evening of Stock check')).toBeFocused()
   })
@@ -110,7 +110,7 @@ test('a time is added to a flow, seen on its own page, edited, switched off and 
     await question.getByRole('button', { name: 'Delete the time', exact: true }).click()
 
     await expect(said(page, 'evening of Stock check is deleted.')).toBeVisible()
-    await expect(names(page)).toHaveText([...running, 'month-end', 'monday-morning', 'nightly'])
+    await expect(names(page)).toHaveText([...running, 'month-end', 'monday-morning', 'nightly', 'morning'])
     await expect(addOf(page)).toBeFocused()
   })
 })

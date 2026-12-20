@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Skills\LibrarySkill;
+use NeuroMomentum\Plexus\Triggers\RecordSource;
 
 /**
  * What the application has registered, for the dashboard's pickers and forms; it reads and never runs a node. Each
@@ -50,17 +51,26 @@ class RegistryController
             'skills' => self::skills($library),
             'tool_details' => self::toolDetails($registry, $container, $library),
             'knowledge' => self::knowledge(new KnowledgeLibrary),
-            'records' => array_map(fn (string $name) => ['name' => $name, 'fields' => $registry->recordSource($name)->fields], $registry->records()),
+            'records' => array_map(function (string $name) use ($registry) {
+                $source = $registry->recordSource($name);
+
+                return ['name' => $name, 'fields' => $source->fields, 'typed' => RecordSource::typedAll($source->fields, $source->types)];
+            }, $registry->records()),
             'events' => $registry->events(),
+            'event_details' => array_map(function (string $name) use ($registry) {
+                $holds = $registry->eventSource($name)->holds;
+
+                return ['name' => $name, 'holds' => RecordSource::typedAll(array_keys($holds), $holds)];
+            }, $registry->events()),
         ]);
     }
 
     /**
      * Each registered tool, sorted by name, with the description the model is given (null when the tool cannot be made
-     * here or its description throws: making it runs the host's code) and the usable skills of the library that bring
-     * it, sorted.
+     * here or its description throws: making it runs the host's code), the usable skills of the library that bring it,
+     * sorted, and the arguments it names (null when it cannot be made here, its schema cannot be read or names none).
      *
-     * @return list<array{name: string, description: ?string, brought_by: list<string>}>
+     * @return list<array{name: string, description: ?string, brought_by: list<string>, arguments: ?list<array{name: string, description: ?string}>}>
      */
     private static function toolDetails(Registry $registry, Container $container, Library $library): array
     {
@@ -71,14 +81,17 @@ class RegistryController
             }
         }
 
-        return array_map(function (string $tool) use ($registry, $container, $bringers) {
+        $descriptions = SkillResource::toolDescriptions($registry, $container);
+
+        return array_map(function (string $tool) use ($descriptions, $bringers) {
             $brought = $bringers[$tool] ?? [];
             usort($brought, 'strcmp');
 
             return [
                 'name' => $tool,
-                'description' => SkillResource::toolDescription($registry, $container, $tool),
+                'description' => $descriptions->of($tool),
                 'brought_by' => $brought,
+                'arguments' => $descriptions->arguments($tool),
             ];
         }, $registry->tools());
     }

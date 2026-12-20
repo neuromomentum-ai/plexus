@@ -25,7 +25,7 @@ afterEach(() => {
 })
 
 /** The dialog opened on version 2 with what the caller read of it. */
-async function opened(version: { trigger_on?: boolean; documents?: { behind: string[]; unreadable: string[] } }): Promise<HTMLDialogElement> {
+async function opened(version: { trigger_on?: boolean; documents?: { behind: string[]; unreadable: string[] }; times_misfit?: string[] }): Promise<HTMLDialogElement> {
   const dialog = ref<InstanceType<typeof ActivateVersion> | null>(null)
   const root = document.createElement('div')
   document.body.append(root)
@@ -61,5 +61,20 @@ describe('ActivateVersion', () => {
 
     expect(dialog.textContent).not.toContain('trigger was turned on')
     expect(dialog.getAttribute('aria-describedby')).toBeNull()
+  })
+})
+
+describe('ActivateVersion: a time the version does not take', () => {
+  const MISFIT = 'The time morning gives an input that version 2 does not take: order is required. Its runs are refused until the time is changed.'
+
+  // Fails without: the version's times_misfit drawn in the dialog, names in code type, the dialog described by each.
+  it('says each time whose input the version does not take, before the press, its names in code type', async () => {
+    const dialog = await opened({ times_misfit: [MISFIT, MISFIT.replace('morning', 'evening')] })
+    const lines = [...dialog.querySelectorAll('p')].filter((one) => (one.textContent ?? '').startsWith('The time '))
+
+    expect(lines.map((one) => one.textContent)).toEqual([MISFIT, MISFIT.replace('morning', 'evening')])
+    expect([...lines[0]!.querySelectorAll('code')].map((one) => one.textContent)).toEqual(['morning', 'order'])
+    expect(dialog.getAttribute('aria-describedby')!.split(' ')).toEqual(lines.map((one) => one.id))
+    expect(dialog.querySelector('button[type="submit"]')?.getAttribute('aria-disabled')).toBeNull()
   })
 })

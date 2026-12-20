@@ -220,22 +220,14 @@ export function pasteName(ids: readonly string[], from: string | null): string {
   return `Paste ${named}${from === null ? '' : `, from ${from}`}`
 }
 
-/** What a stale reading says: a pasted node that still reads the id a copied node had before the paste renamed it. */
-function staleWords(reads: Pasted['stale']): string[] {
-  const said = reads.slice(0, 3).map(({ node, reads: was, now }) => `${node} still reads ${was}, not ${now}.`)
-  const more = reads.length - 3
-
-  return more <= 0 ? said : [...said, more === 1 ? '1 more reading still names a copied id.' : `${more} more readings still name the copied ids.`]
-}
-
 /**
  * The status line after a paste: the nodes pasted, where they come from (`from`, as `sourceWords` says it) and the ids
- * they were given where those are not the ones they had; then each reading that still names a renamed id, and each trigger
- * left out. With nothing pasted it is the triggers' sentences alone.
+ * they were given where those are not the ones they had; then each trigger left out. With nothing pasted it is the
+ * triggers' sentences alone.
  */
-export function pastedWords(made: Pick<Pasted, 'pairs' | 'triggers' | 'stale'>, from: string | null): string {
+export function pastedWords(made: Pick<Pasted, 'pairs' | 'triggers'>, from: string | null): string {
   const { pairs } = made
-  const after = [...staleWords(made.stale), ...made.triggers.map((id) => `${id} was not pasted: a graph has one trigger.`)]
+  const after = made.triggers.map((id) => `${id} was not pasted: a graph has one trigger.`)
 
   if (pairs.length === 0) {
     return after.join(' ')

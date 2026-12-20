@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Unit;
 
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Nodes\ModelFields;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -9,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class NodeFormsTest extends TestCase
 {
-    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema'];
+    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions'];
 
     private const SOURCES = ['models', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events'];
 
@@ -29,7 +30,15 @@ class NodeFormsTest extends TestCase
     {
         $keys = [];
         foreach ($this->app->make(Registry::class)->nodeType($type)->form() as $field) {
-            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also']));
+            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also', 'template', 'default']));
+            if (array_key_exists('template', $field)) {
+                $this->assertTrue($field['template'], "{$type}.{$field['key']}: template is true alone");
+                $this->assertSame('long_text', $field['kind'], "{$type}.{$field['key']}: only a long text is a template");
+            }
+            if (array_key_exists('default', $field)) {
+                $this->assertIsString($field['default'], "{$type}.{$field['key']}: default");
+                $this->assertArrayHasKey('template', $field, "{$type}.{$field['key']}: a default goes beside template alone");
+            }
             foreach (['key', 'label', 'kind', 'help'] as $name) {
                 $this->assertIsString($field[$name] ?? null, "{$type}: {$name}");
                 $this->assertNotSame('', $field[$name]);
@@ -86,7 +95,8 @@ class NodeFormsTest extends TestCase
         $registry = $this->app->make(Registry::class);
         $stops = ['refused' => 'the model refuses', 'cut' => 'the reply is cut short'];
         $none = ['none' => 'None'];
-        $gathers = ['when' => ['json', 'Conditions', null, null], 'coalesce_seconds' => ['number', 'One run for the events of', null, null]];
+        $input = ['input' => ['fields', 'Input', null, null]];
+        $gathers = ['when' => ['conditions', 'Conditions', null, null], 'coalesce_seconds' => ['number', 'One run for the events of', null, null]];
         $model = [
             'model' => ['choice', 'Model', 'models', null],
             'provider' => ['text', 'Provider', null, null],
@@ -94,10 +104,10 @@ class NodeFormsTest extends TestCase
             'timeout' => ['number', 'Timeout, seconds', null, null],
         ];
         $expected = [
-            'trigger.manual' => [],
-            'trigger.chat' => [],
-            'trigger.schedule' => [],
-            'trigger.webhook' => [],
+            'trigger.manual' => $input,
+            'trigger.chat' => $input,
+            'trigger.schedule' => $input,
+            'trigger.webhook' => $input,
             'trigger.record' => [
                 'record' => ['choice', 'Record', 'records', null],
                 'on' => ['names', 'Events', ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted'], null],
@@ -135,7 +145,7 @@ class NodeFormsTest extends TestCase
                 ...$model,
                 'knowledge' => ['names', 'Knowledge', 'knowledge', null],
             ],
-            'condition' => ['cases' => ['json', 'Cases', null, null]],
+            'condition' => ['cases' => ['cases', 'Cases', null, null]],
             'guard' => [
                 'use' => ['choice', 'Guard', 'guards', null],
                 'text' => ['long_text', 'Text', null, null],
@@ -150,11 +160,11 @@ class NodeFormsTest extends TestCase
             ],
             'tool' => [
                 'tool' => ['choice', 'Tool', 'tools', null],
-                'arguments' => ['json', 'Arguments', null, null],
+                'arguments' => ['arguments', 'Arguments', null, null],
             ],
             'output' => [
                 'text' => ['long_text', 'Text', null, null],
-                'data' => ['json', 'Data', null, null],
+                'data' => ['values', 'Data', null, null],
             ],
         ];
 
@@ -164,6 +174,50 @@ class NodeFormsTest extends TestCase
                 $actual[$field['key']] = [$field['kind'], $field['label'], $field['options'] ?? null, $field['also'] ?? null];
             }
             $this->assertSame($fields, $actual, $type);
+        }
+    }
+
+    // Fails without: template on the six texts that are templates, and default on the five that are read when left empty.
+    public function test_the_texts_that_take_values_say_so_with_the_template_read_when_they_are_left_empty(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $expected = [
+            'agent.prompt' => '{{ input.text }}',
+            'classify.input' => '{{ input.text }}',
+            'judge.subject' => '{{ last.text }}',
+            'guard.text' => '{{ last.text }}',
+            'approval.show' => null,
+            'output.text' => '{{ last.text }}',
+        ];
+
+        $actual = [];
+        foreach (array_keys(self::types()) as $type) {
+            foreach ($registry->nodeType($type)->form() as $field) {
+                if (array_key_exists('template', $field)) {
+                    $actual["{$type}.{$field['key']}"] = $field['default'] ?? null;
+                }
+            }
+        }
+        $this->assertSame($expected, $actual);
+    }
+
+    // Fails without: the helps of the four fields the dashboard draws as rows, in the design's words.
+    public function test_the_four_fields_drawn_as_rows_have_the_designs_helps(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $when = 'At most ten, all of which must hold. With none, every event counts.';
+        $expected = [
+            'tool.arguments' => 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.',
+            'output.data' => 'Extra named values of the answer. The names text, fixed, ended_at and route are the output\'s own and may not be used.',
+            'condition.cases' => 'Tried in order. The first that holds names the port the run leaves by. Required.',
+            'trigger.record.when' => $when,
+            'trigger.event.when' => $when,
+        ];
+
+        foreach ($expected as $where => $help) {
+            [$type, $key] = [substr($where, 0, strrpos($where, '.')), substr($where, strrpos($where, '.') + 1)];
+            $field = collect($registry->nodeType($type)->form())->firstWhere('key', $key);
+            $this->assertSame($help, $field['help'], $where);
         }
     }
 
@@ -227,14 +281,15 @@ class NodeFormsTest extends TestCase
         }
     }
 
-    public function test_a_trigger_has_no_form(): void
+    // Fails without: the help of the four triggers' one field, in the design's words.
+    public function test_the_four_triggers_that_pass_their_input_on_have_the_one_field_input(): void
     {
         $registry = $this->app->make(Registry::class);
+        $input = ['key' => 'input', 'label' => 'Input', 'kind' => 'fields', 'help' => 'What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked.'];
 
-        $this->assertSame([], $registry->nodeType('trigger.manual')->form());
-        $this->assertSame([], $registry->nodeType('trigger.chat')->form());
-        $this->assertSame([], $registry->nodeType('trigger.schedule')->form());
-        $this->assertSame([], $registry->nodeType('trigger.webhook')->form());
+        foreach (InputFields::TRIGGERS as $type) {
+            $this->assertSame([$input], $registry->nodeType($type)->form(), $type);
+        }
     }
 
     /** @return list<string> every key in backticks in the first column of the tables under the type's heading in the node types page */

@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Graph;
 
 use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\Waits;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
@@ -83,25 +84,13 @@ final class Graph
      */
     public static function unread(mixed $graph, Registry $registry): array
     {
-        $graph = is_array($graph) ? $graph : [];
-
-        // The nodes as scan() keeps them: a usable id, and the first of a duplicate.
-        $held = [];
-        foreach (self::list($graph['nodes'] ?? []) as $raw) {
-            $id = is_array($raw) ? ($raw['id'] ?? null) : null;
-            if (is_string($id) && preg_match('/^[A-Za-z0-9_-]+$/', $id) && ! isset($held[$id])) {
-                $held[$id] = $raw;
-            }
-        }
+        $held = self::held($graph, $registry);
 
         $unread = [];
-        foreach ($held as $id => $raw) {
-            $type = $raw['type'] ?? null;
-            if (! is_string($type) || ! $registry->has($type) || ! ($nodeType = $registry->nodeType($type)) instanceof Node) {
+        foreach ($held as $id => ['config' => $config, 'node' => $nodeType]) {
+            if ($nodeType === null) {
                 continue;
             }
-            $config = $raw['config'] ?? [];
-            $config = is_array($config) && ($config === [] || ! array_is_list($config)) ? $config : [];
 
             try {
                 $paths = $nodeType->reads($config);
@@ -121,6 +110,92 @@ final class Graph
         }
 
         return $unread;
+    }
+
+    /**
+     * A raw graph's nodes as scan() keeps them, by id: a usable id and the first of a duplicate, the config as a map
+     * (else empty), and the registered type where it is a `Node`, else null.
+     *
+     * @return array<int|string, array{type: mixed, config: array<string, mixed>, node: ?Node}>
+     */
+    public static function held(mixed $graph, Registry $registry): array
+    {
+        $held = [];
+        foreach (self::list(is_array($graph) ? ($graph['nodes'] ?? []) : []) as $raw) {
+            $id = is_array($raw) ? ($raw['id'] ?? null) : null;
+            if (! is_string($id) || ! preg_match('/^[A-Za-z0-9_-]+$/', $id) || isset($held[$id])) {
+                continue;
+            }
+            $type = $raw['type'] ?? null;
+            $config = $raw['config'] ?? [];
+            $nodeType = is_string($type) && $registry->has($type) ? $registry->nodeType($type) : null;
+            $held[$id] = [
+                'type' => $type,
+                'config' => is_array($config) && ($config === [] || ! array_is_list($config)) ? $config : [],
+                'node' => $nodeType instanceof Node ? $nodeType : null,
+            ];
+        }
+
+        return $held;
+    }
+
+    /**
+     * The dot paths a type reads with this config, each once in the order it says: none for a type that is no `Node` or
+     * that throws, and none of what it answers that is no string of UTF-8, which could not be sent in an answer.
+     *
+     * @param  array<string, mixed>  $config
+     * @return list<string>
+     */
+    public static function reads(NodeType $type, array $config): array
+    {
+        if (! $type instanceof Node) {
+            return [];
+        }
+
+        try {
+            $paths = $type->reads($config);
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            is_array($paths) ? $paths : [],
+            fn (mixed $path) => is_string($path) && mb_check_encoding($path, 'UTF-8'),
+        )));
+    }
+
+    /**
+     * The sentences of each trigger's `input` list that cannot be read, by the trigger's id. Not part of check() or
+     * fromArray(): a run reads such a list as none, and such a version still runs.
+     *
+     * @return array<int|string, list<string>>
+     */
+    public static function inputProblems(mixed $graph): array
+    {
+        $graph = is_array($graph) ? $graph : [];
+
+        $problems = [];
+        $held = [];
+        foreach (self::list($graph['nodes'] ?? []) as $raw) {
+            $id = is_array($raw) ? ($raw['id'] ?? null) : null;
+            if (! is_string($id) || ! preg_match('/^[A-Za-z0-9_-]+$/', $id) || isset($held[$id])) {
+                continue;
+            }
+            $held[$id] = true;
+            $type = $raw['type'] ?? null;
+            if (! in_array($type, InputFields::TRIGGERS, true)) {
+                continue;
+            }
+            $config = $raw['config'] ?? [];
+            $config = is_array($config) && ($config === [] || ! array_is_list($config)) ? $config : [];
+
+            $sentences = InputFields::problems($config['input'] ?? null, $type === 'trigger.chat');
+            if ($sentences !== []) {
+                $problems[$id] = $sentences;
+            }
+        }
+
+        return $problems;
     }
 
     /**

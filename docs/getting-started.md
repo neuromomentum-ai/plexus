@@ -94,6 +94,8 @@ $run->output['text'];  // 'Hello from Plexus.'
 
 `Plexus::queue()` asks for the same run on the queue instead (see [Background runs](guides/background-runs.md)).
 
+A flow's trigger may name the fields a run is given (see [`trigger.manual`](reference/node-types.md#triggermanual)). Then both calls check the input against them first. An input that does not fit throws `NeuroMomentum\Plexus\Exceptions\InputDoesNotFit`, and nothing runs. If your code catches exceptions by name, name this one too. The trigger of `hello` names no field, so its input is not checked.
+
 ## 5. Read the run
 
 Open "Runs" in the dashboard's head: every run of `hello` is there, newest first. A run's page says what was asked and what was answered, draws the route the run took on the graph, and lists its steps. Choose a step to read what its node was given and what it returned, and, for a step that called a model, its tokens and cost.

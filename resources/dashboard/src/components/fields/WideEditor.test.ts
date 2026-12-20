@@ -61,3 +61,30 @@ describe('WideEditor', () => {
     expect(root.textContent).not.toContain(counted('abc'))
   })
 })
+
+describe('WideEditor with a slot', () => {
+  // Fails without: the default slot standing in the place of the dialog's own textarea in WideEditor.vue.
+  it('draws what it is given in the place of its own text, named by its heading and described by its help', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    let editor: InstanceType<typeof WideEditor> | null = null
+    app = createApp({
+      render: () =>
+        h(
+          WideEditor,
+          { heading: 'Prompt', help: 'Help.', changed: null, error: null, text: 'abc', ref: (instance) => (editor = instance as InstanceType<typeof WideEditor> | null) },
+          { default: (given: { labelledBy: string; describedBy: string }) => h('div', { id: 'given', 'aria-labelledby': given.labelledBy, 'aria-describedby': given.describedBy }, 'An editor of its own') },
+        ),
+    })
+    app.mount(root)
+    await editor!.open()
+    await nextTick()
+
+    expect(root.querySelector('dialog textarea')).toBeNull()
+    expect(root.querySelector('dialog #given')!.textContent).toBe('An editor of its own')
+    const given = root.querySelector('#given')!
+    expect(root.querySelector(`[id="${given.getAttribute('aria-labelledby')}"]`)!.textContent).toBe('Prompt')
+    expect(given.getAttribute('aria-describedby')!.split(' ').map((id) => root.querySelector(`[id="${id}"]`)!.textContent)).toEqual(['Help.'])
+    expect(root.textContent).toContain(counted('abc'))
+  })
+})

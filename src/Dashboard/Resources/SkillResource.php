@@ -90,11 +90,17 @@ final class SkillResource
      */
     public static function toolDescription(Registry $registry, Container $container, string $name): ?string
     {
+        return self::toolDescriptions($registry, $container)->of($name);
+    }
+
+    /** The container's scoped {@see ToolDescriptions} for its own registry, else a one-off for the one given. */
+    public static function toolDescriptions(Registry $registry, Container $container): ToolDescriptions
+    {
         if ($container->bound(Registry::class) && $container->make(Registry::class) === $registry) {
-            return $container->make(ToolDescriptions::class)->of($name);
+            return $container->make(ToolDescriptions::class);
         }
 
-        return (new ToolDescriptions($registry, $container))->of($name);
+        return new ToolDescriptions($registry, $container);
     }
 
     /**

@@ -1,0 +1,317 @@
+<?php
+
+namespace NeuroMomentum\Plexus\Graph;
+
+use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Registry;
+
+/**
+ * What each node of a raw graph gives, and whether each path a node reads is known, not said or gone. Only a source
+ * that says what it gives can make a path gone. A run never asks.
+ */
+final class Pieces
+{
+    public const KNOWN = 'known';
+
+    public const UNSAID = 'unsaid';
+
+    public const GONE = 'gone';
+
+    /** The keys of a record trigger's firing; an event trigger's are `event` and `fields` alone. */
+    private const FIRING = ['record', 'event', 'key', 'fields', 'changed'];
+
+    /** @var array<string, ?list<array{name: string, description: ?string}>> */
+    private array $named = [];
+
+    /**
+     * `$arguments` answers the arguments a tool names, by the tool's name; with none, no argument is judged.
+     *
+     * @param  ?\Closure(string): ?list<array{name: string, description: ?string}>  $arguments
+     */
+    public function __construct(private readonly Registry $registry, private readonly ?\Closure $arguments = null) {}
+
+    /**
+     * What a raw graph's nodes give, the state of each path each node reads, and the sentences of what is gone, each by
+     * the id of a node Graph::held() keeps, in the graph's order. A path that is no UTF-8 is neither judged nor said.
+     * Never throws on a graph or on a host's type.
+     *
+     * @return array{
+     *     gives: array<int|string, ?list<array{path: string, type: string, list?: true}>>,
+     *     states: array<int|string, array<string, string>>,
+     *     gone: array<int|string, list<string>>,
+     * }
+     */
+    public function of(mixed $graph): array
+    {
+        $held = Graph::held($graph, $this->registry);
+
+        $gives = [];
+        $trigger = null;
+        foreach ($held as $id => $node) {
+            $gives[$id] = self::given($node['node'], $node['config']);
+            if ($trigger === null && $node['node'] !== null && self::starts($node['node'])) {
+                $trigger = $id;
+            }
+        }
+        $before = self::before(is_array($graph) ? ($graph['edges'] ?? null) : null);
+
+        $states = [];
+        $gone = [];
+        foreach ($held as $id => $node) {
+            $states[$id] = [];
+            foreach ($node['node'] === null ? [] : Graph::reads($node['node'], $node['config']) as $path) {
+                [$state, $sentence] = $this->judge((string) $id, $path, $held, $gives, $trigger, $before);
+                $states[$id][$path] = $state;
+                if ($sentence !== null && ! in_array($sentence, $gone[$id] ?? [], true)) {
+                    $gone[$id][] = $sentence;
+                }
+            }
+            foreach ($node['type'] === 'tool' ? $this->unnamed($node['config']) : [] as $sentence) {
+                $gone[$id][] = $sentence;
+            }
+        }
+
+        return ['gives' => $gives, 'states' => $states, 'gone' => $gone];
+    }
+
+    /**
+     * The state of one path a node reads, and the sentence where it is gone.
+     *
+     * @param  array<int|string, array{type: mixed, config: array<string, mixed>, node: ?Node}>  $held
+     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $gives
+     * @param  array<string, list<string>>  $before
+     * @return array{0: string, 1: ?string}
+     */
+    private function judge(string $reader, string $path, array $held, array $gives, int|string|null $trigger, array $before): array
+    {
+        $unsaid = [self::UNSAID, null];
+        [$first, $key] = array_pad(explode('.', $path, 2), 2, null);
+
+        if ($first === 'input') {
+            return $key === null ? [self::KNOWN, null] : ($trigger === null ? $unsaid : self::input($path, (string) $trigger, $key, $held[$trigger], $gives[$trigger]));
+        }
+        if ($first === 'last') {
+            return $key === null ? [self::KNOWN, null] : [self::last($reader, $key, $gives, $before), null];
+        }
+        if ($first !== 'nodes' || preg_match('/^nodes\.([^.]+)(?:\.(.*))?$/s', $path, $found) !== 1) {
+            return $unsaid;
+        }
+
+        $id = $found[1];
+        if (! isset($held[$id])) {
+            return [self::GONE, "reads {$path}, and the graph has no node {$id}"];
+        }
+        if (! isset($found[2])) {
+            return [self::KNOWN, null];
+        }
+        if ($held[$id]['node'] !== null && self::starts($held[$id]['node'])) {
+            return self::input($path, $id, $found[2], $held[$id], $gives[$id]);
+        }
+
+        return self::against($path, $id, $found[2], $gives[$id], null);
+    }
+
+    /**
+     * A key of a trigger's input. The four that pass their input on never refuse one; a record's firing is judged
+     * whole, an event's by its event and fields alone; a host's own trigger says nothing of it.
+     *
+     * @param  array{type: mixed, config: array<string, mixed>, node: ?Node}  $trigger
+     * @param  ?list<array{path: string, type: string, list?: true}>  $given
+     * @return array{0: string, 1: ?string}
+     */
+    private static function input(string $path, string $id, string $key, array $trigger, ?array $given): array
+    {
+        $type = $trigger['type'];
+        $first = explode('.', $key, 2)[0];
+
+        if (in_array($type, InputFields::TRIGGERS, true)) {
+            if ($type === 'trigger.chat' && $key === 'text') {
+                return [self::KNOWN, null];
+            }
+
+            return [self::against($path, $id, $key, $given, null)[0] === self::KNOWN ? self::KNOWN : self::UNSAID, null];
+        }
+
+        $judged = match ($type) {
+            'trigger.record' => in_array($first, self::FIRING, true),
+            'trigger.event' => in_array($first, ['event', 'fields'], true),
+            default => false,
+        };
+        $record = $type === 'trigger.record' && is_string($trigger['config']['record'] ?? null) ? $trigger['config']['record'] : null;
+
+        return $judged ? self::against($path, $id, $key, $given, $record) : [self::UNSAID, null];
+    }
+
+    /**
+     * A key against what a node gives: known where it is given or stops short of a path given, not said past a list or
+     * past any, else gone. Past a record's `fields`, the sentence is the record's.
+     *
+     * @param  ?list<array{path: string, type: string, list?: true}>  $given
+     * @return array{0: string, 1: ?string}
+     */
+    private static function against(string $path, string $id, string $key, ?array $given, ?string $record): array
+    {
+        if ($given === null) {
+            return [self::UNSAID, null];
+        }
+
+        $longest = null;
+        foreach ($given as $row) {
+            if ($row['path'] === $key || str_starts_with($row['path'], "{$key}.")) {
+                return [self::KNOWN, null];
+            }
+            if (str_starts_with($key, "{$row['path']}.") && strlen($row['path']) > strlen($longest['path'] ?? '')) {
+                $longest = $row;
+            }
+        }
+
+        if ($longest !== null && ($longest['type'] === 'any' || isset($longest['list']))) {
+            return [self::UNSAID, null];
+        }
+        if ($longest !== null && $longest['path'] === 'fields' && $record !== null) {
+            $field = explode('.', substr($key, strlen('fields.')), 2)[0];
+
+            return [self::GONE, "reads {$path}, and the record {$record} has no field {$field}"];
+        }
+
+        return [self::GONE, "reads {$path}, and {$id} gives no {$key}"];
+    }
+
+    /**
+     * `last.{key}`: known only where every node the step before stops at gives the key; never gone. A node that gives
+     * nothing is passed through to the nodes before it, each once.
+     *
+     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $gives
+     * @param  array<string, list<string>>  $before
+     */
+    private static function last(string $reader, string $key, array $gives, array $before): string
+    {
+        $passed = [];
+        $stops = [];
+        $walk = $before[$reader] ?? [];
+        while ($walk !== []) {
+            $id = array_shift($walk);
+            if (isset($passed[$id])) {
+                continue;
+            }
+            $passed[$id] = true;
+            $given = array_key_exists($id, $gives) ? $gives[$id] : null;
+            if ($given === []) {
+                array_push($walk, ...($before[$id] ?? []));
+            } else {
+                $stops[] = [$id, $given];
+            }
+        }
+
+        foreach ($stops as [$id, $given]) {
+            if (self::against('', $id, $key, $given, null)[0] !== self::KNOWN) {
+                return self::UNSAID;
+            }
+        }
+
+        return $stops === [] ? self::UNSAID : self::KNOWN;
+    }
+
+    /**
+     * The nodes each node's edges come from, by the node they lead to.
+     *
+     * @return array<string, list<string>>
+     */
+    private static function before(mixed $edges): array
+    {
+        $before = [];
+        foreach (is_array($edges) ? $edges : [] as $edge) {
+            if (is_array($edge) && is_string($edge['from'] ?? null) && is_string($edge['to'] ?? null)) {
+                $before[$edge['to']][] = $edge['from'];
+            }
+        }
+
+        return $before;
+    }
+
+    /**
+     * What a node's type says it gives, its rows as `Node::gives()` shapes them; null where it says nothing, throws, or
+     * answers what is no list of such rows.
+     *
+     * @param  array<string, mixed>  $config
+     * @return ?list<array{path: string, type: string, list?: true}>
+     */
+    private static function given(?Node $node, array $config): ?array
+    {
+        try {
+            $rows = $node?->gives($config);
+        } catch (\Throwable) {
+            return null;
+        }
+        if (! is_array($rows) || ! array_is_list($rows)) {
+            return null;
+        }
+
+        $given = [];
+        foreach ($rows as $row) {
+            $path = is_array($row) ? ($row['path'] ?? null) : null;
+            $type = is_array($row) ? ($row['type'] ?? null) : null;
+            $list = is_array($row) ? ($row['list'] ?? false) : false;
+            if (! is_string($path) || ! is_string($type) || ! is_bool($list) || ! mb_check_encoding($path.$type, 'UTF-8')) {
+                return null;
+            }
+            $given[] = ['path' => $path, 'type' => $type] + ($list === true ? ['list' => true] : []);
+        }
+
+        return $given;
+    }
+
+    /** Whether a type starts a run; one that throws when asked does not. */
+    private static function starts(Node $node): bool
+    {
+        try {
+            return $node->trigger();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * The sentence of each argument of a tool node that the tool does not name, where the closure names the tool's.
+     *
+     * @param  array<string, mixed>  $config
+     * @return list<string>
+     */
+    private function unnamed(array $config): array
+    {
+        $tool = $config['tool'] ?? null;
+        $arguments = $config['arguments'] ?? null;
+        if ($this->arguments === null || ! is_string($tool) || ! is_array($arguments)) {
+            return [];
+        }
+
+        if (! array_key_exists($tool, $this->named)) {
+            try {
+                $named = ($this->arguments)($tool);
+            } catch (\Throwable) {
+                $named = null;
+            }
+            $this->named[$tool] = is_array($named) ? $named : null;
+        }
+        if ($this->named[$tool] === null) {
+            return [];
+        }
+
+        $names = [];
+        foreach ($this->named[$tool] as $argument) {
+            if (is_array($argument) && is_string($argument['name'] ?? null)) {
+                $names[] = $argument['name'];
+            }
+        }
+
+        $sentences = [];
+        foreach (array_keys($arguments) as $name) {
+            $name = (string) $name;
+            if (! in_array($name, $names, true) && mb_check_encoding($tool.$name, 'UTF-8')) {
+                $sentences[] = "{$tool} takes no argument named {$name}";
+            }
+        }
+
+        return $sentences;
+    }
+}

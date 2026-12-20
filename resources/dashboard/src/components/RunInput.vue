@@ -1,44 +1,25 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { modeOf, RUN_INPUT, type InputMode } from '../runInput'
+import { RUN_INPUT } from '../runInput'
+import { alsoGivenParts } from '../runInputForm'
 import { areaClass, borderOf, errorClass, labelClass, noteClass, roomyAreaClass, roomyLabelClass, roomyNoteClass } from './fields/style'
 
-/**
- * What a run is given, typed as a text (read as `{"text": …}`) or as a JSON object. Switching carries over what can
- * be carried: a text goes into JSON as `{"text": …}`, JSON of that shape goes back as text, other JSON empties it.
- */
+/** What a run is given, typed as a text (read as `{"text": …}`), and under it the stored keys the box does not show. */
 const props = defineProps<{
   id: string
   problem: string | null
   /** The look of the form of a time, with three rows; without it, the look the other dialogs share, with four. */
   roomy?: boolean
+  /** The keys the run is also given, which the box does not show. */
+  also?: string[]
 }>()
-const model = defineModel<{ mode: InputMode; text: string }>({ required: true })
+const model = defineModel<string>({ required: true })
 
 const field = ref<HTMLTextAreaElement | null>(null)
-const json = computed(() => model.value.mode === 'json')
-
-function switchMode(): void {
-  if (json.value) {
-    let carried = ''
-
-    try {
-      const read = modeOf(JSON.parse(model.value.text) as unknown)
-
-      carried = read.mode === 'text' ? read.text : ''
-    } catch {
-      carried = ''
-    }
-
-    model.value = { mode: 'text', text: carried }
-  } else {
-    model.value = { mode: 'json', text: model.value.text === '' ? '' : JSON.stringify({ text: model.value.text }, null, 2) }
-  }
-}
-
-function type(event: Event): void {
-  model.value = { ...model.value, text: (event.target as HTMLTextAreaElement).value }
-}
+const more = computed(() => alsoGivenParts(props.also ?? [], 'box'))
+const describedBy = computed(() =>
+  [`${props.id}-help`, more.value !== null ? `${props.id}-more` : '', props.problem !== null ? `${props.id}-problem` : ''].filter((id) => id !== '').join(' '),
+)
 
 defineExpose({ focus: () => field.value?.focus() })
 </script>
@@ -49,19 +30,16 @@ defineExpose({ focus: () => field.value?.focus() })
     <textarea
       :id="`${props.id}-field`"
       ref="field"
+      v-model="model"
       :rows="roomy ? 3 : 4"
       spellcheck="false"
-      :value="model.text"
       :aria-invalid="problem !== null ? 'true' : undefined"
-      :aria-describedby="problem !== null ? `${props.id}-help ${props.id}-problem` : `${props.id}-help`"
-      :class="[roomy ? roomyAreaClass : areaClass, borderOf(problem !== null), json ? 'font-mono text-[13px]' : '']"
-      @input="type"
+      :aria-describedby="describedBy"
+      :class="[roomy ? roomyAreaClass : areaClass, borderOf(problem !== null)]"
     ></textarea>
-    <p :id="`${props.id}-help`" :class="[roomy ? [roomyNoteClass, 'gap-x-1'] : [noteClass, 'gap-x-2'], 'flex flex-wrap items-center gap-y-1 text-muted']">
-      <span>{{ json ? RUN_INPUT.asJson : RUN_INPUT.asText }}</span>
-      <button type="button" class="cursor-pointer border-0 bg-transparent p-0 underline" :class="roomy ? '' : 'font-medium text-ink'" @click="switchMode">
-        {{ json ? RUN_INPUT.toText : RUN_INPUT.toJson }}
-      </button>
+    <p :id="`${props.id}-help`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted']">{{ RUN_INPUT.asText }}</p>
+    <p v-if="more !== null" :id="`${props.id}-more`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted [overflow-wrap:anywhere]']">
+      <template v-for="(part, at) in more" :key="at"><code v-if="part.code" class="font-mono text-[13px] [font-variant-ligatures:none]">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
     </p>
     <p v-if="problem !== null" :id="`${props.id}-problem`" :class="errorClass">{{ problem }}</p>
   </div>

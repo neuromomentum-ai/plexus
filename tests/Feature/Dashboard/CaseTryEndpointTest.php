@@ -165,7 +165,7 @@ class CaseTryEndpointTest extends TestCase
 
         $this->assertFalse($answer->json('ok'));
         $this->assertSame([
-            'turns' => ['0' => ['answering-2: turn 1 must be a non-empty string or an object with a text']],
+            'turns' => ['0' => ['answering-2: turn 1 must be a non-empty string or an object']],
             'checks' => [
                 '0' => ['phrases' => ['answering-2: check 1 (contains_any) phrases must be a non-empty list of strings']],
                 '1' => ['use' => ['answering-2: check 2 uses gone_check, which is not registered']],

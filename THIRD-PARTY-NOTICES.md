@@ -29,6 +29,12 @@ Plexus's own code is under the MIT licence in [LICENSE](LICENSE). The built dash
 | `d3-timer` | 3.0.2 | ISC | Copyright 2010-2026 Mike Bostock |
 | `d3-transition` | 3.0.2 | ISC | Copyright 2010-2026 Mike Bostock |
 | `d3-zoom` | 3.0.1 | ISC | Copyright 2010-2026 Mike Bostock |
+| `@codemirror/state` | 6.7.6 | MIT | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others |
+| `@codemirror/view` | 6.44.3 | MIT | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others |
+| `@marijn/find-cluster-break` | 1.0.4 | MIT | Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> |
+| `style-mod` | 4.1.5 | MIT | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others |
+| `w3c-keyname` | 2.2.8 | MIT | Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others |
+| `crelt` | 1.0.7 | MIT | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> |
 
 ## Fonts in `dist/assets/*.woff2`
 

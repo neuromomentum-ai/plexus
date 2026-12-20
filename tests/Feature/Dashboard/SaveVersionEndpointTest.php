@@ -18,6 +18,8 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -474,6 +476,35 @@ class SaveVersionEndpointTest extends TestCase
         $this->assertSame($before, $this->rows());
     }
 
+    /** @return array<string, array{0: mixed, 1: string}> a trigger's input that cannot be read, and its sentence */
+    public static function unreadableLists(): array
+    {
+        return [
+            'a field of no type' => [[['name' => 'a', 'type' => 'x']], 'input.a has no type'],
+            'a text' => ['x', 'input must be a list of fields'],
+        ];
+    }
+
+    // Fails without: Graph::inputProblems() merged where ReadsGraphBodies::unread() gives the save its sentences.
+    #[DataProvider('unreadableLists')]
+    public function test_a_draft_of_a_stored_version_whose_trigger_holds_a_list_that_cannot_be_read_is_refused(mixed $input, string $sentence): void
+    {
+        $this->open();
+        $file = $this->fixture('decide');
+        $file['version']['graph']['nodes'][0] = ['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => $input]];
+        $from = $this->app->make(Plexus::class)->import($file);
+        $graph = $file['version']['graph'];
+        $graph['nodes'][4]['config']['text'] = 'Answered.';
+        $before = $this->rows();
+
+        $response = $this->save($graph, $from)->assertStatus(422);
+
+        $this->assertSame('The graph has problems.', $response->json('message'));
+        $this->assertSame([], $response->json('problems'));
+        $this->assertSame(['start' => [$sentence]], $response->json('nodes'));
+        $this->assertSame($before, $this->rows());
+    }
+
     public function test_a_graph_whose_readings_all_resolve_is_as_before(): void
     {
         $this->open();
@@ -497,6 +528,86 @@ class SaveVersionEndpointTest extends TestCase
         $this->assertStringContainsString('instructions', $problems[0]);
         $this->assertSame('reads nodes.gone.text, and the graph has no node gone', $problems[1]);
         $this->assertSame('knowledge "gone" is not in this version.', $problems[2]);
+    }
+
+    /** @return array<string, array{0: \Closure(array): array, 1: string, 2: string}> a change to the graph, the node it troubles, and its sentence */
+    public static function gonePieces(): array
+    {
+        $answered = fn (string $text) => function (array $graph) use ($text): array {
+            $graph['nodes'][4]['config']['text'] = $text;
+
+            return $graph;
+        };
+
+        return [
+            'a node the graph does not hold' => [$answered('{{ nodes.gone.text }}'), 'answered', 'reads nodes.gone.text, and the graph has no node gone'],
+            'a key the node does not give' => [$answered('{{ nodes.decide.structured.txt }}'), 'answered', 'reads nodes.decide.structured.txt, and decide gives no structured.txt'],
+            'a field the record does not have' => [function (array $graph): array {
+                $graph['nodes'][0] = ['id' => 'start', 'type' => 'trigger.record', 'config' => ['record' => 'order', 'on' => ['created']]];
+                $graph['nodes'][4]['config']['text'] = '{{ input.fields.zzz }}';
+
+                return $graph;
+            }, 'answered', 'reads input.fields.zzz, and the record order has no field zzz'],
+            'an argument the tool does not name' => [function (array $graph): array {
+                $graph['nodes'][] = ['id' => 'look', 'type' => 'tool', 'config' => ['tool' => 'lookup', 'arguments' => ['q' => 'x', 'extra' => 'y']]];
+                $graph['edges'][0] = ['from' => 'start', 'port' => 'out', 'to' => 'look'];
+                $graph['edges'][] = ['from' => 'look', 'port' => 'out', 'to' => 'decide'];
+
+                return $graph;
+            }, 'look', 'lookup takes no argument named extra'],
+        ];
+    }
+
+    // Fails without: ReadsGraphBodies::unread() taking Pieces' gone sentences, with the tools' arguments, where it took Graph::unread()'s.
+    #[DataProvider('gonePieces')]
+    public function test_a_draft_that_holds_a_gone_piece_is_refused_with_its_sentence(\Closure $change, string $id, string $sentence): void
+    {
+        $this->open();
+        $registry = $this->app->make(Registry::class);
+        $registry->record('order', 'App\\Order', ['id' => 'integer', 'status']);
+        $registry->tool('lookup', LookupTool::class);
+        $from = $this->version();
+        $before = $this->rows();
+
+        $response = $this->save($change($this->graphOf()), $from)->assertStatus(422);
+
+        $this->assertSame('The graph has problems.', $response->json('message'));
+        $this->assertSame([], $response->json('problems'));
+        $this->assertSame([$id => [$sentence]], $response->json('nodes'));
+        $this->assertSame($before, $this->rows());
+    }
+
+    // Fails without: ToolDescriptions::read() taking a schema that names no argument as not said, so no argument is judged.
+    public function test_a_draft_whose_tool_names_no_argument_in_its_schema_is_saved_with_the_arguments_its_node_gives(): void
+    {
+        $this->open();
+        $this->app->make(Registry::class)->tool('quiet', QuietTool::class);
+        $from = $this->version();
+        $graph = $this->graphOf();
+        $graph['nodes'][] = ['id' => 'look', 'type' => 'tool', 'config' => ['tool' => 'quiet', 'arguments' => ['to' => 'x']]];
+        $graph['edges'][0] = ['from' => 'start', 'port' => 'out', 'to' => 'look'];
+        $graph['edges'][] = ['from' => 'look', 'port' => 'out', 'to' => 'decide'];
+
+        $this->save($graph, $from)->assertStatus(201);
+    }
+
+    // Fails without: the save asking Pieces of the graph sent, so a gone piece a stored version already holds refuses it until the piece changes.
+    public function test_a_draft_of_a_stored_version_that_holds_a_gone_piece_is_refused_until_the_piece_is_changed(): void
+    {
+        $this->open();
+        $file = $this->fixture('decide');
+        $file['version']['graph']['nodes'][4]['config']['text'] = '{{ nodes.decide.structured.txt }}';
+        $from = $this->app->make(Plexus::class)->import($file);
+        $graph = $file['version']['graph'];
+        $graph['nodes'][3]['config']['text'] = 'A new sentence.';
+
+        $refused = $this->save($graph, $from)->assertStatus(422);
+        $this->assertSame(['answered' => ['reads nodes.decide.structured.txt, and decide gives no structured.txt']], $refused->json('nodes'));
+        $this->assertSame(1, Version::query()->count());
+
+        $graph['nodes'][4]['config']['text'] = '{{ nodes.decide.structured.text }}';
+        $this->save($graph, $from)->assertStatus(201);
+        $this->assertSame(2, Version::query()->count());
     }
 
     public function test_the_judges_path_to_a_node_that_is_not_there_refuses_the_save_as_the_graphs_own_problem(): void

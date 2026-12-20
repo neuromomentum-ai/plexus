@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { typeInto } from './values'
 
 // A version's documents behind their source, against the demo's seeded flow `documented`
 // (workbench/database/seeders/DemoSeeder.php): its knowledge base `documents` names the demo's source `demo_documents`,
@@ -115,7 +116,7 @@ test.describe('when the source gives another text', () => {
     // An edit: the reply's text in the node's panel.
     await page.locator('.vue-flow__node[data-id="reply"]').click()
     const text = page.getByRole('complementary').getByLabel('Text', { exact: true })
-    await text.fill('Edited.')
+    await typeInto(text, 'Edited.')
     await expect(page.getByText(/^Edited, not saved\. Version 1 is active\./)).toBeVisible()
     await expect(buttonOf(page)).toHaveAttribute('aria-disabled', 'true')
     await expect(page.getByText('Save or discard your edits to draft with the current documents.', { exact: true })).toBeVisible()

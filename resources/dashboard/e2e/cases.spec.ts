@@ -526,13 +526,23 @@ test.describe("a case's page", () => {
   test('a JSON field that is no JSON blocks the save, said under its field', async ({ page }) => {
     await opened(page)
     const sent = answered(page, ONE, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
-    await page.getByRole('button', { name: 'Give the turn a JSON object instead', exact: true }).click()
-    await fieldOf(page, 'Turn 1').fill('{not json')
+    const first = groupOf(page, 'Good example 1')
+    await first.getByRole('button', { name: 'More of the output as JSON', exact: true }).click()
+    const more = first.getByRole('textbox', { name: 'More of the output', exact: true })
+    await more.fill('{not json')
     await saveOf(page).click()
 
-    await expect(refusedOf(page).getByRole('listitem')).toHaveText(['Turn 1: This is not JSON.'])
-    await expect(fieldOf(page, 'Turn 1')).toHaveAccessibleDescription(/This is not JSON\./)
+    await expect(refusedOf(page).getByRole('listitem')).toHaveText(['Good example 1, more of the output: This is not JSON.'])
+    await expect(more).toHaveAccessibleDescription(/This is not JSON\./)
     expect(sent).toHaveLength(0)
+  })
+
+  test('a turn of a flow that names no field is its text box, with no button that gives it as JSON', async ({ page }) => {
+    await opened(page)
+
+    await expect(fieldOf(page, 'Turn 1')).toHaveValue('Can it read my documents?')
+    await expect(fieldOf(page, 'Turn 1')).toHaveAccessibleDescription(/The run is given this as its text\./)
+    await expect(page.getByRole('button', { name: 'Give the turn a JSON object instead', exact: true })).toHaveCount(0)
   })
 
   test('Delete the case asks first, as G4 says, then returns to G1, which says it is deleted', async ({ page }) => {
@@ -965,6 +975,191 @@ test.describe('at 375 px, as G5 draws it', () => {
     }
     await scan(page)
   })
+})
+
+// A case's turn drawn by what the newest version takes. order-note (DemoSeeder::taking()) has no
+// case set and no run, so its first case is the set's form, and its earlier runs are a made answer. examples/news.json
+// cannot be imported here (the demo registers no read_feed), so its cases are a made answer read from the file itself.
+const NOTE_SET = '/plexus/flows/order-note/case-set'
+const NOTE_STARTS = /\/plexus\/api\/flows\/order-note\/starts$/
+const NEWS_CASE = '/plexus/flows/news/cases/published'
+const WHOSE = /^The fields are those version \d+ names, the newest version of the flow\.$/
+const KEPT = "A case keeps what these fields hold, and goes with the flow's export. Change what should not be kept."
+const EARLIER_RUN = { at: '2026-12-16T09:12:00Z', by: 'manual', version: 1, source: null, event: null, subject: null, input: { order: 1042, tone: 'warm', tags: ['late', 'fragile'], channel: 'mail' } }
+
+const turnOf = (page: Page, number = 1) => page.getByRole('group', { name: `Turn ${number}`, exact: true })
+
+/** The text of a file of the package, read through a file input: the specs have no node types, and so no node:fs. */
+async function fileText(page: Page, path: string): Promise<string> {
+  await page.setContent('<input type="file">')
+  await page.locator('input').setInputFiles(path)
+
+  return page.locator('input').evaluate((input) => (input as HTMLInputElement).files![0]!.text())
+}
+
+type News = { version: { graph: { nodes: { id: string; config?: { input?: unknown[] } }[] } }; cases: { runs: number; groups: Record<string, Row>; cases: Row[] } }
+
+/** The news example's cases and its trigger's list, as the cases' read would give them once it is imported. */
+async function newsServed(page: Page): Promise<News> {
+  const news = JSON.parse(await fileText(page, '../../examples/news.json')) as News
+  const fields = news.version.graph.nodes.find((node) => node.id === 'start')!.config!.input!
+
+  await page.route(/\/plexus\/api\/flows\/news$/, async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace(/news$/, 'order-note') }) }))
+  await page.route(/\/plexus\/api\/flows\/news\/starts$/, (route) => route.fulfill({ json: { starts: [] } }))
+  await page.route(/\/plexus\/api\/flows\/news\/cases$/, (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            set: { runs: news.cases.runs, groups: news.cases.groups, judge: null, cases: news.cases.cases },
+            stamp: 'a'.repeat(64),
+            problems: [],
+            checks: [
+              { name: 'ends_at', requires: ['node'] },
+              { name: 'contains_any', requires: ['phrases'] },
+              { name: 'left_by', requires: ['node', 'port'] },
+              { name: 'is_fixed', requires: [] },
+            ],
+            changes: [],
+            can_change: true,
+            active: null,
+            takes: { version: 1, trigger: 'trigger.schedule', source: null, on: [], named: [], fields },
+            runs_now: null,
+          },
+        })
+      : route.fallback(),
+  )
+
+  return news
+}
+
+test.describe("a case's turn, drawn by what the newest version takes", () => {
+  test("order-note's first case asks for the fields of its newest version, said above them, and fills them from an earlier run", async ({ page }) => {
+    await page.route(NOTE_STARTS, (route) => route.fulfill({ json: { starts: [EARLIER_RUN] } }))
+    await page.goto(NOTE_SET)
+    await expect(page.getByRole('heading', { name: 'Its first case', level: 2 })).toBeVisible()
+
+    await expect(page.getByText(WHOSE)).toBeVisible()
+    const turn = turnOf(page)
+    await expect(turn.getByRole('textbox', { name: /^order/ })).toHaveValue('')
+    await expect(turn.getByRole('combobox', { name: /^tone/ })).toBeVisible()
+    await expect(turn.getByRole('group', { name: /^tags/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Give the turn a JSON object instead', exact: true })).toHaveCount(0)
+
+    const fill = page.getByRole('combobox', { name: 'Fill it from an earlier run', exact: true })
+    await expect(fill).toHaveAccessibleDescription("This flow's runs that kept what they were given, newest first. The fields below take what it was given.")
+    await expect(page.getByText(KEPT, { exact: true })).toBeVisible()
+    await fill.selectOption({ label: '16 Dec 09:12, by hand, version 1' })
+    await expect(turn.getByRole('textbox', { name: /^order/ })).toHaveValue('1042')
+    await expect(turn.getByRole('combobox', { name: /^tone/ })).toHaveValue('warm')
+    await expect(turn).toHaveAccessibleDescription('The run is also given channel, which this form does not show.')
+    await scan(page)
+  })
+
+  test('order-note with no earlier run kept draws no choice to fill from', async ({ page }) => {
+    await page.goto(NOTE_SET)
+    await expect(turnOf(page).getByRole('textbox', { name: /^order/ })).toBeVisible()
+
+    await expect(page.getByRole('combobox', { name: 'Fill it from an earlier run', exact: true })).toHaveCount(0)
+    await expect(page.getByText(KEPT, { exact: true })).toHaveCount(0)
+  })
+
+  test("examples/news.json's first case opens with its three items under items, and a save with no change sends the turn as stored", async ({ page }) => {
+    const news = await newsServed(page)
+    const sent = answered(page, /\/plexus\/api\/flows\/news\/cases\/published$/, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    await page.goto(NEWS_CASE)
+    await expect(page.getByRole('heading', { name: 'The case published', level: 1 })).toBeVisible()
+
+    const turn = turnOf(page)
+    await expect(turn.getByRole('textbox', { name: /^text/ })).toHaveValue('Three items of the feed.')
+    const items = turn.getByRole('group', { name: /^items/ })
+    await expect(items.getByRole('group', { name: /^Item \d$/ })).toHaveCount(3)
+    await expect(items.getByRole('group', { name: 'Item 1', exact: true }).getByRole('textbox', { name: /^title/ })).toHaveValue('A new command lists the routes a middleware guards')
+    await expect(items.getByRole('group', { name: 'Item 3', exact: true }).getByRole('textbox', { name: /^link/ })).toHaveValue('https://example.com/news/testing-queued-jobs')
+    await scan(page)
+
+    await saveOf(page).click()
+    await expect.poll(() => sent.length).toBe(1)
+    expect((sent[0]!.postDataJSON() as { case: Row }).case.turns).toEqual(news.cases.cases[0]!.turns)
+  })
+
+  // Fails without: the other keys' line and a turn's form held to the page's width; a long key or a list of them would scroll it sideways.
+  for (const width of [375, 768, 1280, 1920, 2560]) {
+    test(`at ${width} px a turn's form, a turn filled from an earlier run and a box with twenty other keys stand in the page`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1040 })
+      await page.route(NOTE_STARTS, (route) => route.fulfill({ json: { starts: [EARLIER_RUN] } }))
+      await page.goto(NOTE_SET)
+      const fill = page.getByRole('combobox', { name: 'Fill it from an earlier run', exact: true })
+      await fill.selectOption({ label: '16 Dec 09:12, by hand, version 1' })
+      await expect(turnOf(page).getByRole('textbox', { name: /^order/ })).toHaveValue('1042')
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+      await scan(page)
+      await page.screenshot({ path: `test-results/cases/order-note-turn-${width}.png`, animations: 'disabled', fullPage: true })
+
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await newsServed(page)
+      await page.goto(NEWS_CASE)
+      await expect(turnOf(page).getByRole('group', { name: /^Item \d$/ })).toHaveCount(3)
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+      // An item's three buttons on one line, a short text one control high, a long one grown to show it all.
+      const first = turnOf(page).getByRole('group', { name: 'Item 1', exact: true })
+      const tops = await Promise.all(['Move up item 1', 'Move down item 1', 'Remove item 1'].map(async (name) => (await first.getByRole('button', { name, exact: true }).boundingBox())!.y))
+      expect(new Set(tops).size).toBe(1)
+      expect(Math.abs((await first.getByRole('textbox', { name: /^feed/ }).boundingBox())!.height - 32)).toBeLessThanOrEqual(2)
+      for (const summary of await turnOf(page).getByRole('textbox', { name: /^summary/ }).all()) {
+        expect(await summary.evaluate((one) => one.scrollHeight <= one.clientHeight)).toBe(true)
+      }
+      await scan(page)
+      await page.screenshot({ path: `test-results/cases/news-turn-${width}.png`, animations: 'disabled', fullPage: true })
+
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      const keys = Object.fromEntries(Array.from({ length: 20 }, (_, at) => [at === 7 ? `k${'x'.repeat(199)}` : `key_${at}`, at]))
+      await casesSaid(page, (answer) => {
+        answer.set!.cases.find((one) => one.id === 'answering-2')!.turns = [{ text: 'Can it read my documents?', ...keys }]
+      })
+      await opened(page)
+      await expect(page.getByText(/^The run is also given key_0, /)).toBeVisible()
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+      await scan(page)
+      await page.screenshot({ path: `test-results/cases/twenty-keys-${width}.png`, animations: 'disabled', fullPage: true })
+    })
+  }
+
+  // Fails without: a chat flow's turn drawn as its text first, in the turn's own box, with the fields its trigger names under it.
+  for (const width of [375, 1280]) {
+    test(`at ${width} px a chat flow's turn is its text, then the fields its trigger names`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1040 })
+      const news = await newsServed(page)
+      const fields = [{ name: 'text', type: 'string', required: true }, { name: 'ready', type: 'boolean' }, { name: 'locale', type: 'string' }]
+      await page.route(/\/plexus\/api\/flows\/news\/cases$/, (route) =>
+        route.request().method() === 'GET'
+          ? route.fulfill({
+              json: {
+                set: { runs: news.cases.runs, groups: news.cases.groups, judge: null, cases: [{ ...news.cases.cases[0]!, turns: [{ text: 'My order came broken. Can I get my money back?', ready: true, locale: 'lt' }] }] },
+                stamp: 'a'.repeat(64),
+                problems: [],
+                checks: [{ name: 'ends_at', requires: ['node'] }, { name: 'contains_any', requires: ['phrases'] }, { name: 'left_by', requires: ['node', 'port'] }, { name: 'is_fixed', requires: [] }],
+                changes: [],
+                can_change: true,
+                active: null,
+                takes: { version: 1, trigger: 'trigger.chat', source: null, on: [], named: [], fields },
+                runs_now: null,
+              },
+            })
+          : route.fallback(),
+      )
+      await page.goto(NEWS_CASE)
+
+      const box = page.getByRole('textbox', { name: 'Turn 1', exact: true })
+      await expect(box).toHaveValue('My order came broken. Can I get my money back?')
+      await expect(box).toHaveAccessibleDescription('The run is given this as its text.')
+      await expect(page.getByRole('combobox', { name: /^ready/ })).toHaveValue('true')
+      await expect(page.getByRole('textbox', { name: /^locale/ })).toHaveValue('lt')
+      await expect(page.getByText('text Text', { exact: true })).toHaveCount(0)
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+      await scan(page)
+      await page.screenshot({ path: `test-results/cases/chat-turn-${width}.png`, animations: 'disabled', fullPage: true })
+    })
+  }
 })
 
 // Last, since they are the add and the delete the demo stores: what the tests before read stays as seeded.

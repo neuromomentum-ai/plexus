@@ -1,60 +1,50 @@
 import { describe, expect, it } from 'vitest'
-import { inputOf, modeOf, RUN_INPUT } from './runInput'
+import { inputOf, notInBox, RUN_INPUT, textOf } from './runInput'
 
-describe('modeOf', () => {
-  it('reads no key as an empty text', () => {
-    expect(modeOf({})).toEqual({ mode: 'text', text: '' })
+describe('textOf', () => {
+  it('reads the text of a stored input, and nothing where it holds none that is a string', () => {
+    expect(textOf({ text: 'Hello', locale: 'lt' })).toBe('Hello')
+    expect(textOf({})).toBe('')
+    expect(textOf({ text: 7 })).toBe('')
+    expect(textOf(null)).toBe('')
   })
+})
 
-  it('reads a text alone as a text', () => {
-    expect(modeOf({ text: 'Hello' })).toEqual({ mode: 'text', text: 'Hello' })
-  })
-
-  it('reads an empty text, another key, or a text that is no string as JSON', () => {
-    expect(modeOf({ text: '' })).toEqual({ mode: 'json', text: '{\n  "text": ""\n}' })
-    expect(modeOf({ text: 'a', b: 1 })).toEqual({ mode: 'json', text: '{\n  "text": "a",\n  "b": 1\n}' })
-    expect(modeOf({ text: 7 })).toEqual({ mode: 'json', text: '{\n  "text": 7\n}' })
-  })
-
-  it('reads what is no object as JSON with nothing typed', () => {
-    expect(modeOf([])).toEqual({ mode: 'json', text: '' })
-    expect(modeOf(null)).toEqual({ mode: 'json', text: '' })
+describe('notInBox', () => {
+  // Fails without: the keys beside the text named, so a person changes a time whose other keys they cannot see.
+  it('names every stored key but a text that is a string', () => {
+    expect(notInBox({ text: 'Hi', items: [1], ready: true })).toEqual(['items', 'ready'])
+    expect(notInBox({ text: 'Plain' })).toEqual([])
+    expect(notInBox({ text: 7, order: 1 })).toEqual(['text', 'order'])
+    expect(notInBox(null)).toEqual([])
   })
 })
 
 describe('inputOf', () => {
   it('sends an empty text as an empty object and a text as typed', () => {
-    expect(inputOf('text', '')).toEqual({ input: {} })
-    expect(inputOf('text', '  Hello\n')).toEqual({ input: { text: '  Hello\n' } })
+    expect(inputOf('')).toEqual({})
+    expect(inputOf('  Hello\n')).toEqual({ text: '  Hello\n' })
   })
 
-  it('sends a JSON object as it stands', () => {
-    expect(inputOf('json', '{"a":1}')).toEqual({ input: { a: 1 } })
+  // Fails without: the stored keys the box does not show written back, so a save would drop them.
+  it('keeps every stored key the box does not show, where it stood', () => {
+    expect(inputOf('Hi', { locale: 'lt', text: 'Old' })).toEqual({ locale: 'lt', text: 'Hi' })
+    expect(Object.keys(inputOf('Hi', { locale: 'lt', text: 'Old' }))).toEqual(['locale', 'text'])
+    expect(inputOf('', { text: 'Old', locale: 'lt' })).toEqual({ locale: 'lt' })
+    expect(inputOf('', { text: 7, order: 1 })).toEqual({ text: 7, order: 1 })
+    expect(inputOf('Now', { text: 7 })).toEqual({ text: 'Now' })
   })
 
-  it('refuses what is no JSON object', () => {
-    const problem = { problem: 'This is not a JSON object.' }
-
-    for (const text of ['[1]', '"x"', '{', '', 'null']) {
-      expect(inputOf('json', text)).toEqual(problem)
-    }
-  })
-
-  it('round-trips every input modeOf reads', () => {
+  it('round-trips every stored input', () => {
     for (const input of [{}, { text: 'Hello' }, { text: '' }, { text: 'a', b: 1 }, { text: 7 }, { order: 1042 }]) {
-      const read = modeOf(input)
-
-      expect(inputOf(read.mode, read.text)).toEqual({ input })
+      expect(inputOf(textOf(input), input)).toEqual(input)
     }
   })
 })
 
 describe('RUN_INPUT', () => {
-  it('has the words', () => {
-    expect(RUN_INPUT.label).toBe('What the run is given')
-    expect(RUN_INPUT.asText).toBe("Sent as the run's text.")
-    expect(RUN_INPUT.toJson).toBe('Give a JSON object instead')
-    expect(RUN_INPUT.asJson).toBe("Sent as the run's input, as it stands.")
-    expect(RUN_INPUT.toText).toBe('Give a text instead')
+  // Fails without: the JSON words taken out with the switch they named.
+  it('has the words of a text alone', () => {
+    expect(RUN_INPUT).toEqual({ label: 'What the run is given', asText: "Sent as the run's text." })
   })
 })

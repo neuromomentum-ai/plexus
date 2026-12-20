@@ -27,6 +27,7 @@ const NOT_AN_ID = 'An id may hold only letters, digits, - and _.'
 /** The list of where each port leads, and the group of what the node reads from the run, in the panel. */
 const portsOf = (page: Page) => panelOf(page).getByRole('list').filter({ has: page.getByLabel(/ leads to$/) })
 const readsOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Reads from the run' })
+const saidOf = (page: Page) => page.getByRole('status', { name: 'Edits', exact: true })
 
 /**
  * Opens the flow, and chooses a node when one is given, once the page knows who reads it: until the registry has come,
@@ -131,9 +132,7 @@ test('a rename: the heading and the stored name; a refused id changes nothing; r
   await rename.click()
   await expect(panel.getByRole('heading', { name: 'writer', level: 2 })).toBeVisible()
   await expect(panel.getByText('Named answer in version 1.', { exact: true })).toBeVisible()
-  await expect(panel.getByRole('status').filter({ hasText: 'Renamed from answer.' })).toHaveText(
-    'Renamed from answer. Settings of other nodes that read answer are not changed: the line under the graph names each one the check knows of.',
-  )
+  await expect(saidOf(page)).toHaveText('Renamed from answer. 2 settings that read answer now read writer.')
   await expect(idField(page)).toBeFocused()
   await expect(idField(page)).toHaveValue('writer')
   await expect(page.getByText(standing(true), { exact: true })).toBeVisible()
@@ -164,9 +163,7 @@ test('a rename: the heading and the stored name; a refused id changes nothing; r
   await idField(page).fill('answer')
   await panel.getByRole('button', { name: 'Rename', exact: true }).click()
   await expect(panel.getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
-  await expect(panel.getByRole('status').filter({ hasText: 'Renamed from writer.' })).toHaveText(
-    'Renamed from writer. Settings of other nodes that read writer are not changed: the line under the graph names each one the check knows of.',
-  )
+  await expect(saidOf(page)).toHaveText('Renamed from writer. 2 settings that read writer now read answer.')
   await expect(panel.getByText(/^Named /)).toHaveCount(0)
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
   await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
@@ -179,36 +176,65 @@ test('the words of a rename go when the edits are given up, though the node stan
   await panel.getByRole('button', { name: 'Rename', exact: true }).click()
   await idField(page).fill('answer')
   await panel.getByRole('button', { name: 'Rename', exact: true }).click()
-  await expect(panel.getByText(/^Renamed from writer\./)).toBeVisible()
+  await expect(saidOf(page)).toHaveText(/^Renamed from writer\./)
 
   await choose(page, 'route')
   await leadsTo(page, 'else').selectOption({ label: 'nowhere' })
   await choose(page, 'answer')
-  await expect(panel.getByText(/^Renamed from /)).toHaveCount(0)
+  await expect(saidOf(page)).not.toHaveText(/^Renamed from /)
   await idField(page).fill('writer')
   await panel.getByRole('button', { name: 'Rename', exact: true }).click()
   await idField(page).fill('answer')
   await panel.getByRole('button', { name: 'Rename', exact: true }).click()
-  await expect(panel.getByText(/^Renamed from writer\./)).toBeVisible()
+  await expect(saidOf(page)).toHaveText(/^Renamed from writer\./)
 
   page.once('dialog', (dialog) => void dialog.accept())
   await page.getByRole('button', { name: 'Discard edits' }).click()
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
   await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
-  await expect(panelOf(page).getByText(/^Renamed from /)).toHaveCount(0)
+  await expect(saidOf(page)).not.toHaveText(/^Renamed from /)
 })
 
 test('the words of a rename go when another node is chosen', async ({ page }) => {
   await opened(page, 'answer')
   await idField(page).fill('writer')
   await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
-  await expect(panelOf(page).getByText(/^Renamed from answer\./)).toBeVisible()
+  await expect(saidOf(page)).toHaveText(/^Renamed from answer\./)
 
   await choose(page, 'route')
-  await expect(panelOf(page).getByText(/^Renamed from /)).toHaveCount(0)
+  await expect(saidOf(page)).not.toHaveText(/^Renamed from /)
   await choose(page, 'writer')
-  await expect(panelOf(page).getByText(/^Renamed from /)).toHaveCount(0)
+  await expect(saidOf(page)).not.toHaveText(/^Renamed from /)
   await expect(panelOf(page).getByText('Named answer in version 1.', { exact: true })).toBeVisible()
+})
+
+// On the seeded flow `rated`, which it does not save: its output `reply` reads `sort`, and its cases and their judge name it.
+// Fails without: the rename's words on the status line, said again with the flow's cases once the check answers.
+test("a rename's status line says the setting that follows, the case and the cases' judge; the reader's piece names the new id; one Undo takes both back", async ({ page }) => {
+  await page.goto('/plexus/flows/rated/versions/1')
+  await expect(cards(page).first()).toBeVisible()
+  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
+  await choose(page, 'sort')
+
+  await idField(page).fill('rank')
+  await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
+  await expect(saidOf(page)).toHaveText(
+    "Renamed from sort. 1 setting that reads sort now reads rank. 1 case names sort; it is not changed. The cases' judge is shown nodes.sort.text, and the graph has no node sort.",
+  )
+  await choose(page, 'reply')
+  const piece = panelOf(page).getByRole('textbox', { name: 'Text', exact: true }).locator('.cm-piece')
+  await expect(piece).toHaveAttribute('data-path', 'nodes.rank.text')
+  await expect(piece.locator('span').first()).toHaveText('rank › text')
+
+  await page.getByRole('toolbar', { name: 'Edit the drawing' }).getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(saidOf(page)).toHaveText('Undone: rename sort to rank.')
+  await expect(cardOf(page, 'sort')).toBeVisible()
+  await expect(cardOf(page, 'rank')).toHaveCount(0)
+  // Undo gives the choice back as it stood before the rename.
+  await choose(page, 'reply')
+  await expect(piece).toHaveAttribute('data-path', 'nodes.sort.text')
+  await expect(piece.locator('span').first()).toHaveText('sort › text')
+  await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
 })
 
 test('each port that leads to a node has a button that goes to it, and nowhere has none', async ({ page }) => {
@@ -292,15 +318,17 @@ test('the panel says what a node reads from the run, and goes to the node a read
 
 test('a reading of a node the graph no longer has is said in the panel of the node that reads it', async ({ page }) => {
   await opened(page, 'answer')
-  await idField(page).fill('reply')
-  await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
-  await expect(panelOf(page).getByRole('heading', { name: 'reply', level: 2 })).toBeVisible()
+  await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
+  await expect(cardOf(page, 'answer')).toHaveCount(0)
 
   await choose(page, 'route')
   await expect(readsOf(page).getByRole('listitem')).toHaveText(['nodes.answer.structured.kind The graph has no node answer.'])
   await expect(readsOf(page).getByRole('button')).toHaveCount(0)
   await expect(problemsOf(page).getByRole('button')).toHaveText([
+    'answered: no connection reaches this node from the trigger',
     'answered: reads nodes.answer.structured.text, and the graph has no node answer',
+    'declined: no connection reaches this node from the trigger',
+    'route: no connection reaches this node from the trigger',
     'route: reads nodes.answer.structured.kind, and the graph has no node answer',
   ])
 })
@@ -597,7 +625,7 @@ for (const [who, headers] of [
   })
 }
 
-for (const width of [375, 1280]) {
+for (const width of [375, 768, 1280, 1920, 2560]) {
   test.describe(`the panel with the controls of the shape at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
 
@@ -608,12 +636,12 @@ for (const width of [375, 1280]) {
       await scan(page)
       expect(await sideways(page)).toBeLessThanOrEqual(0)
 
-      // Renamed to a long id, with a refusal under the field, the panel's words and the stored name all shown.
+      // Renamed to a long id, with a refusal under the field, the status line's words and the stored name all shown.
       const long = `a-very-long-node-id-${'x'.repeat(60)}`
       await idField(page).fill(long)
       await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
       await expect(panelOf(page).getByText(`Named route in version 1.`, { exact: true })).toBeVisible()
-      await expect(panelOf(page).getByText(/^Renamed from route\./)).toBeVisible()
+      await expect(saidOf(page)).toHaveText(/^Renamed from route\./)
       await idField(page).fill('a b')
       await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
       await expect(panelOf(page).getByText(NOT_AN_ID, { exact: true })).toBeVisible()
@@ -625,6 +653,32 @@ for (const width of [375, 1280]) {
         const at = (await control.boundingBox())!
         const panel = (await panelOf(page).boundingBox())!
         expect(at.height, 'a control is at least 24 px tall').toBeGreaterThanOrEqual(24)
+        expect(at.x + at.width, 'a control ends inside the panel').toBeLessThanOrEqual(panel.x + panel.width + 0.5)
+      }
+
+      // A case's "When" opens the list in the panel, which stays inside it; Escape gives the focus back to the choice.
+      const when = panelOf(page).getByRole('group', { name: 'declined', exact: true }).getByRole('button', { name: /^When / })
+      await when.click()
+      await expect(panelOf(page).getByRole('dialog', { name: 'Choose a value', exact: true })).toBeVisible()
+      await scan(page)
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+      await page.keyboard.press('Escape')
+      await expect(panelOf(page).getByRole('dialog', { name: 'Choose a value', exact: true })).toHaveCount(0)
+      await expect(when).toBeFocused()
+
+      // A new case compared with a value of each row, its kind's choice beside the box.
+      await panelOf(page).getByRole('button', { name: 'Add a case', exact: true }).click()
+      const added = panelOf(page).getByRole('group', { name: 'New case', exact: true })
+      await added.getByLabel('How it is compared', { exact: true }).selectOption('in')
+      await added.getByRole('button', { name: 'Add a value', exact: true }).click()
+      await added.getByRole('button', { name: 'Add a value', exact: true }).click()
+      await added.getByLabel('is one of, value 2, kind', { exact: true }).selectOption('number')
+      await expect(added.getByText('This is not a number.', { exact: true })).toBeVisible()
+      await scan(page)
+      expect(await sideways(page)).toBeLessThanOrEqual(0)
+      for (const control of await panelOf(page).locator('select, input, button').all()) {
+        const at = (await control.boundingBox())!
+        const panel = (await panelOf(page).boundingBox())!
         expect(at.x + at.width, 'a control ends inside the panel').toBeLessThanOrEqual(panel.x + panel.width + 0.5)
       }
     })
@@ -926,7 +980,7 @@ test.describe('on shapable', () => {
     expect(await settled(sent)).toEqual([])
   })
 
-  test('a rename is refused for a taken id and for a space, accepted otherwise; the connections follow, and the panel says what it does not change', async ({ page }) => {
+  test('a rename is refused for a taken id and for a space, accepted otherwise; the connections follow, and the status line says no setting read the old id', async ({ page }) => {
     const sent = sentOf(page)
     await shapableOpened(page, 'declined')
     const panel = panelOf(page)
@@ -944,9 +998,7 @@ test.describe('on shapable', () => {
     await panel.getByRole('button', { name: 'Rename', exact: true }).click()
     await expect(panel.getByRole('heading', { name: 'refused', level: 2 })).toBeVisible()
     await expect(panel.getByText('Named declined in version 1.', { exact: true })).toBeVisible()
-    await expect(panel.getByRole('status').filter({ hasText: 'Renamed from declined.' })).toHaveText(
-      'Renamed from declined. Settings of other nodes that read declined are not changed: the line under the graph names each one the check knows of.',
-    )
+    await expect(saidOf(page)).toHaveText('Renamed from declined.')
     await expect(cardOf(page, 'refused')).toBeVisible()
     await expect(cardOf(page, 'declined')).toHaveCount(0)
     // The connection from `route` follows, and nothing reads the old id, so the graph is still valid.
@@ -958,24 +1010,25 @@ test.describe('on shapable', () => {
     expect(await settled(sent)).toEqual([])
   })
 
-  test('a rename that leaves a reading of the old id is named under the graph on the node that reads, a save is refused until it is mended, and renaming back mends it', async ({ page }) => {
+  test('a delete that leaves a reading of the gone id is named under the graph on the node that reads, a save is refused until it is mended, and Undo mends it', async ({ page }) => {
     const sent = sentOf(page)
     await shapableOpened(page, 'answer')
     const panel = panelOf(page)
 
-    await idField(page).fill('writer')
-    await panel.getByRole('button', { name: 'Rename', exact: true }).click()
-    await expect(panel.getByRole('heading', { name: 'writer', level: 2 })).toBeVisible()
-    await expect(sentenceOf(page)).toHaveText('2 problems')
+    await panel.getByRole('button', { name: 'Delete this node', exact: true }).click()
+    await expect(cardOf(page, 'answer')).toHaveCount(0)
+    await expect(sentenceOf(page)).toHaveText('5 problems')
     await expect(problemsOf(page).getByRole('button')).toHaveText([
+      'answered: no connection reaches this node from the trigger',
       'answered: reads nodes.answer.structured.text, and the graph has no node answer',
+      'declined: no connection reaches this node from the trigger',
+      'route: no connection reaches this node from the trigger',
       'route: reads nodes.answer.structured.kind, and the graph has no node answer',
     ])
     await expect(saveOf(page, 2)).toHaveAttribute('aria-disabled', 'true')
     await expect(page.getByText("Mend the graph's problems to save.", { exact: true })).toBeVisible()
 
-    await idField(page).fill('answer')
-    await panel.getByRole('button', { name: 'Rename', exact: true }).click()
+    await page.getByRole('toolbar', { name: 'Edit the drawing' }).getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(sentenceOf(page)).toHaveText('The graph is valid: 5 nodes, 4 connections, 1 node calls a model.')
     await expect(problemsOf(page)).toHaveCount(0)
     await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()

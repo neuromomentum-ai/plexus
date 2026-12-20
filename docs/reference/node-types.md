@@ -26,19 +26,50 @@ Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most ty
 
 ### `trigger.manual`
 
-No config. Its output is the run's input.
+Its output is the run's input. Its one setting, `input`, names the fields that input holds.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `input` | list of fields | none | The fields a run is given, in the order the forms ask for them. Left out, the trigger names none. |
+
+A field is an object:
+
+| Key | Holds |
+| --- | --- |
+| `name` | A letter or `_`, then letters, digits or `_`, 64 at most. Once at its level. |
+| `type` | `string`, `number`, `integer`, `boolean` or `group`. |
+| `list` | `true` for a list of the type. On a `group`, a list of groups: each item holds the group's fields. |
+| `required` | `true` when the field must be given. |
+| `one_of` | For a `string` that is no list: the texts it may be, 50 at most. |
+| `fields` | For a `group`, a list of groups too: its own fields, by these same rules, none of them a group or a list of groups. At least one. |
+
+A list holds at most 50 fields, and so does a group or a list of groups. A `list` or `required` that is not `true` counts as not set. The dashboard's save refuses a graph whose list cannot be read, and its live check names the problem on the trigger. An import notes it and imports the file. A run reads such a list as none.
+
+**What a start is checked by.** Each start of a version whose trigger names fields is checked against them before anything runs: a call from your code, "Run now", a webhook, a time, and each turn of an evaluation. A required field must be given, and a field that is given must be of its type. A text may be empty, a whole number may come as `3.0`, and an empty list or group is a list or a group. A key that no field names passes, at the top and inside a group or an item. The check never changes the input: the run is given what was handed over. Each problem is a sentence that names the field by its path, and an item of a list of groups by its place counted from 0: `order is required`, `order must be a whole number`, `price must be a number`, `note must be a text`, `ready must be true or false`, `tags must be a list of texts` (or of numbers, whole numbers, true or false), `tone must be one of warm, plain`, `notice must be a group of fields`, `notice.title is required`, `items must be a list of groups`, `items.2.title is required`. Where a start does not fit, `Plexus::run()` and `Plexus::queue()` throw `InputDoesNotFit`, a webhook and "Run now" answer 422, a time is stored as a refused run with the failure `input` (see [What a run records](run-records.md)), and an evaluation plays nothing. A run that goes on after a wait, or that a worker takes from the queue, is not checked again. A trigger at a record or an event has no list, since Plexus makes its input itself. A list that cannot be read is said in these sentences: `input must be a list of fields`, `input names order twice`, `input has a field whose name is not a letter or _ and then letters, digits or _`, `input.order has no type`, `input.order may be one of some values only where it is a text`, `input.notice is a group and must hold fields that are no groups`, `input names more than 50 fields`, `input.tone may be one of 50 values at most`, and, on a chat trigger, `input names text, which a chat trigger always has`. Inside a group they name the group's path, as `input.notice names title twice`.
 
 ### `trigger.chat`
 
-No config. Its output is the run's input. The six triggers behave alike, and the run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `manual` otherwise.
+Its output is the run's input. The six triggers behave alike, and the run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `manual` otherwise.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `input` | list of fields | none | As [`trigger.manual`](#triggermanual)'s. The list always begins with `text`, a required text, which is not stored, so no field of the list may be named `text`. |
 
 ### `trigger.schedule`
 
-No config. Its output is the run's input. A flow whose active version starts at this node is one its schedules start; held by a flow that starts elsewhere, they sleep (see [Schedules](../guides/schedules.md)).
+Its output is the run's input. A flow whose active version starts at this node is one its schedules start; held by a flow that starts elsewhere, they sleep (see [Schedules](../guides/schedules.md)).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `input` | list of fields | none | As [`trigger.manual`](#triggermanual)'s. |
 
 ### `trigger.webhook`
 
-No config. Its output is the run's input. A flow whose active version starts at this node is one its hook starts: another service calls the address of the flow with a token, and the run is queued with the body as its input; held by a flow that starts elsewhere, its tokens sleep and its address answers 409 (see [Webhooks](../guides/webhooks.md)).
+Its output is the run's input. A flow whose active version starts at this node is one its hook starts: another service calls the address of the flow with a token, and the run is queued with the body as its input; held by a flow that starts elsewhere, its tokens sleep and its address answers 409 (see [Webhooks](../guides/webhooks.md)).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `input` | list of fields | none | As [`trigger.manual`](#triggermanual)'s. |
 
 ### `trigger.record`
 
@@ -302,3 +333,51 @@ Ends the run. A run's output is the output of the last node that ran, so an outp
 | `data` | object | `{}` | Extra named values, each a template. |
 
 The output also holds `fixed`, true when neither `text` nor any value of `data` has a `{{`, and the run adds `ended_at`, the id of the node it ended at, and `route`; see [`fixed` and `ended_at`](../guides/evaluating.md#fixed-and-ended_at). A `data` entry named `text`, `fixed`, `ended_at` or `route` is a problem of the graph, and the file is refused: the output writes those itself.
+
+## What a node gives
+
+Each type says what its node puts out, by its settings, through `Node::gives()`. The dashboard's save and its live check read it to judge each path a setting reads. A run never asks: it reads a path as it always has, and a key that is not there renders as nothing.
+
+A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run's input, read as `input.<path>`, and the two are judged by one rule. A type is `string`, `number`, `integer`, `boolean`, `group` or `any`. "Not said" means the type says nothing of what it gives.
+
+| Type | With no settings | By its settings |
+| --- | --- | --- |
+| `trigger.manual` | not said | each field of its `input` with its type, a group's fields each by its path, and a list of groups as one value |
+| `trigger.chat` | not said | `text` (string), then each field of its `input`, as `trigger.manual` gives them |
+| `trigger.schedule` | not said | each field of its `input`, as `trigger.manual` gives them |
+| `trigger.webhook` | not said | each field of its `input`, as `trigger.manual` gives them |
+| `trigger.record` | not said | for a record registered here: `record`, `event` and `key` (string), `fields` (group), `fields.<name>` for each field the application registered, with its type or `any`, and `changed` (list of string) |
+| `trigger.event` | not said | for an event registered here: `event` (string), `fields` (any), and `fields.<name>` for each field its `holds` names |
+| `agent` | `text` (string), `finish` (string), `structured` (group), `tool_calls` (any), `turns` (integer) | `structured.<name>` for each property of its `output`, with its type; an array of a simple type is a list, and any other property is `any` |
+| `judge` | `verdict` (string), `reason` (string), `attempt` (integer) | nothing more |
+| `classify` | `reason` (string), `text` (string), `finish` (string) | a `string` for each class, by its name, before these |
+| `condition` | nothing | nothing |
+| `guard` | `text` (string), `changed` (boolean) | nothing more |
+| `delay` | `until` (string), `waited_seconds` (integer) | nothing more |
+| `approval` | `answer` (string), `note` (string), `by` (string), `at` (string), `round` (integer) | nothing more |
+| `tool` | `result` (string) | nothing more |
+| `output` | `text` (string), `fixed` (boolean) | a `string` for each name of its `data` |
+
+A node may give less in one run than its row says: an agent that stopped gives `text` and `finish`, and `turns` where they were counted. The row is what a setting may read.
+
+**Known, not said and gone.** Each path a node reads is in one of three states. A path is judged by its first part.
+
+- Known: its node gives the path, or a path that begins with it (`nodes.sort.structured` where `structured.kind` is given). `input`, `last` and `nodes.<id>` alone are known, and so is `input.text` under a chat trigger, with a list or without one.
+- Not said: nothing says whether the run will hold it. The node's type says nothing; the path goes on past a value of `any` or past a list (`nodes.sort.tool_calls.0.name`, `input.items.0.title`); it reads `last.<key>` and not every node before gives the key; or it reads the run's own state (`visits`, `feedback` and the like). A run reads it as it reads any path.
+- Gone: the graph has no node of its id, or its node says what it gives and the path is none of it. This includes a path that goes on past a text, a number or a yes or no (`nodes.sort.text.x`).
+
+The four triggers that pass their input on (`trigger.manual`, `trigger.chat`, `trigger.schedule` and `trigger.webhook`) never make a path gone. A key their list does not name is not said, since a start may give more than the list names. So the prompt an agent reads when its `prompt` is left empty, `{{ input.text }}`, is known under a chat trigger, and not said under the other three unless their list names `text`. A record trigger's firing is made by Plexus, and its keys, `record`, `event`, `key`, `fields` and `changed`, are judged. A field the application did not register is gone, read as `input.fields.<name>` or as `nodes.<id>.fields.<name>`. Its other keys, such as `input.text`, are not said, since such a flow can also be started by hand or from code with more than a firing holds. An event trigger's `event` and `fields` are judged. A field its `holds` does not name is not said, since `fields` is of `any`. A trigger whose record or event is not registered here says nothing.
+
+`last.<key>` is judged by the step before. From the reading node, the edges are walked back. A node that gives nothing, as a condition, is passed through to the nodes before it, each once. The key is known only where every node the walk stops at gives it. It is never gone.
+
+**What is refused.** A gone path is one of a node's problems, said in one of these sentences:
+
+- `reads nodes.answer.text, and the graph has no node answer`
+- `reads nodes.sort.txt, and sort gives no txt`
+- `reads input.fields.colour, and the record order has no field colour`
+
+A `tool` node whose `arguments` hold a name the tool does not take has this problem too: `lookup takes no argument named limit`. A tool's arguments are the names its `schema()` gives. Where the tool cannot be made here, or its schema cannot be read or names no argument, its arguments are not judged.
+
+The dashboard's live check names each such problem, and its save refuses a draft until each is mended (see [Building a flow](../guides/building-a-flow.md)). An import still imports the file and notes each one (see [The flow file](flow-file.md)). `Version::draft()` does not ask, and neither does a run, so a stored version runs as it ran. It meets the check when a person next saves a draft made from it.
+
+**In the dashboard.** A setting that reads the run is a text in which each value of the run stands as one piece, and a version stores it as the placeholder, `{{ nodes.sort.text }}`. A tool's `arguments`, an output's `data`, a condition's `cases` and a record or event trigger's `when` are filled as rows (see [Building a flow](../guides/building-a-flow.md)). A setting drawn as rows is written only when a row is changed. So a keyed `cases` map stays a map until a case is changed, and is then written as a list in the order of the rows.

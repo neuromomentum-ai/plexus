@@ -14,14 +14,19 @@ use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /** What the flow's page reads of "Run now" for one who may press it: what a press would meet, and the day's spend. */
 class RunNowReadTest extends TestCase
 {
+    use ListeningFlow;
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesInput;
 
     protected function defineEnvironment($app)
     {
@@ -75,9 +80,57 @@ class RunNowReadTest extends TestCase
         $this->spent('4.00', 'now', 'evaluation');
 
         $this->assertSame(
-            ['version' => 1, 'calls_model' => true, 'refusal' => null, 'reason' => null, 'spent' => ['amount' => '0.41', 'currency' => 'EUR', 'day' => '5.00', 'partial' => false]],
+            [
+                'version' => 1, 'calls_model' => true, 'refusal' => null, 'reason' => null, 'spent' => ['amount' => '0.41', 'currency' => 'EUR', 'day' => '5.00', 'partial' => false],
+                'takes' => ['version' => 1, 'trigger' => 'trigger.schedule', 'source' => null, 'on' => [], 'named' => [], 'fields' => null],
+            ],
             $this->read(),
         );
+    }
+
+    // Fails without: `takes` in RunNow::read(), InputFields::taken() of the active version
+    public function test_the_page_reads_the_fields_the_active_version_takes(): void
+    {
+        $this->scheduled([], [], 'trigger.manual');
+        $fields = [['name' => 'order', 'type' => 'integer', 'required' => true], ['name' => 'tone', 'type' => 'string', 'one_of' => ['warm', 'plain']]];
+        $version = $this->withInput($this->flow, $fields);
+
+        $this->assertSame(
+            ['version' => $version->number, 'trigger' => 'trigger.manual', 'source' => null, 'on' => [], 'named' => [], 'fields' => $fields],
+            $this->read()['takes'],
+        );
+    }
+
+    // Fails without: the record's name, its events and its typed fields in InputFields::taken()
+    public function test_a_record_flow_takes_the_records_fields_as_the_application_typed_them(): void
+    {
+        $this->listening(['created', 'updated'], ['id' => 'integer', 'status', 'tags' => 'string[]']);
+
+        $this->assertSame([
+            'version' => 1, 'trigger' => 'trigger.record', 'source' => 'orders', 'on' => ['created', 'updated'],
+            'named' => [['name' => 'id', 'type' => 'integer', 'list' => false], ['name' => 'status', 'type' => 'any', 'list' => false], ['name' => 'tags', 'type' => 'string', 'list' => true]],
+            'fields' => null,
+        ], $this->getJson('/plexus/api/flows/follow-up')->assertOk()->json('run_now.takes'));
+
+        $this->listeningToEvent();
+        $this->app->make(Plexus::class)->event('order-paid', OrderPaid::class, fn (OrderPaid $event) => ['order' => $event->order->getKey()], holds: ['order' => 'integer', 'total']);
+
+        $this->assertSame([
+            'version' => 1, 'trigger' => 'trigger.event', 'source' => 'order-paid', 'on' => [],
+            'named' => [['name' => 'order', 'type' => 'integer', 'list' => false], ['name' => 'total', 'type' => 'any', 'list' => false]],
+            'fields' => null,
+        ], $this->getJson('/plexus/api/flows/paid')->assertOk()->json('run_now.takes'));
+    }
+
+    // Fails without: the null `takes` of a flow with no active version
+    public function test_a_flow_with_no_active_version_takes_nothing(): void
+    {
+        $this->scheduled([], [], 'trigger.manual');
+        $this->flow->update(['active_version_id' => null]);
+
+        $read = $this->read();
+        $this->assertArrayHasKey('takes', $read);
+        $this->assertNull($read['takes']);
     }
 
     // Fails without: `$partial = Spend::partial($flow, $day);` in RunNow::spent

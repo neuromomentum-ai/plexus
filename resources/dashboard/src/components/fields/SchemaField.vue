@@ -336,7 +336,7 @@ const inertSmall = 'h-6 flex-none cursor-not-allowed rounded-md border border-so
     <p v-if="rows.length > 0" :id="orderId" :class="[noteClass, 'text-muted']">The model is asked for the required properties in this order; the others follow by name.</p>
     <p v-if="rows.length > 0 && also !== null" :class="[noteClass, 'text-muted']">{{ also }}</p>
     <p v-if="problems.length > 0" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-2 [stroke-linecap:round]"><path d="M7 2.5v5M7 10.5v.5" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems.join(' ') }}</span>
     </p>
   </div>

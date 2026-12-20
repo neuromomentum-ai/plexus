@@ -21,7 +21,7 @@ Name them in a service provider's `boot()`:
 use App\Models\Order;
 use NeuroMomentum\Plexus\Facades\Plexus;
 
-Plexus::record('orders', Order::class, fields: ['id', 'status', 'total']);
+Plexus::record('orders', Order::class, fields: ['id' => 'integer', 'status' => 'string', 'total']);
 ```
 
 <!-- sample: name-an-event -->
@@ -34,22 +34,24 @@ use NeuroMomentum\Plexus\Facades\Plexus;
 Plexus::event('order-paid', OrderPaid::class, fn (OrderPaid $event) => [
     'order' => $event->order->id,
     'total' => $event->total,
-], version: '1');
+], version: '1', holds: ['order' => 'integer', 'total' => 'number']);
 ```
 
-Both calls take the same first four arguments, and an event may have a fifth:
+Both calls take the same first four arguments, and an event may have two more:
 
 - `name` is what a flow's trigger calls it: 1 to 64 letters, digits, `-` and `_`. The same name given again replaces the first. A record and an event may share a name.
 - `class` is the class of the model or of the event. For an event it may also be an interface that your events implement. One class may have several names, each with its own fields.
-- `fields` are, for a record, the names of its attributes and accessors, at least one. For an event it is a closure that is given the event and returns the fields as an array.
+- `fields` are, for a record, the names of its attributes and accessors, at least one. A name may come as a key with its type as the value: `string`, `number`, `integer` or `boolean`, or one of these with `[]` after it for a list. A name with no type is of any type. The types do not enter the record's version. For an event, `fields` is a closure that is given the event and returns the fields as an array.
 - `version` is a text of your own, and you may leave it out. Give every event one from the start: [When it watches again](#when-it-watches-again) says why, and one added later sends a trigger that is on back to watching.
 - `subject` is for an event alone, and you may leave it out. It is a closure that says which events belong together (see [A record or an event that starts a flow](../reference/extending.md#a-record-or-an-event-that-starts-a-flow)).
+- `holds` is for an event alone, and you may leave it out. It names the fields your closure returns, as a record's `fields` do, each with a type or without one. It tells the dashboard what a run is given. Plexus does not check what the closure returns against it, and it does not enter the event's version.
 
-A name or a field that does not fit throws `\InvalidArgumentException` with one of these sentences:
+A name, a field or a type that does not fit throws `\InvalidArgumentException` with one of these sentences:
 
 - `A source's name is 1 to 64 of A-Z, a-z, 0-9, _ and -: "paid orders".` A source is a record or an event that your code has named.
 - `A record names at least one field.`
 - `A field's name is a letter or _ and then letters, digits or _, 64 at most: "first name".`
+- `A field's type is string, number, integer or boolean, with [] after it for a list: "int" for id.`
 
 Naming a source reads no database and loads no class. Keep the calls in a service provider, because a queue worker and the console boot it too, and what they save is then heard. A controller's code does not run there. A worker keeps the code it started with, so restart it after you name a source or change one.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FlowTrigger, ScheduleEntry } from '../types'
-import { checkOutcome, entriesOf, saveOutcome, scheduleBody, TIME, withEntry, type Entry } from './write'
+import { checkOutcome, entriesOf, saveOutcome, savedWords, scheduleBody, TIME, withEntry, type Entry } from './write'
 
 const NONE = { name: [], cron: [], timezone: [], input: [], on: [] }
 const STALE = 'The times of this flow have been changed since the page read them. They have been read again: save again to put this time among them as they are now.'
@@ -38,6 +38,8 @@ describe('the words of a time', () => {
     expect(TIME.leaveQuestion).toBe('Leave without saving? Your edits to this time are not stored.')
     expect(TIME.saved('weekly')).toBe('weekly is saved.')
     expect(TIME.unknownZone('Europe/Kiev')).toBe('Europe/Kiev (not known on this host)')
+    expect(TIME.fieldsOf(5)).toBe('The fields are those version 5 names, the newest version of the flow.')
+    expect(TIME.runsNow(4)).toBe('Version 4, the active one, runs this time now.')
   })
 })
 
@@ -81,7 +83,7 @@ describe('the list of times', () => {
 
 describe('saveOutcome', () => {
   it('is saved on a 200, with its stamp', () => {
-    expect(saveOutcome(200, { saved: true, stamp: 'b'.repeat(64) }, 0)).toEqual({ saved: true, fields: NONE, alert: null, stale: false, stamp: 'b'.repeat(64), application: [] })
+    expect(saveOutcome(200, { saved: true, stamp: 'b'.repeat(64) }, 0)).toEqual({ saved: true, fields: NONE, inputs: {}, alert: null, stale: false, stamp: 'b'.repeat(64), application: [], warnings: [] })
   })
 
   it("says a 422's problems of the place asked under their fields, the place taken off", () => {
@@ -106,6 +108,32 @@ describe('saveOutcome', () => {
 
     expect(outcome.fields).toEqual(NONE)
     expect(outcome.alert).toBe('settings.schedules.1.name is taken settings.schedules.1 must be an object')
+  })
+
+  // Fails without: the input's sentences read by the field's path; they would stand in the alert, under no field of the form.
+  it("says a 422's problems of the input's fields by their paths, and the input's own under the input", () => {
+    const body = { message: 'The times have problems.', problems: { 1: { 'input.order': ['order is required'], 'input.notice.title': ['notice.title is required'], input: ['settings.schedules.1.input must be an object'] } } }
+    const outcome = saveOutcome(422, body, 1)
+
+    expect(outcome.inputs).toEqual({ order: ['order is required'], 'notice.title': ['notice.title is required'] })
+    expect(outcome.fields).toEqual({ ...NONE, input: ['input must be an object'] })
+    expect(outcome.alert).toBeNull()
+  })
+
+  // Fails without: an input field's sentences kept under its path as an own key, where an assignment to __proto__ sets the prototype.
+  it("says a 422's problems of an input field named __proto__ under that name", () => {
+    const body = { message: 'The times have problems.', problems: JSON.parse('{"0":{"input.__proto__":["__proto__ must be a text"]}}') as unknown }
+    const outcome = saveOutcome(422, body, 0)
+
+    expect(JSON.stringify(outcome.inputs)).toBe('{"__proto__":["__proto__ must be a text"]}')
+  })
+
+  // Fails without: the warnings of a 200 read, so a time the active version refuses would be saved without a word.
+  it("gives a 200's warnings of the place asked", () => {
+    const warning = "Version 2, which runs now, does not take this: order is required. This time's runs are refused until version 3 is activated."
+
+    expect(saveOutcome(200, { saved: true, stamp: 'z', warnings: { 1: [warning] } }, 1).warnings).toEqual([warning])
+    expect(saveOutcome(200, { saved: true, stamp: 'z', warnings: { 1: [warning] } }, 0).warnings).toEqual([])
   })
 
   it("says a problem of the entry itself, which is of no field, in the alert", () => {
@@ -150,7 +178,7 @@ describe('saveOutcome', () => {
 
   it('is stale on a 409, which says the times were read again', () => {
     expect(saveOutcome(409, { message: 'The times of this flow have been changed since the page read them: read them again.' }, 0)).toEqual({
-      saved: false, fields: NONE, alert: STALE, stale: true, stamp: null, application: [],
+      saved: false, fields: NONE, inputs: {}, alert: STALE, stale: true, stamp: null, application: [], warnings: [],
     })
   })
 
@@ -184,5 +212,13 @@ describe('checkOutcome', () => {
     expect(checkOutcome(500, { words: null, next: [], problems: {}, timezones: ['UTC'] })).toBeNull()
     expect(checkOutcome(200, null)).toBeNull()
     expect(checkOutcome(200, { words: null })).toBeNull()
+  })
+})
+
+describe('savedWords', () => {
+  // Fails without: the warnings said with the save; the person would not learn that the time's runs are refused.
+  it('says the time is saved, then each warning of its save', () => {
+    expect(savedWords('weekly', [])).toBe('weekly is saved.')
+    expect(savedWords('weekly', ['Version 2, which runs now, does not take this: order is required.'])).toBe('weekly is saved. Version 2, which runs now, does not take this: order is required.')
   })
 })

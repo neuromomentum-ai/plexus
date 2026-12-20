@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\TellsChatStatementsApart;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -16,6 +17,7 @@ class ChatsUntouchedByHooksTest extends TestCase
 {
     use QueuedFlow;
     use RefreshDatabase;
+    use TakesInput;
     use TellsChatStatementsApart;
 
     // Fails without: a chat turn that names only these eight tables, asks the schema once whether plexus_waits is there, sums its budget in two statements and leaves its row and its version as before
@@ -64,5 +66,34 @@ class ChatsUntouchedByHooksTest extends TestCase
         [$waits, , $budget] = $this->apart($statements);
         $this->assertSame([], $waits);
         $this->assertCount(2, $budget);
+    }
+
+    // Fails without: the input checked against the graph the version has loaded already, with no statement of its own
+    public function test_a_turn_of_a_version_that_names_fields_sends_what_a_turn_of_one_that_names_none_sends()
+    {
+        $this->decide();
+        $this->fake($this->answer('One.'), $this->answer('Two.'), $this->answer('Three.'));
+        $plexus = $this->app->make(Plexus::class);
+        $statements = [];
+        DB::listen(function ($query) use (&$statements) {
+            $statements[] = $query->sql;
+        });
+        // A first turn, so that what a process asks once is asked before either turn compared.
+        $plexus->run('decide', ['text' => 'Hi'], $plexus->thread('decide', 'reader-0'), caller: 'ada');
+
+        $this->app->forgetScopedInstances();
+        $statements = [];
+        $plain = $plexus->run('decide', ['text' => 'Hi'], $plexus->thread('decide', 'reader-1'), caller: 'ada');
+        $none = $statements;
+
+        $this->withInput($this->flow, [['name' => 'lang', 'type' => 'string', 'one_of' => ['en', 'lt']]]);
+        $this->app->forgetScopedInstances();
+        $statements = [];
+        $listed = $plexus->run('decide', ['text' => 'Hi', 'lang' => 'lt'], $plexus->thread('decide', 'reader-2'), caller: 'ada');
+
+        $this->assertSame(['done', 'done'], [$plain->status, $listed->status]);
+        $this->assertNotSame($plain->version_id, $listed->version_id);
+        $this->assertSame($this->apart($none), $this->apart($statements));
+        $this->assertCount(count($none), $statements);
     }
 }

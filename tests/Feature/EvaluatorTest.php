@@ -19,7 +19,9 @@ use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
+use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -33,6 +35,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Shown;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\RecordsChecks;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -41,6 +44,7 @@ class EvaluatorTest extends TestCase
 {
     use RecordsChecks;
     use RefreshDatabase;
+    use TakesInput;
     use WatchesTheLibrary;
 
     private const JUDGE = ['provider' => 'anthropic', 'model' => 'judge-1', 'instructions' => 'Flag a reply that says what the documents do not.', 'max_tokens' => 900];
@@ -587,6 +591,20 @@ class EvaluatorTest extends TestCase
             "Turn 1: We need invoices read.\nTurn 1's other input: {\"kind\":\"draft_request\",\"ready\":[]}\nTurn 2: Thanks.\n\nThe reply to check:\n",
             $fake->specs[2]->prompt,
         );
+    }
+
+    // Fails without: EvaluationJudge's reading of a turn's missing text as empty and its other fields as JSON
+    public function test_the_judge_is_shown_a_turn_with_no_text_as_an_empty_text_and_its_fields()
+    {
+        $case = $this->cases()['cases'][1];
+        $case['turns'] = [['event' => 'updated', 'key' => '7']];
+        $this->only($case, self::JUDGE);
+        $fake = $this->fake($this->decide('decline'), $this->clean());
+
+        $this->play();
+
+        $this->assertSame(1, preg_match("/\\ATurn 1: \nTurn 1's other input: (\\{[^\n]*\\})\n\nThe reply to check:\n/", $fake->specs[1]->prompt, $line), $fake->specs[1]->prompt);
+        $this->assertSameStored('{"event":"updated","key":"7"}', $line[1]);
     }
 
     /**
@@ -1756,6 +1774,103 @@ class EvaluatorTest extends TestCase
         $this->assertSame(1, $evaluation->results()->where('result', 'error')->count());
         $this->assertSame(7, $evaluation->results()->count());
         $this->assertSame([], $fake->specs);
+    }
+
+    /** Two cases of one run each, whose single turns are objects: one names an order, the other does not. */
+    private function orderCases(): array
+    {
+        $case = fn (string $id, array $turn) => [
+            'id' => $id,
+            'group' => 'answering',
+            'turns' => [$turn],
+            'checks' => [['use' => 'contains_any', 'phrases' => ['Laravel']]],
+            'good' => ['We build for Laravel.'],
+            'bad' => ['We build things.'],
+        ];
+
+        return $this->cases(['runs' => 1, 'cases' => [
+            $case('with-order', ['text' => 'Where is my order?', 'order' => 'A-1']),
+            $case('without-order', ['text' => 'Hi']),
+        ]]);
+    }
+
+    /** Version 2 of the decide flow, made from version 1 once it is active, whose input names $fields. */
+    private function listed(array $fields): Version
+    {
+        $this->version->flow->update(['active_version_id' => $this->version->getKey()]);
+
+        return $this->withInput($this->version->flow, $fields);
+    }
+
+    // Fails without: Evaluator::opened() checking the case set's turns against the version's input list
+    public function test_an_evaluation_whose_turns_do_not_fit_the_versions_input_is_refused_before_any_row_is_written()
+    {
+        $this->store($this->orderCases());
+        $listed = $this->listed([['name' => 'order', 'type' => 'string', 'required' => true]]);
+        $fake = $this->fake();
+
+        try {
+            $this->app->make(Evaluator::class)->open($listed);
+            $this->fail('An evaluation whose turns do not fit was opened.');
+        } catch (TurnsDoNotFit $error) {
+            $this->assertSame(['without-order, turn 1: order is required'], $error->problems());
+            $this->assertSame(2, $error->version);
+            $this->assertSame('1 turn does not fit the input version 2 names, so nothing is played: without-order, turn 1: order is required', $error->getMessage());
+        }
+
+        $this->assertSame(0, Evaluation::count());
+        $this->assertSame(0, Run::count());
+        $this->assertSame([], $fake->specs);
+    }
+
+    // Fails without: a turn's problems joined into one line, so that the count of lines is the count of turns
+    public function test_a_turn_with_two_problems_is_one_line_of_the_refusal()
+    {
+        $this->store($this->orderCases());
+        $listed = $this->listed([
+            ['name' => 'order', 'type' => 'string', 'required' => true],
+            ['name' => 'quantity', 'type' => 'integer', 'required' => true],
+        ]);
+        $fake = $this->fake();
+
+        try {
+            $this->app->make(Evaluator::class)->play($listed);
+            $this->fail('An evaluation whose turns do not fit was played.');
+        } catch (TurnsDoNotFit $error) {
+            $this->assertSame([
+                'with-order, turn 1: quantity is required',
+                'without-order, turn 1: order is required; quantity is required',
+            ], $error->problems());
+            $this->assertStringStartsWith('2 turns do not fit the input version 2 names', $error->getMessage());
+        }
+        $this->assertSame(0, Evaluation::count());
+        $this->assertSame([], $fake->specs);
+    }
+
+    // A guard, passing at once. Fails without: a version that names no field answered as one every turn fits
+    public function test_the_same_turns_play_against_a_version_that_names_no_input()
+    {
+        $this->store($this->orderCases());
+        $this->fake($this->decide('answer', 'We build for Laravel.'), $this->decide('answer', 'We build for Laravel.'));
+
+        $evaluation = $this->play();
+
+        $this->assertSame('passed', $evaluation->status);
+        $this->assertSame(2, $evaluation->results()->count());
+    }
+
+    // A guard, passing at once. Fails without: reopened() leaving a replay's turns unchecked
+    public function test_a_replay_is_not_checked_against_the_versions_input_again()
+    {
+        $evaluation = $this->erroredEvaluation();
+        $this->storeTriggerConfig($this->version, ['input' => [['name' => 'order', 'type' => 'string', 'required' => true]]]);
+        $set = $this->version->flow->fresh()->caseSet($this->app->make(Registry::class));
+        $this->assertCount(5, InputFields::turnsMisfit($this->version->fresh(), $set));
+
+        $reopened = $this->app->make(Evaluator::class)->reopen($evaluation);
+
+        $this->assertSame('running', $reopened->status);
+        $this->assertSame(1, Evaluation::count());
     }
 
     /**

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Route;
 use NeuroMomentum\Plexus\Dashboard\Finite;
 use NeuroMomentum\Plexus\Evaluation\Worker;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Hooks\Config as Hooks;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
@@ -25,9 +26,9 @@ use NeuroMomentum\Plexus\Support\PositiveInt;
 use NeuroMomentum\Plexus\Triggers\Mode;
 
 /**
- * How a flow is started, as the dashboard reads it: what its active version starts at, its schedules, its hook's
- * address and tokens (never a token's hash), what of it sleeps, and its listening trigger. A read: nothing is closed,
- * expired or marked used. Five statements at most run, one settings read for missed(), and those of ListenerResource.
+ * How a flow is started, as the dashboard reads it: its versions' trigger and input, schedules, hook's address and
+ * tokens (never a token's hash), what of it sleeps, and its listener. Nothing is closed, expired or marked used. Six
+ * statements at most run, the newest version's among them, one settings read for missed(), and those of the listener.
  */
 final class TriggerResource
 {
@@ -60,28 +61,50 @@ final class TriggerResource
             'asleep' => $this->asleep($times['kind'], $this->activeVersion($flow)?->number, count($times['schedules']), count($rows)),
             'queue' => $this->queue($times['kind']),
             'stamp' => $times['stamp'],
+            'takes' => $times['takes'],
+            'runs_now' => $times['runs_now'],
             'listener' => $this->listener->of($flow),
         ];
     }
 
     /**
      * The flow's times as its own page has them, with why one of them sleeps; no token is read. $queued is whether the
-     * queue plays a run elsewhere (scheduleQueue() is null), which one answer of many flows asks once.
+     * queue plays a run elsewhere (scheduleQueue() is null), which one answer of many flows asks once. A time's form
+     * draws what the newest version takes, and each time says where it does not fit that.
      *
-     * @return array{kind: string|null, schedules: list<array<string, mixed>>, asleep: string|null, stamp: string}
+     * @return array{kind: string|null, schedules: list<array<string, mixed>>, asleep: string|null, stamp: string, takes: ?array<string, mixed>, runs_now: ?int}
      */
     public function times(Flow $flow, bool $queued): array
     {
         $version = $this->activeVersion($flow);
         $kind = $version?->startsAt($this->registry);
         $entries = $this->entries($flow);
+        $newest = InputFields::newest($flow);
+        $takes = $newest === null ? null : InputFields::taken($newest, $this->registry);
 
         return [
             'kind' => $kind,
-            'schedules' => $this->schedules($flow, $entries, $kind === Schedules::TRIGGER, $queued),
+            'schedules' => $this->schedules($flow, $entries, $kind === Schedules::TRIGGER, $queued, $takes['fields'] ?? null),
             'asleep' => $this->timesAsleep($kind, $version?->number, min(1, count($entries))),
             'stamp' => self::stamp($flow),
+            'takes' => $takes,
+            'runs_now' => $version?->number,
         ];
+    }
+
+    /**
+     * Where a time's stored input does not fit these fields: the sentences by the field's path, [] where it fits or
+     * there are no fields. An input that is no object is read as an empty one.
+     *
+     * @param  ?list<array<string, mixed>>  $fields  as InputFields::of() reads them
+     * @param  array{input: mixed, ...}  $entry  as asRead() gives it
+     * @return array<string, list<string>>
+     */
+    public static function misfit(?array $fields, array $entry): array
+    {
+        $input = $entry['input'] instanceof \stdClass ? [] : $entry['input'];
+
+        return $fields === null ? [] : InputFields::misfits($fields, is_array($input) ? $input : []);
     }
 
     /** Whether times() has any time of this flow; it makes no statement. */
@@ -162,14 +185,15 @@ final class TriggerResource
      * @param  list<array{name: string, cron: string, timezone: string, on: bool, input: mixed}>  $entries
      * @param  bool  $awake  whether the flow starts at a schedule
      * @param  bool  $queued  whether the queue plays a run elsewhere, without which no entry would run
+     * @param  ?list<array<string, mixed>>  $fields  what the newest version takes, each entry's `misfit` read by it
      * @return list<array<string, mixed>>
      */
-    private function schedules(Flow $flow, array $entries, bool $awake, bool $queued): array
+    private function schedules(Flow $flow, array $entries, bool $awake, bool $queued, ?array $fields): array
     {
         $since = [];
         $last = $this->lastRuns($flow, $entries, $since);
 
-        return array_map(function (array $entry) use ($flow, $last, $since, $awake, $queued) {
+        return array_map(function (array $entry) use ($flow, $last, $since, $awake, $queued, $fields) {
             $fault = null;
             $next = null;
             $runs = $entry['on'] && $awake && $queued;
@@ -186,6 +210,7 @@ final class TriggerResource
                 'timezone' => $entry['timezone'], 'on' => $entry['on'],
                 'last' => $last[strtolower($entry['name'])] ?? null,
                 'next' => $next, 'fault' => $fault, 'input' => $entry['input'],
+                'misfit' => (object) self::misfit($fields, $entry),
                 'missed' => $runs && $fault === null ? $this->missed($flow, $entry, $since[strtolower($entry['name'])] ?? null) : null,
             ];
         }, $entries);

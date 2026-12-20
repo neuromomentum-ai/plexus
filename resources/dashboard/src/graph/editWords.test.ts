@@ -324,7 +324,7 @@ describe('the words of Copy', () => {
 })
 
 describe('the words of Paste', () => {
-  const made = (pairs: [string, string][], triggers: string[] = [], stale: { node: string; reads: string; now: string }[] = []) => ({ pairs, triggers, stale })
+  const made = (pairs: [string, string][], triggers: string[] = []) => ({ pairs, triggers })
 
   it('names the item and the tooltip: the ids, up to three, then their number; and where the nodes come from', () => {
     // Fails without: each branch of pasteName().
@@ -372,22 +372,6 @@ describe('the words of Paste', () => {
     // A pin: three are named as they always were, in each form.
     expect(pastedWords(made(renamed(3)), null)).toBe('Pasted 3 nodes as n0-2, n1-2 and n2-2.')
     expect(pastedWords(made(some(3)), null)).toBe('Pasted 4 nodes, n0 as n0-2, n1 as n1-2 and n2 as n2-2.')
-  })
-
-  it('says each stale reading, up to three, then how many more still name the copied ids', () => {
-    const stale = (count: number) => Array.from({ length: count }, (_, at) => ({ node: `n${at}-2`, reads: `n${at}`, now: `n${at}-2` }))
-    const pairs: [string, string][] = [['lang', 'lang-2']]
-
-    // Fails without: the sentence of a stale reading.
-    expect(pastedWords(made([['lang', 'lang-2'], ['other_language', 'other_language-2']], [], [{ node: 'other_language-2', reads: 'lang', now: 'lang-2' }]), 'version 1')).toBe(
-      'Pasted 2 nodes from version 1 as lang-2 and other_language-2. other_language-2 still reads lang, not lang-2.',
-    )
-    // Fails without: the cut at three readings.
-    expect(pastedWords(made(pairs, [], stale(3)), null)).toBe('Pasted lang as lang-2. n0-2 still reads n0, not n0-2. n1-2 still reads n1, not n1-2. n2-2 still reads n2, not n2-2.')
-    expect(pastedWords(made(pairs, [], stale(4)), null)).toBe(
-      'Pasted lang as lang-2. n0-2 still reads n0, not n0-2. n1-2 still reads n1, not n1-2. n2-2 still reads n2, not n2-2. 1 more reading still names a copied id.',
-    )
-    expect(pastedWords(made(pairs, [], stale(5)), null)).toMatch(/ 2 more readings still name the copied ids\.$/)
   })
 
   it('says each trigger left out, after the rest, and alone when nothing was pasted (6.11)', () => {

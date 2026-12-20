@@ -24,12 +24,14 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class ConsoleTest extends TestCase
 {
     use ApprovalFlow;
     use RefreshDatabase;
+    use TakesInput;
 
     private string $path;
 
@@ -323,6 +325,19 @@ class ConsoleTest extends TestCase
         $this->artisan('plexus:run', ['flow' => 'decide', '--input' => 'hi', 'version' => 1])
             ->expectsOutputToContain('The model call ended in an error')
             ->assertExitCode(1);
+    }
+
+    // Fails without: plexus:run catching InputDoesNotFit by name, where the exception left the command
+    public function test_run_says_an_input_that_does_not_fit_and_fails()
+    {
+        $imported = $this->imported();
+        $imported->flow->update(['active_version_id' => $imported->getKey()]);
+        $this->withInput($imported->flow, [['name' => 'order', 'type' => 'integer', 'required' => true]]);
+
+        $this->artisan('plexus:run', ['flow' => 'decide', '--input' => 'hi'])
+            ->expectsOutputToContain('The input does not fit what the flow takes. order is required')
+            ->assertExitCode(1);
+        $this->assertSame(0, Run::count());
     }
 
     public function test_export_to_an_unwritable_path_fails_without_a_warning()

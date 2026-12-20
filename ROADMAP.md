@@ -8,15 +8,18 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.5.3: Chains
+### v0.5.4: Every setting is a form
 
-- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
-- **A chain on one page.** A run's page shows what started it and what it started.
-- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
+- **Forms for the other structured settings.** A classify node's classes, an agent's structured answer, the options of a guard and of a case's checks, a case's examples and the judge's settings are planned to be rows with choices in place of JSON. What rows cannot draw is shown as it is stored and is not typed. A JSON box stays only on a field that your application's own node type declares as JSON.
+- **Choices in place of typed names.** The node that feedback goes to, a classify node's route, a provider, and a check's node and port are planned to be chosen from those there are. A model is chosen from those of Settings, and a new one is added there.
+- **No key kept unread.** The boxes that took any key are planned to go from the package's own nodes, a case's checks and examples and the judge. A stored key that no field describes is shown and can be removed.
+- **A model's temperature.** A temperature is planned as a field of a node that calls a model and of the judge, for the models that take one.
+- **Fields for your own guards and checks.** Your application is planned to say the fields of its own guards and checks, so that the dashboard asks for each by its kind.
+- **Unsaved edits are kept.** Unsaved edits are planned to be kept as a draft in the browser, on the canvas and on every form that asks before you leave it. Reopening the page offers to continue them or discard them.
 
 ## Next
 
-Two versions add a trigger: the end of another flow's run, in v0.5.3 above, and an incoming mail, in v0.5.5 below. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
+Two versions add a trigger: the end of another flow's run, in v0.5.5 below, and an incoming mail, in v0.5.7 below. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
 
 - one event makes at most one run of a flow;
 - a run starts only after the database transaction that raised the event has committed;
@@ -26,21 +29,21 @@ Two versions add a trigger: the end of another flow's run, in v0.5.3 above, and 
 - a flow cannot set itself off without end;
 - an evaluation starts no run of another flow.
 
-### v0.5.4: Flows call flows
+### v0.5.5: Chains
 
-- **A flow says what its input holds.** A flow's trigger is planned to list the fields of its input, each with a name, a type and whether it is required. "Run now", a schedule's input and a case's turn then draw a form from that list and check what is typed against it, and a sub-flow node fills in the called flow's fields.
-- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences apply, and the called run is a run of its own.
+- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
+- **A chain on one page.** A run's page shows what started it and what it started.
+- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
+
+### v0.5.6: Flows call flows
+
+- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences apply, and the called run is a run of its own. The node is planned to draw the fields the called flow's trigger names as a form, with no JSON to type.
 - **The called version is pinned.** The caller's version holds the exact version of the called flow and runs only that one. An evaluation of the caller plays the called version too, so the gate proves what runs. A new version of the called flow reaches a caller through a new version of the caller and its evaluation.
 - **Who is affected.** Before a new version of a called flow is activated, the dashboard lists the flows that call it and the version each of them runs.
 
-### v0.5.5: A mail starts a flow
+### v0.5.7: A mail starts a flow
 
 - **An incoming mail starts a flow.** Your application receives the mail and hands it to Plexus with one call. The sender, the recipient, the subject and the text go into the run's input. Plexus itself is not planned to receive mail. The trigger keeps the triggers' rules.
-
-### v0.5.6: Forms in place of JSON
-
-- **A form for every structured setting.** Where the dashboard asks for JSON of a fixed shape today, such as a condition node's cases, a trigger's conditions, a classify node's classes, an output node's data, a tool node's arguments and a check's lists, it is planned to draw rows with choices instead. JSON stays only as a way out, and it is checked.
-- **Choices in place of typed names.** A node, a port or a class that a setting names is planned to be chosen from those the flow has.
 
 ### v0.6.0: Flow control
 

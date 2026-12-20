@@ -5474,7 +5474,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.2...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.3...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.5.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.3\n", $text);
         $this->assertStringContainsString("\n[0.5.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.2\n", $text);
         $this->assertStringContainsString("\n[0.5.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.1\n", $text);
         $this->assertStringContainsString("\n[0.5.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.0\n", $text);
@@ -5517,15 +5518,22 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.5.2's own heading and its first sentence under it, and v0.5.3 alone under the roadmap's Now with v0.5.4 first under Next.
-    public function test_the_changelog_dates_0_5_2_and_the_roadmap_goes_on_from_v0_5_3(): void
+    // Fails without: 0.5.3's own heading and its first sentence under it, and v0.5.4 alone under the roadmap's Now with v0.5.5 first under Next.
+    public function test_the_changelog_dates_0_5_3_and_the_roadmap_goes_on_from_v0_5_4(): void
+    {
+        $this->assertStringContainsString("\n\n## [0.5.3] - 2026-12-20\n\nA flow can say what a run of it is given. ", $this->page('CHANGELOG.md'));
+        $this->assertStringNotContainsString('### v0.5.3: ', $this->page('ROADMAP.md'));
+        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
+        $this->assertStringStartsWith("## Now\n\n### v0.5.4: Every setting is a form\n", $now);
+        $this->assertSame(1, substr_count($now, "\n### "));
+        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.5: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
+    }
+
+    // Fails without: 0.5.2's own heading and its first sentence under it, and the roadmap's part of v0.5.2 taken away.
+    public function test_the_changelog_dates_0_5_2_and_the_roadmap_names_it_no_more(): void
     {
         $this->assertStringContainsString("\n\n## [0.5.2] - 2026-12-15\n\nA new page of the dashboard, Triggers, ", $this->page('CHANGELOG.md'));
         $this->assertStringNotContainsString('### v0.5.2: ', $this->page('ROADMAP.md'));
-        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
-        $this->assertStringStartsWith("## Now\n\n### v0.5.3: Chains\n", $now);
-        $this->assertSame(1, substr_count($now, "\n### "));
-        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.4: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
     }
 
     // Fails without: 0.5.1's own heading and its first sentence under it, and the roadmap's part of v0.5.1 taken away.
@@ -6637,28 +6645,31 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the roadmap's releases left of the stage, in order, with what was decided of each.
-    public function test_the_roadmap_plans_the_releases_after_the_triggers_page(): void
+    public function test_the_roadmap_plans_the_releases_after_values_are_chosen(): void
     {
-        $stage = $this->between('### v0.5.3: ', '### v0.6.0: ', 'ROADMAP.md');
+        $stage = $this->between('### v0.5.4: ', '### v0.6.0: ', 'ROADMAP.md');
 
         // Fails without: the four headings, in this order, and none between them.
         preg_match_all('/^### (v\d+\.\d+\.\d+): (.+)$/m', $stage, $found);
-        $this->assertSame(['v0.5.3', 'v0.5.4', 'v0.5.5', 'v0.5.6'], $found[1]);
-        $this->assertSame(['Chains', 'Flows call flows', 'A mail starts a flow', 'Forms in place of JSON'], $found[2]);
+        $this->assertSame(['v0.5.4', 'v0.5.5', 'v0.5.6', 'v0.5.7'], $found[1]);
+        $this->assertSame(['Every setting is a form', 'Chains', 'Flows call flows', 'A mail starts a flow'], $found[2]);
 
+        // Fails without: the forms that are left, with nothing typed where rows cannot draw, and the draft of unsaved edits.
+        $forms = $this->between('### v0.5.4: ', '## Next', 'ROADMAP.md');
+        $this->assertStringContainsString('What rows cannot draw is shown as it is stored and is not typed.', $forms);
+        $this->assertStringContainsString('- **Unsaved edits are kept.**', $forms);
         // Fails without: the rules that the triggers still to come keep, as those of 0.5.0 keep them.
-        $rules = $this->between('## Next', '### v0.5.4: ', 'ROADMAP.md');
+        $rules = $this->between('## Next', '### v0.5.5: ', 'ROADMAP.md');
+        $this->assertStringContainsString('in v0.5.5 below, and an incoming mail, in v0.5.7 below', $rules);
         $this->assertStringContainsString('- one event makes at most one run of a flow;', $rules);
         $this->assertStringContainsString('- a new trigger only watches until a person turns it on;', $rules);
-        // Fails without: the pin, which the earlier text left open.
-        $calls = $this->between('### v0.5.4: ', '### v0.5.5: ', 'ROADMAP.md');
+        // Fails without: the pin, which the earlier text left open, and the called flow's fields drawn as a form.
+        $calls = $this->between('### v0.5.6: ', '### v0.5.7: ', 'ROADMAP.md');
         $this->assertStringContainsString('- **The called version is pinned.** The caller\'s version holds the exact version of the called flow and runs only that one.', $calls);
+        $this->assertStringContainsString('draw the fields the called flow\'s trigger names as a form', $calls);
         $this->assertStringNotContainsString('still open', $stage);
         // Fails without: the mail handed over by the application.
-        $this->assertStringContainsString('Plexus itself is not planned to receive mail.', $this->between('### v0.5.5: ', '### v0.5.6: ', 'ROADMAP.md'));
-        // Fails without: the input a flow declares, which the sub-flow node fills, and the forms in place of JSON.
-        $this->assertStringContainsString('- **A flow says what its input holds.**', $calls);
-        $this->assertStringContainsString('JSON stays only as a way out, and it is checked.', $this->between('### v0.5.6: ', '### v0.6.0: ', 'ROADMAP.md'));
+        $this->assertStringContainsString('Plexus itself is not planned to receive mail.', $this->between('### v0.5.7: ', '### v0.6.0: ', 'ROADMAP.md'));
     }
 
     public function test_the_dashboard_page_has_a_part_of_the_schedules_page_with_the_signs_five_readings()

@@ -73,6 +73,7 @@ import { readersOf } from '../graph/reads'
 import { announce, callsModel, savedWords, saveWords, takeAnnouncement, useVersionSave } from '../graph/saveVersion'
 import { CARD_BASE, CARD_PORT_ROW, CARD_WIDTH, cardSize, compare, drawable, type Positions } from '../graph/shape'
 import { labelClass, controlClass, borderOf, noteClass } from '../components/fields/style'
+import { fieldsOfNode } from '../components/fields/values'
 import { NOTE } from '../limits'
 import { useResource, type ResourceState } from '../resource'
 import { canvasLine, type CanvasLine } from '../trigger'
@@ -206,9 +207,9 @@ const shownGraph = computed(() => {
 })
 const registry = useResource<Registry>(() => (readsRegistry(version.value ?? null) ? 'registry' : null))
 const editing = computed(() => mayEdit.value && registry.state.value === 'ready' && registry.data.value !== null)
-/** The form of a node type, by which a rename, a duplicate and a paste carry the settings that name a node. */
-function formOf(type: string): Field[] {
-  return fieldsOf(registry.data.value, type)
+/** The fields of a node, by which a rename, a duplicate and a paste carry the settings that name a node. */
+function formOf(type: string, config: Record<string, unknown>): Field[] {
+  return fieldsOfNode(registry.data.value, type, config)
 }
 /**
  * The column of node types, from which a node is added: for one who may edit, while the registry is read and once it

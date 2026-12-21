@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { optionsOf } from '../../registry'
+import { fieldsOf, optionsOf } from '../../registry'
 import type { Field, GraphNode, ModelEffort, Registry } from '../../types'
 import {
   changedLine,
@@ -37,6 +37,7 @@ import {
   withField,
   withOthers,
   alsoStored,
+  fieldsOfNode,
 } from './values'
 import { otherSettings, sameConfig } from '../../graph/edit'
 
@@ -983,5 +984,47 @@ describe('alsoStored', () => {
 
     expect(alsoStored({ use: 'echo', text: 'Hi', tone: 'calm' }, form, models, 'guard')!.node).toEqual([])
     expect(paths(alsoStored({ use: 'gone', pattern: '/a/' }, form, models, 'guard')!.node)).toEqual(['pattern'])
+  })
+})
+
+describe('fieldsOfNode', () => {
+  const GUARD_FORM: Field[] = [field('use', 'choice'), field('text', 'long_text')]
+  const routeTo: Field[] = [field('to', 'node'), { key: 'settings', label: 'Settings', kind: 'group', fields: [field('reviewer', 'node')] }]
+  const registry: Registry = {
+    nodes: [
+      { type: 'guard', trigger: false, calls_model: false, form: GUARD_FORM },
+      { type: 'app.router', trigger: false, calls_model: false, form: [field('to', 'text')] },
+    ],
+    tools: [],
+    guards: ['route_to', 'echo'],
+    histories: [],
+    sources: [],
+    models: [],
+    default_model: null,
+    skills: [],
+    tool_details: [],
+    guard_details: [
+      { name: 'route_to', requires: [], fields: routeTo, validates: false },
+      { name: 'echo', requires: [], fields: [field('text', 'text'), field('to', 'node')], validates: false },
+    ],
+  }
+
+  // Fails without: a guard node's form joined with the fields of the guard its `use` names, after the type's own.
+  it('is the form of a guard node and the fields of the guard it uses', () => {
+    expect(fieldsOfNode(registry, 'guard', { use: 'route_to' })).toEqual([...GUARD_FORM, ...routeTo])
+  })
+
+  // Fails without: the guard's fields given through guardFields(), so one keyed as the node's own is left to the node's field.
+  it("leaves out a guard's field keyed as one of the node's own", () => {
+    expect(fieldsOfNode(registry, 'guard', { use: 'echo' })).toEqual([...GUARD_FORM, field('to', 'node')])
+  })
+
+  it.each([
+    // Fails without: a guard the registry does not describe answered with the type form, as GuardOptions draws none.
+    ['a guard the registry lacks', 'guard', { use: 'gone' }],
+    // Fails without: the join asked only of a node of the type guard.
+    ['a node of another type', 'app.router', { use: 'route_to' }],
+  ])('is the type form alone for %s', (_case, type, config) => {
+    expect(fieldsOfNode(registry, type, config)).toEqual(fieldsOf(registry, type))
   })
 })

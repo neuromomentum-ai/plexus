@@ -12,6 +12,16 @@ const edge = (from: string, port: string, to: string): GraphEdge => ({ from, por
 
 const noForm = (): Field[] => []
 
+// A guard node that uses `route_to` holds a node by the guard's fields: at the top, in a group and in each row.
+const routeToForm = (type: string, config?: Record<string, unknown>): Field[] =>
+  type === 'guard' && config?.use === 'route_to'
+    ? [
+        { key: 'to', label: 'To', kind: 'node' },
+        { key: 'settings', label: 'Settings', kind: 'group', fields: [{ key: 'reviewer', label: 'Reviewer', kind: 'node' }] },
+        { key: 'rules', label: 'Rules', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'node' }] },
+      ]
+    : []
+
 describe('freeId', () => {
   it.each([
     [[], 'lang', 'lang'],
@@ -198,6 +208,14 @@ describe('duplicatedGroup', () => {
     const made = duplicatedGroup({ nodes: [node('sort'), node('check', { type: 'judge', config: { feedback_for: 'sort' } })], edges: [] }, ['sort', 'check'], judgeForm)
 
     expect(made.nodes[1]).toMatchObject({ id: 'check-2', config: { feedback_for: 'sort-2' } })
+  })
+
+  it("gives a copied guard node's settings of the kind node the copy of the node copied with it, by the guard's fields", () => {
+    // Fails without: the node's config handed to formOf() by rereadNode() in copiesOf().
+    const route = node('route', { type: 'guard', config: { use: 'route_to', to: 'writer', settings: { reviewer: 'writer' }, rules: [{ to: 'writer' }] } })
+    const made = duplicatedGroup({ nodes: [node('writer'), route], edges: [] }, ['writer', 'route'], routeToForm)
+
+    expect(made.nodes[1]).toMatchObject({ id: 'route-2', config: { use: 'route_to', to: 'writer-2', settings: { reviewer: 'writer-2' }, rules: [{ to: 'writer-2' }] } })
   })
 
   it('copies in the order of the ids given, not of the graph', () => {

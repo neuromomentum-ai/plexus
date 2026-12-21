@@ -99,25 +99,30 @@ class RegistryTest extends TestCase
         $this->assertFalse($registry->checkValidates('left_by'));
     }
 
-    /** @return array<string, array{string, string}> */
+    /** @return array<string, array{string, list<mixed>, string}> */
     public static function undrawableFields(): array
-    {
-        return [
-            // Fails without: Registry::guard() asking Fields::problems() of its fields
-            'a guard' => ['guard', 'The fields of the guard house: tone is of the kind json, which a guard\'s or a check\'s field may not be.'],
-            // Fails without: Registry::check() asking Fields::problems() of its fields
-            'a check' => ['check', 'The fields of the check house: tone is of the kind json, which a guard\'s or a check\'s field may not be.'],
-        ];
-    }
-
-    // Fails without: a registration refusing a list of fields that Fields::problems() finds fault with
-    #[DataProvider('undrawableFields')]
-    public function test_fields_that_cannot_be_drawn_are_refused_at_registration(string $kind, string $sentence): void
     {
         $fields = [
             ['key' => 'tone', 'label' => 'Tone', 'kind' => 'json'],
             ['key' => 'tone', 'label' => 'Tone again', 'kind' => 'text'],
         ];
+
+        return [
+            // Fails without: Registry::guard() asking Fields::problems() of its fields
+            'a guard' => ['guard', $fields, 'The fields of the guard house: tone is of the kind json, which a guard\'s or a check\'s field may not be.'],
+            // Fails without: Registry::check() asking Fields::problems() of its fields
+            'a check' => ['check', $fields, 'The fields of the check house: tone is of the kind json, which a guard\'s or a check\'s field may not be.'],
+            // Fails without: Fields::problems() refusing a field whose key is missing
+            'a guard with a field that has no key' => ['guard', [['label' => 'Limit', 'kind' => 'number']], 'The fields of the guard house: a field has no key.'],
+            // Fails without: Fields::problems() refusing an entry that is no array
+            'a check with an entry that is no field' => ['check', ['limit'], 'The fields of the check house: an entry is not a field.'],
+        ];
+    }
+
+    // Fails without: a registration refusing a list of fields that Fields::problems() finds fault with
+    #[DataProvider('undrawableFields')]
+    public function test_fields_that_cannot_be_drawn_are_refused_at_registration(string $kind, array $fields, string $sentence): void
+    {
         $registry = new Registry;
 
         try {

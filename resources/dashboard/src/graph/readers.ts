@@ -5,8 +5,8 @@ import { holds } from './reads'
 
 type Config = Record<string, unknown>
 
-/** The form of a node type, as the registry describes it; none for a type it does not hold. */
-export type FormOf = (type: string) => readonly Field[]
+/** The fields a node's settings are read by, by its type and its config; none for a type the registry does not hold. */
+export type FormOf = (type: string, config: Record<string, unknown>) => readonly Field[]
 
 /** The keys a path reads a node by: its output, and each state the engine keeps under the node's id. */
 const SOURCES = new Set(['nodes', ...STATES])
@@ -149,7 +149,7 @@ export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string,
  * moved path; a reading in the type's code still reads the old id. The very node where nothing changes.
  */
 export function rereadNode(node: GraphNode, ids: ReadonlyMap<string, string>, formOf: FormOf): { node: GraphNode; changed: number } {
-  const { config, changed } = reread(node.config, ids, formOf(node.type))
+  const { config, changed } = reread(node.config, ids, formOf(node.type, node.config))
 
   if (changed === 0) {
     return { node, changed }

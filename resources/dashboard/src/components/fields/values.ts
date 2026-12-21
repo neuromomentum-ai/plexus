@@ -3,7 +3,7 @@ import { empty, sameConfig, withoutAt, withSetting } from '../../graph/edit'
 import { NOT_SET } from '../../graph/shape'
 import { listed } from './classes'
 import { parsed } from './duration'
-import type { Option } from '../../registry'
+import { fieldsOf, type Option } from '../../registry'
 import { BUILT_IN_TYPES } from '../../graph/builtIn'
 import type { Field, GraphNode, GuardDetail, ModelEffort, Registry } from '../../types'
 import { MODEL_WORDS, notSentWords, settingsOf, unnamed } from './model'
@@ -668,6 +668,14 @@ export function withField(config: Config, field: Field, value: unknown, was: { s
 /** The fields a guard says for its options, but one keyed as a key of the node's own, which the node's field draws. */
 export function guardFields(guard: GuardDetail, own: readonly string[]): Field[] {
   return guard.fields.filter((field) => !own.includes(field.key))
+}
+
+/** The fields a node's settings are read by: its type's form, and on a guard node the fields of the guard it uses. */
+export function fieldsOfNode(registry: Registry | null, type: string, config: Config): Field[] {
+  const form = fieldsOf(registry, type)
+  const guard = type === 'guard' ? (registry?.guard_details?.find((detail) => detail.name === config.use) ?? null) : null
+
+  return guard === null ? form : [...form, ...guardFields(guard, form.map((field) => field.key))]
 }
 
 /** Whether the model's block draws a temperature: on the package's three types that call a model, where the block is drawn. */

@@ -21,7 +21,7 @@ export interface CanvasEditsOptions {
   mayArrange: () => boolean
   layout: { save(positions: Positions): void }
   mac: boolean
-  /** The form of a node type, by which a rename, a duplicate and a paste carry the settings that name a node. */
+  /** The fields of a node, by which a rename, a duplicate and a paste carry the settings that name a node. */
   formOf: FormOf
 }
 

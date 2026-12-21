@@ -13,6 +13,16 @@ const edge = (from: string, port: string, to: string): GraphEdge => ({ from, por
 
 const noForm = (): Field[] => []
 
+// A guard node that uses `route_to` holds a node by the guard's fields: at the top, in a group and in each row.
+const routeToForm = (type: string, config?: Record<string, unknown>): Field[] =>
+  type === 'guard' && config?.use === 'route_to'
+    ? [
+        { key: 'to', label: 'To', kind: 'node' },
+        { key: 'settings', label: 'Settings', kind: 'group', fields: [{ key: 'reviewer', label: 'Reviewer', kind: 'node' }] },
+        { key: 'rules', label: 'Rules', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'node' }] },
+      ]
+    : []
+
 const source: ClipSource = { flow: { slug: 'editable', name: 'Editable' }, version: { id: 7, number: 2 } }
 
 /** A clip of the nodes of a graph, as the page makes one. */
@@ -64,6 +74,13 @@ describe('pastedInto', () => {
     const clip = clipping([node('lang'), node('check', { type: 'judge', config: { feedback_for: 'lang' } })], [], {})
 
     expect(pastedInto({ nodes: [node('lang'), node('check')], edges: [] }, clip, judgeForm).nodes[1]!.config).toEqual({ feedback_for: 'lang-2' })
+  })
+
+  it("gives a pasted guard node's settings of the kind node the new id of the node pasted with it, by the guard's fields", () => {
+    // Fails without: the node's config handed to formOf() through copiesOf() in pastedInto().
+    const clip = clipping([node('writer'), node('route', { type: 'guard', config: { use: 'route_to', to: 'writer', settings: { reviewer: 'writer' }, rules: [{ to: 'writer' }] } })], [], {})
+
+    expect(pastedInto({ nodes: [node('writer'), node('route')], edges: [] }, clip, routeToForm).nodes[1]!.config).toEqual({ use: 'route_to', to: 'writer-2', settings: { reviewer: 'writer-2' }, rules: [{ to: 'writer-2' }] })
   })
 
   it('keeps the settings byte for byte where every id is kept', () => {

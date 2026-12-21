@@ -43,9 +43,16 @@ final class Fields
 
         foreach ($fields as $field) {
             if (! is_array($field)) {
+                $problems[] = 'an entry is not a field';
+
                 continue;
             }
-            $key = self::text($field['key'] ?? null);
+            if (! is_string($field['key'] ?? null) || $field['key'] === '') {
+                $problems[] = 'a field has no key';
+
+                continue;
+            }
+            $key = $field['key'];
             $kind = self::text($field['kind'] ?? null);
 
             if (! in_array($kind, self::KINDS_OF_OPTIONS, true)) {

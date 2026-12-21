@@ -14,6 +14,16 @@ const noForm = (): Field[] => []
 // The judge's form names `feedback_for` as a node; no other type has a form here.
 const judgeForm = (type: string): Field[] => (type === 'judge' ? [{ key: 'feedback_for', label: 'Feedback for', kind: 'node' }] : [])
 
+// A guard node that uses `route_to` holds a node by the guard's fields: at the top, in a group and in each row.
+const routeToForm = (type: string, config?: Record<string, unknown>): Field[] =>
+  type === 'guard' && config?.use === 'route_to'
+    ? [
+        { key: 'to', label: 'To', kind: 'node' },
+        { key: 'settings', label: 'Settings', kind: 'group', fields: [{ key: 'reviewer', label: 'Reviewer', kind: 'node' }] },
+        { key: 'rules', label: 'Rules', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'node' }] },
+      ]
+    : []
+
 function frozen<T>(value: T): T {
   if (typeof value === 'object' && value !== null) {
     Object.values(value).forEach(frozen)
@@ -180,6 +190,16 @@ describe('renamed', () => {
     ])
     expect(next.nodes[0]!.id).toBe('rank')
     expect(next.nodes[4]).toBe(given.nodes[4])
+  })
+
+  it("rewrites a guard node's settings of the kind node by the fields of the guard it uses", () => {
+    // Fails without: rereadNode() handing formOf() the node's config beside its type.
+    const given = frozen({
+      nodes: [node('writer'), node('route', 'guard', { use: 'route_to', to: 'writer', settings: { reviewer: 'writer' }, rules: [{ to: 'writer' }, { to: 'other' }] })],
+      edges: [],
+    })
+
+    expect(renamed(given, 'writer', 'drafter', routeToForm).graph.nodes[1]!.config).toEqual({ use: 'route_to', to: 'drafter', settings: { reviewer: 'drafter' }, rules: [{ to: 'drafter' }, { to: 'other' }] })
   })
 
   it("moves a reader's readings and their states where a setting holds them, and leaves a reading in the type's code", () => {

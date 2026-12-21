@@ -119,6 +119,55 @@ class FieldsTest extends TestCase
         );
     }
 
+    // Fails without: problems() refusing a field whose key is missing or is no text, at the top and inside a group or rows.
+    public function test_a_field_with_no_key_is_refused(): void
+    {
+        $this->assertSame(
+            [
+                'The fields of the guard g: a field has no key.',
+                'The fields of the check shop.rules: a field has no key.',
+            ],
+            [
+                ...Fields::problems([['label' => 'Limit', 'kind' => 'number']], 'guard g'),
+                ...Fields::problems([['key' => 'rules', 'label' => 'Rules', 'kind' => 'rows', 'fields' => [
+                    ['key' => 7, 'label' => 'Limit', 'kind' => 'number'],
+                ]]], 'check shop.rules'),
+            ],
+        );
+    }
+
+    // Fails without: problems() refusing an empty key as no key, at the top and inside a group or rows.
+    public function test_a_field_with_an_empty_key_is_refused(): void
+    {
+        $this->assertSame(
+            [
+                'The fields of the check shop.rules: a field has no key.',
+                'The fields of the guard g: a field has no key.',
+            ],
+            [
+                ...Fields::problems([['key' => '', 'label' => 'Limit', 'kind' => 'number']], 'check shop.rules'),
+                ...Fields::problems([['key' => 'settings', 'label' => 'Settings', 'kind' => 'group', 'fields' => [
+                    ['key' => '', 'label' => 'Limit', 'kind' => 'number'],
+                ]]], 'guard g'),
+            ],
+        );
+    }
+
+    // Fails without: problems() refusing an entry of the list that is no array, at the top and inside a group or rows.
+    public function test_an_entry_that_is_no_field_is_refused(): void
+    {
+        $this->assertSame(
+            [
+                'The fields of the check shop.rules: an entry is not a field.',
+                'The fields of the guard g: an entry is not a field.',
+            ],
+            [
+                ...Fields::problems(['limit'], 'check shop.rules'),
+                ...Fields::problems([['key' => 'settings', 'label' => 'Settings', 'kind' => 'group', 'fields' => ['limit']]], 'guard g'),
+            ],
+        );
+    }
+
     // Fails without: a check that refuses a kind of KINDS_OF_OPTIONS, a port beside its node, or a plain kind inside a group or rows.
     public function test_a_sound_list_has_no_problem(): void
     {

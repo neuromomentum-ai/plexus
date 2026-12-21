@@ -111,6 +111,18 @@ describe('ValueText', () => {
     expect(sent.updates).toEqual([])
   })
 
+  // Fails without: a text that had nothing stored writing no key once it holds its default again.
+  it('writes no key for a text that had nothing stored and holds its default again', async () => {
+    const { root, sent } = await drawn(undefined)
+    const view = EditorView.findFromDOM(root.querySelector<HTMLElement>('.cm-editor')!)!
+
+    view.dispatch({ changes: { from: 0, insert: 'x' } })
+    view.dispatch({ changes: { from: 0, to: 1 } })
+    await nextTick()
+
+    expect(sent.updates).toEqual(['x{{ input.text }}', undefined])
+  })
+
   // Fails without: the button that opens the list, and a row chosen put in as a placeholder and sent as a step of its own.
   it('opens the list from its button, and sends the text with the placeholder of the row chosen', async () => {
     const { root, sent } = await drawn('Hello ')

@@ -110,6 +110,28 @@ class JudgeNodeTest extends TestCase
         $this->assertSame(['verdict', 'reason'], $judge->schema['required']);
     }
 
+    // Fails without: temperature: $this->temperature($config) (JudgeNode::run)
+    public function test_the_spec_carries_the_temperature_the_model_takes()
+    {
+        config(['plexus.temperatures' => ['gpt-5.2' => 1]]);
+        $fake = $this->fake($this->agentSays('A1'), $this->judgeSays('pass'));
+
+        $this->play(['model' => 'gpt-5.2', 'temperature' => 0.7]);
+
+        $this->assertSame(0.7, $fake->specs[1]->temperature);
+    }
+
+    // Fails without: the node handing on the answer of CallsTheModel::temperature, not its stored number
+    public function test_a_temperature_the_model_does_not_take_is_not_carried_and_the_run_goes_on()
+    {
+        $fake = $this->fake($this->agentSays('A1'), $this->judgeSays('pass'));
+
+        $run = $this->play(['model' => 'claude-opus-5-5', 'temperature' => 0.7]);
+
+        $this->assertSame('done', $run->status);
+        $this->assertNull($fake->specs[1]->temperature);
+    }
+
     public function test_a_judge_given_an_object_as_text_does_not_fail_the_run()
     {
         // Fails without: the (string) cast of an array raises a warning that becomes an ErrorException and the run fails as a node error.

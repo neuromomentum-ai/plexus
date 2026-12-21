@@ -13,6 +13,7 @@ final class AgentSpec
      * @param  int|null  $timeout  seconds the call may take, or null for the SDK's own
      * @param  list<array{name: string, description: string, instructions: string}>  $skills  the version's copies of the
      *                                                                                        skills the model may load
+     * @param  float|null  $temperature  sent to the model as it is, or null to send none
      */
     public function __construct(
         public readonly ?string $provider,
@@ -27,5 +28,6 @@ final class AgentSpec
         public readonly array $options = [],
         public readonly ?int $timeout = null,
         public readonly array $skills = [],
+        public readonly ?float $temperature = null,
     ) {}
 }

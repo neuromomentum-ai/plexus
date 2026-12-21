@@ -499,7 +499,6 @@ test.describe('the changes of its settings', () => {
     await expect(cells(2).getByRole('cell')).toHaveText(['Time monday-morning', 'on', 'off'])
     await expect(changes.nth(0).getByRole('columnheader')).toHaveText(['Setting', 'Was', 'Became'])
 
-
     // Each change's table is named by its line of when and by whom, and the page by the flow's name.
     await expect(changes.nth(0).getByRole('table', { name: /^5 Dec 2026, 14:02 UTC\s*by ada@example\.com, in the dashboard$/ })).toBeVisible()
     await expect(page).toHaveTitle('Changes of the settings of Fenced · Plexus')

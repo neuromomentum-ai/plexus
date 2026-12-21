@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import type { Field } from '../types'
 import { reread } from './readers'
 
 const sortToRank = new Map([['sort', 'rank']])
+
+const field = (key: string, kind: Field['kind']): Field => ({ key, label: key, kind })
+
+const judgeForm: Field[] = [field('feedback_for', 'node'), field('rubric', 'long_text')]
 
 describe('reread', () => {
   it('rewrites each placeholder that reads the node, and no other byte', () => {
@@ -53,11 +58,50 @@ describe('reread', () => {
     expect(reread(when, sortToRank)).toEqual({ config: when, changed: 0 })
   })
 
-  it("rewrites a judge's feedback_for and a node's own state read in a text", () => {
-    // Fails without: `feedback_for` and the state keys given the new id.
+  it("rewrites a judge's feedback_for, which its form names as a node, and a node's own state read in a text", () => {
+    // Fails without: a top-level field of the kind node given the new id in reread().
     const config = { feedback_for: 'sort', rubric: 'Last time: {{ feedback.sort.reason }}, {{ visits.sort }}' }
 
-    expect(reread(config, sortToRank)).toEqual({ config: { feedback_for: 'rank', rubric: 'Last time: {{ feedback.rank.reason }}, {{ visits.rank }}' }, changed: 2 })
+    expect(reread(config, sortToRank, judgeForm)).toEqual({ config: { feedback_for: 'rank', rubric: 'Last time: {{ feedback.rank.reason }}, {{ visits.rank }}' }, changed: 2 })
+  })
+
+  it('moves no setting by its key without a form, and still rewrites what a text reads', () => {
+    // Fails without: a setting moved by its key only where the form names it as a node.
+    const config = { feedback_for: 'sort', rubric: '{{ feedback.sort.reason }}' }
+
+    expect(reread(config, sortToRank)).toEqual({ config: { feedback_for: 'sort', rubric: '{{ feedback.rank.reason }}' }, changed: 1 })
+  })
+
+  it('moves a field of the kind node at the top, in a group and in each row, and leaves what names no moved node', () => {
+    // Fails without: the fields of a group and of each row of rows read by their kind in reread().
+    const form: Field[] = [
+      field('next', 'node'),
+      { ...field('route', 'group'), fields: [field('to', 'node'), field('note', 'text')] },
+      { ...field('steps', 'rows'), fields: [field('at', 'node')] },
+    ]
+    const config = { next: 'sort', route: { note: 'sort', to: 'sort' }, steps: [{ at: 'sort' }, { at: 'other' }, 'sort', { at: 3 }], model: 'sort' }
+
+    expect(reread(config, sortToRank, form)).toEqual({
+      config: { next: 'rank', route: { note: 'sort', to: 'rank' }, steps: [{ at: 'rank' }, { at: 'other' }, 'sort', { at: 3 }], model: 'sort' },
+      changed: 3,
+    })
+    expect(Object.keys(reread(config, sortToRank, form).config.route as object)).toEqual(['note', 'to'])
+  })
+
+  it('leaves rows that are no list as they are', () => {
+    // Fails without: rows read only where they are a list, in reread().
+    const form: Field[] = [{ ...field('steps', 'rows'), fields: [field('at', 'node')] }]
+    const config = { steps: { at: 'sort' } }
+
+    expect(reread(config, sortToRank, form).config).toBe(config)
+  })
+
+  it("leaves a guard's option, which its form does not name, as it is", () => {
+    // Fails without: only the keys the form names read by their kind in reread().
+    const form: Field[] = [field('use', 'choice'), field('text', 'long_text')]
+    const config = { use: 'limit', text: '{{ nodes.sort.text }}', target: 'sort' }
+
+    expect(reread(config, sortToRank, form)).toEqual({ config: { use: 'limit', text: '{{ nodes.rank.text }}', target: 'sort' }, changed: 1 })
   })
 
   it('answers the same object for a config that reads only other nodes, or names the id in prose', () => {

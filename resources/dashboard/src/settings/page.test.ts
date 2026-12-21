@@ -7,6 +7,7 @@ import {
   changeBody,
   changeSubject,
   changeWords,
+  highestText,
   historyFooter,
   KEEPING,
   LABELS,
@@ -25,6 +26,7 @@ import {
   SETTINGS,
   spentWords,
   toForm,
+  usedByLine,
   usedByWords,
   valueSource,
   valuesToSend,
@@ -45,6 +47,9 @@ const model = (given: Partial<CatalogEntry> = {}): CatalogEntry => ({
   at: null,
   actor: null,
   used_by: 0,
+  temperature: null,
+  temperature_here: null,
+  temperature_by_sdk: true,
   ...given,
 })
 
@@ -152,6 +157,12 @@ describe('usedByWords and providerModelsWords', () => {
     expect(usedByWords(6)).toBe('6 nodes')
   })
 
+  // Fails without: the narrow list's line saying no nodes where the table says none.
+  it('counts the nodes that name a model in the narrow line, no nodes for none', () => {
+    expect(usedByLine(0)).toBe('no nodes')
+    expect(usedByLine(1)).toBe('1 node')
+  })
+
   it("counts a provider's models, and says when the default is one of them", () => {
     const models = [model({ default: true }), model({ model: 'b' }), model({ model: 'c', provider: 'openai' })]
     expect(providerModelsWords({ name: 'anthropic', models: 2 }, models)).toBe('2, one of them the default')
@@ -166,6 +177,15 @@ describe('priceText', () => {
     expect(priceText(0.8)).toBe('0.80')
     expect(priceText(0.075)).toBe('0.075')
     expect(priceText(undefined)).toBe('0.00')
+  })
+})
+
+describe('highestText', () => {
+  // Fails without: highestText(), the number as the answer gives it and none for a model that takes none.
+  it('says the highest temperature as the answer gives it, and none where the model takes none', () => {
+    expect(highestText(model({ temperature: 0.7 }))).toBe('0.7')
+    expect(highestText(model({ temperature: 2 }))).toBe('2')
+    expect(highestText(model({ temperature: null }))).toBe('none')
   })
 })
 
@@ -226,6 +246,11 @@ describe('problemLines', () => {
     ])
     expect(problemLines({ 'prices.input': ['prices.input must be a number at or above zero.'] })).toEqual(['Input: prices.input must be a number at or above zero.'])
   })
+
+  // Fails without: the field's name for temperature among MODEL_LABELS.
+  it('says a refusal of the temperature after the name of its field', () => {
+    expect(problemLines({ temperature: ['The SDK says whether gpt-5.2 takes a temperature.'] })).toEqual(['Highest temperature: The SDK says whether gpt-5.2 takes a temperature.'])
+  })
 })
 
 describe('toForm and valuesToSend', () => {
@@ -275,8 +300,8 @@ describe('toForm and valuesToSend', () => {
 
 describe('the model form', () => {
   it('starts from a model, or empty with the provider given', () => {
-    expect(modelForm(model({ default: true }))).toEqual({ model: 'claude-haiku-5-5', provider: 'anthropic', input: '1.00', output: '5.00', cache_read: '0.10', cache_write: '1.25', default: true, off: false })
-    expect(modelForm(null, 'anthropic')).toEqual({ model: '', provider: 'anthropic', input: '', output: '', cache_read: '', cache_write: '', default: false, off: false })
+    expect(modelForm(model({ default: true }))).toEqual({ model: 'claude-haiku-5-5', provider: 'anthropic', input: '1.00', output: '5.00', cache_read: '0.10', cache_write: '1.25', temperature: '', default: true, off: false })
+    expect(modelForm(null, 'anthropic')).toEqual({ model: '', provider: 'anthropic', input: '', output: '', cache_read: '', cache_write: '', temperature: '', default: false, off: false })
   })
 
   it('adds a model with its four prices, a price left empty as zero', () => {
@@ -289,6 +314,51 @@ describe('the model form', () => {
     expect(changeBody(shown, modelForm(shown))).toEqual({})
     expect(changeBody(shown, { ...modelForm(shown), output: '5.50', off: true })).toEqual({ prices: { output: 5.5 }, off: true })
     expect(changeBody(shown, { ...modelForm(shown), provider: 'openai', default: true })).toEqual({ provider: 'openai', default: true })
+  })
+
+  // Fails without: the highest temperature in addBody(), as a number, and no key for an empty box.
+  it('adds a model with the highest temperature typed, and with none where the box is empty', () => {
+    const form = { ...modelForm(null, 'openai'), model: 'gpt-5.2', input: '1', output: '2' }
+    expect(addBody({ ...form, temperature: '1.5' }).temperature).toBe(1.5)
+    expect(addBody(form)).not.toHaveProperty('temperature')
+  })
+
+  // Fails without: the highest temperature in changeBody(), null for a box emptied and no key where it did not change.
+  it("changes a model's highest temperature, and takes it away with the box emptied", () => {
+    const shown = model({ model: 'gpt-5.2', provider: 'openai', temperature: 0.7, temperature_here: 0.7, temperature_by_sdk: false })
+    expect(modelForm(shown).temperature).toBe('0.7')
+    expect(changeBody(shown, modelForm(shown))).toEqual({})
+    expect(changeBody(shown, { ...modelForm(shown), temperature: '' })).toEqual({ temperature: null })
+    expect(changeBody(shown, { ...modelForm(shown), temperature: '1.25' })).toEqual({ temperature: 1.25 })
+  })
+
+  // Fails without: the box opened from temperature_here, so a number the config alone gives is never read as set here.
+  it('opens the box empty for a model the config alone gives a number, and sends it only as typed', () => {
+    const shown = model({ model: 'gpt-5.2', provider: 'openai', temperature: 0.7, temperature_here: null, temperature_by_sdk: false })
+    expect(modelForm(shown).temperature).toBe('')
+    expect(changeBody(shown, modelForm(shown))).toEqual({})
+    expect(changeBody(shown, { ...modelForm(shown), temperature: '0.7' })).toEqual({ temperature: 0.7 })
+  })
+
+  // Fails without: temperature null sent while the SDK decides for a row that holds a number set here (changeBody).
+  it('takes a number set here away where the SDK decides, and keeps it where the provider comes back', () => {
+    const shown = model({ model: 'gpt-5.2', provider: 'openai', temperature: 1.5, temperature_here: 1.5, temperature_by_sdk: false })
+    expect(changeBody(shown, { ...modelForm(shown), provider: 'anthropic' })).toEqual({ provider: 'anthropic', temperature: null })
+    expect(changeBody(shown, modelForm(shown))).toEqual({})
+    const decided = model({ model: 'claude-z', provider: 'anthropic', temperature: null, temperature_here: 0.7, temperature_by_sdk: true })
+    expect(changeBody(decided, modelForm(decided))).toEqual({ temperature: null })
+  })
+
+  // Fails without: the SDK's rule asked by addBody() and changeBody() for the provider the row will have.
+  it('sends no temperature where the SDK decides, whatever the box holds', () => {
+    expect(addBody({ ...modelForm(null, 'anthropic'), model: 'my-model', temperature: '0.5' })).not.toHaveProperty('temperature')
+    const shown = model({ model: 'gpt-5.2', provider: 'openai', temperature: null, temperature_by_sdk: false })
+    expect(changeBody(shown, { ...modelForm(shown), provider: 'anthropic', temperature: '1' })).toEqual({ provider: 'anthropic' })
+  })
+
+  // Fails without: a row the SDK decides for opened with its box empty, so the SDK's highest is never read as one set here.
+  it('opens a row the SDK decides for with the box empty', () => {
+    expect(modelForm(model({ temperature: 1, temperature_by_sdk: true })).temperature).toBe('')
   })
 })
 
@@ -322,6 +392,21 @@ describe('changeWords', () => {
       was: 'provider openai, 1.00 / 5.00, turned off',
       became: 'nothing set here',
     })
+  })
+
+  // Fails without: the highest temperature among the parts of a model's change that differ (modelChangeWords).
+  it("says a model's highest temperature set, changed and taken away", () => {
+    const blank = { provider: 'openai', prices: null, added: false, off: false, default: false, temperature: null }
+    expect(changeWords(change({ subject: 'Model gpt-5.2', before: blank, after: { ...blank, temperature: 0.7 } }))).toEqual({ was: 'no highest temperature set here', became: 'highest temperature 0.7' })
+    expect(changeWords(change({ subject: 'Model gpt-5.2', before: { ...blank, temperature: 0.7 }, after: { ...blank, temperature: 1.5 } }))).toEqual({ was: 'highest temperature 0.7', became: 'highest temperature 1.5' })
+    expect(changeWords(change({ subject: 'Model gpt-5.2', before: { ...blank, temperature: 1.5 }, after: blank }))).toEqual({ was: 'highest temperature 1.5', became: 'no highest temperature set here' })
+  })
+
+  // Fails without: the highest temperature among what a model added, or set here, is said to hold.
+  it('says the highest temperature of a model added, and of one whose row is removed', () => {
+    const added = { provider: 'openai', prices: { input: 1, output: 5, cache_read: 0, cache_write: 0 }, added: true, off: false, default: false, temperature: 0.7 }
+    expect(changeWords(change({ subject: 'Model gpt-6', before: null, after: added }))).toEqual({ was: 'not in the catalog', became: 'openai, 1.00 / 5.00, cache 0.00 / 0.00, highest temperature 0.7' })
+    expect(changeWords(change({ subject: 'Model gpt-5.2', before: { ...added, added: false, provider: null, prices: null, temperature: 2 }, after: null }))).toEqual({ was: 'highest temperature 2', became: 'nothing set here' })
   })
 
   it("says a price, with the cache's when it changed", () => {

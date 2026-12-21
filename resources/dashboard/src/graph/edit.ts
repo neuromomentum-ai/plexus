@@ -1,7 +1,8 @@
 import { computed, shallowRef } from 'vue'
 import type { Field, GraphEdge, GraphNode, GraphToSend } from '../types'
+import type { FormOf } from './readers'
 import type { Positions } from './shape'
-import { connected, disconnected, idProblem, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withoutConnections, withoutNode, withoutNodes } from './shapeEdit'
+import { connected, disconnected, idProblem, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withoutConnections, withoutNode, withoutNodes, withPortsMoved } from './shapeEdit'
 
 type Config = Record<string, unknown>
 
@@ -141,7 +142,7 @@ export type EditedCopy = Copy
  * An edited copy of the stored graph, which is never changed. `graph` is the stored graph itself until something is changed,
  * and again when the copy says what it says; otherwise a new object per edit. When the stored graph is another one, the edits go.
  */
-export function useEditedGraph(stored: () => Graph | null) {
+export function useEditedGraph(stored: () => Graph | null, formOf: FormOf) {
   const held = shallowRef<Copy | null>(null)
 
   /** The copy, when it was made from the stored graph there is now. */
@@ -194,6 +195,22 @@ export function useEditedGraph(stored: () => Graph | null) {
 
     const here = now(base)
     const next = withConfig(here.graph, id, config)
+
+    if (next !== here.graph) {
+      keep(base, next, here.origins)
+    }
+  }
+
+  /** Sets the config of a node and moves its edges by `ports` (withPortsMoved), as one change of the copy. */
+  function setConfigWithPorts(id: string, config: Config, ports: readonly { from: string; to: string }[]): void {
+    const base = stored()
+
+    if (base === null) {
+      return
+    }
+
+    const here = now(base)
+    const next = withPortsMoved(withConfig(here.graph, id, config), id, ports)
 
     if (next !== here.graph) {
       keep(base, next, here.origins)
@@ -270,7 +287,7 @@ export function useEditedGraph(stored: () => Graph | null) {
       return problem
     }
 
-    const { graph: next, changed } = renamed(here.graph, from, to)
+    const { graph: next, changed } = renamed(here.graph, from, to, formOf)
     renameChanged = changed
 
     if (next !== here.graph) {
@@ -359,5 +376,5 @@ export function useEditedGraph(stored: () => Graph | null) {
     held.value = made
   }
 
-  return { graph, isEdited, origin, setConfig, add, remove, removeMany, rename, renameChanged: (): number => renameChanged, connect, disconnect, insert, disconnectAll, reset, snapshot, restore }
+  return { graph, isEdited, origin, setConfig, setConfigWithPorts, add, remove, removeMany, rename, renameChanged: (): number => renameChanged, connect, disconnect, insert, disconnectAll, reset, snapshot, restore }
 }

@@ -1107,18 +1107,16 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
       await scan(page)
     })
 
-    test('M5: Effort under Model, the refusal in Other settings, a trigger\'s sentence and the Rename reason shown, under axe', async ({ page }) => {
-      // Fails without: the EffortField under Model in NodeForm.vue (seen red at every width). A pin: `[overflow-wrap:anywhere]` on Effort's help and the refusal, taken out, left it green at every width (the paths break at their separators).
+    test('M5: Effort under Model, a trigger\'s sentence and the Rename reason shown, under axe', async ({ page }) => {
+      // Fails without: the EffortField under Model in NodeForm.vue (seen red at every width). A pin: `[overflow-wrap:anywhere]` on Effort's help, taken out, left it green at every width (the paths break at their separators).
       await withEfforts(page)
       await page.goto('/plexus/flows/editable/versions/1')
       const list = page.getByRole('button', { name: 'answer Agent' })
       const card = page.locator('.vue-flow__node[data-id="answer"]')
       await expect(list.or(card)).toBeVisible()
       await ((await list.isVisible()) ? list.click() : card.click({ position: { x: 20, y: 40 } }))
-      await panelOf(page).getByLabel('Model', { exact: true }).fill(MODEL)
+      await panelOf(page).getByLabel('Model', { exact: true }).selectOption(MODEL)
       await panelOf(page).getByLabel('Effort', { exact: true }).selectOption('high')
-      await panelOf(page).getByLabel('Other settings', { exact: true }).fill('{"options":{"output_config":{"effort":"low"}}}')
-      await expect(panelOf(page).getByText('options › output_config › effort has a field of its own above.', { exact: true })).toBeVisible()
 
       const panel = await box(panelOf(page))
       for (const control of await panelOf(page).locator('textarea, input, select, [contenteditable="true"]').all()) {

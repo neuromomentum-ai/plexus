@@ -1,9 +1,12 @@
 /** The readings of nodes given new ids, rewritten where a setting holds them: pure, so each is tested alone. */
-import type { GraphNode } from '../types'
+import type { Field, GraphNode } from '../types'
 import { piecesOf, STATES } from '../values/path'
 import { holds } from './reads'
 
 type Config = Record<string, unknown>
+
+/** The form of a node type, as the registry describes it; none for a type it does not hold. */
+export type FormOf = (type: string) => readonly Field[]
 
 /** The keys a path reads a node by: its output, and each state the engine keeps under the node's id. */
 const SOURCES = new Set(['nodes', ...STATES])
@@ -86,8 +89,41 @@ function casesMoved(cases: unknown, ids: ReadonlyMap<string, string>): unknown {
   return cases
 }
 
-/** A config with every reading of a node in `ids` rewritten to its new id, and how many of its settings changed. */
-export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string, string>): { config: Record<string, unknown>; changed: number } {
+/** The value of a field of the form with each node it names moved: its own id, or the fields of a group or of each row. */
+function carried(value: unknown, field: Field, ids: ReadonlyMap<string, string>): unknown {
+  if (field.kind === 'node') {
+    return typeof value === 'string' ? (ids.get(value) ?? value) : value
+  }
+
+  if (field.kind === 'group') {
+    return isObject(value) ? byForm(value, field.fields ?? [], ids) : value
+  }
+
+  if (field.kind === 'rows' && Array.isArray(value)) {
+    const next = value.map((row) => (isObject(row) ? byForm(row, field.fields ?? [], ids) : row))
+
+    return next.every((row, at) => row === value[at]) ? value : next
+  }
+
+  return value
+}
+
+/** The settings with each one the form names given through `carried`; the very settings where none changes. */
+function byForm(config: Config, form: readonly Field[], ids: ReadonlyMap<string, string>): Config {
+  const next = Object.entries(config).map(([key, value]): [string, unknown] => {
+    const field = form.find((found) => found.key === key)
+
+    return [key, field === undefined ? value : carried(value, field, ids)]
+  })
+
+  return next.every(([key, value]) => value === config[key]) ? config : Object.fromEntries(next)
+}
+
+/**
+ * A config with every reading of a node in `ids` rewritten to its new id, and how many of its settings changed. A setting
+ * holds a node by its id alone where the form names it a field of the kind `node`; without a form none is moved so.
+ */
+export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string, string>, form: readonly Field[] = []): { config: Record<string, unknown>; changed: number } {
   const next = Object.entries(config).map(([key, value]): [string, unknown] => {
     // The engine compares what a case or a trigger's condition compares with as it is: of a case only its path is read.
     if (key === 'cases') {
@@ -99,14 +135,9 @@ export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string,
     }
 
     const read = walked(value, ids)
+    const field = form.find((found) => found.key === key)
 
-    if (key === 'feedback_for' && typeof read === 'string') {
-      const now = ids.get(read)
-
-      return [key, now === undefined ? read : now]
-    }
-
-    return [key, read]
+    return [key, field === undefined ? read : carried(read, field, ids)]
   })
   const changed = next.filter(([key, value]) => value !== config[key]).length
 
@@ -117,8 +148,8 @@ export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string,
  * The node with its config reread, and each path it reads, and the state of it, moved where the new config holds the
  * moved path; a reading in the type's code still reads the old id. The very node where nothing changes.
  */
-export function rereadNode(node: GraphNode, ids: ReadonlyMap<string, string>): { node: GraphNode; changed: number } {
-  const { config, changed } = reread(node.config, ids)
+export function rereadNode(node: GraphNode, ids: ReadonlyMap<string, string>, formOf: FormOf): { node: GraphNode; changed: number } {
+  const { config, changed } = reread(node.config, ids, formOf(node.type))
 
   if (changed === 0) {
     return { node, changed }

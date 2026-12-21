@@ -17,6 +17,9 @@ final class ModelCatalog
     /** The key path of a node's options that holds an effort, by provider; a provider not here has no choice. */
     private const PATHS = ['anthropic' => ['output_config', 'effort'], 'openai' => ['reasoning', 'effort']];
 
+    /** The ids of Anthropic's models laravel/ai sends a temperature, as its supportsSamplingParameters() reads them. */
+    public const SDK_SENDS = '/^claude-(3-|(opus|sonnet|haiku)-4(-[0-6])?(-\d{8})?$)/';
+
     /** @var array<string, array{provider: string, prices: array{input: float, output: float, cache_read: float, cache_write: float}, efforts: list<string>}>|null the files' models, read once a process */
     private static ?array $files = null;
 
@@ -57,7 +60,7 @@ final class ModelCatalog
      * one, `prices` when it has none (a config entry of [] is all zero). `under` is what lies beneath what a row sets
      * here (the config's entry, else Plexus's), null for a model only a row names.
      *
-     * @return list<array{model: string, provider: ?string, prices: ?array, from: 'plexus'|'config'|'here', under: 'plexus'|'config'|null, added: bool, off: bool, default: bool, at: ?string, actor: ?string}>
+     * @return list<array{model: string, provider: ?string, prices: ?array, from: 'plexus'|'config'|'here', under: 'plexus'|'config'|null, added: bool, off: bool, default: bool, at: ?string, actor: ?string, temperature: ?float, temperature_here: ?float, temperature_by_sdk: bool}>
      */
     public function all(): array
     {
@@ -88,7 +91,7 @@ final class ModelCatalog
         }
         ksort($all, SORT_STRING);
 
-        return array_values($all);
+        return array_map(fn (array $entry) => [...$entry, 'temperature' => $this->highest($entry['model']), 'temperature_here' => $this->setHere($entry['model']), 'temperature_by_sdk' => $this->byTheSdk($entry['model'], $entry['provider'])], array_values($all));
     }
 
     /** @return list<string> the ids a node may be given: every model but those turned off, sorted */
@@ -98,6 +101,71 @@ final class ModelCatalog
         sort($models, SORT_STRING);
 
         return $models;
+    }
+
+    /**
+     * The highest temperature the model takes, null for none: for a model the SDK decides 1 or none by its rule, for
+     * any other the value set here, else the config's. A model turned off is answered as any other.
+     */
+    public function highest(?string $model): ?float
+    {
+        if ($model === null) {
+            return null;
+        }
+        if ($this->byTheSdk($model)) {
+            return preg_match(self::SDK_SENDS, $model) === 1 ? 1.0 : null;
+        }
+
+        $set = $this->setHere($model);
+        if ($set !== null) {
+            return $set;
+        }
+
+        $config = PlexusConfig::temperatures();
+
+        return array_key_exists($model, $config) && is_numeric($config[$model]) ? (float) $config[$model] : null;
+    }
+
+    /** The highest temperature the model's row sets here, to two decimals as the column keeps it; null for none. */
+    private function setHere(string $model): ?float
+    {
+        // Asked of the attributes first: before the column's migration a host that refuses a missing attribute throws.
+        $set = ($this->rows()[$model] ?? null)?->getAttributes()['temperature'] ?? null;
+
+        return $set === null ? null : round((float) $set, 2);
+    }
+
+    /**
+     * The temperature a call sends the model: a stored int or float from 0 to the highest it takes. Anything else, a
+     * model that takes none and no model at all are sent none; so is a model the SDK decides for whose options hold a
+     * thinking that is on (an array whose type is not disabled), which the provider refuses. A model turned off counts.
+     */
+    public function sent(mixed $stored, ?string $model, mixed $options = null): ?float
+    {
+        if ((! is_int($stored) && ! is_float($stored)) || $stored < 0) {
+            return null;
+        }
+        $thinking = is_array($options) ? ($options['thinking'] ?? null) : null;
+        if (is_array($thinking) && ($thinking['type'] ?? null) !== 'disabled' && $this->byTheSdk($model)) {
+            return null;
+        }
+        $highest = $this->highest($model);
+
+        return $highest !== null && $stored <= $highest ? (float) $stored : null;
+    }
+
+    /**
+     * Whether the SDK's rule decides the temperature: the provider is anthropic, or none and the id is claude-. A
+     * $provider given is the one the model's row will have, in the place of the catalog's.
+     */
+    public function byTheSdk(?string $model, ?string $provider = null): bool
+    {
+        if ($model === null) {
+            return false;
+        }
+        $provider ??= $this->rows()[$model]->provider ?? $this->listed[$model]['provider'] ?? null;
+
+        return $provider === 'anthropic' || ($provider === null && str_starts_with($model, 'claude-'));
     }
 
     /** The model set here as the default, unless it is turned off; null when none is. */
@@ -206,6 +274,22 @@ final class ModelCatalog
                 $model = new CatalogModel;
 
                 return $model->getConnection()->getSchemaBuilder()->hasTable($model->getTable());
+            } catch (Throwable $e) {
+                report($e);
+
+                return false;
+            }
+        });
+    }
+
+    /** Whether plexus_catalog_models has its column temperature, or was seen to once. A check that throws is no. */
+    public static function temperatureThere(): bool
+    {
+        return RememberedTables::there('plexus:catalog-temperature', function () {
+            try {
+                $model = new CatalogModel;
+
+                return $model->getConnection()->getSchemaBuilder()->hasColumn($model->getTable(), 'temperature');
             } catch (Throwable $e) {
                 report($e);
 

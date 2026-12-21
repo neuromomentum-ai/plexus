@@ -29,6 +29,7 @@ import {
   noteAfterSave,
   opensAsList,
   panelFoot,
+  panelHolder,
   readsRegistry,
   refusalShown,
   saveReason,
@@ -78,7 +79,7 @@ import { canvasLine, type CanvasLine } from '../trigger'
 import { triggerOffLine, triggerOnLine } from '../versions/activate'
 import { takeDrafted } from '../versions/documents'
 import { fieldsOf, startingConfig } from '../registry'
-import type { FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
+import type { Field, FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
 
 const props = defineProps<{ slug: string; number: string }>()
 const router = useRouter()
@@ -149,6 +150,7 @@ const edits = useCanvasEdits({
   mayArrange: () => canChange.value,
   layout,
   mac,
+  formOf,
 })
 const positions = edits.positions
 /**
@@ -204,6 +206,10 @@ const shownGraph = computed(() => {
 })
 const registry = useResource<Registry>(() => (readsRegistry(version.value ?? null) ? 'registry' : null))
 const editing = computed(() => mayEdit.value && registry.state.value === 'ready' && registry.data.value !== null)
+/** The form of a node type, by which a rename, a duplicate and a paste carry the settings that name a node. */
+function formOf(type: string): Field[] {
+  return fieldsOf(registry.data.value, type)
+}
 /**
  * The column of node types, from which a node is added: for one who may edit, while the registry is read and once it
  * has been; it goes if the registry cannot be read, as the panel's controls do.
@@ -499,6 +505,11 @@ function fitAfterDraw(): void {
 }
 
 const selectedNode = computed(() => shownGraph.value.nodes.find((node) => node.id === selected.value) ?? null)
+/** Whether the open node's provider was set by following a model: held here, so a redraw of the form keeps it. */
+const followingOf = panelHolder(() => ({ followed: false }))
+
+// A panel closed or another node opened forgets it.
+watch(selected, (open) => followingOf(open), { immediate: true })
 /** The nodes of a choice of several, in the choice's order: what the panel for several lists. */
 const chosenNodes = computed(() => edits.chosen.value.flatMap((id) => shownGraph.value.nodes.find((node) => node.id === id) ?? []))
 
@@ -912,7 +923,7 @@ function pasteAt(where: { point: { x: number; y: number } } | { beside: readonly
     return false
   }
 
-  const made = pastedInto(shownGraph.value, clip)
+  const made = pastedInto(shownGraph.value, clip, formOf)
   const boxes = [...drawnBoxes().values()]
   const at =
     'point' in where ? placeAdded(made.size, boxes, null, where.point) : placeAdded(made.size, boxes, boxOf(where.beside), drawing.value?.centre() ?? middleOf(boxes))
@@ -1639,10 +1650,12 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
               :held-knowledge="version.held_knowledge ?? []"
               :graph="shownGraph"
               :problems="selectedNode.problems ?? []"
-              @change="edits.setConfig(id, $event)"
+              :following="followingOf(selectedNode.id)"
+              @change="(config: Record<string, unknown>, ports?: { from: string; to: string }[]) => edits.setConfig(id, config, ports)"
               @invalid="(key: string, invalid: boolean) => flag(id, key, invalid)"
               @history="(step: 'undo' | 'redo') => (step === 'undo' ? undo() : redo())"
               @seal="edits.seal()"
+              @model-added="registry.reload(true)"
             />
           </template>
           <button

@@ -6,6 +6,43 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+On the canvas a node of the package's own types has no "Other settings" box, and its settings are fields, rows and choices. A classify node's classes are rows, a model and its provider are chosen from lists, a guard's options are fields or rows, a wait is a number and a unit, and feedback goes to an agent chosen from the graph. A temperature stored on a node is sent where the model takes one, and the Settings page sets the highest temperature each model takes.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files, and `php artisan migrate`. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. If you cache your routes, run `php artisan route:cache` again too.
+
+The migration adds one nullable column, `temperature`, to `plexus_catalog_models`, for a model's highest temperature as set on the Settings page. It is purely additive: it changes no column and no row that exists, and touches no run, thread, version or hash. Until it has run, a model's highest temperature is what `config/plexus.php` and the SDK say of it, and the Settings page refuses to set one. [Installing](docs/reference/installation.md#installing) says what to do if you roll it back.
+
+Some of this changes what an application sees with nothing changed on its side:
+
+- A `temperature` stored on a node or on a case set's judge was never read. From this release it is sent where the model is said to take one, and not beside a thinking that is on. Look for one in your versions and case sets before you update.
+- An application that sets Anthropic's API version to `2026-10-21` or later in `config/ai.php` (the provider's `version`) must hold no `temperature`, since every model refuses one from that version, as Anthropic's model deprecations page says.
+- A model's id is no longer typed on a node, also on a node type of your own whose field takes its list from `models`. A model that Settings does not list is added there first, by one whom `configurePlexus` allows.
+- A key that no field describes can no longer be added to a node of the package's types in the dashboard. It is written in code or in a flow file, and the dashboard lists it under "Also stored in this node", where it can be removed.
+- An option that no field describes can no longer be added to a guard that has no validator.
+- An empty fallback can no longer be made in the dashboard. A stored one is kept.
+- Classes, or a `route`, that the rows cannot draw can no longer be edited as JSON. They are shown as they are stored, and are replaced in the form or changed in code.
+- On a node type of your own, a `feedback_for` follows a node given a new id only where `form()` makes it a field of the kind `node`. Held as a text, it keeps the old id.
+
+### Added
+
+- A node type's `form()` may use seven new kinds of field: `list`, `duration`, `pattern`, `node`, `port`, `group` and `rows`. A `choice` may take its list from `providers`, the providers of `config/ai.php`. When a node is given a new id, duplicated or pasted, a field of the kind `node` that names it is changed with it, inside a group and rows too. See [Extending](docs/reference/extending.md).
+- `Plexus::guard()` and `Plexus::check()` take `fields` as a last, optional argument: their options, written as `form()` writes fields. A list the dashboard cannot draw is refused where it is registered, and so is a field keyed `use` or `text` on a guard, or `use` on a check, with `The fields of the guard max_length: text is a key of the guard node itself.` or `The fields of the check mentions_price: use is a key of the check itself.` `Fields::problems($fields, $whose, $taken)` says why, where `$taken` is the keys the owner holds for itself. The package's guards and checks say their fields. See [Extending](docs/reference/extending.md).
+- `config('plexus.temperatures')`, the highest temperature each model takes, and `config('plexus.model_settings')`, the settings of a model beyond its effort and its temperature, which a node's form draws under "Settings of {model}". Both are empty by default. See [Configuration](docs/reference/configuration.md).
+- A model node's `temperature` is sent from 0 to the highest temperature its model takes: the one set on the Settings page, else the one `plexus.temperatures` names. For a model of Anthropic the SDK's own rule decides, and sends some of them a temperature up to 1 and the others none. A value out of that range or no number is not sent, nor is one beside a thinking that is on for a model the SDK decides for, and the run goes on. A node with no `model` sends none. `AgentSpec` takes `temperature` as a last, optional argument. See [`agent`](docs/reference/node-types.md#agent).
+- The Settings page sets a model's highest temperature, from 0 to 2, in the dialog of a model, and its table of models has a column of it after the prices. For a model the SDK decides for, the dialog says what the SDK sends in the field's place. See [Settings](docs/guides/settings.md).
+- `GET api/settings` gives each model's row `temperature`, `temperature_by_sdk` and `temperature_here`, and a write of a model takes `temperature`, a number from 0 to 2 or null. `GET api/registry` gives `guard_details`, `providers`, `model_details`, `model_settings` and `can` beside the keys it gave.
+
+### Changed
+
+- On the canvas a node of the package's types has no "Other settings" box. A classify node's classes are a box a class, with its labels and what each means, and its route is "Leaves by the labels of", a choice among them. A label of that class renamed takes its edge along, in the same step of Undo. A model is chosen among the models of Settings, grouped by provider, with "Add a model" under it, and a provider among those of `config/ai.php`. The effort, the temperature and your application's settings of the model stand under "Settings of {model}". A guard's options are its fields, then a row for each required option no field describes, and a guard that says no fields has a row for each option. An approval's limit and a delay's wait are a number and a unit. A judge's and an approval's feedback go to an agent chosen from the graph, or to "Nobody". What a node stores that no field draws is listed under "Also stored in this node", where it can only be removed. A node type of your application keeps its "Other settings" box, or its one "Settings" box where it has no form. See [Building a flow](docs/guides/building-a-flow.md).
+- The dashboard's live check asks a guard's validator, as the save does, and says `{label} does not compile` of a pattern in a node's form, or in the fields of a guard with no validator, so a sentence the save would refuse with is said while it is typed.
+- The dialog that edits a model is led by `Its provider, prices and highest temperature, whether it is the default for new nodes, and whether it is turned off.`
+
+### Fixed
+
+- A `temperature` stored on a node or on a case set's judge was never read. It is now sent where the model takes one.
+- A text with values typed in and emptied no longer writes its default into the node.
+
 ## [0.5.3] - 2026-12-20
 
 A flow can say what a run of it is given. Its trigger names the fields of the input, each with a type, and every start is checked by them. The dashboard asks for those fields as a form wherever an input is given: in "Run now", in a time and in a case's turn. No JSON is typed there any more.

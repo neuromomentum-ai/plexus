@@ -113,8 +113,8 @@ class ClassifyNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'classes', 'label' => 'Classes', 'kind' => 'json', 'help' => 'The classes by name, each an object whose labels map a label to its meaning, with 2 to 20 labels to a class. Required.'],
-            ['key' => 'route', 'label' => 'Route', 'kind' => 'text', 'help' => 'The name of the class whose labels are the ports; it may be left empty only when there is one class.'],
+            ['key' => 'classes', 'label' => 'Classes', 'kind' => 'classes', 'help' => 'What the message is sorted by. A class has 2 to 20 labels, and each label says what it means in one sentence. Required.'],
+            ['key' => 'route', 'label' => 'Leaves by the labels of', 'kind' => 'choice', 'help' => 'The run leaves by a port for each label of this class. Every class is still answered, and a condition after this node can read any of them.', 'options' => 'classes'],
             ['key' => 'input', 'label' => 'Input', 'kind' => 'long_text', 'help' => 'The message to classify, a template that is {{ input.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_INPUT],
             ['key' => 'instructions', 'label' => 'Instructions', 'kind' => 'long_text', 'help' => 'Your own instructions, placed before the ones Plexus writes from the classes.'],
             ...ModelFields::form(),
@@ -170,6 +170,7 @@ class ClassifyNode extends Node
             maxSteps: 1,
             options: $config['options'] ?? [],
             timeout: $this->timeout($config, $context),
+            temperature: $this->temperature($config),
         );
 
         $result = $this->callModel($spec);

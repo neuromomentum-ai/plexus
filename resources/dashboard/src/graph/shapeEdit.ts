@@ -4,7 +4,7 @@
  */
 import type { GraphEdge, GraphNode } from '../types'
 import { sameConfig, type Graph } from './edit'
-import { rereadNode } from './readers'
+import { rereadNode, type FormOf } from './readers'
 import { edgeKey, type Positions } from './shape'
 
 type Config = Record<string, unknown>
@@ -71,7 +71,7 @@ export function withoutNodes(graph: Graph, ids: readonly string[]): Graph {
  * The graph with the node's id changed, the ends of every connection that named it, and each setting that reads it (the
  * node's own too), with how many settings were rewritten. The new id is not checked: see `idProblem`.
  */
-export function renamed(graph: Graph, from: string, to: string): { graph: Graph; changed: number } {
+export function renamed(graph: Graph, from: string, to: string, formOf: FormOf): { graph: Graph; changed: number } {
   if (!has(graph, from) || from === to) {
     return { graph, changed: 0 }
   }
@@ -80,7 +80,7 @@ export function renamed(graph: Graph, from: string, to: string): { graph: Graph;
   const ids = new Map([[from, to]])
   let changed = 0
   const nodes = graph.nodes.map((node) => {
-    const read = rereadNode(node, ids)
+    const read = rereadNode(node, ids, formOf)
     changed += read.changed
 
     return node.id === from ? { ...read.node, id: to } : read.node
@@ -153,6 +153,32 @@ export function withConfig(graph: Graph, id: string, config: Config): Graph {
   }
 
   return { nodes: graph.nodes.map((one) => (one === node ? { ...one, config } : one)), edges: graph.edges }
+}
+
+/**
+ * The graph with the edges leaving `id` by each `from` leaving by its `to`, all read before any is written, so a swap
+ * swaps. A move onto a port that an edge which stays leaves by is dropped, and its edge stays where it is.
+ */
+export function withPortsMoved(graph: Graph, id: string, moves: readonly { from: string; to: string }[]): Graph {
+  const ports = new Set(graph.edges.filter((edge) => edge.from === id).map((edge) => edge.port))
+  let standing = moves.filter((move) => ports.has(move.from) && move.from !== move.to)
+  let settled = false
+
+  while (!settled) {
+    const leaving = new Set(standing.map((move) => move.from))
+    const next = standing.filter((move) => !ports.has(move.to) || leaving.has(move.to))
+
+    settled = next.length === standing.length
+    standing = next
+  }
+
+  if (standing.length === 0) {
+    return graph
+  }
+
+  const to = new Map(standing.map((move) => [move.from, move.to]))
+
+  return { nodes: graph.nodes, edges: graph.edges.map((edge) => (edge.from === id && to.has(edge.port) ? { ...edge, port: to.get(edge.port)! } : edge)) }
 }
 
 /**

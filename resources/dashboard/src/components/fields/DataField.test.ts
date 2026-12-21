@@ -61,6 +61,9 @@ async function drawn(value: unknown, more: { problems?: string[]; readOnly?: boo
 
 const names = (root: HTMLElement): HTMLInputElement[] =>
   [...root.querySelectorAll('label')].filter((one) => one.textContent!.trim() === 'Name').map((one) => document.getElementById(one.htmlFor) as HTMLInputElement)
+/** What the boxes of the values are labelled by, as a screen reader says them. */
+const valueLabels = (root: HTMLElement): string[] =>
+  [...root.querySelectorAll('[aria-labelledby$="-value-label"]')].map((box) => document.getElementById(box.getAttribute('aria-labelledby')!)!.textContent!.trim())
 const typeName = async (box: HTMLInputElement, text: string): Promise<void> => {
   box.value = text
   box.dispatchEvent(new Event('input'))
@@ -96,6 +99,31 @@ describe('DataField', () => {
     expect(names(root)).toEqual([])
     expect(root.textContent).toContain('Add a value')
     expect(root.textContent).not.toContain('Start with rows')
+  })
+
+  // Fails without: a value box labelled by its row's name, so a screen reader says which value it holds.
+  it('labels the box of a value by its name', async () => {
+    const { root } = await drawn({ kind: 'a' })
+
+    expect(valueLabels(root)).toEqual(['kind'])
+  })
+
+  // Fails without: the fallback to Value while a row has no name.
+  it('labels the box of a value with no name Value', async () => {
+    const { root } = await drawn({ kind: 'a' })
+
+    await typeName(names(root)[0]!, '')
+
+    expect(valueLabels(root)).toEqual(['Value'])
+  })
+
+  // Fails without: a name of spaces alone read as no name, so the box keeps a label a screen reader can say.
+  it('labels the box of a value named by spaces alone Value', async () => {
+    const { root } = await drawn({ kind: 'a' })
+
+    await typeName(names(root)[0]!, '  ')
+
+    expect(valueLabels(root)).toEqual(['Value'])
   })
 
   // Fails without: a stored null, which the server takes as no data, drawn as no row rather than as stored.

@@ -1,10 +1,24 @@
 /** The classes the form's fields share, so that every control looks and sizes alike: as wide as its column, never wider. */
-export const labelClass = 'text-[13px] font-medium leading-[18px] text-ink'
-export const controlClass = 'h-8 w-full min-w-0 rounded-lg border bg-surface px-2 text-ink'
+
+/** The heading of a group of fields, the size of a field's label wherever it stands. */
+export const groupHeadingClass = 'text-[13px] font-medium leading-[18px] text-ink'
+/** A field's label; inside a box marked `data-inner` (a class's, a guard's options, a model's settings), smaller and grey. */
+export const labelClass = `${groupHeadingClass} in-data-inner:text-[12px] in-data-inner:leading-4 in-data-inner:text-muted`
+/** A control of the width given. */
+export const controlOf = (width: string): string => `h-8 ${width} min-w-0 rounded-lg border bg-surface px-2 text-ink`
+/** A control that takes no typing and still reads, of the width given: its text in the muted grey on the badge's ground. */
+export const offControlOf = (width: string): string => `h-8 ${width} min-w-0 cursor-not-allowed rounded-lg border bg-badge px-2 text-muted`
+export const controlClass = controlOf('w-full')
+export const offControlClass = offControlOf('w-full')
 export const areaClass = 'block w-full min-w-0 resize-y rounded-lg border bg-surface px-3 py-2 leading-5 text-ink'
 /** A text box that starts one line high, as high as a control, and grows to its text. */
 export const lineAreaClass = 'block w-full min-w-0 resize-none rounded-lg border bg-surface px-3 py-[5px] leading-5 text-ink'
 export const errorClass = 'm-0 flex items-start gap-1.5 text-[13px] leading-[18px] text-fail-ink'
+
+/** A number box 96 px wide, in mono and with no spinner: a temperature, the number of a duration. */
+export const shortClass = 'w-24 font-mono text-[13px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+/** The unit of a duration, 120 px wide beside its number. */
+export const unitClass = controlOf('w-30')
 
 /** The text of a field opened wide: it takes the height the dialog has left and scrolls inside itself, and is not resized by hand. */
 export const areaWide = 'block min-h-0 w-full min-w-0 flex-1 resize-none rounded-lg border bg-surface p-3 text-ink'

@@ -1,14 +1,16 @@
 /** The canvas page's words and first choices, apart from the page so each is tested alone. */
+import { MODEL_WORDS, settingsOf, temperatureSent, unnamed } from './components/fields/model'
+import { drawsModelBlock, EMPTY_LIST, effortOf, takesTemperature, valueAt, wordsOf } from './components/fields/values'
 import { overruledWords, STILL_ACTIVE } from './evaluation'
 import { EVALUATION_STATUS } from './evaluations/names'
 import { count, shortHash, stateWord } from './format'
 import type { CheckState } from './graph/check'
 import { BUILT_IN_TYPES } from './graph/builtIn'
-import { compare, drawable } from './graph/shape'
+import { compare, drawable, NOT_SET } from './graph/shape'
 import type { ResourceState } from './resource'
 import { WAIT } from './runs/waits'
 import { heldSkillsLines } from './skills/words'
-import type { DocumentsAgainst, GraphEdge, GraphNode, HeldSkill } from './types'
+import type { DocumentsAgainst, Field, GraphEdge, GraphNode, HeldSkill, Registry } from './types'
 import { documentsLines } from './versions/documents'
 
 /** Below this width the page opens as the list, which reads better than a drawing on a phone. */
@@ -318,30 +320,209 @@ export function shownVersion<V extends { number: number }>(
 /** A string longer than this is read in a block of its own: an agent's instructions run to thousands of characters. */
 const LONG = 200
 
-export type SettingRow = { key: string; as: 'text' | 'long' | 'empty' | 'json'; text: string; value: unknown }
+/**
+ * A word of a group or of an item of rows: a field's label, or a key no field names (`named` false), and its value in
+ * words, or as stored where it has none.
+ */
+export type SettingWord = { label: string; named: boolean; as: 'text' | 'json'; text: string; value: unknown }
 
-/** Each top-level setting of a node as stored: plain values as text, an empty string as two quotes, anything else as JSON. */
-export function settingRows(config: Record<string, unknown>): SettingRow[] {
+/** An item of rows, or a group: its words, or null where it is no object and is shown as stored. */
+export type SettingItem = { words: SettingWord[] | null; value: unknown }
+
+export type SettingRow = {
+  key: string
+  as: 'text' | 'long' | 'empty' | 'json' | 'lines' | 'words'
+  text: string
+  value: unknown
+  /** Only as `lines`: a list's texts. */
+  lines?: string[]
+  /** Only as `words`: the group, or each item of rows. */
+  items?: SettingItem[]
+  /** A sentence said under the value: why a stored temperature is not sent, with no model chosen or beside a thinking that is on. */
+  note?: string
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** A value in words: not set for none, an empty list said so; as stored where it has no words. */
+function wordOf(label: string, named: boolean, value: unknown): SettingWord {
+  const text = value === undefined ? NOT_SET : Array.isArray(value) && value.length === 0 ? EMPTY_LIST : wordsOf(value)
+
+  return text === null ? { label, named, as: 'json', text: '', value } : { label, named, as: 'text', text, value }
+}
+
+/** An object's words: every field of it in the fields' order, then each key no field names. Null for what is no object. */
+function itemOf(fields: readonly Field[], value: unknown): SettingItem {
+  if (!isObject(value)) {
+    return { words: null, value }
+  }
+
+  const named = fields.map((field) => wordOf(field.label, true, value[field.key]))
+  const others = Object.keys(value)
+    .filter((key) => !fields.some((field) => field.key === key))
+    .map((key) => wordOf(key, false, value[key]))
+
+  return { words: [...named, ...others], value }
+}
+
+/** A setting a field of the form draws in lines or words: a list of texts, a group that is an object, rows that are a list. */
+function drawnRow(key: string, value: unknown, field: Field | undefined): SettingRow | null {
+  if (field?.kind === 'list' && Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+    return { key, as: 'lines', text: '', value, lines: value }
+  }
+
+  const fields = field?.fields ?? []
+
+  if (field?.kind === 'group' && isObject(value)) {
+    return { key, as: 'words', text: '', value, items: [itemOf(fields, value)] }
+  }
+
+  if (field?.kind === 'rows' && Array.isArray(value)) {
+    return { key, as: 'words', text: '', value, items: value.map((item) => itemOf(fields, item)) }
+  }
+
+  return null
+}
+
+/**
+ * A model's options in words, where the form chooses its model among the models and names no `options` of its own: the
+ * effort and each setting named for the model that is stored, by their labels, then each other key by its path.
+ */
+function modelRow(config: Record<string, unknown>, fields: readonly Field[], models: ModelsRead): SettingRow | null {
+  const options = config.options
+
+  if (!isObject(options) || !drawsModelBlock(fields)) {
+    return null
+  }
+
+  const effort = effortOf(config, models?.model_efforts ?? [])
+  const named = [...(effort === null ? [] : [{ label: 'Effort', path: effort.path }]), ...settingsOf(config.model, models).map((setting) => ({ label: setting.label, path: setting.path }))]
+  const stored = named.filter((one) => valueAt(options, one.path) !== undefined).map((one) => wordOf(one.label, true, valueAt(options, one.path)))
+  const others = unnamed(options, named.map((one) => one.path)).map((entry) => wordOf(entry.path.join(' › '), false, entry.value))
+
+  return { key: 'options', as: 'words', text: '', value: options, items: [{ words: [...stored, ...others], value: options }] }
+}
+
+/**
+ * The sentence under a stored temperature: on a type that takes one with no model chosen, that it is not sent; beside a
+ * thinking that holds it back on a model the registry lists, the thinking's; null for any other.
+ */
+function temperatureNote(config: Record<string, unknown>, fields: readonly Field[], models: ModelsRead, type: string): string | null {
+  if (takesTemperature(type, fields) && (typeof config.model !== 'string' || config.model === '')) {
+    return MODEL_WORDS.noModel
+  }
+
+  const detail = drawsModelBlock(fields) && typeof config.model === 'string' ? models?.model_details?.find((one) => one.model === config.model) : undefined
+
+  if (detail === undefined) {
+    return null
+  }
+
+  const options = config.options
+  const thinking = isObject(options) ? options.thinking : undefined
+
+  return temperatureSent(config.temperature, detail.temperature, thinking, detail.by_sdk).why === 'thinking' ? MODEL_WORDS.thinking(detail.model) : null
+}
+
+/** What the registry says of the models that a stored model's options are read by. */
+type ModelsRead = Pick<Registry, 'model_efforts' | 'model_settings' | 'model_details'> | null
+
+/**
+ * Each top-level setting of a node as stored: plain values as text, an empty string as two quotes, a list, a group and
+ * rows the form names in lines and words, a model's options in the words of its block, anything else as JSON.
+ */
+export function settingRows(config: Record<string, unknown>, fields: readonly Field[], models: ModelsRead = null, type = ''): SettingRow[] {
   return Object.entries(config).map(([key, value]): SettingRow => {
-    if (value === '') {
-      return { key, as: 'empty', text: '""', value }
+    const drawn = (key === 'options' ? modelRow(config, fields, models) : null) ?? drawnRow(key, value, fields.find((field) => field.key === key))
+
+    if (drawn !== null) {
+      return drawn
     }
 
-    if (typeof value === 'string') {
-      return { key, as: value.length > LONG ? 'long' : 'text', text: value, value }
-    }
+    const row = storedRow(key, value)
+    const note = key === 'temperature' ? temperatureNote(config, fields, models, type) : null
 
-    if (typeof value === 'number' || typeof value === 'boolean') {
-      return { key, as: 'text', text: String(value), value }
-    }
-
-    return { key, as: 'json', text: '', value }
+    return note === null ? row : { ...row, note }
   })
 }
+
+/** A setting no field draws in lines or words, as stored: an empty string as two quotes, a short value as text, else JSON. */
+function storedRow(key: string, value: unknown): SettingRow {
+  if (value === '') {
+    return { key, as: 'empty', text: '""', value }
+  }
+
+  if (typeof value === 'string') {
+    return { key, as: value.length > LONG ? 'long' : 'text', text: value, value }
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return { key, as: 'text', text: String(value), value }
+  }
+
+  return { key, as: 'json', text: '', value }
+}
+
+/** The keys of a node's config the model's block draws. */
+const MODEL_BLOCK_KEYS = ['model', 'provider', 'max_tokens', 'timeout', 'temperature', 'options']
+
+/** A line of a stored panel's model card: a key and its value, JSON on one line where it is no text. */
+export type CardLine = { key: string; text: string; json: boolean; note?: string }
+
+/**
+ * The model's keys among a node's settings as stored, a line each in their order, the options by their labels or their
+ * paths. Null where the form draws no model's block, or the config holds none of its keys.
+ */
+export function modelCard(rows: readonly SettingRow[], fields: readonly Field[]): CardLine[] | null {
+  if (!drawsModelBlock(fields)) {
+    return null
+  }
+
+  const lines = rows
+    .filter((row) => MODEL_BLOCK_KEYS.includes(row.key))
+    .flatMap((row): CardLine[] => {
+      const words = row.as === 'words' ? (row.items?.[0]?.words ?? []) : []
+      if (row.as === 'words' && words.length === 0) {
+        return [{ key: row.key, text: JSON.stringify(row.value) ?? 'null', json: true }]
+      }
+      if (row.as === 'words') {
+        return words.map((word) => ({
+          key: word.named ? word.label : `${row.key} › ${word.label}`,
+          text: word.as === 'text' ? word.text : (JSON.stringify(word.value) ?? 'null'),
+          json: word.as !== 'text',
+        }))
+      }
+
+      const line: CardLine = { key: row.key, text: row.as === 'json' ? (JSON.stringify(row.value) ?? 'null') : row.text, json: row.as === 'json' || row.as === 'empty' }
+
+      return [row.note === undefined ? line : { ...line, note: row.note }]
+    })
+
+  return lines.length === 0 ? null : lines
+}
+
+/** Whether a setting is drawn in the model's card in the place of its own row. */
+export const inModelCard = (key: string): boolean => MODEL_BLOCK_KEYS.includes(key)
 
 const WAITING_TYPES = new Set(BUILT_IN_TYPES.filter((row) => row.waits === true).map((row) => row.type))
 
 /** What the canvas says beside the graph's state while a node waits: such a node may not stand in a flow with a chat trigger. Null when none does. */
 export function waitsHint(nodes: readonly { type: string }[]): string | null {
   return nodes.some((node) => WAITING_TYPES.has(node.type)) ? WAIT.chatHint : null
+}
+
+/**
+ * A holder of what belongs to the open node's panel and outlives a redraw of its form: the same object while that node
+ * stays open, a new one once the panel closes (null) or another node is opened.
+ */
+export function panelHolder<T>(make: () => T): (open: string | null) => T {
+  let held: { open: string | null; value: T } | null = null
+
+  return (open) => {
+    if (held === null || held.open !== open) {
+      held = { open, value: make() }
+    }
+
+    return held.value
+  }
 }

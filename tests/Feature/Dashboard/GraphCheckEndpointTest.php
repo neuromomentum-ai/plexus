@@ -130,6 +130,43 @@ class GraphCheckEndpointTest extends TestCase
         $this->assertEquals(new \stdClass, $start->states);
     }
 
+    private function guarded(array $guard): array
+    {
+        return [
+            'schema' => 1,
+            'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.chat'],
+                ['id' => 'g', 'type' => 'guard', 'config' => $guard],
+                ['id' => 'end', 'type' => 'output', 'config' => ['text' => '{{ nodes.g.text }}']],
+            ],
+            'edges' => [
+                ['from' => 'start', 'port' => 'out', 'to' => 'g'],
+                ['from' => 'g', 'port' => 'out', 'to' => 'end'],
+            ],
+        ];
+    }
+
+    // Fails without: answer() merging FieldChecks::problems() into the nodes' problems
+    public function test_the_live_check_says_what_a_save_would_refuse_of_a_guards_options(): void
+    {
+        $this->open();
+
+        $response = $this->checkGraph($this->guarded(['use' => 'withhold', 'pattern' => '/(\d{4}/', 'fallback' => 'x']))->assertOk();
+
+        $this->assertFalse($response->json('valid'));
+        $this->assertSame(['the withhold pattern does not compile'], collect($response->json('graph.nodes'))->firstWhere('id', 'g')['problems']);
+    }
+
+    // Fails without: FieldChecks asking a guard's validator only where every option the guard requires is given
+    public function test_a_guard_missing_an_option_is_told_so_once_and_its_validator_is_not_asked(): void
+    {
+        $this->open();
+
+        $response = $this->checkGraph($this->guarded(['use' => 'withhold', 'pattern' => '/a/']))->assertOk();
+
+        $this->assertSame(['the withhold guard needs the option fallback'], collect($response->json('graph.nodes'))->firstWhere('id', 'g')['problems']);
+    }
+
     #[DataProvider('newTriggers')]
     public function test_a_graph_that_starts_at_a_schedule_or_a_webhook_trigger_names_no_problem(string $type): void
     {

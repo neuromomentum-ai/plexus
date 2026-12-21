@@ -641,13 +641,13 @@ export interface VersionDetail extends ListedVersion {
 }
 
 /** The names a choice or a list of names may draw from. */
-export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills' | 'records' | 'events'
+export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills' | 'records' | 'events' | 'providers' | 'classes'
 
 /** One setting of a node type, as `Node::form()` describes it. */
 export interface Field {
   key: string
   label: string
-  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions'
+  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes'
   help?: string
   /** Only on a `choice` and on `names`: a source's name, a fixed list of values, or values with their labels. */
   options?: OptionSource | string[] | Record<string, string>
@@ -657,6 +657,20 @@ export interface Field {
   template?: true
   /** Only beside `template`: the template the node reads when the setting is left empty. */
   default?: string
+  /** On a `list`, `pattern` when each row is a pattern; on a `port`, the key of the `node` field whose node's ports it offers. */
+  of?: string
+  /** Only on a `duration`: the units offered. */
+  units?: ('minute' | 'hour' | 'day')[]
+  /** Only on a `node`: the node types it offers. */
+  types?: string[]
+  /** Only on a `node`: the words of choosing no node. */
+  none?: string
+  /** A field that must be filled. */
+  required?: true
+  /** Only on a `group` and on `rows`: the fields each holds. */
+  fields?: Field[]
+  /** Only on a `list` and on `rows`: the words of the button that adds a row. */
+  add?: string
 }
 
 export interface RegistryNode {
@@ -672,6 +686,39 @@ export interface ModelEffort {
   provider: string
   path: string[]
   values: string[]
+}
+
+/** A guard as the registry holds it: the options it requires, the fields that draw them, and whether a validator checks them. */
+export interface GuardDetail {
+  name: string
+  requires: string[]
+  fields: Field[]
+  validates: boolean
+}
+
+/** A model of the catalog: its provider, the highest temperature it takes (null for none), whether the SDK's rule decides that, and whether it is turned off. */
+export interface ModelDetail {
+  model: string
+  provider: string | null
+  temperature: number | null
+  by_sdk: boolean
+  off: boolean
+}
+
+/** The kinds a setting of `config('plexus.model_settings')` may be. */
+export type ModelSettingKind = 'number' | 'choice' | 'toggle' | 'text'
+
+/** A setting of a model the application names, drawn for the `models` and stored under `options` at `path`. */
+export interface ModelSetting {
+  key: string
+  label: string
+  kind: ModelSettingKind
+  help?: string
+  path: string[]
+  models: string[]
+  min?: number
+  max?: number
+  options?: string[]
 }
 
 /** What `GET registry` answers. */
@@ -698,6 +745,16 @@ export interface Registry {
   events?: string[]
   /** Each event of `events`, in its order, with the fields the application says it holds; absent from an older answer. */
   event_details?: EventDetail[]
+  /** Each guard of `guards`, in its order, with what its options are; absent from an older answer. */
+  guard_details?: GuardDetail[]
+  /** The providers of `config/ai.php`, as Settings reads them; absent from an older answer. */
+  providers?: string[]
+  /** Every model of the catalog, turned off ones too; absent from an older answer. */
+  model_details?: ModelDetail[]
+  /** The model settings the application names that can be read; absent from an older answer. */
+  model_settings?: ModelSetting[]
+  /** Whether the reader may change the settings; absent from an older answer. */
+  can?: { configure: boolean }
 }
 
 export interface RegistryRecord {
@@ -1295,6 +1352,12 @@ export interface CatalogEntry {
   at: string | null
   actor: string | null
   used_by: number
+  /** The highest temperature the model takes, as Settings, the config and the SDK's rule answer it; null for none. */
+  temperature: number | null
+  /** The highest temperature its row sets here; null where nothing is set here. */
+  temperature_here: number | null
+  /** Whether the SDK's rule decides it, for the provider the model has. */
+  temperature_by_sdk: boolean
 }
 
 /** A provider of config/ai.php: whether its key is set, and its last four characters only to one who may configure. */

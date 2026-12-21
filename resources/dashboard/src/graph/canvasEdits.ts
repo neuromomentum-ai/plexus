@@ -6,6 +6,7 @@ import { EMPTY, keysChanged, record, redo as redoOf, samePlaces, seal as sealOf,
 import { leadsAlready } from './connectTarget'
 import { connectionsOf } from './panelWords'
 import type { Pasted } from './paste'
+import type { FormOf } from './readers'
 import type { Positions } from './shape'
 import { layoutToSave } from './shapeEdit'
 
@@ -20,6 +21,8 @@ export interface CanvasEditsOptions {
   mayArrange: () => boolean
   layout: { save(positions: Positions): void }
   mac: boolean
+  /** The form of a node type, by which a rename, a duplicate and a paste carry the settings that name a node. */
+  formOf: FormOf
 }
 
 /**
@@ -28,7 +31,7 @@ export interface CanvasEditsOptions {
  * a layout is asked of the page's save exactly when the places of the stored version's nodes change.
  */
 export function useCanvasEdits(options: CanvasEditsOptions) {
-  const edit = useEditedGraph(options.stored)
+  const edit = useEditedGraph(options.stored, options.formOf)
   const places = shallowRef<Positions>({})
   const goneHeld = shallowRef<Positions>({})
   const held = shallowRef<readonly string[]>([])
@@ -108,15 +111,24 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     }
   }
 
-  /** Whether two copies give the node the same settings: the way a setting typed back is seen when an earlier edit made the copies other objects. */
+  /**
+   * Whether two copies give the node the same settings and the same edges leaving it: the way a setting typed back is
+   * seen when an earlier edit made the copies other objects.
+   */
   function sameSettings(id: string): (a: EditedCopy | null, b: EditedCopy | null) => boolean {
-    const configOf = (copy: EditedCopy | null): Config | undefined => (copy?.graph ?? options.stored())?.nodes.find((node) => node.id === id)?.config
+    const graphOf = (copy: EditedCopy | null): Graph | null => copy?.graph ?? options.stored()
+    const configOf = (copy: EditedCopy | null): Config | undefined => graphOf(copy)?.nodes.find((node) => node.id === id)?.config
+    const leaving = (copy: EditedCopy | null): string[] =>
+      (graphOf(copy)?.edges ?? [])
+        .filter((edge) => edge.from === id)
+        .map((edge) => `${edge.port}\u0000${edge.to}`)
+        .sort()
 
     return (a, b) => {
       const was = configOf(a)
       const now = configOf(b)
 
-      return a === b || (was !== undefined && now !== undefined && sameConfig(was, now))
+      return a === b || (was !== undefined && now !== undefined && sameConfig(was, now) && leaving(a).join('\u0001') === leaving(b).join('\u0001'))
     }
   }
 
@@ -346,7 +358,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
       return null
     }
 
-    const made = duplicatedGroup(graph, found)
+    const made = duplicatedGroup(graph, found, options.formOf)
 
     if (made.nodes.length === 0) {
       tell(duplicatedWords([], made.triggers))
@@ -461,8 +473,11 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     return count
   }
 
-  /** A node's settings; those of the same keys of the same node are joined while typed, until sealed. */
-  function setConfig(id: string, config: Config): void {
+  /**
+   * A node's settings; those of the same keys of the same node are joined while typed, until sealed. With `ports`, the
+   * edges leaving the node by each `from` leave by its `to` in the same step: a label of its routing class renamed.
+   */
+  function setConfig(id: string, config: Config, ports?: readonly { from: string; to: string }[]): void {
     const was = edit.graph.value?.nodes.find((node) => node.id === id)?.config
 
     if (!options.mayEdit() || was === undefined) {
@@ -474,7 +489,11 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
       () => label.settings(id),
       { node: id, keys: keysChanged(was, config) },
       () => {
-        edit.setConfig(id, config)
+        if (ports === undefined || ports.length === 0) {
+          edit.setConfig(id, config)
+        } else {
+          edit.setConfigWithPorts(id, config, ports)
+        }
         settle(choiceWords(chosen.value))
       },
     )

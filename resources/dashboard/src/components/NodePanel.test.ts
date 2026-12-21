@@ -57,6 +57,45 @@ describe("NodePanel's stored settings", () => {
   })
 })
 
+describe("NodePanel: a stored model's block", () => {
+  const MODEL: Field = { key: 'model', label: 'Model', kind: 'choice', options: 'models' }
+  const thinking: GraphNode = {
+    ...agent,
+    config: { instructions: 'Answer.', output: { type: 'object', required: ['text'] }, model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7, options: { thinking: { type: 'enabled', budget_tokens: 2000 } } },
+  }
+
+  async function panel(): Promise<HTMLElement> {
+    const root = document.createElement('div')
+    document.body.append(root)
+    app = createApp({ render: () => h(NodePanel, { graph: { nodes: [thinking], edges: [] }, node: thinking, scrolls: false, form: [INSTRUCTIONS, MODEL], registry: null }) })
+    app.component('RouterLink', { render: () => null })
+    app.mount(root)
+    await nextTick()
+
+    return root
+  }
+
+  const namedIn = (root: HTMLElement, words: string): HTMLElement => [...root.querySelectorAll('dt')].find((dt) => dt.textContent?.trim() === words)!
+
+  // Fails without: the model's keys drawn as the lines of one card under "Model", each object as JSON on one line, the other settings in their own rows.
+  it("draws the model's keys as lines of one card, and JSON on one line", async () => {
+    const root = await panel()
+    const named = (words: string): HTMLElement => namedIn(root, words)
+    const card = named('Model').nextElementSibling!
+    const lines = [...card.querySelectorAll('dt')].map((dt) => `${dt.textContent?.trim()} ${(dt.nextElementSibling as HTMLElement).textContent?.trim()}`)
+
+    expect(lines).toEqual(['model claude-haiku-4-5', 'provider anthropic', 'temperature 0.7', 'options › thinking {"type":"enabled","budget_tokens":2000}'])
+    expect(named('instructions')).toBeDefined()
+  })
+
+  // Fails without: an object stored under a key outside the model's card drawn as the indented block it was.
+  it("draws an object outside the model's card as an indented block", async () => {
+    const root = await panel()
+
+    expect(namedIn(root, 'output').nextElementSibling!.querySelector('pre')?.textContent).toBe(JSON.stringify({ type: 'object', required: ['text'] }, null, 2))
+  })
+})
+
 describe("NodePanel: a stored condition's cases", () => {
   const CASES: Field = { key: 'cases', label: 'Cases', kind: 'cases' }
   const route = (cases: unknown): GraphNode => ({ id: 'route', type: 'condition', known: true, trigger: false, calls_model: false, ports: ['urgent', 'else'], config: { cases } })
@@ -186,6 +225,61 @@ describe("NodePanel: a stored tool's arguments and an output's data", () => {
   })
 })
 
+describe("NodePanel: a stored list, group and rows", () => {
+  const FORM: Field[] = [
+    { key: 'phrases', label: 'Phrases', kind: 'list' },
+    { key: 'empty', label: 'Empty', kind: 'list' },
+    { key: 'reply', label: 'Reply', kind: 'group', fields: [{ key: 'text', label: 'Text', kind: 'text' }] },
+    { key: 'steps', label: 'Steps', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'text' }] },
+  ]
+  const node: GraphNode = {
+    id: 'step',
+    type: 'host.step',
+    known: true,
+    trigger: false,
+    calls_model: false,
+    ports: ['out'],
+    config: { phrases: ['refund', 'chargeback'], empty: [], reply: { text: 'Hi.' }, steps: [{ to: 'a' }, { to: 'b' }] },
+  }
+
+  // Fails without: a list drawn as its lines, an empty one said so, and a group and rows as their fields' words, none as JSON.
+  it('draws a list as its lines and a group and rows as words', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    app = createApp({ render: () => h(NodePanel, { graph: { nodes: [node], edges: [] }, node, scrolls: false, form: FORM, registry: null }) })
+    app.mount(root)
+    await nextTick()
+
+    expect(root.querySelector('pre')).toBeNull()
+    const under = (key: string): HTMLElement => root.querySelector<HTMLElement>(`ul[aria-labelledby="${[...root.querySelectorAll('dt')].find((dt) => dt.textContent === key)!.id}"]`)!
+    const words = (element: Element): string => [...element.querySelectorAll('dt, dd')].map((part) => part.textContent).join(' ')
+
+    expect([...under('phrases').querySelectorAll('li')].map((line) => line.textContent)).toEqual(['refund', 'chargeback'])
+    expect(root.textContent).toContain('An empty list.')
+    expect([...under('steps').querySelectorAll('li')].map(words)).toEqual(['To a', 'To b'])
+    expect(words(under('reply'))).toBe('Text Hi.')
+  })
+
+  // Fails without: rows with no items said as an empty list, a key no field names as its own row, and an item that is no object as stored beside the others in words.
+  it('draws empty rows, a key no field names and an item it cannot draw in words beside it', async () => {
+    const odd: GraphNode = { ...node, config: { none: [], reply: { text: 'Hi.', extra: 1 }, steps: [{ to: 'a' }, []] } }
+    const root = document.createElement('div')
+    document.body.append(root)
+    app = createApp({ render: () => h(NodePanel, { graph: { nodes: [odd], edges: [] }, node: odd, scrolls: false, form: [...FORM, { key: 'none', label: 'None', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'text' }] }], registry: null }) })
+    app.mount(root)
+    await nextTick()
+
+    const dd = (key: string): HTMLElement => [...root.querySelectorAll('dt')].find((dt) => dt.textContent === key)!.nextElementSibling as HTMLElement
+    const words = (element: Element): string => [...element.querySelectorAll('dt, dd')].map((part) => part.textContent!.trim()).join(' ')
+
+    expect(dd('none').textContent!.trim()).toBe('An empty list.')
+    expect(words(dd('reply'))).toBe('Text Hi. extra 1')
+    const items = [...dd('steps').querySelectorAll(':scope > ul > li')]
+    expect(words(items[0]!)).toBe('To a')
+    expect(items[1]!.querySelector('pre')!.textContent).toBe('[]')
+  })
+})
+
 describe("NodePanel: what a stored trigger's run is given", () => {
   const RECORD_FORM: Field[] = [{ key: 'record', label: 'Record', kind: 'choice', options: 'records' }]
   const EVENT_FORM: Field[] = [{ key: 'event', label: 'Event', kind: 'choice', options: 'events' }]
@@ -234,5 +328,44 @@ describe("NodePanel: what a stored trigger's run is given", () => {
 
     await vi.waitFor(() => expect(linesOf(given(root))).toEqual(['event Text, always order-shipped', 'fields › total Number']))
     expect(get).toHaveBeenCalledWith('flows/order-note/event-fields/order-shipped')
+  })
+})
+
+describe("NodePanel's stored temperature", () => {
+  const MODEL: Field = { key: 'model', label: 'Model', kind: 'choice', options: 'models' }
+  const registry = {
+    nodes: [],
+    tools: [],
+    guards: [],
+    histories: [],
+    sources: [],
+    models: ['claude-haiku-4-5'],
+    default_model: null,
+    skills: [],
+    tool_details: [],
+    model_details: [{ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 1, by_sdk: true, off: false }],
+  } satisfies Registry
+
+  async function stored(config: Record<string, unknown>): Promise<HTMLElement> {
+    const node: GraphNode = { ...agent, config }
+    const root = document.createElement('div')
+    document.body.append(root)
+    app = createApp({ render: () => h(NodePanel, { graph: { nodes: [node], edges: [] }, node, scrolls: false, form: [MODEL], registry }) })
+    app.mount(root)
+    await nextTick()
+
+    return root
+  }
+
+  const said = (root: HTMLElement): string[] => [...[...root.querySelectorAll('dt')].find((dt) => dt.textContent === 'temperature')!.parentElement!.querySelectorAll('dd')].map((dd) => dd.textContent!.trim())
+
+  // Fails without: the thinking's sentence said beside a stored temperature it holds back, and the number alone for any other.
+  it('says a temperature beside a thinking that is on with the reason, and one out of range as its number alone', async () => {
+    expect(said(await stored({ model: 'claude-haiku-4-5', temperature: 0.7, options: { thinking: { type: 'enabled' } } }))).toEqual([
+      '0.7',
+      'With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.',
+    ])
+    app!.unmount()
+    expect(said(await stored({ model: 'claude-haiku-4-5', temperature: 1.5, options: { thinking: { type: 'enabled' } } }))).toEqual(['1.5'])
   })
 })

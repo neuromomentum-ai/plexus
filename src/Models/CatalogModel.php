@@ -24,6 +24,6 @@ class CatalogModel extends Model
 
     protected function casts(): array
     {
-        return ['prices' => 'json', 'added' => 'boolean', 'off' => 'boolean', 'is_default' => 'boolean'];
+        return ['prices' => 'json', 'added' => 'boolean', 'off' => 'boolean', 'is_default' => 'boolean', 'temperature' => 'float'];
     }
 }

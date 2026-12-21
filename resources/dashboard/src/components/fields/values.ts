@@ -1,14 +1,20 @@
 /** What a form's fields decide, apart from the components that draw them, so each decision is tested alone. */
 import { empty, sameConfig, withoutAt, withSetting } from '../../graph/edit'
+import { NOT_SET } from '../../graph/shape'
+import { listed } from './classes'
+import { parsed } from './duration'
 import type { Option } from '../../registry'
-import type { Field, GraphNode, ModelEffort } from '../../types'
+import { BUILT_IN_TYPES } from '../../graph/builtIn'
+import type { Field, GraphNode, GuardDetail, ModelEffort, Registry } from '../../types'
+import { MODEL_WORDS, notSentWords, settingsOf, unnamed } from './model'
 
 type Config = Record<string, unknown>
 
 /** The key a form reports a JSON field by when it holds the keys no field covers (or the whole config): it is no field's key. */
 export const OTHER_KEY = '\u0000other'
 
-const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
+/** Whether the object holds the key itself. */
+export const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
 
 function isObject(value: unknown): value is Config {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -80,6 +86,96 @@ export function textNote(value: unknown): string | null {
   return value === undefined || typeof value === 'string' ? null : `Stored as ${JSON.stringify(value)}, which is not text.`
 }
 
+/** A stored list of texts as rows draw it: nothing is none; null where it is no list, or holds anything but texts. */
+export function textsFrom(value: unknown): string[] | null {
+  if (value === undefined || value === null) {
+    return []
+  }
+
+  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : null
+}
+
+/** The words of a stored node a graph lacks, and the order of its nodes, where the place a field stands in names none. */
+export const GRAPH_PLACES = { stored: 'Stored in this node', lacking: 'not a node of this graph', outputsFirst: false }
+
+/** The words of a stored port the chosen node lacks, and the heading of that node's ports beside it. */
+export const PORT_PLACES = { lacking: (node: string): string => `not a port of ${node}`, ports: (node: string): string => `Ports of ${node}` }
+
+/**
+ * The id of a field inside a group, or inside a row of rows, by its place: `--` begins no suffix a holder or a field adds to
+ * its own id (`-label`, `-help`, `-unit`), and the place is digits, so no key can make it equal another.
+ */
+export const nestedId = (holder: string, index: number, row?: number): string => `${row === undefined ? holder : rowId(holder, row)}--field-${index}`
+
+/** The id of a row of rows, by its key. */
+export const rowId = (holder: string, row: number): string => `${holder}--row-${row}`
+
+/** The kinds a field inside a group or rows may be: those of a guard's or a check's field, but a group and rows. */
+export const INNER_KINDS: readonly Field['kind'][] = ['text', 'long_text', 'number', 'toggle', 'choice', 'list', 'duration', 'pattern', 'node', 'port']
+
+/** A stored group as its fields draw it: nothing, and an empty object (which arrives as []), are an empty group; null where it is no object. */
+export function groupFrom(value: unknown): Config | null {
+  if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) {
+    return {}
+  }
+
+  return isObject(value) ? value : null
+}
+
+/** Stored rows as their fields draw them: nothing is none; null where it is no list of objects (an empty one arrives as []). */
+export function itemsFrom(value: unknown): unknown[] | null {
+  if (value === undefined || value === null) {
+    return []
+  }
+
+  return Array.isArray(value) && value.every((item) => groupFrom(item) !== null && item !== null) ? value : null
+}
+
+/**
+ * Whether a kind's control can draw a stored value; one it cannot is shown as stored. A duration draws nothing, an empty
+ * text and a text parsed() reads; a pattern, a node and a port draw nothing and a text.
+ */
+export function drawsStored(kind: Field['kind'], value: unknown): boolean {
+  switch (kind) {
+    case 'list':
+      return textsFrom(value) !== null
+    case 'group':
+      return groupFrom(value) !== null
+    case 'rows':
+      return itemsFrom(value) !== null
+    case 'classes':
+      return listed(value) !== null
+    case 'duration':
+      return value === undefined || value === null || value === '' || parsed(value) !== null
+    case 'pattern':
+    case 'node':
+    case 'port':
+      return value === undefined || typeof value === 'string'
+    default:
+      return true
+  }
+}
+
+/** A stored value in words: a text as it is (an empty one as two quotes), a number or a yes or no as written, a list of texts a line each; null for any other. */
+export function wordsOf(value: unknown): string | null {
+  if (typeof value === 'string') {
+    return value === '' ? '""' : value
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value)
+  }
+
+  return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string') ? value.join('\n') : null
+}
+
+/** What a stored list with nothing in it is said as. */
+export const EMPTY_LIST = 'An empty list.'
+
+/** A stored value as a field read only says it: its words, not set for none, an empty list said so, and JSON for any other. */
+export const readWords = (value: unknown): string =>
+  wordsOf(value) ?? (value === undefined ? NOT_SET : Array.isArray(value) && value.length === 0 ? EMPTY_LIST : JSON.stringify(value))
+
 /** The note under a names field that holds something that is no list: the first tick or untick replaces it. */
 export function namesNote(value: unknown): string | null {
   return value === undefined || Array.isArray(value) ? null : `Stored as ${JSON.stringify(value)}, which is not a list of names.`
@@ -106,6 +202,11 @@ export function numberFrom(text: string, badInput: boolean): { ok: true; value: 
 /** What a number field says when the config holds something that is no number, which an input cannot show. */
 export function numberNote(value: unknown): string | null {
   return value === undefined || typeof value === 'number' ? null : `Stored as ${JSON.stringify(value)}, which is not a number.`
+}
+
+/** What a number field says of a number typed outside its range. */
+export function rangeWords(min: number | undefined, max: number | undefined): string {
+  return min !== undefined && max !== undefined ? `This is not a number from ${min} to ${max}.` : min !== undefined ? `This is not a number of ${min} or more.` : `This is not a number of ${max} or less.`
 }
 
 /** The list of a `names` field after a name is ticked (appended) or unticked (taken out where it is); an empty list is nothing. */
@@ -181,7 +282,7 @@ export interface NameRow extends Option {
 /**
  * What a value that is not on offer is said to be, by where the options come from: a registered name the registry does
  * not hold, a knowledge name the version does not hold, a skill the library does not have (a version that holds its copy
- * still runs it, and a save keeps it), a value outside a fixed list. A model is typed, so it has none.
+ * still runs it, and a save keeps it), a value outside a fixed list. A model's choice says it apart, so it has none.
  */
 function notOnOffer(source: Field['options']): string | null {
   switch (source) {
@@ -327,22 +428,49 @@ export function withOthers(config: Config, form: Field[], others: unknown, held:
 
 /** Whether every parent on the path of the config is absent, an object or an empty list, and the value absent or a string. */
 function fitsPath(config: Config, path: readonly string[]): boolean {
+  const value = valueAt(config, path)
+
+  return reaches(config, path) && (value === undefined || typeof value === 'string')
+}
+
+/** Whether a form draws the model's block: its model is chosen among the models, and it has no `options` field of its own. */
+export function drawsModelBlock(form: readonly Field[]): boolean {
+  return form.some((field) => field.key === 'model' && field.kind === 'choice' && field.options === 'models') && !form.some((field) => field.key === 'options')
+}
+
+/** The entry of the catalog whose Effort the node's form draws in the model's block; none when a condition fails. */
+export function effortChoice(form: Field[], config: Config, efforts: readonly ModelEffort[] | undefined): ModelEffort | null {
+  if (efforts === undefined || !drawsModelBlock(form)) {
+    return null
+  }
+
+  return effortOf(config, efforts)
+}
+
+/**
+ * The entry of the catalog whose Effort is drawn for the config's model and provider, where its path can hold a
+ * choice; none otherwise.
+ */
+export function effortOf(config: Config, efforts: readonly ModelEffort[]): ModelEffort | null {
+  const { model, provider } = config
+
+  if (typeof model !== 'string') {
+    return null
+  }
+
+  return efforts.find((entry) => entry.model === model && (provider === undefined || provider === '' || provider === entry.provider) && fitsPath(config, heldPath(entry))) ?? null
+}
+
+/** Whether a value can be written at the path: each parent on it is absent, an object or an empty list. */
+export function reaches(config: Config, path: readonly string[]): boolean {
   let current: unknown = config
 
-  for (const [index, key] of path.entries()) {
-    if (!isObject(current)) {
-      return false
-    }
-
-    if (!has(current, key)) {
-      return true
+  for (const key of path.slice(0, -1)) {
+    if (!isObject(current) || !has(current, key)) {
+      return isObject(current)
     }
 
     const next = current[key]
-
-    if (index === path.length - 1) {
-      return typeof next === 'string'
-    }
 
     if (Array.isArray(next) && next.length === 0) {
       return true
@@ -351,22 +479,7 @@ function fitsPath(config: Config, path: readonly string[]): boolean {
     current = next
   }
 
-  return true
-}
-
-/** The entry of the catalog whose Effort the node's form draws under Model, or none when a condition of it fails. */
-export function effortChoice(form: Field[], config: Config, efforts: readonly ModelEffort[] | undefined): ModelEffort | null {
-  if (efforts === undefined || !form.some((field) => field.key === 'model' && field.kind === 'choice' && field.options === 'models') || form.some((field) => field.key === 'options')) {
-    return null
-  }
-
-  const { model, provider } = config
-
-  if (typeof model !== 'string') {
-    return null
-  }
-
-  return efforts.find((entry) => entry.model === model && (provider === undefined || provider === '' || provider === entry.provider) && fitsPath(config, heldPath(entry))) ?? null
+  return isObject(current)
 }
 
 /** Where a choice's value is held in the node's config. */
@@ -408,10 +521,10 @@ function setAt(config: Config, path: readonly string[], value: unknown): Config 
 }
 
 /**
- * The config after the effort's new value at the path. `undefined` takes the key out with each parent it empties, but a
+ * The config after a new value at the path. `undefined` takes the key out with each parent it empties, but a
  * parent the stored version holds empty (`[]`, `{}`) gets that value back, as an emptied field does (`withField`).
  */
-export function withValueAt(config: Config, path: readonly string[], value: string | undefined, was: Config | null): Config {
+export function withValueAt(config: Config, path: readonly string[], value: unknown, was: Config | null): Config {
   if (value !== undefined) {
     return setAt(config, path, value)
   }
@@ -434,9 +547,9 @@ export function withValueAt(config: Config, path: readonly string[], value: stri
   return next
 }
 
-/** What the Effort select offers: Not set, the catalog's values in order, and a stored value the catalog does not list, noted. */
+/** What the Effort select offers: Not given, the catalog's values in order, and a stored value the catalog does not list, noted. */
 export function effortOptions(choice: ModelEffort, current: unknown): Option[] {
-  const options = [{ value: '', label: 'Not set' }, ...choice.values.map((value) => ({ value, label: value }))]
+  const options = [{ value: '', label: MODEL_WORDS.notGiven }, ...choice.values.map((value) => ({ value, label: value }))]
 
   return typeof current === 'string' && current !== '' && !choice.values.includes(current)
     ? [...options, { value: current, label: `${current} (not in the catalog for this model)` }]
@@ -453,8 +566,11 @@ function sayable(value: string): boolean {
   return value.length <= 60 && !/[\r\n]/.test(value)
 }
 
-/** The line under a field whose value differs from the stored version's, or nothing when it does not differ. */
-export function changedLine(label: string, version: number, was: { set: boolean; value: unknown }, now: unknown): string | null {
+/**
+ * The line under a field whose value differs from the stored version's, or nothing when it does not differ. `named`
+ * names the key where its value cannot be said, as a list of removed keys does.
+ */
+export function changedLine(label: string, version: number, was: { set: boolean; value: unknown }, now: unknown, named = false): string | null {
   if (was.set ? sameConfig(was.value, now) : now === undefined) {
     return null
   }
@@ -469,7 +585,7 @@ export function changedLine(label: string, version: number, was: { set: boolean;
     return `${label} is ${typeof value !== 'string' ? String(value) : value === '' ? 'empty' : `“${value}”`} in version ${version}.`
   }
 
-  return `Changed since version ${version}.`
+  return named ? `${label} has been removed since version ${version}.` : `Changed since version ${version}.`
 }
 
 /** The form's rows: adjacent number fields share a row of up to three, every other field has one to itself. */
@@ -547,4 +663,86 @@ export function withField(config: Config, field: Field, value: unknown, was: { s
   }
 
   return withSetting(config, field.key, field.kind === 'long_text' && typeof value === 'string' ? withStoredLineEndings(value, was) : value)
+}
+
+/** The fields a guard says for its options, but one keyed as a key of the node's own, which the node's field draws. */
+export function guardFields(guard: GuardDetail, own: readonly string[]): Field[] {
+  return guard.fields.filter((field) => !own.includes(field.key))
+}
+
+/** Whether the model's block draws a temperature: on the package's three types that call a model, where the block is drawn. */
+export function takesTemperature(type: string, form: readonly Field[]): boolean {
+  return ['agent', 'classify', 'judge'].includes(type) && drawsModelBlock(form)
+}
+
+/** A key the list "Also stored in this node" shows: its path, its value, and why it is not sent where one is said. */
+export interface StoredEntry {
+  path: string[]
+  value: unknown
+  why?: string
+}
+
+/** The words of the list of what a node stores that no field draws. */
+export const ALSO_STORED = {
+  label: 'Also stored in this node',
+  nodeHelp: "Keys this node's type does not describe. Nothing of the package reads them; they are kept as they are. A key is set by a field above, in code or in a flow file, never typed here.",
+  optionsHelp: 'Settings of the model that no field above describes. They are given to the model as they are. To set one here, your application names it in its config.',
+}
+
+type AlsoRegistry = Pick<Registry, 'model_efforts' | 'model_settings' | 'model_details' | 'guard_details'> | null
+
+/**
+ * What a node of the package's types stores that no field draws: a temperature that is not sent, the keys of the node
+ * nobody describes, and the keys of `options` the model's block does not draw; an empty `options` holds none of them.
+ * Null for an application's type.
+ */
+export function alsoStored(config: Config, form: readonly Field[], registry: AlsoRegistry, type: string): { temperature: StoredEntry[]; node: StoredEntry[]; options: StoredEntry[] } | null {
+  if (!BUILT_IN_TYPES.some((one) => one.type === type)) {
+    return null
+  }
+
+  const covered = new Set(form.map((field) => field.key))
+  const guard = type === 'guard' ? (registry?.guard_details?.find((detail) => detail.name === config.use) ?? null) : null
+
+  if (guard !== null) {
+    const said = guardFields(guard, [...covered])
+
+    // A guard that says no fields draws every other key as one of its options.
+    if (said.length === 0) {
+      return { temperature: [], node: [], options: [] }
+    }
+
+    for (const key of [...said.map((field) => field.key), ...guard.requires]) {
+      covered.add(key)
+    }
+  }
+
+  const model = typeof config.model === 'string' && config.model !== '' ? config.model : null
+  const options = config.options
+  const temperature: StoredEntry[] = []
+  let named: string[][] = []
+
+  // An empty list is how an empty object arrives: the block writes into it.
+  if (drawsModelBlock(form) && (isObject(options) || (Array.isArray(options) && options.length === 0))) {
+    covered.add('options')
+    const effort = effortChoice([...form], config, registry?.model_efforts)
+    named = [...(effort === null ? [] : [effort.path]), ...settingsOf(model, registry).map((setting) => setting.path).filter((path) => reaches(config, ['options', ...path]))]
+  }
+
+  if (takesTemperature(type, form) && has(config, 'temperature')) {
+    covered.add('temperature')
+    const why = notSentWords(config.temperature, model, registry?.model_details ?? [], valueAt(config, ['options', 'thinking']))
+
+    if (why !== undefined) {
+      temperature.push({ path: ['temperature'], value: config.temperature, why })
+    }
+  }
+
+  return {
+    temperature,
+    node: Object.entries(config)
+      .filter(([key]) => !covered.has(key))
+      .map(([key, value]) => ({ path: [key], value })),
+    options: covered.has('options') ? unnamed(options, named).map((entry) => ({ path: ['options', ...entry.path], value: entry.value })) : [],
+  }
 }

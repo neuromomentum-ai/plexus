@@ -13,6 +13,7 @@ import {
   backLabel,
   bytesWords,
   CEILING,
+  highestText,
   KEEPING,
   LABELS,
   LIMITS,
@@ -27,6 +28,7 @@ import {
   SETTINGS,
   spentWords,
   toForm,
+  usedByLine,
   usedByWords,
   valueSource,
   valuesToSend,
@@ -380,6 +382,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                   <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.input }}</th>
                   <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.output }}</th>
                   <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.cacheRead }}</th>
+                  <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.highestTemperature }}</th>
                   <th scope="col" :class="headClass">{{ SETTINGS.fromHead }}</th>
                   <th scope="col" :class="headClass">{{ SETTINGS.usedByHead }}</th>
                   <th v-if="editable" scope="col" :class="headClass"><span class="sr-only">{{ SETTINGS.actions }}</span></th>
@@ -396,6 +399,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                   <td :class="[cellClass, 'text-right tabular-nums']">{{ priced(model, 'input') }}</td>
                   <td :class="[cellClass, 'text-right tabular-nums']">{{ priced(model, 'output') }}</td>
                   <td :class="[cellClass, 'text-right tabular-nums']">{{ priced(model, 'cache_read') }}</td>
+                  <td :class="[cellClass, 'text-right tabular-nums']">{{ highestText(model) }}</td>
                   <td :class="cellClass"><span :class="modelChip(model)">{{ modelSource(model) }}</span></td>
                   <td :class="cellClass">{{ usedByWords(model.used_by) }}</td>
                   <td v-if="editable" :class="[cellClass, 'text-right']">
@@ -418,7 +422,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                   <span v-if="model.default" :class="[defaultChip, 'ml-1.5']">{{ SETTINGS.isDefault }}</span>
                   <span v-if="model.off" class="ml-1.5">{{ SETTINGS.turnedOff }}</span>
                 </span>
-                <span class="text-muted [overflow-wrap:anywhere]">{{ model.provider ?? SETTINGS.unknownProvider }} · {{ priceLine(model) }} · {{ usedByWords(model.used_by) }}</span>
+                <span class="text-muted [overflow-wrap:anywhere]">{{ model.provider ?? SETTINGS.unknownProvider }} · {{ priceLine(model) }} · {{ SETTINGS.highestTemperature }} {{ highestText(model) }} · {{ usedByLine(model.used_by) }}</span>
                 <span class="flex flex-wrap items-center gap-2">
                   <span :class="modelChip(model)">{{ modelSource(model) }}</span>
                   <template v-if="editable">

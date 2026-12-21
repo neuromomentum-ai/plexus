@@ -8,7 +8,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
+use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Guards;
+use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Models\KnowledgeBase;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Models\Skill;
@@ -200,7 +203,7 @@ class RegistryEndpointTest extends TestCase
     {
         $response = $this->getJson('/plexus/api/registry')->assertOk();
 
-        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events', 'event_details'], array_keys($response->json()));
+        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events', 'event_details', 'guard_details', 'providers', 'model_details', 'model_settings', 'can'], array_keys($response->json()));
     }
 
     public function test_the_skills_are_the_usable_ones_of_the_library_sorted_and_without_their_instructions(): void
@@ -458,5 +461,62 @@ class RegistryEndpointTest extends TestCase
 
         $this->assertSame([], $response->json('model_efforts'));
         $this->assertStringContainsString('"model_efforts":[]', $response->getContent());
+    }
+
+    // Fails without: 'guard_details' in RegistryController, each guard by name with its requires, its fields and whether it has a validator
+    public function test_guard_details_carry_requires_fields_and_whether_it_validates(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->guard('bare', fn () => '');
+
+        $details = $this->getJson('/plexus/api/registry')->assertOk()->json('guard_details');
+
+        $this->assertSame($registry->guards(), array_column($details, 'name'));
+        $byName = array_column($details, null, 'name');
+        $this->assertSame(['name' => 'withhold', 'requires' => ['pattern', 'fallback'], 'fields' => Guards::WITHHOLD_FIELDS, 'validates' => true], $byName['withhold']);
+        $this->assertSame(['name' => 'bare', 'requires' => [], 'fields' => [], 'validates' => false], $byName['bare']);
+    }
+
+    // Fails without: 'providers' in RegistryController, the providers of config/ai.php as Settings reads them
+    public function test_providers_are_those_of_the_ai_config_in_its_order(): void
+    {
+        config(['ai.providers' => ['openai' => ['key' => ''], 'anthropic' => ['key' => '']]]);
+
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('providers', ['openai', 'anthropic']);
+    }
+
+    // Fails without: 'model_details' in RegistryController, each model of the catalog, turned off ones too, with its provider, its highest temperature and whether the SDK decides it
+    public function test_model_details_carry_the_provider_and_the_highest_temperature(): void
+    {
+        config(['plexus.prices' => ['a-model' => []], 'plexus.temperatures' => ['a-model' => 1.5]]);
+        CatalogModel::create(['model' => 'gpt-5.2', 'provider' => 'openai', 'off' => true, 'via' => 'code']);
+
+        $details = $this->getJson('/plexus/api/registry')->assertOk()->json('model_details');
+
+        $this->assertSame(array_column($this->app->make(ModelCatalog::class)->all(), 'model'), array_column($details, 'model'));
+        $byModel = array_column($details, null, 'model');
+        $this->assertSame(['model' => 'a-model', 'provider' => null, 'temperature' => 1.5, 'by_sdk' => false, 'off' => false], $byModel['a-model']);
+        $this->assertSame(['model' => 'claude-haiku-4-5', 'provider' => 'anthropic', 'temperature' => 1, 'by_sdk' => true, 'off' => false], $byModel['claude-haiku-4-5']);
+        $this->assertSame(['model' => 'claude-opus-5-5', 'provider' => 'anthropic', 'temperature' => null, 'by_sdk' => true, 'off' => false], $byModel['claude-opus-5-5']);
+        $this->assertTrue($byModel['gpt-5.2']['off']);
+    }
+
+    // Fails without: 'model_settings' => ModelSettings::listed() in RegistryController
+    public function test_model_settings_are_those_the_config_names(): void
+    {
+        config(['plexus.model_settings' => ['concise' => ['label' => 'Concise', 'kind' => 'toggle', 'path' => ['concise'], 'models' => ['gpt-5.2']]]]);
+
+        $this->getJson('/plexus/api/registry')->assertOk()
+            ->assertJsonPath('model_settings', [['key' => 'concise', 'label' => 'Concise', 'kind' => 'toggle', 'path' => ['concise'], 'models' => ['gpt-5.2']]]);
+    }
+
+    // Fails without: 'can' => ['configure' => Abilities::allows($request, 'configurePlexus')] in RegistryController
+    public function test_can_configure_follows_the_gate(): void
+    {
+        Gate::define('configurePlexus', fn (?Authenticatable $user) => true);
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('can', ['configure' => true]);
+
+        Gate::define('configurePlexus', fn (?Authenticatable $user) => false);
+        $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('can', ['configure' => false]);
     }
 }

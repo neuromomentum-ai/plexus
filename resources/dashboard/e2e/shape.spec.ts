@@ -464,7 +464,7 @@ test('a type pressed in the list of types adds a node of it, chosen and in view;
   const sent = sentOf(page)
   await opened(page, 'answered')
   const panel = panelOf(page)
-  await expect(typesOf(page).getByRole('heading', { level: 2 })).toHaveText(['A model decides', 'Code decides', 'Start and end', 'People and time'])
+  await expect(typesOf(page).getByRole('heading', { level: 2 })).toHaveText(['A model decides', 'Code decides', 'Start and end', 'People and time', 'From your app'])
 
   await typeOf(page, 'Agent').click()
   await expect(panel.getByRole('heading', { name: 'agent', level: 2 })).toBeFocused()
@@ -504,7 +504,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   const status = typesOf(page).getByRole('status')
   await expect(status).toBeAttached()
   await expect(status).toHaveText('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(15)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(17)
 
   await searchOf(page).fill('label')
   await expect(typesOf(page).getByRole('button')).toHaveCount(1)
@@ -517,7 +517,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   await expect(typesOf(page).getByRole('heading')).toHaveCount(0)
 
   await searchOf(page).fill('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(15)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(17)
   await expect(status).toHaveText('')
   expect(sent).toEqual([])
 })

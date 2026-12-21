@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { settingRows } from '../canvas'
+import { inModelCard, modelCard, settingRows } from '../canvas'
 import { CONNECTING } from '../graph/editWords'
 import { alongRoute } from '../graph/order'
 import { CODED, CODED_HELP, goToWords, noNodeWords, originLine, portRows, portTargets, READS_UNCHECKED } from '../graph/panelWords'
@@ -21,7 +21,7 @@ import ArgumentsField from './fields/ArgumentsField.vue'
 import CasesField from './fields/CasesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
-import { namedTexts } from './fields/values'
+import { EMPTY_LIST, namedTexts } from './fields/values'
 import { casesFrom } from '../values/cases'
 import { conditionsFrom } from '../values/conditions'
 import JsonBlock from './JsonBlock.vue'
@@ -126,7 +126,10 @@ const read = computed(() => readings(props.node, new Set(props.graph.nodes.map((
 
 /** The fields a trigger's stored input names, drawn as lines in the place of its JSON; null where it is shown as stored. */
 const taken = computed(() => takenOf(shown.value.type, shown.value.config))
-const settings = computed(() => settingRows(shown.value.config).filter((setting) => taken.value === null || setting.key !== 'input'))
+const settings = computed(() => settingRows(shown.value.config, props.form ?? [], props.registry ?? null, shown.value.type).filter((setting) => taken.value === null || setting.key !== 'input'))
+/** The model's keys as one card, drawn where the first of them stands; null with no model's block. */
+const card = computed(() => modelCard(settings.value, props.form ?? []))
+const cardAt = computed(() => (card.value === null ? -1 : settings.value.findIndex((setting) => inModelCard(setting.key))))
 
 /** A stored record's or event's trigger, read as the editor's form reads it; null for another node, or editing. */
 const source = computed(() => (props.editing === true ? null : startSource(shown.value, props.form ?? [], props.registry ?? null)))
@@ -298,118 +301,155 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
         <TakenFields v-if="taken !== null" heading="Input" :lines="takenLines(taken)" />
         <p v-if="settings.length === 0 && taken === null" class="m-0 text-muted">No settings.</p>
         <dl v-else-if="settings.length > 0" class="m-0 flex flex-col gap-2.5">
-          <div v-for="(setting, i) in settings" :key="setting.key" class="flex min-w-0 flex-col gap-1">
-            <dt :id="`${ids}-key-${i}`" class="break-all font-mono text-[13px] font-medium">{{ setting.key }}</dt>
-            <dd v-if="setting.as === 'text'" class="m-0 whitespace-pre-wrap break-words">
-              <ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" />
-              <template v-else>{{ setting.text }}</template>
-            </dd>
-            <dd v-else-if="setting.as === 'empty'" class="m-0 font-mono text-[13px]">{{ setting.text }}</dd>
-            <dd v-else-if="setting.as === 'long'" class="m-0">
-              <!-- Text, never markup: a stored instruction is shown as it is, its line breaks kept. It scrolls, so a keyboard reaches it. -->
-              <div
-                role="group"
-                :aria-labelledby="`${ids}-key-${i}`"
-                tabindex="0"
-                class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5"
-              ><ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" /><template v-else>{{ setting.text }}</template></div>
-            </dd>
-            <dd v-else-if="casesField(setting.key) !== null" class="m-0 min-w-0">
-              <CasesField
-                :key="`${shown.id}\u0000${setting.key}`"
-                :field="casesField(setting.key)!"
-                :value="setting.value"
-                :id="`${ids}-cases-${i}`"
-                described-by=""
-                :node-id="shown.id"
-                :help="null"
-                :changed="null"
-                :graph="graph"
-                :problems="[]"
-                read-only
-              />
-            </dd>
-            <dd v-else-if="conditionsField(setting.key) !== null" class="m-0 min-w-0">
-              <ConditionsField
-                :key="`${shown.id}\u0000${setting.key}`"
-                :field="conditionsField(setting.key)!"
-                :value="setting.value"
-                :id="`${ids}-conditions-${i}`"
-                described-by=""
-                :help="null"
-                :trigger="shown.type"
-                :on="[]"
-                :source="null"
-                :problems="[]"
-                read-only
-              />
-            </dd>
-            <dd v-else-if="namedField(setting.key) !== null" class="m-0 min-w-0">
-              <ArgumentsField
-                v-if="namedField(setting.key)!.kind === 'arguments'"
-                :key="`${shown.id}\u0000${setting.key}`"
-                :field="namedField(setting.key)!"
-                :value="setting.value"
-                :id="`${ids}-named-${i}`"
-                described-by=""
-                :node-id="shown.id"
-                :changed="null"
-                :graph="graph"
-                :registry="registry ?? null"
-                :problems="[]"
-                :tool="typeof shown.config.tool === 'string' ? shown.config.tool : null"
-                read-only
-              />
-              <DataField
-                v-else
-                :key="`${shown.id}\u0000${setting.key}`"
-                :field="namedField(setting.key)!"
-                :value="setting.value"
-                :id="`${ids}-named-${i}`"
-                described-by=""
-                :node-id="shown.id"
-                :help="null"
-                :changed="null"
-                :graph="graph"
-                :problems="[]"
-                read-only
-              />
-            </dd>
-            <dd v-else class="m-0 flex min-w-0 flex-col gap-2">
-              <JsonBlock :key="`${shown.id}\u0000${setting.key}`" :value="setting.value" />
-              <!-- Under an agent's skills and knowledge, of each the version holds: what its copy holds, and how it stands to the library. -->
-              <ul
-                v-if="storedUnder(setting.key) !== null && storedUnder(setting.key)!.rows.length > 0"
-                role="list"
-                :aria-label="storedUnder(setting.key)!.label"
-                class="m-0 flex list-none flex-col gap-2 p-0"
-              >
-                <li v-for="held in storedUnder(setting.key)!.rows" :key="held.name" class="flex min-w-0 flex-col gap-0.5">
-                  <span class="min-w-0 [overflow-wrap:anywhere]">
-                    <span class="font-mono text-[13px]">{{ held.name }}</span>
-                    <template v-if="held.aside !== null">{{ ' ' }}<span class="text-muted">{{ held.aside }}</span></template>
-                  </span>
-                  <p
-                    v-for="(line, l) in held.lines"
-                    :key="l"
-                    class="m-0 flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px]"
-                    :class="line.warn ? 'text-warn-ink' : 'text-muted'"
-                  >
-                    <svg v-if="line.warn" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
+          <template v-for="(setting, i) in settings" :key="setting.key">
+            <div v-if="card !== null && i === cardAt" class="flex min-w-0 flex-col gap-2">
+              <dt class="text-[13px] font-medium leading-[18px] text-ink">Model</dt>
+              <dd class="m-0 min-w-0">
+                <dl class="m-0 flex flex-col gap-0.5 rounded-lg border border-solid border-line bg-ground px-3 py-2">
+                  <div v-for="line in card" :key="line.key" class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <dt class="min-w-0 font-mono text-[13px] leading-5 text-ink [overflow-wrap:anywhere]">{{ line.key }}</dt>
+                    <dd :class="['m-0 min-w-0 whitespace-pre-wrap text-muted [overflow-wrap:anywhere]', line.json ? 'font-mono text-[12px] leading-5' : 'text-[13px] leading-5']">{{ line.text }}</dd>
+                    <dd v-if="line.note !== undefined" class="m-0 basis-full text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">{{ line.note }}</dd>
+                  </div>
+                </dl>
+              </dd>
+            </div>
+            <div v-else-if="card === null || !inModelCard(setting.key)" class="flex min-w-0 flex-col gap-1">
+              <dt :id="`${ids}-key-${i}`" class="break-all font-mono text-[13px] font-medium">{{ setting.key }}</dt>
+              <dd v-if="setting.as === 'text'" class="m-0 whitespace-pre-wrap break-words">
+                <ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" />
+                <template v-else>{{ setting.text }}</template>
+              </dd>
+              <dd v-else-if="setting.as === 'empty'" class="m-0 font-mono text-[13px]">{{ setting.text }}</dd>
+              <dd v-else-if="setting.as === 'long'" class="m-0">
+                <!-- Text, never markup: a stored instruction is shown as it is, its line breaks kept. It scrolls, so a keyboard reaches it. -->
+                <div
+                  role="group"
+                  :aria-labelledby="`${ids}-key-${i}`"
+                  tabindex="0"
+                  class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5"
+                ><ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" /><template v-else>{{ setting.text }}</template></div>
+              </dd>
+              <dd v-else-if="setting.as === 'lines'" class="m-0 min-w-0">
+                <ul v-if="setting.lines!.length > 0" role="list" :aria-labelledby="`${ids}-key-${i}`" class="m-0 flex list-none flex-col gap-0.5 p-0">
+                  <li v-for="(line, l) in setting.lines" :key="l" class="min-w-0 whitespace-pre-wrap break-words">{{ line }}</li>
+                </ul>
+                <p v-else class="m-0 text-muted">{{ EMPTY_LIST }}</p>
+              </dd>
+              <dd v-else-if="setting.as === 'words'" class="m-0 min-w-0">
+                <ul v-if="setting.items!.length > 0" role="list" :aria-labelledby="`${ids}-key-${i}`" class="m-0 flex list-none flex-col gap-2 p-0">
+                  <li v-for="(item, n) in setting.items" :key="n" class="min-w-0">
+                    <!-- An item that is no object is shown as stored; a key no field names is its own row, written as a key is. -->
+                    <JsonBlock v-if="item.words === null" :value="item.value" />
+                    <dl v-else class="m-0 flex flex-col gap-1 border-0 border-l-2 border-solid border-line pl-3">
+                      <div v-for="(word, w) in item.words" :key="w" class="flex min-w-0 flex-col gap-0.5">
+                        <dt :class="word.named ? 'text-[13px] font-medium leading-[18px] text-muted' : 'break-all font-mono text-[13px] font-medium leading-[18px] text-muted'">{{ word.label }}</dt>
+                        <dd v-if="word.as === 'text'" class="m-0 whitespace-pre-wrap break-words">{{ word.text }}</dd>
+                        <dd v-else class="m-0 min-w-0"><JsonBlock :value="word.value" /></dd>
+                      </div>
+                    </dl>
+                  </li>
+                </ul>
+                <p v-else class="m-0 text-muted">{{ EMPTY_LIST }}</p>
+              </dd>
+              <dd v-else-if="casesField(setting.key) !== null" class="m-0 min-w-0">
+                <CasesField
+                  :key="`${shown.id}\u0000${setting.key}`"
+                  :field="casesField(setting.key)!"
+                  :value="setting.value"
+                  :id="`${ids}-cases-${i}`"
+                  described-by=""
+                  :node-id="shown.id"
+                  :help="null"
+                  :changed="null"
+                  :graph="graph"
+                  :problems="[]"
+                  read-only
+                />
+              </dd>
+              <dd v-else-if="conditionsField(setting.key) !== null" class="m-0 min-w-0">
+                <ConditionsField
+                  :key="`${shown.id}\u0000${setting.key}`"
+                  :field="conditionsField(setting.key)!"
+                  :value="setting.value"
+                  :id="`${ids}-conditions-${i}`"
+                  described-by=""
+                  :help="null"
+                  :trigger="shown.type"
+                  :on="[]"
+                  :source="null"
+                  :problems="[]"
+                  read-only
+                />
+              </dd>
+              <dd v-else-if="namedField(setting.key) !== null" class="m-0 min-w-0">
+                <ArgumentsField
+                  v-if="namedField(setting.key)!.kind === 'arguments'"
+                  :key="`${shown.id}\u0000${setting.key}`"
+                  :field="namedField(setting.key)!"
+                  :value="setting.value"
+                  :id="`${ids}-named-${i}`"
+                  described-by=""
+                  :node-id="shown.id"
+                  :changed="null"
+                  :graph="graph"
+                  :registry="registry ?? null"
+                  :problems="[]"
+                  :tool="typeof shown.config.tool === 'string' ? shown.config.tool : null"
+                  read-only
+                />
+                <DataField
+                  v-else
+                  :key="`${shown.id}\u0000${setting.key}`"
+                  :field="namedField(setting.key)!"
+                  :value="setting.value"
+                  :id="`${ids}-named-${i}`"
+                  described-by=""
+                  :node-id="shown.id"
+                  :help="null"
+                  :changed="null"
+                  :graph="graph"
+                  :problems="[]"
+                  read-only
+                />
+              </dd>
+              <dd v-else class="m-0 flex min-w-0 flex-col gap-2">
+                <JsonBlock :key="`${shown.id}\u0000${setting.key}`" :value="setting.value" />
+                <!-- Under an agent's skills and knowledge, of each the version holds: what its copy holds, and how it stands to the library. -->
+                <ul
+                  v-if="storedUnder(setting.key) !== null && storedUnder(setting.key)!.rows.length > 0"
+                  role="list"
+                  :aria-label="storedUnder(setting.key)!.label"
+                  class="m-0 flex list-none flex-col gap-2 p-0"
+                >
+                  <li v-for="held in storedUnder(setting.key)!.rows" :key="held.name" class="flex min-w-0 flex-col gap-0.5">
                     <span class="min-w-0 [overflow-wrap:anywhere]">
-                      <template v-for="(part, p) in line.parts" :key="p"
-                        ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
-                        ><template v-else>{{ part.text }}</template></template
-                      >
-                      <template v-if="line.link && storedUnder(setting.key)!.page(held.name) !== null">
-                        {{ ' ' }}<RouterLink :to="storedUnder(setting.key)!.page(held.name)!" class="font-medium text-warn-ink underline">{{ storedUnder(setting.key)!.read }}</RouterLink>
-                      </template>
+                      <span class="font-mono text-[13px]">{{ held.name }}</span>
+                      <template v-if="held.aside !== null">{{ ' ' }}<span class="text-muted">{{ held.aside }}</span></template>
                     </span>
-                  </p>
-                </li>
-              </ul>
-            </dd>
-          </div>
+                    <p
+                      v-for="(line, l) in held.lines"
+                      :key="l"
+                      class="m-0 flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px]"
+                      :class="line.warn ? 'text-warn-ink' : 'text-muted'"
+                    >
+                      <svg v-if="line.warn" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
+                      <span class="min-w-0 [overflow-wrap:anywhere]">
+                        <template v-for="(part, p) in line.parts" :key="p"
+                          ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
+                          ><template v-else>{{ part.text }}</template></template
+                        >
+                        <template v-if="line.link && storedUnder(setting.key)!.page(held.name) !== null">
+                          {{ ' ' }}<RouterLink :to="storedUnder(setting.key)!.page(held.name)!" class="font-medium text-warn-ink underline">{{ storedUnder(setting.key)!.read }}</RouterLink>
+                        </template>
+                      </span>
+                    </p>
+                  </li>
+                </ul>
+              </dd>
+              <dd v-if="setting.note !== undefined" class="m-0 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">{{ setting.note }}</dd>
+            </div>
+          </template>
         </dl>
         <TakenFields v-if="given !== null" :heading="GIVEN.heading" :note="given.note" :lines="given.lines" class="mt-2.5" />
       </div>

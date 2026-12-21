@@ -40,6 +40,8 @@ trait WithoutOptionsMigration
             $this->optionsMigration()->down();
             $this->optionsMigration()->up();
         }
+        // The options migration makes plexus_catalog_models without the column a later migration adds to it.
+        (require __DIR__.'/../../database/migrations/2026_12_20_000001_add_temperature_to_plexus_catalog_models.php')->up();
 
         $this->forgetTheTablesSeen();
         $this->putSkillsMigrationBack();
@@ -50,5 +52,6 @@ trait WithoutOptionsMigration
     {
         Cache::forget('plexus:options-table');
         Cache::forget('plexus:catalog-table');
+        Cache::forget('plexus:catalog-temperature');
     }
 }

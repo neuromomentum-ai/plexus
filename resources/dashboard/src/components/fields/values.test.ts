@@ -36,6 +36,7 @@ import {
   textShown,
   withField,
   withOthers,
+  alsoStored,
 } from './values'
 import { otherSettings, sameConfig } from '../../graph/edit'
 
@@ -272,7 +273,7 @@ describe('choiceOptions', () => {
     expect(choiceOptions('orders', [{ value: 'orders', label: 'orders' }], 'records')).toEqual([{ value: 'orders', label: 'orders' }])
   })
 
-  it('adds no option for a model that is not listed: a model is typed', () => {
+  it('adds no option for a model that is not listed: its choice says it apart', () => {
     expect(choiceOptions('odd', options, 'models')).toEqual(options)
   })
 
@@ -486,6 +487,12 @@ describe('changedLine', () => {
     expect(changedLine('Tools', 3, was(['a']), ['a', 'b'])).toBe('Changed since version 3.')
     expect(changedLine('Options', 3, was({ a: 1 }), { a: 2 })).toBe('Changed since version 3.')
     expect(changedLine('Options', 3, was(null), 1)).toBe('Changed since version 3.')
+  })
+
+  // Fails without: a line in a list of removed keys naming its key where its value cannot be said.
+  it('names the key of a structured value in a list of removed keys', () => {
+    expect(changedLine('note', 1, was('a'.repeat(61)), undefined, true)).toBe('note has been removed since version 1.')
+    expect(changedLine('tag', 1, was('kept'), undefined, true)).toBe('tag is “kept” in version 1.')
   })
 })
 
@@ -840,10 +847,10 @@ describe('the held key and Other settings', () => {
 })
 
 describe('effortOptions and effortHelp', () => {
-  it('offers Not set, then the catalog\'s values in order', () => {
-    // Fails without: effortOptions() in values.ts.
+  it('offers Not given, then the catalog\'s values in order', () => {
+    // Fails without: effortOptions() in values.ts, its none said as Not given.
     expect(effortOptions(opus, undefined)).toEqual([
-      { value: '', label: 'Not set' },
+      { value: '', label: 'Not given' },
       { value: 'low', label: 'low' },
       { value: 'medium', label: 'medium' },
       { value: 'high', label: 'high' },
@@ -860,5 +867,121 @@ describe('effortOptions and effortHelp', () => {
     // Fails without: effortHelp() in values.ts.
     expect(effortHelp(opus)).toBe("How much the model reasons before it answers; the provider's default when not set. Stored as options.output_config.effort.")
     expect(effortHelp(gpt)).toBe("How much the model reasons before it answers; the provider's default when not set. Stored as options.reasoning.effort.")
+  })
+})
+
+describe('alsoStored', () => {
+  const MODEL_FORM: Field[] = [field('prompt', 'long_text'), { key: 'model', label: 'Model', kind: 'choice', options: 'models' }, { key: 'provider', label: 'Provider', kind: 'choice', options: 'providers' }]
+  const detail = (model: string, temperature: number | null, bySdk = false) => ({ model, provider: bySdk ? 'anthropic' : 'openai', temperature, by_sdk: bySdk, off: false })
+  const models: Pick<Registry, 'model_efforts' | 'model_settings' | 'model_details' | 'guard_details'> = {
+    model_efforts: [{ model: 'gpt-5.2', provider: 'openai', path: ['reasoning', 'effort'], values: ['low', 'high'] }],
+    model_settings: [{ key: 'top', label: 'Top', kind: 'number', path: ['foo', 'top'], models: ['gpt-5.2'] }],
+    model_details: [detail('gpt-5.2', 2), detail('gpt-5-mini', null), detail('gpt-4o', 1), detail('claude-haiku-4-5', 1, true)],
+    guard_details: [
+      { name: 'withhold', requires: ['pattern', 'fallback', 'level'], fields: [{ key: 'pattern', label: 'Pattern', kind: 'pattern' }, { key: 'fallback', label: 'Fallback', kind: 'long_text' }], validates: true },
+      { name: 'echo', requires: [], fields: [{ key: 'text', label: 'Guarded text', kind: 'text' }], validates: false },
+    ],
+  }
+  const paths = (entries: { path: string[] }[]): string[] => entries.map((entry) => entry.path.join(' › '))
+
+  // Fails without: a type of an application left to its own box, so the list is asked only of the package's types.
+  it("asks nothing of an application's type", () => {
+    expect(alsoStored({ note: 1 }, [], models, 'acme.note')).toBeNull()
+  })
+
+  // Fails without: the keys no field covers listed in the config's order, and a field's key left to its field.
+  it('lists the keys of the node no field describes, in their order', () => {
+    const also = alsoStored({ zeta: 1, prompt: 'Hi', alpha: [2] }, MODEL_FORM, models, 'agent')!
+
+    expect(also.node).toEqual([{ path: ['zeta'], value: 1 }, { path: ['alpha'], value: [2] }])
+    expect(also.options).toEqual([])
+  })
+
+  // Fails without: the keys of `options` no effort and no named setting of the model covers, each by its whole path.
+  it("lists the keys of the model's options no field of the block draws", () => {
+    const options = { reasoning: { effort: 'low' }, thinking: { type: 'enabled' }, foo: { bar: 1, top: 2 } }
+    const also = alsoStored({ model: 'gpt-5.2', options }, MODEL_FORM, models, 'agent')!
+
+    expect(also.options).toEqual([{ path: ['options', 'thinking'], value: { type: 'enabled' } }, { path: ['options', 'foo', 'bar'], value: 1 }])
+    expect(also.node).toEqual([])
+  })
+
+  // Fails without: every key of `options` listed where no model is chosen, as the block then draws none of them.
+  it('lists every key of the options where no model is chosen', () => {
+    expect(paths(alsoStored({ options: { reasoning: { effort: 'low' } } }, MODEL_FORM, models, 'agent')!.options)).toEqual(['options › reasoning'])
+  })
+
+  // Fails without: an empty list taken as the empty object it stands for, as the block writes into it.
+  it('lists nothing of an options that is an empty list', () => {
+    const also = alsoStored({ model: 'gpt-5.2', options: [] }, MODEL_FORM, models, 'agent')!
+
+    expect([...also.node, ...also.options]).toEqual([])
+  })
+
+  // Fails without: an `options` that is no object listed whole, where the block can draw none of it.
+  it.each([['high'], [[1]]])('lists an options of %j whole, as a key of the node', (options) => {
+    const also = alsoStored({ model: 'gpt-5.2', options }, MODEL_FORM, models, 'agent')!
+
+    expect(also.node).toEqual([{ path: ['options'], value: options }])
+    expect(also.options).toEqual([])
+  })
+
+  // Fails without: a stored temperature the call does not send listed with the sentence of its reason.
+  it.each([
+    ['gpt-5-mini', 0.7, 'gpt-5-mini takes no temperature, so it is not sent.'],
+    ['gpt-4o', 1.4, 'gpt-4o takes a temperature up to 1, so 1.4 is not sent.'],
+    ['gpt-4o', '0.7', 'This is not a number, so it is not sent.'],
+    ['claude-3-opus', 0.7, 'claude-3-opus is not among the models of Settings, so whether it is sent is not known here.'],
+  ])('lists a temperature on %s of %j with why it is not sent', (model, temperature, why) => {
+    const also = alsoStored({ model, temperature }, MODEL_FORM, models, 'classify')!
+
+    expect(also.temperature).toEqual([{ path: ['temperature'], value: temperature, why }])
+    expect(also.node).toEqual([])
+  })
+
+  // Fails without: a temperature the field draws (sent, or held back beside a thinking that is on) left to the field.
+  it.each([
+    [{ model: 'gpt-4o', temperature: 0.7 }],
+    [{ model: 'claude-haiku-4-5', temperature: 0.7, options: { thinking: { type: 'enabled', budget_tokens: 2000 } } }],
+  ])('lists no temperature the field draws: %j', (config) => {
+    const also = alsoStored(config, MODEL_FORM, models, 'judge')!
+
+    expect(also.temperature).toEqual([])
+    expect(also.node).toEqual([])
+  })
+
+  // Fails without: no model chosen asked before what the temperature holds, so it is listed with its sentence whatever it is.
+  it.each([[0.7], ['0.7']])('lists a temperature of %j with no model chosen, with its sentence', (temperature) => {
+    expect(alsoStored({ temperature, options: { thinking: { type: 'enabled' } } }, MODEL_FORM, models, 'agent')!.temperature).toEqual([
+      { path: ['temperature'], value: temperature, why: 'No model is chosen, so it is not sent.' },
+    ])
+  })
+
+  // Fails without: a model Settings does not hold asked before what the temperature holds.
+  it('says of a text on a model Settings does not hold that whether it is sent is not known', () => {
+    expect(alsoStored({ model: 'claude-3-opus', temperature: '0.7' }, MODEL_FORM, models, 'agent')!.temperature[0]!.why).toBe('claude-3-opus is not among the models of Settings, so whether it is sent is not known here.')
+  })
+
+  // Fails without: the temperature read only on the types that take one, so on another it is a key nobody describes.
+  it('lists a temperature on another type as a key of the node', () => {
+    const also = alsoStored({ temperature: 0.7 }, [field('cases', 'cases')], models, 'condition')!
+
+    expect(also.temperature).toEqual([])
+    expect(also.node).toEqual([{ path: ['temperature'], value: 0.7 }])
+  })
+
+  // Fails without: a guard that says fields leaving a key it neither draws nor requires to the list, and a required one to its row.
+  it("lists a guard's key no field names and the guard does not require", () => {
+    const also = alsoStored({ use: 'withhold', pattern: '/a/', note: 1, level: 2 }, [field('use', 'choice'), field('text', 'long_text')], models, 'guard')!
+
+    expect(paths(also.node)).toEqual(['note'])
+  })
+
+  // Fails without: a guard that says no fields drawing each other key as its option row, and one the registry lacks listing them.
+  it("lists nothing of a guard that says no fields, and every other key of a guard the registry lacks", () => {
+    const form = [field('use', 'choice'), field('text', 'long_text')]
+
+    expect(alsoStored({ use: 'echo', text: 'Hi', tone: 'calm' }, form, models, 'guard')!.node).toEqual([])
+    expect(paths(alsoStored({ use: 'gone', pattern: '/a/' }, form, models, 'guard')!.node)).toEqual(['pattern'])
   })
 })

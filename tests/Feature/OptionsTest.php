@@ -211,6 +211,21 @@ class OptionsTest extends TestCase
         $this->assertSame($stamp(), $stamp());
     }
 
+    // Fails without: the row's temperature in 'models' => array_map(fn (CatalogModel $row) => [...], $models), (Options::stamp)
+    public function test_the_stamp_moves_with_a_models_temperature_alone_and_a_row_with_none_keeps_its_stamp()
+    {
+        $this->travelTo('2026-12-20 10:00:00');
+        $stamp = fn () => tap($this->app->make(Options::class)->stamp(), fn () => $this->app->forgetScopedInstances());
+        $model = CatalogModel::create(['model' => 'gpt-x', 'provider' => 'openai', 'added' => true, 'via' => 'code']);
+        $none = $stamp();
+
+        $model->update(['temperature' => 1.5]);
+        $this->assertNotSame($none, $stamp());
+
+        $model->update(['temperature' => null]);
+        $this->assertSame($none, $stamp());
+    }
+
     // Fails without: if (Cache::get($key) === true) { return true; } (RememberedTables::there)
     public function test_plexus_options_seen_once_is_not_asked_for_again_until_the_cache_forgets_it()
     {

@@ -4,8 +4,12 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use NeuroMomentum\Plexus\Agents\ProviderKeys;
+use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
+use NeuroMomentum\Plexus\Engine\ModelSettings;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Knowledge\LibraryBase;
 use NeuroMomentum\Plexus\Nodes\Node;
@@ -20,7 +24,7 @@ use NeuroMomentum\Plexus\Triggers\RecordSource;
  */
 class RegistryController
 {
-    public function __invoke(Registry $registry, Container $container): JsonResponse
+    public function __invoke(Request $request, Registry $registry, Container $container, ProviderKeys $keys): JsonResponse
     {
         // Read once for the skills and for the tools they bring.
         $library = new Library;
@@ -62,7 +66,39 @@ class RegistryController
 
                 return ['name' => $name, 'holds' => RecordSource::typedAll(array_keys($holds), $holds)];
             }, $registry->events()),
+            'guard_details' => self::guardDetails($registry),
+            'providers' => $keys->providers(),
+            'model_details' => self::modelDetails($catalog),
+            'model_settings' => ModelSettings::listed(),
+            'can' => ['configure' => Abilities::allows($request, 'configurePlexus')],
         ]);
+    }
+
+    /** @return list<array{name: string, requires: list<string>, fields: list<array<string, mixed>>, validates: bool}> each guard by name */
+    private static function guardDetails(Registry $registry): array
+    {
+        return array_map(fn (string $name) => [
+            'name' => $name,
+            'requires' => $registry->guardRequires($name),
+            'fields' => $registry->guardFields($name),
+            'validates' => $registry->guardValidates($name),
+        ], $registry->guards());
+    }
+
+    /**
+     * Every model of the catalog, turned off ones too.
+     *
+     * @return list<array{model: string, provider: ?string, temperature: ?float, by_sdk: bool, off: bool}>
+     */
+    private static function modelDetails(ModelCatalog $catalog): array
+    {
+        return array_map(fn (array $model) => [
+            'model' => $model['model'],
+            'provider' => $model['provider'],
+            'temperature' => $model['temperature'],
+            'by_sdk' => $model['temperature_by_sdk'],
+            'off' => $model['off'],
+        ], $catalog->all());
     }
 
     /**

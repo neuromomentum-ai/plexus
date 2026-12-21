@@ -23,6 +23,16 @@ return [
     // options.reasoning.effort; a model of any other provider has no choice.
     'efforts' => [],
 
+    // Model id => the highest temperature the model takes, or null for none: a node's form offers "Temperature" for a
+    // model named here or in Settings, and a call sends it. Settings' own value counts first. A model of Anthropic is
+    // not named here: the SDK says which of them take one.
+    'temperatures' => [],
+
+    // A setting of a model beyond its effort and its temperature, drawn under the model's choice for the models named:
+    // key => ['label', 'kind' (number with 'min' and 'max', choice with 'options', toggle, text), 'help', 'path' (the
+    // keys under the node's options it is stored at, as ['text', 'verbosity']), 'models' => [...]].
+    'model_settings' => [],
+
     // Days to keep runs (with their steps), evaluations (with their results), messages and empty threads; null keeps
     // everything. Read by plexus:prune.
     'retention_days' => 90,

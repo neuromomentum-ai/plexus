@@ -1,18 +1,35 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
 import { failureOf, patch, post } from '../api'
-import { addBody, changeBody, modelForm, modelPath, outcomeOf, PRICE_KEYS, problemLines, SETTINGS, type ModelForm, type Outcome } from '../settings/page'
+import {
+  addBody,
+  changeBody,
+  highestOf,
+  highestText,
+  modelForm,
+  modelPath,
+  outcomeOf,
+  PRICE_KEYS,
+  problemLines,
+  sdkWords,
+  SETTINGS,
+  takenAway,
+  temperatureRule,
+  type ModelForm,
+  type Outcome,
+} from '../settings/page'
 import type { CatalogEntry, ProviderStatus } from '../types'
-import { borderOf } from './fields/style'
+import { borderOf, errorClass, shortClass } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
 
 /**
- * The dialog of a model of the catalog: "Add a model", or the fields of a given model to change, and whether it is
- * turned off. It sends the stamp the page read. The server's problems are listed above the buttons. While the request
- * is in flight the dialog cannot be closed. A save closes it and the page reads again.
+ * The dialog of a model of the catalog: "Add a model", or a model's fields to change, whether it is turned off and its
+ * highest temperature. It sends the stamp the page read. The server's problems are listed above the buttons, a
+ * temperature's under its field. It stays open while a request is in flight. A save closes it; the page reads again.
  */
 const props = defineProps<{ providers: ProviderStatus[]; stamp: string }>()
-const emit = defineEmits<{ saved: [words: string]; stale: [sentence: string] }>()
+/** `saved` says what was done, the model's id and its provider. */
+const emit = defineEmits<{ saved: [words: string, model: string, provider: string]; stale: [sentence: string] }>()
 
 const ids = useId()
 const modal = useModal()
@@ -32,8 +49,26 @@ const choices = computed(() => {
     : [{ value: form.value.provider, label: form.value.provider === '' ? SETTINGS.unknownProvider : form.value.provider }, ...named]
 })
 
-const lines = computed(() => (outcome.value === null ? [] : problemLines(outcome.value.fields)))
-const said = computed(() => (outcome.value === null ? [] : lines.value.length > 0 ? lines.value : outcome.value.alert === null ? [] : [outcome.value.alert]))
+// The highest temperature is drawn where the SDK does not decide it; where it does, its place says what the SDK sends.
+const rule = computed(() => temperatureRule(editing.value, form.value))
+const temperatureDrawn = computed(() => !rule.value.decides)
+// A number set here that the save takes away while the SDK decides, said under the SDK's sentence.
+const goes = computed(() => {
+  const number = takenAway(editing.value, form.value)
+
+  return number === null ? null : SETTINGS.takenAway(highestText({ temperature: number }))
+})
+const temperatureBad = computed(() => temperatureDrawn.value && highestOf(form.value.temperature) === undefined)
+// The server's refusals of the temperature are said under the field while it is drawn, else among those of no field.
+const temperatureRefused = computed(() => (temperatureDrawn.value ? (outcome.value?.fields.temperature ?? []) : []))
+const temperatureFaults = computed(() => (temperatureRefused.value.length > 0 ? temperatureRefused.value : temperatureBad.value ? [SETTINGS.temperatureHelp] : []))
+
+const lines = computed(() =>
+  outcome.value === null ? [] : problemLines(Object.fromEntries(Object.entries(outcome.value.fields).filter(([field]) => field !== 'temperature' || !temperatureDrawn.value))),
+)
+const said = computed(() =>
+  outcome.value === null ? [] : lines.value.length > 0 ? lines.value : outcome.value.alert === null || temperatureRefused.value.length > 0 ? [] : [outcome.value.alert],
+)
 const invalid = (field: string) => (outcome.value?.fields[field] !== undefined ? 'true' : undefined)
 
 async function open(model: CatalogEntry | null = null): Promise<void> {
@@ -58,6 +93,12 @@ async function submit(): Promise<void> {
     return
   }
 
+  if (temperatureBad.value) {
+    temperatureBox()?.focus()
+
+    return
+  }
+
   busy.value = true
   const model = editing.value
   let result: Outcome
@@ -76,7 +117,7 @@ async function submit(): Promise<void> {
 
   if (result.saved) {
     modal.close()
-    emit('saved', model === null ? SETTINGS.modelAdded(form.value.model.trim()) : SETTINGS.modelSaved(model.model))
+    emit('saved', model === null ? SETTINGS.modelAdded(form.value.model.trim()) : SETTINGS.modelSaved(model.model), model === null ? form.value.model.trim() : model.model, form.value.provider)
 
     return
   }
@@ -92,13 +133,18 @@ async function submit(): Promise<void> {
   }
 
   await nextTick()
-  alertBox.value?.focus()
+  // A refusal said only under the temperature's field takes the focus there.
+  const refusal = alertBox.value ?? temperatureBox()
+  refusal?.focus()
 }
+
+const temperatureBox = (): HTMLElement | null => document.getElementById(`${ids}-temperature`)
 
 defineExpose({ open })
 
 const labelClass = 'font-semibold'
-const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'
+const inputOf = (width: string): string => `box-border h-9 ${width} min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink`
+const inputClass = inputOf('w-full')
 const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
   key === 'input' ? SETTINGS.input : key === 'output' ? SETTINGS.output : key === 'cache_read' ? SETTINGS.cacheRead : SETTINGS.cacheWrite
 </script>
@@ -177,6 +223,33 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
         </div>
         <p :id="`${ids}-prices-help`" class="m-0 text-muted">{{ SETTINGS.pricesHelp }}</p>
       </fieldset>
+
+      <div v-if="temperatureDrawn" class="flex min-w-0 flex-col gap-1">
+        <label :for="`${ids}-temperature`" :class="labelClass">{{ SETTINGS.highestTemperature }}</label>
+        <input
+          :id="`${ids}-temperature`"
+          v-model="form.temperature"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          :aria-invalid="temperatureFaults.length > 0 ? 'true' : undefined"
+          :aria-describedby="`${ids}-temperature-help`"
+          :class="[inputOf(shortClass), borderOf(temperatureFaults.length > 0)]"
+          @input="typed('temperature')"
+        />
+        <p v-if="temperatureFaults.length === 0" :id="`${ids}-temperature-help`" class="m-0 text-muted">{{ SETTINGS.temperatureHelp }}</p>
+        <!-- The help said as the fault of a text that is no number from 0 to 2, or the server's refusal in its place. -->
+        <div v-else :id="`${ids}-temperature-help`" class="flex min-w-0 flex-col gap-1">
+          <p v-for="(line, at) in temperatureFaults" :key="at" :class="errorClass">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
+          </p>
+        </div>
+      </div>
+      <div v-else class="flex min-w-0 flex-col gap-1">
+        <p class="m-0 text-muted">{{ sdkWords(rule) }}</p>
+        <p v-if="goes !== null" class="m-0 text-muted">{{ goes }}</p>
+      </div>
 
       <label class="flex min-h-7 cursor-pointer items-start gap-2">
         <input v-model="form.default" type="checkbox" class="m-0 mt-0.5 size-4 flex-none cursor-pointer accent-ink" @change="typed('default')" />

@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import type { GraphEdge, GraphNode } from '../types'
+import type { Field, GraphEdge, GraphNode } from '../types'
 import type { Graph } from './edit'
-import { connected, disconnected, idProblem, isId, layoutToSave, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withoutConnections, withoutNode, withoutNodes } from './shapeEdit'
+import { connected, disconnected, idProblem, isId, layoutToSave, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withPortsMoved, withoutConnections, withoutNode, withoutNodes } from './shapeEdit'
 
 function node(id: string, type = 'agent', config: Record<string, unknown> = {}): GraphNode {
   return { id, type, known: true, trigger: false, calls_model: true, ports: ['out'], config }
 }
 
 const edge = (from: string, port: string, to: string): GraphEdge => ({ from, port, to })
+
+const noForm = (): Field[] => []
+
+// The judge's form names `feedback_for` as a node; no other type has a form here.
+const judgeForm = (type: string): Field[] => (type === 'judge' ? [{ key: 'feedback_for', label: 'Feedback for', kind: 'node' }] : [])
 
 function frozen<T>(value: T): T {
   if (typeof value === 'object' && value !== null) {
@@ -132,7 +137,7 @@ describe('withoutNodes', () => {
 describe('renamed', () => {
   it('changes the node id and the ends of its connections, and no setting where none reads it', () => {
     const given = graph()
-    const { graph: next, changed } = renamed(given, 'b', 'x')
+    const { graph: next, changed } = renamed(given, 'b', 'x', noForm)
 
     expect(changed).toBe(0)
     expect(next.nodes.map((one) => one.id)).toEqual(['a', 'x', 'c'])
@@ -144,15 +149,15 @@ describe('renamed', () => {
   it('answers the same object for an id the graph lacks', () => {
     const given = graph()
 
-    expect(renamed(given, 'zzz', 'x').graph).toBe(given)
+    expect(renamed(given, 'zzz', 'x', noForm).graph).toBe(given)
   })
 
   it('does not look at the new id: the check is idProblem', () => {
-    expect(renamed(graph(), 'b', 'a b').graph.nodes[1]!.id).toBe('a b')
+    expect(renamed(graph(), 'b', 'a b', noForm).graph.nodes[1]!.id).toBe('a b')
   })
 
   it('rewrites the settings of every node that reads it, its own among them, and counts them', () => {
-    // Fails without: each node's config given through reread() in renamed().
+    // Fails without: each node's config given through reread() with its type's form in renamed().
     const given = frozen({
       nodes: [
         node('sort', 'agent', { prompt: 'Again: {{ feedback.sort.reason }}' }),
@@ -163,7 +168,7 @@ describe('renamed', () => {
       ],
       edges: [],
     })
-    const { graph: next, changed } = renamed(given, 'sort', 'rank')
+    const { graph: next, changed } = renamed(given, 'sort', 'rank', judgeForm)
 
     expect(changed).toBe(5)
     expect(next.nodes.map((one) => one.config)).toEqual([
@@ -184,7 +189,7 @@ describe('renamed', () => {
       nodes: [node('sort'), { ...reader, reads: ['nodes.sort.text', 'nodes.sort.structured.kept'], states: { 'nodes.sort.text': 'known' as const, 'nodes.sort.structured.kept': 'unsaid' as const } }],
       edges: [],
     })
-    const moved = renamed(given, 'sort', 'rank').graph.nodes[1]!
+    const moved = renamed(given, 'sort', 'rank', noForm).graph.nodes[1]!
 
     expect(moved.reads).toEqual(['nodes.rank.text', 'nodes.sort.structured.kept'])
     expect(moved.states).toEqual({ 'nodes.rank.text': 'known', 'nodes.sort.structured.kept': 'unsaid' })
@@ -293,6 +298,38 @@ describe('withConfig', () => {
   })
 })
 
+describe('withPortsMoved', () => {
+  const sorting = (): Graph =>
+    frozen({
+      nodes: [node('a', 'trigger.chat'), node('sort', 'classify'), node('x', 'output'), node('y', 'output'), node('z', 'output')],
+      edges: [edge('a', 'out', 'sort'), edge('sort', 'en', 'x'), edge('sort', 'lt', 'y'), edge('sort', 'old', 'z')],
+    })
+
+  // Fails without: every move read against the edges as they stood, so a swap swaps and does not merge.
+  it("moves the node's edges by one mapping, a swap swapping", () => {
+    expect(withPortsMoved(sorting(), 'sort', [{ from: 'en', to: 'lt' }, { from: 'lt', to: 'en' }]).edges).toEqual([edge('a', 'out', 'sort'), edge('sort', 'lt', 'x'), edge('sort', 'en', 'y'), edge('sort', 'old', 'z')])
+  })
+
+  // Fails without: a move onto a port that an edge which stays leaves by dropped, its edge left where it is.
+  it('drops a move onto a port an edge that stays already leaves by', () => {
+    expect(withPortsMoved(sorting(), 'sort', [{ from: 'en', to: 'old' }]).edges).toEqual(sorting().edges)
+  })
+
+  // Fails without: `edge.from === id` where the edges are moved, so another node's edge by the same port stays.
+  it('moves no edge of another node that leaves by the same port', () => {
+    const given = frozen({ nodes: sorting().nodes, edges: [...sorting().edges, edge('x', 'en', 'y')] })
+
+    expect(withPortsMoved(given, 'sort', [{ from: 'en', to: 'de' }]).edges).toEqual([edge('a', 'out', 'sort'), edge('sort', 'de', 'x'), edge('sort', 'lt', 'y'), edge('sort', 'old', 'z'), edge('x', 'en', 'y')])
+  })
+
+  // Fails without: `edge.from === id` where the node's ports are read, so an edge arriving by that port is no port of it.
+  it('answers the very graph for a port of the node that only an edge arriving at it is on', () => {
+    const given = frozen({ nodes: sorting().nodes, edges: [...sorting().edges, edge('x', 'in', 'sort')] })
+
+    expect(withPortsMoved(given, 'sort', [{ from: 'in', to: 'de' }])).toBe(given)
+  })
+})
+
 describe('withNodes', () => {
   it('adds the nodes and then the edges last, in order, keeping those before', () => {
     // Fails without: the two spreads of withNodes().
@@ -358,7 +395,7 @@ describe('sameGraph', () => {
     expect(sameGraph(given, { ...given, nodes: [given.nodes[0]!, { ...given.nodes[1]!, type: 'judge' }, given.nodes[2]!] })).toBe(false)
     expect(sameGraph(given, withoutNode(given, 'c'))).toBe(false)
     expect(sameGraph(given, withNode(given, 'agent', 'd'))).toBe(false)
-    expect(sameGraph(given, renamed(given, 'b', 'x').graph)).toBe(false)
+    expect(sameGraph(given, renamed(given, 'b', 'x', noForm).graph)).toBe(false)
   })
 
   it('tells a connection more, less or elsewhere', () => {

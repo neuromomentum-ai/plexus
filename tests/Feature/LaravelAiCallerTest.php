@@ -186,6 +186,18 @@ class LaravelAiCallerTest extends TestCase
         FlowAgent::assertPrompted(fn (AgentPrompt $prompt) => $prompt->timeout === 7);
     }
 
+    // Fails without: FlowAgent::temperature() answering the spec's temperature
+    public function test_a_models_temperature_reaches_the_sdk()
+    {
+        FlowAgent::fake(['ok', 'ok']);
+
+        $this->caller()->call($this->spec(['prompt' => 'warm', 'temperature' => 0.2]));
+        $this->caller()->call($this->spec(['prompt' => 'plain']));
+
+        FlowAgent::assertPrompted(fn (AgentPrompt $prompt) => $prompt->prompt === 'warm' && TextGenerationOptions::forAgent($prompt->agent)->temperature === 0.2);
+        FlowAgent::assertPrompted(fn (AgentPrompt $prompt) => $prompt->prompt === 'plain' && TextGenerationOptions::forAgent($prompt->agent)->temperature === null);
+    }
+
     public function test_a_called_tool_is_reported_with_its_name_and_arguments()
     {
         $this->app->make(Registry::class)->tool('lookup', LookupTool::class);

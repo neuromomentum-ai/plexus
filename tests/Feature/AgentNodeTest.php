@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
@@ -128,6 +129,55 @@ class AgentNodeTest extends TestCase
         $this->assertSame(300, $spec->maxTokens);
         $this->assertSame(4, $spec->maxSteps);
         $this->assertSame(['effort' => 'low'], $spec->options);
+    }
+
+    // Fails without: temperature: $this->temperature($config) (AgentNode::run)
+    public function test_the_spec_carries_the_temperature_the_model_takes()
+    {
+        config(['plexus.temperatures' => ['gpt-5.2' => 1]]);
+        $fake = $this->fake($this->answer());
+
+        $this->node()->run(['instructions' => 'x', 'model' => 'gpt-5.2', 'temperature' => 0.7], $this->context());
+
+        $this->assertSame(0.7, $fake->specs[0]->temperature);
+    }
+
+    // Fails without: the node handing on the answer of CallsTheModel::temperature, not its stored number
+    public function test_a_temperature_the_model_does_not_take_is_not_carried_and_the_run_goes_on()
+    {
+        $fake = $this->fake($this->answer());
+
+        $outcome = $this->node()->run(['instructions' => 'x', 'model' => 'claude-opus-5-5', 'temperature' => 0.7], $this->context());
+
+        $this->assertSame('out', $outcome->port);
+        $this->assertNull($fake->specs[0]->temperature);
+    }
+
+    // Fails without: options: $config['options'] ?? null handed to the catalog (CallsTheModel::temperature)
+    public function test_a_temperature_is_not_carried_to_a_model_of_the_sdk_set_to_think_and_the_run_goes_on()
+    {
+        $fake = $this->fake($this->answer());
+
+        $outcome = $this->node()->run([
+            'instructions' => 'x',
+            'model' => 'claude-haiku-4-5',
+            'temperature' => 0.7,
+            'options' => ['thinking' => ['type' => 'enabled', 'budget_tokens' => 2048]],
+        ], $this->context());
+
+        $this->assertSame('out', $outcome->port);
+        $this->assertNull($fake->specs[0]->temperature);
+    }
+
+    // Fails without: ModelCatalog::highest() answering a model turned off as any other
+    public function test_a_model_turned_off_still_gets_its_temperature()
+    {
+        CatalogModel::create(['model' => 'gpt-5.2', 'provider' => 'openai', 'temperature' => 1.2, 'added' => true, 'off' => true, 'via' => 'dashboard']);
+        $fake = $this->fake($this->answer());
+
+        $this->node()->run(['instructions' => 'x', 'model' => 'gpt-5.2', 'temperature' => 1.1], $this->context());
+
+        $this->assertSame(1.1, $fake->specs[0]->temperature);
     }
 
     /** A copy of the library and a version's own base of the same documents are told to a model alike, and the run reads no table of the library. */

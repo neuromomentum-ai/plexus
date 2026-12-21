@@ -1,0 +1,17 @@
+[
+  { "model": "claude-3-opus", "provider": null, "decides": true, "highest": 1 },
+  { "model": "claude-3-5-sonnet-20241022", "provider": null, "decides": true, "highest": 1 },
+  { "model": "claude-opus-4", "provider": "anthropic", "decides": true, "highest": 1 },
+  { "model": "claude-sonnet-4-5", "provider": null, "decides": true, "highest": 1 },
+  { "model": "claude-haiku-4-6", "provider": null, "decides": true, "highest": 1 },
+  { "model": "claude-opus-4-7", "provider": "anthropic", "decides": true, "highest": null },
+  { "model": "claude-opus-4-20250514", "provider": null, "decides": true, "highest": 1 },
+  { "model": "claude-opus-5", "provider": null, "decides": true, "highest": null },
+  { "model": "claude-sonnet-4-5-20250929", "provider": null, "decides": true, "highest": 1 },
+  { "model": "claude-house", "provider": null, "decides": true, "highest": null },
+  { "model": "claude-house", "provider": "anthropic", "decides": true, "highest": null },
+  { "model": "claude-house", "provider": "openai", "decides": false, "highest": null },
+  { "model": "gpt-5.2", "provider": "anthropic", "decides": true, "highest": null },
+  { "model": "gpt-5.2", "provider": "openai", "decides": false, "highest": null },
+  { "model": "house-model", "provider": null, "decides": false, "highest": null }
+]

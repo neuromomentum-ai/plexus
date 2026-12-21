@@ -64,14 +64,14 @@ class JudgeNode extends Node
         return [...$problems, ...$this->modelProblems($config)];
     }
 
-    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>}> */
+    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>, types?: list<string>, none?: string}> */
     public function form(): array
     {
         return [
             ['key' => 'rubric', 'label' => 'Rubric', 'kind' => 'long_text', 'help' => 'The judge\'s instructions, to which the documents of the knowledge are appended. Required.'],
             ['key' => 'subject', 'label' => 'Subject', 'kind' => 'long_text', 'help' => 'The reply to check, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_SUBJECT],
             ['key' => 'retries', 'label' => 'Retries', 'kind' => 'number', 'help' => 'How many failures go to the fail port before exhausted, from 0 to 5; 1 when left empty.'],
-            ['key' => 'feedback_for', 'label' => 'Feedback for the agent', 'kind' => 'text', 'help' => 'The id of an agent node that gets the reason of a failure as feedback on its next call.'],
+            ['key' => 'feedback_for', 'label' => 'Feedback for the agent', 'kind' => 'node', 'types' => ['agent'], 'none' => 'Nobody', 'help' => 'The agent that gets the reason of a failure as feedback on its next call.'],
             ...ModelFields::form(),
             ['key' => 'knowledge', 'label' => 'Knowledge', 'kind' => 'names', 'help' => 'Knowledge bases whose documents go after the rubric, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library\'s others. A base of the library is copied into the version when it is saved, and left out again when no node names it.', 'options' => 'knowledge'],
         ];
@@ -110,6 +110,7 @@ class JudgeNode extends Node
             maxSteps: 1,
             options: $config['options'] ?? [],
             timeout: $this->timeout($config, $context),
+            temperature: $this->temperature($config),
         );
 
         $result = $this->callModel($spec);

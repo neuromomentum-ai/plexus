@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Nodes;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\AgentSpec;
 use NeuroMomentum\Plexus\Agents\FlowAgent;
+use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Support\Options;
@@ -154,6 +155,17 @@ trait CallsTheModel
         $left = max(1, (int) floor($context->deadline - microtime(true)));
 
         return $own === null ? $left : min($own, $left);
+    }
+
+    /** The temperature the call sends, or none; the catalog is asked only where a number is stored. */
+    private function temperature(array $config): ?float
+    {
+        $stored = $config['temperature'] ?? null;
+        if (! is_int($stored) && ! is_float($stored)) {
+            return null;
+        }
+
+        return app(ModelCatalog::class)->sent($stored, is_string($config['model'] ?? null) ? $config['model'] : null, $config['options'] ?? null);
     }
 
     /** @throws AgentFailed when what the call would send is over the cap, or when the call ended in an error */

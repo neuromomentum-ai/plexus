@@ -42,10 +42,8 @@ class GuardNode extends Node
         if (! $this->registry->hasGuard($use)) {
             return [...$problems, "no guard is registered as \"{$use}\""];
         }
-        foreach ($this->registry->guardRequires($use) as $option) {
-            if (! array_key_exists($option, $config)) {
-                $problems[] = "the {$use} guard needs the option {$option}";
-            }
+        foreach ($this->registry->guardMissing($use, $config) as $option) {
+            $problems[] = "the {$use} guard needs the option {$option}";
         }
 
         return $problems;
@@ -55,7 +53,7 @@ class GuardNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'use', 'label' => 'Guard', 'kind' => 'choice', 'help' => 'The name of a registered guard; the guard\'s own options, a fallback or a pattern, are set under "Other settings". Required.', 'options' => 'guards'],
+            ['key' => 'use', 'label' => 'Guard', 'kind' => 'choice', 'help' => 'The name of a registered guard. Required.', 'options' => 'guards'],
             ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The text to guard, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_TEXT],
         ];
     }

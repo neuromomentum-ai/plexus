@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { Field, GraphNode } from '../types'
 import { fieldWas, graphToSend, otherSettings, sameConfig, useEditedGraph, withSetting, withoutAt, type Graph } from './edit'
 
+const noForm = (): Field[] => []
+
 function node(id: string, config: Record<string, unknown> = {}, type = 'agent'): GraphNode {
   return { id, type, known: true, trigger: false, calls_model: true, ports: ['out'], config, problems: ['not for the server'] }
 }
@@ -228,7 +230,7 @@ describe('useEditedGraph', () => {
   function setUp(first: Graph | null = stored()) {
     const read = shallowRef<Graph | null>(first)
 
-    return { read, edit: useEditedGraph(() => read.value) }
+    return { read, edit: useEditedGraph(() => read.value, noForm) }
   }
 
   it('is the stored graph itself until something is changed', () => {
@@ -328,7 +330,7 @@ describe('useEditedGraph, the shape of the graph', () => {
   function setUp(first: Graph | null = stored()) {
     const read = shallowRef<Graph | null>(first)
 
-    return { read, edit: useEditedGraph(() => read.value) }
+    return { read, edit: useEditedGraph(() => read.value, noForm) }
   }
 
   const ids = (graph: Graph | null) => graph!.nodes.map((one) => one.id)
@@ -627,7 +629,7 @@ describe('useEditedGraph, insert and disconnectAll', () => {
   function setUp() {
     const read = shallowRef<Graph | null>(stored())
 
-    return { read, edit: useEditedGraph(() => read.value) }
+    return { read, edit: useEditedGraph(() => read.value, noForm) }
   }
 
   it('inserts nodes and edges last, each new node an added one', () => {
@@ -673,7 +675,7 @@ describe('useEditedGraph, insert and disconnectAll', () => {
       nodes: [...stored().nodes, node('d'), node('e')],
       edges: [...stored().edges, { from: 'd', port: 'out', to: 'e' }],
     })
-    const several = useEditedGraph(() => read.value)
+    const several = useEditedGraph(() => read.value, noForm)
     const made: (Graph | null)[] = []
     watch(several.graph, (now) => made.push(now), { flush: 'sync' })
 
@@ -750,7 +752,7 @@ describe('useEditedGraph, swaps and awkward ids', () => {
   function setUp(first: Graph = stored()) {
     const read = shallowRef<Graph | null>(first)
 
-    return { read, edit: useEditedGraph(() => read.value) }
+    return { read, edit: useEditedGraph(() => read.value, noForm) }
   }
 
   it('swaps two ids through a third name: each node keeps its origin, both are named, and swapping back is the stored graph itself', () => {
@@ -808,7 +810,7 @@ describe('snapshot and restore', () => {
   function setUp() {
     const read = shallowRef<Graph | null>(stored())
 
-    return { read, edit: useEditedGraph(() => read.value) }
+    return { read, edit: useEditedGraph(() => read.value, noForm) }
   }
 
   it('is null while nothing is edited', () => {

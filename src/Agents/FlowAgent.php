@@ -270,4 +270,9 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
     {
         return $this->spec->maxSteps;
     }
+
+    public function temperature(): ?float
+    {
+        return $this->spec->temperature;
+    }
 }

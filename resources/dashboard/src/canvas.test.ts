@@ -8,12 +8,14 @@ import {
   firstSelected,
   graphSentence,
   markInvalid,
+  modelCard,
   nextNumber,
   noteAfterSave,
   opensAsList,
   formUnread,
   readsRegistry,
   panelFoot,
+  panelHolder,
   refusalShown,
   saveReason,
   settingRows,
@@ -23,7 +25,7 @@ import {
   waitsHint,
   withProblems,
 } from './canvas'
-import type { GraphEdge, GraphNode } from './types'
+import type { Field, GraphEdge, GraphNode } from './types'
 
 const node = (id: string, more: Partial<GraphNode> = {}): GraphNode => ({
   id,
@@ -164,7 +166,7 @@ describe('shownVersion', () => {
 
 describe('settingRows', () => {
   it('shows a short string, a number and a bool as text, in the order stored', () => {
-    expect(settingRows({ text: 'Hello.', max: 900, strict: false })).toEqual([
+    expect(settingRows({ text: 'Hello.', max: 900, strict: false }, [])).toEqual([
       { key: 'text', as: 'text', text: 'Hello.', value: 'Hello.' },
       { key: 'max', as: 'text', text: '900', value: 900 },
       { key: 'strict', as: 'text', text: 'false', value: false },
@@ -174,15 +176,115 @@ describe('settingRows', () => {
   it('reads a string longer than 200 characters in a block of its own', () => {
     const long = 'x'.repeat(201)
 
-    expect(settingRows({ a: 'x'.repeat(200), b: long }).map((row) => row.as)).toEqual(['text', 'long'])
+    expect(settingRows({ a: 'x'.repeat(200), b: long }, []).map((row) => row.as)).toEqual(['text', 'long'])
   })
 
   it('shows an empty string as two quotes, so it is not a blank line', () => {
-    expect(settingRows({ voice: '' })).toEqual([{ key: 'voice', as: 'empty', text: '""', value: '' }])
+    expect(settingRows({ voice: '' }, [])).toEqual([{ key: 'voice', as: 'empty', text: '""', value: '' }])
   })
 
   it('shows anything else as JSON', () => {
-    expect(settingRows({ cases: [{ port: 'a' }], none: null }).map((row) => row.as)).toEqual(['json', 'json'])
+    expect(settingRows({ cases: [{ port: 'a' }], none: null }, []).map((row) => row.as)).toEqual(['json', 'json'])
+  })
+
+  const FORM: Field[] = [
+    { key: 'phrases', label: 'Phrases', kind: 'list' },
+    { key: 'reply', label: 'Reply', kind: 'group', fields: [{ key: 'text', label: 'Text', kind: 'text' }, { key: 'tags', label: 'Tags', kind: 'list' }] },
+    { key: 'steps', label: 'Steps', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'text' }, { key: 'most', label: 'Most', kind: 'number' }] },
+  ]
+
+  // Fails without: a list of texts read by its field as its lines, an empty one too.
+  it('reads a list by its field as its lines', () => {
+    expect(settingRows({ phrases: ['refund', 'chargeback'] }, FORM)).toEqual([{ key: 'phrases', as: 'lines', text: '', value: ['refund', 'chargeback'], lines: ['refund', 'chargeback'] }])
+    expect(settingRows({ phrases: [] }, FORM)[0]).toMatchObject({ as: 'lines', lines: [] })
+  })
+
+  /** A word of a field the group names, said as text. */
+  const word = (label: string, text: string) => ({ label, named: true, as: 'text', text })
+
+  // Fails without: a group and rows read by their fields' labels, an item each, every field in the order of the fields.
+  it('reads a group and rows by the labels of their fields', () => {
+    expect(settingRows({ reply: { tags: ['a', 'b'], text: 'Hi.' } }, FORM)[0]).toMatchObject({ as: 'words', items: [{ words: [word('Text', 'Hi.'), word('Tags', 'a\nb')] }] })
+    expect(settingRows({ steps: [{ to: 'a' }, { to: 'b', most: 2 }] }, FORM)[0]).toMatchObject({
+      as: 'words',
+      items: [{ words: [word('To', 'a'), word('Most', 'Not set')] }, { words: [word('To', 'b'), word('Most', '2')] }],
+    })
+  })
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    // Fails without: rows with no items read as words, which the panel says as an empty list.
+    ['rows with no items', { steps: [] }, { as: 'words', items: [] }],
+    // Fails without: an empty group drawing its fields as not set.
+    ['an empty group', { reply: {} }, { as: 'words', items: [{ words: [word('Text', 'Not set'), word('Tags', 'Not set')] }] }],
+    // Fails without: an empty list inside a group said as an empty list.
+    ['an empty list in a group', { reply: { tags: [] } }, { as: 'words', items: [{ words: [word('Text', 'Not set'), word('Tags', 'An empty list.')] }] }],
+    // Fails without: a key no field names drawn as its own row, never the group as JSON.
+    ['a key no field names', { reply: { text: 'Hi.', extra: 1 } }, { as: 'words', items: [{ words: [word('Text', 'Hi.'), word('Tags', 'Not set'), { label: 'extra', named: false, as: 'text', text: '1' }] }] }],
+    // Fails without: a value of no words shown as stored in its own row.
+    ['a value of no words', { reply: { text: { a: 1 } } }, { as: 'words', items: [{ words: [{ label: 'Text', as: 'json', value: { a: 1 } }, word('Tags', 'Not set')] }] }],
+    // Fails without: an item that is no object shown as stored on its own, the others as words.
+    ['an item that is no object', { steps: [{ to: 'a' }, []] }, { as: 'words', items: [{ words: [word('To', 'a'), word('Most', 'Not set')] }, { words: null, value: [] }] }],
+  ])('reads %s by its fields', (_, config, read) => {
+    expect(settingRows(config, FORM)[0]).toMatchObject(read as object)
+  })
+
+  // Fails without: what is not of its field's shape read as stored: a group that is no object, rows that are no list, a list that holds no text, a key the form does not name.
+  it.each<[Record<string, unknown>]>([[{ reply: [] }], [{ steps: { to: 'a' } }], [{ phrases: ['a', 2] }], [{ other: ['a'] }]])('reads %j as JSON', (config) => {
+    expect(settingRows(config, FORM)[0]!.as).toBe('json')
+  })
+
+  const MODEL_FORM: Field[] = [{ key: 'model', label: 'Model', kind: 'choice', options: 'models' }]
+  const MODELS = {
+    model_efforts: [{ model: 'gpt-5.2', provider: 'openai', path: ['reasoning', 'effort'], values: ['low', 'high'] }],
+    model_settings: [{ key: 'verbosity', label: 'Verbosity', kind: 'choice' as const, options: ['low', 'high'], path: ['text', 'verbosity'], models: ['gpt-5.2'] }, { key: 'seed', label: 'Seed', kind: 'number' as const, path: ['seed'], models: ['gpt-5.2'] }],
+  }
+
+  // Fails without: a model's options read as the words of its block: the effort and each named setting stored, then each other key by its path.
+  it("reads a model's options as the effort, the settings stored and the other keys by their path", () => {
+    const config = { model: 'gpt-5.2', temperature: 3, options: { thinking: { type: 'enabled' }, text: { verbosity: 'low', format: 'json' }, reasoning: { effort: 'high' } } }
+
+    expect(settingRows(config, MODEL_FORM, MODELS).map((row) => [row.key, row.as, row.text])).toEqual([['model', 'text', 'gpt-5.2'], ['temperature', 'text', '3'], ['options', 'words', '']])
+    expect(settingRows(config, MODEL_FORM, MODELS)[2]).toMatchObject({
+      items: [{ words: [word('Effort', 'high'), word('Verbosity', 'low'), { label: 'thinking', named: false, as: 'json', value: { type: 'enabled' } }, { label: 'text › format', named: false, as: 'text', text: 'json' }] }],
+    })
+  })
+
+  // Fails without: a temperature stored with no model chosen said beside its number with the sentence that it is not sent.
+  it('says a temperature with no model chosen is not sent, and of one sent only its number', () => {
+    const listed = { ...MODELS, model_details: [{ model: 'gpt-4o', provider: 'openai', temperature: 1, by_sdk: false, off: false }] }
+
+    expect(settingRows({ temperature: 0.7 }, MODEL_FORM, listed, 'agent')[0]).toEqual({ key: 'temperature', as: 'text', text: '0.7', value: 0.7, note: 'No model is chosen, so it is not sent.' })
+    expect(settingRows({ model: 'gpt-4o', temperature: 0.7 }, MODEL_FORM, listed, 'agent')[1]).toEqual({ key: 'temperature', as: 'text', text: '0.7', value: 0.7 })
+  })
+
+  // Fails without: the model's keys read as one card of lines in their order, the options by their labels or paths, an object as JSON on one line, a note kept.
+  it("reads the model's keys as the lines of one card, and nothing for a form with no model's block", () => {
+    const config = { instructions: 'Hi.', model: 'gpt-5.2', provider: 'openai', max_tokens: 3000, temperature: 0.7, options: { thinking: { type: 'enabled' }, reasoning: { effort: 'high' } }, knowledge: ['site'] }
+    const rows = settingRows(config, MODEL_FORM, MODELS)
+
+    expect(modelCard(rows, MODEL_FORM)).toEqual([
+      { key: 'model', text: 'gpt-5.2', json: false },
+      { key: 'provider', text: 'openai', json: false },
+      { key: 'max_tokens', text: '3000', json: false },
+      { key: 'temperature', text: '0.7', json: false },
+      { key: 'Effort', text: 'high', json: false },
+      { key: 'options › thinking', text: '{"type":"enabled"}', json: true },
+    ])
+    expect(modelCard(settingRows({ temperature: 0.7 }, MODEL_FORM, MODELS, 'agent'), MODEL_FORM)).toEqual([{ key: 'temperature', text: '0.7', json: false, note: 'No model is chosen, so it is not sent.' }])
+    expect(modelCard(settingRows(config, [], MODELS), [])).toBeNull()
+  })
+
+  // Fails without: an empty options object stored beside the model kept as a line of the card.
+  it("keeps empty options as a line of the model's card", () => {
+    expect(modelCard(settingRows({ model: 'gpt-5.2', options: {} }, MODEL_FORM, MODELS), MODEL_FORM)).toEqual([
+      { key: 'model', text: 'gpt-5.2', json: false },
+      { key: 'options', text: '{}', json: true },
+    ])
+  })
+
+  // Fails without: the options of a node with no model's field, or that are no object, read as stored.
+  it.each<[Record<string, unknown>, Field[]]>([[{ options: { a: 1 } }, []], [{ model: 'gpt-5.2', options: [1] }, MODEL_FORM]])('reads the options of %j as JSON', (config, form) => {
+    expect(settingRows(config, form, MODELS).at(-1)!.as).toBe('json')
   })
 })
 
@@ -630,5 +732,21 @@ describe('readsRegistry', () => {
     expect(readsRegistry({ can: { edit: false, change: true }, readable: true })).toBe(false)
     expect(readsRegistry({ can: { edit: false, change: false }, readable: false })).toBe(false)
     expect(readsRegistry(null)).toBe(false)
+  })
+})
+
+describe('panelHolder', () => {
+  // Fails without: the holder kept while one node's panel stays open, and made anew when the panel closes or another node is opened.
+  it('gives the same holder while a node stays open, and a new one once it closes or another opens', () => {
+    const of = panelHolder(() => ({ followed: false }))
+    const first = of('answer')
+    first.followed = true
+
+    expect(of('answer')).toBe(first)
+    expect(of('review').followed).toBe(false)
+    expect(of('answer')).not.toBe(first)
+    const again = of('answer')
+    of(null)
+    expect(of('answer')).not.toBe(again)
   })
 })

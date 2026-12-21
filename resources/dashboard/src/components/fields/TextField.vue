@@ -5,7 +5,8 @@ import Note from './Note.vue'
 import { borderOf, controlClass, labelClass } from './style'
 import { textFrom, textNote, textShown } from './values'
 
-const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string }>()
+/** `refused` draws the box in its fault state, for a sentence said under it by its holder. */
+const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string; refused?: boolean }>()
 const emit = defineEmits<{ update: [value: unknown] }>()
 
 const note = computed(() => textNote(props.value))
@@ -21,8 +22,9 @@ const described = computed(() => [props.describedBy, note.value === null ? '' : 
       type="text"
       :value="textShown(value)"
       :aria-describedby="described"
+      :aria-invalid="refused === true ? 'true' : undefined"
       autocomplete="off"
-      :class="[controlClass, borderOf(false)]"
+      :class="[controlClass, borderOf(refused === true)]"
       @input="emit('update', textFrom(($event.target as HTMLInputElement).value))"
     />
     <Note v-if="note !== null" :id="noteId" :text="note" />

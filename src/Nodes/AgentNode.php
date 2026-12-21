@@ -375,6 +375,7 @@ class AgentNode extends Node
             options: $config['options'] ?? [],
             timeout: $this->timeout($config, $context),
             skills: array_map(fn (array $skill) => array_diff_key($skill, ['tools' => true]), $loadable),
+            temperature: $this->temperature($config),
         );
 
         $result = $this->callModel($spec);

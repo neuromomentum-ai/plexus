@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -361,7 +362,7 @@ class SettingsWritingEndpointTest extends TestCase
 
     private const GPT = ['model' => 'gpt-x', 'provider' => 'openai', 'prices' => ['input' => 1, 'output' => 2]];
 
-    private const ADDED = ['provider' => 'openai', 'prices' => ['input' => 1, 'output' => 2, 'cache_read' => 0, 'cache_write' => 0], 'added' => true, 'off' => false, 'default' => false];
+    private const ADDED = ['provider' => 'openai', 'prices' => ['input' => 1, 'output' => 2, 'cache_read' => 0, 'cache_write' => 0], 'added' => true, 'off' => false, 'default' => false, 'temperature' => null];
 
     // Fails without: ($row ?? new CatalogModel(['model' => $model]))->fill([...])->save(); (SettingsWriting::stored)
     public function test_a_model_is_added_with_its_provider_and_prices_a_price_left_out_counting_as_zero()
@@ -434,7 +435,7 @@ class SettingsWritingEndpointTest extends TestCase
         $this->changeModel('claude-a', ['back' => true])->assertOk();
 
         $this->assertSame([], $this->modelRows());
-        $this->assertSameStored(['subject' => 'Model claude-a', 'before' => ['provider' => 'anthropic', 'prices' => ['input' => 2, 'output' => 6, 'cache_read' => 0.1, 'cache_write' => 1.25], 'added' => false, 'off' => false, 'default' => false], 'after' => null], array_intersect_key(collect($this->changes())->last(), array_flip(['subject', 'before', 'after'])));
+        $this->assertSameStored(['subject' => 'Model claude-a', 'before' => ['provider' => 'anthropic', 'prices' => ['input' => 2, 'output' => 6, 'cache_read' => 0.1, 'cache_write' => 1.25], 'added' => false, 'off' => false, 'default' => false, 'temperature' => null], 'after' => null], array_intersect_key(collect($this->changes())->last(), array_flip(['subject', 'before', 'after'])));
         $this->assertSame(['plexus', ['input' => 1, 'output' => 5, 'cache_read' => 0.1, 'cache_write' => 1.25]], [$this->model('claude-a')['from'], $this->model('claude-a')['prices']]);
     }
 
@@ -460,7 +461,7 @@ class SettingsWritingEndpointTest extends TestCase
 
         $this->assertNotContains('claude-a', $this->app->make(ModelCatalog::class)->choosable());
         $this->assertSame(['input' => 1.0, 'output' => 5.0, 'cache_read' => 0.1, 'cache_write' => 1.25], $this->app->make(ModelCatalog::class)->priceOf('claude-a'));
-        $this->assertSameStored([['subject' => 'Model claude-a', 'before' => null, 'after' => ['provider' => null, 'prices' => null, 'added' => false, 'off' => true, 'default' => false]]], array_map(fn ($row) => array_intersect_key($row, array_flip(['subject', 'before', 'after'])), $this->changes()));
+        $this->assertSameStored([['subject' => 'Model claude-a', 'before' => null, 'after' => ['provider' => null, 'prices' => null, 'added' => false, 'off' => true, 'default' => false, 'temperature' => null]]], array_map(fn ($row) => array_intersect_key($row, array_flip(['subject', 'before', 'after'])), $this->changes()));
 
         $this->changeModel('claude-a', ['off' => false])->assertOk();
 
@@ -679,5 +680,162 @@ class SettingsWritingEndpointTest extends TestCase
         $this->assertSame($before, [$this->modelRows(), $this->changes()]);
         $this->changeModel('claude-a', ['default' => true])->assertOk();
         $this->removeModel('gpt-x')->assertOk();
+    }
+
+    private const SDK_DECIDES = 'The SDK says whether %s takes a temperature.';
+
+    /** @return ?float the temperature stored, through the cast: PostgreSQL and MySQL give a decimal back as a string */
+    private function temperatureStored(string $model): ?float
+    {
+        return CatalogModel::query()->where('model', $model)->first()?->temperature;
+    }
+
+    // Fails without: $fill['temperature'] = $after['temperature']; (SettingsWriting::stored)
+    public function test_a_model_is_added_with_its_highest_temperature_and_the_page_reads_it()
+    {
+        $this->addModel(self::GPT + ['temperature' => 2])->assertOk();
+
+        $this->assertSame(2.0, $this->temperatureStored('gpt-x'));
+        $this->assertEquals([2, false], [$this->model('gpt-x')['temperature'], $this->model('gpt-x')['temperature_by_sdk']]);
+    }
+
+    // Fails without: if (array_key_exists('temperature', $body)) { $next['temperature'] = ...; } (SettingsWriting::changeModel)
+    public function test_a_temperature_changed_alone_is_one_change_of_the_model_and_null_sets_none()
+    {
+        config(['plexus.prices' => ['gpt-c' => ['input' => 3, 'output' => 9]]]);
+        $nothing = ['provider' => null, 'prices' => null, 'added' => false, 'off' => false, 'default' => false];
+
+        $this->changeModel('gpt-c', ['temperature' => 1.5])->assertOk();
+
+        // A row that holds only a temperature is kept.
+        $this->assertSame(1.5, $this->temperatureStored('gpt-c'));
+        $this->assertSameStored([['subject' => 'Model gpt-c', 'before' => null, 'after' => $nothing + ['temperature' => 1.5]]], array_map(fn ($row) => array_intersect_key($row, array_flip(['subject', 'before', 'after'])), $this->changes()));
+
+        $this->changeModel('gpt-c', ['temperature' => 1.5])->assertOk();
+        $this->assertCount(1, $this->changes(), 'The same number sent again is no change.');
+
+        $this->changeModel('gpt-c', ['temperature' => null])->assertOk();
+
+        // Nothing is left set here, so no row is kept.
+        $this->assertSame([], $this->modelRows());
+        $this->assertSameStored(['subject' => 'Model gpt-c', 'before' => $nothing + ['temperature' => 1.5], 'after' => null], array_intersect_key(collect($this->changes())->last(), array_flip(['subject', 'before', 'after'])));
+        $this->assertNull($this->model('gpt-c')['temperature']);
+    }
+
+    // Fails without: round((float) $temperature, 2) (SettingsWriting::temperature)
+    public function test_a_temperature_is_kept_to_two_decimals_on_every_database_and_sent_again_is_no_change()
+    {
+        config(['plexus.prices' => ['gpt-c' => ['input' => 3, 'output' => 9]]]);
+
+        $this->changeModel('gpt-c', ['temperature' => 1.234])->assertOk();
+        $this->changeModel('gpt-c', ['temperature' => 1.234])->assertOk();
+
+        $this->assertSame(1.23, $this->temperatureStored('gpt-c'));
+        $this->assertEquals(1.23, $this->model('gpt-c')['temperature']);
+        $changes = array_values(array_filter($this->changes(), fn (array $change) => $change['subject'] === 'Model gpt-c'));
+        $this->assertCount(1, $changes);
+        $this->assertSame(1.23, (float) $changes[0]['after']['temperature']);
+    }
+
+    // Fails without: the temperature in self::state($other), which the row is written back from (SettingsWriting::takeTheDefault)
+    public function test_a_model_keeps_its_temperature_when_the_default_moves_to_another()
+    {
+        $this->addModel(self::GPT + ['temperature' => 1.5, 'default' => true])->assertOk();
+
+        $this->changeModel('claude-a', ['default' => true])->assertOk();
+
+        $this->assertSame([false, 1.5], [$this->modelRows()['gpt-x']['is_default'], $this->temperatureStored('gpt-x')]);
+    }
+
+    // Fails without: $problems['temperature'] = [self::TEMPERATURE]; (SettingsWriting::modelProblems)
+    public function test_a_temperature_that_is_no_number_from_0_to_2_is_refused()
+    {
+        config(['plexus.prices' => ['gpt-c' => ['input' => 3, 'output' => 9]]]);
+
+        foreach ([2.5, -1, '1', true] as $temperature) {
+            $this->addModel(self::GPT + ['temperature' => $temperature])->assertStatus(422)
+                ->assertJsonPath('message', 'The model has problems.')
+                ->assertJsonPath('problems', ['temperature' => ['temperature must be a number from 0 to 2, or null.']]);
+            $this->changeModel('gpt-c', ['temperature' => $temperature])->assertStatus(422)
+                ->assertJsonPath('problems', ['temperature' => ['temperature must be a number from 0 to 2, or null.']]);
+        }
+
+        $this->assertSame([[], []], [$this->modelRows(), $this->changes()]);
+    }
+
+    // Fails without: $catalog->byTheSdk($model, $provider) => self::refused(self::sdkDecides($model), 'temperature'), (SettingsWriting::temperatureRefused)
+    public function test_a_temperature_is_refused_for_a_model_the_sdk_decides_by_the_provider_the_row_will_have()
+    {
+        // No provider, and an id that begins with claude-.
+        config(['plexus.prices' => ['claude-opus-5-5' => ['input' => 5, 'output' => 25]]]);
+
+        foreach (['claude-opus-5-5', 'claude-a'] as $model) {
+            $sentence = sprintf(self::SDK_DECIDES, $model);
+            $this->changeModel($model, ['temperature' => 1])->assertStatus(422)
+                ->assertJsonPath('message', $sentence)->assertJsonPath('problems', ['temperature' => [$sentence]]);
+        }
+        $sentence = sprintf(self::SDK_DECIDES, 'house-model');
+        $this->addModel(['model' => 'house-model', 'provider' => 'anthropic', 'temperature' => 1] + self::GPT)->assertStatus(422)
+            ->assertJsonPath('message', $sentence)->assertJsonPath('problems', ['temperature' => [$sentence]]);
+        $this->assertSame([[], []], [$this->modelRows(), $this->changes()]);
+
+        $this->addModel(['model' => 'claude-house', 'provider' => 'openai', 'temperature' => 1] + self::GPT)->assertOk();
+        $this->changeModel('claude-a', ['temperature' => null])->assertOk();
+        $this->assertSame(1.0, $this->temperatureStored('claude-house'));
+    }
+
+    // Fails without: (array_key_exists('temperature', $body) || array_key_exists('provider', $body)) (SettingsWriting::changeModel)
+    public function test_a_provider_changed_to_anthropic_is_refused_while_the_row_keeps_a_temperature()
+    {
+        config(['plexus.prices' => ['gpt-c' => ['input' => 3, 'output' => 9]]]);
+        $this->changeModel('gpt-c', ['temperature' => 1.5])->assertOk();
+        $before = [$this->modelRows(), $this->changes()];
+
+        $this->changeModel('gpt-c', ['provider' => 'anthropic'])->assertStatus(422)
+            ->assertJsonPath('problems', ['temperature' => [sprintf(self::SDK_DECIDES, 'gpt-c')]]);
+        $this->assertSame($before, [$this->modelRows(), $this->changes()]);
+
+        $this->changeModel('gpt-c', ['provider' => 'anthropic', 'temperature' => null])->assertOk();
+        $this->assertSame(['anthropic', null], [$this->modelRows()['gpt-c']['provider'], $this->temperatureStored('gpt-c')]);
+    }
+
+    // Fails without: the temperature in self::state($row), which a back records before it removes the row (SettingsWriting::state)
+    public function test_back_takes_the_temperature_set_here_away()
+    {
+        config(['plexus.prices' => ['gpt-c' => ['input' => 3, 'output' => 9]], 'plexus.temperatures' => ['gpt-c' => 1]]);
+        $this->changeModel('gpt-c', ['temperature' => 1.5, 'prices' => ['input' => 4]])->assertOk();
+
+        $this->changeModel('gpt-c', ['back' => true])->assertOk();
+
+        $this->assertSame([], $this->modelRows());
+        $this->assertSame(1.5, (float) collect($this->changes())->last()['before']['temperature']);
+        $this->assertEquals(1, $this->model('gpt-c')['temperature']);
+    }
+
+    // Fails without: the guard if (ModelCatalog::temperatureThere()) around the fill of the temperature (SettingsWriting::stored), and the unmigrated arm of SettingsWriting::temperatureRefused
+    public function test_before_the_temperature_migration_a_model_is_added_and_changed_and_a_temperature_is_refused()
+    {
+        $migration = require __DIR__.'/../../../database/migrations/2026_12_20_000001_add_temperature_to_plexus_catalog_models.php';
+
+        try {
+            $migration->down();
+            $this->forgetTheTablesSeen();
+            $this->openATransactionAgain();
+            Model::preventAccessingMissingAttributes();
+
+            $this->addModel(self::GPT + ['default' => true])->assertOk();
+            $this->changeModel('gpt-x', ['prices' => ['input' => 2], 'temperature' => null])->assertOk();
+            $this->changeModel('claude-a', ['default' => true])->assertOk();
+            $this->assertSame(['claude-a', 'gpt-x'], array_keys($this->modelRows()));
+
+            $sentence = "A model's temperature cannot be set here yet: run the migrations.";
+            $this->addModel(['model' => 'gpt-y', 'temperature' => 1] + self::GPT)->assertStatus(422)
+                ->assertJsonPath('message', $sentence)->assertJsonPath('problems', ['temperature' => [$sentence]]);
+            $this->changeModel('gpt-x', ['temperature' => 1])->assertStatus(422)->assertJsonPath('message', $sentence);
+            $this->assertSame(['claude-a', 'gpt-x'], array_keys($this->modelRows()));
+        } finally {
+            Model::preventAccessingMissingAttributes(false);
+            $this->putOptionsMigrationBack();
+        }
     }
 }

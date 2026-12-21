@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
+use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -683,7 +684,7 @@ class SchemaTest extends TestCase
     {
         $tables = [
             'plexus_options' => ['actor' => true, 'id' => false, 'key' => false, 'updated_at' => true, 'value' => false, 'via' => false],
-            'plexus_catalog_models' => ['actor' => true, 'added' => false, 'id' => false, 'is_default' => false, 'model' => false, 'off' => false, 'prices' => true, 'provider' => true, 'updated_at' => true, 'via' => false],
+            'plexus_catalog_models' => ['actor' => true, 'added' => false, 'id' => false, 'is_default' => false, 'model' => false, 'off' => false, 'prices' => true, 'provider' => true, 'temperature' => true, 'updated_at' => true, 'via' => false],
             'plexus_option_changes' => ['actor' => true, 'after' => true, 'before' => true, 'created_at' => true, 'id' => false, 'subject' => false, 'via' => false],
         ];
         foreach ($tables as $table => $nullable) {
@@ -741,6 +742,8 @@ class SchemaTest extends TestCase
             if (! Schema::hasTable('plexus_options')) {
                 $migration->up();
             }
+            // The options migration makes plexus_catalog_models without the column a later migration adds to it.
+            (require __DIR__.'/../../database/migrations/2026_12_20_000001_add_temperature_to_plexus_catalog_models.php')->up();
             DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
         }
 
@@ -749,6 +752,46 @@ class SchemaTest extends TestCase
             $this->assertStringNotContainsString($forbidden, $source);
         }
         $this->assertSame(3, substr_count($source, 'Schema::create('));
+    }
+
+    // Fails without: the migration 2026_12_20_000001_add_temperature_to_plexus_catalog_models
+    public function test_the_temperature_migration_adds_one_nullable_column_and_touches_nothing()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_20_000001_add_temperature_to_plexus_catalog_models.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_catalog_models')->sort()->values()->all();
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $models = fn () => DB::table('plexus_catalog_models')->orderBy('id')->get(['id', 'model', 'provider', 'prices', 'added', 'off', 'is_default', 'actor', 'via', 'updated_at'])->map(fn ($row) => (array) $row)->all();
+
+        try {
+            CatalogModel::create(['model' => 'gpt-5.2', 'provider' => 'openai', 'prices' => ['input' => 1], 'via' => 'code']);
+            [$shaped, $held] = [$shape(), $models()];
+
+            $migration->down();
+            $this->assertFalse(Schema::hasColumn('plexus_catalog_models', 'temperature'));
+            $this->assertSame([$shaped, $held], [$shape(), $models()], 'Rolling it back touched another table or a row.');
+
+            $migration->up();
+            $this->assertSame([$shaped, $held], [$shape(), $models()], 'Running it touched another table or a row.');
+            $this->assertTrue(array_column(Schema::getColumns('plexus_catalog_models'), 'nullable', 'name')['temperature']);
+            $this->assertNull(CatalogModel::query()->sole()->temperature);
+            // Run again over the column, as after a start killed before its record: nothing is added twice.
+            $migration->up();
+            CatalogModel::query()->sole()->update(['temperature' => 1.25]);
+            $this->assertSame(1.25, CatalogModel::query()->sole()->temperature);
+        } finally {
+            $migration->up();
+            DB::table('plexus_catalog_models')->delete();
+        }
+
+        // The schema builder alone, and one column of one table.
+        foreach (['Schema::create', 'DB::', 'statement(', '->change(', 'unprepared('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        preg_match_all("/Schema::table\\('([^']+)'/", $source, $tables);
+        $this->assertSame(['plexus_catalog_models'], array_values(array_unique($tables[1])));
+        $this->assertSame(1, substr_count($source, '->decimal('));
     }
 
     // Fails without: the migration 2026_12_09_000001_create_plexus_version_copies

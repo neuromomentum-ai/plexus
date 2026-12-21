@@ -40,7 +40,7 @@ interface Shown {
 interface Settings {
   stamp: string
   values: Record<string, Shown>
-  models: { model: string; provider: string | null; from: string; added: boolean; default: boolean; used_by: number }[]
+  models: { model: string; provider: string | null; from: string; added: boolean; default: boolean; used_by: number; temperature: number | null }[]
   providers: { name: string; set: boolean; last4: string | null; default: boolean; models: number }[]
 }
 
@@ -115,7 +115,7 @@ const dialogOf = (page: Page) => page.getByRole('dialog')
 
 /** The cells of a model's row, but its actions. */
 async function cellsOf(row: Locator): Promise<string[]> {
-  return (await row.getByRole('cell').allTextContents()).slice(0, 7).map((text) => text.replace(/\s+/g, ' ').trim())
+  return (await row.getByRole('cell').allTextContents()).slice(0, 8).map((text) => text.replace(/\s+/g, ' ').trim())
 }
 
 async function opened(page: Page): Promise<void> {
@@ -178,15 +178,16 @@ test.describe('the page', () => {
     // The catalog: the demo's priced models from the config, and the models Plexus brings.
     const models = region(page, 'Models').getByRole('table').getByRole('row')
     await expect(models).toHaveCount(settings.models.length + 1)
-    await expect(models.first().getByRole('columnheader')).toHaveText(['Model', 'Provider', 'Input', 'Output', 'Cache read', 'From', 'Used by', 'Actions'])
+    await expect(models.first().getByRole('columnheader')).toHaveText(['Model', 'Provider', 'Input', 'Output', 'Cache read', 'Highest temperature', 'From', 'Used by', 'Actions'])
     const uses = (model: string) => {
       const count = settings.models.find((one) => one.model === model)!.used_by
 
       return count === 0 ? 'none' : count === 1 ? '1 node' : `${count} nodes`
     }
-    expect(await cellsOf(rowOf(page, 'demo-model'))).toEqual(['demo-model', 'unknown', '1.00', '5.00', '0.10', 'config', uses('demo-model')])
+    const highest = (model: string) => String(settings.models.find((one) => one.model === model)!.temperature ?? 'none')
+    expect(await cellsOf(rowOf(page, 'demo-model'))).toEqual(['demo-model', 'unknown', '1.00', '5.00', '0.10', highest('demo-model'), 'config', uses('demo-model')])
     const brought = settings.models.find((model) => model.from === 'plexus')!
-    expect((await cellsOf(rowOf(page, brought.model)))[5]).toBe('Plexus')
+    expect((await cellsOf(rowOf(page, brought.model)))[6]).toBe('Plexus')
     expect((await cellsOf(rowOf(page, brought.model)))[1]).toBe('anthropic')
     // A model of the config or of Plexus with nothing set here is edited, never removed nor sent back.
     await expect(rowOf(page, 'demo-model').getByRole('button')).toHaveText(['Edit'])
@@ -352,19 +353,18 @@ test.describe('the models', () => {
     await expect(page.getByRole('status').filter({ hasText: `${MODEL} is added.` })).toBeVisible()
     const cells = await cellsOf(rowOf(page, MODEL))
     expect(cells.slice(0, 5)).toEqual([MODEL, 'anthropic', '1.50', '7.50', '0.00'])
-    expect(cells[5]).toMatch(/^Added here · \d{1,2} [A-Z][a-z]{2}$/)
-    expect(cells[6]).toBe('none')
+    expect(cells[5]).toBe('none')
+    expect(cells[6]).toMatch(/^Added here · \d{1,2} [A-Z][a-z]{2}$/)
+    expect(cells[7]).toBe('none')
     await expect(rowOf(page, MODEL).getByRole('button')).toHaveText(['Edit', 'Remove'])
 
-    // A node's Model list offers it, as Components lists it among the priced models.
+    // A node's Model choice offers it under its provider, as Components lists it among the priced models.
     await page.goto('/plexus/flows/editable/versions/1')
     await expect(page.locator('.vue-flow__node')).toHaveCount(5)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
     const model = page.getByRole('complementary').getByLabel('Model', { exact: true })
     await expect(model).toBeVisible()
-    const list = await model.getAttribute('list')
-    expect(list).not.toBeNull()
-    await expect(page.locator(`datalist[id="${list}"] option[value="${MODEL}"]`)).toHaveCount(1)
+    await expect(model.locator(`optgroup[label="anthropic"] option[value="${MODEL}"]`)).toHaveCount(1)
     await page.goto('/plexus/components')
     await expect(page.getByRole('main').getByText(MODEL, { exact: true })).toBeVisible()
   })

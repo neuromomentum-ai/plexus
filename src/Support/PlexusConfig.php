@@ -108,6 +108,18 @@ final class PlexusConfig
         return (array) config('plexus.efforts', []);
     }
 
+    /** The host's highest temperatures by model, as an array whatever is written. */
+    public static function temperatures(): array
+    {
+        return (array) config('plexus.temperatures', []);
+    }
+
+    /** The settings of models the host names beyond effort and temperature, as an array whatever is written. */
+    public static function modelSettings(): array
+    {
+        return (array) config('plexus.model_settings', []);
+    }
+
     /** The directories of SKILL.md files, as an array whatever is written; each place keeps its own filter of what is a path. */
     public static function skillPaths(): array
     {

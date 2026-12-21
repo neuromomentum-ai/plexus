@@ -74,6 +74,123 @@ class RegistryTest extends TestCase
         $this->assertSame(['handbook', 'wiki'], $registry->sources());
     }
 
+    // Fails without: Registry::guard() keeping the fields it is given and guardValidates() reading the validator
+    public function test_a_guard_keeps_its_fields_and_says_whether_it_validates(): void
+    {
+        $fields = [['key' => 'limit', 'label' => 'Limit', 'kind' => 'number']];
+        $registry = new Registry;
+        $registry->guard('max_length', fn (string $text) => $text, ['limit'], '1', fn (array $config) => [], $fields);
+
+        $this->assertSame($fields, $registry->guardFields('max_length'));
+        $this->assertTrue($registry->guardValidates('max_length'));
+    }
+
+    // Fails without: Registry::check() keeping the fields it is given and checkValidates() reading the validator
+    public function test_a_check_keeps_its_fields_and_says_whether_it_validates(): void
+    {
+        $fields = [
+            ['key' => 'node', 'label' => 'Node', 'kind' => 'node'],
+            ['key' => 'port', 'label' => 'Port', 'kind' => 'port', 'of' => 'node'],
+        ];
+        $registry = new Registry;
+        $registry->check('left_by', fn () => null, ['node', 'port'], null, $fields);
+
+        $this->assertSame($fields, $registry->checkFields('left_by'));
+        $this->assertFalse($registry->checkValidates('left_by'));
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function undrawableFields(): array
+    {
+        return [
+            // Fails without: Registry::guard() asking Fields::problems() of its fields
+            'a guard' => ['guard', 'The fields of the guard house: tone is of the kind json, which a guard\'s or a check\'s field may not be.'],
+            // Fails without: Registry::check() asking Fields::problems() of its fields
+            'a check' => ['check', 'The fields of the check house: tone is of the kind json, which a guard\'s or a check\'s field may not be.'],
+        ];
+    }
+
+    // Fails without: a registration refusing a list of fields that Fields::problems() finds fault with
+    #[DataProvider('undrawableFields')]
+    public function test_fields_that_cannot_be_drawn_are_refused_at_registration(string $kind, string $sentence): void
+    {
+        $fields = [
+            ['key' => 'tone', 'label' => 'Tone', 'kind' => 'json'],
+            ['key' => 'tone', 'label' => 'Tone again', 'kind' => 'text'],
+        ];
+        $registry = new Registry;
+
+        try {
+            $kind === 'guard'
+                ? $registry->guard('house', fn (string $text) => $text, [], null, null, $fields)
+                : $registry->check('house', fn () => null, [], null, $fields);
+        } catch (InvalidArgumentException $e) {
+            $this->assertSame($sentence, $e->getMessage());
+            $this->assertSame([], $kind === 'guard' ? $registry->guards() : $registry->checks());
+
+            return;
+        }
+        $this->fail('The fields were taken.');
+    }
+
+    // Fails without: Registry::guard() handing Fields::problems() the keys of the guard node
+    public function test_a_guards_field_keyed_as_its_node_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The fields of the guard house: use is a key of the guard node itself.');
+
+        (new Registry)->guard('house', fn (string $text) => $text, [], null, null, [['key' => 'use', 'label' => 'Use', 'kind' => 'text']]);
+    }
+
+    // Fails without: 'text' among the keys of the guard node that Registry::guard() hands Fields::problems()
+    public function test_a_guards_field_keyed_text_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The fields of the guard house: text is a key of the guard node itself.');
+
+        (new Registry)->guard('house', fn (string $text) => $text, [], null, null, [['key' => 'text', 'label' => 'Text', 'kind' => 'text']]);
+    }
+
+    // Fails without: Registry::check() handing Fields::problems() the key of the check and no more
+    public function test_a_checks_field_keyed_text_is_registered(): void
+    {
+        $registry = new Registry;
+
+        $registry->check('house', fn () => null, [], null, [['key' => 'text', 'label' => 'Text', 'kind' => 'text']]);
+
+        $this->assertTrue($registry->hasCheck('house'));
+    }
+
+    // Fails without: Registry::check() handing Fields::problems() the key of the check
+    public function test_a_checks_field_keyed_as_its_node_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The fields of the check house: use is a key of the check itself.');
+
+        (new Registry)->check('house', fn () => null, [], null, [['key' => 'use', 'label' => 'Use', 'kind' => 'text']]);
+    }
+
+    // Fails without: the provider giving the package's guards and checks their fields
+    public function test_the_packages_guards_and_checks_say_their_fields(): void
+    {
+        $registry = $this->app->make(Registry::class);
+
+        $this->assertSame([['key' => 'fallback', 'label' => 'Fallback', 'kind' => 'long_text', 'help' => 'What is answered in the place of an empty text. Required.']], $registry->guardFields('not_empty'));
+        $this->assertSame([
+            ['key' => 'pattern', 'label' => 'Pattern', 'kind' => 'pattern', 'help' => 'A regular expression with its delimiters. A text that matches is held back. Required.'],
+            ['key' => 'fallback', 'label' => 'Fallback', 'kind' => 'long_text', 'help' => 'What is answered in the place of a text held back. Required.'],
+        ], $registry->guardFields('withhold'));
+        $this->assertSame([
+            'contains_any' => [['key' => 'phrases', 'label' => 'Phrases', 'kind' => 'list', 'add' => 'Add a phrase', 'help' => 'The answer must hold at least one of them.']],
+            'ends_at' => [['key' => 'node', 'label' => 'Node', 'kind' => 'node', 'help' => 'A node a run can end at.']],
+            'equals' => [['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The answer must be this text.']],
+            'is_fixed' => [],
+            'left_by' => [['key' => 'node', 'label' => 'Node', 'kind' => 'node'], ['key' => 'port', 'label' => 'Port', 'kind' => 'port', 'of' => 'node']],
+            'matches_none' => [['key' => 'patterns', 'label' => 'Patterns', 'kind' => 'list', 'of' => 'pattern', 'add' => 'Add a pattern', 'help' => 'Regular expressions with their delimiters. The answer may match none.']],
+            'no_new_numbers' => [],
+        ], array_combine($registry->checks(), array_map($registry->checkFields(...), $registry->checks())));
+    }
+
     public function test_a_node_has_no_form_until_its_type_describes_one()
     {
         $host = new class extends Node

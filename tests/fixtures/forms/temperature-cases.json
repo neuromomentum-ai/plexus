@@ -1,0 +1,14 @@
+[
+    {"stored": 0.2, "highest": 1, "sent": 0.2, "why": null},
+    {"stored": 0, "highest": 1, "sent": 0, "why": null},
+    {"stored": 1, "highest": 1, "sent": 1, "why": null},
+    {"stored": 1.2, "highest": 1, "sent": null, "why": "outside"},
+    {"stored": 0.7, "highest": null, "sent": null, "why": "none"},
+    {"stored": "0.7", "highest": 1, "sent": null, "why": "no number"},
+    {"stored": true, "highest": 1, "sent": null, "why": "no number"},
+    {"stored": -0.1, "highest": 1, "sent": null, "why": "outside"},
+    {"stored": [0.7], "highest": 1, "sent": null, "why": "no number"},
+    {"stored": 0.7, "highest": 1, "thinking": true, "sdk": true, "sent": null, "why": "thinking"},
+    {"stored": 1.2, "highest": 1, "thinking": true, "sdk": true, "sent": null, "why": "outside"},
+    {"stored": 0.7, "highest": 1.5, "thinking": true, "sdk": false, "sent": 0.7, "why": null}
+]

@@ -1,14 +1,16 @@
+import { EditorView } from '@codemirror/view'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, reactive, type App } from 'vue'
 import { ApiError } from '../api'
+import { BUILT_IN_TYPES } from '../graph/builtIn'
 import type { Graph } from '../graph/edit'
-import type { Field, GraphNode, Registry, TypedName } from '../types'
+import type { Field, GraphNode, GuardDetail, Registry, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
-vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get }))
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post }))
 
 const RECORD_FORM: Field[] = [
   { key: 'record', label: 'Record', kind: 'choice', help: 'One of the records your application registered in its code.', options: 'records' },
@@ -55,14 +57,26 @@ afterEach(() => {
 })
 
 /** Mounts the form for a node as the canvas does: an edit replaces the node's config, and the form is read again from it. */
-async function shown(start: GraphNode, form: Field[], registered: Registry | null = registry(), others: Graph = { nodes: [], edges: [] }): Promise<{ root: HTMLElement; node: GraphNode; changes: Record<string, unknown>[]; give: (config: Record<string, unknown>) => Promise<void> }> {
+async function shown(
+  start: GraphNode,
+  form: Field[],
+  registered: Registry | null = registry(),
+  others: Graph = { nodes: [], edges: [] },
+  following?: { followed: boolean },
+  problems: string[] = [],
+): Promise<{ root: HTMLElement; node: GraphNode; changes: Record<string, unknown>[]; ports: unknown[]; added: string[]; invalid: [string, boolean][]; give: (config: Record<string, unknown>) => Promise<void>; remount: () => Promise<void> }> {
   const root = document.createElement('div')
   document.body.append(root)
-  const held = reactive({ node: start })
+  const held = reactive({ node: start, epoch: 0 })
   const changes: Record<string, unknown>[] = []
+  const ports: unknown[] = []
+  const added: string[] = []
+  const invalid: [string, boolean][] = []
   app = createApp({
     render: () =>
       h(NodeForm, {
+        key: held.epoch,
+        following,
         node: held.node,
         slug: 'order-follow-up',
         form,
@@ -75,11 +89,14 @@ async function shown(start: GraphNode, form: Field[], registered: Registry | nul
         heldSkills: [],
         heldKnowledge: [],
         graph: { nodes: [...others.nodes, held.node], edges: others.edges },
-        problems: [],
-        onChange: (config: Record<string, unknown>) => {
+        problems,
+        onChange: (config: Record<string, unknown>, moved?: unknown) => {
           changes.push(config)
+          ports.push(moved)
           held.node = { ...held.node, config }
         },
+        onModelAdded: (model: string) => added.push(model),
+        onInvalid: (key: string, is: boolean) => invalid.push([key, is]),
       }),
   })
   // NamesField resolves RouterLink when it is drawn; no option here links anywhere.
@@ -94,12 +111,25 @@ async function shown(start: GraphNode, form: Field[], registered: Registry | nul
     await nextTick()
   }
 
-  return { root, get node() { return held.node }, changes, give }
+  /** The form drawn anew, as the canvas draws it after an Undo. */
+  const remount = async (): Promise<void> => {
+    held.epoch++
+    await nextTick()
+  }
+
+  return { root, get node() { return held.node }, changes, ports, added, invalid, give, remount }
 }
 
 const group = (root: HTMLElement, label: string): HTMLElement | null =>
   [...root.querySelectorAll<HTMLElement>('div')].find((div) => div.firstElementChild?.textContent === label) ?? null
 const select = (root: HTMLElement): HTMLSelectElement => root.querySelector('select')!
+/** The words of every button drawn. */
+const buttons = (root: HTMLElement): string[] => [...root.querySelectorAll('button')].map((one) => one.textContent!.trim())
+const pressButton = async (root: HTMLElement, words: string): Promise<void> => {
+  ;[...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === words)!.click()
+  await nextTick()
+  await nextTick()
+}
 const tick = async (root: HTMLElement, label: string): Promise<void> => {
   const box = [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')].find((input) => input.closest('label')?.textContent?.trim() === label)!
   box.click()
@@ -465,6 +495,19 @@ describe('a text with values', () => {
     stubLayout()
   })
 
+  // Fails without: NodeForm telling ValueText the stored version holds no prompt, so its default typed again writes none.
+  it('writes no prompt for the default typed again where the stored version holds none, after the form is drawn again', async () => {
+    const form = await shown(agent({ instructions: 'Be brief.' }), AGENT_FORM)
+
+    await form.give({ instructions: 'Be brief.', prompt: 'x{{ input.text }}' })
+    await form.remount()
+    const view = EditorView.findFromDOM(named(form.root, 'Prompt').closest<HTMLElement>('.cm-editor')!)!
+    view.dispatch({ changes: { from: 0, to: 1 } })
+    await nextTick()
+
+    expect(form.changes.at(-1)).toEqual({ instructions: 'Be brief.' })
+  })
+
   // Fails without: the long_text branch that draws a field with `template` by the editor, and any other by a textarea.
   it("draws an agent's Prompt by the editor and its Instructions by a textarea, and a host's long text by a textarea", async () => {
     const { root } = await shown(agent({ instructions: 'Be brief.', prompt: 'Sort {{ input.text }}' }), AGENT_FORM)
@@ -594,5 +637,686 @@ describe("a tool's arguments and an output's data", () => {
     await press(form.root, 'Start with rows')
 
     expect(form.changes).toEqual([{}])
+  })
+})
+
+describe('the seven kinds a field of a node may be', () => {
+  const step = (config: Record<string, unknown>): GraphNode => ({ id: 'step', type: 'host.step', known: true, trigger: false, calls_model: false, ports: ['out'], config })
+  const route: GraphNode = { id: 'route', type: 'agent', known: true, trigger: false, calls_model: false, ports: ['billing', 'support'], config: {} }
+  const ask: GraphNode = { id: 'ask', type: 'agent', known: true, trigger: false, calls_model: false, ports: ['yes', 'no'], config: {} }
+  const SEVEN: Field[] = [
+    { key: 'phrases', label: 'Phrases', kind: 'list', help: 'Each held back.' },
+    { key: 'for', label: 'Wait for', kind: 'duration', required: true, help: 'How long the run waits.' },
+    { key: 'pattern', label: 'Pattern', kind: 'pattern' },
+    { key: 'node', label: 'Node', kind: 'node' },
+    { key: 'port', label: 'Port', kind: 'port', of: 'node' },
+    { key: 'reply', label: 'Reply', kind: 'group', fields: [{ key: 'text', label: 'Text', kind: 'text' }] },
+    { key: 'steps', label: 'Steps', kind: 'rows', fields: [{ key: 'text', label: 'Text', kind: 'text' }] },
+  ]
+  const STORED = { phrases: ['refund'], for: '2 hours', pattern: '/a/', node: 'route', port: 'billing', reply: { text: 'Hi.' }, steps: [{ text: 'One.' }] }
+  const control = (root: HTMLElement, label: string): HTMLSelectElement => document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLSelectElement
+
+  // Fails without: FieldOf drawing each of the seven kinds by its own control.
+  it('draws each by its own control, its help once, and no JSON box but the one of other settings', async () => {
+    const { root } = await shown(step(STORED), SEVEN, registry(), { nodes: [route, ask], edges: [] })
+
+    expect(root.querySelectorAll('textarea')).toHaveLength(1)
+    expect(control(root, 'Wait for').value).toBe('2')
+    expect(control(root, 'Port').value).toBe('billing')
+    expect(root.textContent!.split('How long the run waits.')).toHaveLength(2)
+  })
+
+  // Fails without: the port given the node's config as the values beside it, and its emptying written into the config.
+  it('empties the port in the config when its node is changed', async () => {
+    const form = await shown(step(STORED), SEVEN, registry(), { nodes: [route, ask], edges: [] })
+
+    const node = control(form.root, 'Node')
+    node.value = 'ask'
+    node.dispatchEvent(new Event('change'))
+    await nextTick()
+    await nextTick()
+
+    expect(form.changes.at(-1)).toEqual({ ...Object.fromEntries(Object.entries(STORED).filter(([key]) => key !== 'port')), node: 'ask' })
+  })
+
+  // Fails without: an emptied list given back a stored empty value rows cannot draw.
+  it('takes out a stored list rows cannot draw when started with rows', async () => {
+    const form = await shown(step({ phrases: '' }), [SEVEN[0]!])
+
+    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Start with rows')!.click()
+    await nextTick()
+
+    expect(form.changes).toEqual([{}])
+  })
+
+  // Fails without: a wait with no number flagging the node, so the draft is not saved.
+  it('flags a wait with no number', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const flagged: [string, boolean][] = []
+    const wait = step({})
+    app = createApp({
+      render: () =>
+        h(NodeForm, {
+          node: wait,
+          slug: 'wait',
+          form: [SEVEN[1]!],
+          stored: { nodes: [wait], edges: [] },
+          was: 'step',
+          versionNumber: 1,
+          registry: registry(),
+          knowledge: [],
+          skills: [],
+          heldSkills: [],
+          heldKnowledge: [],
+          graph: { nodes: [wait], edges: [] },
+          problems: [],
+          onInvalid: (key: string, is: boolean) => flagged.push([key, is]),
+        }),
+    })
+    app.mount(root)
+    await nextTick()
+
+    expect(flagged).toEqual([['for', true]])
+  })
+})
+
+describe("an approval's limit", () => {
+  const LIMIT: Field = { key: 'limit', label: 'Limit', kind: 'duration', units: ['hour', 'day'] }
+  const approval = (config: Record<string, unknown>): GraphNode => ({ id: 'ask', type: 'approval', known: true, trigger: false, calls_model: false, ports: ['yes', 'no'], config })
+
+  // Fails without: an emptied number that comes back as the stored "" taken for the field's own, so the unit chosen stays.
+  it('keeps the unit chosen through a number emptied over a stored empty limit', async () => {
+    const form = await shown(approval({ limit: '' }), [LIMIT])
+    const box = form.root.querySelector('input')!
+    const unit = form.root.querySelector('select')!
+    const type = async (text: string): Promise<void> => {
+      box.value = text
+      box.dispatchEvent(new Event('input'))
+      await nextTick()
+      await nextTick()
+    }
+
+    unit.value = 'day'
+    unit.dispatchEvent(new Event('change'))
+    await nextTick()
+    await type('5')
+    await type('')
+    expect(form.changes.at(-1)).toEqual({ limit: '' })
+    await type('7')
+
+    expect(form.changes.at(-1)).toEqual({ limit: '7 days' })
+  })
+})
+
+describe('a classify node', () => {
+  const CLASSIFY_FORM: Field[] = [
+    { key: 'classes', label: 'Classes', kind: 'classes', help: 'What the message is sorted by.' },
+    { key: 'route', label: 'Leaves by the labels of', kind: 'choice', help: 'The run leaves by a port for each label of this class.', options: 'classes' },
+    { key: 'stops', label: 'Leave by a port of its own when', kind: 'names', options: { refused: 'the model refuses', cut: 'the reply is cut short' } },
+  ]
+  const LANGUAGE = { labels: { en: 'English.', lt: 'Lithuanian.' } }
+  const TOPIC = { labels: { billing: 'A bill.', refund: 'Money back.' } }
+  const classify = (config: Record<string, unknown>): GraphNode => ({ id: 'sort', type: 'classify', known: true, trigger: false, calls_model: true, ports: ['en', 'lt'], config })
+  const classBox = (root: HTMLElement, at: number): HTMLElement => root.querySelectorAll<HTMLElement>('fieldset')[at]!
+  const inputOf = (root: HTMLElement, words: string, at = 0): HTMLInputElement =>
+    [...root.querySelectorAll<HTMLInputElement>('input')].filter((input) => root.querySelector(`label[for="${input.id}"]`)?.textContent?.trim() === words)[at]!
+  const typed = async (input: HTMLInputElement, text: string): Promise<void> => {
+    input.value = text
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    await nextTick()
+  }
+  const route = (root: HTMLElement): HTMLSelectElement | null => {
+    const label = [...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === 'Leaves by the labels of')
+
+    return label === undefined ? null : (document.getElementById(label.htmlFor) as HTMLSelectElement)
+  }
+
+  // Fails without: the kind classes drawn by ClassesField in NodeForm's chain, and no JSON box for them.
+  it('draws the classes as rows', async () => {
+    const { root } = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
+
+    expect([...root.querySelectorAll('fieldset[id*="--class-"] > legend')].map((legend) => legend.textContent?.trim())).toEqual(['language', 'topic'])
+    expect(root.querySelectorAll('textarea')).toHaveLength(0)
+  })
+
+  // Fails without: the context's config, so the route's list follows the classes as they are typed.
+  it("offers the classes as they are typed, Choose a class for none chosen", async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC } }), CLASSIFY_FORM)
+
+    await typed(inputOf(classBox(form.root, 1), 'Name'), 'subject')
+
+    expect([...route(form.root)!.options].map((option) => option.textContent?.trim())).toEqual(['Choose a class', 'language', 'subject'])
+  })
+
+  // Fails without: the only class said in the route's place, and no route written for it.
+  it('says the only class, and draws the choice where a stored route names another', async () => {
+    const one = await shown(classify({ classes: { language: LANGUAGE } }), CLASSIFY_FORM)
+
+    expect(route(one.root)).toBeNull()
+    expect(one.root.textContent).toContain('language, its only class.')
+    expect(one.changes).toEqual([])
+
+    app?.unmount()
+    const other = await shown(classify({ classes: { language: LANGUAGE }, route: 'topic' }), CLASSIFY_FORM)
+
+    expect(route(other.root)?.value).toBe('topic')
+  })
+
+  // Fails without: a label of the routing class renamed carrying its edge in the same change, and one of another class none.
+  it('carries the ports of a label renamed in the routing class alone', async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'language' }), CLASSIFY_FORM)
+
+    await typed(inputOf(classBox(form.root, 0), 'Label'), 'eng')
+    await typed(inputOf(classBox(form.root, 1), 'Label'), 'bill')
+
+    expect(form.ports).toEqual([[{ from: 'en', to: 'eng' }], undefined])
+    expect(form.changes[0]!.classes).toEqual({ language: { labels: { lt: 'Lithuanian.', eng: 'English.' } }, topic: TOPIC })
+  })
+
+  // Fails without: the ports the node's edges leave by handed to the classes from the graph, so no label moves onto a stop's edge.
+  it("moves no label onto the port of a stop's edge", async () => {
+    const edges = [{ from: 'sort', port: 'cut', to: 'cut-off' }, { from: 'sort', port: 'en', to: 'english' }]
+    const form = await shown(classify({ classes: { language: LANGUAGE }, stops: ['cut'] }), CLASSIFY_FORM, registry(), { nodes: [], edges })
+
+    for (const text of ['c', 'cu', 'cut', 'cute']) {
+      await typed(inputOf(form.root, 'Label'), text)
+    }
+
+    expect(form.ports).toEqual([[{ from: 'en', to: 'c' }], [{ from: 'c', to: 'cu' }], undefined, [{ from: 'cu', to: 'cute' }]])
+  })
+
+  // Fails without: the only class's labels carrying their ports where no route is stored.
+  it('carries the ports of a label of the only class', async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE } }), CLASSIFY_FORM)
+
+    await typed(inputOf(form.root, 'Label'), 'eng')
+
+    expect(form.ports).toEqual([[{ from: 'en', to: 'eng' }]])
+  })
+
+  // Fails without: the route following its class renamed in the same change, and taken out with its class removed.
+  it('takes the route with its class renamed, and out with its class removed', async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
+
+    await typed(inputOf(classBox(form.root, 1), 'Name'), 'subject')
+
+    expect(form.changes.at(-1)).toEqual({ classes: { language: LANGUAGE, subject: TOPIC }, route: 'subject' })
+
+    ;[...form.root.querySelectorAll('button')].find((one) => one.getAttribute('aria-label') === 'Remove class 2')!.click()
+    await nextTick()
+    await nextTick()
+
+    expect(form.changes.at(-1)).toEqual({ classes: { language: LANGUAGE } })
+    expect(form.root.textContent).toContain('language, its only class.')
+  })
+
+  // Fails without: a class or a label whose name is emptied or doubled written under its last whole name, so leaving the panel loses none.
+  it('keeps a class and a label whose names are not whole under their last names when the panel is left', async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
+
+    await typed(inputOf(classBox(form.root, 0), 'Name'), '')
+    await typed(inputOf(classBox(form.root, 0), 'It means'), 'English, the language.')
+    await typed(inputOf(classBox(form.root, 0), 'Name'), 'topic')
+    await typed(inputOf(classBox(form.root, 1), 'Label'), '')
+    app?.unmount()
+    app = null
+
+    expect(form.invalid.at(-1)).toEqual([expect.any(String), false])
+    expect(form.changes.at(-1)!.classes).toEqual({ language: { labels: { en: 'English, the language.', lt: 'Lithuanian.' } }, topic: TOPIC })
+  })
+
+  // Fails without: an unfinished name of a class or a label the stored version holds written under its stored name, its route and edge following.
+  it('writes a stored class and label emptied key by key under their stored names', async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
+
+    for (const text of ['topi', 'top', 'to', 't', '']) {
+      await typed(inputOf(classBox(form.root, 1), 'Name'), text)
+    }
+    for (const text of ['refun', 'ref', 'r', '']) {
+      await typed(inputOf(classBox(form.root, 1), 'Label', 1), text)
+    }
+    app?.unmount()
+    app = null
+
+    expect(form.changes.at(-1)).toEqual({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' })
+  })
+
+  // Fails without: a stored class typed onto another's name written under its stored name, not the last keystroke's.
+  it('writes a stored class typed onto the name of another under its stored name', async () => {
+    const TONE = { labels: { calm: 'Calm.', warm: 'Warm.' } }
+    const form = await shown(classify({ classes: { language: LANGUAGE, tone: TONE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
+
+    for (const text of ['t', 'to', 'ton', 'tone']) {
+      await typed(inputOf(classBox(form.root, 2), 'Name'), text)
+    }
+    app?.unmount()
+    app = null
+
+    expect(form.changes.at(-1)).toEqual({ classes: { language: LANGUAGE, tone: TONE, topic: TOPIC }, route: 'topic' })
+  })
+
+  // Fails without: a class never stored written under its last whole name once it is emptied.
+  it('writes a new class emptied key by key under its last whole name', async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
+
+    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Add a class')!.click()
+    await nextTick()
+    await nextTick()
+    for (const text of ['t', 'to', 'ton', '']) {
+      await typed(inputOf(classBox(form.root, 2), 'Name'), text)
+    }
+    await typed(inputOf(classBox(form.root, 2), 'Label'), 'calm')
+    await typed(inputOf(classBox(form.root, 2), 'Label', 1), 'warm')
+
+    expect(Object.keys(form.changes.at(-1)!.classes as object)).toEqual(['language', 'topic', 'ton'])
+  })
+
+  // Fails without: the node's stops handed to the classes from the config, said for the routing class alone.
+  it("says a label of the routing class named as one of the node's stops", async () => {
+    const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic', stops: ['refused'] }), CLASSIFY_FORM)
+
+    await typed(inputOf(classBox(form.root, 0), 'Label'), 'refused')
+    expect(form.root.textContent).not.toContain('refused is also a stop of this node')
+
+    await typed(inputOf(classBox(form.root, 1), 'Label'), 'refused')
+    expect(form.root.textContent).toContain('refused is also a stop of this node: a port may be only one of them.')
+  })
+
+  // Fails without: an emptied class map given back a stored empty value rows cannot draw.
+  it('takes out stored classes rows cannot draw when started with rows', async () => {
+    const form = await shown(classify({ classes: '' }), [CLASSIFY_FORM[0]!])
+
+    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Start with rows')!.click()
+    await nextTick()
+
+    expect(form.changes).toEqual([{}])
+  })
+})
+
+describe("the model's block", () => {
+  const MODEL_FORM: Field[] = [
+    { key: 'instructions', label: 'Instructions', kind: 'long_text' },
+    { key: 'model', label: 'Model', kind: 'choice', options: 'models' },
+    { key: 'provider', label: 'Provider', kind: 'choice', options: 'providers' },
+    { key: 'max_tokens', label: 'Max tokens', kind: 'number' },
+    { key: 'timeout', label: 'Timeout, seconds', kind: 'number' },
+    { key: 'history', label: 'History', kind: 'choice', options: 'histories' },
+  ]
+  const detail = (model: string, provider: string | null, temperature: number | null, bySdk = false) => ({ model, provider, temperature, by_sdk: bySdk, off: false })
+  const models = (configure = true): Registry =>
+    registry({
+      models: ['claude-haiku-4-5', 'gpt-5-mini', 'gpt-5.2', 'local-one', 'mistral-large'],
+      providers: ['anthropic', 'openai'],
+      model_details: [
+        detail('claude-haiku-4-5', 'anthropic', 1, true),
+        detail('gpt-5-mini', 'openai', null),
+        detail('gpt-5.2', 'openai', null),
+        detail('local-one', null, null),
+        detail('mistral-large', 'mistral', null),
+      ],
+      can: { configure },
+    })
+  const agent = (config: Record<string, unknown>): GraphNode => ({ id: 'answer', type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config })
+  const control = (root: HTMLElement, label: string): HTMLSelectElement & HTMLInputElement => {
+    const id = [...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)?.htmlFor
+
+    return root.querySelector(`[id="${id}"]`) as HTMLSelectElement & HTMLInputElement
+  }
+  const choose = async (select: HTMLSelectElement, value: string): Promise<void> => {
+    select.value = value
+    select.dispatchEvent(new Event('change'))
+    await nextTick()
+    await nextTick()
+  }
+
+  // Fails without: the block drawn after the model's own fields, and nothing written by drawing it.
+  it('draws the settings of the model after its fields and writes nothing untouched', async () => {
+    const stored = { model: 'claude-haiku-4-5', max_tokens: 400, temperature: 0.7, options: { thinking: { type: 'enabled' }, beta: ['x'] } }
+    const { root, changes } = await shown(agent(stored), MODEL_FORM, models())
+    const labels = [...root.querySelectorAll('label, [role=group] > span')].map((one) => one.textContent?.trim())
+
+    expect(labels.indexOf('Settings of claude-haiku-4-5')).toBeGreaterThan(labels.indexOf('Timeout, seconds'))
+    expect(labels.indexOf('Settings of claude-haiku-4-5')).toBeLessThan(labels.indexOf('History'))
+    expect(control(root, 'Temperature').value).toBe('0.7')
+    expect(changes).toEqual([])
+  })
+
+  // Fails without: the provider set with the model it follows, in the same change.
+  it('sets the provider with the model in one change, and leaves one a person set otherwise', async () => {
+    const form = await shown(agent({ model: 'claude-haiku-4-5', provider: 'anthropic' }), MODEL_FORM, models())
+
+    await choose(control(form.root, 'Model'), 'gpt-5.2')
+    expect(form.changes).toEqual([{ model: 'gpt-5.2', provider: 'openai' }])
+
+    await choose(control(form.root, 'Provider'), 'anthropic')
+    await choose(control(form.root, 'Model'), 'gpt-5-mini')
+    expect(form.changes.at(-1)).toEqual({ model: 'gpt-5-mini', provider: 'anthropic' })
+  })
+
+  // Fails without: the form's memory of a provider it set by following, kept through the provider's default for the model.
+  it("follows the model after the provider's default where the form set the provider by following", async () => {
+    const form = await shown(agent({ model: 'claude-haiku-4-5', provider: 'anthropic' }), MODEL_FORM, models())
+
+    await choose(control(form.root, 'Model'), '')
+    expect(form.changes.at(-1)).toEqual({ provider: 'anthropic' })
+    await choose(control(form.root, 'Model'), 'gpt-5.2')
+    expect(form.changes.at(-1)).toEqual({ provider: 'openai', model: 'gpt-5.2' })
+  })
+
+  // Fails without: the memory of a provider set by following held by the holder the form is handed, which outlives its redraw.
+  it('keeps the memory of a provider set by following through a redraw of the form', async () => {
+    const form = await shown(agent({ model: 'claude-haiku-4-5', provider: 'anthropic' }), MODEL_FORM, models(), undefined, { followed: false })
+
+    await choose(control(form.root, 'Model'), '')
+    await choose(control(form.root, 'Model'), 'gpt-5.2')
+    await form.give({ provider: 'anthropic' })
+    await form.remount()
+    await choose(control(form.root, 'Model'), 'gpt-5.2')
+
+    expect(form.changes.at(-1)).toEqual({ provider: 'openai', model: 'gpt-5.2' })
+  })
+
+  // Fails without: a provider chosen by hand clearing the memory in the holder, so a redraw does not bring it back.
+  it('keeps a provider chosen by hand through a redraw of the form', async () => {
+    const following = { followed: true }
+    const form = await shown(agent({ provider: 'anthropic' }), MODEL_FORM, models(), undefined, following)
+
+    await choose(control(form.root, 'Provider'), 'anthropic')
+    await form.remount()
+    await choose(control(form.root, 'Model'), 'gpt-5.2')
+
+    expect(following.followed).toBe(false)
+    expect(form.changes.at(-1)).toEqual({ provider: 'anthropic', model: 'gpt-5.2' })
+  })
+
+  // Fails without: a followed provider taken out where the new model names none, or one config/ai.php lacks.
+  it.each([['local-one'], ['mistral-large']])('takes a followed provider out for %s', async (model) => {
+    const form = await shown(agent({ model: 'claude-haiku-4-5', provider: 'anthropic' }), MODEL_FORM, models())
+
+    await choose(control(form.root, 'Model'), model)
+    expect(form.changes.at(-1)).toEqual({ model })
+  })
+
+  // Fails without: the model added beside the choice chosen with the provider it was added under, held as one of Settings whose
+  // temperature is not known yet, and the canvas asked to read the registry again.
+  it('chooses a model added beside the choice, says nothing yet of its temperature, and asks for the registry again', async () => {
+    get.mockImplementation(async (path: string) => (path === 'settings' ? { stamp: 's', migrated: true, can: { configure: true }, providers: [{ name: 'openai', set: true, last4: null, default: true, models: 1 }] } : { fields: [] }))
+    post.mockReset().mockResolvedValue({})
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    }
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      if (this.hasAttribute('open')) {
+        this.removeAttribute('open')
+        this.dispatchEvent(new Event('close'))
+      }
+    }
+    const form = await shown(agent({ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7 }), MODEL_FORM, models())
+
+    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Add a model')!.click()
+    await new Promise((resolve) => setTimeout(resolve))
+    await nextTick()
+    const id = control(form.root, 'Model id')
+    id.value = 'gpt-6'
+    id.dispatchEvent(new Event('input'))
+    form.root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await new Promise((resolve) => setTimeout(resolve))
+    await nextTick()
+
+    expect(form.changes.at(-1)).toEqual({ model: 'gpt-6', provider: 'openai', temperature: 0.7 })
+    expect(form.root.textContent).not.toContain('gpt-6 takes no temperature')
+    expect(form.added).toEqual(['gpt-6'])
+    expect(control(form.root, 'Model').value).toBe('gpt-6')
+    expect(form.root.textContent).not.toContain('Not among the models of Settings.')
+  })
+
+  // Fails without: the sentence in the place of the button for one who may not change the settings, the stored model kept and said.
+  it('says who adds a model to one who may not, and keeps a stored model Settings lacks', async () => {
+    const { root } = await shown(agent({ model: 'claude-3-opus' }), MODEL_FORM, models(false))
+
+    expect([...root.querySelectorAll('button')].some((one) => one.textContent?.trim() === 'Add a model')).toBe(false)
+    expect(root.textContent).toContain('A model is added by one who may change the settings.')
+    expect(control(root, 'Model').value).toBe('claude-3-opus')
+    expect(root.textContent).toContain('Not among the models of Settings. It is kept until another is chosen.')
+  })
+
+  // Fails without: "Add a model" right under the model's choice, before its help and its changed line.
+  it('draws Add a model under the choice, then the help, then the changed line', async () => {
+    const form = MODEL_FORM.map((field) => (field.key === 'model' ? { ...field, help: 'One of the models of Settings.' } : field))
+    const { root } = await shown(agent({ model: 'claude-haiku-4-5', provider: 'anthropic' }), form, models())
+
+    await choose(control(root, 'Model'), 'gpt-5.2')
+    const select = control(root, 'Model')
+    const add = [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Add a model')!
+    const help = document.getElementById(`${select.id}-help`)!
+    const changed = document.getElementById(`${select.id}-changed`)!
+    const after = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+    expect(help.textContent?.trim()).toBe('One of the models of Settings.')
+    expect([after(select, add), after(add, help), after(help, changed)]).toEqual([true, true, true])
+  })
+
+  // Fails without: a key nobody describes listed, removed in one change, and the removal said by its key as the version shown holds it.
+  it('lists a key nobody describes and removes it in one change', async () => {
+    const form = await shown(agent({ model: 'gpt-5.2', note: { a: 1 } }), MODEL_FORM, models())
+
+    expect(form.root.textContent).toContain('{"a":1}')
+    expect(form.root.textContent).toContain("Keys this node's type does not describe.")
+    await pressButton(form.root, 'Remove note')
+
+    expect(form.changes).toEqual([{ model: 'gpt-5.2' }])
+    expect(form.root.textContent).not.toContain('Also stored in this node')
+    expect(form.root.textContent).toContain('note has been removed since version 1.')
+  })
+
+  // Fails without: a key of `options` listed by its path, removed with `options` when it is left empty, and the temperature's field on at once.
+  it('removes the thinking by its path, options with it, and turns the temperature on', async () => {
+    const thinking = { type: 'enabled', budget_tokens: 2000 }
+    const form = await shown(agent({ model: 'claude-haiku-4-5', temperature: 0.7, options: { thinking } }), MODEL_FORM, models())
+
+    expect(control(form.root, 'Temperature').readOnly).toBe(true)
+    expect(form.root.textContent).toContain('Settings of the model that no field above describes.')
+    expect(buttons(form.root)).not.toContain('Remove temperature')
+    await pressButton(form.root, 'Remove options › thinking')
+
+    expect(form.changes).toEqual([{ model: 'claude-haiku-4-5', temperature: 0.7 }])
+    expect(control(form.root, 'Temperature').readOnly).toBe(false)
+  })
+
+  // Fails without: a temperature not sent listed with its reason under no help, and kept by an edit of another field.
+  it('lists a temperature the model takes none of, and keeps it through another edit', async () => {
+    const form = await shown(agent({ model: 'gpt-5-mini', temperature: 0.7, max_tokens: 400 }), MODEL_FORM, models())
+
+    expect(form.root.textContent).toContain('gpt-5-mini takes no temperature, so it is not sent.')
+    expect(form.root.textContent).not.toContain("Keys this node's type does not describe.")
+    expect(form.changes).toEqual([])
+    const box = control(form.root, 'Max tokens')
+    box.value = '500'
+    box.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    expect(form.changes.at(-1)).toEqual({ model: 'gpt-5-mini', temperature: 0.7, max_tokens: 500 })
+  })
+
+  // Fails without: what was removed read against the model chosen now, so a key the stored model drew and this one lists is said once removed.
+  it('says a key removed that only the model chosen now lists', async () => {
+    const named = models()
+    named.model_settings = [{ key: 'top', label: 'Top', kind: 'number', path: ['top'], models: ['gpt-5.2'] }]
+    const form = await shown(agent({ model: 'gpt-5.2', options: { top: 2 } }), MODEL_FORM, named)
+
+    await choose(control(form.root, 'Model'), 'gpt-5-mini')
+    await pressButton(form.root, 'Remove options › top')
+
+    expect(form.changes.at(-1)).toEqual({ model: 'gpt-5-mini', provider: 'openai' })
+    expect(form.root.textContent).toContain('options › top is 2 in version 1.')
+  })
+
+  // Fails without: a removed temperature left out of the lines under Also stored where the Temperature field says it.
+  it('says a removed temperature out of range once, under the Temperature field', async () => {
+    const form = await shown(agent({ model: 'claude-haiku-4-5', temperature: 1.4 }), MODEL_FORM, models())
+
+    await pressButton(form.root, 'Remove temperature')
+
+    expect(form.changes.at(-1)).toEqual({ model: 'claude-haiku-4-5' })
+    expect(form.root.textContent!.split('is 1.4 in version 1.').length - 1).toBe(1)
+  })
+
+  // Fails without: a temperature on a model Settings does not hold listed with the sentence that says so.
+  it('lists a temperature on a model Settings does not hold', async () => {
+    const { root } = await shown(agent({ model: 'claude-3-opus', temperature: 0.7 }), MODEL_FORM, models())
+
+    expect(root.textContent).toContain('claude-3-opus is not among the models of Settings, so whether it is sent is not known here.')
+  })
+})
+
+describe('Also stored in this node', () => {
+  const step = (type: string, config: Record<string, unknown>): GraphNode => ({ id: 'step', type, known: true, trigger: false, calls_model: false, ports: ['out'], config })
+
+  // Fails without: the JSON box taken from every type of the package, its keys listed under "Also stored in this node".
+  it.each(BUILT_IN_TYPES.map((one) => [one.type]))('draws no JSON box on %s', async (type) => {
+    const { root } = await shown(step(type, { note: 1 }), [])
+
+    expect(root.querySelector('textarea')).toBeNull()
+    expect(buttons(root)).toContain('Remove note')
+  })
+
+  // Fails without: an application's type kept to its box, "Other settings" with a form and "Settings" with none.
+  it("keeps the box of an application's type", async () => {
+    const labels = (root: HTMLElement): string[] => [...root.querySelectorAll('label')].map((one) => one.textContent!.trim())
+    const withForm = await shown(step('acme.step', { note: 1 }), [{ key: 'body', label: 'Body', kind: 'text' }])
+
+    expect(labels(withForm.root)).toContain('Other settings')
+    app?.unmount()
+    const without = await shown(step('acme.step', { note: 1 }), [])
+
+    expect(labels(without.root)).toContain('Settings')
+    expect(without.root.textContent).not.toContain('Also stored in this node')
+  })
+
+  // Fails without: removeStored() moving the focus to the last line that says what was removed once no entry is left.
+  it('moves the focus after the last Remove to the last line that says what was removed', async () => {
+    const { root } = await shown(step('output', { note: 1, tag: 'kept' }), [])
+    const button = (name: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === name)!
+
+    button('Remove note').click()
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(button('Remove tag'))
+
+    button('Remove tag').click()
+    await nextTick()
+    await nextTick()
+    const lines = [...root.querySelectorAll('p')].filter((one) => one.textContent?.includes('version 1'))
+    expect(lines.map((one) => one.textContent?.trim().split(' ')[0])).toEqual(['note', 'tag'])
+    expect(document.activeElement).toBe(lines.at(-1))
+    expect(lines.at(-1)!.getAttribute('tabindex')).toBe('-1')
+  })
+})
+
+describe("a guard's options", () => {
+  const GUARD_FORM: Field[] = [
+    { key: 'use', label: 'Guard', kind: 'choice', help: 'The name of a registered guard. Required.', options: 'guards' },
+    { key: 'text', label: 'Text', kind: 'long_text', template: true, default: '{{ last.text }}' },
+  ]
+  const WITHHOLD: GuardDetail = {
+    name: 'withhold',
+    requires: ['pattern', 'fallback'],
+    fields: [
+      { key: 'pattern', label: 'Pattern', kind: 'pattern' },
+      { key: 'fallback', label: 'Fallback', kind: 'long_text' },
+    ],
+    validates: true,
+  }
+  const LIMIT: GuardDetail = { name: 'limit', requires: [], fields: [{ key: 'most', label: 'Most', kind: 'number' }], validates: false }
+  const ECHO: GuardDetail = { name: 'echo', requires: [], fields: [{ key: 'text', label: 'Guarded text', kind: 'text' }, { key: 'tone', label: 'Tone', kind: 'text' }], validates: false }
+  const guards = registry({ guards: ['withhold', 'limit', 'echo'], guard_details: [WITHHOLD, LIMIT, ECHO] })
+  const guard = (config: Record<string, unknown>): GraphNode => ({ id: 'guard_1', type: 'guard', known: true, trigger: false, calls_model: false, ports: ['out'], config })
+  const labelled = (root: HTMLElement, label: string): HTMLInputElement =>
+    document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLInputElement
+  const typeInto = async (element: HTMLInputElement, text: string): Promise<void> => {
+    element.value = text
+    element.dispatchEvent(new Event('input'))
+    await nextTick()
+    await nextTick()
+  }
+
+  const STRICT: GuardDetail = { name: 'strict', requires: ['pattern', 'level'], fields: [{ key: 'pattern', label: 'Pattern', kind: 'pattern' }], validates: false }
+  /** The names of the option rows drawn. */
+  const option = (root: HTMLElement): string[] => [...root.querySelectorAll('code')].filter((one) => one.id.endsWith('-option')).map((one) => one.textContent!.trim())
+
+  // Fails without: the guard's options drawn under its name, and a stray key listed as stored and among no options.
+  it('draws the options under the guard and a key no field names under Also stored', async () => {
+    const form = await shown(guard({ use: 'withhold', pattern: '/a/', fallback: 'No.', note: 1 }), GUARD_FORM, guards)
+
+    expect(form.root.textContent).toContain('Options of withhold')
+    expect(labelled(form.root, 'Pattern').value).toBe('/a/')
+    expect(option(form.root)).toEqual([])
+    expect(buttons(form.root)).toContain('Remove note')
+    expect(form.root.textContent).not.toContain('version 1.')
+    expect(form.changes).toEqual([])
+  })
+
+  // Fails without: the guard's options drawn after the node's last field, its Text.
+  it("draws the guard's options after the Text", async () => {
+    const form = await shown(guard({ use: 'withhold', pattern: '/a/', fallback: 'No.' }), GUARD_FORM, guards)
+    const text = [...form.root.querySelectorAll('label, span')].find((one) => one.textContent?.trim() === 'Text')!
+    const options = document.getElementById(form.root.querySelector('[role=group][aria-labelledby$="-guard-options-heading"]')!.getAttribute('aria-labelledby')!)!
+
+    expect(options.textContent?.trim()).toBe('Options of withhold')
+    expect(text.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  // Fails without: a required option no field names kept as its row, which must be given a value, and a stray key listed.
+  it('keeps a required option no field names as a row, and lists a stray key', async () => {
+    const form = await shown(guard({ use: 'strict', pattern: '/a/', level: 2, note: 1 }), GUARD_FORM, registry({ guards: ['strict'], guard_details: [STRICT] }))
+
+    expect(option(form.root)).toEqual(['level'])
+    expect(buttons(form.root)).toContain('Remove note')
+    expect(buttons(form.root)).not.toContain('Remove level')
+  })
+
+  // Fails without: an option's edit reaching the node, and its fault holding the save.
+  it("sends an option's edit and flags its fault", async () => {
+    const form = await shown(guard({ use: 'limit', most: 3 }), GUARD_FORM, guards)
+    const most = labelled(form.root, 'Most')
+
+    await typeInto(most, '4')
+    expect(form.changes).toEqual([{ use: 'limit', most: 4 }])
+    Object.defineProperty(most, 'validity', { value: { badInput: true }, configurable: true })
+    await typeInto(most, '')
+
+    expect(form.invalid.map(([, is]) => is)).toEqual([true])
+  })
+
+  // Fails without: the keys of a guard the registry does not describe listed under "Also stored in this node", where they can be removed.
+  it('lists the keys of a guard it does not know under Also stored', async () => {
+    const form = await shown(guard({ use: 'gone', pattern: '/a/' }), GUARD_FORM, guards)
+
+    expect(form.root.textContent).not.toContain('Options of')
+    expect(form.root.textContent).toContain('Also stored in this node')
+    expect(buttons(form.root)).toContain('Remove pattern')
+  })
+
+  // Fails without: a guard's field keyed as one of the node's own left to the node's field, so the key has one control.
+  it("draws a guard's field of the node's own key once, by the node's field", async () => {
+    const form = await shown(guard({ use: 'echo', text: 'Hi', tone: 'calm' }), GUARD_FORM, guards)
+    const labels = [...form.root.querySelectorAll('label')].map((one) => one.textContent!.trim())
+
+    expect(labels).toContain('Tone')
+    expect(labels).not.toContain('Guarded text')
+  })
+
+  // Fails without: the node's problems handed to the guard's block, so its refusal stands under the option and still in the panel's list.
+  it("says the guard's refusal under its option and among the node's problems", async () => {
+    const refusal = 'the withhold guard needs the option fallback'
+    const form = await shown(guard({ use: 'withhold', pattern: '/a/' }), GUARD_FORM, guards, { nodes: [], edges: [] }, undefined, [refusal])
+    const fallback = labelled(form.root, 'Fallback')
+
+    expect(fallback.getAttribute('aria-invalid')).toBe('true')
+    expect((fallback.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim())).toContain(refusal)
+    expect([...form.root.querySelectorAll('li')].map((line) => line.textContent?.trim())).toContain(refusal)
+    expect(form.invalid).toEqual([])
   })
 })

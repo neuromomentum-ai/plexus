@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Exceptions\UnknownNodeType;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Thread;
+use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Triggers\EventSource;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
@@ -20,10 +21,10 @@ class Registry
     /** @var array<string, NodeType> */
     private array $nodes = [];
 
-    /** @var array<string, array{Closure, list<string>}> */
+    /** @var array<string, array{Closure, list<string>, ?Closure, list<array<string, mixed>>}> the guard, its requires, its validator and its fields */
     private array $guards = [];
 
-    /** @var array<string, array{Closure, list<string>, ?Closure}> */
+    /** @var array<string, array{Closure, list<string>, ?Closure, list<array<string, mixed>>}> the check, its requires, its validator and its fields */
     private array $checks = [];
 
     /** The four kinds of component a graph can name; a version under any other name is a global. */
@@ -83,10 +84,14 @@ class Registry
      * @param  Closure(string, array, RunContext): string  $guard
      * @param  list<string>  $requires  the options a node must give for this guard
      * @param  (Closure(array): list<string>)|null  $validator  names what is wrong with options that are all present, as a check's does; a guard registered without one is never checked beyond `requires`, and keys it does not know are never refused
+     * @param  list<array<string, mixed>>  $fields  the options as the dashboard draws them, written as `Node::form()` writes fields
+     *
+     * @throws InvalidArgumentException when the dashboard cannot draw $fields
      */
-    public function guard(string $name, Closure $guard, array $requires = [], ?string $version = null, ?Closure $validator = null): void
+    public function guard(string $name, Closure $guard, array $requires = [], ?string $version = null, ?Closure $validator = null, array $fields = []): void
     {
-        $this->guards[$name] = [$guard, $requires, $validator];
+        $this->refuseUndrawable($fields, "guard {$name}", ['use', 'text']);
+        $this->guards[$name] = [$guard, $requires, $validator, $fields];
         $this->declare('guard', $name, $version);
     }
 
@@ -115,12 +120,29 @@ class Registry
         return ($this->guards[$name] ?? throw new \OutOfBoundsException("No guard {$name} is registered."))[1];
     }
 
+    /** @return list<string> the options this guard requires that $config does not hold, in the order required */
+    public function guardMissing(string $name, array $config): array
+    {
+        return array_values(array_filter($this->guardRequires($name), fn (mixed $option) => ! array_key_exists($option, $config)));
+    }
+
     /** @return list<string> what is wrong with a guard's options beyond a missing one */
     public function guardProblems(string $name, array $config): array
     {
         $validator = ($this->guards[$name] ?? throw new \OutOfBoundsException("No guard {$name} is registered."))[2];
 
         return $validator === null ? [] : $validator($config);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function guardFields(string $name): array
+    {
+        return ($this->guards[$name] ?? throw new \OutOfBoundsException("No guard {$name} is registered."))[3];
+    }
+
+    public function guardValidates(string $name): bool
+    {
+        return ($this->guards[$name] ?? throw new \OutOfBoundsException("No guard {$name} is registered."))[2] !== null;
     }
 
     /**
@@ -131,10 +153,14 @@ class Registry
      * @param  Closure(array, array, array, array, array): (string|Fatal|null)  $check  (output, case, options, turns, earlier) to null, why it missed, or a Fatal
      * @param  list<string>  $requires  the options a case must give for this check
      * @param  (Closure(array): list<string>)|null  $validator  names what is wrong with options that are all present
+     * @param  list<array<string, mixed>>  $fields  the options as the dashboard draws them, written as `Node::form()` writes fields
+     *
+     * @throws InvalidArgumentException when the dashboard cannot draw $fields
      */
-    public function check(string $name, Closure $check, array $requires = [], ?Closure $validator = null): void
+    public function check(string $name, Closure $check, array $requires = [], ?Closure $validator = null, array $fields = []): void
     {
-        $this->checks[$name] = [$check, $requires, $validator];
+        $this->refuseUndrawable($fields, "check {$name}", ['use']);
+        $this->checks[$name] = [$check, $requires, $validator, $fields];
     }
 
     public function hasCheck(string $name): bool
@@ -168,6 +194,26 @@ class Registry
         $validator = ($this->checks[$name] ?? throw new \OutOfBoundsException("No check {$name} is registered."))[2];
 
         return $validator === null ? [] : $validator($config);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function checkFields(string $name): array
+    {
+        return ($this->checks[$name] ?? throw new \OutOfBoundsException("No check {$name} is registered."))[3];
+    }
+
+    public function checkValidates(string $name): bool
+    {
+        return ($this->checks[$name] ?? throw new \OutOfBoundsException("No check {$name} is registered."))[2] !== null;
+    }
+
+    /** @throws InvalidArgumentException with the first sentence of what keeps the dashboard from drawing $fields */
+    private function refuseUndrawable(array $fields, string $whose, array $taken): void
+    {
+        $problems = Fields::problems($fields, $whose, $taken);
+        if ($problems !== []) {
+            throw new InvalidArgumentException($problems[0]);
+        }
     }
 
     /**
@@ -246,7 +292,7 @@ class Registry
         if ($fields === []) {
             throw new InvalidArgumentException('A record names at least one field.');
         }
-        $this->checkFields($fields);
+        $this->checkSourceFields($fields);
 
         $named = RecordSource::named($fields);
         $this->recordSources[$name] = new RecordSource($name, $class, array_keys($named), $version, array_filter($named, fn (?string $type) => $type !== null));
@@ -262,7 +308,7 @@ class Registry
     public function event(string $name, string $class, Closure $fields, ?string $version = null, ?Closure $subject = null, array $holds = []): void
     {
         $this->checkSourceName($name);
-        $this->checkFields($holds);
+        $this->checkSourceFields($holds);
 
         $this->eventSources[$name] = new EventSource($name, $class, $fields, $version, $subject, RecordSource::named($holds));
     }
@@ -325,7 +371,7 @@ class Registry
     }
 
     /** @param  array<int|string, mixed>  $fields  each a name, or a name => its type */
-    private function checkFields(array $fields): void
+    private function checkSourceFields(array $fields): void
     {
         foreach ($fields as $key => $value) {
             $field = is_int($key) ? $value : $key;

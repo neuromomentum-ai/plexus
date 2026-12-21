@@ -1,0 +1,710 @@
+{
+    "nodes": [
+        {
+            "type": "agent",
+            "trigger": false,
+            "calls_model": true,
+            "form": [
+                {
+                    "key": "instructions",
+                    "label": "Instructions",
+                    "kind": "long_text",
+                    "help": "The system instructions the model is given, to which the documents of the knowledge are appended. Required."
+                },
+                {
+                    "key": "prompt",
+                    "label": "Prompt",
+                    "kind": "long_text",
+                    "help": "The message the model is asked, a template that is {{ input.text }} when left empty.",
+                    "template": true,
+                    "default": "{{ input.text }}"
+                },
+                {
+                    "key": "model",
+                    "label": "Model",
+                    "kind": "choice",
+                    "help": "One of the models of Settings; the provider's default when left at \"The provider's default\".",
+                    "options": "models"
+                },
+                {
+                    "key": "provider",
+                    "label": "Provider",
+                    "kind": "choice",
+                    "help": "A provider of config/ai.php. It follows the model where the catalog names the model's provider; the SDK's default when left at \"The SDK's default\".",
+                    "options": "providers"
+                },
+                {
+                    "key": "max_tokens",
+                    "label": "Max tokens",
+                    "kind": "number",
+                    "help": "An upper bound on the answer's length, a positive whole number; the SDK's default when left empty."
+                },
+                {
+                    "key": "timeout",
+                    "label": "Timeout, seconds",
+                    "kind": "number",
+                    "help": "Seconds the call may take, from 1 to 600; the SDK's default when left empty."
+                },
+                {
+                    "key": "knowledge",
+                    "label": "Knowledge",
+                    "kind": "names",
+                    "help": "Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.",
+                    "options": "knowledge"
+                },
+                {
+                    "key": "tools",
+                    "label": "Tools",
+                    "kind": "names",
+                    "help": "Names of registered tools the model may call.",
+                    "options": "tools"
+                },
+                {
+                    "key": "skills",
+                    "label": "Skills",
+                    "kind": "names",
+                    "help": "Skills of the library this agent may load when a task calls for one. Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in Max steps, unless the skill is given at once (below).",
+                    "options": "skills"
+                },
+                {
+                    "key": "preload",
+                    "label": "Given at once",
+                    "kind": "names",
+                    "help": "Of the skills ticked above, those whose instructions the agent is given with its own on every call. Nothing is loaded and no turn is spent on them.",
+                    "options": "skills"
+                },
+                {
+                    "key": "history",
+                    "label": "History",
+                    "kind": "choice",
+                    "help": "Thread for every message of the run's thread, a registered history builder, or none; thread when left empty.",
+                    "options": "histories",
+                    "also": {
+                        "none": "None"
+                    }
+                },
+                {
+                    "key": "max_steps",
+                    "label": "Max steps",
+                    "kind": "number",
+                    "help": "How many model turns the SDK may take, from 1 to 20; 1 when left empty."
+                },
+                {
+                    "key": "stops",
+                    "label": "Leave by a port of its own when",
+                    "kind": "names",
+                    "help": "The ports a refusal and a reply cut short at the token limit leave by, each listed.",
+                    "options": {
+                        "refused": "the model refuses",
+                        "cut": "the reply is cut short"
+                    }
+                },
+                {
+                    "key": "output",
+                    "label": "Structured answer",
+                    "kind": "schema",
+                    "help": "What the model must answer with: named properties, each of a type. Left empty, the model answers in text."
+                }
+            ]
+        },
+        {
+            "type": "approval",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "question",
+                    "label": "Question",
+                    "kind": "text",
+                    "help": "What the person is asked, as \"Publish this?\". Required."
+                },
+                {
+                    "key": "show",
+                    "label": "Show",
+                    "kind": "long_text",
+                    "help": "What the person reads before answering, a template, as \"{{ nodes.draft.text }}\". Required.",
+                    "template": true
+                },
+                {
+                    "key": "limit",
+                    "label": "Limit",
+                    "kind": "duration",
+                    "units": [
+                        "hour",
+                        "day"
+                    ],
+                    "help": "How long it waits for an answer, from 1 hour to 30 days. 3 days when left empty."
+                },
+                {
+                    "key": "rounds",
+                    "label": "Rounds",
+                    "kind": "number",
+                    "help": "How many times a no leads back, from 1 to 10. 3 when left empty."
+                },
+                {
+                    "key": "feedback_for",
+                    "label": "Feedback for",
+                    "kind": "node",
+                    "types": [
+                        "agent"
+                    ],
+                    "none": "Nobody",
+                    "help": "The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason."
+                }
+            ]
+        },
+        {
+            "type": "classify",
+            "trigger": false,
+            "calls_model": true,
+            "form": [
+                {
+                    "key": "classes",
+                    "label": "Classes",
+                    "kind": "classes",
+                    "help": "What the message is sorted by. A class has 2 to 20 labels, and each label says what it means in one sentence. Required."
+                },
+                {
+                    "key": "route",
+                    "label": "Leaves by the labels of",
+                    "kind": "choice",
+                    "help": "The run leaves by a port for each label of this class. Every class is still answered, and a condition after this node can read any of them.",
+                    "options": "classes"
+                },
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "kind": "long_text",
+                    "help": "The message to classify, a template that is {{ input.text }} when left empty.",
+                    "template": true,
+                    "default": "{{ input.text }}"
+                },
+                {
+                    "key": "instructions",
+                    "label": "Instructions",
+                    "kind": "long_text",
+                    "help": "Your own instructions, placed before the ones Plexus writes from the classes."
+                },
+                {
+                    "key": "model",
+                    "label": "Model",
+                    "kind": "choice",
+                    "help": "One of the models of Settings; the provider's default when left at \"The provider's default\".",
+                    "options": "models"
+                },
+                {
+                    "key": "provider",
+                    "label": "Provider",
+                    "kind": "choice",
+                    "help": "A provider of config/ai.php. It follows the model where the catalog names the model's provider; the SDK's default when left at \"The SDK's default\".",
+                    "options": "providers"
+                },
+                {
+                    "key": "max_tokens",
+                    "label": "Max tokens",
+                    "kind": "number",
+                    "help": "An upper bound on the answer's length, a positive whole number; the SDK's default when left empty."
+                },
+                {
+                    "key": "timeout",
+                    "label": "Timeout, seconds",
+                    "kind": "number",
+                    "help": "Seconds the call may take, from 1 to 600; the SDK's default when left empty."
+                },
+                {
+                    "key": "knowledge",
+                    "label": "Knowledge",
+                    "kind": "names",
+                    "help": "Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.",
+                    "options": "knowledge"
+                },
+                {
+                    "key": "history",
+                    "label": "History",
+                    "kind": "choice",
+                    "help": "None for no history, thread for every message of the run's thread, or a registered history builder; none when left empty.",
+                    "options": "histories",
+                    "also": {
+                        "none": "None"
+                    }
+                },
+                {
+                    "key": "stops",
+                    "label": "Leave by a port of its own when",
+                    "kind": "names",
+                    "help": "The ports a refusal and a reply cut short at the token limit leave by, each listed.",
+                    "options": {
+                        "refused": "the model refuses",
+                        "cut": "the reply is cut short"
+                    }
+                }
+            ]
+        },
+        {
+            "type": "condition",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "cases",
+                    "label": "Cases",
+                    "kind": "cases",
+                    "help": "Tried in order. The first that holds names the port the run leaves by. Required."
+                }
+            ]
+        },
+        {
+            "type": "delay",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "for",
+                    "label": "Wait for",
+                    "kind": "duration",
+                    "units": [
+                        "minute",
+                        "hour",
+                        "day"
+                    ],
+                    "required": true,
+                    "help": "How long the run waits, from 1 minute to 30 days. Required."
+                }
+            ]
+        },
+        {
+            "type": "guard",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "use",
+                    "label": "Guard",
+                    "kind": "choice",
+                    "help": "The name of a registered guard. Required.",
+                    "options": "guards"
+                },
+                {
+                    "key": "text",
+                    "label": "Text",
+                    "kind": "long_text",
+                    "help": "The text to guard, a template that is {{ last.text }} when left empty.",
+                    "template": true,
+                    "default": "{{ last.text }}"
+                }
+            ]
+        },
+        {
+            "type": "judge",
+            "trigger": false,
+            "calls_model": true,
+            "form": [
+                {
+                    "key": "rubric",
+                    "label": "Rubric",
+                    "kind": "long_text",
+                    "help": "The judge's instructions, to which the documents of the knowledge are appended. Required."
+                },
+                {
+                    "key": "subject",
+                    "label": "Subject",
+                    "kind": "long_text",
+                    "help": "The reply to check, a template that is {{ last.text }} when left empty.",
+                    "template": true,
+                    "default": "{{ last.text }}"
+                },
+                {
+                    "key": "retries",
+                    "label": "Retries",
+                    "kind": "number",
+                    "help": "How many failures go to the fail port before exhausted, from 0 to 5; 1 when left empty."
+                },
+                {
+                    "key": "feedback_for",
+                    "label": "Feedback for the agent",
+                    "kind": "node",
+                    "types": [
+                        "agent"
+                    ],
+                    "none": "Nobody",
+                    "help": "The agent that gets the reason of a failure as feedback on its next call."
+                },
+                {
+                    "key": "model",
+                    "label": "Model",
+                    "kind": "choice",
+                    "help": "One of the models of Settings; the provider's default when left at \"The provider's default\".",
+                    "options": "models"
+                },
+                {
+                    "key": "provider",
+                    "label": "Provider",
+                    "kind": "choice",
+                    "help": "A provider of config/ai.php. It follows the model where the catalog names the model's provider; the SDK's default when left at \"The SDK's default\".",
+                    "options": "providers"
+                },
+                {
+                    "key": "max_tokens",
+                    "label": "Max tokens",
+                    "kind": "number",
+                    "help": "An upper bound on the answer's length, a positive whole number; the SDK's default when left empty."
+                },
+                {
+                    "key": "timeout",
+                    "label": "Timeout, seconds",
+                    "kind": "number",
+                    "help": "Seconds the call may take, from 1 to 600; the SDK's default when left empty."
+                },
+                {
+                    "key": "knowledge",
+                    "label": "Knowledge",
+                    "kind": "names",
+                    "help": "Knowledge bases whose documents go after the rubric, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.",
+                    "options": "knowledge"
+                }
+            ]
+        },
+        {
+            "type": "output",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "text",
+                    "label": "Text",
+                    "kind": "long_text",
+                    "help": "The text of the answer, a template that is {{ last.text }} when left empty.",
+                    "template": true,
+                    "default": "{{ last.text }}"
+                },
+                {
+                    "key": "data",
+                    "label": "Data",
+                    "kind": "values",
+                    "help": "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used."
+                }
+            ]
+        },
+        {
+            "type": "tool",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "tool",
+                    "label": "Tool",
+                    "kind": "choice",
+                    "help": "The name of a registered tool. Required.",
+                    "options": "tools"
+                },
+                {
+                    "key": "arguments",
+                    "label": "Arguments",
+                    "kind": "arguments",
+                    "help": "The arguments the tool takes, as the tool names them. Each reaches the tool as a text."
+                }
+            ]
+        },
+        {
+            "type": "trigger.chat",
+            "trigger": true,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "kind": "fields",
+                    "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
+                }
+            ]
+        },
+        {
+            "type": "trigger.event",
+            "trigger": true,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "event",
+                    "label": "Event",
+                    "kind": "choice",
+                    "help": "One of the events your application registered in its code.",
+                    "options": "events"
+                },
+                {
+                    "key": "when",
+                    "label": "Conditions",
+                    "kind": "conditions",
+                    "help": "At most ten, all of which must hold. With none, every event counts."
+                },
+                {
+                    "key": "coalesce_seconds",
+                    "label": "One run for the events of",
+                    "kind": "number",
+                    "help": "Seconds, from 1 to 3600. Events with one subject within them make one run, with the fields of the latest. It gathers only when your application's code gives the event a subject. Left empty, each event makes a run."
+                }
+            ]
+        },
+        {
+            "type": "trigger.manual",
+            "trigger": true,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "kind": "fields",
+                    "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
+                }
+            ]
+        },
+        {
+            "type": "trigger.record",
+            "trigger": true,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "record",
+                    "label": "Record",
+                    "kind": "choice",
+                    "help": "One of the records your application registered in its code.",
+                    "options": "records"
+                },
+                {
+                    "key": "on",
+                    "label": "Events",
+                    "kind": "names",
+                    "help": "At least one.",
+                    "options": {
+                        "created": "Created",
+                        "updated": "Updated",
+                        "deleted": "Deleted"
+                    }
+                },
+                {
+                    "key": "when",
+                    "label": "Conditions",
+                    "kind": "conditions",
+                    "help": "At most ten, all of which must hold. With none, every event counts."
+                },
+                {
+                    "key": "coalesce_seconds",
+                    "label": "One run for the events of",
+                    "kind": "number",
+                    "help": "Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run."
+                }
+            ]
+        },
+        {
+            "type": "trigger.schedule",
+            "trigger": true,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "kind": "fields",
+                    "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
+                }
+            ]
+        },
+        {
+            "type": "trigger.webhook",
+            "trigger": true,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "kind": "fields",
+                    "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
+                }
+            ]
+        }
+    ],
+    "tools": [
+        "look_up",
+        "read_feed"
+    ],
+    "guards": [
+        "house_rule",
+        "not_empty",
+        "withhold"
+    ],
+    "histories": [
+        "thread"
+    ],
+    "sources": [],
+    "models": [
+        "claude-haiku-4-5",
+        "claude-opus-5-5",
+        "gpt-5-mini",
+        "gpt-5.2"
+    ],
+    "default_model": null,
+    "model_efforts": [
+        {
+            "model": "claude-haiku-4-5",
+            "provider": "anthropic",
+            "path": [
+                "output_config",
+                "effort"
+            ],
+            "values": [
+                "low",
+                "medium",
+                "high"
+            ]
+        }
+    ],
+    "skills": [],
+    "tool_details": [
+        {
+            "name": "look_up",
+            "description": "Looks a topic up in the shop notes.",
+            "brought_by": [],
+            "arguments": [
+                {
+                    "name": "topic",
+                    "description": "What to look up."
+                },
+                {
+                    "name": "language",
+                    "description": "The language of the notes to read."
+                }
+            ]
+        },
+        {
+            "name": "read_feed",
+            "description": "Reads news feeds by name and gives their newest items as JSON: {items: [{feed, title, link, published, summary}], counts: {read, kept}, problems: []}. Give feeds as names separated by commas, never as addresses. limit is the most items from each feed (1 to 50, 20 when not given); since_hours leaves out items older than that many hours (1 to 8760, 36 when not given; items with no date are kept). items, a JSON list of {feed, title, link, published, summary}, is read in place of any feed.",
+            "brought_by": [],
+            "arguments": [
+                {
+                    "name": "feeds",
+                    "description": "The names of the feeds to read, separated by commas."
+                },
+                {
+                    "name": "limit",
+                    "description": "The most items to give from each feed, 1 to 50; 20 when not given."
+                },
+                {
+                    "name": "since_hours",
+                    "description": "Leave out items published more than this many hours ago, 1 to 8760; 36 when not given."
+                },
+                {
+                    "name": "items",
+                    "description": "A JSON list of items to use instead of fetching feeds: [{\"feed\", \"title\", \"link\", \"published\", \"summary\"}]."
+                }
+            ]
+        }
+    ],
+    "knowledge": [],
+    "records": [],
+    "events": [],
+    "event_details": [],
+    "guard_details": [
+        {
+            "name": "house_rule",
+            "requires": [
+                "words"
+            ],
+            "fields": [],
+            "validates": true
+        },
+        {
+            "name": "not_empty",
+            "requires": [
+                "fallback"
+            ],
+            "fields": [
+                {
+                    "key": "fallback",
+                    "label": "Fallback",
+                    "kind": "long_text",
+                    "help": "What is answered in the place of an empty text. Required."
+                }
+            ],
+            "validates": true
+        },
+        {
+            "name": "withhold",
+            "requires": [
+                "pattern",
+                "fallback"
+            ],
+            "fields": [
+                {
+                    "key": "pattern",
+                    "label": "Pattern",
+                    "kind": "pattern",
+                    "help": "A regular expression with its delimiters. A text that matches is held back. Required."
+                },
+                {
+                    "key": "fallback",
+                    "label": "Fallback",
+                    "kind": "long_text",
+                    "help": "What is answered in the place of a text held back. Required."
+                }
+            ],
+            "validates": true
+        }
+    ],
+    "providers": [
+        "anthropic",
+        "openai"
+    ],
+    "model_details": [
+        {
+            "model": "claude-haiku-4-5",
+            "provider": "anthropic",
+            "temperature": 1,
+            "by_sdk": true,
+            "off": false
+        },
+        {
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "temperature": null,
+            "by_sdk": true,
+            "off": false
+        },
+        {
+            "model": "gpt-5-mini",
+            "provider": "openai",
+            "temperature": null,
+            "by_sdk": false,
+            "off": false
+        },
+        {
+            "model": "gpt-5.2",
+            "provider": "openai",
+            "temperature": 1,
+            "by_sdk": false,
+            "off": false
+        },
+        {
+            "model": "old-model",
+            "provider": "openai",
+            "temperature": null,
+            "by_sdk": false,
+            "off": true
+        }
+    ],
+    "model_settings": [
+        {
+            "key": "top_p",
+            "label": "Top P",
+            "kind": "number",
+            "path": [
+                "top_p"
+            ],
+            "models": [
+                "gpt-5.2"
+            ],
+            "min": 0,
+            "max": 1
+        }
+    ],
+    "can": {
+        "configure": false
+    }
+}

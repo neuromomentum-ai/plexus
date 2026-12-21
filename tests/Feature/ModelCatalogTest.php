@@ -3,12 +3,14 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
+use Laravel\Ai\Gateway\Anthropic\Concerns\BuildsTextRequests;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Models\CatalogModel;
@@ -184,11 +186,11 @@ class ModelCatalogTest extends TestCase
         CatalogModel::create(['model' => 'my-model', 'provider' => 'mistral', 'prices' => ['input' => 1, 'output' => 2, 'cache_read' => 0, 'cache_write' => 0], 'added' => true, 'is_default' => true, 'actor' => 'ada@example.com', 'via' => 'dashboard']);
 
         $this->assertSame([
-            ['model' => 'claude-x-20261001', 'provider' => 'anthropic', 'prices' => self::pricesOf(self::LISTED[0]), 'from' => 'plexus', 'under' => 'plexus', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null],
-            ['model' => 'claude-y', 'provider' => 'anthropic', 'prices' => ['input' => 9], 'from' => 'config', 'under' => 'config', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null],
-            ['model' => 'house-model', 'provider' => null, 'prices' => ['input' => 2], 'from' => 'config', 'under' => 'config', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null],
-            ['model' => 'my-model', 'provider' => 'mistral', 'prices' => ['input' => 1, 'output' => 2, 'cache_read' => 0, 'cache_write' => 0], 'from' => 'here', 'under' => null, 'added' => true, 'off' => false, 'default' => true, 'at' => '2026-12-07T09:30:00Z', 'actor' => 'ada@example.com'],
-            ['model' => 'unpriced-model', 'provider' => null, 'prices' => null, 'from' => 'config', 'under' => 'config', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null],
+            ['model' => 'claude-x-20261001', 'provider' => 'anthropic', 'prices' => self::pricesOf(self::LISTED[0]), 'from' => 'plexus', 'under' => 'plexus', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null, 'temperature' => null, 'temperature_here' => null, 'temperature_by_sdk' => true],
+            ['model' => 'claude-y', 'provider' => 'anthropic', 'prices' => ['input' => 9], 'from' => 'config', 'under' => 'config', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null, 'temperature' => null, 'temperature_here' => null, 'temperature_by_sdk' => true],
+            ['model' => 'house-model', 'provider' => null, 'prices' => ['input' => 2], 'from' => 'config', 'under' => 'config', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null, 'temperature' => null, 'temperature_here' => null, 'temperature_by_sdk' => false],
+            ['model' => 'my-model', 'provider' => 'mistral', 'prices' => ['input' => 1, 'output' => 2, 'cache_read' => 0, 'cache_write' => 0], 'from' => 'here', 'under' => null, 'added' => true, 'off' => false, 'default' => true, 'at' => '2026-12-07T09:30:00Z', 'actor' => 'ada@example.com', 'temperature' => null, 'temperature_here' => null, 'temperature_by_sdk' => false],
+            ['model' => 'unpriced-model', 'provider' => null, 'prices' => null, 'from' => 'config', 'under' => 'config', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null, 'temperature' => null, 'temperature_here' => null, 'temperature_by_sdk' => false],
         ], $this->catalog()->all());
         $this->assertNull($this->catalog()->priceOf('unpriced-model'));
     }
@@ -421,5 +423,106 @@ class ModelCatalogTest extends TestCase
         CatalogModel::create(['model' => 'claude-x-20261001', 'off' => true, 'via' => 'code']);
 
         $this->assertSame([self::anthropic('claude-y', ['low'])], (new ModelCatalog(self::EFFORTS))->efforts());
+    }
+
+    // Fails without: the three sources read in their order.
+    public function test_the_highest_temperature_is_settings_then_the_config_then_none(): void
+    {
+        config(['plexus.temperatures' => ['gpt-5.2' => 2, 'o-none' => null, 'mistral-large' => 1.5]]);
+        CatalogModel::create(['model' => 'gpt-5.2', 'provider' => 'openai', 'temperature' => 1.2, 'added' => true, 'via' => 'dashboard']);
+        // A row that sets no temperature leaves the config's.
+        CatalogModel::create(['model' => 'mistral-large', 'provider' => 'mistral', 'prices' => ['input' => 2], 'added' => true, 'via' => 'dashboard']);
+        $catalog = new ModelCatalog;
+        $this->assertSame(1.2, $catalog->highest('gpt-5.2'));
+        $this->assertSame(1.5, $catalog->highest('mistral-large'));
+        $this->assertNull($catalog->highest('o-none'));
+        $this->assertNull($catalog->highest('unknown'));
+        $this->assertNull($catalog->highest(null));
+    }
+
+    // Fails without: 'temperature_here' in ModelCatalog::all(), the row's own number beside the highest resolved.
+    public function test_each_model_says_the_temperature_set_here_beside_the_highest(): void
+    {
+        config([
+            'plexus.prices' => ['mistral-large' => ['input' => 2], 'house-model' => ['input' => 1]],
+            'plexus.temperatures' => ['mistral-large' => 1.5],
+        ]);
+        CatalogModel::create(['model' => 'gpt-5.2', 'provider' => 'openai', 'temperature' => 1.2, 'added' => true, 'via' => 'dashboard']);
+        // A row the SDK decides for that still holds a number of its own.
+        CatalogModel::create(['model' => 'claude-z', 'provider' => 'anthropic', 'temperature' => 0.7, 'added' => true, 'via' => 'dashboard']);
+
+        $all = collect((new ModelCatalog([]))->all())->keyBy('model')->map(fn (array $model) => [$model['temperature'], $model['temperature_here']])->all();
+        $this->assertSame(['claude-z' => [null, 0.7], 'gpt-5.2' => [1.2, 1.2], 'house-model' => [null, null], 'mistral-large' => [1.5, null]], $all);
+    }
+
+    // Fails without: the SDK's rule as the last word for Anthropic, whatever Settings and the config say.
+    public function test_for_anthropic_the_sdks_rule_decides(): void
+    {
+        config(['plexus.temperatures' => ['claude-opus-5-5' => 1, 'claude-haiku-4-5' => null]]);
+        CatalogModel::create(['model' => 'claude-opus-5-5', 'provider' => 'anthropic', 'temperature' => 1.5, 'via' => 'dashboard']);
+        $catalog = new ModelCatalog;
+        $this->assertNull($catalog->highest('claude-opus-5-5'));
+        $this->assertSame(1.0, $catalog->highest('claude-haiku-4-5'));
+        $this->assertSame(1.0, $catalog->highest('claude-3-haiku-20240307'));
+        $this->assertTrue($catalog->byTheSdk('claude-not-in-the-catalog'));
+        $this->assertFalse($catalog->byTheSdk('gpt-5.2'));
+    }
+
+    // Fails without: the catalog's rule and the SDK's being one rule.
+    public function test_the_rule_is_the_sdks_own(): void
+    {
+        $trait = new \ReflectionClass(BuildsTextRequests::class);
+        $this->assertStringContainsString(ModelCatalog::SDK_SENDS, file_get_contents($trait->getFileName()));
+    }
+
+    // Fails without: ModelCatalog::sent(), a number from 0 to the model's highest, none to a model of the SDK set to think
+    public function test_what_is_sent_is_the_table_of_cases(): void
+    {
+        $cases = json_decode(file_get_contents(__DIR__.'/../fixtures/forms/temperature-cases.json'), true);
+
+        foreach ($cases as $case) {
+            // A model the SDK decides for takes its highest by the SDK's rule; any other, by the config.
+            $model = ($case['sdk'] ?? false) ? 'claude-haiku-4-5' : 'm';
+            config(['plexus.temperatures' => ['m' => $case['highest']]]);
+            $options = ($case['thinking'] ?? false) ? ['thinking' => ['type' => 'enabled', 'budget_tokens' => 2048]] : null;
+            $sent = (new ModelCatalog)->sent($case['stored'], $model, $options);
+            if ($case['sent'] === null) {
+                $this->assertNull($sent, json_encode($case));
+            } else {
+                $this->assertSame((float) $case['sent'], $sent, json_encode($case));
+            }
+        }
+    }
+
+    // Fails without: a thinking that is on read as an array whose type is not disabled (ModelCatalog::sent)
+    public function test_a_thinking_is_on_unless_its_type_is_disabled(): void
+    {
+        $catalog = new ModelCatalog;
+        $this->assertSame(0.7, $catalog->sent(0.7, 'claude-haiku-4-5', ['thinking' => ['type' => 'disabled']]));
+        $this->assertNull($catalog->sent(0.7, 'claude-haiku-4-5', ['thinking' => ['type' => 'adaptive']]));
+        $this->assertSame(0.7, $catalog->sent(0.7, 'claude-haiku-4-5', 'thinking'));
+    }
+
+    // Fails without: the row's attributes asked for its temperature before it is read (ModelCatalog::highest)
+    public function test_before_the_temperature_migration_a_row_says_no_temperature_and_the_config_counts(): void
+    {
+        config(['plexus.temperatures' => ['mistral-large' => 1.5]]);
+        $migration = require __DIR__.'/../../database/migrations/2026_12_20_000001_add_temperature_to_plexus_catalog_models.php';
+
+        try {
+            $migration->down();
+            $this->openATransactionAgain();
+            CatalogModel::create(['model' => 'mistral-large', 'provider' => 'mistral', 'via' => 'code']);
+            CatalogModel::create(['model' => 'gpt-5.2', 'provider' => 'openai', 'via' => 'code']);
+            Model::preventAccessingMissingAttributes();
+
+            $catalog = new ModelCatalog(self::LISTED);
+            $this->assertSame(1.5, $catalog->highest('mistral-large'));
+            $this->assertNull($catalog->highest('gpt-5.2'));
+            $this->assertSame(['claude-x-20261001' => null, 'claude-y' => null, 'gpt-5.2' => null, 'mistral-large' => 1.5], array_column($catalog->all(), 'temperature', 'model'));
+        } finally {
+            Model::preventAccessingMissingAttributes(false);
+            $this->putOptionsMigrationBack();
+        }
     }
 }

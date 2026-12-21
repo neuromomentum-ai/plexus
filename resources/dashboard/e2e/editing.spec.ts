@@ -1,5 +1,4 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
-import { storedTextOf, typeInto } from './values'
 
 // Editing a node's settings and saving a version, against the demo's seeded flow `editable`
 // (workbench/database/seeders/DemoSeeder.php): one version, five nodes (a chat trigger, the agent `answer`, a condition
@@ -63,6 +62,17 @@ async function opened(page: Page, number = 1): Promise<void> {
   await expect(instructions(page)).toBeVisible()
 }
 
+/**
+ * Opens version 1 of `editable` and adds a node of the demo's type demo.note, an application's type whose form holds the
+ * JSON field Extra beside a text and a number: the package's own types draw no JSON box.
+ */
+async function withNote(page: Page): Promise<void> {
+  await opened(page)
+  await page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: 'demo.note', exact: true }).click()
+  await expect(panelOf(page).getByRole('heading', { name: NOTE, level: 2 })).toBeVisible()
+  await expect(panelOf(page).getByLabel('Extra', { exact: true })).toBeVisible()
+}
+
 /** Every request that is not a GET, from now on. */
 function writesOf(page: Page): Request[] {
   const sent: Request[] = []
@@ -99,7 +109,10 @@ async function quiet(page: Page, ms = 700): Promise<void> {
 const MODEL = 'claude-opus-5-5'
 const OPUS = { model: MODEL, provider: 'anthropic', path: ['output_config', 'effort'], values: ['low', 'medium', 'high'] }
 const effortOf = (page: Page) => panelOf(page).getByLabel('Effort', { exact: true })
-const othersOf = (page: Page) => panelOf(page).getByLabel('Other settings', { exact: true })
+/** The read-only list of what a node of the package stores that no field draws. */
+const alsoOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Also stored in this node', exact: true })
+/** The id a node of the demo's type demo.note is given when it is added: its type's last word. */
+const NOTE = 'note'
 const noteOf = (page: Page) => page.getByLabel(/^Note for version \d+$/)
 const addNote = (page: Page) => page.getByRole('button', { name: 'Add a note', exact: true })
 
@@ -137,9 +150,12 @@ test('the form of the agent shows its fields, what a save would make, and that n
   await opened(page)
   const panel = panelOf(page)
 
-  for (const label of ['Instructions', 'Prompt', 'Model', 'Provider', 'Max tokens', 'Timeout, seconds', 'Max steps', 'Structured answer', 'Other settings']) {
+  for (const label of ['Instructions', 'Prompt', 'Model', 'Provider', 'Max tokens', 'Timeout, seconds', 'Max steps', 'Structured answer']) {
     await expect(panel.getByLabel(label, { exact: true }), label).toBeVisible()
   }
+  // A type of the package draws no JSON box, and the agent stores no key its fields leave out.
+  await expect(panel.getByLabel('Other settings', { exact: true })).toHaveCount(0)
+  await expect(alsoOf(page)).toHaveCount(0)
   for (const legend of ['Knowledge', 'Tools', 'Leave by a port of its own when']) {
     await expect(panel.getByRole('group', { name: legend }), legend).toBeVisible()
   }
@@ -254,8 +270,8 @@ test('a problem is named on the card, in the panel and under the graph, and the 
 })
 
 test('JSON that does not parse is named, keeps its text, and blocks the save', async ({ page }) => {
-  await opened(page)
-  const others = panelOf(page).getByLabel('Other settings', { exact: true })
+  await withNote(page)
+  const others = panelOf(page).getByLabel('Extra', { exact: true })
   const error = panelOf(page).getByText('This is not valid JSON.', { exact: true })
 
   await others.fill('{')
@@ -264,8 +280,8 @@ test('JSON that does not parse is named, keeps its text, and blocks the save', a
   await expect(saveButton(page, 2)).toHaveAttribute('aria-disabled', 'true')
 
   // Typing elsewhere keeps what was typed here, and the error with it.
-  await typeInto(panelOf(page).getByLabel('Prompt', { exact: true }), 'Say it twice.')
-  expect(await storedTextOf(panelOf(page).getByLabel('Prompt', { exact: true }))).toBe('Say it twice.')
+  await panelOf(page).getByLabel('Title', { exact: true }).fill('Say it twice.')
+  await expect(panelOf(page).getByLabel('Title', { exact: true })).toHaveValue('Say it twice.')
   await expect(others).toHaveValue('{')
   await expect(error).toBeVisible()
   await expect(page.getByText('A field holds what cannot be sent: mend it to save.', { exact: true })).toBeVisible()
@@ -418,8 +434,8 @@ test('a save refused with problems stops saying so once the edit is changed back
 
 // A long text and a JSON field open wide, in a dialog over the page. They edit what the form edits: nothing here saves.
 const openWide = (page: Page, label: string) => panelOf(page).getByRole('button', { name: `Open ${label} wide`, exact: true })
-const wideOf = (page: Page, label: string) => page.getByRole('dialog', { name: `answer: ${label}`, exact: true })
-const wideText = (page: Page, label: string) => wideOf(page, label).getByRole('textbox', { name: `answer: ${label}`, exact: true })
+const wideOf = (page: Page, label: string, id = 'answer') => page.getByRole('dialog', { name: `${id}: ${label}`, exact: true })
+const wideText = (page: Page, label: string, id = 'answer') => wideOf(page, label, id).getByRole('textbox', { name: `${id}: ${label}`, exact: true })
 
 test('a long text opens wide with its stored words and its length, and what is typed there is the field\'s', async ({ page }) => {
   await opened(page)
@@ -476,28 +492,28 @@ test('Escape closes the wide view, loses nothing, and puts the focus back on the
 })
 
 test('a JSON field opened wide holds its text as typed and its error, closed and opened again', async ({ page }) => {
-  await opened(page)
-  await openWide(page, 'Other settings').click()
-  const wide = wideOf(page, 'Other settings')
+  await withNote(page)
+  await openWide(page, 'Extra').click()
+  const wide = wideOf(page, 'Extra', NOTE)
   await expect(wide).toBeVisible()
   await expect(wide.getByText('This is not valid JSON.')).toHaveCount(0)
 
-  await wideText(page, 'Other settings').fill('{')
+  await wideText(page, 'Extra', NOTE).fill('{')
   await expect(wide.getByText('This is not valid JSON.', { exact: true })).toBeVisible()
   await expect(page.getByText('A field holds what cannot be sent: mend it to save.', { exact: true })).toBeVisible()
 
   await wide.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(wide).toHaveCount(0)
   await expect(page.locator('dialog.wide-editor > *')).toHaveCount(0)
-  await expect(panelOf(page).getByLabel('Other settings', { exact: true })).toHaveValue('{')
+  await expect(panelOf(page).getByLabel('Extra', { exact: true })).toHaveValue('{')
   await expect(panelOf(page).getByText('This is not valid JSON.', { exact: true })).toBeVisible()
 
-  await openWide(page, 'Other settings').click()
-  await expect(wideText(page, 'Other settings')).toHaveValue('{')
+  await openWide(page, 'Extra').click()
+  await expect(wideText(page, 'Extra', NOTE)).toHaveValue('{')
   await expect(wide.getByText('This is not valid JSON.', { exact: true })).toBeVisible()
 
   // Mended there, mended everywhere.
-  await wideText(page, 'Other settings').fill('{}')
+  await wideText(page, 'Extra', NOTE).fill('{}')
   await expect(wide.getByText('This is not valid JSON.')).toHaveCount(0)
   await wide.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(page.locator('dialog.wide-editor > *')).toHaveCount(0)
@@ -613,27 +629,30 @@ test('the note row and its field are reached by the keyboard from the save group
   await expect(saveButton(page, 2)).toBeFocused()
 })
 
-test('Effort stands under Model for a model the catalog names efforts for; a value chosen is posted at its path, and Not set is no edit', async ({ page }) => {
-  // Fails without: the EffortField under the model's row in NodeForm.vue.
+test('Effort stands in the settings of the model the catalog names efforts for; a value chosen is posted at its path, and Not given is no key', async ({ page }) => {
+  // Fails without: the EffortField in the model's settings in ModelSettings.vue.
   await withEfforts(page)
   const bodies = await savesAnswered(page, 500, { message: 'Broken.' })
   await opened(page)
   await expect(effortOf(page)).toHaveCount(0)
 
-  await panelOf(page).getByLabel('Model', { exact: true }).fill(MODEL)
-  await expect(effortOf(page).locator('option')).toHaveText(['Not set', 'low', 'medium', 'high'])
+  await panelOf(page).getByLabel('Model', { exact: true }).selectOption(MODEL)
+  await expect(effortOf(page).locator('option')).toHaveText(['Not given', 'low', 'medium', 'high'])
   await expect(effortOf(page)).toHaveValue('')
   await expect(effortOf(page)).toHaveAccessibleDescription(/^How much the model reasons before it answers; the provider's default when not set\. Stored as options\.output_config\.effort\./)
 
-  // By keyboard: Model, then Effort, then Provider.
+  // By keyboard: Model, Add a model under it, then Provider; the settings of the model follow the row of its limits.
   await panelOf(page).getByLabel('Model', { exact: true }).focus()
   await page.keyboard.press('Tab')
-  await expect(effortOf(page)).toBeFocused()
+  await expect(panelOf(page).getByRole('button', { name: 'Add a model', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(panelOf(page).getByLabel('Provider', { exact: true })).toBeFocused()
+  await panelOf(page).getByLabel('Timeout, seconds', { exact: true }).focus()
+  await page.keyboard.press('Tab')
+  await expect(effortOf(page)).toBeFocused()
 
   await effortOf(page).selectOption('high')
-  await expect(othersOf(page)).not.toHaveValue(/effort/)
+  await expect(alsoOf(page)).toHaveCount(0)
   await expect(sentenceOf(page)).toHaveText(VALID)
   await saveButton(page, 2).click()
   await expect.poll(() => bodies.length).toBe(1)
@@ -642,27 +661,26 @@ test('Effort stands under Model for a model the catalog names efforts for; a val
   expect(answer.config.options).toEqual({ output_config: { effort: 'high' } })
 
   await effortOf(page).selectOption('')
-  await panelOf(page).getByLabel('Model', { exact: true }).fill('')
-  await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
+  await saveButton(page, 2).click()
+  await expect.poll(() => bodies.length).toBe(2)
+  expect(Object.keys(bodies[1]!.graph.nodes.find((node) => node.id === 'answer')!.config)).not.toContain('options')
 })
 
-test('typed into Other settings, the effort is refused while its choice is shown; another model shows the key there, kept', async ({ page }) => {
-  // Fails without: the held path passed to refuseOthers() in NodeForm.vue (seen red). The same path passed to otherSettings() is held by the two tests above and below, which read Other settings.
+test('an effort chosen, then a model with no choice of effort: the key is listed under Also stored in this node, and kept', async ({ page }) => {
+  // Fails without: the keys of options that the model's settings do not draw listed by alsoStored() in values.ts.
   await withEfforts(page)
   await opened(page)
-  await panelOf(page).getByLabel('Model', { exact: true }).fill(MODEL)
-  await othersOf(page).fill('{"options":{"output_config":{"effort":"low"}}}')
-  await expect(panelOf(page).getByText('options › output_config › effort has a field of its own above.', { exact: true })).toBeVisible()
-  await othersOf(page).fill('{}')
-
+  await panelOf(page).getByLabel('Model', { exact: true }).selectOption(MODEL)
   await effortOf(page).selectOption('high')
-  await panelOf(page).getByLabel('Model', { exact: true }).fill('claude-haiku-4-5')
+
+  await panelOf(page).getByLabel('Model', { exact: true }).selectOption('claude-haiku-4-5')
   await expect(effortOf(page)).toHaveCount(0)
-  await expect(othersOf(page)).toHaveValue(/"effort": "high"/)
+  await expect(alsoOf(page).getByRole('listitem').filter({ has: page.getByText('options › output_config', { exact: true }) }).getByText('{"effort":"high"}', { exact: true })).toBeVisible()
+  await expect(alsoOf(page).getByRole('button', { name: 'Remove options › output_config', exact: true })).toBeVisible()
 })
 
 test('a stored effort opens in Effort with nothing edited, and a save of another edit posts it as stored', async ({ page }) => {
-  // Fails without: valueAt() read for the select's value (the stored "high" would show as "Not set"), or the held path passed to otherSettings() (the key would show in Other settings).
+  // Fails without: valueAt() read for the select's value (the stored "high" would show as "Not given"), or the held path of the effort among the keys alsoStored() draws (the key would show under Also stored in this node).
   await withEfforts(page)
   await page.route(/\/plexus\/api\/versions\/\d+$/, async (route) => {
     const response = await route.fetch()
@@ -676,7 +694,7 @@ test('a stored effort opens in Effort with nothing edited, and a save of another
 
   await expect(effortOf(page)).toHaveValue('high')
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-  await expect(othersOf(page)).not.toHaveValue(/effort/)
+  await expect(alsoOf(page)).toHaveCount(0)
   await expect(saveButton(page, 2)).toHaveAttribute('aria-disabled', 'true')
 
   await instructions(page).fill(`${OLD} More.`)

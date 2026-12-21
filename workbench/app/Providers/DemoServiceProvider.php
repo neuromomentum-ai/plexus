@@ -9,8 +9,10 @@ use Illuminate\Support\ServiceProvider;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Plexus;
 use Workbench\App\DemoCaller;
+use Workbench\App\DemoNoteNode;
 use Workbench\App\DemoOrder;
 use Workbench\App\DemoOrderPaid;
+use Workbench\App\DemoPlainNode;
 use Workbench\App\LookUpTool;
 use Workbench\App\SendMessageTool;
 
@@ -73,6 +75,11 @@ class DemoServiceProvider extends ServiceProvider
 
         // The library's skills from files are the demo's own (workbench/resources/skills), not the skeleton's.
         config(['plexus.skills.paths' => [dirname(__DIR__, 2).'/resources/skills']]);
+
+        // The demo of forms.spec.ts alone (demo-forms in docker-compose.yml) names a highest temperature in config.
+        if (env('PLEXUS_DEMO_FORMS') === '1') {
+            config(['plexus.temperatures' => ['demo-agent' => 0.7]]);
+        }
     }
 
     public function boot(): void
@@ -105,6 +112,11 @@ class DemoServiceProvider extends ServiceProvider
         $this->app->make(Plexus::class)->tool('send_message', SendMessageTool::class);
         // The tool of the flow `rated`, whose two arguments its tool node's panel draws as rows. It is never run.
         $this->app->make(Plexus::class)->tool('look_up', LookUpTool::class);
+        // Two node types of an application: one whose form holds a JSON field, one with no form. No seeded flow holds them.
+        $this->app->make(Plexus::class)->node(new DemoNoteNode);
+        $this->app->make(Plexus::class)->node(new DemoPlainNode);
+        // A guard of an application that says none of its options, which the panel asks as rows. It lets the text through.
+        $this->app->make(Plexus::class)->guard('house_rule', fn (string $text, array $config) => $text, ['words'], null, fn (array $config) => []);
 
         self::sources($this->app->make(Plexus::class));
         $this->loadMigrationsFrom(dirname(__DIR__, 2).'/database/migrations');

@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Resources\GraphResource;
+use NeuroMomentum\Plexus\Graph\FieldChecks;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\NodeProblems;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
@@ -54,6 +55,8 @@ class GraphsController
         $unread = $this->unread($graph, $registry, $from);
         $problems = NodeProblems::merged($problems, $unread['nodes']);
         $nodes = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
+        // What a save asks of the nodes' fields, said while it is typed.
+        $problems = NodeProblems::merged($problems, FieldChecks::problems($nodes, $registry));
         if ($from !== null) {
             // The names a save would hold: the version's own, and each library base the nodes name; no text is read for it.
             $held = Version::knowledgeNamesFor($nodes, new KnowledgeLibrary, $from);

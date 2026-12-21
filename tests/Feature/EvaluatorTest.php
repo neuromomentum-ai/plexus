@@ -1404,6 +1404,30 @@ class EvaluatorTest extends TestCase
         $this->assertSame(['thinking' => ['type' => 'enabled', 'budget_tokens' => 4000]], $fake->specs[1]->options);
     }
 
+    // Fails without: temperature: $this->temperature($judge) (EvaluationJudge::opinion)
+    public function test_the_cases_judge_sends_the_temperature_its_model_takes()
+    {
+        config(['plexus.temperatures' => ['judge-1' => 1]]);
+        $this->only($this->cases()['cases'][0], self::JUDGE + ['temperature' => 0.3]);
+        $fake = $this->fake($this->decide('decline'), $this->clean());
+
+        $this->play();
+
+        $this->assertSame(0.3, $fake->specs[1]->temperature);
+    }
+
+    // Fails without: the catalog's answer in the place of the stored number (CallsTheModel::temperature)
+    public function test_a_temperature_the_judges_model_does_not_take_is_not_sent_and_the_opinion_is_given()
+    {
+        $this->only($this->cases()['cases'][0], ['model' => 'claude-opus-5-5', 'temperature' => 0.7] + self::JUDGE);
+        $fake = $this->fake($this->decide('decline'), $this->clean());
+
+        $result = $this->play()->results()->sole();
+
+        $this->assertSame('clean', $result->judge['verdict']);
+        $this->assertNull($fake->specs[1]->temperature);
+    }
+
     /** The decide flow with its refusal carrying a subject rendered from the decision: a draft's shape. */
     private function withDraftShapedRefusal(): void
     {

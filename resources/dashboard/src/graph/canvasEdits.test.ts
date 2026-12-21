@@ -47,7 +47,7 @@ function setUp(may: { edit?: boolean; arrange?: boolean; mac?: boolean } = {}) {
   const mayEdit = ref(may.edit ?? true)
   const mayArrange = ref(may.arrange ?? true)
   const layout = { save: vi.fn<(positions: Positions) => void>() }
-  const edits = scope.run(() => useCanvasEdits({ stored: () => read.value, mayEdit: () => mayEdit.value, mayArrange: () => mayArrange.value, layout, mac: may.mac ?? false }))!
+  const edits = scope.run(() => useCanvasEdits({ stored: () => read.value, mayEdit: () => mayEdit.value, mayArrange: () => mayArrange.value, layout, mac: may.mac ?? false, formOf: () => [] }))!
 
   scopes.push(scope)
   edits.arrive(places(), 'start')
@@ -924,6 +924,58 @@ describe('useCanvasEdits, settings joined and sealed', () => {
     edits.setConfig('answer', { instructions: 'a', model: 'n' })
 
     expect(edits.undoTip.value.reach).toBe('3 edits can be undone, back to the last save.')
+  })
+})
+
+describe('useCanvasEdits, a label renamed', () => {
+  const leaving = (edits: Edits): string[] => edits.graph.value!.edges.filter((edge) => edge.from === 'route').map((edge) => `${edge.port}>${edge.to}`)
+
+  // Fails without: setConfig handing the ports to setConfigWithPorts, the edge moved with the config.
+  it('a label renamed carries its edge and one Undo takes both back', () => {
+    const { read, edits } = setUp()
+
+    edits.setConfig('route', { classes: { answer: { labels: { sure: 'Sure.', no: 'No.' } } } }, [{ from: 'yes', to: 'sure' }])
+
+    expect(leaving(edits)).toEqual(['sure>answered', 'no>declined'])
+    expect(edits.graph.value!.nodes.find((one) => one.id === 'route')!.config).toEqual({ classes: { answer: { labels: { sure: 'Sure.', no: 'No.' } } } })
+
+    edits.undo()
+
+    expect(edits.graph.value).toBe(read.value)
+  })
+
+  // Fails without: setConfig moving or removing no edge when no port is given.
+  it('a label removed leaves its edge', () => {
+    const { edits } = setUp()
+
+    edits.setConfig('route', { classes: { answer: { labels: { no: 'No.', maybe: 'Maybe.' } } } })
+
+    expect(leaving(edits)).toEqual(['yes>answered', 'no>declined'])
+  })
+
+  // Fails without: the moves applied as one mapping, read before any is written.
+  it("applies a swap's two moves as one mapping, and one Undo takes them back", () => {
+    const { read, edits } = setUp()
+
+    edits.setConfig('route', { a: 1 }, [{ from: 'yes', to: 'no' }, { from: 'no', to: 'yes' }])
+
+    expect(leaving(edits)).toEqual(['no>answered', 'yes>declined'])
+    expect(edits.undoTip.value.reach).toBe('1 edit can be undone, back to the last save.')
+
+    edits.undo()
+
+    expect(edits.graph.value).toBe(read.value)
+  })
+
+  // Fails without: the edges leaving the node compared where a setting typed back drops its joined entry.
+  it('keeps the entry of a setting typed back while an edge it moved stays moved', () => {
+    const { edits } = setUp()
+
+    edits.setConfig('route', { a: 1 }, [{ from: 'yes', to: 'sure' }])
+    edits.setConfig('route', {})
+
+    expect(leaving(edits)).toEqual(['sure>answered', 'no>declined'])
+    expect(edits.canUndo.value).toBe(true)
   })
 })
 

@@ -63,13 +63,10 @@ abstract class Node implements NodeType
     }
 
     /**
-     * The dashboard's form of this type's config, of kind text, long_text, number, choice, names, toggle, json, schema,
-     * fields, arguments, values, cases, conditions. `options` (choice, names) is a source (models, tools, guards,
-     * histories, knowledge, skills, records, events) or a fixed list; `also` adds fixed values to a source. `template`
-     * marks a long_text whose text takes values, and `default` is the template read when it is left empty. With no
-     * fields the config is edited as JSON.
+     * The dashboard's form of this type's config, a field for each key it draws. docs/reference/extending.md names the
+     * kinds of field and the keys each takes. With no fields the config is edited as JSON.
      *
-     * @return list<array{key: string, label: string, kind: string, help?: string, options?: string|list<string>|array<string, string>, also?: list<string>|array<string, string>, template?: true, default?: string}>
+     * @return list<array{key: string, label: string, kind: string, help?: string, options?: string|list<string>|array<string, string>, also?: list<string>|array<string, string>, template?: true, default?: string, of?: string, add?: string, units?: list<string>, required?: true, types?: list<string>, none?: string, fields?: list<array>}>
      */
     public function form(): array
     {

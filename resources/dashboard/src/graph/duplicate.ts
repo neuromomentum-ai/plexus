@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode } from '../types'
 import type { Graph } from './edit'
-import { rereadNode } from './readers'
+import { rereadNode, type FormOf } from './readers'
 
 /** A counter: `-N` at the end, N a whole number of 2 or more written without a leading 0. */
 const COUNTED = /^(.*)-([2-9]|[1-9][0-9]+)$/
@@ -37,7 +37,7 @@ export const copied = (config: Record<string, unknown>): Record<string, unknown>
  * given and as copied; `triggers` lists the trigger ids left out. A copy that reads a copied node reads it by the id of its
  * copy.
  */
-export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[], edges: readonly GraphEdge[]): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
+export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[], edges: readonly GraphEdge[], formOf: FormOf): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
   const used = new Set(taken)
   const made: GraphNode[] = []
   const pairs: [string, string][] = []
@@ -64,7 +64,7 @@ export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[]
     made.push({ ...kept, id: copy, ports: [...found.ports], config: copied(found.config), ...(found.reads === undefined ? {} : { reads: [...found.reads] }) })
   }
 
-  const reread = made.map((copy) => rereadNode(copy, copies).node)
+  const reread = made.map((copy) => rereadNode(copy, copies, formOf).node)
   const following = edges.filter((edge) => copies.has(edge.from) && copies.has(edge.to)).map((edge) => ({ from: copies.get(edge.from)!, port: edge.port, to: copies.get(edge.to)! }))
 
   return { nodes: reread, edges: following, pairs, triggers }
@@ -74,15 +74,15 @@ export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[]
  * The copies of a group of nodes of the graph, in the order of `ids`: `copiesOf` over the graph's ids and the nodes of
  * `ids` it has, an id the graph lacks being ignored.
  */
-export function duplicatedGroup(graph: Graph, ids: readonly string[]): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
+export function duplicatedGroup(graph: Graph, ids: readonly string[], formOf: FormOf): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
   const found = ids.flatMap((id) => graph.nodes.filter((node) => node.id === id).slice(0, 1))
 
-  return copiesOf(new Set(graph.nodes.map((node) => node.id)), found, graph.edges)
+  return copiesOf(new Set(graph.nodes.map((node) => node.id)), found, graph.edges, formOf)
 }
 
 /** The copy of one node: the one-id case of `duplicatedGroup`; null for a trigger and for a node the graph lacks. */
-export function duplicated(graph: Graph, id: string): { node: GraphNode; edges: GraphEdge[] } | null {
-  const made = duplicatedGroup(graph, [id])
+export function duplicated(graph: Graph, id: string, formOf: FormOf): { node: GraphNode; edges: GraphEdge[] } | null {
+  const made = duplicatedGroup(graph, [id], formOf)
 
   return made.nodes.length === 0 ? null : { node: made.nodes[0]!, edges: made.edges }
 }

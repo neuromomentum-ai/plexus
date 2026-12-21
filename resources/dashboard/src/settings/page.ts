@@ -1,3 +1,4 @@
+import { sdkRule } from '../components/fields/model'
 import type { CatalogEntry, ModelPrices, PlexusSettingChange, ProviderStatus, SettingKey, SettingShown, Wiring } from '../types'
 
 /** What the Settings page and its changes say. */
@@ -27,6 +28,7 @@ export const SETTINGS = {
   turnedOff: 'turned off',
   unknownProvider: 'unknown',
   noPrice: 'no price',
+  takesNone: 'none',
   edit: 'Edit',
   remove: 'Remove',
   turnOn: 'Turn on',
@@ -68,13 +70,18 @@ export const SETTINGS = {
   modelId: 'Model id',
   pricesLegend: 'Prices, USD per million tokens',
   pricesHelp: 'A price left empty counts as zero.',
+  highestTemperature: 'Highest temperature',
+  temperatureHelp: 'From 0 to 2. Left empty, what config/plexus.php says of the model; with nothing there, the model takes no temperature and none is sent to it.',
+  sdkSendsUpTo1: 'The SDK sends this model a temperature up to 1.',
+  sdkSendsNone: 'The SDK sends this model no temperature.',
+  takenAway: (value: string): string => `The highest temperature set here, ${value}, is taken away when this is saved.`,
   makeDefault: 'Make it the default for new nodes',
   turnItOff: "Turned off: a node's list and the default leave it out; its price still counts",
   noKey: 'no key set',
   cancel: 'Cancel',
   addTheModel: 'Add the model',
   editHeading: (model: string): string => `Edit ${model}`,
-  editLead: 'Its provider and prices, whether it is the default for new nodes, and whether it is turned off.',
+  editLead: 'Its provider, prices and highest temperature, whether it is the default for new nodes, and whether it is turned off.',
   saveTheModel: 'Save the model',
   modelSaved: (model: string): string => `${model} is saved.`,
   modelAdded: (model: string): string => `${model} is added.`,
@@ -203,6 +210,11 @@ export function usedByWords(count: number): string {
   return count === 0 ? 'none' : count === 1 ? '1 node' : `${count} nodes`
 }
 
+/** How many nodes name a model, as the narrow list's line says it after the highest temperature. */
+export function usedByLine(count: number): string {
+  return count === 0 ? 'no nodes' : usedByWords(count)
+}
+
 /** How many of the catalog's models name a provider, and whether the default is one of them. */
 export function providerModelsWords(provider: Pick<ProviderStatus, 'name' | 'models'>, models: CatalogEntry[]): string {
   if (provider.models === 0) {
@@ -217,6 +229,11 @@ export function priceText(price: number | undefined): string {
   const number = typeof price === 'number' && Number.isFinite(price) ? price : 0
 
   return Number(number.toFixed(2)) === number ? number.toFixed(2) : String(number)
+}
+
+/** A model's highest temperature as its row says it: the number as the answer gives it, "none" where it takes none. */
+export function highestText(model: Pick<CatalogEntry, 'temperature'>): string {
+  return model.temperature === null ? SETTINGS.takesNone : String(model.temperature)
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -284,6 +301,7 @@ const MODEL_LABELS: Record<string, string> = {
   'prices.output': SETTINGS.output,
   'prices.cache_read': SETTINGS.cacheRead,
   'prices.cache_write': SETTINGS.cacheWrite,
+  temperature: SETTINGS.highestTemperature,
 }
 
 /** A model's refusal as the dialog lists it: each sentence after its field's label, one of no field as it is. */
@@ -331,16 +349,20 @@ export interface ModelForm {
   output: string
   cache_read: string
   cache_write: string
+  temperature: string
   default: boolean
   off: boolean
 }
 
 export const PRICE_KEYS = ['input', 'output', 'cache_read', 'cache_write'] as const
 
-/** The dialog's fields: a model's own to edit it, or empty with the provider given to add one. */
+/**
+ * The dialog's fields: a model's own to edit it, or empty with the provider given to add one. The highest temperature
+ * box holds what is set here, never what the config or the SDK's rule gives.
+ */
 export function modelForm(model: CatalogEntry | null, provider = ''): ModelForm {
   if (model === null) {
-    return { model: '', provider, input: '', output: '', cache_read: '', cache_write: '', default: false, off: false }
+    return { model: '', provider, input: '', output: '', cache_read: '', cache_write: '', temperature: '', default: false, off: false }
   }
 
   const price = (key: (typeof PRICE_KEYS)[number]) => (model.prices === null ? '' : priceText(model.prices[key]))
@@ -352,20 +374,72 @@ export function modelForm(model: CatalogEntry | null, provider = ''): ModelForm 
     output: price('output'),
     cache_read: price('cache_read'),
     cache_write: price('cache_write'),
+    temperature: model.temperature_here === null ? '' : String(model.temperature_here),
     default: model.default,
     off: model.off,
   }
 }
 
+/**
+ * Whether the SDK's rule decides the temperature of the model the dialog holds, and the highest it sends: the row's own
+ * answer while the provider is the row's, else the rule asked of the id and the provider the row will have.
+ */
+export function temperatureRule(model: CatalogEntry | null, form: ModelForm): { decides: boolean; highest: number | null } {
+  const provider = form.provider !== '' ? form.provider : (model?.provider ?? null)
+
+  if (model !== null && provider === model.provider) {
+    return { decides: model.temperature_by_sdk, highest: model.temperature_by_sdk ? model.temperature : null }
+  }
+
+  return sdkRule(model?.model ?? form.model.trim(), provider)
+}
+
+/** The number set here that a save takes away, where the SDK decides for the row as the dialog holds it; null for none. */
+export function takenAway(model: CatalogEntry | null, form: ModelForm): number | null {
+  return model !== null && temperatureRule(model, form).decides ? model.temperature_here : null
+}
+
+/** What the SDK sends a model it decides for, as the dialog says it in the field's place. */
+export const sdkWords = (rule: { highest: number | null }): string => (rule.highest === null ? SETTINGS.sdkSendsNone : SETTINGS.sdkSendsUpTo1)
+
+/** A highest temperature as typed: null for an empty box, a number from 0 to 2, or undefined for any other text. */
+export function highestOf(text: string): number | null | undefined {
+  const trimmed = text.trim()
+
+  if (trimmed === '') {
+    return null
+  }
+
+  const number = /^(\d+(\.\d*)?|\.\d+)$/.test(trimmed) ? Number(trimmed) : Number.NaN
+
+  return number >= 0 && number <= 2 ? number : undefined
+}
+
+/**
+ * A highest temperature as sent: the number, null for none, or the text as typed for the server to say what is wrong
+ * with it.
+ */
+const temperatureOf = (text: string): number | string | null => {
+  const highest = highestOf(text)
+
+  return highest === undefined ? text : highest
+}
+
 /** A price as typed: empty is zero, a number a number, anything else as typed. */
 const priceOf = (text: string): number | string => (text.trim() === '' ? 0 : numberOf(text))
 
-/** What adding a model sends: its id, provider, four prices and whether it is the default. */
+/**
+ * What adding a model sends: its id, provider, four prices and whether it is the default, and its highest temperature
+ * where one is typed and the SDK does not decide.
+ */
 export function addBody(form: ModelForm): Record<string, unknown> {
+  const temperature = temperatureRule(null, form).decides ? null : temperatureOf(form.temperature)
+
   return {
     model: form.model.trim(),
     provider: form.provider,
     prices: Object.fromEntries(PRICE_KEYS.map((key) => [key, priceOf(form[key])])),
+    ...(temperature === null ? {} : { temperature }),
     default: form.default,
   }
 }
@@ -383,6 +457,15 @@ export function changeBody(model: CatalogEntry, form: ModelForm): Record<string,
 
   if (Object.keys(prices).length > 0) {
     body.prices = prices
+  }
+
+  // While the SDK decides, what the box holds is not sent, and a number set here is taken away.
+  if (temperatureRule(model, form).decides) {
+    if (takenAway(model, form) !== null) {
+      body.temperature = null
+    }
+  } else if (form.temperature !== opened.temperature) {
+    body.temperature = temperatureOf(form.temperature)
   }
 
   if (form.default !== opened.default) {
@@ -409,9 +492,11 @@ interface ModelState {
   added: boolean
   off: boolean
   default: boolean
+  /** Null for none set here, and for a change that holds no such key. */
+  temperature: number | null
 }
 
-const BLANK: ModelState = { provider: null, prices: null, added: false, off: false, default: false }
+const BLANK: ModelState = { provider: null, prices: null, added: false, off: false, default: false, temperature: null }
 
 const stateOf = (value: unknown): ModelState | null => (isObject(value) ? { ...BLANK, ...(value as Partial<ModelState>) } : null)
 const pricesOf = (value: unknown): ModelPrices | null => (isObject(value) ? (value as ModelPrices) : null)
@@ -424,16 +509,22 @@ function pricesWords(prices: ModelPrices, cache: boolean): string {
 
 const sameCache = (a: ModelPrices, b: ModelPrices) => (a.cache_read ?? 0) === (b.cache_read ?? 0) && (a.cache_write ?? 0) === (b.cache_write ?? 0)
 
-/** A model added here, whole: its provider, its four prices, and whether it is turned off or the default. */
+/** A model's highest temperature set here, as its change says it; empty for none. */
+const highestWords = (state: ModelState): string => (state.temperature === null ? '' : `highest temperature ${state.temperature}`)
+
+/**
+ * A model added here, whole: its provider, its four prices, its highest temperature, and whether it is turned off or
+ * the default.
+ */
 function addedWords(state: ModelState): string {
-  return [state.provider ?? SETTINGS.unknownProvider, state.prices === null ? SETTINGS.noPrice : pricesWords(state.prices, true), state.off ? 'turned off' : '', state.default ? 'the default' : '']
+  return [state.provider ?? SETTINGS.unknownProvider, state.prices === null ? SETTINGS.noPrice : pricesWords(state.prices, true), highestWords(state), state.off ? 'turned off' : '', state.default ? 'the default' : '']
     .filter((part) => part !== '')
     .join(', ')
 }
 
 /** What was set here of a model the catalog or the config brings. */
 function setHereWords(state: ModelState): string {
-  const parts = [state.provider === null ? '' : `provider ${state.provider}`, state.prices === null ? '' : pricesWords(state.prices, false), state.off ? 'turned off' : '', state.default ? 'the default' : ''].filter(
+  const parts = [state.provider === null ? '' : `provider ${state.provider}`, state.prices === null ? '' : pricesWords(state.prices, false), highestWords(state), state.off ? 'turned off' : '', state.default ? 'the default' : ''].filter(
     (part) => part !== '',
   )
 
@@ -457,6 +548,11 @@ function modelChangeWords(before: ModelState | null, after: ModelState | null): 
   if (a.provider !== after.provider) {
     was.push(a.provider === null ? 'no provider set here' : `provider ${a.provider}`)
     became.push(after.provider === null ? 'no provider set here' : `provider ${after.provider}`)
+  }
+
+  if (a.temperature !== after.temperature) {
+    was.push(a.temperature === null ? 'no highest temperature set here' : highestWords(a))
+    became.push(after.temperature === null ? 'no highest temperature set here' : highestWords(after))
   }
 
   if (a.off !== after.off) {

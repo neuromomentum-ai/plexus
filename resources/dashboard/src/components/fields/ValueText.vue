@@ -38,6 +38,8 @@ const props = defineProps<{
   fault?: string
   /** A row among others: the help is the one given alone, without how a value is put in. */
   inRow?: boolean
+  /** The stored version holds no value of the key, so the default typed again writes none. */
+  unstored?: boolean
 }>()
 
 const emit = defineEmits<{ update: [value: unknown]; history: [step: 'undo' | 'redo']; seal: [] }>()
@@ -53,6 +55,8 @@ const underId = `${props.id}-under`
 
 /** The text when the field is drawn: the stored one, or the default where nothing is stored. */
 const first = props.value === undefined && props.field.default !== undefined ? props.field.default : textShown(props.value)
+/** Nothing is stored, now or in the stored version: the default again writes no key, as emptied does. */
+const fromDefault = props.field.default !== undefined && (props.value === undefined || props.unstored === true)
 const text = ref(first)
 
 const note = computed(() => textNote(props.value))
@@ -117,7 +121,7 @@ function edited(from: 'field' | 'wide', now: string): void {
     emit('seal')
   }
 
-  emit('update', textFrom(now))
+  emit('update', fromDefault && now === props.field.default ? undefined : textFrom(now))
 
   if (own) {
     emit('seal')

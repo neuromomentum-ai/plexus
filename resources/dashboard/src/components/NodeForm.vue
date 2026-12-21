@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { fieldWas, otherSettings, type Graph } from '../graph/edit'
+import { fieldWas, otherSettings, withoutAt, withSetting, type Graph } from '../graph/edit'
 import { count } from '../format'
 import { fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, type OptionContext } from '../registry'
 import { basePageOf } from '../knowledge/library'
@@ -8,53 +8,69 @@ import { knowledgeOptionLines, READ_THE_BASE } from '../knowledge/words'
 import { READ_THE_SKILL, skillOptionLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
 import { givenLines, GIVEN, keptFields, type KeptRead } from '../startFields'
-import type { Field, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
+import type { Field, GraphNode, HeldBase, HeldSkill, ModelDetail, Registry } from '../types'
 import ChoiceField from './fields/ChoiceField.vue'
-import EffortField from './fields/EffortField.vue'
+import ModelSettings from './fields/ModelSettings.vue'
+import AddModelHere from './AddModelHere.vue'
+import { followsModel, providerFor } from './fields/model'
 import ArgumentsField from './fields/ArgumentsField.vue'
 import CasesField from './fields/CasesField.vue'
+import ClassesField from './fields/ClassesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
+import DurationField from './fields/DurationField.vue'
 import FieldsField from './fields/FieldsField.vue'
+import GroupField from './fields/GroupField.vue'
 import JsonField from './fields/JsonField.vue'
+import ListField from './fields/ListField.vue'
 import LongTextField from './fields/LongTextField.vue'
 import NamesField from './fields/NamesField.vue'
+import NodeField from './fields/NodeField.vue'
 import NumberField from './fields/NumberField.vue'
+import PatternField from './fields/PatternField.vue'
+import PortField from './fields/PortField.vue'
+import RowsField from './fields/RowsField.vue'
 import SchemaField from './fields/SchemaField.vue'
 import TextField from './fields/TextField.vue'
 import ValueText from './fields/ValueText.vue'
 import ToggleField from './fields/ToggleField.vue'
 import TakenFields from './TakenFields.vue'
+import GuardOptions from './GuardOptions.vue'
+import AlsoStored from './fields/AlsoStored.vue'
 import { fieldsFrom } from './fields/inputFields'
 import { casesFrom } from '../values/cases'
 import { conditionsFrom } from '../values/conditions'
 import { labelClass } from './fields/style'
 import { inEventOrder, noneRegistered, startSource, writesEventsInOrder } from './fields/registered'
 import {
+  ALSO_STORED,
+  alsoStored,
   changedLine,
+  drawsStored,
+  drawsModelBlock,
   effortChoice,
-  effortHelp,
   fieldRows,
   givenAtOnce,
   givenOffer,
+  has,
   heldPath,
   keepIfSame,
   namedTexts,
   OTHER_KEY,
   refuseOthers,
   saysNoSettings,
+  takesTemperature,
   valueAt,
   withField,
   withGivenInOrder,
   withGivenKept,
   withOthers,
-  withValueAt,
 } from './fields/values'
 
 /**
- * A node's settings as a form: the node's problems, one field for each of its type's settings, then one JSON field for
- * the keys no field covers (or, for a type with no form, for the whole config). It changes nothing itself: every edit
- * is a whole new config in `change`.
+ * A node's settings as a form: the node's problems, one field for each of its type's settings (a guard's options under
+ * its guard), then what no field draws: on a type of the package a list of it, read only, on an application's a JSON field
+ * (for a type with no form, the whole config). It changes nothing itself: every edit is a whole new config in `change`.
  */
 const props = defineProps<{
   node: GraphNode
@@ -75,21 +91,41 @@ const props = defineProps<{
   heldKnowledge: HeldBase[]
   graph: Graph
   problems: string[]
+  /** Whether the provider was set by following a model while this node's panel is open; the form keeps its own when not given. */
+  following?: { followed: boolean }
 }>()
 
 const emit = defineEmits<{
-  change: [config: Record<string, unknown>]
+  /** With `ports`, the edges leaving the node by each `from` leave by its `to`: a label of its routing class renamed. */
+  change: [config: Record<string, unknown>, ports?: { from: string; to: string }[]]
   /** A JSON field's text is not one the config can take: `key` is the field's, or the one of the keys no field covers. */
   invalid: [key: string, invalid: boolean]
   /** Undo or Redo asked from inside a field. */
   history: [step: 'undo' | 'redo']
   /** A field ended a step of its own: nothing typed after joins the change before. */
   seal: []
+  /** A model was added to Settings from beside the node's model: the registry is read again, so the list holds it. */
+  modelAdded: [model: string]
 }>()
 
 const ids = useId()
 
-const context = computed<OptionContext>(() => ({ registry: props.registry, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph }))
+/** Models added beside the model's choice, held as models of Settings until the registry read again holds them. */
+const added = ref<ModelDetail[]>([])
+const withAdded = computed<Registry | null>(() => {
+  const registry = props.registry
+  const held = added.value.filter((one) => !(registry?.models ?? []).includes(one.model))
+
+  if (registry === null || held.length === 0) {
+    return registry
+  }
+
+  const details = (registry.model_details ?? []).filter((detail) => !held.some((one) => one.model === detail.model))
+
+  return { ...registry, models: [...registry.models, ...held.map((one) => one.model)], model_details: [...details, ...held] }
+})
+
+const context = computed<OptionContext>(() => ({ registry: withAdded.value, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph, config: props.node.config }))
 const rows = computed(() => fieldRows(props.form))
 const source = computed(() => startSource(props.node, props.form, props.registry))
 /** What the graph's trigger starts from: the panel's own node where it is one, else the first node that starts runs. */
@@ -126,7 +162,6 @@ watch(
 const given = computed(() => (source.value === null ? null : givenLines(source.value, kept.value)))
 const config = computed(() => props.node.config)
 
-const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
 const valueOf = (key: string): unknown => (has(config.value, key) ? config.value[key] : undefined)
 /** What the stored node this one was has for the key; nothing for an added node. */
 const wasOf = (key: string): { set: boolean; value: unknown } => (props.was === null ? { set: false, value: undefined } : fieldWas(props.stored, props.was, key))
@@ -198,16 +233,97 @@ const held = computed(() => (effort.value === null ? null : heldPath(effort.valu
 /** The config of the stored node this one was; nothing for an added node. */
 const wasConfig = computed(() => (props.was === null ? null : (props.stored.nodes.find((node) => node.id === props.was)?.config ?? null)))
 const noSettings = computed(() => saysNoSettings(props.node, props.form, wasConfig.value))
-const effortSlot = computed(() => {
-  const id = `${ids}-effort`
-  const path = held.value
-  const line =
-    props.was === null || path === null
-      ? null
-      : changedLine('Effort', props.versionNumber, { set: wasConfig.value !== null && valueAt(wasConfig.value, path) !== undefined, value: wasConfig.value === null ? undefined : valueAt(wasConfig.value, path) }, valueAt(config.value, path))
 
-  return { id, help: `${id}-help`, line, changed: line === null ? null : `${id}-changed`, described: [`${id}-help`, line === null ? '' : `${id}-changed`].filter((part) => part !== '').join(' ') }
+/** The model's field, chosen among the models: "Add a model" stands under it. */
+const modelField = computed(() => props.form.find((field) => field.key === 'model' && field.kind === 'choice' && field.options === 'models') ?? null)
+const blockDrawn = computed(() => drawsModelBlock(props.form))
+const readsTemperature = computed(() => takesTemperature(props.node.type, props.form))
+/** The block stands after the last row that holds one of the model's own fields. */
+const MODEL_KEYS = ['model', 'provider', 'max_tokens', 'timeout']
+/** The key the block's fault is flagged by: it is no field's key. */
+const MODEL_SETTINGS_KEY = '\u0000model'
+const blockAfter = computed(() => rows.value.reduce((last, row, at) => (row.some((field) => MODEL_KEYS.includes(field.key)) ? at : last), -1))
+
+/** Whether the form set the provider by following a model; a provider chosen by hand ends it. */
+const following = props.following ?? { followed: false }
+
+/** The model chosen, with the provider that follows it (`providerFor`), in one change. */
+function setModel(field: Field, value: unknown): void {
+  const next = withField(config.value, field, value, emptiedTo(field))
+  const details = withAdded.value?.model_details ?? []
+  const held = { provider: config.value.provider, was: typeof config.value.model === 'string' ? config.value.model : null, followed: following.followed }
+  const provider = providerFor(value, details, withAdded.value?.providers ?? [], held)
+
+  following.followed = followsModel(details, held)
+  send(provider === 'keep' ? next : withSetting(next, 'provider', provider))
+}
+
+/** A model added beside the choice is chosen, held with the provider it was added under until the registry holds it. */
+function modelAdded(field: Field, model: string, provider: string): void {
+  added.value = [...added.value.filter((one) => one.model !== model), { model, provider, temperature: null, by_sdk: false, off: false }]
+  setModel(field, model)
+  emit('modelAdded', model)
+}
+
+/** A guard node's guard as the registry describes it: its options stand under the node's fields, after the last row. */
+const guard = computed(() => (props.node.type === 'guard' ? (props.registry?.guard_details?.find((detail) => detail.name === config.value.use) ?? null) : null))
+const ownKeys = computed(() => props.form.map((field) => field.key))
+const guardAfter = computed(() => (guard.value === null ? -1 : rows.value.length - 1))
+/** The key the guard's options are flagged by: it is no field's key. */
+const GUARD_OPTIONS_KEY = '\u0000guard'
+
+/** A model added beside the choice that the registry does not list yet: what it takes of a temperature is not known. */
+const heldModel = computed(() => added.value.some((one) => one.model === config.value.model && !(props.registry?.models ?? []).includes(one.model)))
+/** What the node stores that no field draws, on a type of the package; null on an application's, which keeps its JSON field. */
+const also = computed(() => {
+  const listed = alsoStored(config.value, props.form, withAdded.value, props.node.type)
+
+  return listed === null || !heldModel.value ? listed : { ...listed, temperature: listed.temperature.map((entry) => ({ path: entry.path, value: entry.value })) }
 })
+const alsoGroups = computed(() =>
+  also.value === null
+    ? []
+    : [
+        { help: ALSO_STORED.nodeHelp, entries: also.value.node },
+        { help: ALSO_STORED.optionsHelp, entries: also.value.options },
+      ],
+)
+/** The model's block draws a Temperature field, whose own line says a temperature removed. */
+const blockSaysTemperature = computed(() => {
+  const model = config.value.model
+
+  return readsTemperature.value && typeof model === 'string' && (withAdded.value?.model_details?.find((one) => one.model === model)?.temperature ?? null) !== null
+})
+
+/**
+ * What the version shown holds that is listed by the guard and the model chosen now and is gone, each said as it stands
+ * in that version.
+ */
+const alsoRemoved = computed(() => {
+  const stored = wasConfig.value
+  const chosen = (key: string): boolean => ['use', 'model', 'provider'].includes(key)
+  const read = stored === null ? null : Object.fromEntries([...Object.entries(stored).filter(([key]) => !chosen(key)), ...Object.entries(config.value).filter(([key]) => chosen(key))])
+  const was = read === null ? null : alsoStored(read, props.form, withAdded.value, props.node.type)
+
+  return was === null
+    ? []
+    : [...(blockSaysTemperature.value ? [] : was.temperature), ...was.node, ...was.options]
+        .filter((entry) => valueAt(config.value, entry.path) === undefined)
+        .map((entry) => changedLine(entry.path.join(' › '), props.versionNumber, { set: true, value: entry.value }, undefined, true))
+        .filter((line): line is string => line !== null)
+})
+
+const alsoBox = ref<HTMLElement | null>(null)
+
+/** A key no field draws taken out, with each object it leaves empty; after the last, the focus goes to the last line of what was removed. */
+function removeStored(path: string[]): void {
+  const last = also.value !== null && also.value.temperature.length + also.value.node.length + also.value.options.length === 1
+
+  send(withoutAt(config.value, path))
+  if (last) {
+    void nextTick(() => [...(alsoBox.value?.querySelectorAll<HTMLElement>(':scope > p') ?? [])].at(-1)?.focus())
+  }
+}
 
 // The same object for as long as the other settings say the same, so the JSON field is not given a value for nothing.
 let heldOthers: Record<string, unknown> | null = null
@@ -231,9 +347,9 @@ const othersSlot = computed(() => {
 let own = false
 const epoch = ref(0)
 
-function send(config: Record<string, unknown>): void {
+function send(config: Record<string, unknown>, ports?: { from: string; to: string }[]): void {
   own = true
-  emit('change', config)
+  emit('change', config, ports)
   void nextTick(() => {
     own = false
   })
@@ -262,12 +378,16 @@ function emptiedTo(field: Field): { set: boolean; value: unknown } {
           ? was.value === undefined || conditionsFrom(was.value) !== null
           : field.kind === 'arguments' || field.kind === 'values'
             ? was.value === undefined || namedTexts(was.value) !== null
-            : true
+            : drawsStored(field.kind, was.value)
 
   return drawn ? was : { set: false, value: undefined }
 }
 
 function set(field: Field, value: unknown): void {
+  if (field.key === 'provider' && field.options === 'providers') {
+    following.followed = false
+  }
+
   const next = withField(config.value, field, writesEventsInOrder(props.node, field) ? inEventOrder(value) : value, emptiedTo(field))
 
   // A skill left unticked is dropped from what is given at once, in the same edit.
@@ -275,15 +395,47 @@ function set(field: Field, value: unknown): void {
   send(field.key === 'skills' ? withGivenKept(next) : isGiven(field) ? withGivenInOrder(next) : next)
 }
 
-function setOthers(value: unknown): void {
-  send(withOthers(config.value, props.form, value, held.value))
+/** The class whose labels are the node's ports, as the server reads it: the stored `route`, else the only class. */
+const routing = computed((): string | null => {
+  if (has(config.value, 'route')) {
+    return typeof config.value.route === 'string' ? config.value.route : null
+  }
+
+  const classes = config.value.classes
+  const names = typeof classes === 'object' && classes !== null && !Array.isArray(classes) ? Object.keys(classes) : []
+
+  return names.length === 1 ? names[0]! : null
+})
+/** The ports the node's edges leave by, as the canvas holds them. */
+const taken = computed(() => (context.value.graph.edges ?? []).filter((edge) => edge.from === props.node.id).map((edge) => edge.port))
+/** The node's stops, read as the server reads them. */
+const stops = computed(() => (Array.isArray(config.value.stops) ? ['refused', 'cut'].filter((stop) => (config.value.stops as unknown[]).includes(stop)) : []))
+/** The only class, said in the route's place, where the stored `route` is absent or names it. */
+const onlyClass = (field: Field): string | null => {
+  const names = optionsOf(field, context.value)
+  const only = names.length === 1 ? names[0]!.value : null
+
+  return only !== null && (config.value.route === undefined || config.value.route === only) ? only : null
 }
 
-/** The Effort choice changed: the value at its path, or nothing for Not set. */
-function setEffort(value: string | undefined): void {
-  if (held.value !== null) {
-    send(withValueAt(config.value, held.value, value, wasConfig.value))
-  }
+// The moves the classes said before the update they belong to: held until it comes.
+let heldPorts: { from: string; to: string }[] | undefined = undefined
+let heldNamed: { from: string; to: string | null }[] = []
+
+/** The classes changed: a label of the routing class renamed takes its edge, and a class renamed or removed its route. */
+function setClasses(field: Field, value: unknown): void {
+  const ports = heldPorts
+  const route = config.value.route
+  const named = heldNamed.find((one) => typeof route === 'string' && one.from === route)
+  const next = withField(config.value, field, value, emptiedTo(field))
+
+  heldPorts = undefined
+  heldNamed = []
+  send(named === undefined ? next : withSetting(next, 'route', named.to ?? undefined), ports)
+}
+
+function setOthers(value: unknown): void {
+  send(withOthers(config.value, props.form, value, held.value))
 }
 
 const refuse = (value: unknown): string | null => refuseOthers(value, props.form, held.value)
@@ -341,6 +493,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
             v-else-if="field.kind === 'long_text' && field.template === true"
             :field="field"
             :value="valueOf(field.key)"
+            :unstored="!wasOf(field.key).set"
             :id="slots.get(field)!.id"
             :described-by="slots.get(field)!.described"
             :node-id="node.id"
@@ -373,7 +526,21 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
           />
-          <ChoiceField v-else-if="field.kind === 'choice'" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" :context="context" @update="set(field, $event)" />
+          <div v-else-if="field.kind === 'choice' && field.options === 'classes' && onlyClass(field) !== null" class="flex min-w-0 flex-col gap-1">
+            <span :class="labelClass">{{ field.label }}</span>
+            <p :id="slots.get(field)!.id" :class="[note, 'min-w-0 text-ink [overflow-wrap:anywhere]']"><code class="font-mono text-[13px]">{{ onlyClass(field) }}</code>, its only class.</p>
+          </div>
+          <ChoiceField v-else-if="field === modelField" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" :context="context" @update="setModel(field, $event)" />
+          <ChoiceField
+            v-else-if="field.kind === 'choice'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :context="context"
+            :none="field.options === 'classes' ? 'Choose a class' : undefined"
+            @update="set(field, $event)"
+          />
           <NamesField
             v-else-if="isGiven(field)"
             :field="field"
@@ -506,6 +673,66 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
           />
+          <ListField v-else-if="field.kind === 'list'" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" @update="set(field, $event)" />
+          <DurationField
+            v-else-if="field.kind === 'duration'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+          />
+          <PatternField v-else-if="field.kind === 'pattern'" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" @update="set(field, $event)" />
+          <NodeField v-else-if="field.kind === 'node'" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" :context="context" @update="set(field, $event)" />
+          <PortField
+            v-else-if="field.kind === 'port'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :context="context"
+            :siblings="config"
+            @update="set(field, $event)"
+          />
+          <GroupField
+            v-else-if="field.kind === 'group'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :context="context"
+            :node-id="node.id"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+          />
+          <RowsField
+            v-else-if="field.kind === 'rows'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :context="context"
+            :node-id="node.id"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+          />
+          <ClassesField
+            v-else-if="field.kind === 'classes'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :help="helpOf(field)"
+            :stops="stops"
+            :route="routing"
+            :taken="taken"
+            :was="wasOf(field.key).value"
+            @renamed="heldPorts = $event.class === routing ? $event.moves : undefined"
+            @named="heldNamed = $event"
+            @update="setClasses(field, $event)"
+            @invalid="flag(field.key, $event)"
+          />
           <JsonField
             v-else
             :field="field"
@@ -518,8 +745,9 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
           />
-          <!-- The input's rows, the cases, the conditions and the data say their help under their label, as the boards draw it; the arguments and a text with values, their own. -->
-          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
+          <AddModelHere v-if="field === modelField" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
+          <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label, as the boards draw it; the arguments and a text with values, their own. -->
+          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
             <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code class="font-mono text-[12px] text-ink">{{ slots.get(field)!.none!.code }}</code>.</template>
             <template v-else>{{ field.help }}</template>
           </p>
@@ -529,20 +757,48 @@ const note = 'm-0 text-[13px] leading-[18px]'
           </p>
         </div>
       </div>
-      <div v-if="effort !== null && row.some((field) => field.key === 'model')" class="flex min-w-0 flex-col gap-1">
-        <EffortField :choice="effort" :value="valueAt(config, held!)" :id="effortSlot.id" :described-by="effortSlot.described" @update="setEffort" />
-        <p :id="effortSlot.help" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">{{ effortHelp(effort) }}</p>
-        <p v-if="effortSlot.line !== null" :id="effortSlot.changed!" :class="[note, 'flex items-start gap-1.5 text-warn-ink']">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ effortSlot.line }}</span>
-        </p>
-      </div>
+      <ModelSettings
+        v-if="blockDrawn && r === blockAfter"
+        :model="config.model"
+        :provider="config.provider"
+        :config="config"
+        :registry="withAdded"
+        :temperature="readsTemperature"
+        :stored="wasConfig"
+        :version-number="versionNumber"
+        :id="`${ids}-model-settings`"
+        @update="send"
+        @invalid="flag(MODEL_SETTINGS_KEY, $event)"
+      />
+      <GuardOptions
+        v-if="r === guardAfter"
+        :config="config"
+        :problems="problems"
+        :own="ownKeys"
+        :registry="registry"
+        :context="context"
+        :stored="wasConfig"
+        :version-number="versionNumber"
+        :id="`${ids}-guard-options`"
+        :node-id="node.id"
+        @update="send"
+        @invalid="flag(GUARD_OPTIONS_KEY, $event)"
+      />
     </template>
 
     <!-- What a run of the chosen record or event is given, as its registration or a kept start names it: read, never edited here. -->
     <TakenFields v-if="given !== null" :heading="GIVEN.heading" :note="given.note" :lines="given.lines" />
 
     <p v-if="noSettings" :class="[note, 'text-muted']">A trigger has no settings.</p>
+    <template v-else-if="also !== null">
+      <div v-if="also.temperature.length + also.node.length + also.options.length + alsoRemoved.length > 0" ref="alsoBox" class="flex min-w-0 flex-col gap-1">
+        <AlsoStored :id="`${ids}-also`" :label="ALSO_STORED.label" :help="null" :entries="also.temperature" :more="alsoGroups" @remove="removeStored" />
+        <p v-for="line in alsoRemoved" :key="line" tabindex="-1" :class="[note, 'flex items-start gap-1.5 text-warn-ink']">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
+          <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
+        </p>
+      </div>
+    </template>
     <div v-else class="flex min-w-0 flex-col gap-1">
       <JsonField
         :key="epoch"

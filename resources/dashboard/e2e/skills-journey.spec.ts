@@ -278,7 +278,7 @@ test.describe('a version given demo-agent, played', () => {
     await opened(page, 1)
     await skillsOf(page).getByRole('checkbox', { name: PLAYED, exact: true }).check()
     await panelOf(page).getByLabel('Max steps', { exact: true }).fill('3')
-    await panelOf(page).getByLabel('Model', { exact: true }).fill('demo-agent')
+    await panelOf(page).getByLabel('Model', { exact: true }).selectOption('demo-agent')
     await expect(sentenceOf(page)).toHaveText(VALID)
     const button = page.getByRole('button', { name: /^Save as version \d+$/ })
     await expect(button).not.toHaveAttribute('aria-disabled', 'true')

@@ -38,6 +38,10 @@ final class SettingsWriting
 
     public const MODEL_UNSOUND = 'The model has problems.';
 
+    public const TEMPERATURE = 'temperature must be a number from 0 to 2, or null.';
+
+    public const TEMPERATURE_UNMIGRATED = "A model's temperature cannot be set here yet: run the migrations.";
+
     private const ADDRESSED = ['digest.to', 'waits.to'];
 
     private const WHOLE = ['max_prompt_bytes', 'max_steps', 'retention_days', 'abandoned_minutes'];
@@ -46,9 +50,9 @@ final class SettingsWriting
     private const PRICES = ['input', 'output', 'cache_read', 'cache_write'];
 
     /** The keys of a model's add, and of its change, the stamp beside them. */
-    private const ADDING = ['stamp', 'model', 'provider', 'prices', 'default'];
+    private const ADDING = ['stamp', 'model', 'provider', 'prices', 'temperature', 'default'];
 
-    private const CHANGING = ['stamp', 'provider', 'prices', 'off', 'default', 'back'];
+    private const CHANGING = ['stamp', 'provider', 'prices', 'temperature', 'off', 'default', 'back'];
 
     /** How many times a write is tried when the database refuses it for another's (a deadlock, SQLite's lock). */
     private const ATTEMPTS = 3;
@@ -92,6 +96,11 @@ final class SettingsWriting
     public static function addedHere(string $model): string
     {
         return "{$model} was added here: remove it instead.";
+    }
+
+    public static function sdkDecides(string $model): string
+    {
+        return "The SDK says whether {$model} takes a temperature.";
     }
 
     /**
@@ -168,8 +177,8 @@ final class SettingsWriting
 
     /**
      * What is wrong with a model's add ($adding) or change, by field, each a list of sentences: an unknown key, an id
-     * not 1 to 191 characters without blanks, a provider not 1 to 64, bad prices or flags, a `back` beside anything
-     * but the stamp. An add needs id, provider, input and output prices; a left-out cache price counts as zero.
+     * not 1 to 191 characters without blanks, a provider not 1 to 64, bad prices, flags or temperature, a `back` beside
+     * anything but the stamp. An add needs id, provider, input and output prices; a cache price left out is zero.
      *
      * @param  array<array-key, mixed>  $body
      * @return array<string, list<string>>
@@ -209,6 +218,10 @@ final class SettingsWriting
                 }
             }
         }
+        $temperature = $body['temperature'] ?? null;
+        if ($temperature !== null && (! (is_int($temperature) || is_float($temperature)) || $temperature < 0 || $temperature > 2)) {
+            $problems['temperature'] = [self::TEMPERATURE];
+        }
         foreach (['off', 'default'] as $flag) {
             if (array_key_exists($flag, $body) && ! is_bool($body[$flag]) && ! isset($problems[$flag])) {
                 $problems[$flag] = ["{$flag} must be true or false."];
@@ -236,15 +249,21 @@ final class SettingsWriting
     {
         return $this->write($stamp, function () use ($body) {
             $model = (string) $body['model'];
-            if (in_array($model, array_column(self::catalog()->all(), 'model'), true)) {
+            $catalog = self::catalog();
+            if (in_array($model, array_column($catalog->all(), 'model'), true)) {
                 return self::refused(self::taken($model), 'model');
+            }
+            $temperature = self::temperature($body['temperature'] ?? null);
+            $refused = self::temperatureRefused($catalog, $model, $temperature, $body['provider']);
+            if ($refused !== null) {
+                return $refused;
             }
 
             $default = ($body['default'] ?? false) === true;
             if ($default) {
                 self::takeTheDefault($model);
             }
-            $after = ['provider' => $body['provider'], 'prices' => self::prices($body['prices']), 'added' => true, 'off' => false, 'default' => $default];
+            $after = ['provider' => $body['provider'], 'prices' => self::prices($body['prices']), 'added' => true, 'off' => false, 'default' => $default, 'temperature' => $temperature];
             self::stored($model, null, $after);
 
             return null;
@@ -252,7 +271,7 @@ final class SettingsWriting
     }
 
     /**
-     * Changes a model of the catalog: its provider, its prices, turned off or on, made the default or not; or, with
+     * Changes a model of the catalog: provider, prices, highest temperature, off or on, the default or not; or, with
      * `back`, removes what is set here of a model the catalog or the config brings. A row left with nothing set is
      * removed. The default is not turned off, made no default nor sent back, nor a model turned off made the default.
      *
@@ -262,7 +281,8 @@ final class SettingsWriting
     public function changeModel(string $model, array $body, string $stamp): array
     {
         return $this->write($stamp, function () use ($model, $body) {
-            $entry = collect(self::catalog()->all())->firstWhere('model', $model);
+            $catalog = self::catalog();
+            $entry = collect($catalog->all())->firstWhere('model', $model);
             if ($entry === null) {
                 return [404, ['message' => self::unknownModel($model)]];
             }
@@ -285,7 +305,7 @@ final class SettingsWriting
                 return null;
             }
 
-            $state = self::state($row) ?? ['provider' => null, 'prices' => null, 'added' => false, 'off' => false, 'default' => false];
+            $state = self::state($row) ?? ['provider' => null, 'prices' => null, 'added' => false, 'off' => false, 'default' => false, 'temperature' => null];
             // The default is moved by making another model the default, never by leaving none.
             if ($state['default'] && ($body['default'] ?? true) === false) {
                 return self::refused(self::isDefault($model), 'default');
@@ -298,6 +318,9 @@ final class SettingsWriting
                 // The prices sent over those the model has, so a price changed alone keeps the others.
                 $next['prices'] = self::prices(array_merge($entry['prices'] ?? [], $body['prices']));
             }
+            if (array_key_exists('temperature', $body)) {
+                $next['temperature'] = self::temperature($body['temperature']);
+            }
             if (array_key_exists('off', $body)) {
                 $next['off'] = $body['off'];
             }
@@ -308,6 +331,13 @@ final class SettingsWriting
                 return ($body['off'] ?? false) === true
                     ? self::refused(self::isDefault($model), 'off')
                     : self::refused(self::offModel($model), 'default');
+            }
+            // A provider changed asks again whether the SDK decides the temperature the row keeps.
+            if (array_key_exists('temperature', $body) || array_key_exists('provider', $body)) {
+                $refused = self::temperatureRefused($catalog, $model, $next['temperature'], $next['provider'] ?? $entry['provider']);
+                if ($refused !== null) {
+                    return $refused;
+                }
             }
 
             // Prices equal as numbers (2 and 2.0) are no change: the stored ones are kept as they are, and where none are
@@ -448,11 +478,11 @@ final class SettingsWriting
      * Writes a model's row as $after, or removes it when nothing is left set, and records the change of the model when
      * $record says so.
      *
-     * @param  array{provider: ?string, prices: ?array, added: bool, off: bool, default: bool}  $after
+     * @param  array{provider: ?string, prices: ?array, added: bool, off: bool, default: bool, temperature: ?float}  $after
      */
     private static function stored(string $model, ?CatalogModel $row, array $after, bool $record = true): void
     {
-        $empty = ! $after['added'] && $after['provider'] === null && $after['prices'] === null && ! $after['off'] && ! $after['default'];
+        $empty = ! $after['added'] && $after['provider'] === null && $after['prices'] === null && ! $after['off'] && ! $after['default'] && $after['temperature'] === null;
         if ($record) {
             self::recorded("Model {$model}", self::state($row), $empty ? null : $after);
         }
@@ -463,7 +493,7 @@ final class SettingsWriting
         }
 
         ['via' => $via, 'actor' => $actor] = SettingsAuthor::current();
-        ($row ?? new CatalogModel(['model' => $model]))->fill([
+        $fill = [
             'provider' => $after['provider'],
             'prices' => $after['prices'],
             'added' => $after['added'],
@@ -471,10 +501,20 @@ final class SettingsWriting
             'is_default' => $after['default'],
             'actor' => $actor,
             'via' => $via,
-        ])->save();
+        ];
+        // A host that has not run the column's migration still adds and changes models, with no temperature.
+        if (ModelCatalog::temperatureThere()) {
+            $fill['temperature'] = $after['temperature'];
+        }
+        ($row ?? new CatalogModel(['model' => $model]))->fill($fill)->save();
     }
 
-    /** @return array{provider: ?string, prices: ?array, added: bool, off: bool, default: bool}|null what is set here of a model; null for no row */
+    /**
+     * What is set here of a model; null for no row. The temperature is asked of the attributes: before the column's
+     * migration a host that refuses a missing attribute throws.
+     *
+     * @return array{provider: ?string, prices: ?array, added: bool, off: bool, default: bool, temperature: ?float}|null
+     */
     private static function state(?CatalogModel $row): ?array
     {
         return $row === null ? null : [
@@ -483,7 +523,30 @@ final class SettingsWriting
             'added' => (bool) $row->added,
             'off' => (bool) $row->off,
             'default' => (bool) $row->is_default,
+            'temperature' => self::temperature($row->getAttributes()['temperature'] ?? null),
         ];
+    }
+
+    /** The temperature as a float to two decimals, as the column keeps it, so 2, 2.0 and "2.00" are one number. */
+    private static function temperature(mixed $temperature): ?float
+    {
+        return $temperature === null ? null : round((float) $temperature, 2);
+    }
+
+    /**
+     * The refusal of a temperature the row cannot hold: none before the column's migration, and none where the SDK
+     * decides for the model with the provider its row will have. Null where it may hold it, and always for null.
+     *
+     * @return array{0: int, 1: array{message: string, problems: array<string, list<string>>}}|null
+     */
+    private static function temperatureRefused(ModelCatalog $catalog, string $model, ?float $temperature, ?string $provider): ?array
+    {
+        return match (true) {
+            $temperature === null => null,
+            ! ModelCatalog::temperatureThere() => self::refused(self::TEMPERATURE_UNMIGRATED, 'temperature'),
+            $catalog->byTheSdk($model, $provider) => self::refused(self::sdkDecides($model), 'temperature'),
+            default => null,
+        };
     }
 
     /**

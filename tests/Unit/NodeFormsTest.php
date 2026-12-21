@@ -10,9 +10,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class NodeFormsTest extends TestCase
 {
-    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions'];
+    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes'];
 
-    private const SOURCES = ['models', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events'];
+    private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'classes'];
 
     /** @return array<string, array{0: string}> */
     public static function types(): array
@@ -30,7 +30,7 @@ class NodeFormsTest extends TestCase
     {
         $keys = [];
         foreach ($this->app->make(Registry::class)->nodeType($type)->form() as $field) {
-            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also', 'template', 'default']));
+            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also', 'template', 'default', 'of', 'units', 'types', 'none', 'required', 'fields', 'add']));
             if (array_key_exists('template', $field)) {
                 $this->assertTrue($field['template'], "{$type}.{$field['key']}: template is true alone");
                 $this->assertSame('long_text', $field['kind'], "{$type}.{$field['key']}: only a long text is a template");
@@ -99,7 +99,7 @@ class NodeFormsTest extends TestCase
         $gathers = ['when' => ['conditions', 'Conditions', null, null], 'coalesce_seconds' => ['number', 'One run for the events of', null, null]];
         $model = [
             'model' => ['choice', 'Model', 'models', null],
-            'provider' => ['text', 'Provider', null, null],
+            'provider' => ['choice', 'Provider', 'providers', null],
             'max_tokens' => ['number', 'Max tokens', null, null],
             'timeout' => ['number', 'Timeout, seconds', null, null],
         ];
@@ -128,8 +128,8 @@ class NodeFormsTest extends TestCase
                 'output' => ['schema', 'Structured answer', null, null],
             ],
             'classify' => [
-                'classes' => ['json', 'Classes', null, null],
-                'route' => ['text', 'Route', null, null],
+                'classes' => ['classes', 'Classes', null, null],
+                'route' => ['choice', 'Leaves by the labels of', 'classes', null],
                 'input' => ['long_text', 'Input', null, null],
                 'instructions' => ['long_text', 'Instructions', null, null],
                 ...$model,
@@ -141,7 +141,7 @@ class NodeFormsTest extends TestCase
                 'rubric' => ['long_text', 'Rubric', null, null],
                 'subject' => ['long_text', 'Subject', null, null],
                 'retries' => ['number', 'Retries', null, null],
-                'feedback_for' => ['text', 'Feedback for the agent', null, null],
+                'feedback_for' => ['node', 'Feedback for the agent', null, null],
                 ...$model,
                 'knowledge' => ['names', 'Knowledge', 'knowledge', null],
             ],
@@ -150,13 +150,13 @@ class NodeFormsTest extends TestCase
                 'use' => ['choice', 'Guard', 'guards', null],
                 'text' => ['long_text', 'Text', null, null],
             ],
-            'delay' => ['for' => ['text', 'Wait for', null, null]],
+            'delay' => ['for' => ['duration', 'Wait for', null, null]],
             'approval' => [
                 'question' => ['text', 'Question', null, null],
                 'show' => ['long_text', 'Show', null, null],
-                'limit' => ['text', 'Limit', null, null],
+                'limit' => ['duration', 'Limit', null, null],
                 'rounds' => ['number', 'Rounds', null, null],
-                'feedback_for' => ['text', 'Feedback for', null, null],
+                'feedback_for' => ['node', 'Feedback for', null, null],
             ],
             'tool' => [
                 'tool' => ['choice', 'Tool', 'tools', null],
@@ -174,6 +174,44 @@ class NodeFormsTest extends TestCase
                 $actual[$field['key']] = [$field['kind'], $field['label'], $field['options'] ?? null, $field['also'] ?? null];
             }
             $this->assertSame($fields, $actual, $type);
+        }
+    }
+
+    // Fails without: the fields the dashboard draws as choices, a node, a duration and a class's rows, in the design's words.
+    public function test_the_fields_that_are_chosen_or_filled_are_worded_as_the_design_words_them(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        // Only what no other pin reads: the tuple pin has kind, label and options, the mockup pin the approval's helps.
+        $expected = [
+            'agent.model' => ['help' => 'One of the models of Settings; the provider\'s default when left at "The provider\'s default".'],
+            'agent.provider' => ['help' => 'A provider of config/ai.php. It follows the model where the catalog names the model\'s provider; the SDK\'s default when left at "The SDK\'s default".'],
+            'classify.classes' => ['help' => 'What the message is sorted by. A class has 2 to 20 labels, and each label says what it means in one sentence. Required.'],
+            'classify.route' => ['help' => 'The run leaves by a port for each label of this class. Every class is still answered, and a condition after this node can read any of them.'],
+            'judge.feedback_for' => ['types' => ['agent'], 'none' => 'Nobody', 'help' => 'The agent that gets the reason of a failure as feedback on its next call.'],
+            'approval.limit' => ['units' => ['hour', 'day']],
+            'approval.feedback_for' => ['types' => ['agent'], 'none' => 'Nobody'],
+            'delay.for' => ['units' => ['minute', 'hour', 'day'], 'required' => true, 'help' => 'How long the run waits, from 1 minute to 30 days. Required.'],
+            'guard.use' => ['help' => 'The name of a registered guard. Required.'],
+        ];
+
+        foreach ($expected as $where => $field) {
+            [$type, $key] = explode('.', $where);
+            $given = array_intersect_key(collect($registry->nodeType($type)->form())->firstWhere('key', $key), $field);
+            ksort($given);
+            ksort($field);
+            $this->assertSame($field, $given, $where);
+        }
+    }
+
+    // Fails without: the kind classes on a classify node's classes, the one field of the package's types that was a JSON box.
+    public function test_no_field_of_a_type_of_the_package_is_a_json_box(): void
+    {
+        $registry = $this->app->make(Registry::class);
+
+        foreach ($registry->types() as $type) {
+            foreach ($registry->nodeType($type)->form() as $field) {
+                $this->assertNotSame('json', $field['kind'], "{$type}.{$field['key']}");
+            }
         }
     }
 
@@ -259,7 +297,7 @@ class NodeFormsTest extends TestCase
         $this->assertSame([
             ['question', 'Question', 'What the person is asked, as "Publish this?". Required.'],
             ['show', 'Show', 'What the person reads before answering, a template, as "{{ nodes.draft.text }}". Required.'],
-            ['limit', 'Limit', 'How long it waits for an answer, as "5 hours" or "3 days", from 1 hour to 30 days. 3 days when left empty.'],
+            ['limit', 'Limit', 'How long it waits for an answer, from 1 hour to 30 days. 3 days when left empty.'],
             ['rounds', 'Rounds', 'How many times a no leads back, from 1 to 10. 3 when left empty.'],
             ['feedback_for', 'Feedback for', 'The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason.'],
         ], array_map(fn (array $field) => [$field['key'], $field['label'], $field['help']], $form));

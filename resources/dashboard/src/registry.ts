@@ -1,6 +1,6 @@
 import { FROM_LIBRARY, GONE_FROM_LIBRARY, stringValues } from './knowledge/words'
 import { CANNOT_BE_USED, NOT_IN_LIBRARY } from './skills/words'
-import type { Field, GraphNode, HeldBase, Registry } from './types'
+import type { Field, GraphEdge, GraphNode, HeldBase, Registry } from './types'
 
 export interface Option {
   value: string
@@ -16,7 +16,12 @@ export interface OptionContext {
   heldSkills?: readonly { name: string; library: string }[]
   /** What the open version holds of each knowledge base, with how its copy stands to the library: the labels of its names. */
   heldKnowledge?: readonly HeldBase[]
-  graph: { nodes: GraphNode[] }
+  /** The graph as the canvas holds it: its edges where the caller gives them. */
+  graph: { nodes: GraphNode[]; edges?: GraphEdge[] }
+  /** Where a field of the kind `node` stands: the heading and the words of a stored id the graph lacks, and whether the output nodes come first. */
+  places?: { stored: string; lacking: string; outputsFirst: boolean }
+  /** The node's config as the form holds it: a choice of the node's own classes reads them here. */
+  config?: Record<string, unknown>
 }
 
 /** The form of a node type; none for a type the registry does not hold (a host's, or before it has arrived). */
@@ -122,14 +127,13 @@ function listed(values: string[] | Record<string, string>): Option[] {
 }
 
 function namesOf(source: string, context: OptionContext): string[] {
-  const { registry, knowledge, graph } = context
+  const { registry, knowledge } = context
 
   switch (source) {
-    case 'models': {
-      const named = graph.nodes.map((node) => node.config.model).filter((model): model is string => typeof model === 'string' && model !== '')
-
-      return [...new Set([...(registry?.models ?? []), ...named])]
-    }
+    case 'models':
+      return registry?.models ?? []
+    case 'providers':
+      return registry?.providers ?? []
     case 'tools':
       return registry?.tools ?? []
     case 'guards':
@@ -143,6 +147,11 @@ function namesOf(source: string, context: OptionContext): string[] {
       return (registry?.records ?? []).map((record) => record.name)
     case 'events':
       return registry?.events ?? []
+    case 'classes': {
+      const classes = context.config?.classes
+
+      return typeof classes === 'object' && classes !== null && !Array.isArray(classes) ? Object.keys(classes) : []
+    }
     case 'skills':
       // The library's and the version's own, each once, sorted as the registry sorts them.
       return [...new Set([...(registry?.skills.map((skill) => skill.name) ?? []), ...context.skills])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))

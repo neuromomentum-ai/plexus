@@ -39,11 +39,11 @@ class DelayNode extends Node implements Waits
             : [];
     }
 
-    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>}> */
+    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>, units?: list<string>, required?: true}> */
     public function form(): array
     {
         return [
-            ['key' => 'for', 'label' => 'Wait for', 'kind' => 'text', 'help' => 'How long the run waits, as "30 minutes", "2 hours" or "3 days", from 1 minute to 30 days. Required.'],
+            ['key' => 'for', 'label' => 'Wait for', 'kind' => 'duration', 'units' => ['minute', 'hour', 'day'], 'required' => true, 'help' => 'How long the run waits, from 1 minute to 30 days. Required.'],
         ];
     }
 

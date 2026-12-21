@@ -8,6 +8,15 @@ namespace NeuroMomentum\Plexus\Evaluation;
  */
 final class Checks
 {
+    /** The fields of the options of each check that takes options, by the check's name. */
+    public const FIELDS = [
+        'equals' => [['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The answer must be this text.']],
+        'contains_any' => [['key' => 'phrases', 'label' => 'Phrases', 'kind' => 'list', 'add' => 'Add a phrase', 'help' => 'The answer must hold at least one of them.']],
+        'matches_none' => [['key' => 'patterns', 'label' => 'Patterns', 'kind' => 'list', 'of' => 'pattern', 'add' => 'Add a pattern', 'help' => 'Regular expressions with their delimiters. The answer may match none.']],
+        'ends_at' => [['key' => 'node', 'label' => 'Node', 'kind' => 'node', 'help' => 'A node a run can end at.']],
+        'left_by' => [['key' => 'node', 'label' => 'Node', 'kind' => 'node'], ['key' => 'port', 'label' => 'Port', 'kind' => 'port', 'of' => 'node']],
+    ];
+
     public static function equals(array $output, array $case, array $config, array $turns, array $earlier = []): ?string
     {
         return self::text($output) === $config['text'] ? null : "the text is not exactly: {$config['text']}";

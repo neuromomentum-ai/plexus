@@ -361,24 +361,27 @@ test('a field opened wide and closed seals what was typed: the next typing is an
 })
 
 test('an Undo of a setting draws the form again from what is stored, and forgets what a field held that could not be sent', async ({ page }) => {
-  await opened(page, 'answer')
+  // On a node of the demo's type demo.note, an application's type whose form holds the JSON field Extra.
+  await opened(page)
+  await page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: 'demo.note', exact: true }).click()
+  await expect(panelOf(page).getByRole('heading', { name: 'note', level: 2 })).toBeVisible()
+  const title = panelOf(page).getByLabel('Title', { exact: true })
+  const extra = panelOf(page).getByLabel('Extra', { exact: true })
   const unsent = page.getByText('A field holds what cannot be sent: mend it to save.', { exact: true })
 
-  await instructions(page).click()
-  await page.keyboard.press('End')
-  await page.keyboard.type('x')
+  await title.fill('A note.')
   // The focus leaves the panel: the settings are one entry, sealed.
   await page.getByLabel('Version', { exact: true }).focus()
-  await panelOf(page).getByLabel('Other settings', { exact: true }).fill('{')
+  await extra.fill('{')
   await expect(unsent).toBeVisible()
   await expect(panelOf(page).getByText('This is not valid JSON.', { exact: true })).toBeVisible()
 
   await undoOf(page).click()
-  await expect(saidOf(page)).toHaveText('Undone: change the settings of answer.')
+  await expect(saidOf(page)).toHaveText('Undone: change the settings of note.')
   // A pin: with the form's epoch and the dropped marks of done() both taken out by hand, it still passes (the form is drawn
   // again from the stored config by itself, and clears its mark), so neither line is shown to be needed by a browser test.
-  await expect(instructions(page)).toHaveValue(ORIGINAL)
-  await expect(panelOf(page).getByLabel('Other settings', { exact: true })).not.toHaveValue('{')
+  await expect(title).toHaveValue('')
+  await expect(extra).not.toHaveValue('{')
   await expect(panelOf(page).getByText('This is not valid JSON.', { exact: true })).toHaveCount(0)
   await expect(unsent).toHaveCount(0)
 })

@@ -111,7 +111,8 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new GuardNode($registry));
             // Resolved at each call, so a Caller bound later (or in a test) is the one used.
             // A built-in type's version is raised when what it sends a model changes, so every version that uses the
-            // type is another version and asks for an evaluation of its own. The types that wait (delay, approval)
+            // type is another version and asks for an evaluation of its own. The one exception is a node's stored
+            // `temperature`, which is sent with the type's version unchanged. The types that wait (delay, approval)
             // are raised when what they wait for or how they go on changes.
             $registry->node(new AgentNode($registry, fn () => $app->make(Caller::class)), '2');
             $registry->node(new JudgeNode(fn () => $app->make(Caller::class)), '1');
@@ -120,15 +121,15 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new ApprovalNode, '1');
             $registry->node(new ToolNode($registry, $app));
             $registry->history('thread', History::thread(...));
-            $registry->guard('not_empty', Guards::notEmpty(...), ['fallback'], null, Guards::notEmptyProblems(...));
-            $registry->check('equals', Checks::equals(...), ['text'], Checks::equalsProblems(...));
-            $registry->check('contains_any', Checks::containsAny(...), ['phrases'], Checks::containsAnyProblems(...));
-            $registry->check('matches_none', Checks::matchesNone(...), ['patterns'], Checks::matchesNoneProblems(...));
-            $registry->check('left_by', Checks::leftBy(...), ['node', 'port'], Checks::leftByProblems(...));
-            $registry->check('ends_at', Checks::endsAt(...), ['node'], Checks::endsAtProblems(...));
+            $registry->guard('not_empty', Guards::notEmpty(...), ['fallback'], null, Guards::notEmptyProblems(...), Guards::NOT_EMPTY_FIELDS);
+            $registry->check('equals', Checks::equals(...), ['text'], Checks::equalsProblems(...), Checks::FIELDS['equals']);
+            $registry->check('contains_any', Checks::containsAny(...), ['phrases'], Checks::containsAnyProblems(...), Checks::FIELDS['contains_any']);
+            $registry->check('matches_none', Checks::matchesNone(...), ['patterns'], Checks::matchesNoneProblems(...), Checks::FIELDS['matches_none']);
+            $registry->check('left_by', Checks::leftBy(...), ['node', 'port'], Checks::leftByProblems(...), Checks::FIELDS['left_by']);
+            $registry->check('ends_at', Checks::endsAt(...), ['node'], Checks::endsAtProblems(...), Checks::FIELDS['ends_at']);
             $registry->check('is_fixed', Checks::isFixed(...));
             $registry->check('no_new_numbers', Checks::noNewNumbers(...));
-            $registry->guard('withhold', Guards::withhold(...), ['pattern', 'fallback'], null, Guards::withholdProblems(...));
+            $registry->guard('withhold', Guards::withhold(...), ['pattern', 'fallback'], null, Guards::withholdProblems(...), Guards::WITHHOLD_FIELDS);
 
             return $registry;
         });

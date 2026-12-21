@@ -10,11 +10,11 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function shown(value: unknown, problems: string[] = []): Promise<{ root: HTMLElement; restarts: number[] }> {
+async function shown(value: unknown, problems: string[] = [], why?: string): Promise<{ root: HTMLElement; restarts: number[] }> {
   const root = document.createElement('div')
   document.body.append(root)
   const restarts: number[] = []
-  app = createApp({ render: () => h(StoredOnly, { id: 'input', label: 'Input', value, problems, onRestart: () => restarts.push(1) }) })
+  app = createApp({ render: () => h(StoredOnly, { id: 'input', label: 'Input', value, problems, why, onRestart: () => restarts.push(1) }) })
   app.mount(root)
   await nextTick()
 
@@ -31,6 +31,22 @@ describe('StoredOnly', () => {
     expect(root.textContent).toContain('Input')
     expect(root.textContent).toContain('Rows cannot draw this setting as it is stored.')
     expect(root.textContent).toContain('input must be a list of fields')
+  })
+
+  // Fails without: the reason a field gives said after the sentence, in the note the setting is described by.
+  it('says the reason given after its sentence, in one note', async () => {
+    const { root } = await shown('x', [], 'It is not a number and a unit.')
+    const note = document.getElementById(root.querySelector('[role="group"]')!.getAttribute('aria-describedby')!)!
+
+    expect(note.textContent).toBe('Rows cannot draw this setting as it is stored. It is not a number and a unit.')
+  })
+
+  // Fails without: the note staying its one sentence where no reason is given.
+  it('says only its sentence where no reason is given', async () => {
+    const { root } = await shown('x')
+    const note = document.getElementById(root.querySelector('[role="group"]')!.getAttribute('aria-describedby')!)!
+
+    expect(note.textContent).toBe('Rows cannot draw this setting as it is stored.')
   })
 
   // Fails without: the one way out of a setting rows cannot draw.

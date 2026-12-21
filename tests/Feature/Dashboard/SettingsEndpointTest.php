@@ -84,7 +84,7 @@ class SettingsEndpointTest extends TestCase
         ], $answer['values']);
         $this->assertSame([[
             'model' => 'claude-a', 'provider' => 'anthropic', 'prices' => ['input' => 1, 'output' => 5, 'cache_read' => 0.1, 'cache_write' => 1.25],
-            'from' => 'plexus', 'under' => 'plexus', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null, 'used_by' => 0,
+            'from' => 'plexus', 'under' => 'plexus', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null, 'temperature' => null, 'temperature_here' => null, 'temperature_by_sdk' => true, 'used_by' => 0,
         ]], $answer['models']);
     }
 

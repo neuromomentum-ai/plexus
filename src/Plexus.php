@@ -61,9 +61,9 @@ class Plexus
         $this->registry->tool($name, $tool, $version);
     }
 
-    public function guard(string $name, Closure $guard, array $requires = [], ?string $version = null, ?Closure $validator = null): void
+    public function guard(string $name, Closure $guard, array $requires = [], ?string $version = null, ?Closure $validator = null, array $fields = []): void
     {
-        $this->registry->guard($name, $guard, $requires, $version, $validator);
+        $this->registry->guard($name, $guard, $requires, $version, $validator, $fields);
     }
 
     /**
@@ -71,9 +71,9 @@ class Plexus
      * null (it holds), a string (a miss) or a `NeuroMomentum\Plexus\Evaluation\Fatal` (fails the evaluation outright).
      * Every check is asked until one answers Fatal, so do not assume earlier ones passed; a check must not throw.
      */
-    public function check(string $name, Closure $check, array $requires = [], ?Closure $validator = null): void
+    public function check(string $name, Closure $check, array $requires = [], ?Closure $validator = null, array $fields = []): void
     {
-        $this->registry->check($name, $check, $requires, $validator);
+        $this->registry->check($name, $check, $requires, $validator, $fields);
     }
 
     public function source(string $name, Closure $documents): void

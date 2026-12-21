@@ -2,8 +2,11 @@
 import { nextTick, ref, watch } from 'vue'
 import { borderOf, controlClass } from './style'
 
-/** A list of texts, a row a value. An empty row stays on the page while it is typed and is never sent. */
-const props = defineProps<{ id: string; values: string[]; label: string; mono?: boolean; disabled?: boolean; most?: number }>()
+/**
+ * A list of texts, a row a value. An empty row stays on the page while it is typed and is never sent. `add` is the words
+ * of the adding button.
+ */
+const props = defineProps<{ id: string; values: string[]; label: string; mono?: boolean; disabled?: boolean; most?: number; add?: string }>()
 const emit = defineEmits<{ update: [values: string[]] }>()
 
 /** A row as the page holds it: `key` keeps its box while another row goes. */
@@ -82,7 +85,7 @@ const inert = `${button} cursor-not-allowed bg-badge text-muted`
       <button type="button" :aria-label="`Remove ${row.text === '' ? 'this value' : row.text}`" :disabled="disabled" :class="disabled ? inert : live" @click="remove(index)">Remove</button>
     </div>
     <div>
-      <button :id="`${id}-add-value`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? inert : live" @click="add">Add a value</button>
+      <button :id="`${id}-add-value`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? inert : live" @click="add">{{ props.add ?? 'Add a value' }}</button>
     </div>
   </div>
 </template>

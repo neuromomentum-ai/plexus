@@ -45,6 +45,8 @@ use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
+use NeuroMomentum\Plexus\Engine\ModelCatalog;
+use NeuroMomentum\Plexus\Engine\ModelSettings;
 use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Template;
@@ -95,6 +97,7 @@ use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\CronWords;
@@ -880,8 +883,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_config_table_says_what_the_queued_key_holds_and_the_count_of_keys_is_right()
     {
-        $this->assertCount(22, config('plexus'));
-        $this->assertStringContainsString('`config/plexus.php` holds twenty-two keys:', $this->page('docs/reference/configuration.md'));
+        $this->assertCount(24, config('plexus'));
+        $this->assertStringContainsString('`config/plexus.php` holds twenty-four keys:', $this->page('docs/reference/configuration.md'));
 
         preg_match('/^\| `queued` \| `([^|]*)` \| `([^|]*)` \| (.+) \|$/m', $this->page('docs/reference/configuration.md'), $row);
         $this->assertNotEmpty($row, 'The config table has no row for queued.');
@@ -945,6 +948,22 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString('An entry of the catalog Plexus brings may name its model\'s efforts', $models);
         $this->assertStringContainsString('a model added here has none unless `plexus.efforts` names them', $models);
+
+        // The table's column of the highest temperature, and the dialog's words of it as the page's script says them.
+        $this->assertStringContainsString('(Model, Provider, Input, Output, Cache read, Highest temperature, From, Used by)', $models);
+        $page = $this->page('docs/guides/settings.md');
+        $script = file_get_contents(__DIR__.'/../../resources/dashboard/src/settings/page.ts');
+        foreach ([
+            'From 0 to 2. Left empty, what config/plexus.php says of the model; with nothing there, the model takes no temperature and none is sent to it.',
+            'The SDK sends this model a temperature up to 1.',
+            'The SDK sends this model no temperature.',
+            'Its provider, prices and highest temperature, whether it is the default for new nodes, and whether it is turned off.',
+        ] as $words) {
+            $this->assertStringContainsString($words, $page);
+            $this->assertStringContainsString("'{$words}'", $script);
+        }
+        $this->assertStringContainsString('The highest temperature set here, 1.5, is taken away when this is saved.', $page);
+        $this->assertStringContainsString('`The highest temperature set here, ${value}, is taken away when this is saved.`', $script);
     }
 
     public function test_the_config_table_says_what_the_hooks_key_holds()
@@ -1281,16 +1300,16 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('resources/dashboard/test-results/demo.log', $development);
         $this->assertStringContainsString('demo.log', $makefile);
 
-        // `make ui-e2e` starts thirteen demos: `demo` and a `demo-<project>` for each of the twelve projects whose files
+        // `make ui-e2e` starts fourteen demos: `demo` and a `demo-<project>` for each of the thirteen projects whose files
         // write rows others read. No file waits for another; one of those files alone is run with the demo of its
         // project and `--no-deps`, which keeps `demo` from starting.
-        // Fails without: the row naming the twelve demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
+        // Fails without: the row naming the thirteen demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
         $byHand = 'export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>';
-        $this->assertStringContainsString('a `demo-<project>` for each of the twelve projects whose files write rows others read', $development);
+        $this->assertStringContainsString('a `demo-<project>` for each of the thirteen projects whose files write rows others read', $development);
         $this->assertStringContainsString($byHand, $development);
         $this->assertStringContainsString($byHand, $playwright);
-        // `make docs-shots` starts `demo` alone, as the row says, and not "as `make ui-e2e` does", which starts thirteen.
-        $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the `demo` service alone and removes it again, as `make ui-e2e` does with its thirteen, ', $development);
+        // `make docs-shots` starts `demo` alone, as the row says, and not "as `make ui-e2e` does", which starts fourteen.
+        $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the `demo` service alone and removes it again, as `make ui-e2e` does with its fourteen, ', $development);
         $this->assertStringNotContainsString('Starts the `demo` service as `make ui-e2e` does', $development);
         $this->assertStringNotContainsString('runs once every other file has run', $development);
         $this->assertStringNotContainsString('evaluate.spec.ts --no-deps', $development);
@@ -1570,6 +1589,7 @@ class DocumentationTest extends TestCase
             $registry = $this->app->make(Registry::class);
             $this->assertTrue($registry->hasTool('lookup'));
             $this->assertTrue($registry->hasGuard('max_length'));
+            $this->assertSame(['limit'], array_column($registry->guardFields('max_length'), 'key'));
             $this->assertTrue($registry->hasSource('handbook'));
             $this->assertTrue($registry->hasHistory('last_four'));
             $this->assertTrue($registry->has('shout'));
@@ -1649,9 +1669,9 @@ class DocumentationTest extends TestCase
         $plexus->node(new StampNode);
 
         $form = $this->app->make(Registry::class)->nodeType('stamp')->form();
-        $this->assertSame(['mark', 'style', 'times'], array_column($form, 'key'));
+        $this->assertSame(['mark', 'style', 'times', 'after'], array_column($form, 'key'));
+        $this->assertSame(['text', 'choice', 'number', 'list'], array_column($form, 'kind'));
         foreach ($form as $field) {
-            $this->assertContains($field['kind'], ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json']);
             $this->assertIsString($field['label']);
             $this->assertIsString($field['help']);
         }
@@ -1664,7 +1684,7 @@ class DocumentationTest extends TestCase
                 'schema' => 1,
                 'nodes' => [
                     ['id' => 'start', 'type' => 'trigger.manual'],
-                    ['id' => 'stamp', 'type' => 'stamp', 'config' => ['mark' => 'hi', 'style' => 'loud', 'times' => 2]],
+                    ['id' => 'stamp', 'type' => 'stamp', 'config' => ['mark' => 'hi', 'style' => 'loud', 'times' => 2, 'after' => ['now']]],
                     ['id' => 'end', 'type' => 'output'],
                 ],
                 'edges' => [
@@ -1676,7 +1696,7 @@ class DocumentationTest extends TestCase
         $run = $plexus->run('stamps', ['text' => 'there'], version: $version);
 
         $this->assertSame('done', $run->status);
-        $this->assertSame('HI HI there', $run->output['text']);
+        $this->assertSame('HI HI there now', $run->output['text']);
     }
 
     public function test_the_php_sample_imports_and_runs_the_worked_example()
@@ -1740,16 +1760,18 @@ class DocumentationTest extends TestCase
 
         $this->assertSame($keys, $documented);
 
-        // And each documented key is one the node checks: a wrong value of it is named as a problem.
+        // And each documented key but `temperature` is one the node checks: a wrong value of it is named as a problem.
         $node = $this->app->make(Registry::class)->nodeType('classify');
         $sound = ['classes' => ['language' => ['labels' => ['en' => 'English.', 'lt' => 'Lithuanian.']]]];
         $this->assertSame([], $node->problems($sound));
         $wrong = ['classes' => [], 'route' => 'nope', 'input' => 5, 'instructions' => 5, 'history' => 'nope', 'knowledge' => 'x',
             'provider' => 5, 'model' => 5, 'max_tokens' => 0, 'timeout' => 0, 'options' => 'x', 'stops' => ['later']];
-        foreach ($documented as $key) {
+        foreach (array_diff($documented, ['temperature']) as $key) {
             $problems = $node->problems([$key => $wrong[$key]] + $sound);
             $this->assertNotSame([], array_filter($problems, fn ($problem) => str_starts_with($problem, $key)), "A wrong {$key} is not a problem.");
         }
+        // A temperature the model does not take is not sent, and never a problem: a stored version keeps running.
+        $this->assertSame([], $node->problems(['temperature' => 'x'] + $sound));
     }
 
     // Fails without: the page names only `reason` as a refused class name, or names one the code does not refuse.
@@ -1802,8 +1824,29 @@ class DocumentationTest extends TestCase
         $agent = $this->between('### `agent`', '### `judge`', 'docs/reference/node-types.md');
 
         $this->assertStringContainsString('(for example `thinking`, or `output_config.effort` for Anthropic and `reasoning.effort` for OpenAI)', $agent);
-        $this->assertStringContainsString('Where the catalog names a model\'s efforts, the node\'s form has an "Effort" choice that writes this key.', $agent);
+        $this->assertStringContainsString('Where the catalog names a model\'s efforts, the node\'s form has an "Effort" choice under "Settings of {model}" that writes this key.', $agent);
         $this->assertStringNotContainsString('`effort` for Anthropic', $agent);
+    }
+
+    // Fails without: the agent's rows naming plexus.temperatures and plexus.model_settings and a node with no model sending none, and the config rows saying an Anthropic entry is not read and a toggle that is off writes no key
+    public function test_the_documentation_names_the_two_config_keys_of_a_models_settings(): void
+    {
+        $agent = $this->between('### `agent`', '#### Tools', 'docs/reference/node-types.md');
+        $this->assertStringContainsString('[`plexus.temperatures`](configuration.md)', $agent);
+        $this->assertStringContainsString('[`plexus.model_settings`](configuration.md)', $agent);
+        $this->assertStringContainsString('A node with no `model` sends none.', $agent);
+
+        $configuration = $this->page('docs/reference/configuration.md');
+        preg_match('/^\| `temperatures` \| `array` \| `\[\]` \| (.+) \|$/m', $configuration, $temperatures);
+        $this->assertStringContainsString('An entry for a model of Anthropic is not read', $temperatures[1]);
+        config(['plexus.temperatures' => ['claude-opus-4-1' => 0.5]]);
+        $this->assertSame(1.0, $this->app->make(ModelCatalog::class)->highest('claude-opus-4-1'));
+
+        preg_match('/^\| `model_settings` \| `array` \| `\[\]` \| (.+) \|$/m', $configuration, $settings);
+        foreach (ModelSettings::KINDS as $kind) {
+            $this->assertStringContainsString("`{$kind}`", $settings[1]);
+        }
+        $this->assertStringContainsString('A toggle that is off writes no key.', $settings[1]);
     }
 
     public function test_the_settings_example_is_valid_and_shows_every_key_and_reason()
@@ -2504,7 +2547,7 @@ class DocumentationTest extends TestCase
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
         $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen'];
         $this->assertCount(24, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
@@ -2530,7 +2573,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(17, $migrations);
+        $this->assertCount(18, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -5178,6 +5221,8 @@ class DocumentationTest extends TestCase
         // Fails without: `model_efforts` in the Models item of docs/guides/settings.md.
         $this->assertStringContainsString('names them as `model_efforts`, a list of `{model, provider, path, values}`', $this->page('docs/guides/settings.md'));
         $this->assertStringContainsString("'model_efforts' => \$catalog->efforts()", file_get_contents(__DIR__.'/../../src/Http/Controllers/RegistryController.php'));
+        $this->assertStringContainsString('as `model_details`, a list of `{model, provider, temperature, by_sdk, off}`', $this->page('docs/guides/settings.md'));
+        $this->assertStringContainsString("'model_details' => self::modelDetails(\$catalog)", file_get_contents(__DIR__.'/../../src/Http/Controllers/RegistryController.php'));
     }
 
     public function test_the_dashboard_page_says_what_the_new_flows_line_holds_when_the_answer_comes()
@@ -5189,22 +5234,33 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('the line is cleared when the answer comes', $making);
     }
 
-    public function test_the_building_page_says_when_effort_stands_and_what_it_holds_out_of_other_settings()
+    public function test_the_building_page_says_where_effort_stands_and_what_is_also_stored_in_a_node()
     {
-        // Fails without: the Effort sentences in "Editing a node's settings" of docs/guides/building-a-flow.md.
+        // Fails without: the sentences of the model's block and of "Also stored in this node" in "Editing a node's settings" of docs/guides/building-a-flow.md.
         $editing = $this->between("**Editing a node's settings.**", "\n", 'docs/guides/building-a-flow.md');
 
         foreach ([
-            'has an "Effort" choice directly under "Model"',
-            '"Not set" and the catalog\'s values in their order',
+            'On a node of the package\'s own types there is no "Other settings" box',
+            'stands "Settings of {model}", the model\'s settings as fields',
+            '"Not given" and the catalog\'s values in their order',
             '"xhigh (not in the catalog for this model)"',
             'Stored as options.output_config.effort.',
+            '"Effort" goes and the value stays in the settings, listed under "Also stored in this node"',
             '"options › output_config › effort has a field of its own above."',
-            'the value stays in the settings and "Other settings" shows its key again',
+            '"Remove {key}" is all an entry does',
         ] as $said) {
             $this->assertStringContainsString($said, $editing);
         }
-        $this->assertStringContainsString('(not in the catalog for this model)', file_get_contents(__DIR__.'/../../resources/dashboard/src/components/fields/values.ts'));
+        $values = file_get_contents(__DIR__.'/../../resources/dashboard/src/components/fields/values.ts');
+        $this->assertStringContainsString('(not in the catalog for this model)', $values);
+        $this->assertStringContainsString("`\${held.join(' › ')} has a field of its own above.`", $values);
+        foreach ([
+            "Keys this node's type does not describe. Nothing of the package reads them; they are kept as they are. A key is set by a field above, in code or in a flow file, never typed here.",
+            'Settings of the model that no field above describes. They are given to the model as they are. To set one here, your application names it in its config.',
+        ] as $help) {
+            $this->assertStringContainsString($help, $editing);
+            $this->assertStringContainsString($help, $values);
+        }
     }
 
     public function test_the_knowledge_page_says_a_body_holding_half_of_a_character_is_a_422_of_its_own()
@@ -5427,14 +5483,43 @@ class DocumentationTest extends TestCase
     {
         // Fails without: the page's guard() signature and text say nothing of a validator
         $page = $this->page('docs/reference/extending.md');
-        $this->assertStringContainsString('`Plexus::guard($name, $guard, $requires, $version, $validator)`', $page);
+        $this->assertStringContainsString('`Plexus::guard($name, $guard, $requires, $version, $validator, $fields)`', $page);
         $this->assertStringContainsString('A guard\'s **validator** is optional. It is asked when a graph is imported, saved or drafted', $page);
         $this->assertStringContainsString('it is never asked when a stored version is read or run', $page);
-        $this->assertStringContainsString('as the last argument (a guard\'s before its optional validator)', $page);
+        $this->assertStringContainsString('as the last argument (a guard\'s before its optional validator and fields)', $page);
         $this->assertStringContainsString('The built-in `not_empty` and `withhold` guards have one: their `fallback` must be a string and the `withhold` pattern must compile.', $page);
         $this->assertStringContainsString('a validator should not refuse a key it does not know', $page);
         $this->assertStringContainsString('`pattern` (a regular expression with delimiters that must compile) and `fallback` (a string)', file_get_contents(__DIR__.'/../../docs/reference/node-types.md'));
         $this->assertStringContainsString('A guard registered without one is checked for its `requires` options alone, and a validator should not refuse a key it does not know', $page);
+    }
+
+    // Fails without: guard() and check() with their `fields` on the extending page and check() in evaluating.md, the kinds a guard's field may be, and the two refusals of a field keyed as its owner's own key
+    public function test_the_documentation_names_the_fields_argument_of_a_guard_and_a_check(): void
+    {
+        $signature = fn (string $method) => '`Plexus::'.$method.'('.implode(', ', array_map(fn (\ReflectionParameter $argument) => '$'.$argument->getName(), (new \ReflectionMethod(Plexus::class, $method))->getParameters())).')`';
+        $extending = $this->page('docs/reference/extending.md');
+
+        $this->assertStringContainsString($signature('guard'), $extending);
+        $this->assertStringContainsString($signature('check'), $extending);
+        $this->assertStringContainsString($signature('check'), $this->page('docs/guides/evaluating.md'));
+        $kinds = array_map(fn (string $kind) => "`{$kind}`", Fields::KINDS_OF_OPTIONS);
+        $this->assertStringContainsString('A field may be of the kinds '.implode(', ', array_slice($kinds, 0, -1)).' and '.end($kinds).'.', $extending);
+        $this->assertStringContainsString('then a row for each option that `requires` names and no field describes', $extending);
+        $this->assertStringContainsString('"Add an option" is drawn only for a guard that says no fields and has a validator', $extending);
+
+        $registry = $this->app->make(Registry::class);
+        $refusals = [
+            fn () => $registry->guard('max_length', fn (string $text) => $text, ['limit'], fields: [['key' => 'text', 'label' => 'Text', 'kind' => 'text']]),
+            fn () => $registry->check('mentions_price', fn () => null, fields: [['key' => 'use', 'label' => 'Use', 'kind' => 'text']]),
+        ];
+        foreach ($refusals as $register) {
+            try {
+                $register();
+                $this->fail('A field keyed as its owner\'s own key was registered.');
+            } catch (\InvalidArgumentException $refused) {
+                $this->assertStringContainsString('`'.$refused->getMessage().'`', $extending);
+            }
+        }
     }
 
     public function test_the_pages_and_the_package_speak_of_no_visitor()
@@ -5527,6 +5612,27 @@ class DocumentationTest extends TestCase
         $this->assertStringStartsWith("## Now\n\n### v0.5.4: Every setting is a form\n", $now);
         $this->assertSame(1, substr_count($now, "\n### "));
         $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.5: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
+    }
+
+    // Fails without: the unreleased entry's purely additive migration, its upgrade notes, its surface, the line of a temperature that was never read and the line of a text that wrote its default
+    public function test_the_changelog_says_the_migration_and_the_upgrade_notes_of_the_forms(): void
+    {
+        $unreleased = $this->between('## [Unreleased]', "\n## [0.5.3]", 'CHANGELOG.md');
+        foreach ([
+            '`php artisan migrate`', '`temperature`, to `plexus_catalog_models`', 'It is purely additive',
+            'is sent where the model is said to take one, and not beside a thinking that is on', '`2026-10-21`',
+            'A model\'s id is no longer typed on a node', 'can no longer be added to a node of the package\'s types',
+            'can no longer be added to a guard that has no validator', 'An empty fallback can no longer be made',
+            'can no longer be edited as JSON', '`temperature_here`', '`Fields::problems($fields, $whose, $taken)`',
+            '`config(\'plexus.temperatures\')`', '`config(\'plexus.model_settings\')`', '`AgentSpec`',
+            'follows a node given a new id only where', 'as Anthropic\'s model deprecations page says',
+        ] as $said) {
+            $this->assertStringContainsString($said, $unreleased, $said);
+        }
+        $fixed = strstr($unreleased, "\n### Fixed\n") ?: '';
+        $this->assertStringContainsString('was never read', $fixed);
+        $this->assertStringContainsString('no longer writes its default into the node', $fixed);
+        $this->assertSame(['fields', 'whose', 'taken'], array_map(fn (\ReflectionParameter $argument) => $argument->getName(), (new \ReflectionMethod(Fields::class, 'problems'))->getParameters()));
     }
 
     // Fails without: 0.5.2's own heading and its first sentence under it, and the roadmap's part of v0.5.2 taken away.
@@ -7643,7 +7749,7 @@ class DocumentationTest extends TestCase
         }
 
         // From the first version's heading, so the part holds when a release names it.
-        $parts = preg_split('/(?=\n### )/', $this->between("\n## [", "\n## [0.5.2]", 'CHANGELOG.md'));
+        $parts = preg_split('/(?=\n### )/', $this->between("\n## [0.5.3]", "\n## [0.5.2]", 'CHANGELOG.md'));
         $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
         $said = [
             "\n## [" => [
@@ -7768,7 +7874,7 @@ class DocumentationTest extends TestCase
     // Fails without: the changelog's lines on what a node gives, the states the dashboard reads, and the upgrade note on what the save now refuses
     public function test_the_changelog_says_what_a_node_gives_and_what_the_save_refuses(): void
     {
-        $parts = preg_split('/(?=\n### )/', $this->between("\n## [", "\n## [0.5.2]", 'CHANGELOG.md'));
+        $parts = preg_split('/(?=\n### )/', $this->between("\n## [0.5.3]", "\n## [0.5.2]", 'CHANGELOG.md'));
         $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
         $said = [
             "\n## [" => [
@@ -7793,7 +7899,7 @@ class DocumentationTest extends TestCase
     {
         $types = $this->between('## What a node gives', "\n## ", 'docs/reference/node-types.md');
         $this->assertStringContainsString('Where the tool cannot be made here, or its schema cannot be read or names no argument, its arguments are not judged.', $types);
-        $this->assertStringContainsString('Nor is an argument of a tool whose schema names none.', $this->between("\n## [", "\n## [0.5.2]", 'CHANGELOG.md'));
+        $this->assertStringContainsString('Nor is an argument of a tool whose schema names none.', $this->between("\n## [0.5.3]", "\n## [0.5.2]", 'CHANGELOG.md'));
     }
 
     // Fails without: the canvas's page on a text with values, its list and the three looks of a piece, each sentence the dashboard's own
@@ -7855,7 +7961,7 @@ class DocumentationTest extends TestCase
     // Fails without: the changelog's lines on a value as a piece, the four row forms, the rename, and the editor library the dashboard's script holds
     public function test_the_changelog_says_a_value_is_a_piece_and_names_the_editor_library(): void
     {
-        $parts = preg_split('/(?=\n### )/', $this->between("\n## [", "\n## [0.5.2]", 'CHANGELOG.md'));
+        $parts = preg_split('/(?=\n### )/', $this->between("\n## [0.5.3]", "\n## [0.5.2]", 'CHANGELOG.md'));
         $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
         $lock = json_decode(file_get_contents(__DIR__.'/../../resources/dashboard/package-lock.json'), true);
         $said = [

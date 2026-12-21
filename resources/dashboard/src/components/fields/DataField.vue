@@ -88,10 +88,10 @@ function focusAfter(id: string): void {
   void nextTick(() => document.getElementById(id)?.focus())
 }
 
-/** A row's value field, known by the row's name, so the focus finds its row again when the form is drawn anew. */
+/** A row's value field, known by the row's name so the focus finds its row again when the form is drawn anew, and labelled by it. */
 const valueField = (row: Row): Field => ({
   key: row.name === '' ? `${props.field.key}#${row.key}` : `${props.field.key}.${row.name}`,
-  label: 'Value',
+  label: row.name.trim() === '' ? 'Value' : row.name,
   kind: 'long_text',
   template: true,
 })

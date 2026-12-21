@@ -1068,7 +1068,8 @@ test.describe('on the canvas, as one who may edit', () => {
 
     await expect(panel.getByLabel('Question', { exact: true })).toHaveValue('Publish this?')
     await expect(panel.getByLabel('Show', { exact: true })).toBeVisible()
-    await expect(panel.getByLabel('Limit', { exact: true })).toHaveAccessibleDescription('How long it waits for an answer, as "5 hours" or "3 days", from 1 hour to 30 days. 3 days when left empty.')
+    await expect(panel.getByLabel('Limit', { exact: true })).toHaveAccessibleDescription('How long it waits for an answer, from 1 hour to 30 days. 3 days when left empty.')
+    await expect(panel.getByLabel('Limit, unit', { exact: true }).locator('option')).toHaveText(['hours', 'days'])
     await expect(panel.getByLabel('Rounds', { exact: true })).toHaveAccessibleDescription('How many times a no leads back, from 1 to 10. 3 when left empty.')
     await expect(panel.getByLabel('Feedback for', { exact: true })).toHaveAccessibleDescription(
       'The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason.',

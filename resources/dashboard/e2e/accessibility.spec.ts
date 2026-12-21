@@ -470,7 +470,10 @@ test('the canvas, with the form of a node open and with a field opened wide: the
   })
 
   await test.step('JSON that does not parse', async () => {
-    await page.getByLabel('Other settings', { exact: true }).fill('{')
+    // On a node of the demo's type demo.note, an application's type whose form holds the JSON field Extra.
+    await page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: 'demo.note', exact: true }).click()
+    await expect(page.getByRole('complementary', { name: 'note' }).getByLabel('Extra', { exact: true })).toBeVisible()
+    await page.getByLabel('Extra', { exact: true }).fill('{')
     await expect(page.getByText('This is not valid JSON.', { exact: true })).toBeVisible()
     await expect(page.getByText('A field holds what cannot be sent: mend it to save.', { exact: true })).toBeVisible()
     await scan(page)
@@ -478,10 +481,10 @@ test('the canvas, with the form of a node open and with a field opened wide: the
 
   await test.step('JSON that does not parse (in the field opened wide)', async () => {
     // The field the step before left invalid is made valid first, so that the wide field goes from valid to invalid here.
-    await page.getByLabel('Other settings', { exact: true }).fill('{}')
+    await page.getByLabel('Extra', { exact: true }).fill('{}')
     await expect(page.getByText('This is not valid JSON.', { exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Open Other settings wide', exact: true }).click()
-    const wide = page.getByRole('dialog', { name: 'answer: Other settings', exact: true })
+    await page.getByRole('button', { name: 'Open Extra wide', exact: true }).click()
+    const wide = page.getByRole('dialog', { name: 'note: Extra', exact: true })
     await wide.getByRole('textbox').fill('{')
     await expect(wide.getByText('This is not valid JSON.', { exact: true })).toBeVisible()
     await scan(page)

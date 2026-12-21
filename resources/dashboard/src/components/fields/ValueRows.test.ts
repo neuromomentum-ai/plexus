@@ -11,7 +11,7 @@ afterEach(() => {
 })
 
 /** The rows as a form holds them: what they emit is given back to them. */
-async function shown(values: string[], most?: number): Promise<{ root: HTMLElement; sent: string[][] }> {
+async function shown(values: string[], most?: number, add?: string): Promise<{ root: HTMLElement; sent: string[][] }> {
   const root = document.createElement('div')
   document.body.append(root)
   const held = reactive({ values })
@@ -23,6 +23,7 @@ async function shown(values: string[], most?: number): Promise<{ root: HTMLEleme
         values: held.values,
         label: 'One of',
         most,
+        add,
         onUpdate: (next: string[]) => {
           sent.push(next)
           held.values = next
@@ -78,6 +79,16 @@ describe('ValueRows', () => {
     await type(boxes(root)[0]!, 'cool')
     expect(sent).toEqual([['cool']])
     expect(boxes(root)).toHaveLength(2)
+  })
+
+  // Fails without: the words of the adding button given by the list that holds the rows.
+  it('says the adding button in the words it is given', async () => {
+    const { root } = await shown([], undefined, 'Add a phrase')
+
+    button(root, 'Add a phrase').click()
+    await nextTick()
+
+    expect(boxes(root)).toHaveLength(1)
   })
 
   // Fails without: more values than the list may hold.

@@ -110,6 +110,28 @@ class ClassifyNodeTest extends TestCase
         $this->assertSame(12, $outcome->usage->input);
     }
 
+    // Fails without: temperature: $this->temperature($config) (ClassifyNode::run)
+    public function test_the_spec_carries_the_temperature_the_model_takes()
+    {
+        config(['plexus.temperatures' => ['gpt-5.2' => 1]]);
+        $fake = $this->fake($this->says(['language' => 'lt', 'intent' => 'question', 'reason' => 'Lithuanian words.']));
+
+        $this->node()->run($this->config(['model' => 'gpt-5.2', 'temperature' => 0.7]), $this->context());
+
+        $this->assertSame(0.7, $fake->specs[0]->temperature);
+    }
+
+    // Fails without: the node handing on the answer of CallsTheModel::temperature, not its stored number
+    public function test_a_temperature_the_model_does_not_take_is_not_carried_and_the_run_goes_on()
+    {
+        $fake = $this->fake($this->says(['language' => 'lt', 'intent' => 'question', 'reason' => 'Lithuanian words.']));
+
+        $outcome = $this->node()->run($this->config(['model' => 'claude-opus-5-5', 'temperature' => 0.7]), $this->context());
+
+        $this->assertSame('lt', $outcome->port);
+        $this->assertNull($fake->specs[0]->temperature);
+    }
+
     public function test_the_classifier_gives_its_prompt_and_messages_and_not_its_instructions()
     {
         $this->fake($this->says(['language' => 'en', 'intent' => 'question', 'reason' => 'r']));

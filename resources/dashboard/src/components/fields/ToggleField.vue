@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Field } from '../../types'
 
-defineProps<{ field: Field; value: unknown; id: string; describedBy: string }>()
+/** `refused` marks the box at fault, for a sentence said under it by its holder. */
+defineProps<{ field: Field; value: unknown; id: string; describedBy: string; refused?: boolean }>()
 const emit = defineEmits<{ update: [value: unknown] }>()
 </script>
 
@@ -13,6 +14,7 @@ const emit = defineEmits<{ update: [value: unknown] }>()
         type="checkbox"
         :checked="value === true"
         :aria-describedby="describedBy || undefined"
+        :aria-invalid="refused === true ? 'true' : undefined"
         class="mt-px size-4 flex-none cursor-pointer accent-ink"
         @change="emit('update', ($event.target as HTMLInputElement).checked)"
       />

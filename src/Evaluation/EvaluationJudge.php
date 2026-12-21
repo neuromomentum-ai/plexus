@@ -34,7 +34,7 @@ final class EvaluationJudge
      * opinion was given, and `why` then says what came instead. A call that throws is not caught: it is not an
      * answer of the judge, and the evaluation it interrupts must not seem finished.
      *
-     * @param  array{instructions: string, model: string, provider?: string, max_tokens?: int, timeout?: int, options?: array}  $judge  the case set's judge
+     * @param  array{instructions: string, model: string, provider?: string, max_tokens?: int, timeout?: int, options?: array, temperature?: mixed}  $judge  the case set's judge
      * @param  list<array{text: string}>  $turns
      * @param  array{text?: mixed, fixed?: bool}  $output
      * @param  array<int, ?string>  $worded  by turn, what the flow asked its model on that turn, where the case set's `asked` found it
@@ -82,6 +82,7 @@ final class EvaluationJudge
             maxSteps: 1,
             options: $judge['options'] ?? [],
             timeout: isset($judge['timeout']) ? (int) $judge['timeout'] : null,
+            temperature: $this->temperature($judge),
         );
 
         try {

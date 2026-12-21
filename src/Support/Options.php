@@ -104,9 +104,22 @@ final class Options
 
         return hash('sha256', Canonical::json([
             'options' => array_map(fn (Option $row) => [$row->getKey(), $row->key, $row->value, $row->updated_at?->getTimestamp()], $options),
-            'models' => array_map(fn (CatalogModel $row) => [$row->getKey(), $row->model, $row->provider, $row->prices, $row->added, $row->off, $row->is_default, $row->updated_at?->getTimestamp()], $models),
+            'models' => array_map(fn (CatalogModel $row) => [$row->getKey(), $row->model, $row->provider, $row->prices, $row->added, $row->off, $row->is_default, $row->updated_at?->getTimestamp(), ...self::temperatureOf($row)], $models),
             'change' => $last === null ? null : (int) $last,
         ]));
+    }
+
+    /**
+     * A model's temperature in its row's part of the stamp, given only where one is set, so a row with none is
+     * stamped as one from before the column. Asked of the attributes, as the column may not be migrated yet.
+     *
+     * @return list<float>
+     */
+    private static function temperatureOf(CatalogModel $row): array
+    {
+        $temperature = $row->getAttributes()['temperature'] ?? null;
+
+        return $temperature === null ? [] : [(float) $temperature];
     }
 
     private function row(string $key): ?Option

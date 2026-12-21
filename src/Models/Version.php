@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Exceptions\CannotBeDrafted;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\ImmutableVersion;
 use NeuroMomentum\Plexus\Exceptions\SourceUnreadable;
+use NeuroMomentum\Plexus\Graph\FieldChecks;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Graph\NodeProblems;
@@ -260,8 +261,8 @@ class Version extends Model
         array_push($missing, ...self::skillProblems($graph->nodes(), $skills));
         // Asked here and not of a graph that is read: a stored version holding such a schema keeps running its other branches.
         array_push($missing, ...self::outputProblems($graph->nodes()));
-        // And here too: a stored version with a guard whose options do not hold keeps running.
-        array_push($missing, ...self::guardProblems($graph->nodes()));
+        // And here too: a stored version with a guard option that does not hold or a pattern that does not compile keeps running.
+        array_push($missing, ...NodeProblems::lines(FieldChecks::problems($graph->nodes(), app(Registry::class))));
         // And here: a stored version with a class named as a key the run writes over the output keeps its run.
         array_push($missing, ...self::classNameProblems($graph->nodes()));
         if ($missing !== []) {
@@ -355,40 +356,6 @@ class Version extends Model
             foreach ($held as $name => $holds) {
                 if (array_key_exists($name, $classes)) {
                     $problems[] = "{$node['id']}: a class may not be named {$name}, which holds {$holds}";
-                }
-            }
-        }
-
-        return $problems;
-    }
-
-    /**
-     * For each guard node whose guard registered a validator, what the validator says of the node's options, led by the
-     * node's id. A guard registered without one (every host guard so far) is never asked, and a key its validator does
-     * not know is its own business. Reads raw nodes; a validator that throws is that node's problem, named by its class.
-     *
-     * @return list<string>
-     */
-    private static function guardProblems(array $nodes): array
-    {
-        $registry = app(Registry::class);
-        $problems = [];
-        foreach ($nodes as $node) {
-            $config = is_array($node) && ($node['type'] ?? null) === 'guard' && is_array($node['config'] ?? null) ? $node['config'] : null;
-            $use = $config['use'] ?? null;
-            if (! is_string($node['id'] ?? null) || ! is_string($use) || ! $registry->hasGuard($use)) {
-                continue;
-            }
-            try {
-                $said = $registry->guardProblems($use, $config);
-            } catch (\Throwable $e) {
-                $problems[] = "{$node['id']}: the guard {$use} could not check its options (".(new \ReflectionClass($e))->getShortName().')';
-
-                continue;
-            }
-            foreach ($said as $sentence) {
-                if (is_string($sentence)) {
-                    $problems[] = "{$node['id']}: {$sentence}";
                 }
             }
         }

@@ -118,6 +118,44 @@ class GuardOptionsCheckedTest extends TestCase
         $this->assertSame('draft', $version->state);
     }
 
+    // Fails without: guardFields() answering an empty list for a guard registered with no fields
+    public function test_a_guard_registered_as_today_has_no_fields()
+    {
+        Facade::guard('shop.money', fn (string $text) => $text, ['buyer_may'], '1');
+        $registry = $this->app->make(Registry::class);
+
+        $this->assertSame([], $registry->guardFields('shop.money'));
+        $this->assertFalse($registry->guardValidates('shop.money'));
+    }
+
+    // Fails without: Plexus::guard() and Plexus::check() handing their fields on to the registry
+    public function test_the_facade_hands_the_fields_of_a_guard_and_a_check_on()
+    {
+        $fields = [['key' => 'lang', 'label' => 'Language', 'kind' => 'text']];
+        Facade::guard('shop.lang', fn (string $text) => $text, [], '1', null, $fields);
+        Facade::check('shop.lang', fn () => null, [], null, $fields);
+        $registry = $this->app->make(Registry::class);
+
+        $this->assertSame($fields, $registry->guardFields('shop.lang'));
+        $this->assertSame($fields, $registry->checkFields('shop.lang'));
+    }
+
+    // Fails without: Version::draft() asking FieldChecks of the patterns of a guard's fields
+    public function test_a_draft_is_refused_for_a_pattern_of_a_field_that_does_not_compile()
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->guard('mask', fn (string $text) => $text, [], null, null, [['key' => 'pattern', 'label' => 'Pattern', 'kind' => 'pattern']]);
+        $flow = Flow::create(['slug' => 'mk', 'name' => 'Mk']);
+
+        try {
+            Version::draft($flow, Graph::fromArray($this->graph(['use' => 'mask', 'pattern' => '/(/']), $registry));
+            $this->fail('The draft was made.');
+        } catch (InvalidGraph $e) {
+            $this->assertSame(['g: Pattern does not compile'], $e->problems());
+        }
+        $this->assertSame(0, Version::count());
+    }
+
     // Fails without: a validator that throws escapes the import as a bare exception, a 500.
     public function test_a_validator_that_throws_is_the_nodes_problem_not_an_exception()
     {

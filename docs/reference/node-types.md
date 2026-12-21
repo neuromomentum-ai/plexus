@@ -137,8 +137,8 @@ With `stops` the node gains a port for each stop it lists, so a flow can answer 
 | --- | --- | --- | --- |
 | `instructions` | string, required | | The system instructions. The documents of `knowledge` are appended. |
 | `prompt` | template | `{{ input.text }}` | The message the model is asked. |
-| `provider` | string | the SDK's default | A provider name from `config/ai.php`. |
-| `model` | string | the provider's default | The model id. |
+| `provider` | string | the SDK's default | A provider name from `config/ai.php`. The form offers them as a choice, and the provider follows the model where the catalog names the model's provider. |
+| `model` | string | the provider's default | The model id. The form offers the models of Settings (see [Settings](../guides/settings.md)), grouped by provider. A stored id that Settings lacks stays chosen until another is. |
 | `knowledge` | list of names | `[]` | Knowledge bases whose documents go after the instructions, whole, on every call: the version's own, and the library's, which a save copies into the version (see [Knowledge in the library](../guides/knowledge.md)). |
 | `history` | string | `thread` | `thread` for every message of the run's thread, `none` for no history, or the name of a registered history builder. |
 | `tools` | list of names | `[]` | Names of registered tools the model may call. |
@@ -148,7 +148,8 @@ With `stops` the node gains a port for each stop it lists, so a flow can answer 
 | `max_steps` | int, 1 to 20 | `1` | How many model turns the SDK may take. See [Tools](#tools). |
 | `max_tokens` | positive int | the SDK's default | An upper bound on the answer's length. |
 | `timeout` | int, 1 to 600 | the SDK's default | Seconds the call may take. A run given a deadline passes the node the whole seconds left of it when that is fewer, and never fewer than 1. |
-| `options` | object | `{}` | Provider options, passed on as they are (for example `thinking`, or `output_config.effort` for Anthropic and `reasoning.effort` for OpenAI). Where the catalog names a model's efforts, the node's form has an "Effort" choice that writes this key. |
+| `temperature` | number | none | The temperature sent to the model, from 0 to the highest the model takes. That highest is the one set on the Settings page (see [Settings](../guides/settings.md)), else the one [`plexus.temperatures`](configuration.md) names. For a model of Anthropic the SDK decides: it sends some of them a temperature up to 1 and the others none. A value the model does not take, or one that is no number, is not sent, and the run goes on. A model of Anthropic set to think in `options.thinking` is sent none. A node with no `model` sends none. The form has a "Temperature" field under "Settings of {model}" for a model that takes one. |
+| `options` | object | `{}` | Provider options, passed on as they are (for example `thinking`, or `output_config.effort` for Anthropic and `reasoning.effort` for OpenAI). Where the catalog names a model's efforts, the node's form has an "Effort" choice under "Settings of {model}" that writes this key. A setting that [`plexus.model_settings`](configuration.md) names for the model is a field there too, written at its path. A key of `options` that no field draws is listed under "Also stored in this node" (see [Editing a node's settings](../guides/building-a-flow.md)). |
 | `stops` | list of `refused`, `cut` | `[]` | The ports a refusal and a reply cut short at the token limit leave by, each listed. |
 
 Structured output goes through the SDK, which drops some JSON Schema constructs without a word and refuses others. `docs/laravel-ai-notes.md` lists which; it is not repeated here.
@@ -176,9 +177,9 @@ A `fail` takes the `fail` port until the judge has failed `retries` times in the
 | `rubric` | string, required | | The judge's instructions. The documents of `knowledge` are appended. |
 | `subject` | template | `{{ last.text }}` | The reply to check. |
 | `retries` | int, 0 to 5 | `1` | How many failures go to `fail` before `exhausted`. |
-| `feedback_for` | node id | none | The id of an agent node that gets the feedback. |
+| `feedback_for` | node id | none | The id of an agent node that gets the feedback. The form offers the graph's agent nodes, and "Nobody" for none. |
 | `knowledge` | list of names | `[]` | Knowledge bases whose documents go after the rubric: the version's own, and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
-| `provider`, `model`, `max_tokens`, `timeout`, `options` | | | As for `agent`. |
+| `provider`, `model`, `max_tokens`, `timeout`, `temperature`, `options` | | | As for `agent`. |
 
 ### `classify`
 
@@ -190,13 +191,13 @@ An answer that is not one of the labels offered, written exactly, fails the run,
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `classes` | object, required | | The classes, by name. Each is an object whose `labels` is an object of label to meaning (a non-empty string). At least one class; each class has 2 to 20 labels. |
-| `route` | string | the only class | The name of the class whose labels are the ports. May be left out only when there is one class. |
+| `classes` | object, required | | The classes, by name. Each is an object whose `labels` is an object of label to meaning (a non-empty string). At least one class; each class has 2 to 20 labels. The form draws each class as a box with its name and its labels, a label with what it means. |
+| `route` | string | the only class | The name of the class whose labels are the ports. May be left out only when there is one class. The form calls it "Leaves by the labels of" and offers the node's classes. |
 | `input` | template | `{{ input.text }}` | The message to classify. |
 | `instructions` | string | none | Your own instructions, placed before the ones Plexus writes from the classes. The documents of `knowledge` are appended. |
 | `history` | string | `none` | `none` for no history, `thread` for every message of the run's thread, or the name of a registered history builder. Unlike an agent's, the default is no history. With history the model is told to classify only the last message and to use the earlier ones when it is too short to tell. |
 | `knowledge` | list of names | `[]` | Knowledge bases whose documents go after the instructions: the version's own, and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
-| `provider`, `model`, `max_tokens`, `timeout`, `options` | | | As for `agent`. |
+| `provider`, `model`, `max_tokens`, `timeout`, `temperature`, `options` | | | As for `agent`. |
 | `stops` | list of `refused`, `cut` | `[]` | As for `agent`; its ports come after the labels. |
 
 A class name and a label are made of `a-z`, `0-9` and `_` only, and may not be only digits: a PHP array turns a name of digits into a number, and the file would no longer say what the schema and the ports are. A class may not be named `reason`, which holds the model's reason. Nor may a class be named `route` or `ended_at`, which a run writes over the last node's output: a graph with such a class is refused in an import, a save and a draft, while a stored version that has one still opens and runs. The node asks for one call with no tools (`max_steps` is not a key of it), and its instructions are made from the config alone, so they are the same on every call of a version.
@@ -288,7 +289,7 @@ Output: `text` (what the guard returned) and `changed` (whether it differs from 
 | --- | --- | --- | --- |
 | `use` | string, required | | The name of a registered guard. |
 | `text` | template | `{{ last.text }}` | The text to guard. |
-| any other key | | | Options of the guard; each guard names the ones it requires. |
+| any other key | | | Options of the guard; each guard names the ones it requires. The form draws them under "Options of {guard}", by the fields the guard is registered with (see [Extending](extending.md)). |
 
 Two guards are registered by Plexus. `not_empty` requires `fallback`, a string, and returns it when the text is empty or only white space. `withhold` requires `pattern` (a regular expression with delimiters that must compile) and `fallback` (a string), and returns the fallback when the text matches. Register your own as shown under [Extending](extending.md).
 
@@ -298,7 +299,7 @@ Waits a set time, then goes on by `out`. The run is `waiting` meanwhile and hold
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `for` | string, required | | How long to wait, a whole number and a unit: `30 minutes`, `2 hours`, `3 days`. From 1 minute to 30 days. |
+| `for` | string, required | | How long to wait, a whole number and a unit: `30 minutes`, `2 hours`, `3 days`. From 1 minute to 30 days. The form asks for a number and a unit: minutes, hours or days. |
 
 ### `approval`
 
@@ -310,9 +311,9 @@ Output: `answer`, `note`, `by` (who answered; null when no one did), `at` (when,
 | --- | --- | --- | --- |
 | `question` | string, required | | What the person is asked. |
 | `show` | template, required | | What the person reads before answering. |
-| `limit` | string | `3 days` | How long it waits, a whole number and a unit: `5 hours`, `3 days`. From 1 hour to 30 days. |
+| `limit` | string | `3 days` | How long it waits, a whole number and a unit: `5 hours`, `3 days`. From 1 hour to 30 days. The form asks for a number and a unit: hours or days. |
 | `rounds` | int, 1 to 10 | `3` | How many times a no leads back before `exhausted`. |
-| `feedback_for` | node id | none | The id of an agent node that gets the shown text and the note as feedback. |
+| `feedback_for` | node id | none | The id of an agent node that gets the shown text and the note as feedback. The form offers the graph's agent nodes, and "Nobody" for none. |
 
 ### `tool`
 

@@ -98,12 +98,18 @@ describe('optionsOf', () => {
     expect(optionsOf({ key: 'k', label: 'K', kind: 'text' }, context)).toEqual([])
   })
 
-  it('offers the priced models, then the ones the graph already names, without repeats', () => {
+  // Fails without: the models of Settings offered alone, none that another node of the graph names.
+  it('offers the models of Settings alone, none that the graph names', () => {
     expect(optionsOf(choice('models'), context)).toEqual([
       { value: 'claude-a', label: 'claude-a' },
       { value: 'claude-b', label: 'claude-b' },
-      { value: 'custom', label: 'custom' },
     ])
+  })
+
+  // Fails without: the `providers` case of namesOf().
+  it('offers the providers of the registry, and none when it sends none', () => {
+    expect(optionsOf(choice('providers'), { ...context, registry: { ...registry, providers: ['anthropic', 'openai'] } }).map((o) => o.value)).toEqual(['anthropic', 'openai'])
+    expect(optionsOf(choice('providers'), context)).toEqual([])
   })
 
   it('offers the names of a source from the registry', () => {
@@ -120,6 +126,13 @@ describe('optionsOf', () => {
     expect(optionsOf(choice('events'), { ...context, registry: registered }).map((o) => o.value)).toEqual(['order-paid'])
     expect(optionsOf(choice('records'), context)).toEqual([])
     expect(optionsOf(choice('events'), { ...context, registry: null })).toEqual([])
+  })
+
+  // Fails without: the `classes` case of namesOf(), which reads the node's own classes as the form holds them.
+  it("offers the names of the node's own classes in their order, and none where they are no object", () => {
+    expect(optionsOf(choice('classes'), { ...context, config: { classes: { topic: { labels: {} }, language: { labels: {} } } } }).map((o) => o.value)).toEqual(['topic', 'language'])
+    expect(optionsOf(choice('classes'), { ...context, config: { classes: [{ labels: {} }] } })).toEqual([])
+    expect(optionsOf(choice('classes'), context)).toEqual([])
   })
 
   it('offers the knowledge names it is given', () => {
@@ -243,7 +256,7 @@ describe('optionsOf', () => {
       { value: 'aside', label: 'aside' },
       { value: 'old-notes', label: 'old-notes' },
     ])
-    expect(optionsOf(choice('models'), { ...context, registry: null }).map((o) => o.value)).toEqual(['claude-b', 'custom'])
+    expect(optionsOf(choice('models'), { ...context, registry: null })).toEqual([])
   })
 })
 

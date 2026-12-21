@@ -542,6 +542,12 @@ class SaveVersionEndpointTest extends TestCase
         return [
             'a node the graph does not hold' => [$answered('{{ nodes.gone.text }}'), 'answered', 'reads nodes.gone.text, and the graph has no node gone'],
             'a key the node does not give' => [$answered('{{ nodes.decide.structured.txt }}'), 'answered', 'reads nodes.decide.structured.txt, and decide gives no structured.txt'],
+            'a field a group of the answer does not hold' => [function (array $graph): array {
+                $graph['nodes'][1]['config']['output'] = ['type' => 'object', 'properties' => ['kind' => ['type' => 'string'], 'en' => ['type' => 'object', 'properties' => ['title' => ['type' => 'string']]]]];
+                $graph['nodes'][4]['config']['text'] = '{{ nodes.decide.structured.en.subtitle }}';
+
+                return $graph;
+            }, 'answered', 'reads nodes.decide.structured.en.subtitle, and decide gives no structured.en.subtitle'],
             'a field the record does not have' => [function (array $graph): array {
                 $graph['nodes'][0] = ['id' => 'start', 'type' => 'trigger.record', 'config' => ['record' => 'order', 'on' => ['created']]];
                 $graph['nodes'][4]['config']['text'] = '{{ input.fields.zzz }}';

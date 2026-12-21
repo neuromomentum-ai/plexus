@@ -118,7 +118,7 @@ class RegistryEndpointTest extends TestCase
             'key' => 'output',
             'label' => 'Structured answer',
             'kind' => 'schema',
-            'help' => 'What the model must answer with: named properties, each of a type. Left empty, the model answers in text.',
+            'help' => 'What the model must answer, as named fields. A condition and a text after this node can read each of them.',
         ], $output);
     }
 

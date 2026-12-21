@@ -263,7 +263,7 @@ class AgentNode extends Node
             ['key' => 'history', 'label' => 'History', 'kind' => 'choice', 'help' => 'Thread for every message of the run\'s thread, a registered history builder, or none; thread when left empty.', 'options' => 'histories', 'also' => ['none' => 'None']],
             ['key' => 'max_steps', 'label' => 'Max steps', 'kind' => 'number', 'help' => 'How many model turns the SDK may take, from 1 to 20; 1 when left empty.'],
             ['key' => 'stops', 'label' => 'Leave by a port of its own when', 'kind' => 'names', 'help' => 'The ports a refusal and a reply cut short at the token limit leave by, each listed.', 'options' => ['refused' => 'the model refuses', 'cut' => 'the reply is cut short']],
-            ['key' => 'output', 'label' => 'Structured answer', 'kind' => 'schema', 'help' => 'What the model must answer with: named properties, each of a type. Left empty, the model answers in text.'],
+            ['key' => 'output', 'label' => 'Structured answer', 'kind' => 'schema', 'help' => 'What the model must answer, as named fields. A condition and a text after this node can read each of them.'],
         ];
     }
 
@@ -273,30 +273,51 @@ class AgentNode extends Node
         return self::placeholders($config['prompt'] ?? null, self::DEFAULT_PROMPT);
     }
 
-    /** The reply, and under `structured` each property of the structured answer in the order a run asks for them. */
+    /**
+     * The reply, and under `structured` each property of the structured answer in the order a run asks for them: a
+     * group and then each of its own, as deep as the groups go, and a list of groups as one row.
+     */
     public function gives(array $config): ?array
     {
         $output = $config['output'] ?? null;
-        $structured = [];
-        if (is_array($output) && ($output['type'] ?? null) === 'object' && is_array($output['properties'] ?? null)) {
-            foreach (FlowAgent::properties($output) as $name => [$definition]) {
-                $structured[] = ['path' => "structured.{$name}", ...self::typeOf($definition)];
-            }
-        }
 
         return [
             ['path' => 'text', 'type' => 'string'],
             ['path' => 'finish', 'type' => 'string'],
             ['path' => 'structured', 'type' => 'group'],
-            ...$structured,
+            ...(self::isGroup($output) ? self::rowsOf($output, 'structured.') : []),
             ['path' => 'tool_calls', 'type' => 'any'],
             ['path' => 'turns', 'type' => 'integer'],
         ];
     }
 
     /**
-     * A property's type as a row of gives() names it: a text, a number, an integer or a yes or no, a list of one of
-     * them, or any for every other schema.
+     * The rows of a group's properties, each path under $at, a group's own after it.
+     *
+     * @return list<array{path: string, type: string, list?: true}>
+     */
+    private static function rowsOf(array $group, string $at): array
+    {
+        $rows = [];
+        foreach (FlowAgent::properties($group) as $name => [$definition]) {
+            $rows[] = ['path' => "{$at}{$name}", ...self::typeOf($definition)];
+            if (self::isGroup($definition)) {
+                array_push($rows, ...self::rowsOf($definition, "{$at}{$name}."));
+            }
+        }
+
+        return $rows;
+    }
+
+    /** Whether a schema is a group: an object that has properties, none among them or some. */
+    private static function isGroup(mixed $definition): bool
+    {
+        return is_array($definition) && ($definition['type'] ?? null) === 'object' && is_array($definition['properties'] ?? null);
+    }
+
+    /**
+     * A property's type as a row of gives() names it: a text, a number, an integer, a yes or no or a group, a list of
+     * one of them, or any for every other schema.
      *
      * @return array{type: string, list?: true}
      */
@@ -307,7 +328,14 @@ class AgentNode extends Node
         if (in_array($type, $scalars, true)) {
             return ['type' => $type];
         }
-        $item = $type === 'array' && is_array($definition['items'] ?? null) ? ($definition['items']['type'] ?? null) : null;
+        if (self::isGroup($definition)) {
+            return ['type' => 'group'];
+        }
+        $items = $type === 'array' ? ($definition['items'] ?? null) : null;
+        if (self::isGroup($items)) {
+            return ['type' => 'group', 'list' => true];
+        }
+        $item = is_array($items) ? ($items['type'] ?? null) : null;
 
         return in_array($item, $scalars, true) ? ['type' => $item, 'list' => true] : ['type' => 'any'];
     }

@@ -461,10 +461,6 @@ onBeforeUnmount(() => {
   }
 })
 
-// The view a person chose for a field drawn in two ways (a list, or JSON): kept while this node stays chosen, also when
-// a field is drawn again from the config.
-const views = new Map<string, 'list' | 'json'>()
-
 const row2 = 'grid grid-cols-1 gap-3 @min-[22rem]:grid-cols-2'
 const row3 = 'grid grid-cols-1 gap-3 @min-[22rem]:grid-cols-3'
 const note = 'm-0 text-[13px] leading-[18px]'
@@ -590,10 +586,8 @@ const note = 'm-0 text-[13px] leading-[18px]'
             :node-id="node.id"
             :help="helpOf(field)"
             :changed="slots.get(field)!.line"
-            :chosen="views.get(field.key)"
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
-            @choose="views.set(field.key, $event)"
           />
           <FieldsField
             v-else-if="field.kind === 'fields'"
@@ -747,7 +741,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
           />
           <AddModelHere v-if="field === modelField" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
           <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label, as the boards draw it; the arguments and a text with values, their own. -->
-          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
+          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
             <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code class="font-mono text-[12px] text-ink">{{ slots.get(field)!.none!.code }}</code>.</template>
             <template v-else>{{ field.help }}</template>
           </p>

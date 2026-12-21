@@ -103,6 +103,80 @@ describe('FieldsField', () => {
     expect(document.activeElement).toBe(button(root, 'Move up tone'))
   })
 
+  // Fails without: "One of" and its note drawn on a text that holds no value, or no button to open it.
+  it('folds the empty "One of" of a text behind Add values, and offers it on no other kind', async () => {
+    const { root, sent } = await shown([{ name: 'tone', type: 'string' }, { name: 'order', type: 'integer' }, { name: 'ok', type: 'boolean' }, { name: 'tags', type: 'string', list: true }, { name: 'notice', type: 'group', fields: [] }])
+
+    expect(root.textContent).not.toContain('One of')
+    expect(root.textContent).not.toContain('With none, any text.')
+    expect(buttons(root, 'Add values tone')).toHaveLength(1)
+    expect([...root.querySelectorAll('button')].filter((one) => one.textContent?.trim() === 'Add values')).toHaveLength(1)
+    expect(sent).toEqual([])
+  })
+
+  // Fails without: a press of Add values that does not open one empty row with the focus in it, or one that sends a value.
+  it('opens "One of" with one empty row focused, sends nothing, and keeps the box while it is empty', async () => {
+    const { root, sent } = await shown([{ name: 'tone', type: 'string' }])
+
+    await press(root, 'Add values tone')
+
+    expect(root.textContent).toContain('One of')
+    expect(root.textContent).toContain('With none, any text.')
+    expect(root.querySelectorAll('[role=group][aria-label="One of"] input')).toHaveLength(1)
+    expect(document.activeElement).toBe(root.querySelector('[role=group][aria-label="One of"] input'))
+    expect(buttons(root, 'Add values tone')).toHaveLength(0)
+    expect(sent).toEqual([])
+
+    await type(labelled(root, 'Name')[0]!, 'mood')
+
+    expect(root.querySelectorAll('[role=group][aria-label="One of"] input')).toHaveLength(1)
+  })
+
+  // Fails without: a value typed after the press not written as the values of the field.
+  it('sends a value typed after the press, and draws a text that holds values with no button', async () => {
+    const { root, sent } = await shown([{ name: 'tone', type: 'string' }])
+
+    await press(root, 'Add values tone')
+    await type(root.querySelector<HTMLInputElement>('[role=group][aria-label="One of"] input')!, 'formal')
+
+    expect(sent).toEqual([[{ name: 'tone', type: 'string', one_of: ['formal'] }]])
+
+    const stored = await shown([{ name: 'tone', type: 'string', one_of: ['formal', 'plain'] }])
+
+    expect(stored.root.querySelectorAll('[role=group][aria-label="One of"] input')).toHaveLength(2)
+    expect(buttons(stored.root, 'Add values tone')).toHaveLength(0)
+  })
+
+  // Fails without: a text's "One of" box, and the focus in it, dropped when its last stored value is cleared or removed.
+  it('keeps the "One of" box and the focus in it when the last stored value is cleared or removed', async () => {
+    const group = '[role=group][aria-label="One of"]'
+
+    const cleared = await shown([{ name: 'tone', type: 'string', one_of: ['formal'] }])
+    const box = cleared.root.querySelector<HTMLInputElement>(`${group} input`)!
+    box.focus()
+    await type(box, '')
+
+    expect(cleared.root.querySelectorAll(`${group} input`)).toHaveLength(1)
+    expect(buttons(cleared.root, 'Add values tone')).toHaveLength(0)
+    expect(cleared.root.querySelector(group)!.contains(document.activeElement)).toBe(true)
+    cleared.root.remove()
+    app?.unmount()
+
+    const removed = await shown([{ name: 'tone', type: 'string', one_of: ['formal'] }])
+    await press(removed.root, 'Remove formal')
+
+    expect(removed.root.querySelector(group)).not.toBeNull()
+    expect(buttons(removed.root, 'Add values tone')).toHaveLength(0)
+    expect(removed.root.querySelector(group)!.contains(document.activeElement)).toBe(true)
+  })
+
+  // Fails without: the button of a field inside a group named by its own name, not by its path.
+  it("names the button of a field inside a group by its path", async () => {
+    const { root } = await shown([{ name: 'notice', type: 'group', fields: [{ name: 'title', type: 'string' }] }])
+
+    expect(buttons(root, 'Add values notice.title')).toHaveLength(1)
+  })
+
   // Fails without: a group drawn with "One of", or a group offered inside a group, so a list could go deeper than one level.
   it('draws a group with its own fields, no values, and no group among the types inside', async () => {
     const { root, sent } = await shown([{ name: 'notice', type: 'string' }])

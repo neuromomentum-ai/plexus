@@ -17,6 +17,7 @@ import type { Field, GraphEdge, GraphNode, HeldBase, HeldSkill, Registry } from 
 import { takenLines, takenOf } from './fields/inputFields'
 import { startSource } from './fields/registered'
 import ValueTextRead from './fields/ValueTextRead.vue'
+import AnswerLines from './AnswerLines.vue'
 import ArgumentsField from './fields/ArgumentsField.vue'
 import CasesField from './fields/CasesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
@@ -412,6 +413,9 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
                   :problems="[]"
                   read-only
                 />
+              </dd>
+              <dd v-else-if="setting.as === 'answer'" class="m-0 min-w-0">
+                <AnswerLines :key="`${shown.id}\u0000${setting.key}`" :value="setting.value" role="group" :aria-labelledby="`${ids}-key-${i}`" />
               </dd>
               <dd v-else class="m-0 flex min-w-0 flex-col gap-2">
                 <JsonBlock :key="`${shown.id}\u0000${setting.key}`" :value="setting.value" />

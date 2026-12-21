@@ -1,5 +1,6 @@
 import type { Registry } from '../types'
 import { BUILT_IN_TYPES } from './builtIn'
+import { ranked, type Findable } from './finder'
 import { typeWords } from './shape'
 
 /** A type a node can be added of: its name, its words, and one line that says what it does (none for a host's type). */
@@ -47,25 +48,23 @@ export function groups(registry: Pick<Registry, 'nodes'>): PaletteGroup[] {
   return [...builtIn, own].filter((group) => group.types.length > 0)
 }
 
+const readType = (type: PaletteType): Findable => ({ names: [type.words, type.type], line: type.line ?? '' })
+
 /**
  * The groups with only the types whose words, line or name hold every word typed (split on white space, whatever the
- * letter case); a group left with none is dropped. Nothing typed finds every type.
+ * letter case), the best match first within a group; a group left with none is dropped. Nothing typed finds every type.
  */
 export function found(list: PaletteGroup[], words: string): PaletteGroup[] {
-  const wanted = words.toLowerCase().split(/\s+/).filter((word) => word !== '')
-
-  if (wanted.length === 0) {
+  if (words.trim() === '') {
     return list
   }
 
-  return list
-    .map((group) => ({
-      name: group.name,
-      types: group.types.filter((type) => {
-        const text = [type.words, type.line ?? '', type.type].join('\n').toLowerCase()
-
-        return wanted.every((word) => text.includes(word))
-      }),
-    }))
-    .filter((group) => group.types.length > 0)
+  return list.map((group) => ({ name: group.name, types: ranked(group.types, words, readType) })).filter((group) => group.types.length > 0)
 }
+
+/** The same types as one list across the groups, the best match first over all of them; nothing typed keeps the groups' order. */
+export const foundFlat = (list: PaletteGroup[], words: string): PaletteType[] => ranked(
+  list.flatMap((group) => group.types),
+  words,
+  readType,
+)

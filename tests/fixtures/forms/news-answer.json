@@ -1,0 +1,30 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "link": { "type": "string" },
+            "en": { "type": "object", "properties": { "title": { "type": "string" }, "text": { "type": "string" } }, "required": ["title", "text"] },
+            "lt": { "type": "object", "properties": { "title": { "type": "string" }, "text": { "type": "string" } }, "required": ["title", "text"] }
+          },
+          "required": ["link", "en", "lt"]
+        }
+      }
+    },
+    "required": ["items"]
+  },
+  "lines": [
+    { "path": "items", "words": "List of groups, required" },
+    { "path": "items › link", "words": "Text, required" },
+    { "path": "items › en", "words": "Group of fields, required" },
+    { "path": "items › en › title", "words": "Text, required" },
+    { "path": "items › en › text", "words": "Text, required" },
+    { "path": "items › lt", "words": "Group of fields, required" },
+    { "path": "items › lt › title", "words": "Text, required" },
+    { "path": "items › lt › text", "words": "Text, required" }
+  ]
+}

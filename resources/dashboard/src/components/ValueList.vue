@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ranked } from '../graph/finder'
 import { SEARCH_FIELD } from '../graph/palette'
 import type { Offered, Source } from '../values/offered'
 import { typeName } from './fields/inputFields'
@@ -22,12 +23,10 @@ const words = ref('')
 
 /** The sources the search leaves, each with its place in `sources` and each row with its index across every group. */
 const shown = computed(() => {
-  const wanted = words.value.toLowerCase().split(/\s+/).filter((word) => word !== '')
-  const holds = (text: string): boolean => wanted.every((word) => text.toLowerCase().includes(word))
   let index = 0
 
   return props.sources.flatMap((source, place) => {
-    const rows = source.rows.filter((row) => holds(`${row.words}\n${source.heading}`)).map((row) => ({ row, index: index++ }))
+    const rows = ranked(source.rows, words.value, (row) => ({ names: [row.path.split('.').at(-1)!], line: `${row.words}\n${source.heading}` })).map((row) => ({ row, index: index++ }))
 
     return rows.length > 0 || source.byHand !== null ? [{ source, rows, place }] : []
   })

@@ -187,6 +187,13 @@ describe('settingRows', () => {
     expect(settingRows({ cases: [{ port: 'a' }], none: null }, []).map((row) => row.as)).toEqual(['json', 'json'])
   })
 
+  // Fails without: a field of the kind schema read as an answer, so the panel can say it in words and not as JSON.
+  it('reads a field of the kind schema as an answer', () => {
+    const output = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }
+
+    expect(settingRows({ output }, [{ key: 'output', label: 'Structured answer', kind: 'schema' }])).toEqual([{ key: 'output', as: 'answer', text: '', value: output }])
+  })
+
   const FORM: Field[] = [
     { key: 'phrases', label: 'Phrases', kind: 'list' },
     { key: 'reply', label: 'Reply', kind: 'group', fields: [{ key: 'text', label: 'Text', kind: 'text' }, { key: 'tags', label: 'Tags', kind: 'list' }] },

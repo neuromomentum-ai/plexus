@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
 // The pictures of the forms' states, from the seeded demo into test-results/forms/<state>-<width>.png at five widths.
@@ -74,7 +75,37 @@ async function storedWith(page: Page, id: string, more: Config): Promise<void> {
   })
 }
 
+/** The text of a file of the package, read through a file input: the specs have no node types, and so no node:fs. */
+async function fileText(page: Page, path: string): Promise<string> {
+  await page.setContent('<input type="file">')
+  await page.locator('input').setInputFiles(path)
+
+  return page.locator('input').evaluate((input) => (input as HTMLInputElement).files![0]!.text())
+}
+
 const THINKING = { model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7, options: { thinking: { type: 'enabled', budget_tokens: 2000 } } }
+
+/**
+ * `part` alone at each width, in a viewport tall enough to show it whole, once the check has answered; neither the page
+ * nor `bounds` scrolls sideways, and at 375 and 1280 px axe finds nothing on the page.
+ */
+async function shootChecked(page: Page, state: string, part: Locator, bounds: Locator): Promise<void> {
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 4000 })
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByText('Checking…', { exact: true })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await bounds.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    if (width === 375 || width === WIDE) {
+      const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      const lines = found.violations.map((violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`)
+      expect.soft(lines, `${state} at ${width} px:\n${lines.join('\n')}`).toEqual([])
+    }
+    await part.scrollIntoViewIfNeeded()
+    await part.screenshot({ path: `${DIR}/${state}-${width}.png`, animations: 'disabled', caret: 'hide' })
+  }
+  await page.setViewportSize({ width: 1920, height: 1080 })
+}
 
 test('classes', async ({ page }) => {
   await opened(page, 'editable')
@@ -163,6 +194,165 @@ test('approval-limit', async ({ page }) => {
   await shoot(page, 'approval-limit', panelOf(page), fieldOf(page, 'Limit'))
 })
 
+test.describe("an agent's structured answer", () => {
+  const answerOf = (page: Page) => groupOf(page, 'Structured answer')
+  const rowOf = (page: Page, name: string) => answerOf(page).getByRole('group', { name, exact: true })
+
+  /** The answer alone, or `part`, as `shootChecked` draws it. */
+  const shootAnswer = (page: Page, state: string, part: Locator = answerOf(page)): Promise<void> => shootChecked(page, state, part, answerOf(page))
+
+  /** The editable flow's agent, its answer stored as given. */
+  async function answered(page: Page, output: unknown): Promise<void> {
+    await storedWith(page, 'answer', { output })
+    await opened(page, 'editable')
+    await choose(page, 'answer')
+  }
+
+  async function news(page: Page): Promise<void> {
+    const { schema } = JSON.parse(await fileText(page, '../../tests/fixtures/forms/news-answer.json')) as { schema: unknown }
+
+    await answered(page, schema)
+    await expect(rowOf(page, 'items')).toBeVisible()
+  }
+
+  test('answer-news', async ({ page }) => {
+    await news(page)
+    await expect(answerOf(page).locator('legend')).toHaveText(['items', 'link', 'en', 'title', 'text', 'lt', 'title', 'text'])
+    await shootAnswer(page, 'answer-news')
+  })
+
+  // A field on the third level: its type offers no group.
+  test('answer-third-level', async ({ page }) => {
+    await news(page)
+    const title = rowOf(page, 'en').getByRole('group', { name: 'title', exact: true })
+    const type = title.getByLabel('Type', { exact: true })
+    await expect(type.locator('option')).toHaveText(['Text', 'Number', 'Whole number', 'Yes or no', 'List of texts', 'List of numbers', 'List of whole numbers', 'List of yes or no'])
+    await type.focus()
+    await shootAnswer(page, 'answer-third-level', title)
+  })
+
+  test('answer-new-field', async ({ page }) => {
+    await opened(page, 'editable')
+    await choose(page, 'answer')
+    await answerOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
+    await expect(rowOf(page, 'New field')).toBeVisible()
+    await shootAnswer(page, 'answer-new-field')
+  })
+
+  test('answer-faults', async ({ page }) => {
+    await answered(page, { type: 'object', properties: { kind: { type: 'string' }, text: { type: 'string' }, notes: { type: 'object', properties: [] } }, required: ['kind', 'text', 'notes'] })
+    await answerOf(page).getByLabel('Name', { exact: true }).nth(1).fill('kind')
+    await answerOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
+    for (const fault of ['Two fields are named kind.', 'notes is a group and needs a field.', 'A field needs a name.']) {
+      await expect(answerOf(page).getByText(fault, { exact: true })).toBeVisible()
+    }
+    await shootAnswer(page, 'answer-faults')
+  })
+
+  test('answer-numbers', async ({ page }) => {
+    await answered(page, { type: 'object', properties: { fit: { type: 'number', enum: [0.5] }, score: { type: 'integer', enum: [1] } }, required: ['fit', 'score'] })
+    for (const [name, text] of [
+      ['fit', 'abc'],
+      ['score', '1.5'],
+    ] as const) {
+      await rowOf(page, name).getByRole('button', { name: `Add a value to ${name}`, exact: true }).click()
+      await rowOf(page, name).getByLabel('One of, value 2', { exact: true }).fill(text)
+    }
+    await expect(rowOf(page, 'fit').getByText('This is not a number.', { exact: true })).toBeVisible()
+    await expect(rowOf(page, 'score').getByText('This is not a whole number.', { exact: true })).toBeVisible()
+    await shootAnswer(page, 'answer-numbers')
+  })
+
+  test('answer-stored', async ({ page }) => {
+    await answered(page, { type: 'object', properties: { when: { anyOf: [{ type: 'string' }, { type: 'null' }] } } })
+    await expect(answerOf(page).getByText('Rows cannot draw this setting as it is stored. The property when holds anyOf.', { exact: true })).toBeVisible()
+    await shootAnswer(page, 'answer-stored')
+  })
+
+  // One field left and a key kept: the list says the keys go with the last field.
+  test('answer-also-last', async ({ page }) => {
+    await answered(page, { type: 'object', additionalProperties: false, properties: { kind: { type: 'string', enum: ['answer', 'decline'] } }, required: ['kind'] })
+    const also = answerOf(page).getByRole('group', { name: 'Also stored in this answer', exact: true })
+    await expect(also.getByText('Keys of the schema the list does not draw. They are kept as they are. They are removed with the last field.', { exact: true })).toBeVisible()
+    await shootAnswer(page, 'answer-also-last')
+  })
+
+  // The dialog of Paste a schema as it opens, its help sentence drawn.
+  test('answer-paste-open', async ({ page }) => {
+    await opened(page, 'editable')
+    await choose(page, 'answer')
+    await answerOf(page).getByRole('button', { name: 'Paste a schema', exact: true }).click()
+    await expect(dialogOf(page).getByText('A JSON Schema, as', { exact: false })).toBeVisible()
+    await shootChecked(page, 'answer-paste-open', dialogOf(page), dialogOf(page))
+  })
+
+  // The same dialog after not json was read: the refusal stands in the help sentence's place.
+  test('answer-paste-refused', async ({ page }) => {
+    await opened(page, 'editable')
+    await choose(page, 'answer')
+    await answerOf(page).getByRole('button', { name: 'Paste a schema', exact: true }).click()
+    await dialogOf(page).getByRole('textbox').fill('not json')
+    await dialogOf(page).getByRole('button', { name: 'Read it into the list', exact: true }).click()
+    await expect(dialogOf(page).getByText('This is not valid JSON.', { exact: true })).toBeVisible()
+    await expect(dialogOf(page).getByText('A JSON Schema, as', { exact: false })).toHaveCount(0)
+    await shootChecked(page, 'answer-paste-refused', dialogOf(page), dialogOf(page))
+  })
+
+  // Two text rows with no values: the line of Add what it is and Add values above the moves.
+  test('answer-folded-line', async ({ page }) => {
+    await answered(page, { type: 'object', properties: { kind: { type: 'string' }, note: { type: 'string' } }, required: ['kind'] })
+    await expect(answerOf(page).getByRole('button', { name: 'Add values note', exact: true })).toBeVisible()
+    await expect(answerOf(page).getByRole('button', { name: 'Add what it is note', exact: true })).toBeVisible()
+    await shootAnswer(page, 'answer-folded-line')
+  })
+})
+
+test.describe("a flow's input", () => {
+  async function trigger(page: Page): Promise<void> {
+    await page.goto('/plexus/flows/order-note/versions/1')
+    const row = page.getByRole('button', { name: 'start Manual trigger' })
+    const card = page.locator('.vue-flow__node[data-id="start"]')
+    await expect(row.or(card)).toBeVisible()
+    await ((await row.isVisible()) ? row.click() : card.click({ position: { x: 20, y: 40 } }))
+    await expect(panelOf(page).getByRole('button', { name: 'Add a field', exact: true })).toBeVisible()
+  }
+
+  async function noted(page: Page): Promise<Locator> {
+    await trigger(page)
+    await panelOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
+    await groupOf(page, 'New field').getByLabel('Name', { exact: true }).fill('note')
+    const note = groupOf(page, 'note')
+    await expect(note.getByRole('button', { name: 'Add values note', exact: true })).toBeVisible()
+    await expect(note.getByText('One of', { exact: true })).toHaveCount(0)
+    return note
+  }
+
+  // A new text field named note: Add values stands in the row, and no One of.
+  test('input-values-folded', async ({ page }) => {
+    await noted(page)
+    await shootChecked(page, 'input-values-folded', panelOf(page), panelOf(page))
+  })
+
+  // The same, Add values pressed: One of with one empty box, the focus in it.
+  test('input-values-opened', async ({ page }) => {
+    const note = await noted(page)
+    await note.getByRole('button', { name: 'Add values note', exact: true }).click()
+    await expect(note.getByText('One of', { exact: true })).toBeVisible()
+    await expect(note.getByRole('textbox').last()).toBeFocused()
+    await shootChecked(page, 'input-values-opened', panelOf(page), panelOf(page))
+  })
+
+  // The tone field as stored, holding warm and plain.
+  test('input-values-held', async ({ page }) => {
+    await trigger(page)
+    const tone = groupOf(page, 'tone')
+    await expect(tone.getByText('One of', { exact: true })).toBeVisible()
+    await expect(tone.locator('input[value="warm"]')).toHaveCount(1)
+    await expect(tone.locator('input[value="plain"]')).toHaveCount(1)
+    await shootChecked(page, 'input-values-held', panelOf(page), panelOf(page))
+  })
+})
+
 test.describe('as one who may only read', () => {
   test.use({ extraHTTPHeaders: VIEWER })
 
@@ -172,6 +362,28 @@ test.describe('as one who may only read', () => {
     await page.locator('.vue-flow__node[data-id="answer"]').click()
     await expect(panelOf(page).getByText('With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.', { exact: true })).toBeVisible()
     await shoot(page, 'stored-agent-panel', panelOf(page), panelOf(page).getByRole('heading', { name: 'Settings, as stored', level: 3 }))
+  })
+
+  // The agent's answer stored as the news schema: a line a field, its path, its type in words and what it is, no button in the part.
+  test('stored-answer-lines', async ({ page }) => {
+    const { schema } = JSON.parse(await fileText(page, '../../tests/fixtures/forms/news-answer.json')) as { schema: unknown }
+    await storedWith(page, 'answer', { output: schema })
+    await page.goto('/plexus/flows/editable/versions/1')
+    await page.locator('.vue-flow__node[data-id="answer"]').click()
+    const answer = groupOf(page, 'output')
+    await expect(answer).toBeVisible()
+    await expect(answer.getByRole('button')).toHaveCount(0)
+    await shootChecked(page, 'stored-answer-lines', answer, answer)
+  })
+
+  // The agent's answer stored as a field of one of two types: rows cannot draw it, so the words say why, then the JSON read only.
+  test('stored-answer-unreadable', async ({ page }) => {
+    await storedWith(page, 'answer', { output: { type: 'object', properties: { when: { anyOf: [{ type: 'string' }, { type: 'null' }] } } } })
+    await page.goto('/plexus/flows/editable/versions/1')
+    await page.locator('.vue-flow__node[data-id="answer"]').click()
+    const answer = groupOf(page, 'output')
+    await expect(answer.getByText('Rows cannot draw this setting as it is stored.')).toBeVisible()
+    await shootChecked(page, 'stored-answer-unreadable', answer, answer)
   })
 })
 

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { ANSWER } from './answer'
 import { typeChoice, type InputField } from './inputFields'
 import Note from './Note.vue'
-import { borderOf, controlClass } from './style'
+import { borderOf, controlClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueRows from './ValueRows.vue'
 
 /** A field as the rows hold it: `key` keeps its box, and focus, while it moves. */
@@ -28,9 +30,21 @@ const emit = defineEmits<{ name: [name: string]; type: [choice: string]; require
 const controlId = (part: string): string => `${props.id}-${props.row.key}-${part}`
 
 const small = 'text-[13px] font-semibold leading-[18px] text-muted'
-const button = 'h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4'
-const live = `${button} cursor-pointer bg-surface text-ink`
-const inert = `${button} cursor-not-allowed bg-badge text-muted`
+
+/** A text that is no list can be one of values; the box opens on a press or an edit, and stays while the panel is drawn. */
+const valued = computed(() => props.row.type === 'string' && !props.row.list)
+const valuesOpen = ref(false)
+const valuesShown = computed(() => valued.value && (valuesOpen.value || props.row.values.length > 0))
+
+function openValues(): void {
+  valuesOpen.value = true
+  void nextTick(() => document.getElementById(controlId('values'))?.querySelector('input')?.focus())
+}
+
+function setValues(values: string[]): void {
+  valuesOpen.value = true
+  emit('values', values)
+}
 </script>
 
 <template>
@@ -73,15 +87,19 @@ const inert = `${button} cursor-not-allowed bg-badge text-muted`
         <span class="min-w-0 break-words">Required</span>
       </label>
 
-      <div v-if="row.type === 'string' && !row.list" class="flex min-w-0 flex-col gap-1">
+      <div v-if="valuesShown" class="flex min-w-0 flex-col gap-1">
         <span :class="small">One of</span>
-        <ValueRows :id="controlId('values')" :values="row.values" label="One of" :most="50" @update="emit('values', $event)" />
+        <ValueRows :id="controlId('values')" :values="row.values" label="One of" opened :most="50" @update="setValues" />
         <Note :id="controlId('values-note')" text="With none, any text." />
       </div>
 
       <div v-if="row.type === 'group'" class="flex min-w-0 flex-col gap-2">
         <span :class="small">Its fields</span>
         <slot />
+      </div>
+
+      <div v-if="valued && !valuesShown" class="flex flex-wrap gap-2">
+        <button type="button" :aria-label="`${ANSWER.addValues} ${named}`" :class="rowButtonClass" @click="openValues">{{ ANSWER.addValues }}</button>
       </div>
 
       <div class="flex flex-wrap gap-2">
@@ -91,7 +109,7 @@ const inert = `${button} cursor-not-allowed bg-badge text-muted`
           :aria-label="`Move up ${named}`"
           :aria-disabled="at === 0 ? 'true' : undefined"
           :aria-describedby="orderId"
-          :class="at === 0 ? inert : live"
+          :class="at === 0 ? rowButtonOffClass : rowButtonClass"
           @click="emit('move', -1)"
         >
           Move up
@@ -102,12 +120,12 @@ const inert = `${button} cursor-not-allowed bg-badge text-muted`
           :aria-label="`Move down ${named}`"
           :aria-disabled="at === count - 1 ? 'true' : undefined"
           :aria-describedby="orderId"
-          :class="at === count - 1 ? inert : live"
+          :class="at === count - 1 ? rowButtonOffClass : rowButtonClass"
           @click="emit('move', 1)"
         >
           Move down
         </button>
-        <button type="button" :aria-label="`Remove ${named}`" :class="live" @click="emit('remove')">Remove</button>
+        <button type="button" :aria-label="`Remove ${named}`" :class="rowButtonClass" @click="emit('remove')">Remove</button>
       </div>
     </div>
   </fieldset>

@@ -144,7 +144,7 @@ With `stops` the node gains a port for each stop it lists, so a flow can answer 
 | `tools` | list of names | `[]` | Names of registered tools the model may call. |
 | `skills` | list of names | `[]` | Skills of the library this agent may load when a task calls for one; the version holds its own copy of each (see [Skills](../guides/skills.md)). Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in `max_steps`, which must be at least 2 unless every skill is given at once. |
 | `preload` | list of names | `[]` | Of the node's `skills`, those the agent is given at once: their instructions go after the node's own and the documents of its knowledge on every call, and the model is not offered them to load (see [A skill given at once](../guides/skills.md#running)). |
-| `output` | JSON Schema | none | A structured answer. It must be an object schema with at least one property. |
+| `output` | JSON Schema | none | A structured answer. It must be an object schema with at least one property. The dashboard builds it as rows three levels deep, with groups and lists of groups (see [Editing a node's settings](../guides/building-a-flow.md)); a later node can read a value inside a group. |
 | `max_steps` | int, 1 to 20 | `1` | How many model turns the SDK may take. See [Tools](#tools). |
 | `max_tokens` | positive int | the SDK's default | An upper bound on the answer's length. |
 | `timeout` | int, 1 to 600 | the SDK's default | Seconds the call may take. A run given a deadline passes the node the whole seconds left of it when that is fewer, and never fewer than 1. |
@@ -349,7 +349,7 @@ A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run'
 | `trigger.webhook` | not said | each field of its `input`, as `trigger.manual` gives them |
 | `trigger.record` | not said | for a record registered here: `record`, `event` and `key` (string), `fields` (group), `fields.<name>` for each field the application registered, with its type or `any`, and `changed` (list of string) |
 | `trigger.event` | not said | for an event registered here: `event` (string), `fields` (any), and `fields.<name>` for each field its `holds` names |
-| `agent` | `text` (string), `finish` (string), `structured` (group), `tool_calls` (any), `turns` (integer) | `structured.<name>` for each property of its `output`, with its type; an array of a simple type is a list, and any other property is `any` |
+| `agent` | `text` (string), `finish` (string), `structured` (group), `tool_calls` (any), `turns` (integer) | `structured.<name>` for each property of its `output`, with its type, and `structured.<group>.<name>` for each field of a group, as deep as its groups go; an array of a simple type is a list, and a list of groups is one row, a `group` that is a list, and its fields are not listed |
 | `judge` | `verdict` (string), `reason` (string), `attempt` (integer) | nothing more |
 | `classify` | `reason` (string), `text` (string), `finish` (string) | a `string` for each class, by its name, before these |
 | `condition` | nothing | nothing |

@@ -597,6 +597,20 @@ describe("a condition's cases", () => {
   })
 })
 
+describe("an agent's structured answer", () => {
+  const OUTPUT_FORM: Field[] = [{ key: 'output', label: 'Structured answer', kind: 'schema', help: 'What the model must answer, as named fields.' }]
+  const agent = (config: Record<string, unknown>): GraphNode => ({ id: 'answer', type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config })
+
+  // Fails without: the answer's help drawn by the field above its rows, and not again under it by the form.
+  it('says its help once, above its rows', async () => {
+    const { root } = await shown(agent({ output: { type: 'object', properties: { kind: { type: 'string' } }, required: ['kind'] } }), OUTPUT_FORM)
+    const help = [...root.querySelectorAll('p')].find((one) => one.textContent?.trim() === 'What the model must answer, as named fields.')!
+
+    expect(root.textContent!.split('What the model must answer, as named fields.')).toHaveLength(2)
+    expect(help.compareDocumentPosition(root.querySelector('fieldset')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
 describe("a tool's arguments and an output's data", () => {
   const TOOL_FORM: Field[] = [
     { key: 'tool', label: 'Tool', kind: 'choice', help: 'The name of a registered tool. Required.', options: 'tools' },

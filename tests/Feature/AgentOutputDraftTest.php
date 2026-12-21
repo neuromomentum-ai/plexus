@@ -157,6 +157,44 @@ class AgentOutputDraftTest extends TestCase
         $this->assertSame(['either', 'list', 'maybe', 'viaRef'], array_keys($this->agentOutput($version->graph($this->app->make(Registry::class))->toArray())['properties']));
     }
 
+    // Fails without: the SDK building each shape the dashboard's rows write, which a draft asks of every property.
+    public function test_every_shape_the_rows_write_can_be_built()
+    {
+        $output = [
+            'type' => 'object',
+            'properties' => [
+                'title' => ['type' => 'string', 'description' => 'The headline, in the reader\'s language.'],
+                'kind' => ['type' => 'string', 'enum' => ['answer', 'decline']],
+                'score' => ['type' => 'number', 'enum' => [0, 1.5, 3]],
+                'rank' => ['type' => 'integer', 'enum' => [1, 2, 3]],
+                'tags' => ['type' => 'array', 'items' => ['type' => 'string']],
+                'en' => [
+                    'type' => 'object',
+                    'description' => 'The text in English.',
+                    'properties' => [
+                        'title' => ['type' => 'string'],
+                        'source' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string'], 'pages' => ['type' => 'array', 'items' => ['type' => 'integer']]], 'required' => ['name']],
+                    ],
+                    'required' => ['source', 'title'],
+                ],
+                'links' => [
+                    'type' => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'url' => ['type' => 'string'],
+                            'parts' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['at' => ['type' => 'number']]]],
+                        ],
+                        'required' => ['url'],
+                    ],
+                ],
+            ],
+            'required' => ['en', 'title'],
+        ];
+
+        $this->assertSame([], FlowAgent::unbuildable($output));
+    }
+
     public function test_a_version_stored_with_such_a_schema_is_still_read_and_a_run_that_does_not_reach_the_node_completes()
     {
         $version = $this->drafted(['type' => 'object', 'properties' => ['kind' => ['type' => 'string']]]);

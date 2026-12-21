@@ -101,6 +101,14 @@ describe('found', () => {
     expect(names(found(all, 'run hand manual'))).toEqual([['Start and end', ['trigger.manual']]])
   })
 
+  // Fails without: the types of a group put best first, the name before the line, the order given among equals.
+  it('puts the types of a group best first: a name starting with the words, a word of it, inside it, then the line alone', () => {
+    const group = (...types: [string, string, string | null][]): PaletteGroup[] => [{ name: 'g', types: types.map(([type, words, line]) => ({ type, words, line })) }]
+    const list = group(['a.one', 'One', 'tells of a sort'], ['a.two', 'Resort', null], ['a.three', 'A sort', null], ['a.four', 'Sorter', null], ['a.five', 'Sort two', null])
+
+    expect(names(found(list, 'sort'))).toEqual([['g', ['a.four', 'a.five', 'a.three', 'a.two', 'a.one']]])
+  })
+
   it('finds nothing for words no type holds', () => {
     expect(found(all, 'qwxz')).toEqual([])
     expect(found(all, 'agent qwxz')).toEqual([])

@@ -172,6 +172,8 @@ export const ANY_WORDS = 'any value: its type is not named'
 export interface TakenLine {
   path: string
   words: string
+  /** What the field is, said under its line. */
+  what?: string
 }
 
 export const takenWords = (field: InputField): string => (field.type === 'any' ? ANY_WORDS : typeWords(field))
@@ -179,6 +181,13 @@ export const takenWords = (field: InputField): string => (field.type === 'any' ?
 /** A line a field, a group's fields under it as `{group} › {name}`. */
 export function takenLines(fields: readonly InputField[]): TakenLine[] {
   return fields.flatMap((field) => [{ path: field.name, words: takenWords(field) }, ...field.fields.map((inner) => ({ path: `${field.name} › ${inner.name}`, words: takenWords(inner) }))])
+}
+
+/** The faults a row of fields may have, as a flow's input and an agent's structured answer say them. */
+export const FIELD_FAULTS = {
+  unnamed: 'A field needs a name.',
+  twice: (name: string): string => `Two fields are named ${name}.`,
+  emptyGroup: (name: string): string => `${name === '' ? 'A field' : name} is a group and needs a field.`,
 }
 
 /** What keeps the rows from being a list the server takes, in the form's manner, each sentence once. */
@@ -195,7 +204,7 @@ export function fieldProblems(fields: readonly InputField[], chat: boolean): str
       if (row.name === '') {
         unnamed = true
       } else if (seen.has(row.name)) {
-        twice.push(`Two fields are named ${row.name}.`)
+        twice.push(FIELD_FAULTS.twice(row.name))
       } else if (!NAME.test(row.name)) {
         grammar.push(`${row.name} is not a letter or _ and then letters, digits or _.`)
       }
@@ -204,7 +213,7 @@ export function fieldProblems(fields: readonly InputField[], chat: boolean): str
 
       if (row.type === 'group') {
         if (row.fields.length === 0) {
-          empty.push(`${row.name === '' ? 'A field' : row.name} is a group and needs a field.`)
+          empty.push(FIELD_FAULTS.emptyGroup(row.name))
         }
 
         level(row.fields)
@@ -216,7 +225,7 @@ export function fieldProblems(fields: readonly InputField[], chat: boolean): str
 
   const chatText = chat && fields.some((row) => row.name === 'text') ? ['A chat trigger always has text.'] : []
 
-  return [...new Set([...twice, ...(unnamed ? ['A field needs a name.'] : []), ...grammar, ...empty, ...chatText])]
+  return [...new Set([...twice, ...(unnamed ? [FIELD_FAULTS.unnamed] : []), ...grammar, ...empty, ...chatText])]
 }
 
 /** The four triggers whose `input` setting names the fields a run is given. */

@@ -27,6 +27,10 @@ export const noteClass = 'm-0 min-w-0 text-[13px] leading-[18px] [overflow-wrap:
 /** The small, quiet button in a label's row that opens the field wide: the secondary button, smaller. */
 export const wideButtonClass = 'h-6 flex-none cursor-pointer rounded-md border border-solid border-line-strong bg-surface px-2 text-[12px] font-medium leading-4 text-ink'
 
+/** A button of a field's rows (Move up, Remove, Add a field), and the same button while it cannot act. */
+export const rowButtonClass = 'h-7 flex-none cursor-pointer rounded-md border border-solid border-line-strong bg-surface px-2 text-[12px] font-medium leading-4 text-ink'
+export const rowButtonOffClass = 'h-7 flex-none cursor-not-allowed rounded-md border border-solid border-line-strong bg-badge px-2 text-[12px] font-medium leading-4 text-muted'
+
 /** The border's colour: one of two classes, never both, so the order of the stylesheet decides nothing. */
 export const borderOf = (refused: boolean): string => (refused ? 'border-fail' : 'border-line-strong')
 

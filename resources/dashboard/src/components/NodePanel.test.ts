@@ -369,3 +369,36 @@ describe("NodePanel's stored temperature", () => {
     expect(said(await stored({ model: 'claude-haiku-4-5', temperature: 1.5, options: { thinking: { type: 'enabled' } } }))).toEqual(['1.5'])
   })
 })
+
+describe("NodePanel: a stored node's structured answer", () => {
+  const OUTPUT: Field = { key: 'output', label: 'Structured answer', kind: 'schema' }
+  const answering: GraphNode = {
+    ...agent,
+    config: { output: { type: 'object', properties: { kind: { type: 'string', enum: ['answer', 'decline'] } }, required: ['kind'] } },
+  }
+
+  async function panel(form: Field[]): Promise<HTMLElement> {
+    const root = document.createElement('div')
+    document.body.append(root)
+    app = createApp({ render: () => h(NodePanel, { graph: { nodes: [answering], edges: [] }, node: answering, scrolls: false, form, registry: null }) })
+    app.component('RouterLink', { render: () => null })
+    app.mount(root)
+    await nextTick()
+
+    return root
+  }
+
+  // Fails without: the answer's branch in the panel, so a stored answer is drawn as its JSON and not as a line a field.
+  it('says the answer a line a field where the form names it, and as stored where it does not', async () => {
+    const said = await panel([OUTPUT])
+
+    expect(said.querySelector('pre')).toBeNull()
+    expect(said.textContent).toContain('Text, required, one of answer, decline')
+    app?.unmount()
+    document.body.innerHTML = ''
+
+    const stored = await panel([])
+
+    expect(stored.querySelector('pre')?.textContent).toContain('"properties"')
+  })
+})

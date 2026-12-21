@@ -331,7 +331,7 @@ export type SettingItem = { words: SettingWord[] | null; value: unknown }
 
 export type SettingRow = {
   key: string
-  as: 'text' | 'long' | 'empty' | 'json' | 'lines' | 'words'
+  as: 'text' | 'long' | 'empty' | 'json' | 'lines' | 'words' | 'answer'
   text: string
   value: unknown
   /** Only as `lines`: a list's texts. */
@@ -369,6 +369,10 @@ function itemOf(fields: readonly Field[], value: unknown): SettingItem {
 function drawnRow(key: string, value: unknown, field: Field | undefined): SettingRow | null {
   if (field?.kind === 'list' && Array.isArray(value) && value.every((item) => typeof item === 'string')) {
     return { key, as: 'lines', text: '', value, lines: value }
+  }
+
+  if (field?.kind === 'schema') {
+    return { key, as: 'answer', text: '', value }
   }
 
   const fields = field?.fields ?? []
@@ -429,7 +433,8 @@ type ModelsRead = Pick<Registry, 'model_efforts' | 'model_settings' | 'model_det
 
 /**
  * Each top-level setting of a node as stored: plain values as text, an empty string as two quotes, a list, a group and
- * rows the form names in lines and words, a model's options in the words of its block, anything else as JSON.
+ * rows the form names in lines and words, a structured answer in its fields' words, a model's options in the words of
+ * its block, anything else as JSON.
  */
 export function settingRows(config: Record<string, unknown>, fields: readonly Field[], models: ModelsRead = null, type = ''): SettingRow[] {
   return Object.entries(config).map(([key, value]): SettingRow => {

@@ -137,6 +137,23 @@ describe('the list of values', () => {
     ])
   })
 
+  // Fails without: the rows of a source put best first by where the words match the key: its start, a word of it, inside it, the words of the row alone.
+  it('puts the rows of a source best first by where the words match the key', async () => {
+    const gives: Given[] = [
+      { path: 'context', type: 'string' },
+      { path: 'info.sub_text', type: 'string' },
+      { path: 'text', type: 'string' },
+      { path: 'text_two', type: 'string' },
+      { path: 'text.more', type: 'string' },
+    ]
+    const graph: Graph = { nodes: [node('start', 'trigger.manual', [], true), node('sort', 'agent', gives), node('write', 'agent', AGENT)], edges: [edge('start', 'sort'), edge('sort', 'write')] }
+    const { root } = await shown(sourcesFor(graph, 'write'))
+
+    await type(box(root), 'text')
+
+    expect(drawn(root)[0]![1].map((row) => row.split(',')[0])).toEqual(['text', 'text_two', 'info › sub_text', 'context', 'text › more'])
+  })
+
   // Fails without: a source's heading read with its rows' words, so typing a node's id finds what it gives.
   it("leaves every row of a source whose heading holds what is typed", async () => {
     const { root } = await shown(sourcesFor(line, 'write'))

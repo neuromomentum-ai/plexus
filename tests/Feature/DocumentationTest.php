@@ -1494,6 +1494,47 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('The record trigger and the event trigger have settings.', $page);
     }
 
+    public function test_the_guide_says_the_answers_rows_as_the_dashboard_draws_them()
+    {
+        $root = __DIR__.'/../..';
+        $answer = file_get_contents($root.'/resources/dashboard/src/components/fields/answer.ts');
+        $types = file_get_contents($root.'/resources/dashboard/src/components/fields/inputFields.ts');
+        $page = $this->page('docs/guides/building-a-flow.md');
+
+        // Fails without: the guide names a sentence or a type of the answer's rows that the code no longer writes, or leaves one out.
+        foreach ([
+            'Add a field',
+            'Add what it is',
+            'Add values',
+            'Paste a schema',
+            'Also stored in this answer',
+            'The model is asked for the required fields in this order; the others follow by name.',
+            'No structured answer: the model answers in text.',
+            'No field yet.',
+            'They are removed with the last field.',
+            'This is not a whole number.',
+        ] as $sentence) {
+            $this->assertStringContainsString("'{$sentence}'", $answer, $sentence);
+            $this->assertStringContainsString($sentence, $page, $sentence);
+        }
+        foreach (['Text', 'Number', 'Whole number', 'Yes or no', 'List of texts', 'List of numbers', 'List of whole numbers', 'List of yes or no', 'Group of fields', 'List of groups'] as $label) {
+            $this->assertStringContainsString("'{$label}'", $types, $label);
+            $this->assertStringContainsString("\"{$label}\"", $page, $label);
+        }
+        $this->assertStringNotContainsString('Edit as JSON', $page);
+        $this->assertStringNotContainsString('Add a property', $page);
+    }
+
+    public function test_the_node_types_page_says_a_value_inside_a_group_can_be_read()
+    {
+        $page = $this->page('docs/reference/node-types.md');
+
+        // Fails without: the agent row of What a node gives saying the fields of a group as `structured.<group>.<name>`.
+        $this->assertStringContainsString('`structured.<group>.<name>` for each field of a group, as deep as its groups go', $page);
+        $this->assertStringNotContainsString('and any other property is `any`', $page);
+        $this->assertStringContainsString('a list of groups is one row, a `group` that is a list', $page);
+    }
+
     public function test_the_canvas_page_says_a_go_to_button_is_described_by_its_port()
     {
         // Fails without: "the button is described by its port's name" in "The panel" of docs/guides/building-a-flow.md.

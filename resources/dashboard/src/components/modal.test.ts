@@ -16,6 +16,7 @@ import runNow from './RunNow.vue?raw'
 import evaluateVersion from './EvaluateVersion.vue?raw'
 import overrulePlay from './OverrulePlay.vue?raw'
 import stopEvaluation from './StopEvaluation.vue?raw'
+import pasteSchema from './fields/PasteSchema.vue?raw'
 
 /** The dialogs that open and close by useModal(), with their class words. */
 const MIGRATED: [string, string, string][] = [
@@ -32,6 +33,8 @@ const MIGRATED: [string, string, string][] = [
   ['RunNow', runNow, 'run-now'],
   ['EvaluateVersion', evaluateVersion, 'evaluate-version'],
   ['StopEvaluation', stopEvaluation, 'stop-evaluation'],
+  // Fails without: the dialog that reads a pasted schema opened and closed by useModal(), with its class word.
+  ['PasteSchema', pasteSchema, 'paste-schema'],
 ]
 
 // jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a dialog that is open.

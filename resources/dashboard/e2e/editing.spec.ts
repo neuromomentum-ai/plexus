@@ -161,8 +161,8 @@ test('the form of the agent shows its fields, what a save would make, and that n
   }
   await expect(instructions(page)).toHaveValue(OLD)
   await expect(panel.getByRole('checkbox', { name: 'site' })).toBeChecked()
-  // The structured answer is a list of its properties, each a group named by the property, in the order required.
-  await expect(panel.getByRole('group', { name: 'Structured answer', exact: true }).getByRole('group')).toHaveText([/^kind/, /^text/])
+  // The structured answer is rows of its fields, each a group named by the field, in the order required.
+  await expect(panel.getByRole('group', { name: 'Structured answer', exact: true }).locator('legend')).toHaveText(['kind', 'text'])
   // The settings are a form, not the words as stored.
   await expect(panel.getByText('Settings, as stored')).toHaveCount(0)
 

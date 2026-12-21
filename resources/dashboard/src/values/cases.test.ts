@@ -110,6 +110,12 @@ describe('kinds', () => {
     expect(neverEqual({ type: 'string', list: true }, 'x')).toBe(true)
   })
 
+  // Fails without: neverEqual() true of a group, which no text, number or yes or no equals.
+  it('says a group is never equal to a compared value', () => {
+    expect(neverEqual({ type: 'group' }, 'x')).toBe(true)
+    expect(neverEqual({ type: 'group' }, 5)).toBe(true)
+  })
+
   // Fails without: read() taking a number's text strictly, and a text as it is.
   it('reads a typed text in a kind', () => {
     expect(read('5', 'number')).toBe(5)

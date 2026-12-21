@@ -157,6 +157,16 @@ describe('CasesField', () => {
     expect(sent.at(-1)).toEqual([URGENT, { port: '', path: 'nodes.sort.structured.tags', exists: true }])
   })
 
+  // Fails without: comparesOf() keeping a stored case's way of comparing among those of a group.
+  it('keeps a stored case that compares a group for equality in its choice, and holds nothing back', async () => {
+    const { root, sent, invalid } = await drawn([{ port: 'x', path: 'nodes.sort.structured', equals: 'a' }])
+
+    expect([...compareOf(root).options].map((option) => option.value)).toEqual(['equals', 'exists', 'missing'])
+    expect(compareOf(root).value).toBe('equals')
+    expect(sent).toEqual([])
+    expect(invalid).toEqual([])
+  })
+
   // Fails without: a new case's value drawn again for the chosen type, a yes or no at "Choose", invalid, with no note of a kind.
   it('opens a new case on a yes or no at Choose, invalid until picked', async () => {
     const { root, invalid } = await drawn([SMALL])

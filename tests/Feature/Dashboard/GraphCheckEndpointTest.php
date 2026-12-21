@@ -457,6 +457,37 @@ class GraphCheckEndpointTest extends TestCase
         $this->assertSame([], $nodes['sort']['problems']);
     }
 
+    // Fails without: AgentNode::gives() saying the fields of a group, which the check sends in the node's gives.
+    public function test_the_fields_of_a_group_of_an_answer_are_in_the_nodes_gives_and_known_to_a_reader(): void
+    {
+        $this->open();
+        $graph = $this->sorted('{{ nodes.sort.structured.en.title }}');
+        $graph['nodes'][1]['config']['output'] = ['type' => 'object', 'properties' => ['en' => ['type' => 'object', 'properties' => ['title' => ['type' => 'string']]]]];
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $gives = collect($nodes['sort']['gives'])->keyBy('path');
+        $this->assertSame('group', $gives['structured.en']['type']);
+        $this->assertSame('string', $gives['structured.en.title']['type']);
+        $this->assertSame(['nodes.sort.structured.en.title' => 'known'], $nodes['reply']['states']);
+        $this->assertTrue($response->json('valid'));
+    }
+
+    // Fails without: a read of a field a group of the answer does not hold named gone by the live check.
+    public function test_a_read_of_a_field_a_group_of_the_answer_does_not_hold_is_gone(): void
+    {
+        $this->open();
+        $graph = $this->sorted('{{ nodes.sort.structured.en.subtitle }}');
+        $graph['nodes'][1]['config']['output'] = ['type' => 'object', 'properties' => ['en' => ['type' => 'object', 'properties' => ['title' => ['type' => 'string']]]]];
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $this->assertSame(['nodes.sort.structured.en.subtitle' => 'gone'], $nodes['reply']['states']);
+        $this->assertFalse($response->json('valid'));
+    }
+
     // Fails without: ToolDescriptions::read() taking a schema that names no argument as not said, so no argument is judged.
     public function test_an_argument_of_a_tool_whose_schema_names_none_is_no_problem(): void
     {

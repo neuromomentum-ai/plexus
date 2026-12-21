@@ -5,10 +5,11 @@ import type { StoredEntry } from './values'
 
 /**
  * What is stored that no field draws, read only: each entry a card of its path and its value as JSON on one line, why
- * it is not sent where one is said, and a button that removes it. `more` are further groups, each under its own help.
+ * it is not sent where one is said, and a button that removes it (none when `readOnly`). `more` are further groups, each
+ * under its own help.
  */
-const props = defineProps<{ id: string; label: string; help: string | null; entries: StoredEntry[]; more?: { help: string; entries: StoredEntry[] }[] }>()
-const emit = defineEmits<{ remove: [path: string[]] }>()
+const props = defineProps<{ id: string; label: string; help: string | null; entries: StoredEntry[]; more?: { help: string; entries: StoredEntry[] }[]; readOnly?: boolean }>()
+const emit = defineEmits<{ remove: [path: string[], entry: StoredEntry] }>()
 
 const groups = computed(() => [{ help: props.help, entries: props.entries }, ...(props.more ?? [])].filter((group) => group.entries.length > 0))
 const headingId = `${props.id}-heading`
@@ -24,7 +25,7 @@ const held = ref<HTMLElement | null>(null)
 function remove(entry: StoredEntry, event: MouseEvent): void {
   const before = [...(held.value?.querySelectorAll('button') ?? [])].indexOf(event.currentTarget as HTMLButtonElement)
 
-  emit('remove', entry.path)
+  emit('remove', entry.path, entry)
   void nextTick(() => {
     const left = [...(held.value?.querySelectorAll('button') ?? [])]
 
@@ -40,14 +41,14 @@ function remove(entry: StoredEntry, event: MouseEvent): void {
       <div v-for="(group, g) in groups" :key="g" class="flex min-w-0 flex-col gap-2">
         <p v-if="group.help !== null" :id="`${id}--group-${g}-help`" :class="[noteClass, 'text-muted']">{{ group.help }}</p>
         <ul role="list" class="m-0 flex list-none flex-col gap-2 p-0">
-          <li v-for="(entry, at) in group.entries" :key="said(entry.path)" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-solid border-line bg-ground px-2.5 py-2">
+          <li v-for="(entry, at) in group.entries" :key="at" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-solid border-line bg-ground px-2.5 py-2">
             <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <code class="min-w-0 font-mono text-[13px] leading-5 text-ink [overflow-wrap:anywhere]">{{ said(entry.path) }}</code>
               <!-- Text, never markup: the value as JSON on one line, wrapping where it is long. -->
               <code class="min-w-0 whitespace-pre-wrap font-mono text-[12px] leading-5 text-muted [overflow-wrap:anywhere]">{{ JSON.stringify(entry.value) }}</code>
             </span>
             <p v-if="entry.why !== undefined" :id="`${entryId(g, at)}-why`" :class="[noteClass, 'min-w-0 text-muted [overflow-wrap:anywhere]']">{{ entry.why }}</p>
-            <div>
+            <div v-if="!readOnly">
               <button type="button" :class="wideButtonClass" :aria-describedby="describedBy(g, at, entry, group.help) || undefined" @click="remove(entry, $event)">Remove {{ said(entry.path) }}</button>
             </div>
           </li>

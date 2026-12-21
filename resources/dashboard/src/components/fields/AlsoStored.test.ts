@@ -13,18 +13,19 @@ afterEach(() => {
 
 type Group = { help: string; entries: StoredEntry[] }
 
-async function shown(entries: StoredEntry[], help: string | null, more: Group[] = []): Promise<{ root: HTMLElement; removed: string[][] }> {
+async function shown(entries: StoredEntry[], help: string | null, more: Group[] = [], readOnly = false): Promise<{ root: HTMLElement; removed: string[][] }> {
   const root = document.createElement('div')
   document.body.append(root)
   const removed: string[][] = []
-  app = createApp({ render: () => h(AlsoStored, { id: 'also', label: 'Also stored in this node', help, entries, more, onRemove: (path: string[]) => removed.push(path) }) })
+  app = createApp({ render: () => h(AlsoStored, { id: 'also', label: 'Also stored in this node', help, entries, more, onRemove: (path: string[]) => removed.push(path), readOnly }) })
   app.mount(root)
   await nextTick()
 
   return { root, removed }
 }
 
-const button = (root: HTMLElement, words: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === words)!
+const buttons = (root: HTMLElement, words: string): HTMLButtonElement[] => [...root.querySelectorAll('button')].filter((one) => one.textContent?.trim() === words)
+const button = (root: HTMLElement, words: string): HTMLButtonElement => buttons(root, words)[0]!
 const describing = (root: HTMLElement, control: Element): string =>
   (control.getAttribute('aria-describedby') ?? '')
     .split(' ')
@@ -72,6 +73,15 @@ describe('AlsoStored', () => {
     expect(removed).toEqual([['note']])
   })
 
+  // Fails without: read only drawing the list with no Remove button, where the list is only to be read.
+  it('draws no button when it is read only', async () => {
+    const { root } = await shown([{ path: ['note'], value: 1, why: 'Kept.' }], 'Keys.', [], true)
+
+    expect(root.querySelector('button')).toBeNull()
+    expect(root.textContent).toContain('note')
+    expect(root.textContent).toContain('Kept.')
+  })
+
   // Fails without: focus moved on to the button that takes the place of the one removed, so a keyboard is not left nowhere.
   it('moves focus to the next button once an entry is removed', async () => {
     const root = document.createElement('div')
@@ -98,5 +108,36 @@ describe('AlsoStored', () => {
 
     expect(root.textContent).not.toContain('Keys.')
     expect(root.textContent).toContain('Settings.')
+  })
+
+  // Fails without: the entry emitted with its path, so Remove tells apart two entries of one path.
+  it('emits the entry removed of two of one path', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const first: StoredEntry = { path: ['tags', 'each item', 'format'], value: 'date' }
+    const second: StoredEntry = { path: ['tags', 'each item', 'format'], value: 'email' }
+    const held = reactive({ entries: [first, second] })
+    const removed: StoredEntry[] = []
+    app = createApp({
+      render: () =>
+        h(AlsoStored, {
+          id: 'also',
+          label: 'Also stored in this answer',
+          help: null,
+          entries: held.entries,
+          onRemove: (_path: string[], entry: StoredEntry) => {
+            removed.push(entry)
+            held.entries = held.entries.filter((one) => one.value !== entry.value)
+          },
+        }),
+    })
+    app.mount(root)
+    await nextTick()
+
+    buttons(root, 'Remove tags › each item › format')[1]!.click()
+    await nextTick()
+
+    expect(removed.map((entry) => entry.value)).toEqual(['email'])
+    expect([...root.querySelectorAll('li')].map((card) => card.textContent)).toEqual([expect.stringContaining('"date"')])
   })
 })

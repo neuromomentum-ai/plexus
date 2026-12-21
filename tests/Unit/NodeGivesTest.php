@@ -153,14 +153,42 @@ class NodeGivesTest extends TestCase
         $labels = ['labels' => ['a' => 'A.', 'b' => 'B.']];
 
         return [
+            // Fails without: gives() walking a group's properties in a run's order at each level, an object of no properties any.
             'agent with a structured answer' => ['agent', ['output' => [
                 'type' => 'object',
-                'properties' => ['tags' => ['type' => 'array', 'items' => ['type' => 'string']], 'meta' => ['type' => 'object'], 'tone' => ['type' => 'string']],
+                'properties' => [
+                    'tags' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'meta' => ['type' => 'object', 'properties' => [
+                        'source' => ['type' => 'string'],
+                        'lang' => ['type' => 'string'],
+                        'where' => ['type' => 'object', 'properties' => ['page' => ['type' => 'integer']]],
+                    ], 'required' => ['lang']],
+                    'extra' => ['type' => 'object'],
+                    'empty' => ['type' => 'object', 'properties' => []],
+                    'tone' => ['type' => 'string'],
+                ],
                 'required' => ['tone'],
             ]], $agent([
                 ['path' => 'structured.tone', 'type' => 'string'],
                 ['path' => 'structured.tags', 'type' => 'string', 'list' => true],
-                ['path' => 'structured.meta', 'type' => 'any'],
+                ['path' => 'structured.meta', 'type' => 'group'],
+                ['path' => 'structured.meta.lang', 'type' => 'string'],
+                ['path' => 'structured.meta.source', 'type' => 'string'],
+                ['path' => 'structured.meta.where', 'type' => 'group'],
+                ['path' => 'structured.meta.where.page', 'type' => 'integer'],
+                ['path' => 'structured.extra', 'type' => 'any'],
+                ['path' => 'structured.empty', 'type' => 'group'],
+            ])],
+            // Fails without: a list of groups given as one row, a group with list true and nothing under it.
+            'agent with a list of groups' => ['agent', ['output' => [
+                'type' => 'object',
+                'properties' => [
+                    'links' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['url' => ['type' => 'string']]]],
+                    'refs' => ['type' => 'array', 'items' => ['type' => 'object']],
+                ],
+            ]], $agent([
+                ['path' => 'structured.links', 'type' => 'group', 'list' => true],
+                ['path' => 'structured.refs', 'type' => 'any'],
             ])],
             'agent' => ['agent', [], $agent([])],
             'agent with an output of no properties' => ['agent', ['output' => ['type' => 'object']], $agent([])],

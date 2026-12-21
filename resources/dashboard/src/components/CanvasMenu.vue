@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import type { KeyWords } from '../graph/editWords'
 import { canvasMenu, menuName, type CanvasAction, type CloseHow, type Reader } from '../graph/menus'
-import { found, groups, NOTHING_FOUND, SEARCH_FIELD } from '../graph/palette'
+import { foundFlat, groups, NOTHING_FOUND, SEARCH_FIELD } from '../graph/palette'
 import type { Registry } from '../types'
 import ContextMenu from './ContextMenu.vue'
 import TypeEntry from './TypeEntry.vue'
@@ -27,8 +27,8 @@ const ids = useId()
 const items = computed(() => canvasMenu(props.reader, props.mayArrange, props.paste, props.keys))
 
 const words = ref('')
-/** The types found, in the palette's order, one list across its groups. */
-const types = computed(() => (props.registry === null ? [] : found(groups(props.registry), words.value).flatMap((group) => group.types)))
+/** The types found, one list across the palette's groups, the best match first. */
+const types = computed(() => (props.registry === null ? [] : foundFlat(groups(props.registry), words.value)))
 /** The index of the type shown as active: the first, whenever the search changes. */
 const active = ref(0)
 watch(types, () => {

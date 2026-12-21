@@ -19,6 +19,15 @@ class PiecesTest extends TestCase
 {
     private const AGENT = ['model' => 'm', 'instructions' => 'Sort it.'];
 
+    /** A structured answer of a group `en`, which holds a group of its own, and a list of groups `links`. */
+    private const GROUPED = ['type' => 'object', 'properties' => [
+        'en' => ['type' => 'object', 'properties' => [
+            'title' => ['type' => 'string'],
+            'source' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string']]],
+        ]],
+        'links' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['url' => ['type' => 'string']]]],
+    ]];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -174,6 +183,50 @@ class PiecesTest extends TestCase
             'reads nodes.sort.structured.tag, and sort gives no structured.tag',
             'reads nodes.sort.text.x, and sort gives no text.x',
         ], $pieces['gone']['end']);
+    }
+
+    /**
+     * The states and the gone sentences of the paths `end` reads of the agent `pick`, which gives GROUPED.
+     *
+     * @param  list<string>  $paths
+     * @return array{0: array<string, string>, 1: list<string>}
+     */
+    private function readOfPick(array $paths): array
+    {
+        $pieces = $this->pieces([$this->manual(), $this->agent('pick', ['output' => self::GROUPED]), $this->reader(array_map(fn (string $path) => "nodes.pick.{$path}", $paths))]);
+
+        return [$pieces['states']['end'], $pieces['gone']['end'] ?? []];
+    }
+
+    // Fails without: AgentNode::gives() saying the fields of a group, and those of a group inside it.
+    public function test_a_path_inside_a_group_of_an_answer_is_known()
+    {
+        [$states, $gone] = $this->readOfPick(['structured.en', 'structured.en.title', 'structured.en.source.name']);
+
+        $this->assertSame($this->each(['nodes.pick.structured.en', 'nodes.pick.structured.en.title', 'nodes.pick.structured.en.source.name'], Pieces::KNOWN), $states);
+        $this->assertSame([], $gone);
+    }
+
+    // Fails without: AgentNode::gives() saying a group as a group, so a name it does not hold is gone.
+    public function test_a_name_a_group_does_not_hold_is_gone()
+    {
+        [$states, $gone] = $this->readOfPick(['structured.en.subtitle']);
+
+        $this->assertSame(['nodes.pick.structured.en.subtitle' => Pieces::GONE], $states);
+        $this->assertSame(['reads nodes.pick.structured.en.subtitle, and pick gives no structured.en.subtitle'], $gone);
+    }
+
+    // Fails without: AgentNode::gives() saying a list of groups as one row of a list, whose items it does not walk.
+    public function test_a_path_past_a_list_of_groups_is_not_said()
+    {
+        [$states, $gone] = $this->readOfPick(['structured.links', 'structured.links.0.url', 'structured.links.url']);
+
+        $this->assertSame([
+            'nodes.pick.structured.links' => Pieces::KNOWN,
+            'nodes.pick.structured.links.0.url' => Pieces::UNSAID,
+            'nodes.pick.structured.links.url' => Pieces::UNSAID,
+        ], $states);
+        $this->assertSame([], $gone);
     }
 
     /** @return array<string, array{0: NodeType}> */

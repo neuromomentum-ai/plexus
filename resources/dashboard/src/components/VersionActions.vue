@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { borderedOffClass, borderedOnClass } from './fields/style'
 import { computed, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ActivateVersion from './ActivateVersion.vue'
@@ -139,7 +140,7 @@ function draftNow(): Promise<void> {
         :aria-disabled="isEdited ? 'true' : undefined"
         :aria-describedby="isEdited ? editsReasonId : undefined"
         class="h-8 rounded-lg border border-solid px-3 font-medium"
-        :class="isEdited ? 'cursor-not-allowed border-line-strong bg-badge text-muted' : 'cursor-pointer border-line-strong bg-surface text-ink'"
+        :class="isEdited ? borderedOffClass : borderedOnClass"
         @click="evaluateNow"
       >
         Evaluate
@@ -151,7 +152,7 @@ function draftNow(): Promise<void> {
           :aria-disabled="activateWhy !== null ? 'true' : undefined"
           :aria-describedby="editsWhy !== null ? editsReasonId : ownWhy !== null ? activateReasonId : undefined"
           class="h-8 rounded-lg border border-solid px-3 font-medium"
-          :class="activateWhy === null ? 'cursor-pointer border-line-strong bg-surface text-ink' : 'cursor-not-allowed border-line-strong bg-badge text-muted'"
+          :class="activateWhy === null ? borderedOnClass : borderedOffClass"
           @click="activateNow"
         >
           Activate
@@ -170,7 +171,7 @@ function draftNow(): Promise<void> {
         :aria-disabled="draftWhy !== null || drafting !== null ? 'true' : undefined"
         :aria-describedby="draftWhy !== null ? draftReasonId : undefined"
         class="h-8 rounded-lg border border-solid px-3 font-medium"
-        :class="draftWhy === null && drafting === null ? 'cursor-pointer border-line-strong bg-surface text-ink' : 'cursor-not-allowed border-line-strong bg-badge text-muted'"
+        :class="draftWhy === null && drafting === null ? borderedOnClass : borderedOffClass"
         @click="draftNow"
       >
         {{ drafting !== null ? 'Drafting…' : DRAFT_BUTTON }}

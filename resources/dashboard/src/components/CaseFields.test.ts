@@ -36,11 +36,11 @@ afterEach(() => {
 /** The fields of a case whose turns are drawn by what `takes` names, with the faults said of them. */
 async function drawn(turns: unknown[], takes: InputTakes, faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm }> {
   const { fields, source } = formOfTakes(takes, [])
-  const form = reactive(toForm(caseOf(turns), {}, [], fields, source)) as CaseForm
+  const form = reactive(toForm(caseOf(turns), [], fields, source)) as CaseForm
   const root = document.createElement('div')
   document.body.append(root)
   app = createApp({
-    render: () => h(CaseFields, { form, registry: [], groups: [{ name: 'g', kind: '' }], faults, tried: null, idOf: (path: string) => `case-${path.replace(/\./g, '-')}`, takes, slug: 'order-note' }),
+    render: () => h(CaseFields, { form, registry: [], graph: null, number: null, groups: [{ name: 'g', kind: '' }], faults, tried: null, idOf: (path: string) => `case-${path.replace(/\./g, '-')}`, takes, slug: 'order-note' }),
   })
   app.mount(root)
   await vi.waitFor(() => expect(get.mock.calls.length > 0 || !['trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record'].includes(takes.trigger ?? '')).toBe(true))
@@ -261,10 +261,10 @@ describe('CaseFields: a turn of an event whose kept fields could not be read', (
     get.mockResolvedValue({ starts: [] })
     const takes: InputTakes = { version: 5, trigger: 'trigger.event', source: 'order-paid', on: [], named: [], fields: null }
     const { fields, source } = formOfTakes(takes, 'unread')
-    const form = reactive(toForm(caseOf(['']), {}, [], fields, source)) as CaseForm
+    const form = reactive(toForm(caseOf(['']), [], fields, source)) as CaseForm
     const root = document.createElement('div')
     document.body.append(root)
-    app = createApp({ render: () => h(CaseFields, { form, registry: [], groups: [{ name: 'g', kind: '' }], faults: {}, tried: null, idOf: (path: string) => `case-${path}`, takes, slug: 'order-note' }) })
+    app = createApp({ render: () => h(CaseFields, { form, registry: [], graph: null, number: null, groups: [{ name: 'g', kind: '' }], faults: {}, tried: null, idOf: (path: string) => `case-${path}`, takes, slug: 'order-note' }) })
     app.mount(root)
     await nextTick()
 
@@ -282,5 +282,303 @@ describe('CaseFields: a turn of an event nothing names', () => {
     expect(turnsOf(root).textContent).toContain('Nothing says which fields the event order-paid holds: ')
     expect(turnsOf(root).querySelector('textarea, input, select')).toBeNull()
     expect(turnsOf(root).textContent).not.toContain('The run is given this as its text.')
+  })
+})
+
+describe('CaseFields: a check', () => {
+  const REGISTRY = [
+    { name: 'contains_any', requires: ['phrases'], validates: true, fields: [{ key: 'phrases', label: 'Phrases', kind: 'list' as const, add: 'Add a phrase' }] },
+    { name: 'no_new_numbers', requires: [], validates: false, fields: [] },
+  ]
+
+  async function withChecks(checks: Record<string, unknown>[], faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm; typed: string[]; moved: string[] }> {
+    const form = reactive(toForm({ ...caseOf(['Hi']), checks }, [], null, null)) as CaseForm
+    const root = document.createElement('div')
+    const typed: string[] = []
+    const moved: string[] = []
+    document.body.append(root)
+    app = createApp({
+      render: () =>
+        h(CaseFields, {
+          form,
+          registry: REGISTRY,
+          graph: { nodes: [], edges: [] },
+          number: 4,
+          groups: [{ name: 'g', kind: '' }],
+          faults,
+          tried: null,
+          idOf: (path: string) => `case-${path.replace(/\./g, '-')}`,
+          slug: 'order-note',
+          onTyped: (path: string) => typed.push(path),
+          onMoved: (path: string) => moved.push(path),
+        }),
+    })
+    app.mount(root)
+    await nextTick()
+    await nextTick()
+
+    return { root, form, typed, moved }
+  }
+  const checksOf = (root: HTMLElement): HTMLElement => [...root.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === 'Its checks')!
+
+  // Fails without: the options left as JSON boxes, or the line naming the version the nodes come from left out of the form.
+  it("draws a check's options as its fields, says the version, and has no JSON box", async () => {
+    const { root, form } = await withChecks([{ use: 'contains_any', phrases: ['a'], extra: 1 }])
+    const checks = checksOf(root)
+
+    expect(checks.textContent).toContain('Each is one of the checks the application registers, with the options that check takes.')
+    expect(checks.textContent).not.toContain('The nodes and ports are those of version 4')
+    expect(root.textContent).toContain('The nodes and ports are those of version 4, the newest version of the flow.')
+    expect(checks.textContent).toContain('Add a phrase')
+    expect(checks.textContent).toContain('Also stored in this check')
+    expect(checks.textContent).not.toContain('Its other options')
+    expect(checks.querySelector('textarea')).toBeNull()
+    expect(toCase(form).checks).toEqual([{ use: 'contains_any', phrases: ['a'], extra: 1 }])
+  })
+
+  // Fails without: a fault of an option shown under no field, or the typed option not reported to the page.
+  it('says the server\'s fault under the option, and tells the page of an option typed', async () => {
+    const { root, form, typed } = await withChecks([{ use: 'contains_any', phrases: ['a'] }], { 'checks.0.phrases': ['Check 1 phrases must be a list of strings.'] })
+
+    expect(root.querySelector('#case-checks-0-phrases')?.textContent).toContain('Check 1 phrases must be a list of strings.')
+    const box = root.querySelector<HTMLInputElement>('#case-checks-0-phrases input')!
+    box.value = 'b'
+    box.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    expect(typed).toEqual(['checks.0.phrases'])
+    expect(toCase(form).checks).toEqual([{ use: 'contains_any', phrases: ['b'] }])
+  })
+
+  // Fails without: a check chosen anew losing the options typed, or the form not told that its place changed.
+  it('keeps the options by their names when the check is chosen anew', async () => {
+    const { root, form, moved } = await withChecks([{ use: 'contains_any', phrases: ['a'] }])
+    const select = root.querySelector<HTMLSelectElement>('#case-checks-0-use')!
+
+    select.value = 'no_new_numbers'
+    select.dispatchEvent(new Event('change'))
+    await nextTick()
+    await nextTick()
+
+    expect(moved).toEqual(['checks.0'])
+    expect(toCase(form).checks).toEqual([{ use: 'no_new_numbers', phrases: ['a'] }])
+    expect(checksOf(root).textContent).toContain('Others it is given')
+  })
+})
+
+describe('CaseFields: a check that waits, and a row that is linked', () => {
+  const LEFT_BY = { name: 'left_by', requires: ['node', 'port'], validates: true, fields: [{ key: 'node', label: 'Node', kind: 'node' as const }, { key: 'port', label: 'Port', kind: 'port' as const, of: 'node' }] }
+  const HOST = { name: 'host', requires: ['limit'], validates: true, fields: [] }
+  const ask = { id: 'ask', type: 'agent', known: true, trigger: false, calls_model: false, ports: ['yes', 'no'], config: {} }
+
+  async function mountedWith(check: Record<string, unknown>, registry: (typeof LEFT_BY)[] | (typeof HOST)[]): Promise<{ root: HTMLElement; invalid: boolean[] }> {
+    const form = reactive(toForm({ ...caseOf(['Hi']), checks: [check] }, [], null, null)) as CaseForm
+    const root = document.createElement('div')
+    const invalid: boolean[] = []
+    document.body.append(root)
+    app = createApp({
+      render: () =>
+        h(CaseFields, {
+          form,
+          registry,
+          graph: { nodes: [ask], edges: [] },
+          number: 1,
+          groups: [{ name: 'g', kind: '' }],
+          faults: { 'checks.0.limit': ['Check 1 limit must be a number.'] },
+          tried: null,
+          idOf: (path: string) => `case-${path.replace(/\./g, '-')}`,
+          slug: 'f',
+          onInvalid: (is: boolean) => invalid.push(is),
+        }),
+    })
+    app.mount(root)
+    await nextTick()
+    await nextTick()
+
+    return { root, invalid }
+  }
+
+  // Fails without: the page is never told that a check waits for its port.
+  it('says it is invalid while a check waits for a port, and valid once one is chosen', async () => {
+    const { root, invalid } = await mountedWith({ use: 'left_by', node: 'ask' }, [LEFT_BY])
+
+    expect(invalid.at(-1)).toBe(true)
+    const port = [...root.querySelectorAll('select')].at(-1)!
+    port.value = 'yes'
+    port.dispatchEvent(new Event('change'))
+    await nextTick()
+    await nextTick()
+    expect(invalid.at(-1)).toBe(false)
+  })
+
+  // Fails without: the fault list's link to an option drawn as a row finds no element.
+  it('gives the row of an option the id the fault list links to', async () => {
+    const { root } = await mountedWith({ use: 'host', limit: 'x' }, [HOST])
+
+    expect(root.querySelector('#case-checks-0-limit input, #case-checks-0-limit select, #case-checks-0-limit textarea')).not.toBeNull()
+  })
+})
+
+describe('CaseFields: an example drawn as its parts', () => {
+  const node = (id: string, type: string, ports: string[], config: Record<string, unknown> = {}) => ({ id, type, known: true, trigger: false, calls_model: false, ports, config })
+  const graph = { nodes: [node('ask', 'agent', ['yes', 'no']), node('done', 'output', [], { data: { topic: 'x' } })], edges: [] }
+
+  async function mountedWith(turns: unknown[], good: unknown[], faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm; invalid: boolean[] }> {
+    const form = reactive(toForm({ ...caseOf(turns), good }, [], null, null)) as CaseForm
+    const root = document.createElement('div')
+    const invalid: boolean[] = []
+    document.body.append(root)
+    app = createApp({
+      render: () =>
+        h(CaseFields, {
+          form,
+          registry: [],
+          graph,
+          number: 2,
+          groups: [{ name: 'g', kind: '' }],
+          faults,
+          tried: null,
+          idOf: (path: string) => `case-${path.replace(/\./g, '-')}`,
+          slug: 'f',
+          onInvalid: (is: boolean) => invalid.push(is),
+        }),
+    })
+    app.mount(root)
+    await nextTick()
+    await nextTick()
+
+    return { root, form, invalid }
+  }
+
+  const examples = (root: HTMLElement): HTMLElement => [...root.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === 'Its examples')!
+  const button = (root: HTMLElement, text: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === text || one.getAttribute('aria-label') === text)!
+  const settle = async (): Promise<void> => {
+    await nextTick()
+    await nextTick()
+  }
+
+  // Fails without: the JSON box of the example stays, or its parts are not drawn.
+  it('draws the parts of an example and no JSON box', async () => {
+    const { root } = await mountedWith(['Hi'], [{ text: 'Yes.', ended_at: 'done', route: [{ node: 'ask', port: 'yes' }], topic: 'x' }])
+    const text = examples(root).textContent!
+
+    for (const part of ['Ended at', 'The way the run went', 'What the answer also holds', "The flow's own fixed text"]) {
+      expect(text).toContain(part)
+    }
+
+    expect(text).not.toContain('More of the output')
+    expect(text).not.toContain('JSON')
+    expect(text).not.toContain('What the earlier turns answered')
+  })
+
+  // Fails without: an example opened and saved untouched would be written as a rebuilt copy.
+  it('writes an untouched example as stored', async () => {
+    const stored = [{ text: 'Yes.', ended_at: 'done', route: [{ node: 'ask', port: 'yes' }], topic: 'x', count: 5 }, 'plain']
+    const { form } = await mountedWith(['Hi'], stored)
+
+    expect(toCase(form).good).toEqual(stored)
+  })
+
+  // Fails without: a step chosen in the form would not reach the case written.
+  it('writes a step added and a port chosen', async () => {
+    const { root, form } = await mountedWith(['Hi'], ['Yes.'])
+
+    button(examples(root), 'Add a step').click()
+    await settle()
+    const node = examples(root).querySelector('select[aria-label="Node of step 1"]') as HTMLSelectElement
+    node.value = 'ask'
+    node.dispatchEvent(new Event('change'))
+    await settle()
+    const port = examples(root).querySelector('select[aria-label="Port of step 1"]') as HTMLSelectElement
+    port.value = 'no'
+    port.dispatchEvent(new Event('change'))
+    await settle()
+
+    expect(toCase(form).good).toEqual([{ text: 'Yes.', route: [{ node: 'ask', port: 'no' }] }])
+  })
+
+  // Fails without: a step waiting for its port, or a value with no name, would be saved: the page is not told.
+  it('says it is invalid while a step waits for a port, and valid once it is removed', async () => {
+    const { root, invalid } = await mountedWith(['Hi'], [{ text: 'a', route: [{ node: 'ask', port: 'yes' }] }])
+    const node = root.querySelector('select[aria-label="Node of step 1"]') as HTMLSelectElement
+
+    expect(invalid.at(-1) ?? false).toBe(false)
+    button(examples(root), 'Add a step').click()
+    await settle()
+    const added = root.querySelector('select[aria-label="Node of step 2"]') as HTMLSelectElement
+    added.value = node.value
+    added.dispatchEvent(new Event('change'))
+    await settle()
+    expect(invalid.at(-1)).toBe(true)
+    button(examples(root), 'Remove step 2').click()
+    await settle()
+    expect(invalid.at(-1)).toBe(false)
+    button(examples(root), 'Add a value').click()
+    await settle()
+    expect(invalid.at(-1)).toBe(true)
+  })
+
+  // Fails without: the earlier answers of a case of one turn offered, or those stored hidden.
+  it('offers "Add an earlier answer" only where the case has more than one turn, and draws one wherever stored', async () => {
+    const one = await mountedWith(['Hi'], ['x'])
+    expect(examples(one.root).textContent).not.toContain('Add an earlier answer')
+    app?.unmount()
+    document.body.innerHTML = ''
+
+    const stored = await mountedWith(['Hi'], [{ text: 'a', earlier: [{ text: 'before', count: 2 }] }])
+    expect(examples(stored.root).textContent).toContain('What the earlier turns answered')
+    expect(examples(stored.root).textContent).toContain('Also stored in this example')
+    expect([...examples(stored.root).querySelectorAll('textarea')].map((box) => box.value)).toEqual(['a', 'before'])
+    app?.unmount()
+    document.body.innerHTML = ''
+
+    const two = await mountedWith(['Hi', 'And?'], ['x'])
+    button(examples(two.root), 'Add an earlier answer').click()
+    await settle()
+    expect([...examples(two.root).querySelectorAll('textarea')].map((box) => box.value)).toEqual(['x', ''])
+  })
+
+  // Fails without: changing one earlier output would change another, or lose the example's own text.
+  it('changes the text of one earlier answer and leaves the others as they were', async () => {
+    const { root, form } = await mountedWith(['Hi', 'And?'], [{ text: 'a', earlier: [{ text: 'one' }, { text: 'two', fixed: true }] }])
+    const box = examples(root).querySelectorAll('textarea')[2] as HTMLTextAreaElement
+
+    box.value = 'second'
+    box.dispatchEvent(new Event('input'))
+    await settle()
+
+    expect(toCase(form).good).toEqual([{ text: 'a', earlier: [{ text: 'one' }, { text: 'second', fixed: true }] }])
+  })
+
+  // Fails without: an earlier answer stays after Remove, or focus is lost with the button.
+  it('removes one earlier answer, keeps the rest, and focuses the add button', async () => {
+    const { root, form } = await mountedWith(['Hi', 'And?'], [{ text: 'a', earlier: [{ text: 'one' }, { text: 'two' }] }])
+
+    button(examples(root), 'Remove earlier answer 1').click()
+    await settle()
+
+    expect(toCase(form).good).toEqual([{ text: 'a', earlier: [{ text: 'two' }] }])
+    await vi.waitFor(() => expect(document.activeElement).toBe(button(examples(root), 'Add an earlier answer')))
+  })
+
+  // Fails without: an earlier list stored as a text drawn as rows and written over, or never started again.
+  it('shows earlier answers stored as something else as stored, and starts again with none', async () => {
+    const { root, form } = await mountedWith(['Hi', 'And?'], [{ text: 'a', earlier: 'x' }])
+
+    expect(examples(root).querySelector('pre')?.textContent).toContain('"x"')
+    expect(examples(root).textContent).toContain('Rows cannot draw this setting as it is stored.')
+    expect(toCase(form).good).toEqual([{ text: 'a', earlier: 'x' }])
+
+    button(examples(root), 'Start with rows').click()
+    await settle()
+    expect(toCase(form).good).toEqual([{ text: 'a', earlier: [] }])
+    expect(examples(root).querySelector('pre')).toBeNull()
+  })
+
+  // Fails without: every fault of an example would be sent to a field the form no longer draws.
+  it('says a fault of the example under its text', async () => {
+    const { root } = await mountedWith(['Hi'], ['x'], { 'good.0': ['Good example 1 is wrong.'] })
+
+    expect(examples(root).textContent).toContain('Good example 1 is wrong.')
   })
 })

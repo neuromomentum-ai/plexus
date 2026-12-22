@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accentButtonClass, lineIconClass, secondaryButtonClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, post } from '../api'
@@ -118,7 +119,7 @@ defineExpose({ open })
           @input="typedName"
         />
         <p v-if="problems.name !== null" :id="`${ids}-name-error`" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems.name }}</span>
         </p>
       </div>
@@ -142,7 +143,7 @@ defineExpose({ open })
           Lower-case letters and digits in words joined by hyphens. It is the flow's address and cannot be changed here.
         </p>
         <p v-if="problems.slug !== null" :id="`${ids}-slug-error`" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems.slug }}</span>
         </p>
       </div>
@@ -153,7 +154,7 @@ defineExpose({ open })
         <button
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="dismiss"
         >
           Cancel
@@ -161,7 +162,7 @@ defineExpose({ open })
         <button
           type="submit"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface"
+          :class="accentButtonClass"
         >
           {{ busy ? MAKING : 'Make the flow' }}
         </button>

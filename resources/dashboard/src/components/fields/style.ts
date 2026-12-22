@@ -4,6 +4,8 @@
 export const groupHeadingClass = 'text-[13px] font-medium leading-[18px] text-ink'
 /** A field's label; inside a box marked `data-inner` (a class's, a guard's options, a model's settings), smaller and grey. */
 export const labelClass = `${groupHeadingClass} in-data-inner:text-[12px] in-data-inner:leading-4 in-data-inner:text-muted`
+/** The small grey head over a part of a field's rows (Leaves by, Pattern, Field). */
+export const fieldSubheadClass = 'text-[13px] font-semibold leading-[18px] text-muted'
 /** A control of the width given. */
 export const controlOf = (width: string): string => `h-8 ${width} min-w-0 rounded-lg border bg-surface px-2 text-ink`
 /** A control that takes no typing and still reads, of the width given: its text in the muted grey on the badge's ground. */
@@ -27,9 +29,22 @@ export const noteClass = 'm-0 min-w-0 text-[13px] leading-[18px] [overflow-wrap:
 /** The small, quiet button in a label's row that opens the field wide: the secondary button, smaller. */
 export const wideButtonClass = 'h-6 flex-none cursor-pointer rounded-md border border-solid border-line-strong bg-surface px-2 text-[12px] font-medium leading-4 text-ink'
 
+/** What a button looks like while it can act, and while it cannot. */
+export const buttonOnClass = 'cursor-pointer bg-surface text-ink'
+export const buttonOffClass = 'cursor-not-allowed bg-badge text-muted'
+
+/** The same, with the quiet border of a secondary button, and the accent button that can act. */
+export const borderedOnClass = `border-line-strong ${buttonOnClass}`
+export const borderedOffClass = `border-line-strong ${buttonOffClass}`
+export const primaryOnClass = 'cursor-pointer border-accent bg-accent text-surface'
+
+/** What a button looks like while it has aria-disabled: the quiet grey, with or without the border turned quiet. */
+export const inertClass = 'aria-disabled:cursor-not-allowed aria-disabled:bg-badge aria-disabled:text-muted'
+export const inertBorderedClass = `aria-disabled:border-line-strong ${inertClass}`
+
 /** A button of a field's rows (Move up, Remove, Add a field), and the same button while it cannot act. */
-export const rowButtonClass = 'h-7 flex-none cursor-pointer rounded-md border border-solid border-line-strong bg-surface px-2 text-[12px] font-medium leading-4 text-ink'
-export const rowButtonOffClass = 'h-7 flex-none cursor-not-allowed rounded-md border border-solid border-line-strong bg-badge px-2 text-[12px] font-medium leading-4 text-muted'
+export const rowButtonClass = `h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4 ${buttonOnClass}`
+export const rowButtonOffClass = `h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4 ${buttonOffClass}`
 
 /** The border's colour: one of two classes, never both, so the order of the stylesheet decides nothing. */
 export const borderOf = (refused: boolean): string => (refused ? 'border-fail' : 'border-line-strong')

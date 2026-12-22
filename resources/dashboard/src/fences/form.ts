@@ -1,4 +1,6 @@
 import type { Fences } from '../types'
+import { isObject, list, sentences, typedNumber, without } from '../plain'
+import { isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dashboard says while one who may change a flow's fences writes them: the form's model, the fences it reads and
@@ -46,12 +48,9 @@ export const FENCE_WORDS = {
   rereadFailed: 'The fences could not be read again: try once more, or reload the page.',
 }
 
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /** A value as the form's field holds it: a number as its digits, text as it is, nothing as empty. */
 const text = (value: unknown): string => (typeof value === 'number' || typeof value === 'string' ? String(value) : '')
 
-const without = (object: Rest, keys: readonly string[]): Rest => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)))
 
 const LIMIT_KEYS = ['name', 'by', 'tag', 'max', 'per_hours']
 const BUDGET_KEYS = ['day', 'month', 'currency', 'usd_rate']
@@ -63,7 +62,7 @@ export function toForm(settings: Fences): FencesForm {
   const refused = isObject(settings.refused) ? settings.refused : {}
 
   return {
-    limits: (Array.isArray(settings.limits) ? settings.limits : []).map((limit) => {
+    limits: list(settings.limits).map((limit) => {
       const one = isObject(limit) ? limit : {}
 
       return {
@@ -99,13 +98,6 @@ export function toForm(settings: Fences): FencesForm {
 /** The row "Add a limit" adds: counted by caller, of every run. */
 export const newLimit = (): LimitForm => ({ name: '', by: 'caller', tag: '', max: '', per_hours: '', emptyTag: false, rest: {} })
 
-/** A number when the text is one, otherwise the text as typed, so that the server's sentence names it. */
-const number = (typed: string, whole: boolean): number | string => {
-  const trimmed = typed.trim()
-
-  return (whole ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(trimmed) ? Number(trimmed) : typed
-}
-
 /**
  * The fences the form says, as the body of a save: every key it does not show kept as read, an empty text no key, `refused`
  * absent when all four are empty, an absent or unchecked budget or breaker no key. A tag stored empty and an empty list of
@@ -120,8 +112,8 @@ export function toSettings(form: FencesForm, read: Fences): Fences {
       name: limit.name,
       by: limit.by,
       ...(limit.tag !== '' || limit.emptyTag ? { tag: limit.tag } : {}),
-      max: number(limit.max, true),
-      per_hours: number(limit.per_hours, true),
+      max: typedNumber(limit.max, true),
+      per_hours: typedNumber(limit.per_hours, true),
     }))
   } else if (Array.isArray(read.limits) && read.limits.length === 0) {
     settings.limits = []
@@ -132,10 +124,10 @@ export function toSettings(form: FencesForm, read: Fences): Fences {
 
     settings.budget = {
       ...kept,
-      day: number(form.budget.day, false),
-      month: number(form.budget.month, false),
+      day: typedNumber(form.budget.day, false),
+      month: typedNumber(form.budget.month, false),
       currency: form.budget.currency,
-      usd_rate: number(form.budget.usd_rate, false),
+      usd_rate: typedNumber(form.budget.usd_rate, false),
     }
   }
 
@@ -144,14 +136,14 @@ export function toSettings(form: FencesForm, read: Fences): Fences {
 
     settings.breaker = {
       ...kept,
-      failures: number(form.breaker.failures, true),
-      window_minutes: number(form.breaker.window_minutes, true),
-      rest_minutes: number(form.breaker.rest_minutes, true),
+      failures: typedNumber(form.breaker.failures, true),
+      window_minutes: typedNumber(form.breaker.window_minutes, true),
+      rest_minutes: typedNumber(form.breaker.rest_minutes, true),
     }
   }
 
   if (form.time_limit.trim() !== '') {
-    settings.time_limit = number(form.time_limit, true)
+    settings.time_limit = typedNumber(form.time_limit, true)
   }
 
   const refused = Object.fromEntries(REASONS.filter((reason) => form.refused[reason] !== '').map((reason) => [reason, form.refused[reason]]))
@@ -173,8 +165,6 @@ export interface FencesOutcome {
   /** The server's sentences, whole, by place: `limits.1.max`, `budget.day`, `breaker.failures`, `time_limit`, `refused.rate`, `fences`, `settings`. */
   fields: Record<string, string[]>
 }
-
-const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
 
 /** Every list of sentences in a 422's problems by its path: a list of rows arrives as an array or as an object of indexes, and both are walked the same. */
 function collect(value: unknown, path: string, into: Record<string, string[]>): void {
@@ -212,7 +202,7 @@ export function fencesOutcome(status: number, body: unknown): FencesOutcome {
     collect(isObject(body) ? body.problems : null, '', fields)
     const application = fields.application ?? []
     delete fields.application
-    const message = isObject(body) && typeof body.message === 'string' && body.message !== '' ? body.message : null
+    const message = messageOf(body)
 
     if (application.length > 0) {
       return refused(FENCE_WORDS.application, { application, fields })
@@ -225,7 +215,7 @@ export function fencesOutcome(status: number, body: unknown): FencesOutcome {
     return refused(FENCE_WORDS.notAllowed)
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return refused(FENCE_WORDS.sessionEnded)
   }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { secondaryButtonClass } from '../style'
 import { nextTick, ref, useId } from 'vue'
 import { failureOf, remove } from '../api'
 import { deleteBody, deleteOutcome, deleteQuestion, WRITE } from '../skills/write'
@@ -83,7 +84,7 @@ defineExpose({ open })
           ref="cancelButton"
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="dismiss"
         >
           {{ WRITE.cancel }}

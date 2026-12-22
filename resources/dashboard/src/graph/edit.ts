@@ -3,18 +3,13 @@ import type { Field, GraphEdge, GraphNode, GraphToSend } from '../types'
 import type { FormOf } from './readers'
 import type { Positions } from './shape'
 import { connected, disconnected, idProblem, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withoutConnections, withoutNode, withoutNodes, withPortsMoved } from './shapeEdit'
+import { has, isObject, without } from '../plain'
 
 type Config = Record<string, unknown>
 
 export interface Graph {
   nodes: GraphNode[]
   edges: GraphEdge[]
-}
-
-const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
-
-function isObject(value: unknown): value is Config {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** What a field left empty means: no value at all, so the key is not in the config. Nought and false are values. */
@@ -34,7 +29,7 @@ export function empty(value: unknown): boolean {
  */
 export function withSetting(config: Config, key: string, value: unknown): Config {
   if (empty(value)) {
-    return Object.fromEntries(Object.entries(config).filter(([name]) => name !== key))
+    return without(config, [key])
   }
 
   return { ...config, [key]: value }
@@ -52,7 +47,7 @@ export function withoutAt(config: Config, path: readonly string[]): Config {
   }
 
   if (rest.length === 0) {
-    return Object.fromEntries(Object.entries(config).filter(([name]) => name !== key))
+    return without(config, [key])
   }
 
   const child = config[key]
@@ -68,7 +63,7 @@ export function withoutAt(config: Config, path: readonly string[]): Config {
   }
 
   return Object.keys(next).length === 0
-    ? Object.fromEntries(Object.entries(config).filter(([name]) => name !== key))
+    ? without(config, [key])
     : Object.fromEntries(Object.entries(config).map(([name, held]) => [name, name === key ? next : held]))
 }
 

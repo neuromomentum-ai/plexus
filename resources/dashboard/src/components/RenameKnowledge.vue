@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { lineIconClass, secondaryButtonClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { put } from '../api'
 import { borderOf, errorClass } from './fields/style'
 import { brokenFields, nameRefusal, RENAME, renameBody, renameFailure, renameOutcome, WRITE } from '../knowledge/write'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { ariaInvalid } from './fields/ids'
 
 /**
  * The dialog that renames a base of the library whose stored name breaks the rule. `open()` takes the row. The page
@@ -121,14 +123,14 @@ defineExpose({ open })
           autocomplete="off"
           autocapitalize="off"
           :aria-describedby="described"
-          :aria-invalid="problems.length > 0 ? 'true' : undefined"
+          :aria-invalid="ariaInvalid(problems)"
           :class="['box-border h-10 w-full min-w-0 rounded-lg border border-solid bg-surface px-3 font-mono text-[13px] text-ink', borderOf(problems.length > 0)]"
           @input="problems = []"
         />
         <p :id="`${ids}-help`" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ RENAME.nameHelp }}</p>
         <div v-if="problems.length > 0" :id="`${ids}-error`" class="flex flex-col gap-1">
           <p v-for="(line, at) in problems" :key="at" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
           </p>
         </div>
@@ -140,7 +142,7 @@ defineExpose({ open })
         <button
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="dismiss"
         >
           {{ WRITE.cancel }}

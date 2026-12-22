@@ -7,6 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
+use NeuroMomentum\Plexus\Evaluation\Checks;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Plexus;
@@ -59,7 +60,7 @@ class CasesReadEndpointTest extends TestCase
 
         $answer = $this->getJson('/plexus/api/flows/decide/cases')->assertOk();
 
-        $this->assertSame(['set', 'stamp', 'problems', 'checks', 'changes', 'can_change', 'active', 'takes', 'runs_now'], array_keys($answer->json()));
+        $this->assertSame(['set', 'stamp', 'problems', 'checks', 'judge_fields', 'changes', 'can_change', 'active', 'takes', 'runs_now'], array_keys($answer->json()));
         $this->assertSame($flow->cases, $answer->json('set'));
         $this->assertSame($flow->cases_hash, $answer->json('stamp'));
         $this->assertSame([], $answer->json('problems'));
@@ -160,10 +161,33 @@ class CasesReadEndpointTest extends TestCase
         $sorted = $names;
         sort($sorted);
         $this->assertSame($sorted, $names);
-        $this->assertContains(['name' => 'a_host_check', 'requires' => ['limit', 'unit']], $checks);
-        $this->assertContains(['name' => 'contains_any', 'requires' => ['phrases']], $checks);
-        $this->assertContains(['name' => 'left_by', 'requires' => ['node', 'port']], $checks);
-        $this->assertContains(['name' => 'is_fixed', 'requires' => []], $checks);
+        $this->assertContains(['name' => 'a_host_check', 'requires' => ['limit', 'unit'], 'fields' => [], 'validates' => false], $checks);
+        $this->assertContains(['name' => 'contains_any', 'requires' => ['phrases'], 'fields' => Checks::FIELDS['contains_any'], 'validates' => true], $checks);
+        $this->assertContains(['name' => 'left_by', 'requires' => ['node', 'port'], 'fields' => Checks::FIELDS['left_by'], 'validates' => true], $checks);
+        $this->assertContains(['name' => 'is_fixed', 'requires' => [], 'fields' => [], 'validates' => false], $checks);
+    }
+
+    // Fails without: the answer's checks carry only name and requires, so no form can be drawn from a check's fields.
+    public function test_checks_carry_their_fields_and_whether_they_validate(): void
+    {
+        $this->withCases(export: true, change: false);
+
+        $byName = array_column($this->getJson('/plexus/api/flows/decide/cases')->assertOk()->json('checks'), null, 'name');
+
+        $this->assertTrue($byName['matches_none']['validates']);
+        $this->assertSame('Add a pattern', $byName['matches_none']['fields'][0]['add']);
+    }
+
+    // Fails without: the answer has no judge_fields, so the judge's model block cannot be drawn.
+    public function test_the_answer_says_the_fields_of_the_judges_model(): void
+    {
+        $this->withCases(export: true, change: false);
+
+        $fields = $this->getJson('/plexus/api/flows/decide/cases')->assertOk()->json('judge_fields');
+
+        $this->assertSame(['model', 'provider', 'max_tokens', 'timeout'], array_column($fields, 'key'));
+        $this->assertSame('One of the models of Settings.', $fields[0]['help']);
+        $this->assertSame('models', $fields[0]['options']);
     }
 
     public function test_a_stored_set_that_no_longer_reads_is_read_as_stored_with_its_faults(): void

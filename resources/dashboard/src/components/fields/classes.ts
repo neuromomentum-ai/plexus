@@ -1,3 +1,4 @@
+import { has, isObject } from '../../plain'
 type Config = Record<string, unknown>
 type Classes = Record<string, { labels: Record<string, string> }>
 
@@ -17,9 +18,8 @@ const NAME = /^[a-z0-9_]+$/
 export const soundName = (name: string): boolean => NAME.test(name) && !/^[0-9]+$/.test(name)
 
 /** A class's name the server and a version's save take: sound, and none a run's output holds. */
-export const soundClass = (name: string): boolean => soundName(name) && !Object.hasOwn(HELD, name)
+export const soundClass = (name: string): boolean => soundName(name) && !has(HELD, name)
 
-const isObject = (value: unknown): value is Config => typeof value === 'object' && value !== null && !Array.isArray(value)
 const byName = (a: { name: string }, b: { name: string }): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
 /** An object stored with nothing in it, which arrives as []. */
 const emptyStored = (value: unknown): boolean => value === undefined || value === null || (Array.isArray(value) && value.length === 0)
@@ -40,7 +40,7 @@ export function listed(stored: unknown): ClassRow[] | null {
   const rows: ClassRow[] = []
 
   for (const [at, [name, definition]] of Object.entries(stored).entries()) {
-    if (!isObject(definition) || Object.keys(definition).length !== 1 || !Object.hasOwn(definition, 'labels')) {
+    if (!isObject(definition) || Object.keys(definition).length !== 1 || !has(definition, 'labels')) {
       return null
     }
 
@@ -58,7 +58,7 @@ export function listed(stored: unknown): ClassRow[] | null {
 
 /** Whether a stored class map holds a class with a key beside its labels. */
 export function holdsKeyBesideLabels(stored: unknown): boolean {
-  return isObject(stored) && Object.values(stored).some((definition) => isObject(definition) && Object.hasOwn(definition, 'labels') && Object.keys(definition).length > 1)
+  return isObject(stored) && Object.values(stored).some((definition) => isObject(definition) && has(definition, 'labels') && Object.keys(definition).length > 1)
 }
 
 /** How many of each name the rows hold. */
@@ -88,7 +88,7 @@ function byWritten<T extends { key: string; name: string }>(rows: readonly T[], 
 const inStoredOrder = (names: Iterable<string>, stored: Config): string[] => {
   const given = [...names]
 
-  return [...Object.keys(stored).filter((name) => given.includes(name)), ...given.filter((name) => !Object.hasOwn(stored, name))]
+  return [...Object.keys(stored).filter((name) => given.includes(name)), ...given.filter((name) => !has(stored, name))]
 }
 
 /**
@@ -106,7 +106,7 @@ export function written(rows: ClassRow[], stored: unknown, classLast: ReadonlyMa
     const labels = new Map([...byWritten(classes.get(name)!.labels, labelLast)].map(([label, row]) => [label, row.meaning]))
     const was = base[name]
     const wasLabels = isObject(was) && Object.keys(was).length === 1 ? (emptyStored(was.labels) ? {} : was.labels) : null
-    const kept = isObject(wasLabels) && Object.keys(wasLabels).length === labels.size && [...labels].every(([label, meaning]) => Object.hasOwn(wasLabels, label) && wasLabels[label] === meaning)
+    const kept = isObject(wasLabels) && Object.keys(wasLabels).length === labels.size && [...labels].every(([label, meaning]) => has(wasLabels, label) && wasLabels[label] === meaning)
 
     if (kept) {
       next[name] = was as Classes[string]
@@ -132,7 +132,7 @@ export function faults(rows: ClassRow[], stops: string[], route: string | null):
 
     if (name === '') {
       said.set(row.key, 'A class needs a name.')
-    } else if (Object.hasOwn(HELD, name)) {
+    } else if (has(HELD, name)) {
       said.set(row.key, `A class cannot be named ${name}: that name holds ${HELD[name]}.`)
     } else if (!soundName(name)) {
       said.set(row.key, "A class's name is small letters, digits and _, and not digits alone.")

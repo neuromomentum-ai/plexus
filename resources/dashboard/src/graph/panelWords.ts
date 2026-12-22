@@ -1,7 +1,7 @@
 /** What the node's panel says of editing the graph's shape, and the rows of its port choices: pure, so each is tested alone. */
 import type { GraphEdge } from '../types'
 import { nodeRead } from './reads'
-import { compare } from './shape'
+import { compare } from '../plain'
 
 /**
  * What the node is to the stored version, when it is not what that version has; null for a node that is. `origin` is the id

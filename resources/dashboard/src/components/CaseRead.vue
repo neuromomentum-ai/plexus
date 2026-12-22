@@ -1,23 +1,26 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { answersRead, APPROVALS } from '../cases/approvals'
+import { saidOf } from '../cases/checks'
+import { exampleForm, type OutputForm } from '../cases/examples'
 import { CASES } from '../cases/page'
-import type { CaseData } from '../types'
+import type { CaseData, CheckDetail, Field } from '../types'
+import AlsoStored from './fields/AlsoStored.vue'
+import type { StoredEntry } from './fields/values'
+import { isObject, list, without } from '../plain'
+import { headingClass, sectionClass } from '../style'
 
 /**
  * A case read-only, for one who may read the set but not change it, and for a case of a set that cannot be read here:
  * the same parts the form shows, in the same order, as text.
  */
-const props = defineProps<{ read: CaseData }>()
+const props = withDefaults(defineProps<{ read: CaseData; checks?: CheckDetail[] }>(), { checks: () => [] })
 
 const ids = useId()
 
 type Rest = Record<string, unknown>
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 const json = (value: unknown): string => JSON.stringify(value) ?? ''
 const shown = (value: unknown): string => (typeof value === 'string' ? value : json(value))
-const without = (object: Rest, keys: string[]): Rest => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)))
 
 const turns = computed(() =>
   list(props.read.turns).map((turn) => {
@@ -33,33 +36,73 @@ const turns = computed(() =>
 
 const approvals = computed(() => answersRead(props.read.approvals))
 
+/** A stored value as lines: a list of scalars one line each, a yes or no, a text as it is; anything else as stored. */
+function linesOf(value: unknown): string[] {
+  if (Array.isArray(value) && value.every((one) => typeof one !== 'object' || one === null)) {
+    return value.map((one) => linesOf(one)[0] ?? '')
+  }
+
+  return [typeof value === 'boolean' ? (value ? CASES.yes : CASES.no) : value === null || value === undefined ? '' : shown(value)]
+}
+
 const checks = computed(() =>
   list(props.read.checks).map((check) => {
     const one: Rest = isObject(check) ? check : {}
+    const use = typeof one.use === 'string' ? one.use : ''
+    const fields: Field[] = saidOf(props.checks, use)?.fields ?? []
+    const stored = Object.entries(without(one, ['use']))
+    const described = (name: string): boolean => fields.some((field) => field.key === name)
 
-    return { use: typeof one.use === 'string' ? one.use : json(check), options: Object.entries(without(one, ['use'])).map(([name, value]) => ({ name, value: shown(value) })) }
+    return {
+      use: typeof one.use === 'string' ? one.use : json(check),
+      options: stored.filter(([name]) => fields.length === 0 || described(name)).map(([name, value]) => ({ name, label: fields.find((field) => field.key === name)?.label ?? name, lines: linesOf(value) })),
+      also: (fields.length === 0 ? [] : stored.filter(([name]) => !described(name))).map(([name, value]): StoredEntry => ({ path: [name], value })),
+    }
   }),
 )
 
-function example(output: unknown): { text: string; notes: string[] } {
-  if (!isObject(output)) {
-    return { text: shown(output), notes: [] }
-  }
-
-  const rest = without(output, ['text', 'fixed', 'ended_at'])
-  const notes = [
-    ...(output.fixed === true ? [CASES.fixed] : []),
-    ...(output.ended_at !== undefined && output.ended_at !== null ? [`${CASES.ended} ${shown(output.ended_at)}`] : []),
-    ...(Object.keys(rest).length > 0 ? [json(rest)] : []),
-  ]
-
-  return { text: shown(output.text ?? ''), notes }
+interface OutputRead {
+  text: string
+  notes: string[]
+  way: string[]
+  holds: { name: string; value: string }[]
+  also: StoredEntry[]
 }
 
-const examples = computed(() => (['good', 'bad'] as const).flatMap((kind) => list(props.read[kind]).map((output, at) => ({ kind, at, ...example(output) }))))
+const stepLine = (node: string, port: string): string => (port === '' ? node : `${node}, by ${port}`)
 
-const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4'
-const headingClass = 'm-0 text-base font-semibold leading-6'
+/** A stored way as step lines: steps, or a list of texts as the names; null for any other thing. */
+function wayOf(stored: unknown): string[] | null {
+  const lines = Array.isArray(stored) ? stored.map((step) => (typeof step === 'string' ? step : isObject(step) && typeof step.node === 'string' ? stepLine(step.node, typeof step.port === 'string' ? step.port : '') : null)) : []
+
+  return Array.isArray(stored) && lines.every((line): line is string => line !== null) ? lines : null
+}
+
+function outputRead(output: OutputForm): OutputRead {
+  const way = 'stored' in output.route ? wayOf(output.route.stored) : output.route.map((step) => stepLine(step.node, step.port))
+  const lost: StoredEntry[] = 'stored' in output.route && way === null ? [{ path: ['route'], value: output.route.stored }] : []
+
+  return {
+    text: output.text,
+    notes: [...(output.fixed ? [CASES.fixed] : []), ...(output.ended_at !== '' ? [`${CASES.ended} ${output.ended_at}`] : [])],
+    way: way ?? [],
+    holds: output.holds.map(({ name, value }) => ({ name, value })),
+    also: [...Object.entries(output.also).map(([name, value]): StoredEntry => ({ path: [name], value })), ...lost],
+  }
+}
+
+const examples = computed(() =>
+  (['good', 'bad'] as const).flatMap((kind) =>
+    list(props.read[kind]).map((stored, at) => {
+      const form = exampleForm(stored)
+      const own = outputRead(form)
+      const lost: StoredEntry[] = Array.isArray(form.earlier) ? [] : [{ path: ['earlier'], value: form.earlier.stored }]
+
+      return { kind, at, ...own, also: [...own.also, ...lost], earlier: Array.isArray(form.earlier) ? form.earlier.map(outputRead) : [] }
+    }),
+  ),
+)
+
 const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overflow-wrap:anywhere]'
 </script>
 
@@ -101,13 +144,14 @@ const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overfl
     <p v-if="checks.length === 0" class="m-0 text-muted">{{ CASES.noCheck }}</p>
     <div v-for="(check, at) in checks" :key="at" :class="itemClass">
       <span class="font-semibold">{{ CASES.check(at + 1) }}: <code class="font-mono text-[13px] font-medium">{{ check.use }}</code></span>
-      <p v-if="check.options.length === 0" class="m-0 text-muted">{{ CASES.noOptions }}</p>
-      <dl v-else class="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+      <p v-if="check.options.length === 0 && check.also.length === 0" class="m-0 text-muted">{{ CASES.noOptions }}</p>
+      <dl v-if="check.options.length > 0" class="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
         <template v-for="option in check.options" :key="option.name">
-          <dt class="font-mono text-[13px] text-muted">{{ option.name }}</dt>
-          <dd class="m-0 font-mono text-[13px] [overflow-wrap:anywhere]">{{ option.value }}</dd>
+          <dt class="text-muted">{{ option.label }}</dt>
+          <dd class="m-0 flex flex-col [overflow-wrap:anywhere]"><span v-for="(line, row) in option.lines" :key="row">{{ line }}</span></dd>
         </template>
       </dl>
+      <AlsoStored v-if="check.also.length > 0" :id="`${ids}-check-${at}-also`" :label="CASES.alsoInCheck" :help="null" :entries="check.also" read-only />
     </div>
   </section>
 
@@ -118,8 +162,26 @@ const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overfl
     </div>
     <div v-for="one in examples" :key="`${one.kind}-${one.at}`" :class="itemClass">
       <span class="font-semibold">{{ CASES.example(one.kind, one.at + 1) }}</span>
-      <p class="m-0 whitespace-pre-wrap">{{ one.text }}</p>
-      <p v-for="(note, at) in one.notes" :key="at" class="m-0 text-muted">{{ note }}</p>
+      <template v-for="(part, place) in [one, ...one.earlier]" :key="place">
+        <span v-if="place > 0" class="mt-1 font-semibold">{{ CASES.earlierN(place) }}</span>
+        <p class="m-0 whitespace-pre-wrap">{{ part.text }}</p>
+        <p v-for="(note, at) in part.notes" :key="at" class="m-0 text-muted">{{ note }}</p>
+        <div v-if="part.way.length > 0" class="flex min-w-0 flex-col gap-0.5">
+          <span class="font-medium">{{ CASES.way }}</span>
+          <ol class="m-0 list-decimal pl-5"><li v-for="(step, at) in part.way" :key="at" class="font-mono text-[13px]">{{ step }}</li></ol>
+        </div>
+        <div v-if="part.holds.length > 0" class="flex min-w-0 flex-col gap-0.5">
+          <span class="font-medium">{{ CASES.holds }}</span>
+          <dl class="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+            <template v-for="(held, at) in part.holds" :key="at">
+              <dt class="font-mono text-[13px] text-muted">{{ held.name }}</dt>
+              <dd class="m-0 whitespace-pre-wrap">{{ held.value }}</dd>
+            </template>
+          </dl>
+        </div>
+        <AlsoStored v-if="part.also.length > 0" :id="`${ids}-${one.kind}-${one.at}-${place}-also`" :label="CASES.alsoExample" :help="null" :entries="part.also" read-only />
+        <span v-if="place === 0 && one.earlier.length > 0" class="mt-1 font-medium">{{ CASES.earlier }}</span>
+      </template>
     </div>
   </section>
 </template>

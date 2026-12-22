@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createApp, h, type App } from 'vue'
+import type { CaseData, CheckDetail } from '../types'
+import CaseRead from './CaseRead.vue'
+
+const REGISTRY: CheckDetail[] = [
+  {
+    name: 'contains',
+    requires: [],
+    validates: true,
+    fields: [
+      { key: 'phrases', label: 'Phrases', kind: 'list' },
+      { key: 'left_by', label: 'Node', kind: 'node' },
+      { key: 'port', label: 'Port', kind: 'port', of: 'left_by' },
+      { key: 'strict', label: 'Strict', kind: 'toggle' },
+    ],
+  },
+]
+
+let app: App | null = null
+
+afterEach(() => {
+  app?.unmount()
+  app = null
+  document.body.innerHTML = ''
+})
+
+function drawn(read: Partial<CaseData>, checks: CheckDetail[] = REGISTRY): string {
+  const root = document.createElement('div')
+  document.body.append(root)
+  app = createApp({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [], checks: [], good: [], bad: [], ...read } as CaseData, checks }) })
+  app.mount(root)
+
+  return root.textContent ?? ''
+}
+
+describe('CaseRead: a check', () => {
+  // Fails without: a check's options read by their fields' labels, a list as its lines, with no JSON.
+  it('reads the options by the labels of their fields, a list as its lines', () => {
+    const text = drawn({ checks: [{ use: 'contains', phrases: ['red', 'blue'], left_by: 'out', port: 'ok', strict: true }] })
+
+    expect(text).toContain('Phrases')
+    expect(text).toContain('red')
+    expect(text).toContain('blue')
+    expect(text).toContain('Node')
+    expect(text).toContain('Port')
+    expect(text).not.toContain('["red","blue"]')
+  })
+
+  // Fails without: a key no field describes listed under "Also stored in this check" with its value.
+  it('lists an option no field describes under Also stored in this check', () => {
+    const text = drawn({ checks: [{ use: 'contains', phrases: [], extra: { a: 1 } }] })
+
+    expect(text).toContain('Also stored in this check')
+    expect(text).toContain('extra')
+    expect(text).toContain('{"a":1}')
+  })
+})
+
+describe('CaseRead: an example', () => {
+  const example = { text: 'Done', ended_at: 'out', route: [{ node: 'a', port: 'ok' }, { node: 'b', port: '' }], topic: 'tea', also: 1, earlier: [{ text: 'First', topic: 'milk' }] }
+
+  // Fails without: the way as its steps in order, the values as names and texts, the earlier answers the same, and no JSON but under Also stored.
+  it('reads the way, the values and the earlier answers in words', () => {
+    const text = drawn({ good: [example] })
+
+    expect(text).toContain('The way the run went')
+    expect(text).toContain('a, by ok')
+    expect(text).toMatch(/b(?!, by)/)
+    expect(text).toContain('What the answer also holds')
+    expect(text).toContain('topic')
+    expect(text).toContain('tea')
+    expect(text).toContain('What the earlier turns answered')
+    expect(text).toContain('Earlier answer 1')
+    expect(text).toContain('milk')
+    expect(text).toContain('Also stored in this example')
+    expect(text).not.toContain('"node"')
+    expect(text).not.toContain('[{')
+  })
+
+  // Fails without: a route stored as texts read as the step names, with no port.
+  it('reads a route stored as texts as the step names', () => {
+    const text = drawn({ good: [{ text: 'x', route: ['a', 'b'] }] })
+
+    expect(text).toContain('The way the run went')
+    expect(text).toContain('a')
+    expect(text).not.toContain('["a","b"]')
+    expect(text).not.toContain('by')
+  })
+})

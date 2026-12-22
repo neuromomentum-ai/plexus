@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lineIconClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import { get } from '../api'
 import { SETTINGS } from '../settings/page'
@@ -76,7 +77,7 @@ async function stale(sentence: string): Promise<void> {
       {{ SETTINGS.addModel }}
     </button>
     <p v-if="alert !== null" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ alert }}</span>
     </p>
     <AddModel v-if="settings !== null" ref="dialog" :providers="settings.providers" :stamp="settings.stamp" @saved="(_words: string, model: string, provider: string) => emit('added', model, provider)" @stale="stale" />

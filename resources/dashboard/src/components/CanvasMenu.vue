@@ -3,6 +3,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import type { KeyWords } from '../graph/editWords'
 import { canvasMenu, menuName, type CanvasAction, type CloseHow, type Reader } from '../graph/menus'
 import { foundFlat, groups, NOTHING_FOUND, SEARCH_FIELD } from '../graph/palette'
+import { wrappedStep } from '../plain'
 import type { Registry } from '../types'
 import ContextMenu from './ContextMenu.vue'
 import TypeEntry from './TypeEntry.vue'
@@ -58,7 +59,7 @@ function walk(event: KeyboardEvent): void {
     event.preventDefault()
 
     if (count > 0) {
-      active.value = (active.value + (event.key === 'ArrowDown' ? 1 : count - 1)) % count
+      active.value = wrappedStep(active.value, count, event.key === 'ArrowDown')
       void nextTick(() => list.value?.querySelector(`#${CSS.escape(optionId(active.value))}`)?.scrollIntoView({ block: 'nearest' }))
     }
 

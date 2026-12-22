@@ -1,9 +1,9 @@
 import { shallowRef, type ShallowRef } from 'vue'
 import type { GraphEdge, GraphNode } from '../types'
-import { copied } from './duplicate'
 import type { Graph } from './edit'
 import type { Positions } from './shape'
 import { isId } from './shapeEdit'
+import { clone, has, isObject } from '../plain'
 
 export const CLIP_KEY = 'plexus:clipboard'
 
@@ -47,7 +47,7 @@ export function clipOf(graph: Graph, ids: readonly string[], places: Positions, 
       return {
         ...kept,
         ports: [...node.ports],
-        config: copied(node.config),
+        config: clone(node.config),
         ...(node.reads === undefined ? {} : { reads: [...node.reads] }),
         at: place === null || place === undefined ? { x: 0, y: 0 } : { x: place.x - left, y: place.y - top },
       }
@@ -58,12 +58,10 @@ export function clipOf(graph: Graph, ids: readonly string[], places: Positions, 
 
 /** A place counts only with two finite numbers, as the node's own property of `places` (an id may be `__proto__`). */
 function placeOf(places: Positions, id: string): { x: number; y: number } | null {
-  const place: { x?: unknown; y?: unknown } | undefined = Object.hasOwn(places, id) ? places[id] : undefined
+  const place: { x?: unknown; y?: unknown } | undefined = has(places, id) ? places[id] : undefined
 
   return typeof place?.x === 'number' && typeof place.y === 'number' && Number.isFinite(place.x) && Number.isFinite(place.y) ? { x: place.x, y: place.y } : null
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
 
@@ -71,7 +69,7 @@ const orNull = (value: unknown): value is boolean | null => typeof value === 'bo
 
 /** The node a value holds, built from the fields read; null for a value that is not one. */
 function nodeFrom(value: unknown): ClipNode | null {
-  if (!isRecord(value)) {
+  if (!isObject(value)) {
     return null
   }
 
@@ -81,7 +79,7 @@ function nodeFrom(value: unknown): ClipNode | null {
     return null
   }
 
-  if ((reads !== undefined && !isStrings(reads)) || !isRecord(config) || !isRecord(at)) {
+  if ((reads !== undefined && !isStrings(reads)) || !isObject(config) || !isObject(at)) {
     return null
   }
 
@@ -91,7 +89,7 @@ function nodeFrom(value: unknown): ClipNode | null {
     return null
   }
 
-  return { id, type, known, trigger, calls_model: callsModel, ports: [...ports], ...(reads === undefined ? {} : { reads: [...reads] }), config: copied(config), at: { x, y } }
+  return { id, type, known, trigger, calls_model: callsModel, ports: [...ports], ...(reads === undefined ? {} : { reads: [...reads] }), config: clone(config), at: { x, y } }
 }
 
 /**
@@ -99,13 +97,13 @@ function nodeFrom(value: unknown): ClipNode | null {
  * place that turns it into a clip, and what it answers is built from the fields read, never the value itself.
  */
 export function clipFrom(value: unknown): Clip | null {
-  if (!isRecord(value) || value.plexus !== 'nodes' || value.v !== 1 || !isRecord(value.source) || !Array.isArray(value.nodes) || !Array.isArray(value.edges)) {
+  if (!isObject(value) || value.plexus !== 'nodes' || value.v !== 1 || !isObject(value.source) || !Array.isArray(value.nodes) || !Array.isArray(value.edges)) {
     return null
   }
 
   const { flow, version } = value.source
 
-  if (!isRecord(flow) || !isRecord(version) || typeof flow.slug !== 'string' || typeof flow.name !== 'string' || !Number.isInteger(version.id) || !Number.isInteger(version.number)) {
+  if (!isObject(flow) || !isObject(version) || typeof flow.slug !== 'string' || typeof flow.name !== 'string' || !Number.isInteger(version.id) || !Number.isInteger(version.number)) {
     return null
   }
 
@@ -126,7 +124,7 @@ export function clipFrom(value: unknown): Clip | null {
   const edges: GraphEdge[] = []
 
   for (const one of value.edges) {
-    if (!isRecord(one) || typeof one.from !== 'string' || typeof one.port !== 'string' || typeof one.to !== 'string' || !ids.has(one.from) || !ids.has(one.to)) {
+    if (!isObject(one) || typeof one.from !== 'string' || typeof one.port !== 'string' || typeof one.to !== 'string' || !ids.has(one.from) || !ids.has(one.to)) {
       return null
     }
 

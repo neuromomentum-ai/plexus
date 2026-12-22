@@ -1,4 +1,6 @@
 import type { MadeFlow } from '../types'
+import { isSessionEnded, messageOf } from '../api'
+import { sentence } from '../plain'
 
 /** What the dialog does with an answer: where to go, what to say under each field, and what to say in its status region. */
 export interface Outcome {
@@ -40,11 +42,6 @@ export function slugOf(name: string): string {
     .replace(/-+$/, '')
 }
 
-const sentence = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
-
-const messageOf = (body: unknown): string | null =>
-  typeof body === 'object' && body !== null ? sentence((body as { message?: unknown }).message) : null
-
 function made(body: unknown): { slug: string; number: number } | null {
   const found = body as Partial<MadeFlow> | null
 
@@ -82,7 +79,7 @@ export function outcomeOf(status: number, body: unknown): Outcome {
     return { go: null, fields, status: 'You may not make a flow.' }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { go: null, fields, status: 'Your session has ended: reload the page to make a flow.' }
   }
 

@@ -1,8 +1,10 @@
 import type { AskWords } from './components/AskFirst.vue'
-import { count, date } from './format'
+import { count, date, plural } from './format'
 import { LATE_MS } from './schedules/page'
 import { problemLines, SESSION_ENDED } from './triggerWrite'
 import type { FlowListener, KeptFiring, ListenerCondition } from './types'
+import { isObject } from './plain'
+import { isSessionEnded, messageOf } from './api'
 
 /** The words of a record's or an event's trigger on the flow's page: pure functions of what the flow's answer holds. */
 
@@ -33,7 +35,7 @@ function windowOf(listener: FlowListener): { one: string; within: string } | nul
     return null
   }
 
-  return { one: listener.kind === 'record' ? 'one record' : 'one subject', within: `within ${coalesce.seconds} ${coalesce.seconds === 1 ? 'second' : 'seconds'}` }
+  return { one: listener.kind === 'record' ? 'one record' : 'one subject', within: `within ${plural(coalesce.seconds, 'second')}` }
 }
 
 /** `the events of one record within 30 seconds`, with `met` after the record; null for a trigger that gathers nothing. */
@@ -157,7 +159,7 @@ export function modeWords(listener: FlowListener, queue: string | null = null): 
     return { before: `${starts}Nothing has happened yet that it would have started${since === '' ? '' : `, since ${since}`}.`, strong: null, after: '' }
   }
 
-  return { before: `${starts}It records what it would have started: ${atMost(listener)}`, strong: count(listener.watched, 'run', 'runs'), after: since === '' ? '.' : ` since ${since}.` }
+  return { before: `${starts}It records what it would have started: ${atMost(listener)}`, strong: count(listener.watched, 'run'), after: since === '' ? '.' : ` since ${since}.` }
 }
 
 /** How many runs wait for their window to end, while the trigger is on; null where none does. */
@@ -241,9 +243,9 @@ export function askWords(listener: FlowListener, queue: string | null = null, no
       after += ' While it watched, nothing happened that it would have started.'
     } else {
       const elapsed = now.getTime() - Date.parse(listener.watched_since ?? '')
-      const days = elapsed < DAY_MS ? 'less than a day' : count(Math.round(elapsed / DAY_MS), 'day', 'days')
+      const days = elapsed < DAY_MS ? 'less than a day' : count(Math.round(elapsed / DAY_MS), 'day')
 
-      after += ` While it watched, it would have started ${atMost(listener)}${count(listener.watched, 'run', 'runs')}${Number.isNaN(elapsed) ? '' : ` in ${days}`}.`
+      after += ` While it watched, it would have started ${atMost(listener)}${count(listener.watched, 'run')}${Number.isNaN(elapsed) ? '' : ` in ${days}`}.`
     }
   }
 
@@ -297,8 +299,6 @@ const SAID: Record<Mode, string> = { on: 'The trigger is on.', off: 'The trigger
 
 export const saidOf = (mode: Mode): string => SAID[mode]
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /** What an answer of `PUT flows/{slug}/trigger` means: done, or stale (the box is read again), or the sentence to say. */
 export function writeOutcome(status: number, body: unknown): { done: boolean; stale: boolean; alert: string | null } {
   const refused = (alert: string, stale = false) => ({ done: false, stale, alert })
@@ -312,7 +312,7 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
   }
 
   if (status === 422) {
-    const message = isObject(body) && typeof body.message === 'string' && body.message !== '' ? body.message : null
+    const message = messageOf(body)
     const problems = isObject(body) ? problemLines(body.problems) : []
     const application = isObject(body) && isObject(body.problems) ? problemLines(body.problems.application) : []
 
@@ -327,5 +327,5 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
     return refused('You may not set this trigger.')
   }
 
-  return status === 401 || status === 419 ? refused(SESSION_ENDED) : refused(FAILED)
+  return isSessionEnded(status) ? refused(SESSION_ENDED) : refused(FAILED)
 }

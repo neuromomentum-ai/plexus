@@ -1,4 +1,5 @@
 import type { DocumentsAgainst } from '../types'
+import { isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dashboard says of a version's documents against what their source gives now, and of the press that drafts
@@ -130,7 +131,7 @@ export function draftedWords(number: number, from: number, sources: number, libr
 
 /** What a refused press says where it was pressed: an ended session in the page's own words, else the server's sentence. */
 export function draftRefusal(status: number, body: unknown): string {
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return 'Your session has ended: reload the page to draft with the current documents.'
   }
 
@@ -138,9 +139,9 @@ export function draftRefusal(status: number, body: unknown): string {
     return 'You may not draft a version.'
   }
 
-  const message = (body as { message?: unknown } | null)?.message
+  const message = messageOf(body)
 
-  return typeof message === 'string' && message !== '' && status !== 0 && status < 500 ? message : 'No draft could be made.'
+  return message !== null && status !== 0 && status < 500 ? message : 'No draft could be made.'
 }
 
 /**

@@ -7,6 +7,8 @@ import { date } from '../format'
 import { useResource } from '../resource'
 import { changeSubject, changeWords, historyFooter, savesOf, SETTINGS } from '../settings/page'
 import type { PlexusSettingChanges } from '../types'
+import { pageTo } from '../navigation'
+import { cellClass } from '../style'
 
 /**
  * The changes of the application's settings, at `/settings/changes`: every save, newest first, fifty changes to a
@@ -26,10 +28,8 @@ const { data, state } = useResource<PlexusSettingChanges>(() => `settings/change
 const saves = computed(() =>
   savesOf(data.value?.data ?? []).map((changes) => ({ first: changes[0]!, rows: changes.map((change) => ({ ...changeSubject(change.subject), ...changeWords(change) })) })),
 )
-const pageTo = (number: number) => ({ name: 'settings-history', query: number > 1 ? { page: String(number) } : {} })
 const footer = computed(() => historyFooter(data.value !== null && data.value.next_page !== null))
 
-const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
 </script>
 
 <template>
@@ -77,8 +77,8 @@ const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:
       </ol>
 
       <nav v-if="data && (page > 1 || data.next_page !== null)" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RouterLink v-if="page > 1" :to="pageTo(page - 1)" class="text-ink underline">{{ SETTINGS.newer }}</RouterLink>
-        <RouterLink v-if="data.next_page !== null" :to="pageTo(data.next_page)" class="text-ink underline">{{ SETTINGS.older }}</RouterLink>
+        <RouterLink v-if="page > 1" :to="pageTo('settings-history', undefined, page - 1)" class="text-ink underline">{{ SETTINGS.newer }}</RouterLink>
+        <RouterLink v-if="data.next_page !== null" :to="pageTo('settings-history', undefined, data.next_page)" class="text-ink underline">{{ SETTINGS.older }}</RouterLink>
       </nav>
       <p class="m-0 text-muted">{{ footer }}</p>
     </PageState>

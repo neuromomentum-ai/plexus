@@ -1,5 +1,6 @@
 import type { GraphEdge, GraphNode } from '../types'
 import { BUILT_IN_TYPES } from './builtIn'
+import { compare } from '../plain'
 
 export type { GraphEdge, GraphNode }
 
@@ -139,9 +140,4 @@ const WORDS = new Map(BUILT_IN_TYPES.map((row) => [row.type, row.words]))
 
 export function typeWords(type: string): string {
   return WORDS.get(type) ?? type
-}
-
-/** By code unit, never by locale, so the order is the same in every browser. */
-export function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0
 }

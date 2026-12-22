@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode } from '../types'
+import { clone } from '../plain'
 import type { Graph } from './edit'
 import { rereadNode, type FormOf } from './readers'
 
@@ -24,12 +25,6 @@ export function freeId(taken: ReadonlySet<string>, id: string): string {
     }
   }
 }
-
-/**
- * A deep copy of a node's settings, which are JSON. Not structuredClone: the page holds the graph in a deep ref, and a
- * reactive proxy, at the top or nested in a list a field spread, cannot be cloned.
- */
-export const copied = (config: Record<string, unknown>): Record<string, unknown> => JSON.parse(JSON.stringify(config)) as Record<string, unknown>
 
 /**
  * The copies of nodes, in order, each non-trigger node under `freeId` of every id taken so far, so no two copies clash. Only
@@ -61,7 +56,7 @@ export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[]
     used.add(copy)
     copies.set(found.id, copy)
     pairs.push([found.id, copy])
-    made.push({ ...kept, id: copy, ports: [...found.ports], config: copied(found.config), ...(found.reads === undefined ? {} : { reads: [...found.reads] }) })
+    made.push({ ...kept, id: copy, ports: [...found.ports], config: clone(found.config), ...(found.reads === undefined ? {} : { reads: [...found.reads] }) })
   }
 
   const reread = made.map((copy) => rereadNode(copy, copies, formOf).node)

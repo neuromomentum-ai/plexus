@@ -1,6 +1,7 @@
 import { FROM_LIBRARY, GONE_FROM_LIBRARY, stringValues } from './knowledge/words'
 import { CANNOT_BE_USED, NOT_IN_LIBRARY } from './skills/words'
 import type { Field, GraphEdge, GraphNode, HeldBase, Registry } from './types'
+import { compare, isObject } from './plain'
 
 export interface Option {
   value: string
@@ -150,11 +151,11 @@ function namesOf(source: string, context: OptionContext): string[] {
     case 'classes': {
       const classes = context.config?.classes
 
-      return typeof classes === 'object' && classes !== null && !Array.isArray(classes) ? Object.keys(classes) : []
+      return isObject(classes) ? Object.keys(classes) : []
     }
     case 'skills':
       // The library's and the version's own, each once, sorted as the registry sorts them.
-      return [...new Set([...(registry?.skills.map((skill) => skill.name) ?? []), ...context.skills])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      return [...new Set([...(registry?.skills.map((skill) => skill.name) ?? []), ...context.skills])].sort(compare)
     default:
       return []
   }

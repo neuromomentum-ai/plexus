@@ -8,6 +8,7 @@ import { keepsFocus } from '../rows'
 import { rowMissedWords, rowNextWords, type Row } from '../schedules/page'
 import { TIME } from '../schedules/write'
 import { switchWords } from '../triggerWrite'
+import { codeClass, lineIconLowClass, listCellClass } from '../style'
 
 // `labels`: what each flow is called, by its slug. `plays`: whether the queue lets the times run, as rowsOf takes it.
 // `said`: whether the sign above says that it does not. `notes`: what the last save said of a time, by `{slug}/{name}`.
@@ -80,10 +81,8 @@ function focusTime(slug: string, name: string): boolean {
 defineExpose({ focusTime, focusList: () => focusOne([box.value]), holdsFocus: () => document.activeElement === box.value })
 
 const head = 'px-2 py-[7px] font-semibold'
-const cell = 'px-2 py-2.5'
 const pillClass = 'rounded-full border px-2 text-[13px] font-medium'
 // What is typed is shown sign by sign: the code face joins some pairs.
-const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
 const nameClass = `${codeClass} font-medium`
 const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-surface font-medium text-ink'
 </script>
@@ -109,24 +108,24 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
         </thead>
         <tbody>
           <tr v-for="{ id, key, flow, called, entry, menu: menuName, page, state, warnings, next, last, actions } in items" :key="key" :data-time="id" class="border-t border-line align-top">
-            <td :class="cell" class="min-w-32 @min-[1100px]/times:min-w-36 pl-[18px]"><RouterLink :to="page" class="font-semibold text-ink underline [overflow-wrap:anywhere]">{{ called }}</RouterLink></td>
-            <td :class="cell" class="w-[146px] min-w-32 @min-[1100px]/times:w-[200px]">
+            <td :class="listCellClass" class="min-w-32 @min-[1100px]/times:min-w-36 pl-[18px]"><RouterLink :to="page" class="font-semibold text-ink underline [overflow-wrap:anywhere]">{{ called }}</RouterLink></td>
+            <td :class="listCellClass" class="w-[146px] min-w-32 @min-[1100px]/times:w-[200px]">
               <span class="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
                 <span :class="nameClass" class="min-w-0 [overflow-wrap:anywhere]">{{ entry.name }}</span>
                 <span :class="[pillClass, state.pill]">{{ state.word }}</span>
               </span>
             </td>
-            <td :class="cell" class="min-w-52 @min-[1100px]/times:min-w-[252px]">
+            <td :class="listCellClass" class="min-w-52 @min-[1100px]/times:min-w-[252px]">
               <span class="font-semibold [overflow-wrap:anywhere]" :class="entry.words === null ? codeClass : ''">{{ entry.words ?? entry.cron }}</span>
               <span class="block text-muted [overflow-wrap:anywhere]">{{ entry.timezone }}<template v-if="entry.words !== null"><span class="whitespace-nowrap">{{ ' ' }}<span class="mx-1">·</span></span> <span :class="codeClass" class="inline-block max-w-full">{{ entry.cron }}</span></template></span>
               <span v-for="warning in warnings" :key="warning" class="mt-1 flex max-w-[60ch] items-start gap-[5px] text-[13px] text-warn-ink">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" :class="lineIconLowClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ warning }}</span>
               </span>
               <span v-if="flow.asleep !== null" class="mt-1 block max-w-[60ch] text-[13px] text-muted">{{ flow.asleep }}</span>
             </td>
-            <td :class="cell" class="min-w-[156px]"><span :class="[next.ink, next.whole ? 'whitespace-nowrap' : '']">{{ next.words }}</span></td>
-            <td :class="cell" class="w-[178px] min-w-40 @min-[1100px]/times:w-auto @min-[1100px]/times:min-w-44">
+            <td :class="listCellClass" class="min-w-[156px]"><span :class="[next.ink, next.whole ? 'whitespace-nowrap' : '']">{{ next.words }}</span></td>
+            <td :class="listCellClass" class="w-[178px] min-w-40 @min-[1100px]/times:w-auto @min-[1100px]/times:min-w-44">
               <span v-if="last !== null" class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <LastRun :run="last" />
               </span>
@@ -165,7 +164,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
         </div>
         <div class="[overflow-wrap:anywhere]"><span class="font-semibold" :class="entry.words === null ? [codeClass, 'mr-1'] : ''">{{ entry.words ?? entry.cron }}</span>{{ ' ' }}<span class="text-muted">{{ entry.timezone }}<template v-if="entry.words !== null"><span class="whitespace-nowrap">{{ ' ' }}<span class="mx-1">·</span></span> <span :class="codeClass" class="inline-block max-w-full">{{ entry.cron }}</span></template></span></div>
         <span v-for="warning in warnings" :key="warning" class="flex items-start gap-[5px] text-[13px] text-warn-ink">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" :class="lineIconLowClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ warning }}</span>
         </span>
         <span v-if="flow.asleep !== null" class="text-[13px] text-muted">{{ flow.asleep }}</span>

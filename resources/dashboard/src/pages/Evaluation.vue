@@ -27,6 +27,7 @@ import { casesWords, judgeHeading, judgeSentence, keepPlay, markAlt, markWords }
 import { usePoll } from '../poll'
 import { useResource } from '../resource'
 import type { CaseSummary, EvaluationDetail, PlayDetail } from '../types'
+import { subheadClass } from '../style'
 
 const props = defineProps<{ id: string; result?: string }>()
 
@@ -436,7 +437,7 @@ const played = computed(() => {
     return ''
   }
 
-  return `${count(one.cases.length, 'case', 'cases')}, ${count(one.results, 'play', 'plays')}`
+  return `${count(one.cases.length, 'case')}, ${count(one.results, 'play')}`
 })
 
 const words = computed(() =>
@@ -513,7 +514,6 @@ const noPlay = computed(() =>
 // On a wide screen the panel stays in view beside a long table, and scrolls on its own when it is the taller.
 const panel = 'flex min-w-0 flex-[1_1_400px] flex-col gap-3.5 rounded-xl border-2 border-accent bg-surface px-[18px] pb-[18px] pt-3.5 @min-[1040px]/cases:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto'
 const section = 'flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5'
-const subhead = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 font-medium text-ink no-underline'
 </script>
 
@@ -584,7 +584,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
               <p v-if="words.compared.better.length === 0 && words.compared.worse.length === 0" class="m-0 text-muted">No case moved.</p>
               <div v-for="list in [{ name: 'Better', lines: words.compared.better }, { name: 'Worse', lines: words.compared.worse }]" :key="list.name">
                 <template v-if="list.lines.length > 0">
-                  <h3 :class="subhead">{{ list.name }}</h3>
+                  <h3 :class="subheadClass">{{ list.name }}</h3>
                   <ul class="m-0 list-none p-0">
                     <li v-for="line in list.lines" :key="line.id">
                       <span class="font-mono text-[13px]">{{ line.id }}</span>: {{ line.before }} → {{ line.after }}
@@ -647,7 +647,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
           <table class="w-full border-collapse">
             <caption class="px-[18px] pb-1 pt-3.5 text-left">
               <span class="block text-base font-semibold leading-6">
-                {{ missed.length === 0 ? 'No case was missed.' : `${count(missed.length, 'case', 'cases')} missed at least once` }}
+                {{ missed.length === 0 ? 'No case was missed.' : `${count(missed.length, 'case')} missed at least once` }}
               </span>
               <span v-if="legend.length > 0" class="flex flex-wrap gap-x-[18px] gap-y-1 pt-1 text-[13px] font-normal text-muted">
                 <span v-for="entry in legend" :key="entry.alt" class="inline-flex items-center gap-1.5">
@@ -726,7 +726,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
               </div>
 
               <div class="flex flex-col gap-1">
-                <h3 :class="subhead">The case's turns</h3>
+                <h3 :class="subheadClass">The case's turns</h3>
                 <p v-if="play.cases_current === false" class="m-0 text-warn-ink">
                   The case set has changed since this was played: these are the case's turns as they are now.
                 </p>
@@ -748,7 +748,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
 
               <div class="flex flex-col gap-1.5">
                 <div class="flex flex-col gap-0.5">
-                  <h3 :class="subhead">The reply</h3>
+                  <h3 :class="subheadClass">The reply</h3>
                   <p v-if="holds(reply) && replyHeading(play.fixed, play.called_model)" class="m-0 text-[13px] text-muted">{{ replyHeading(play.fixed, play.called_model) }}</p>
                 </div>
                 <ReplyText v-if="reply.text !== null" :text="reply.text" paragraph-class="m-0 whitespace-pre-wrap break-words" />
@@ -758,12 +758,12 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
               </div>
 
               <div v-if="play.mark === PLAY_MARK.check && text(play.why)" class="flex flex-col gap-1">
-                <h3 :class="subhead">What a check found</h3>
+                <h3 :class="subheadClass">What a check found</h3>
                 <p class="m-0 whitespace-pre-wrap break-words">{{ play.why }}</p>
               </div>
 
               <div v-if="play.mark === PLAY_MARK.error && text(play.why)" class="flex flex-col gap-1">
-                <h3 :class="subhead">What went wrong</h3>
+                <h3 :class="subheadClass">What went wrong</h3>
                 <p class="m-0 whitespace-pre-wrap break-words">{{ play.why }}</p>
               </div>
 

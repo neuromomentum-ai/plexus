@@ -1,5 +1,7 @@
 import type { FlowTrigger } from '../types'
 import { put } from '../runInputForm'
+import { isObject, sentences } from '../plain'
+import { isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dashboard says while one who may set a flow's times writes them: the words of the form of a time, the list the
@@ -84,16 +86,6 @@ const FAILED = 'The time could not be saved.'
 /** What a refusal by the host's own check says before its sentences, when the server's answer names no message. */
 export const APPLICATION = 'The application refused these times.'
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
-
-const messageOf = (body: unknown): string | null => {
-  const message = isObject(body) ? body.message : null
-
-  return typeof message === 'string' && message !== '' ? message : null
-}
-
 /**
  * What an answer of a save means for the entry at `place` of the list sent: a 422's sentences of that place under their
  * fields, the place taken off, those of the input's fields by their paths, every other in the alert as it stands (the
@@ -157,7 +149,7 @@ export function saveOutcome(status: number, body: unknown, place: number): SaveO
     return refused(TIME.notAllowed)
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return refused(SESSION_ENDED)
   }
 

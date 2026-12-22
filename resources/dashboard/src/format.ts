@@ -101,7 +101,7 @@ export function timeLeft(iso: string | null, now: number): string | null {
     return null
   }
 
-  const unit = (size: number, name: string) => `${Math.floor(left / size)} ${name}${Math.floor(left / size) === 1 ? '' : 's'}`
+  const unit = (size: number, name: string) => plural(Math.floor(left / size), name)
 
   if (left >= 86_400_000) {
     return unit(86_400_000, 'day')
@@ -132,7 +132,7 @@ export function rate(r: number): string {
 
 /** A size in whole KiB, rounded up, so a text is never said to be nothing; none at all is 0 KiB. */
 export function size(bytes: number): string {
-  return `${Math.ceil(bytes / 1024).toLocaleString('en-US')} KiB`
+  return `${figure(Math.ceil(bytes / 1024))} KiB`
 }
 
 /** A group's threshold, as the rate it needs: rounded, since it is a setting and not a measure. */
@@ -140,13 +140,23 @@ export function needs(threshold: number): string {
   return `${Math.round(threshold * 100)}%`
 }
 
-export function count(n: number, one: string, many: string): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+/** A number with a comma between thousands. */
+export const figure = (n: number): string => n.toLocaleString('en-US')
+
+/** The number as it is and its noun: `1 run`, `2 runs`; `many` where an s does not make it. */
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
+/** As `plural`, the number with a comma between thousands. */
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${figure(n)} ${n === 1 ? one : many}`
 }
+
+/** Whole cents as an amount with two decimals: 1234 is `12.34`. */
+export const centsText = (cents: number): string => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`
 
 /** The flow card's sign: how many runs a schedule, a webhook, a record or an event asked for did not end well since the window's first day. */
 export function unattendedWords(n: number, since: string): string {
-  return `Since ${day(since)}, ${count(n, 'run', 'runs')} asked for by a schedule, a webhook, a record or an event did not end well.`
+  return `Since ${day(since)}, ${count(n, 'run')} asked for by a schedule, a webhook, a record or an event did not end well.`
 }
 
 /** The number of a price, for a column headed USD: the unit is said once, in the heading. */
@@ -224,7 +234,7 @@ export function runsSentence(total: number, rows: number, page: number, pages: n
     return 'No runs match.'
   }
 
-  return rows > 0 ? null : `There is no page ${page}: these runs fill ${pages} ${pages === 1 ? 'page' : 'pages'}.`
+  return rows > 0 ? null : `There is no page ${page}: these runs fill ${plural(pages, 'page')}.`
 }
 
 /**

@@ -13,7 +13,7 @@ const id = useId()
   <div class="flex flex-col gap-1">
     <p class="m-0 font-semibold text-warn-ink">This application cannot run this version: it is shown as stored.</p>
     <details v-if="problems.length > 0" class="text-muted">
-      <summary :id="`${id}-summary`" class="cursor-pointer">{{ count(problems.length, 'problem', 'problems') }}</summary>
+      <summary :id="`${id}-summary`" class="cursor-pointer">{{ count(problems.length, 'problem') }}</summary>
       <!-- Bounded, so a long list never pushes the canvas's drawing off the screen: it scrolls, and a keyboard reaches it. -->
       <ul :aria-labelledby="`${id}-summary`" tabindex="0" class="m-0 mt-1 max-h-40 list-disc overflow-y-auto pl-5">
         <li v-for="(problem, index) in problems" :key="index" class="max-w-[80ch]">{{ pageWords(problem) }}</li>

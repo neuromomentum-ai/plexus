@@ -10,6 +10,7 @@ import { focusOne, useRowMenu } from '../rowMenu'
 import { keepsFocus } from '../rows'
 import { actionsOf, dayWords, listensWords, menuName, openLabel, TRIGGERS, underWords } from '../triggers/page'
 import type { FlowListener, TriggersFlow } from '../types'
+import { listCellClass } from '../style'
 
 // `queue`: the read's sentence of why this host cannot start a run; while it stands no button is filled.
 const props = defineProps<{ flows: TriggersFlow[]; may: boolean; queue: string | null; busy?: boolean }>()
@@ -64,7 +65,6 @@ const focusFlow = (slug: string, how?: FocusOptions): boolean => focusOne(rowsOf
 defineExpose({ focusTrigger, focusFlow, focusList: (how?: FocusOptions) => focusOne([box.value], how), holdsFocus: () => document.activeElement === box.value, isOpen: computed(() => menuRow.value !== null) })
 
 const head = 'whitespace-nowrap px-2 py-[7px] font-semibold'
-const cell = 'px-2 py-2.5'
 // What is typed is shown sign by sign: the code face joins some pairs.
 const sourceClass = 'font-mono text-[13px] font-semibold [font-variant-ligatures:none]'
 const smallClass = 'block text-[13px] leading-[18px]'
@@ -92,28 +92,28 @@ const buttonClass = (filled: boolean): string => (filled ? 'primary-action justi
         </thead>
         <tbody>
           <tr v-for="{ key, name, page, mode, listens, facts, note, fixed, under, last, day, menu: menuLabel, actions } in items" :key="key" :data-trigger="key" class="border-t border-line align-top">
-            <td :class="cell" class="min-w-[154px] pl-[18px]"><RouterLink :to="page" class="font-semibold text-ink underline [overflow-wrap:anywhere]">{{ name }}</RouterLink></td>
-            <td :class="cell" class="w-[27%] min-w-[216px] [overflow-wrap:anywhere]">
+            <td :class="listCellClass" class="min-w-[154px] pl-[18px]"><RouterLink :to="page" class="font-semibold text-ink underline [overflow-wrap:anywhere]">{{ name }}</RouterLink></td>
+            <td :class="listCellClass" class="w-[27%] min-w-[216px] [overflow-wrap:anywhere]">
               <span class="text-muted">{{ listens.kind }}</span>{{ ' ' }}<code :class="sourceClass">{{ listens.source }}</code>{{ listens.events }}
               <span v-if="facts.length > 0" class="block text-muted"><template v-for="(fact, i) in facts" :key="i"><template v-if="i > 0">{{ ' ' }}<span class="mx-0.5">·</span>{{ ' ' }}</template>{{ fact }}</template></span>
               <WarningLine v-if="note !== null" :parts="note" small class="mt-1" />
               <RouterLink v-if="fixed" :to="page" :aria-label="openLabel(name)" :class="openClass">{{ TRIGGERS.open }}</RouterLink>
             </td>
-            <td :class="cell" class="w-[18%] min-w-[166px]">
+            <td :class="listCellClass" class="w-[18%] min-w-[166px]">
               <ModePill :mode="mode" />
               <template v-if="under !== null">
                 <span :class="[smallClass, mode === 'on' ? 'text-muted' : '']" class="mt-1">{{ under.before }}<b v-if="under.strong !== null" class="font-semibold">{{ under.strong }}</b>{{ under.words }}</span>
                 <span v-if="under.since !== null" :class="smallClass" class="text-muted">{{ under.since }}</span>
               </template>
             </td>
-            <td :class="cell" class="min-w-[166px] @min-[1200px]/triggers:min-w-[200px]">
+            <td :class="listCellClass" class="min-w-[166px] @min-[1200px]/triggers:min-w-[200px]">
               <!-- The run and its status, and the rest of it under them however wide the column is. -->
               <span v-if="last !== null" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 [&>:nth-child(n+3)]:basis-full">
                 <LastRun :run="last" snug utc />
               </span>
               <span v-else class="text-muted">{{ TRIGGERS.noRun }}</span>
             </td>
-            <td :class="cell" class="min-w-[136px]">
+            <td :class="listCellClass" class="min-w-[136px]">
               <template v-for="(part, i) in day" :key="i"><template v-if="i > 0">, </template><span class="whitespace-nowrap">{{ part }}</span></template>
               <span v-if="day.length === 0" class="text-muted">{{ TRIGGERS.none }}</span>
             </td>

@@ -1,5 +1,6 @@
 import dagre from '@dagrejs/dagre'
-import { cardSize, compare, drawable, type GraphEdge, type GraphNode, type Positions } from './shape'
+import { cardSize, drawable, type GraphEdge, type GraphNode, type Positions } from './shape'
+import { compare, has } from '../plain'
 
 /** Between two ranks, left to right. */
 const RANK_GAP = 80
@@ -17,7 +18,7 @@ interface Rect {
 
 /** A position counts only with two finite numbers; anything else is a node nobody placed. */
 function placedAt(positions: Readonly<Record<string, unknown>>, id: string): { x: number; y: number } | null {
-  const value = Object.hasOwn(positions, id) ? positions[id] : undefined
+  const value = has(positions, id) ? positions[id] : undefined
 
   if (typeof value !== 'object' || value === null) {
     return null

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed, onMounted, ref } from 'vue'
 import { kindOf, read, type Compared, type Kind } from '../../values/cases'
 import { borderOf, errorClass } from './style'
+import { invalidOnce } from './faults'
 
 /**
  * One value a case or a condition compares with, in its kind: a text box, a box that takes a number, a choice of "Yes"
@@ -48,14 +50,9 @@ const bad = computed(() => held.value === undefined)
 const sentence = computed(() => (!bad.value ? null : { string: 'Type the text to compare with.', number: 'This is not a number.', boolean: 'Choose yes or no.', null: null }[kind.value]))
 const showsKind = computed(() => props.fixed === null || kind.value !== props.fixed)
 
-let reported = false
+const say = invalidOnce((invalid) => emit('invalid', invalid))
 
-function report(): void {
-  if (bad.value !== reported) {
-    reported = bad.value
-    emit('invalid', bad.value)
-  }
-}
+const report = (): void => say(bad.value)
 
 /** What the control holds is given, a value as `update`, none as `none`. */
 function changed(): void {
@@ -142,7 +139,7 @@ const boxClass = 'h-8 min-w-0 rounded-lg border bg-surface px-2 text-ink'
       />
     </div>
     <p v-if="sentence !== null" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ sentence }}</span>
     </p>
   </div>

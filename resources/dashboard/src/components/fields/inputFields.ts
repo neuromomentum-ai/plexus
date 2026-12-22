@@ -1,3 +1,4 @@
+import { isObject } from '../../plain'
 /**
  * The fields a trigger's `input` setting names, as rows, and back. A key that is false or empty is not written, so two
  * lists that say the same are the same bytes. A group with `list` is a list of groups; neither holds a group.
@@ -41,10 +42,6 @@ export const TYPE_WORDS: Record<string, string> = {
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 const isType = (value: unknown): value is InputType => typeof value === 'string' && (TYPES as readonly string[]).includes(value)
 const isFlag = (value: unknown): boolean => value === undefined || typeof value === 'boolean'

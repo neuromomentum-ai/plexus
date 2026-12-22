@@ -9,6 +9,7 @@ import { componentLine, documentLine, formStatus, mapLine, marked, pair, removed
 import ChangedValues from './ChangedValues.vue'
 import GraphMap from './GraphMap.vue'
 import PageState from './PageState.vue'
+import { subheadClass } from '../style'
 
 /** `scrolls`: the panel scrolls on its own (on a wide screen), so it is a tab stop a keyboard can scroll it by. */
 const props = defineProps<{ slug: string; versions: VersionSummary[]; scrolls: boolean }>()
@@ -126,7 +127,6 @@ function openCanvas(number: number): void {
 
 const ids = useId()
 
-const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 const control = 'h-8 rounded-lg border border-line-strong bg-surface px-2 text-ink'
 const list = 'm-0 flex list-none flex-col gap-1 p-0'
 </script>
@@ -166,7 +166,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
         </div>
 
         <div v-if="comparison.nodes.changed.length > 0" class="flex flex-col gap-2">
-          <h3 :class="label">Nodes changed</h3>
+          <h3 :class="subheadClass">Nodes changed</h3>
           <div v-for="node in comparison.nodes.changed" :key="node.id" class="overflow-hidden rounded-[10px] border border-line">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-ground px-3.5 py-2.5">
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 18 18" class="flex-none"><circle cx="9" cy="9" r="6" class="fill-accent" /></svg>
@@ -186,7 +186,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
         </div>
 
         <div v-if="comparison.nodes.added.length > 0" class="flex flex-col gap-1.5">
-          <h3 :class="label">Nodes added</h3>
+          <h3 :class="subheadClass">Nodes added</h3>
           <ul role="list" :class="list">
             <li v-for="node in comparison.nodes.added" :key="node.id" class="flex flex-wrap items-baseline gap-x-2">
               <span class="break-all font-mono text-[13px] font-medium">{{ node.id }}</span>
@@ -196,7 +196,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
         </div>
 
         <div v-if="comparison.nodes.removed.length > 0" class="flex flex-col gap-1.5">
-          <h3 :class="label">Nodes removed</h3>
+          <h3 :class="subheadClass">Nodes removed</h3>
           <ul role="list" :class="list">
             <li v-for="node in comparison.nodes.removed" :key="node.id" class="flex flex-wrap items-baseline gap-x-2">
               <span class="break-all font-mono text-[13px] font-medium">{{ node.id }}</span>
@@ -207,7 +207,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
 
         <template v-for="side in (['added', 'removed'] as const)" :key="side">
           <div v-if="comparison.edges[side].length > 0" class="flex flex-col gap-1.5">
-            <h3 :class="label">{{ side === 'added' ? 'Connections added' : 'Connections removed' }}</h3>
+            <h3 :class="subheadClass">{{ side === 'added' ? 'Connections added' : 'Connections removed' }}</h3>
             <ul role="list" :class="list">
               <li v-for="(edge, i) in comparison.edges[side]" :key="i" class="break-words">
                 <span class="break-all font-mono text-[13px]">{{ edge.from }}</span>:
@@ -219,7 +219,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
         </template>
 
         <div v-if="documents.length > 0" class="flex flex-col gap-1.5">
-          <h3 :class="label">Documents</h3>
+          <h3 :class="subheadClass">Documents</h3>
           <ul role="list" :class="list">
             <li v-for="(one, i) in documents" :key="i" class="break-words">{{ documentLine(one.entry, one.how) }}</li>
           </ul>
@@ -227,7 +227,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
 
         <!-- Each skill whose held copy differs, a line each; a changed text is shown as a changed prompt is, both sides. -->
         <div v-if="skillChanges.length > 0" class="flex flex-col gap-1.5">
-          <h3 :id="`${ids}-skills`" :class="label">Skills</h3>
+          <h3 :id="`${ids}-skills`" :class="subheadClass">Skills</h3>
           <ul role="list" :aria-labelledby="`${ids}-skills`" class="m-0 flex list-none flex-col gap-2 p-0">
             <li v-for="skill in skillChanges" :key="skill.name" class="flex min-w-0 flex-col gap-2">
               <p class="m-0 break-words">{{ skillLine(skill) }}</p>
@@ -244,7 +244,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
         </div>
 
         <div v-if="comparison.components.length > 0" class="flex flex-col gap-1.5">
-          <h3 :class="label">Components of this application</h3>
+          <h3 :class="subheadClass">Components of this application</h3>
           <ul role="list" :class="list">
             <li v-for="component in comparison.components" :key="component.name" class="break-words">
               {{ componentLine(component, comparison.from.number, comparison.to.number) }}
@@ -253,7 +253,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
         </div>
 
         <div v-if="onTheMap" class="flex flex-col gap-2">
-          <h3 :class="label">Where it sits in the flow</h3>
+          <h3 :class="subheadClass">Where it sits in the flow</h3>
           <GraphMap :key="comparison.to.id" :version-id="comparison.to.id" :lit="lit" :chosen="[]" @select="openCanvas(comparison.to.number)" />
           <p class="m-0 text-muted">Marked: the nodes that changed or were added, and the connections added.</p>
           <p class="m-0 text-muted">{{ mapLine(comparison.to.number) }}</p>

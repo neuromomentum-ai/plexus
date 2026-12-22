@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { sameConfig } from '../../graph/edit'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
@@ -7,7 +7,10 @@ import { useFaults } from './faults'
 import FieldOf from './FieldOf.vue'
 import StoredOnly from './StoredOnly.vue'
 import { labelClass, noteClass, wideButtonClass } from './style'
-import { drawsStored, EMPTY_LIST, groupFrom, has, INNER_KINDS, itemsFrom, nestedId, readWords, rowId, withField } from './values'
+import { drawsStored, EMPTY_LIST, groupFrom, INNER_KINDS, itemsFrom, nestedId, readWords, rowId, withField } from './values'
+import { has, keyMaker } from '../../plain'
+import { focusControlAfter } from '../../navigation'
+import { useStored } from './stored'
 
 /**
  * A row an item, each with the fields named in `fields`, stored as a list of objects. An item is written as stored until
@@ -24,10 +27,14 @@ interface Row {
   added: boolean
 }
 
-let keys = 0
-const rowsOf = (value: unknown): Row[] => (itemsFrom(value) ?? []).map((item) => ({ key: keys++, item, start: groupFrom(item) ?? {}, added: false }))
+const nextKey = keyMaker()
+const rowsOf = (value: unknown): Row[] => (itemsFrom(value) ?? []).map((item) => ({ key: nextKey(), item, start: groupFrom(item) ?? {}, added: false }))
 
-const stored = ref(!drawsStored('rows', props.value))
+const { stored, restart } = useStored(!drawsStored('rows', props.value), () => {
+  rows.value = []
+  last = undefined
+  emit('update', undefined)
+})
 const rows = ref<Row[]>(rowsOf(props.value))
 
 const faults = useFaults((invalid) => emit('invalid', invalid))
@@ -71,35 +78,19 @@ function set(row: Row, one: Field, value: unknown): void {
 }
 
 function add(): void {
-  const row: Row = { key: keys++, item: {}, start: {}, added: true }
+  const row: Row = { key: nextKey(), item: {}, start: {}, added: true }
 
   rows.value = [...rows.value, row]
-  focusAfter(rowId(props.id, row.key))
+  focusControlAfter(rowId(props.id, row.key))
 }
 
 function remove(row: Row): void {
   edit(rows.value.filter((other) => other.key !== row.key))
   keepDrawn()
-  focusAfter(`${props.id}-add`)
-}
-
-function focusAfter(id: string): void {
-  void nextTick(() => {
-    const element = document.getElementById(id)
-
-    ;(element?.querySelector<HTMLElement>('input, select, textarea, button') ?? element)?.focus()
-  })
+  focusControlAfter(`${props.id}-add`)
 }
 
 const mark = (row: Row, key: string, bad: boolean): void => faults.mark(faultOf(row, key), bad)
-
-/** The stored value is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  rows.value = []
-  last = undefined
-  emit('update', undefined)
-}
 
 const inner = (): Field[] => props.field.fields ?? []
 const valueOf = (row: Row, key: string): unknown => (groupFrom(row.item) ?? {})[key]

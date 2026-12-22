@@ -102,7 +102,7 @@ You can see that a run waits from other pages too:
 - On the Flows page, a flow's card says how many of its runs wait, with a link to them.
 - A card in the corner says that a run has started to wait for a person, and links to it. Only people whom `approvePlexus` allows get the card, and only in a tab of the dashboard that is open and visible, which looks for new waits about every 30 seconds. The card stays until you close it or open the run, or until the wait is answered.
 
-On the canvas, the approval and the delay are under "People and time" in the list of node types. In the form of a case, "What the person answers" holds the answers an evaluation uses (see [The case set](evaluating.md#the-case-set)). The addresses to mail are the Settings page's field "A wait for a person is mailed to".
+On the canvas, the approval and the delay are under "People and time" in the list of node types. In the form of a case, "What the person answers" holds the answers an evaluation uses (see [The case set](evaluating.md#the-case-set)). The addresses to mail are the Settings page's field "A wait for a person is mailed to", a row for each address.
 
 The box, the count and the card are described in full under [What waits](dashboard.md#what-waits).
 

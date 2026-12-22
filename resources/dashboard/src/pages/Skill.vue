@@ -9,6 +9,7 @@ import { useResource } from '../resource'
 import { holderName, holdsWords, originWord, problemWords, savedLine, SKILL_PAGE, toolLine, UNKNOWN_SKILL } from '../skills/words'
 import { announceSkill, deletedSentence, keepsNameRule, takeSkillAnnouncement, WRITE } from '../skills/write'
 import type { SkillAnswer, SkillHolder } from '../types'
+import { lineIconClass, panelClass, panelHeadClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -42,8 +43,6 @@ async function deleted(name: string): Promise<void> {
 const saved = computed(() => (skill.value === null || skill.value.origin === 'files' ? null : savedLine(skill.value.saved_at, skill.value.author)))
 const canvasOf = (version: SkillHolder) => ({ name: 'canvas', params: { slug: version.flow.slug, number: String(version.number) } })
 
-const section = 'flex min-w-0 flex-col rounded-xl border border-line bg-surface'
-const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 </script>
 
 <template>
@@ -61,7 +60,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
       <template v-if="skill">
         <!-- What keeps it from being used comes first, under its name, as the library's row puts it. -->
         <p v-if="skill.problem !== null" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
             <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
           </svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemWords(skill.problem) }}</span>
@@ -87,8 +86,8 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
     <!-- The instructions beside the tools and the versions, each column at least 420 px; one column below that. The
          whole is kept to the 1120 px measure from the frame's left edge, as the library's list is. -->
     <div v-if="skill" class="grid w-full max-w-[1120px] grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-5">
-      <section v-if="skill.instructions !== ''" aria-labelledby="skill-text" :class="section">
-        <div :class="sectionHead">
+      <section v-if="skill.instructions !== ''" aria-labelledby="skill-text" :class="panelClass">
+        <div :class="panelHeadClass">
           <h2 id="skill-text" class="m-0 text-base font-bold leading-6">{{ SKILL_PAGE.instructions }}</h2>
           <p class="m-0 text-muted">{{ SKILL_PAGE.instructionsLead }}</p>
         </div>
@@ -97,8 +96,8 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
       </section>
 
       <div class="flex min-w-0 flex-col gap-5">
-        <section aria-labelledby="skill-tools" :class="section">
-          <div :class="sectionHead">
+        <section aria-labelledby="skill-tools" :class="panelClass">
+          <div :class="panelHeadClass">
             <h2 id="skill-tools" class="m-0 text-base font-bold leading-6">{{ SKILL_PAGE.tools }}</h2>
             <p class="m-0 text-muted">{{ SKILL_PAGE.toolsLead }}</p>
           </div>
@@ -116,8 +115,8 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
           </template>
         </section>
 
-        <section aria-labelledby="skill-held" :class="section">
-          <div :class="sectionHead">
+        <section aria-labelledby="skill-held" :class="panelClass">
+          <div :class="panelHeadClass">
             <h2 id="skill-held" class="m-0 text-base font-bold leading-6">{{ SKILL_PAGE.holders }}</h2>
             <p class="m-0 text-muted">{{ SKILL_PAGE.holdersLead }}</p>
           </div>

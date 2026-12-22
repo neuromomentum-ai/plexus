@@ -89,7 +89,7 @@ const ring = computed(() =>
           <path d="M7 1.5L13 12.5H1Z" />
           <path d="M7 5.5v3.2M7 10.6v.1" />
         </svg>
-        {{ count(problemCount, 'problem', 'problems') }}{{ " " }}
+        {{ count(problemCount, 'problem') }}{{ " " }}
       </span>
       <span class="ml-auto min-w-0 max-w-[45%] flex-none truncate whitespace-nowrap text-xs leading-4 text-muted" :title="words">{{ words }}{{ " " }}</span>
       <span v-if="node.calls_model === true" class="sr-only">calls a model{{ " " }}</span>

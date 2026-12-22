@@ -108,6 +108,15 @@ const region = (page: Page, name: string) => page.getByRole('region', { name, ex
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 /** The row of a field: the field, where its value comes from, and its way back to config. */
 const besideField = (page: Page, name: string) => page.locator('div').filter({ has: field(page, name) }).last()
+/** The rows of a list of addresses: the group, and the box of each row by its number from 1. */
+const addresses = (page: Page, name: string) => page.getByRole('group', { name, exact: true })
+const addressOf = (page: Page, name: string, number: number) => page.getByRole('textbox', { name: `${name}, address ${number}`, exact: true })
+const addAddress = async (page: Page, name: string, text: string, number: number) => {
+  await addresses(page, name).getByRole('button', { name: 'Add an address', exact: true }).click()
+  await addressOf(page, name, number).fill(text)
+}
+/** The whole entry of a list of addresses: its label with where its value comes from, and the rows. */
+const entryOf = (page: Page, name: string) => page.locator('div').filter({ has: addresses(page, name) }).filter({ has: page.getByText(name, { exact: true }) }).last()
 const saveOf = (page: Page) => page.getByRole('button', { name: 'Save the settings', exact: true })
 const savedOf = (page: Page) => page.getByRole('status').filter({ hasText: 'The settings are saved.' })
 const rowOf = (page: Page, model: string) => region(page, 'Models').getByRole('row').filter({ has: page.getByText(model, { exact: true }) })
@@ -199,9 +208,14 @@ test.describe('the page', () => {
     await expect(besideField(page, KEPT).getByRole('button')).toHaveCount(0)
     await expect(field(page, 'The most a model call may send, in bytes')).toHaveValue('1048576')
     await expect(field(page, 'The most a model call may send, in bytes')).toHaveAccessibleDescription(/^1 MiB\. /)
-    for (const name of ['Evaluations may spend a month, USD', 'The weekly digest goes to', WAITS]) {
-      await expect(field(page, name), name).toHaveValue('')
-      await expect(besideField(page, name).getByText('Off in config/plexus.php', { exact: true }), name).toBeVisible()
+    await expect(field(page, 'Evaluations may spend a month, USD')).toHaveValue('')
+    await expect(besideField(page, 'Evaluations may spend a month, USD').getByText('Off in config/plexus.php', { exact: true })).toBeVisible()
+    // The two lists of addresses are rows: with nothing set there is no row, only "Add an address".
+    for (const name of ['The weekly digest goes to', WAITS]) {
+      await expect(addresses(page, name), name).toBeVisible()
+      await expect(addresses(page, name).getByRole('textbox'), name).toHaveCount(0)
+      await expect(addresses(page, name).getByRole('button', { name: 'Add an address', exact: true }), name).toBeVisible()
+      await expect(entryOf(page, name).getByText('Off in config/plexus.php', { exact: true }), name).toBeVisible()
     }
     await expect(field(page, 'Evaluations may spend a month, USD')).toHaveAccessibleDescription(/spent this month/)
 
@@ -263,30 +277,47 @@ test.describe('the values', () => {
     await scan(page)
   })
 
-  // Fails without: the field for who is mailed of a wait, its way back, or the server's sentence under it.
-  test('who is mailed of a wait is saved and read again, goes back to config off, and a word that is no address is refused under its field', async ({ page }) => {
+  // Fails without: the rows for who is mailed of a wait, the row's own sentence, its way back, or the address text the rows save.
+  test('who is mailed of a wait is rows: a word that is no address is refused in its row and holds the save, and two addresses are saved and read again', async ({ page }) => {
     await page.setExtraHTTPHeaders(NAME)
     await opened(page)
 
-    await field(page, WAITS).fill('nope')
-    await saveOf(page).click()
-    await expect(field(page, WAITS)).toHaveAttribute('aria-invalid', 'true')
-    await expect(field(page, WAITS)).toHaveAccessibleDescription(/A wait for a person is mailed to must be one or more e-mail addresses, parted by commas\./)
-    await expect(page.getByRole('alert')).toContainText('The settings have problems.')
+    await addAddress(page, WAITS, 'nope', 1)
+    await expect(addressOf(page, WAITS, 1)).toHaveAttribute('aria-invalid', 'true')
+    await expect(addressOf(page, WAITS, 1)).toHaveAccessibleDescription('This is not an e-mail address.')
+    await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
 
-    await field(page, WAITS).fill('editor@example.com, chief@example.com')
+    await addressOf(page, WAITS, 1).fill('editor@example.com')
+    await addAddress(page, WAITS, 'chief@example.com', 2)
+    await expect(addressOf(page, WAITS, 1)).not.toHaveAttribute('aria-invalid', 'true')
     await saveOf(page).click()
     await expect(savedOf(page)).toBeVisible()
     await page.reload()
-    await expect(field(page, WAITS)).toHaveValue('editor@example.com, chief@example.com')
-    await expect(field(page, WAITS)).toHaveAccessibleDescription(/The mail holds the text the person is asked about\./)
-    await expect(besideField(page, WAITS).getByText(/^Set here · \d{1,2} [A-Z][a-z]{2}$/)).toBeVisible()
+    await expect(addressOf(page, WAITS, 1)).toHaveValue('editor@example.com')
+    await expect(addressOf(page, WAITS, 2)).toHaveValue('chief@example.com')
+    expect((await read(page.request)).values['waits.to']).toMatchObject({ value: 'editor@example.com, chief@example.com', from: 'here' })
+    await expect(addresses(page, WAITS)).toHaveAccessibleDescription(/The mail holds the text the person is asked about\./)
+    await expect(addresses(page, WAITS)).not.toHaveAccessibleDescription(/parted by commas/)
+    await expect(entryOf(page, WAITS).getByText(/^Set here · \d{1,2} [A-Z][a-z]{2}$/)).toBeVisible()
     await scan(page)
 
-    await besideField(page, WAITS).getByRole('button', { name: 'Back to config (off in config/plexus.php)', exact: true }).click()
+    await entryOf(page, WAITS).getByRole('button', { name: 'Back to config (off in config/plexus.php)', exact: true }).click()
+    await expect(addresses(page, WAITS).getByRole('textbox')).toHaveCount(0)
     await saveOf(page).click()
     await expect(savedOf(page)).toBeVisible()
     expect((await read(page.request)).values['waits.to']).toMatchObject({ value: null, from: 'config' })
+  })
+
+  // Fails without: an empty row holding the save and the row's sentence under it.
+  test('an empty row is said under it and holds the save until it is filled or removed', async ({ page }) => {
+    await opened(page)
+
+    await addresses(page, WAITS).getByRole('button', { name: 'Add an address', exact: true }).click()
+    await expect(addressOf(page, WAITS, 1)).toHaveAccessibleDescription('Type an address, or remove the row.')
+    await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
+    await addresses(page, WAITS).getByRole('button', { name: 'Remove this address', exact: true }).click()
+    await expect(addresses(page, WAITS).getByRole('textbox')).toHaveCount(0)
+    await expect(saveOf(page)).not.toHaveAttribute('aria-disabled', 'true')
   })
 
   test('a zero is refused under its field as turning the value off, and nothing is stored', async ({ page }) => {
@@ -447,10 +478,18 @@ for (const width of [375, 768, 2560]) {
       await expect(dialogOf(page)).toBeHidden()
 
       await field(page, STEPS).fill('0')
-      await field(page, WAITS).fill('nope')
       await saveOf(page).click()
       await expect(page.getByRole('alert')).toBeVisible()
       expect(await sideways(page), 'a refused save').toBeLessThanOrEqual(0)
+
+      await addAddress(page, 'The weekly digest goes to', 'editor@example.com', 1)
+      await addAddress(page, 'The weekly digest goes to', 'chief@example.com', 2)
+      await addAddress(page, WAITS, 'editor@example.com', 1)
+      await addAddress(page, WAITS, 'nope', 2)
+      await expect(page.getByText('This is not an e-mail address.', { exact: true })).toBeVisible()
+      await page.screenshot({ path: `test-results/settings/addresses-${width}.png`, animations: 'disabled', fullPage: true })
+      expect(await sideways(page), 'a row refused').toBeLessThanOrEqual(0)
+      await scan(page)
 
       page.on('dialog', (question) => void question.accept())
       await page.goto(HISTORY)

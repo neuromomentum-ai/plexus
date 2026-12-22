@@ -5,7 +5,7 @@ export const ROW = {
   by: 'by',
   endedAt: 'ended at',
   noCost: 'no cost',
-  plays: (n: number) => count(n, 'play', 'plays'),
+  plays: (n: number) => count(n, 'play'),
   passed: 'passed',
 } as const
 

@@ -5,6 +5,7 @@ import { keepsFocus, ROW } from '../rows'
 import type { Gate } from '../types'
 import GateBar from './GateBar.vue'
 import GateResult from './GateResult.vue'
+import { captionClass, monoNameClass } from '../style'
 
 const props = defineProps<{ gate: Gate }>()
 
@@ -26,11 +27,11 @@ const counts = computed(() => {
   const sentences: string[] = []
 
   if (props.gate.errors > 0) {
-    sentences.push(`${count(props.gate.errors, 'play', 'plays')} ended in an error and ${props.gate.errors === 1 ? 'is' : 'are'} counted in no group.`)
+    sentences.push(`${count(props.gate.errors, 'play')} ended in an error and ${props.gate.errors === 1 ? 'is' : 'are'} counted in no group.`)
   }
 
   if (props.gate.failed > 0) {
-    sentences.push(`${count(props.gate.failed, 'play', 'plays')} failed outright.`)
+    sentences.push(`${count(props.gate.failed, 'play')} failed outright.`)
   }
 
   return sentences
@@ -42,8 +43,6 @@ const noGroup = 'The gate holds no group.'
 
 const head = 'px-2 py-1.5 text-[13px] font-semibold'
 const cell = 'px-2 py-[9px]'
-const captionClass = 'px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6'
-const nameClass = 'font-mono text-[13px] font-medium'
 </script>
 
 <template>
@@ -63,7 +62,7 @@ const nameClass = 'font-mono text-[13px] font-medium'
         </thead>
         <tbody>
           <tr v-for="said in groups" :key="said.group.name" class="border-t border-line">
-            <th scope="row" :class="[cell, nameClass]" class="break-words pl-[18px] text-left">{{ said.group.name }}</th>
+            <th scope="row" :class="[cell, monoNameClass]" class="break-words pl-[18px] text-left">{{ said.group.name }}</th>
             <td :class="cell" class="text-muted">{{ said.kind }}</td>
             <td :class="cell" class="whitespace-nowrap text-right">{{ said.passed }}</td>
             <td :class="cell">
@@ -87,7 +86,7 @@ const nameClass = 'font-mono text-[13px] font-medium'
         <li v-for="said in groups" :key="said.group.name" class="flex min-w-0 flex-col gap-1.5 border-t border-line px-[18px] py-3 [overflow-wrap:anywhere]">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <span class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-              <span :class="nameClass" class="min-w-0">{{ said.group.name }}</span>
+              <span :class="monoNameClass" class="min-w-0">{{ said.group.name }}</span>
               <span class="min-w-0 text-muted">{{ said.kind }}</span>
             </span>
             <GateResult :ok="said.group.ok" class="ml-auto" />

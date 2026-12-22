@@ -116,6 +116,10 @@ const rowsOf = (page: Page) => page.getByRole('table', { name: /^\d+ cases?$/ })
 const fieldOf = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const groupOf = (page: Page, name: string) => page.getByRole('group', { name, exact: true })
 const saveOf = (page: Page) => page.getByRole('button', { name: 'Save the case', exact: true })
+/** The rows of a check's phrases: the group, and the box of a row by its number from 1. */
+const phrasesOf = (page: Page) => groupOf(page, 'Check 1').getByRole('group', { name: 'Phrases', exact: true })
+const phraseOf = (page: Page, number: number) => phrasesOf(page).getByRole('textbox', { name: `Phrases, value ${number}`, exact: true })
+const VERSION_LINE = /^The nodes and ports are those of version \d+, the newest version of the flow\.$/
 const tryOf = (page: Page) => page.getByRole('button', { name: 'Try the checks', exact: true })
 const deleteOf = (page: Page) => page.getByRole('button', { name: 'Delete the case', exact: true })
 const refusedOf = (page: Page, heading = 'The case was not saved') => page.getByRole('alert').filter({ has: page.getByRole('heading', { name: heading }) })
@@ -357,15 +361,20 @@ test.describe("a case's page", () => {
 
     const first = groupOf(page, 'Check 1')
     await expect(first.getByRole('combobox', { name: 'Check', exact: true })).toHaveValue('contains_any')
-    await expect(first.getByRole('textbox', { name: 'phrases', exact: true })).toHaveValue('["documents","knowledge base"]')
-    await expect(first.getByText('A JSON list of phrases.', { exact: true })).toBeVisible()
+    await expect(phraseOf(page, 1)).toHaveValue('documents')
+    await expect(phraseOf(page, 2)).toHaveValue('knowledge base')
+    await expect(first.getByText('The answer must hold at least one of them.', { exact: true })).toBeVisible()
+    await expect(first.getByRole('button', { name: 'Add a phrase', exact: true })).toBeVisible()
+    await expect(page.getByText(VERSION_LINE).first()).toBeVisible()
+    await expect(page.getByRole('textbox', { name: /^(More of the output|Its other options)/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Remove check 1, contains_any', exact: true })).toBeVisible()
     await expect(groupOf(page, 'Check 2').getByText('This check asks for no options.', { exact: true })).toBeVisible()
 
     const second = groupOf(page, 'Good example 2')
     await expect(second.getByRole('textbox', { name: 'Its text', exact: true })).toHaveValue('It reads the documents of its knowledge base.')
     await expect(second.getByRole('checkbox', { name: "The flow's own fixed text" })).not.toBeChecked()
-    await expect(second.getByRole('textbox', { name: 'Ended at', exact: true })).toHaveValue('answered')
+    // The demo flow's newest version has no node `answered`: the stored name is kept, chosen, and said.
+    await expect(second.getByRole('combobox', { name: 'Ended at', exact: true })).toHaveValue('answered')
     await expect(groupOf(page, 'Bad example 1').getByRole('textbox', { name: 'Its text', exact: true })).toHaveValue('I cannot help with that.')
 
     await expect(tryOf(page)).toBeVisible()
@@ -394,31 +403,86 @@ test.describe("a case's page", () => {
     await expect(page.getByText('What an evaluation plays of this case', { exact: false })).toHaveCount(0)
   })
 
-  test('"More of the output as JSON" opens and closes what it controls, and a fault of the fixed text is said on its checkbox', async ({ page }) => {
+  // Fails without: the example's end and steps chosen from the newest version, and a value of the answer a field of its own.
+  test("an example's end and a step are chosen, a value is typed, and a save sends them as the form says them", async ({ page }) => {
+    await casesSaid(page, (answer) => {
+      ;(answer.set!.cases[3]!.good as Row[])[0] = { text: 'Yes.', fixed: false, ended_at: 'answered', kind: 'draft' }
+    })
+    await opened(page)
+    const sent = answered(page, ONE, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    const first = groupOf(page, 'Good example 1')
+
+    await first.getByRole('combobox', { name: 'Ended at', exact: true }).selectOption('reply')
+    await first.getByRole('button', { name: 'Add a step', exact: true }).click()
+    await first.getByRole('combobox', { name: 'Node of step 1', exact: true }).selectOption('start')
+    await first.getByRole('combobox', { name: 'Port of step 1', exact: true }).selectOption('out')
+    await expect(first.getByRole('textbox', { name: 'Value 1', exact: true })).toHaveValue('draft')
+    await first.getByRole('textbox', { name: 'Value 1', exact: true }).fill('send')
+    await saveOf(page).click()
+
+    await expect(page).toHaveURL(new RegExp(`${CASES}$`))
+    const body = sent[0]!.postDataJSON() as { case: { good: Row[] } }
+    expect(body.case.good[0]).toEqual({ text: 'Yes.', fixed: false, ended_at: 'reply', route: [{ node: 'start', port: 'out' }], kind: 'send' })
+    await scan(page)
+  })
+
+  // Fails without: a stored port its node lacks drawn with brackets in the option, or without its sentence under the row.
+  test('a stored port its node lacks is chosen as stored and said so under the row', async ({ page }) => {
+    await casesSaid(page, (answer) => {
+      ;(answer.set!.cases[3]!.good as Row[])[0] = { text: 'Yes.', fixed: false, ended_at: 'answered', route: [{ node: 'start', port: 'sideways' }], kind: 'draft' }
+    })
     await opened(page)
     const first = groupOf(page, 'Good example 1')
-    const more = first.getByRole('button', { name: 'More of the output as JSON', exact: true })
-    const field = first.getByRole('textbox', { name: 'More of the output', exact: true })
 
-    await expect(more).toHaveAttribute('aria-expanded', 'false')
-    await expect(field).toBeHidden()
-    await more.click()
-    await expect(more).toHaveAttribute('aria-expanded', 'true')
-    await expect(field).toBeVisible()
-    const controlled = await more.getAttribute('aria-controls')
-    await expect(page.locator(`[id="${controlled}"]`).getByRole('textbox', { name: 'More of the output', exact: true })).toBeVisible()
-    await field.fill('{"route":"x"}')
-    await more.click()
-    await expect(more).toHaveAttribute('aria-expanded', 'false')
-    await expect(field).toBeHidden()
-    await more.click()
-    await expect(field).toHaveValue('{"route":"x"}')
+    await expect(first.getByRole('combobox', { name: 'Port of step 1', exact: true })).toHaveValue('sideways')
+    await expect(first.getByRole('combobox', { name: 'Port of step 1', exact: true }).locator('option:checked')).toHaveText('sideways')
+    await expect(first.getByText('sideways is not a port of start.', { exact: true })).toBeVisible()
+  })
 
-    answered(page, ONE, 'PUT', { status: 422, body: { message: 'The case has problems.', problems: { good: { 0: { fixed: ['answering-2: good example 1: fixed must be true or false'] } } } } })
+  // Fails without: a step with a node and no port holding the save, with the sentence that asks for the port.
+  test('a step whose port is not chosen holds the save and says so', async ({ page }) => {
+    await opened(page)
+    const sent = answered(page, ONE, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    const first = groupOf(page, 'Good example 1')
+    await first.getByRole('button', { name: 'Add a step', exact: true }).click()
+    await first.getByRole('combobox', { name: 'Node of step 1', exact: true }).selectOption('start')
+
+    await expect(first.getByRole('combobox', { name: 'Port of step 1', exact: true })).toHaveAttribute('aria-invalid', 'true')
+    await expect(first.getByText('Choose the port start was left by, or remove the step.', { exact: true })).toBeVisible()
+    await saveOf(page).click({ force: true })
+    expect(sent).toHaveLength(0)
+  })
+
+  // Fails without: left_by drawn as a node and a port chosen, the port emptied with the node, and the body it sends.
+  test('left_by is a node and a port chosen, the port empties when the node changes, and the save sends both', async ({ page }) => {
+    await opened(page)
+    const sent = answered(page, ONE, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    await page.getByRole('button', { name: 'Add a check', exact: true }).click()
+    const check = groupOf(page, 'Check 3')
+    await check.getByRole('combobox', { name: 'Check', exact: true }).selectOption('left_by')
+    await check.getByRole('combobox', { name: 'Node', exact: true }).selectOption('start')
+    await check.getByRole('combobox', { name: 'Port', exact: true }).selectOption('out')
+    await check.getByRole('combobox', { name: 'Node', exact: true }).selectOption('reply')
+    await expect(check.getByRole('combobox', { name: 'Port', exact: true })).toHaveValue('')
+    await check.getByRole('combobox', { name: 'Node', exact: true }).selectOption('start')
+    await expect(check.getByRole('combobox', { name: 'Port', exact: true })).toHaveValue('')
+    await check.getByRole('combobox', { name: 'Port', exact: true }).selectOption('out')
     await saveOf(page).click()
-    const fixed = first.getByRole('checkbox', { name: "The flow's own fixed text" })
-    await expect(fixed).toHaveAttribute('aria-invalid', 'true')
-    await expect(fixed).toHaveAccessibleDescription(/fixed must be true or false/)
+
+    await expect(page).toHaveURL(new RegExp(`${CASES}$`))
+    const body = sent[0]!.postDataJSON() as { case: { checks: Row[] } }
+    expect(body.case.checks[2]).toEqual({ use: 'left_by', node: 'start', port: 'out' })
+  })
+
+  // Fails without: a flow with no version still opening the form, with its sentence and the stored names kept.
+  test('a flow with no version says so, and the case opens as stored', async ({ page }) => {
+    await page.route(FLOW, (route) => changed<{ flow: Row }>(route, (body) => void (body.flow.latest_version = null)))
+    await opened(page)
+
+    await expect(page.getByText('This flow has no version yet.').first()).toBeVisible()
+    await expect(page.getByText(VERSION_LINE)).toHaveCount(0)
+    await expect(phraseOf(page, 1)).toHaveValue('documents')
+    await expect(groupOf(page, 'Good example 2').getByRole('combobox', { name: 'Ended at', exact: true })).toHaveValue('answered')
     await scan(page)
   })
 
@@ -499,7 +563,8 @@ test.describe("a case's page", () => {
     await fieldOf(page, 'Turn 1').fill('Who are you?')
     await page.getByRole('button', { name: 'Add a check', exact: true }).click()
     await groupOf(page, 'Check 1').getByRole('combobox', { name: 'Check', exact: true }).selectOption('contains_any')
-    await groupOf(page, 'Check 1').getByRole('textbox', { name: 'phrases', exact: true }).fill('["assistant"]')
+    await phrasesOf(page).getByRole('button', { name: 'Add a phrase', exact: true }).click()
+    await phraseOf(page, 1).fill('assistant')
     await groupOf(page, 'Good example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('I am the assistant.')
     await groupOf(page, 'Bad example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('Nobody.')
     await saveOf(page).click()
@@ -523,18 +588,13 @@ test.describe("a case's page", () => {
     expect(sent).toHaveLength(0)
   })
 
-  test('a JSON field that is no JSON blocks the save, said under its field', async ({ page }) => {
+  // Fails without: the case's form holding no box of JSON and no button that opens one.
+  test('the case holds no box of JSON: no "More of the output", no "Its other options"', async ({ page }) => {
     await opened(page)
-    const sent = answered(page, ONE, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
-    const first = groupOf(page, 'Good example 1')
-    await first.getByRole('button', { name: 'More of the output as JSON', exact: true }).click()
-    const more = first.getByRole('textbox', { name: 'More of the output', exact: true })
-    await more.fill('{not json')
-    await saveOf(page).click()
 
-    await expect(refusedOf(page).getByRole('listitem')).toHaveText(['Good example 1, more of the output: This is not JSON.'])
-    await expect(more).toHaveAccessibleDescription(/This is not JSON\./)
-    expect(sent).toHaveLength(0)
+    await expect(page.getByRole('button', { name: /JSON/ })).toHaveCount(0)
+    await expect(page.getByText(/More of the output|Its other options|This is not JSON/)).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: /^(More of the output|Its other options)/ })).toHaveCount(0)
   })
 
   test('a turn of a flow that names no field is its text box, with no button that gives it as JSON', async ({ page }) => {
@@ -628,14 +688,12 @@ test.describe('a save refused, as G4 draws it', () => {
 
     const refused = refusedOf(page)
     await expect(refused.getByRole('listitem')).toHaveText([
-      'Check 1, phrases: check 1 phrases must be a list of strings.',
+      'Check 1, Phrases: check 1 phrases must be a list of strings.',
       'Good example 2: fails its checks: no_new_numbers: the text holds numbers no turn does: 50.',
       'declining-1: check 1 uses old_check, which is not registered.',
     ])
     await expect(refused.getByText('The case has problems.')).toHaveCount(0)
-    const phrases = groupOf(page, 'Check 1').getByRole('textbox', { name: 'phrases', exact: true })
-    await expect(phrases).toHaveAttribute('aria-invalid', 'true')
-    await expect(phrases).toHaveAccessibleDescription(/Check 1 phrases must be a list of strings\./)
+    await expect(phrasesOf(page)).toHaveAccessibleDescription(/Check 1 phrases must be a list of strings\./)
     await refused.getByRole('link', { name: 'Good example 2' }).click()
     await expect(groupOf(page, 'Good example 2').getByRole('textbox', { name: 'Its text', exact: true })).toBeFocused()
   })
@@ -720,8 +778,11 @@ test.describe('runs, groups and judge', () => {
     await expect(first.getByRole('button', { name: 'Used by 2 cases' })).toBeDisabled()
 
     await expect(page.getByRole('checkbox', { name: 'A model judges each answer as well as its checks' })).toBeChecked()
-    await expect(fieldOf(page, 'Its model')).toHaveValue('demo-judge')
-    await expect(fieldOf(page, 'Outputs it is not asked about')).toHaveValue('{"ended_at":["declined"]}')
+    await expect(page.getByRole('combobox', { name: 'Its model', exact: true })).toHaveValue('demo-judge')
+    await expect(page.getByRole('button', { name: /^What the flow asked, from/ })).toContainText("The turn's text")
+    await expect(page.getByRole('combobox', { name: 'Outputs whose', exact: true })).toHaveValue('ended_at')
+    await expect(groupOf(page, 'is one of').getByRole('combobox').first()).toHaveValue('declined')
+    await expect(page.getByRole('textbox', { name: /^(Its model|Outputs it is not asked about)/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save runs, groups and judge', exact: true })).toHaveClass(/\bbg-accent\b/)
     await scan(page)
   })
@@ -747,6 +808,66 @@ test.describe('runs, groups and judge', () => {
       judge: read.set!.judge,
       stamp: read.stamp,
     })
+  })
+
+  // Fails without: a set saved as it was read sending the judge, the groups and the runs as stored, with the stamp it read.
+  test('a set saved untouched sends the judge as read', async ({ page }) => {
+    const read = await stored(page)
+    await page.goto(SET)
+    await expect(fieldOf(page, 'Each case is played')).toHaveValue('5')
+    const sent = answered(page, SET_PUT, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
+
+    await expect(page).toHaveURL(new RegExp(`${CASES}$`))
+    expect(sent[0]!.postDataJSON()).toEqual({ runs: read.set!.runs, groups: read.set!.groups, judge: read.set!.judge, stamp: read.stamp })
+  })
+
+  // Fails without: the judge's model chosen from the models of Settings, a rule of where the output ended, and what the save sends.
+  test("the judge's model is chosen, a node is added to its rule of where it ended, and the save sends them", async ({ page }) => {
+    const read = await stored(page)
+    await page.goto(SET)
+    const sent = answered(page, SET_PUT, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    await page.getByRole('combobox', { name: 'Its model', exact: true }).selectOption('demo-model')
+    await page.getByRole('button', { name: 'Add a node', exact: true }).click()
+    await groupOf(page, 'is one of').getByRole('combobox').nth(1).selectOption('start')
+    await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
+
+    await expect(page).toHaveURL(new RegExp(`${CASES}$`))
+    const body = sent[0]!.postDataJSON() as { judge: Row }
+    expect(body.judge).toMatchObject({ model: 'demo-model', instructions: read.set!.judge!.instructions, not_asked: { ended_at: ['declined', 'start'] } })
+    await expect(page.getByRole('textbox', { name: 'Outputs it is not asked about' })).toHaveCount(0)
+  })
+
+  // Fails without: "What the flow asked, from" chosen from a list, and the key left out of the judge when the turn's text is chosen again.
+  test('what the flow asked is chosen again as the turn\'s text, and the judge is sent without `asked`', async ({ page }) => {
+    await casesSaid(page, (answer) => {
+      answer.set!.judge = { ...answer.set!.judge!, asked: 'nodes.reply.text' }
+    })
+    await page.goto(SET)
+    const sent = answered(page, SET_PUT, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    await page.getByRole('button', { name: /^What the flow asked, from/ }).click()
+    await page.getByRole('option', { name: /The turn's text/ }).click()
+    await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
+
+    await expect(page).toHaveURL(new RegExp(`${CASES}$`))
+    expect((sent[0]!.postDataJSON() as { judge: Row }).judge).not.toHaveProperty('asked')
+  })
+
+  // Fails without: a judge turned on with no model saying a model must be chosen, and holding the save.
+  test('a judge turned on with no model says to choose one, and nothing is sent', async ({ page }) => {
+    await casesSaid(page, (answer) => {
+      answer.set!.judge = null
+    })
+    await page.goto(SET)
+    const sent = answered(page, SET_PUT, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
+    await page.getByRole('checkbox', { name: 'A model judges each answer as well as its checks' }).check()
+
+    await expect(page.getByText('Choose a model for the judge.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click({ force: true })
+    expect(sent).toHaveLength(0)
+    await page.getByRole('combobox', { name: 'Its model', exact: true }).selectOption('demo-model')
+    await expect(page.getByText('Choose a model for the judge.', { exact: true })).toHaveCount(0)
+    await scan(page)
   })
 
   test('a fault the rules find is said above the form and under its field', async ({ page }) => {
@@ -937,6 +1058,29 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
       await page.goto(HISTORY)
       await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(2)
       expect(await sideways(page), 'the changes').toBeLessThanOrEqual(0)
+    })
+
+    // Fails without: the rows of a check, the steps and values of an example and the judge's rules fitting the width, and passing axe.
+    test("a check's rows, an example's steps and values and the judge's rules do not scroll sideways, and pass axe", async ({ page }) => {
+      await casesSaid(page, (answer) => {
+        ;(answer.set!.cases[3]!.good as Row[])[0] = { text: 'Yes.', fixed: false, ended_at: 'answered', route: [{ node: 'start', port: 'out' }], kind: 'draft' }
+      })
+      await opened(page)
+      await page.getByRole('button', { name: 'Add a check', exact: true }).click()
+      await groupOf(page, 'Check 3').getByRole('combobox', { name: 'Check', exact: true }).selectOption('left_by')
+      await groupOf(page, 'Check 3').getByRole('combobox', { name: 'Node', exact: true }).selectOption('start')
+      expect(await sideways(page), 'a case with its rows').toBeLessThanOrEqual(0)
+      await scan(page)
+      await page.screenshot({ path: `test-results/cases/checks-${width}.png`, animations: 'disabled', fullPage: true })
+      await groupOf(page, 'Good example 1').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: `test-results/cases/example-${width}.png`, animations: 'disabled', fullPage: true })
+
+      await page.goto(SET)
+      await expect(fieldOf(page, 'Each case is played')).toHaveValue('5')
+      await page.getByRole('button', { name: 'Add a rule', exact: true }).click()
+      expect(await sideways(page), 'the judge with its rules').toBeLessThanOrEqual(0)
+      await scan(page)
+      await page.screenshot({ path: `test-results/cases/judge-${width}.png`, animations: 'disabled', fullPage: true })
     })
   })
 }
@@ -1171,7 +1315,8 @@ test('a case added is stored and listed, and deleted is gone again', async ({ pa
   await fieldOf(page, 'Turn 1').fill('Who are you?')
   await page.getByRole('button', { name: 'Add a check', exact: true }).click()
   await groupOf(page, 'Check 1').getByRole('combobox', { name: 'Check', exact: true }).selectOption('contains_any')
-  await groupOf(page, 'Check 1').getByRole('textbox', { name: 'phrases', exact: true }).fill('["assistant"]')
+  await phrasesOf(page).getByRole('button', { name: 'Add a phrase', exact: true }).click()
+  await phraseOf(page, 1).fill('assistant')
   await groupOf(page, 'Good example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('I am the assistant.')
   await groupOf(page, 'Bad example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('Nobody.')
   await saveOf(page).click()

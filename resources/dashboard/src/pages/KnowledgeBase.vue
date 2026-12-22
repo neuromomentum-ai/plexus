@@ -7,6 +7,7 @@ import PageState from '../components/PageState.vue'
 import StateBadge from '../components/StateBadge.vue'
 import VersionHash from '../components/VersionHash.vue'
 import UploadFiles from '../components/UploadFiles.vue'
+import { buttonOffClass, buttonOnClass } from '../components/fields/style'
 import { size } from '../format'
 import { BASE_PAGE, holderWords, NO_DESCRIPTION, NO_DOCUMENT, sentWords, UNKNOWN_BASE } from '../knowledge/library'
 import {
@@ -30,6 +31,7 @@ import { useResource } from '../resource'
 import { holderName, savedLine } from '../skills/words'
 import { announceSkill, takeSkillAnnouncement } from '../skills/write'
 import type { BaseAnswer, BaseHolder } from '../types'
+import { accentLinkClass, lineIconClass, panelClass, panelHeadClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -155,8 +157,6 @@ async function move(id: number, by: -1 | 1): Promise<void> {
 const saved = computed(() => (base.value === null ? null : savedLine(base.value.saved_at, base.value.author)))
 const canvasOf = (version: BaseHolder) => ({ name: 'canvas', params: { slug: version.flow.slug, number: String(version.number) } })
 
-const section = 'flex min-w-0 flex-col rounded-xl border border-line bg-surface'
-const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 </script>
 
 <template>
@@ -192,14 +192,14 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 
   <PageState :state="state" :missing="UNKNOWN_BASE" :done="said">
     <div v-if="base" class="flex w-full max-w-[1120px] flex-col gap-5">
-      <section aria-labelledby="base-documents" :class="section">
+      <section aria-labelledby="base-documents" :class="panelClass">
         <!-- The ways into adding stand at the heading's right; under it when narrow. -->
         <div class="flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-line px-6 py-4">
           <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
             <!-- Out of the tab order, and where the focus goes when the button that was pressed is gone with its document. -->
             <h2 id="base-documents" ref="documentsHeading" tabindex="-1" class="m-0 text-base font-bold leading-6">{{ BASE_PAGE.documents }}</h2>
             <p v-if="base.contents.length === 0" class="m-0 flex items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
                 <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
               </svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ NO_DOCUMENT }}</span>
@@ -209,7 +209,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
           <div v-if="canEdit" class="flex flex-wrap items-center gap-2">
             <RouterLink
               :to="{ name: 'knowledge-document-new', params: { name: base.name } }"
-              class="flex h-9 flex-none items-center rounded-lg border border-solid border-accent bg-accent px-3.5 font-semibold text-surface no-underline"
+              :class="accentLinkClass"
             >
               {{ DOCUMENT.add }}
             </RouterLink>
@@ -237,7 +237,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
                   :aria-label="named(ORDER.up, document.name)"
                   :aria-disabled="moving || at === 0 ? 'true' : undefined"
                   class="h-8 rounded-lg border border-solid border-line-strong px-2.5 font-medium max-sm:px-2"
-                  :class="moving || at === 0 ? 'cursor-not-allowed bg-badge text-muted' : 'cursor-pointer bg-surface text-ink'"
+                  :class="moving || at === 0 ? buttonOffClass : buttonOnClass"
                   @click="move(document.id, -1)"
                 >
                   {{ ORDER.up }}
@@ -248,7 +248,7 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
                   :aria-label="named(ORDER.down, document.name)"
                   :aria-disabled="moving || at === base.contents.length - 1 ? 'true' : undefined"
                   class="h-8 rounded-lg border border-solid border-line-strong px-2.5 font-medium max-sm:px-2"
-                  :class="moving || at === base.contents.length - 1 ? 'cursor-not-allowed bg-badge text-muted' : 'cursor-pointer bg-surface text-ink'"
+                  :class="moving || at === base.contents.length - 1 ? buttonOffClass : buttonOnClass"
                   @click="move(document.id, 1)"
                 >
                   {{ ORDER.down }}
@@ -279,8 +279,8 @@ const sectionHead = 'flex flex-col gap-1 border-b border-line px-6 py-4'
         </ol>
       </section>
 
-      <section aria-labelledby="base-held" :class="section">
-        <div :class="sectionHead">
+      <section aria-labelledby="base-held" :class="panelClass">
+        <div :class="panelHeadClass">
           <h2 id="base-held" class="m-0 text-base font-bold leading-6">{{ BASE_PAGE.holders }}</h2>
           <p class="m-0 text-muted">{{ BASE_PAGE.holdersLead }}</p>
         </div>

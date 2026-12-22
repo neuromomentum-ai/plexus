@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { lacksNode } from '../cases/graph'
 import { borderOf, controlClass } from './fields/style'
 
 /**
  * A choice of a node: `none` first, then the nodes, under "Output nodes" and "Other nodes" where they come in two lists.
- * A stored id that is none of them stays chosen, under the heading `stored` with the words `lacking`.
+ * A stored id that is none of them stays chosen, under the heading `stored` with the words `lacking`, or bare where `bare`.
  */
-const props = defineProps<{ id: string; value: string; nodes: { outputs: string[]; others: string[] } | string[]; none: string; stored: string; lacking: string; disabled?: boolean; refused?: boolean }>()
+const props = defineProps<{ id: string; value: string; nodes: { outputs: string[]; others: string[] } | string[]; none: string; stored: string; lacking: string; disabled?: boolean; refused?: boolean; bare?: boolean }>()
 const emit = defineEmits<{ update: [id: string] }>()
 
-const all = computed(() => (Array.isArray(props.nodes) ? props.nodes : [...props.nodes.outputs, ...props.nodes.others]))
-const lacks = computed(() => props.value !== '' && !all.value.includes(props.value))
+const lacks = computed(() => lacksNode(props.nodes, props.value))
 </script>
 
 <template>
@@ -28,7 +28,7 @@ const lacks = computed(() => props.value !== '' && !all.value.includes(props.val
       </optgroup>
     </template>
     <optgroup v-if="lacks" :label="stored">
-      <option :value="value" selected>{{ value }} ({{ lacking }})</option>
+      <option :value="value" selected>{{ bare === true ? value : `${value} (${lacking})` }}</option>
     </optgroup>
   </select>
 </template>

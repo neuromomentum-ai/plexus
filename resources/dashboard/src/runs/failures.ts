@@ -1,3 +1,4 @@
+import { has } from '../plain'
 /** What a run's or a step's stored failure code says in words: the codes of a failed run and the reasons of a refused one. */
 const WORDS: Readonly<Record<string, string>> = Object.freeze({
   provider: "the model's provider",
@@ -23,7 +24,7 @@ export function failureWords(code: string | null | undefined): string {
     return ''
   }
 
-  return Object.hasOwn(WORDS, code) ? WORDS[code]! : code
+  return has(WORDS, code) ? WORDS[code]! : code
 }
 
 /** The code a failure band shows in brackets: null when there is none, or when its words are the code itself. */

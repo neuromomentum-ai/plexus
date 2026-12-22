@@ -1,3 +1,4 @@
+import { has, isObject } from '../plain'
 /** A condition's cases as rows, read from and written to the shape the node stores: pure, so each is tested alone. */
 
 /** How a case compares: `exists` is "is there", `missing` is "is not there", both stored under `exists`. */
@@ -26,8 +27,6 @@ export const COMPARES: readonly Compare[] = ['equals', 'in', 'matches', 'exists'
 
 const OPERATORS = ['equals', 'in', 'matches', 'exists']
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 const isCompared = (value: unknown): value is Compared => typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
 
 function caseFrom(stored: unknown): CaseRow | null {
@@ -35,7 +34,7 @@ function caseFrom(stored: unknown): CaseRow | null {
     return null
   }
 
-  const given = OPERATORS.filter((operator) => Object.prototype.hasOwnProperty.call(stored, operator))
+  const given = OPERATORS.filter((operator) => has(stored, operator))
 
   if (given.length === 0) {
     const more = Object.fromEntries(Object.entries(stored).filter(([key]) => key !== 'port' && key !== 'path'))

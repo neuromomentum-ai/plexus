@@ -6,6 +6,8 @@ import { ALREADY, CHANGED, CHANGED_BEHIND, foresightLines, historyLines, notePro
 import type { OverruleAnswer, OverruleForesight, PlayDetail } from '../types'
 import { areaClass, errorClass, labelClass, noteClass } from './fields/style'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { newest } from '../plain'
+import { accentButtonClass, secondaryButtonClass, subheadClass } from '../style'
 
 /**
  * Sets the judge's flag aside on a play and withdraws it, and shows the withdrawn overrules to every reader. At the
@@ -38,7 +40,7 @@ const unread = ref(false)
 /** What the last failed read was: the status and body of the answer, for the press to say as a write so answered is said. */
 let failure: { status: number; body: unknown } | null = null
 // Each reading counts, so that the answer of one made for a play as it was before is let go.
-let readings = 0
+const readings = newest()
 
 /** The foresight, when it speaks of what the play shows now: between a write and the page's reading again they may differ. */
 const fits = computed(() => (foresight.value !== null && foresight.value.does === does.value ? foresight.value : null))
@@ -125,7 +127,7 @@ async function read(): Promise<void> {
     return
   }
 
-  const mine = ++readings
+  const isLatest = readings.start()
   reading.value = true
   unread.value = false
   failure = null
@@ -133,17 +135,17 @@ async function read(): Promise<void> {
   try {
     const answer = await get<OverruleForesight>(`evaluations/${props.evaluation}/results/${props.play.id}/overrule`)
 
-    if (mine === readings) {
+    if (isLatest()) {
       foresight.value = answer
     }
   } catch (error) {
-    if (mine === readings) {
+    if (isLatest()) {
       foresight.value = null
       unread.value = true
       failure = failureOf(error)
     }
   } finally {
-    if (mine === readings) {
+    if (isLatest()) {
       reading.value = false
     }
   }
@@ -154,7 +156,7 @@ async function read(): Promise<void> {
 watch(
   () => `${props.play.id}:${does.value}`,
   () => {
-    readings++
+    readings.drop()
     foresight.value = null
     reading.value = false
     unread.value = false
@@ -467,9 +469,7 @@ async function withdraw(): Promise<void> {
   }
 }
 
-const subhead = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 const secondary = 'flex h-8 cursor-pointer items-center self-start rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink'
-const primary = 'h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface'
 const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overflow-wrap:anywhere]'
 </script>
 
@@ -520,7 +520,7 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
         </div>
 
         <div class="flex min-w-0 flex-col items-end gap-1">
-          <button type="submit" :aria-disabled="busy || reading ? 'true' : undefined" :aria-describedby="busy || reading ? `${ids}-busy` : undefined" :class="primary">
+          <button type="submit" :aria-disabled="busy || reading ? 'true' : undefined" :aria-describedby="busy || reading ? `${ids}-busy` : undefined" :class="accentButtonClass">
             Overrule this play
           </button>
           <p v-if="busy || reading" :id="`${ids}-busy`" role="status" :class="[noteClass, 'text-muted']">{{ reading ? 'Reading what this would change…' : 'Recording the overrule…' }}</p>
@@ -558,7 +558,7 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
     </div>
 
     <div v-if="history.length > 0" class="flex min-w-0 flex-col gap-1">
-      <h3 :class="subhead">Earlier overrules</h3>
+      <h3 :class="subheadClass">Earlier overrules</h3>
       <ul class="m-0 flex min-w-0 list-none flex-col gap-2 p-0">
         <li v-for="(entry, index) in history" :key="index" class="flex min-w-0 flex-col gap-0.5">
           <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ entry.said }}</p>
@@ -594,7 +594,7 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
             ref="cancelButton"
             type="button"
             :aria-disabled="withdrawing ? 'true' : undefined"
-            class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+            :class="secondaryButtonClass"
             @click="dismiss"
           >
             Cancel
@@ -604,7 +604,7 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
             type="submit"
             :aria-disabled="withdrawing ? 'true' : undefined"
             :aria-describedby="withdrawing ? `${ids}-withdrawing` : undefined"
-            :class="primary"
+            :class="accentButtonClass"
           >
             Withdraw it
           </button>

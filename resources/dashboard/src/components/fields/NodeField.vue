@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
 import NodeSelect from '../NodeSelect.vue'
 import StoredOnly from './StoredOnly.vue'
 import { labelClass } from './style'
 import { drawsStored, GRAPH_PLACES } from './values'
+import { useStored } from './stored'
 
 /** A node of the graph, by its id; `types` narrows the nodes offered. Choosing none writes no key. */
 const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string; context: OptionContext; refused?: boolean }>()
 const emit = defineEmits<{ update: [value: unknown] }>()
 
-const stored = ref(!drawsStored('node', props.value))
+const { stored, restart } = useStored(!drawsStored('node', props.value), () => emit('update', undefined))
 const places = computed(() => props.context.places ?? GRAPH_PLACES)
 
 const offered = computed(() => props.context.graph.nodes.filter((node) => props.field.types === undefined || props.field.types.includes(node.type)))
@@ -23,11 +24,6 @@ const nodes = computed(() => {
     : ids
 })
 
-/** The stored value is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  emit('update', undefined)
-}
 </script>
 
 <template>

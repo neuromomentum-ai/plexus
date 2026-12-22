@@ -1271,13 +1271,23 @@ export interface CaseChange {
   changes: CaseChangeLine[]
 }
 
+/** A check as the registry holds it: the options it requires, the fields that draw them, and whether a validator checks them. */
+export interface CheckDetail {
+  name: string
+  requires: string[]
+  fields: Field[]
+  validates: boolean
+}
+
 /** What `GET flows/{slug}/cases` answers. */
 export interface CasesAnswer {
   set: CaseSetData | null
   /** What a change is made from: the stored set's hash, null when the flow has no set. */
   stamp: string | null
   problems: string[]
-  checks: { name: string; requires: string[] }[]
+  checks: CheckDetail[]
+  /** The fields of the judge's model block. */
+  judge_fields: Field[]
   changes: CaseChange[]
   can_change: boolean
   /** The active version's passing evaluation, and whether it was made on the set stored now (null when none is stored); null with no such evaluation. */

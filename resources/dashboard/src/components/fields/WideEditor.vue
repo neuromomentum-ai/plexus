@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { areaWide, borderOf, errorClass, noteClass } from './style'
 import { counted } from './wide'
@@ -110,7 +111,7 @@ defineExpose({ open })
         <span class="min-w-0 [overflow-wrap:anywhere]">{{ changed }}</span>
       </p>
       <p v-if="error !== null" :id="`${ids}-error`" role="alert" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
         <span class="min-w-0 [overflow-wrap:anywhere]">{{ error }}</span>
       </p>
       <div class="flex items-center justify-between gap-3">

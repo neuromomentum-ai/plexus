@@ -1,8 +1,8 @@
 /** The words of "What changed" on a flow's versions page, apart from the page so each is tested alone. */
 import { edgeKey } from '../graph/shape'
 import type { Comparison, SettingChange, SkillChange } from '../types'
-
-const figure = (n: number) => n.toLocaleString('en-US')
+import { has } from '../plain'
+import { count, figure } from '../format'
 
 /** The last value of an address's name, as the runs page reads it; '' when there is none. */
 function given(query: Record<string, unknown>, name: string): string {
@@ -78,7 +78,7 @@ function same(n: number, differs: boolean, one: string, many: string): { text: s
   return { text: `${differs ? 'the other' : 'all'} ${figure(n)} ${many}`, plural: true }
 }
 
-const components = (n: number) => `${figure(n)} ${n === 1 ? 'component' : 'components'} of this application changed version`
+const components = (n: number) => `${count(n, 'component')} of this application changed version`
 
 /**
  * The form's status line: what a reader of a screen hears where focus stays after "Compare". A refusal of the form is
@@ -155,7 +155,7 @@ export function settingCount(n: number): string {
     return 'No setting changed: its type did.'
   }
 
-  return `${figure(n)} ${n === 1 ? 'setting' : 'settings'} changed`
+  return `${count(n, 'setting')} changed`
 }
 
 /** What the map of the version compared to marks: nodes changed or added, connections added. What was removed is not on it. */
@@ -226,7 +226,7 @@ export function readAlike(a: unknown, b: unknown): boolean {
     const now = b as Record<string, unknown>
     const keys = Object.keys(was)
 
-    return keys.length === Object.keys(now).length && keys.every((key) => Object.hasOwn(now, key) && readAlike(was[key], now[key]))
+    return keys.length === Object.keys(now).length && keys.every((key) => has(now, key) && readAlike(was[key], now[key]))
   }
 
   return a === b

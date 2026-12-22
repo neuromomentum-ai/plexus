@@ -1,4 +1,5 @@
 import { config } from './config'
+import { isObject, sentence } from './plain'
 
 export class ApiError extends Error {
   readonly status: number
@@ -36,6 +37,24 @@ export class UnreadAnswer extends Error {
 /** What a request that failed answered: an `ApiError`'s status and body; anything else (no answer, an aborted fetch, an answer that could not be read) as status 0 and no body. */
 export function failureOf(error: unknown): { status: number; body: unknown } {
   return error instanceof ApiError ? { status: error.status, body: error.body } : { status: 0, body: null }
+}
+
+/** A host's own middleware may answer an ended session with 401 rather than Laravel's 419: both are an ended session. */
+export const isSessionEnded = (status: number): boolean => status === 401 || status === 419
+
+/** The sentence a refusal's body says in its `message`, or null. */
+export const messageOf = (body: unknown): string | null => (isObject(body) ? sentence(body.message) : null)
+
+/** The message of a 404, 409 or 422, whose words are the server's own for the reader. */
+export const told = (status: number, body: unknown): string | null => ([404, 409, 422].includes(status) ? messageOf(body) : null)
+
+/** What a failed write or check shows: refused (403), the session ended, or failed. */
+export function stateOf(error: unknown): 'refused' | 'ended' | 'failed' {
+  if (!(error instanceof ApiError)) {
+    return 'failed'
+  }
+
+  return error.status === 403 ? 'refused' : isSessionEnded(error.status) ? 'ended' : 'failed'
 }
 
 export function apiUrl(path: string): string {
@@ -130,7 +149,7 @@ async function requestStatus<T>(path: string, init: RequestInit): Promise<{ stat
   if (!response.ok) {
     const body = await bodyOf(response)
 
-    throw new ApiError(response.status, response.status === 422 ? sentenceOf(body) : null, body)
+    throw new ApiError(response.status, response.status === 422 ? messageOf(body) : null, body)
   }
 
   try {
@@ -165,10 +184,4 @@ async function bodyOf(response: Response): Promise<unknown> {
   } catch {
     return null
   }
-}
-
-function sentenceOf(body: unknown): string | null {
-  const message = (body as { message?: unknown } | null)?.message
-
-  return typeof message === 'string' && message !== '' ? message : null
 }

@@ -3,7 +3,8 @@ import type { CaseData, CaseSetData } from '../types'
 import { recordFields, type StartSource } from '../startFields'
 import type { FormState, ItemsState } from '../runInputForm'
 import { fieldsFrom } from '../components/fields/inputFields'
-import { caseBody, checkOptions, filledTurn, firstGroup, formFaults, newCase, newExample, newGroup, newTurn, setBody, setFaults, setCheck, toCase, toForm, toSetForm, toSetPayload, tryBody, turnEdited, turnFaults, turnUnshown } from './form'
+import { newCheck } from './checks'
+import { caseBody, filledTurn, firstGroup, judgeForm, judgeWaits, newCase, newExample, newGroup, newRule, newTurn, setBody, setFaults, toCase, toForm, toSetForm, toSetPayload, tryBody, turnEdited, turnFaults, turnUnshown, withoutStored, writeJudge } from './form'
 
 /** A case holding every kind of key the form does not show. */
 const everything = (): CaseData => ({
@@ -27,26 +28,21 @@ const everything = (): CaseData => ({
   bad: [{ text: 'I cannot help.', fixed: false }, 'Plain bad'],
 })
 
-const registry = { contains_any: ['phrases'], no_new_numbers: [], equals: ['value'] }
-
 describe('toForm and toCase', () => {
   it('give back a case holding every kind of key the form does not show', () => {
     expect(toCase(toForm(everything()))).toEqual(everything())
-    expect(toCase(toForm(everything(), registry))).toEqual(everything())
   })
 
   it('shows the turns, the checks and the examples as the form holds them', () => {
-    const form = toForm(everything(), registry)
+    const form = toForm(everything())
 
     expect(form.id).toBe('answering-2')
     expect(form.group).toBe('answering')
     expect(form.turns.map((turn) => turn.text)).toEqual(['Can it read my documents?', 'And PDFs?', 'Last'])
-    expect(form.checks[0]).toMatchObject({ use: 'contains_any', fields: { phrases: '["documents","knowledge base"]' } })
-    expect(JSON.parse(form.checks[0]!.others)).toEqual({ mode: { strict: true }, ratio: 0.5, flag: false, nothing: null, empty: '' })
-    expect(form.checks[1]).toMatchObject({ use: 'no_new_numbers', fields: {}, others: '' })
-    expect(form.good[0]).toMatchObject({ text: 'A plain string.', fixed: false, ended_at: '', more: '' })
-    expect(form.good[2]).toMatchObject({ text: 'Fixed.', fixed: true, ended_at: 'declined' })
-    expect(JSON.parse(form.good[2]!.more)).toEqual({ route: ['a', 'b'], earlier: [{ text: 'x' }, {}], host_key: { deep: [1] } })
+    expect(form.checks[0]).toMatchObject({ use: 'contains_any', options: { phrases: ['documents', 'knowledge base'], mode: { strict: true }, ratio: 0.5, flag: false, nothing: null, empty: '' } })
+    expect(form.checks[1]).toMatchObject({ use: 'no_new_numbers', options: {} })
+    expect(form.good[0]).toMatchObject({ text: 'A plain string.', fixed: false, ended_at: '' })
+    expect(form.good[2]).toMatchObject({ text: 'Fixed.', fixed: true, ended_at: 'declined', route: { stored: ['a', 'b'] }, also: { host_key: { deep: [1] } } })
     expect(form.good[3]).toMatchObject({ text: '' })
   })
 
@@ -65,68 +61,29 @@ describe('toForm and toCase', () => {
   })
 
   it('keeps an option read as a plain string a string, however it reads, until it is changed', () => {
-    const form = toForm(everything(), registry)
+    const form = toForm(everything())
     const saved = toCase(form)
 
     expect((saved.checks[2] as Record<string, unknown>).as_text).toBe('5')
     expect((saved.checks[2] as Record<string, unknown>).count).toBe(5)
   })
 
-  it('sends an option that is not a plain string as JSON, and one that is no JSON as typed', () => {
-    const form = toForm(everything(), registry)
-    form.checks[0]!.fields.phrases = '["a", "b"]'
-    expect(toCase(form).checks[0]).toMatchObject({ phrases: ['a', 'b'] })
+  // Fails without: a check changed in the form would be written as the stored one, or an untouched one rebuilt from its values.
+  it('writes a changed option of a check as its value, and the check as stored while it is untouched', () => {
+    const form = toForm(everything())
 
-    form.checks[0]!.fields.phrases = '[not json'
-    expect(toCase(form).checks[0]).toMatchObject({ phrases: '[not json' })
-
-    form.checks[0]!.fields.phrases = '12'
-    expect(toCase(form).checks[0]).toMatchObject({ phrases: 12 })
-
-    form.checks[0]!.fields.phrases = 'just text'
-    expect(toCase(form).checks[0]).toMatchObject({ phrases: 'just text' })
+    expect(toCase(form).checks[0]).toBe(form.checks[0]!.read)
+    form.checks[0]!.options.phrases = ['a', 'b']
+    expect(toCase(form).checks[0]).toMatchObject({ use: 'contains_any', phrases: ['a', 'b'], ratio: 0.5, nothing: null, empty: '' })
+    expect(toCase(form).checks[1]).toEqual({ use: 'no_new_numbers' })
   })
 
-  it('sends a typed value over an option read as a string as the text typed', () => {
-    const form = toForm({ ...everything(), checks: [{ use: 'equals', value: 'abc' }] }, registry)
-    form.checks[0]!.fields.value = '123'
-
-    expect(toCase(form).checks[0]).toEqual({ use: 'equals', value: '123' })
-  })
-
-  it('sends a new option typed as JSON as the JSON it is', () => {
+  // Fails without: a check added would be written as an empty object.
+  it('writes a check added in the form as its name and its options', () => {
     const form = newCase(['a'])
-    form.checks = [{ use: 'equals', fields: { value: '5' }, others: '', read: {} }]
+    form.checks = [{ ...newCheck('equals'), options: { text: 'x' } }]
 
-    expect(toCase(form).checks[0]).toEqual({ use: 'equals', value: 5 })
-  })
-
-  it('writes no option for a field left empty that was not read empty', () => {
-    const form = newCase(['a'])
-    form.checks = [{ use: 'equals', fields: { value: '' }, others: '', read: {} }]
-
-    expect(toCase(form).checks[0]).toEqual({ use: 'equals' })
-  })
-
-  it('reads the other options as one JSON object, and writes them back', () => {
-    const form = toForm(everything(), registry)
-    form.checks[0]!.others = '{"extra":[1]}'
-
-    expect(toCase(form).checks[0]).toEqual({ use: 'contains_any', phrases: ['documents', 'knowledge base'], extra: [1] })
-  })
-
-  it('moves the options between its fields and the other options as the check changes', () => {
-    const form = toForm(everything(), registry)
-    const check = setCheck(form.checks[2]!, 'equals', registry.equals)
-
-    expect(check.use).toBe('equals')
-    expect(check.fields).toEqual({ value: '' })
-    expect(checkOptions(check)).toEqual({ anything: 'else', count: 5, as_text: '5' })
-
-    const back = setCheck(setCheck(form.checks[0]!, 'no_new_numbers', []), 'contains_any', ['phrases'])
-
-    expect(back.fields.phrases).toBe('["documents","knowledge base"]')
-    expect(toCase({ ...form, checks: [back] }).checks[0]).toEqual(everything().checks[0])
+    expect(toCase(form).checks[0]).toEqual({ use: 'equals', text: 'x' })
   })
 
   it('writes the examples as a string when nothing but their text is said, and as an output when more is', () => {
@@ -135,18 +92,19 @@ describe('toForm and toCase', () => {
     form.good[2]!.text = 'new one'
     form.good.push({ ...newExample(), text: 'fixed one', fixed: true })
     form.good.push({ ...newExample(), text: 'ended', ended_at: 'declined' })
-    form.good.push({ ...newExample(), text: 'more', more: '{"route":["a"]}' })
+    form.good.push({ ...newExample(), text: 'route', route: [{ node: 'ask', port: 'yes' }] })
 
-    expect(toCase(form).good).toEqual(['plain', { text: 'obj', fixed: false }, 'new one', { text: 'fixed one', fixed: true }, { text: 'ended', ended_at: 'declined' }, { text: 'more', route: ['a'] }])
+    expect(toCase(form).good).toEqual(['plain', { text: 'obj', fixed: false }, 'new one', { text: 'fixed one', fixed: true }, { text: 'ended', ended_at: 'declined' }, { text: 'route', route: [{ node: 'ask', port: 'yes' }] }])
   })
 
-  it('writes a changed example field over the one read, and none for a cleared ended_at', () => {
+  // Fails without: "Not said" would be stored as ended_at "", which the server reads as a node id.
+  it('writes a changed example field over the one read, and no ended_at for one cleared', () => {
     const form = toForm(everything())
     form.good[2]!.ended_at = ''
     form.good[2]!.fixed = false
     form.good[2]!.text = 'Changed'
 
-    expect(toCase(form).good[2]).toEqual({ text: 'Changed', fixed: false, route: ['a', 'b'], earlier: [{ text: 'x' }, {}], host_key: { deep: [1] } })
+    expect(toCase(form).good[2]).toStrictEqual({ text: 'Changed', fixed: false, route: ['a', 'b'], earlier: [{ text: 'x' }, {}], host_key: { deep: [1] } })
   })
 
   it('keeps a case-level key the form does not show', () => {
@@ -157,9 +115,9 @@ describe('toForm and toCase', () => {
   it('gives back the answers of a person as read, drawn or not, and no key for a case without them', () => {
     const answered = { ...everything(), approvals: { gone: [{ answer: 'none' }], review: [{ note: 'Shorter.', answer: 'no' }, { answer: 'yes' }] } }
 
-    expect(toCase(toForm(answered, {}, ['review']))).toEqual(answered)
-    expect(JSON.stringify(toCase(toForm(answered, {}, [])).approvals)).toBe(JSON.stringify(answered.approvals))
-    expect(toCase(toForm(everything(), {}, ['review']))).not.toHaveProperty('approvals')
+    expect(toCase(toForm(answered, ['review']))).toEqual(answered)
+    expect(JSON.stringify(toCase(toForm(answered, [])).approvals)).toBe(JSON.stringify(answered.approvals))
+    expect(toCase(toForm(everything(), ['review']))).not.toHaveProperty('approvals')
   })
 
   // Fails without: a new case drawing the approvals of the flow's version.
@@ -199,7 +157,7 @@ const caseOf = (turns: unknown[]): CaseData => ({ id: 'a', group: 'g', turns, ch
 describe('a turn drawn by the fields the newest version names', () => {
   // Fails without: a turn written by inputFrom() of its fields' state.
   it("writes the fields' values, and nothing for one left at Not given", () => {
-    const form = toForm(caseOf([{ text: 'Hi' }]), {}, [], CHAT)
+    const form = toForm(caseOf([{ text: 'Hi' }]), [], CHAT)
     form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, order: { text: '1042' } })
 
     expect(form.turns[0]!.state.tone).toEqual({ choice: '' })
@@ -208,7 +166,7 @@ describe('a turn drawn by the fields the newest version names', () => {
 
   // Fails without: the keys no field names kept in the turn's rest.
   it('opens a stored turn with the keys no field names in its rest, and writes them back', () => {
-    const form = toForm(caseOf([{ text: 'Hi', order: 1042, more: true }]), {}, [], CHAT)
+    const form = toForm(caseOf([{ text: 'Hi', order: 1042, more: true }]), [], CHAT)
 
     expect(form.turns[0]!.rest).toEqual({ more: true })
     expect(toCase(form).turns).toEqual([{ text: 'Hi', order: 1042, more: true }])
@@ -229,7 +187,7 @@ describe('a turn drawn by the fields the newest version names', () => {
 
   // Fails without: a turn read as a string written back as one while it holds only its text.
   it('keeps a turn read as a string a string', () => {
-    expect(toCase(toForm(caseOf(['Hi']), {}, [], CHAT)).turns).toEqual(['Hi'])
+    expect(toCase(toForm(caseOf(['Hi']), [], CHAT)).turns).toEqual(['Hi'])
     expect(toCase(newCase(['g'], [], CHAT)).turns).toEqual([''])
   })
 
@@ -249,7 +207,7 @@ const TONED = fieldsFrom([
 describe('a turn whose stored values the newest list no longer takes', () => {
   // Fails without: a field the person has not touched written back as stored, so that the save's check refuses it.
   it('writes back untouched what the fields cannot hold: a number in a choice of texts, a number in a text', () => {
-    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }]), {}, [], TONED)
+    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }]), [], TONED)
 
     expect(toCase(form).turns).toEqual([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }])
   })
@@ -257,7 +215,7 @@ describe('a turn whose stored values the newest list no longer takes', () => {
   // Fails without: a required choice the turn does not hold shown at its first value, or written while untouched.
   it('gives a required choice the turn does not hold no value while it is untouched', () => {
     const fields = fieldsFrom([{ name: 'text', type: 'string', required: true }, { name: 'mood', type: 'string', required: true, one_of: ['a', 'b'] }, { name: 'urgent', type: 'boolean', required: true }])
-    const form = toForm(caseOf([{ text: 'Hi' }]), {}, [], fields)
+    const form = toForm(caseOf([{ text: 'Hi' }]), [], fields)
 
     expect(form.turns[0]!.state).toMatchObject({ mood: { choice: '' }, urgent: { choice: '' } })
     form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, text: { text: 'Hello' } })
@@ -267,7 +225,7 @@ describe('a turn whose stored values the newest list no longer takes', () => {
 
   // Fails without: turnEdited() marking the fields whose state changed as the person's.
   it('writes a touched field from the form, and the others as stored', () => {
-    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }]), {}, [], TONED)
+    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }]), [], TONED)
     form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, tone: { choice: 'plain' } })
 
     expect(form.turns[0]!.touched).toEqual(['tone'])
@@ -299,25 +257,6 @@ describe('filledTurn', () => {
     expect(turn.state).toEqual({ order: { text: '1042' }, tone: { choice: 'warm' } })
     expect(turn.rest).toEqual({ channel: 'mail' })
     expect(toCase({ ...newCase(['g'], [], BY_HAND), turns: [turn] }).turns).toEqual([{ order: 1042, tone: 'warm', channel: 'mail' }])
-  })
-})
-
-describe('formFaults', () => {
-  it('names the JSON fields that are not JSON objects, by place', () => {
-    const form = toForm(everything(), registry)
-    form.checks[0]!.others = '[1]'
-    form.good[2]!.more = '{oops'
-    form.bad[0]!.more = '"a string"'
-
-    expect(formFaults(form)).toEqual({
-      'checks.0.others': ['This must be a JSON object.'],
-      'good.2.more': ['This is not JSON.'],
-      'bad.0.more': ['This must be a JSON object.'],
-    })
-  })
-
-  it('has none for a form read as it is', () => {
-    expect(formFaults(toForm(everything(), registry))).toEqual({})
   })
 })
 
@@ -355,9 +294,10 @@ describe('the set form', () => {
 
     expect(form.runs).toBe('5')
     expect(form.groups).toMatchObject([{ name: 'declining', kind: 'safety', threshold: '0.95' }, { name: 'answering', kind: 'quality', threshold: '0.9' }])
-    expect(form.judge).toMatchObject({ on: true, model: 'claude-sonnet-5-5', instructions: 'Judge it.', asked: 'nodes.a.prompt' })
-    expect(JSON.parse(form.judge.not_asked)).toEqual({ ended_at: ['declined'] })
-    expect(JSON.parse(form.judge.others)).toEqual({ temperature: 0, extra: { x: [1] } })
+    expect(form.judge).toMatchObject({ on: true, instructions: 'Judge it.', asked: 'nodes.a.prompt' })
+    expect(form.judge.model).toEqual({ model: 'claude-sonnet-5-5', temperature: 0 })
+    expect(form.judge.rules).toMatchObject([{ of: 'ended_at', values: ['declined'] }])
+    expect(form.judge.also).toEqual({ extra: { x: [1] } })
   })
 
   it('removes the judge when it is switched off, and says none when there was none', () => {
@@ -375,7 +315,7 @@ describe('the set form', () => {
     form.groups[0]!.threshold = '0.5'
     form.groups[1]!.threshold = 'most'
     form.judge.asked = ''
-    form.judge.not_asked = ''
+    form.judge.rules = []
 
     expect(toSetPayload(form)).toEqual({
       runs: 7,
@@ -399,17 +339,11 @@ describe('the set form', () => {
     expect(form.judge.on).toBe(false)
   })
 
-  it('names the JSON fields that are not JSON, and a group named twice, by place', () => {
+  it('names a group named twice, by place', () => {
     const form = toSetForm(stored())
-    form.judge.not_asked = '{no'
-    form.judge.others = '[]'
     form.groups.push({ ...newGroup(), name: 'declining', kind: 'quality', threshold: '1' })
 
-    expect(setFaults(form)).toEqual({
-      'judge.not_asked': ['This is not JSON.'],
-      'judge.others': ['This must be a JSON object.'],
-      'groups.declining.name': ['This name is used twice.'],
-    })
+    expect(setFaults(form)).toEqual({ 'groups.declining.name': ['This name is used twice.'] })
   })
 
   it('makes the body of a write: the stamp, and the first case only when the flow has no set', () => {
@@ -461,7 +395,7 @@ describe('a turn whose group is touched in one field', () => {
     const source: StartSource = { kind: 'record', name: 'order', named: [{ name: 'id', type: 'integer', list: false }, any('paid'), any('note'), any('meta')], on: ['updated'] }
     const fields = recordFields(source.named, source.on)
     const stored = { record: 'order', event: 'updated', key: '7', fields: { id: 7, paid: true, note: null, meta: { a: 1 } } }
-    const form = toForm(caseOf([stored]), {}, [], fields, source)
+    const form = toForm(caseOf([stored]), [], fields, source)
     const state = form.turns[0]!.state
     const group = state.fields as { group: FormState }
     form.turns[0] = turnEdited(form.turns[0]!, { ...state, fields: { ...group, group: { ...group.group, id: { text: '8' } } } })
@@ -474,7 +408,7 @@ describe('a turn whose group is touched in one field', () => {
   it('writes back as stored the items of a list of groups the person did not touch, and the untouched fields of the one edited', () => {
     const fields = fieldsFrom([{ name: 'items', type: 'group', list: true, fields: [{ name: 'title', type: 'string' }, { name: 'value', type: 'number' }] }])!
     const stored = { items: [{ title: 'A', value: '5' }, { title: 'B', value: 'x' }] }
-    const form = toForm(caseOf([stored]), {}, [], fields)
+    const form = toForm(caseOf([stored]), [], fields)
     const items = form.turns[0]!.state.items as ItemsState
     form.turns[0] = turnEdited(form.turns[0]!, { items: { ...items, items: [items.items[0]!, { ...items.items[1]!, title: { text: 'C' } }] } })
 
@@ -517,5 +451,105 @@ describe('turnFaults', () => {
       problems: {},
       left: ['a: turn 1 does not fit the input of version 7: ready must be true or false'],
     })
+  })
+})
+
+const judged = (): Record<string, unknown> => ({
+  model: 'claude-sonnet-5-5',
+  provider: 'anthropic',
+  max_tokens: 400,
+  temperature: 0.2,
+  options: {},
+  instructions: 'Judge it.',
+  asked: 'nodes.a.prompt',
+  not_asked: { ended_at: ['declined'], nothing_names_this: ['x'] },
+  kept_by_the_application: { deep: [1] },
+})
+
+describe('the judge form', () => {
+  // Fails without: an untouched judge is rebuilt from its fields, so empty options and a key no output names are written back changed.
+  it('writes back the judge it read, the same object, when nothing was changed', () => {
+    const read = judged()
+
+    expect(writeJudge(judgeForm(read))).toBe(read)
+  })
+
+  // Fails without: the model's block keys are held with the rest of the judge, so a changed max_tokens is lost or the application's key is dropped.
+  it('writes a changed model setting beside every key it did not touch', () => {
+    const form = judgeForm(judged())
+    form.model = { ...form.model, max_tokens: 800 }
+
+    expect(writeJudge(form)).toEqual({ ...judged(), max_tokens: 800 })
+  })
+
+  // Fails without: an emptied "What the flow asked, from" is written as an empty text, which the server refuses.
+  it('leaves asked out once it is emptied, and writes none where none was read', () => {
+    const form = judgeForm(judged())
+    form.asked = ''
+
+    expect(writeJudge(form)).not.toHaveProperty('asked')
+
+    const bare = judgeForm({ model: 'm', instructions: 'i' })
+    bare.instructions = 'j'
+
+    expect(writeJudge(bare)).toEqual({ model: 'm', instructions: 'j' })
+  })
+
+  // Fails without: the rules are not written as the map the server reads, a key to its values.
+  it('writes its rules as a map of an output key to its values, and none when there are none', () => {
+    const form = judgeForm({ model: 'm', instructions: 'i' })
+    form.rules = [newRule('ended_at'), newRule('verdict')]
+    ;(form.rules[0] as { values: string[] }).values = ['declined', 'refused']
+    ;(form.rules[1] as { values: string[] }).values = ['no']
+
+    expect(writeJudge(form)).toEqual({ model: 'm', instructions: 'i', not_asked: { ended_at: ['declined', 'refused'], verdict: ['no'] } })
+
+    form.rules = []
+
+    expect(writeJudge(form)).toEqual({ model: 'm', instructions: 'i' })
+  })
+
+  // Fails without: a not_asked that is no map of lists is read as rules and rewritten, losing what was stored.
+  it('keeps a stored not_asked that is no such map, as stored, when another part is changed', () => {
+    const form = judgeForm({ model: 'm', instructions: 'i', not_asked: ['declined'] })
+    form.instructions = 'j'
+
+    expect(form.rules).toEqual({ stored: ['declined'] })
+    expect(writeJudge(form)).toEqual({ model: 'm', instructions: 'j', not_asked: ['declined'] })
+  })
+
+  // Fails without: a judge with no model, or a rule with no value, is let through to the server.
+  it('waits for a model and for a value of each rule', () => {
+    const form = judgeForm({ model: 'm', instructions: 'i', not_asked: { a: ['x'] } })
+
+    expect(judgeWaits(form)).toEqual([])
+
+    form.model = {}
+    form.rules = [newRule('ended_at'), { ...newRule('text'), values: [''] }]
+
+    expect(judgeWaits(form)).toEqual(['judge.model', 'judge.not_asked.ended_at', 'judge.not_asked.text'])
+    expect(writeJudge(form)).toBeNull()
+    expect(judgeWaits({ ...form, on: false })).toEqual([])
+  })
+
+  // Fails without: a key of the application is removed from the model's block record instead of from the judge's other keys.
+  it('takes a stored key out of the part that holds it', () => {
+    const form = judgeForm(judged())
+
+    expect(withoutStored(form, ['temperature']).model).not.toHaveProperty('temperature')
+    expect(withoutStored(form, ['kept_by_the_application']).also).toEqual({})
+    expect(withoutStored(form, ['kept_by_the_application']).model).toEqual(form.model)
+  })
+})
+
+describe('a group with no threshold', () => {
+  // Fails without: a group read with no threshold being written with an empty one, which the server refuses.
+  it('is written with no threshold until one is typed', () => {
+    const form = toSetForm({ runs: 1, groups: { a: { kind: 'quality' } }, cases: [] } as unknown as CaseSetData)
+
+    expect(toSetPayload(form).groups).toEqual({ a: { kind: 'quality' } })
+
+    form.groups[0]!.threshold = '0.5'
+    expect(toSetPayload(form).groups).toEqual({ a: { kind: 'quality', threshold: 0.5 } })
   })
 })

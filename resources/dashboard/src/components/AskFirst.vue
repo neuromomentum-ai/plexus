@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { secondaryButtonClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
@@ -116,7 +117,7 @@ defineExpose({ open, leave, isOpen: computed(() => shown.value) })
           ref="keepButton"
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="keep"
         >
           {{ words.keep }}

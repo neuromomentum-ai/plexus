@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lineIconClass, secondaryButtonClass } from '../style'
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
 import { copyText } from '../clipboard'
@@ -6,6 +7,7 @@ import { useLeaving } from '../leaving'
 import { madeOutcome, TOKEN } from '../tokens'
 import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
+import { ariaInvalid, pathId } from './fields/ids'
 
 /**
  * The dialog that makes a webhook token and shows it once, in one `<dialog>` of two steps. The token exists only in
@@ -16,7 +18,7 @@ const props = defineProps<{ slug: string }>()
 const emit = defineEmits<{ made: [name: string]; failed: [] }>()
 
 const ids = useId()
-const idOf = (part: string): string => `${ids}-${part}`
+const idOf = (part: string): string => pathId(ids, part)
 // Escape while the request is in flight, or while the token is shown: the one way out is the button. A closing a browser lets
 // through then is undone: held open until the answer, and while the token is shown.
 const holds = (): boolean => busy.value || shownToken.value
@@ -152,13 +154,13 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
             autocomplete="off"
             autocapitalize="off"
             :aria-describedby="problems.length > 0 ? `${idOf('help')} ${idOf('error')}` : idOf('help')"
-            :aria-invalid="problems.length > 0 ? 'true' : undefined"
+            :aria-invalid="ariaInvalid(problems)"
             :class="[controlClass, 'box-border', borderOf(problems.length > 0), 'font-mono text-[13px]']"
           />
           <p :id="idOf('help')" :class="[noteClass, 'text-muted']">{{ TOKEN.nameHelp }}</p>
           <div v-if="problems.length > 0" :id="idOf('error')" class="flex flex-col gap-1">
             <p v-for="line in problems" :key="line" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass">
                 <path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" />
               </svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
@@ -172,7 +174,7 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
           <button
             type="button"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+            :class="secondaryButtonClass"
             @click="dismiss"
           >
             {{ TOKEN.cancel }}
@@ -190,7 +192,7 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
           <button
             ref="copyButton"
             type="button"
-            class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+            :class="secondaryButtonClass"
             @click="copy"
           >
             {{ TOKEN.copy }}

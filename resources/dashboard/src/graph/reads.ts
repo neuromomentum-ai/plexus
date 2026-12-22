@@ -1,6 +1,6 @@
 /** What a node reads from the run, as the API answers it for each node (`reads`): pure, so each is tested alone. */
 import type { GraphNode } from '../types'
-import { compare } from './shape'
+import { compare } from '../plain'
 
 /** The id of the node a path reads (`nodes.<id>` or `nodes.<id>.<rest>`), as the engine's check reads a path; null for any other. */
 export function nodeRead(path: string): string | null {

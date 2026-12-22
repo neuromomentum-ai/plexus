@@ -5,9 +5,10 @@ import PageState from '../components/PageState.vue'
 import { byWords, FENCES, footerWords, noChangeWords } from '../fences/page'
 import { changeRows } from '../fences/words'
 import { date } from '../format'
-import { flowPageTitle } from '../navigation'
+import { flowPageTitle, pageTo } from '../navigation'
 import { useResource } from '../resource'
 import type { FlowShown, SettingsChanges } from '../types'
+import { cellClass } from '../style'
 
 /**
  * The changes of a flow's settings, at `/flows/:slug/settings-changes`: every save, newest first, fifty to a page, each
@@ -43,9 +44,7 @@ const currency = computed(() => {
   return typeof budget?.currency === 'string' ? budget.currency : ''
 })
 const changes = computed(() => (data.value?.data ?? []).map((change) => ({ change, rows: changeRows(change, currency.value) })))
-const pageTo = (number: number) => ({ name: 'settings-changes', params: { slug: props.slug }, query: number > 1 ? { page: String(number) } : {} })
 
-const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
 </script>
 
 <template>
@@ -91,8 +90,8 @@ const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:
       </ol>
 
       <nav v-if="data && (page > 1 || data.next_page !== null)" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RouterLink v-if="page > 1" :to="pageTo(page - 1)" class="text-ink underline">{{ FENCES.newer }}</RouterLink>
-        <RouterLink v-if="data.next_page !== null" :to="pageTo(data.next_page)" class="text-ink underline">{{ FENCES.older }}</RouterLink>
+        <RouterLink v-if="page > 1" :to="pageTo('settings-changes', { slug }, page - 1)" class="text-ink underline">{{ FENCES.newer }}</RouterLink>
+        <RouterLink v-if="data.next_page !== null" :to="pageTo('settings-changes', { slug }, data.next_page)" class="text-ink underline">{{ FENCES.older }}</RouterLink>
       </nav>
       <p class="m-0 text-muted">{{ footerWords(data !== null && data.next_page !== null) }}</p>
     </PageState>

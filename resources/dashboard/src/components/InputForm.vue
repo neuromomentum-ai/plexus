@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, type Directive } from 'vue'
+import { lineIconClass } from '../style'
+import { computed, ref, type Directive } from 'vue'
 import { RUN_INPUT } from '../runInput'
 import { itemAdded, itemMoved, itemRemoved, kindOf, NOT_GIVEN, ownOf, placed, YES_OR_NO, type FieldState, type FormState, type ItemsState } from '../runInputForm'
 import { typeWords, type InputField } from './fields/inputFields'
-import { borderOf, controlClass, errorClass, labelClass, lineAreaClass, noteClass } from './fields/style'
+import { borderOf, controlClass, errorClass, labelClass, lineAreaClass, noteClass, rowButtonClass, rowButtonOffClass } from './fields/style'
 import ValueRows from './fields/ValueRows.vue'
+import { focusAfter } from '../navigation'
+import { ariaInvalid } from './fields/ids'
 
 /**
  * The form of a list: a control a field, in the list's order, a group's fields and an item's inside a box of their own.
@@ -134,10 +137,6 @@ function firstControlId(field: InputField, at: number): string {
   return kind === 'values' ? `${id}-add-value` : kind === 'ticks' ? `${id}--0` : id
 }
 
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
-}
-
 function addItem(field: InputField): void {
   const state = itemsOf(field)
 
@@ -201,9 +200,6 @@ const vGrow: Directive<HTMLTextAreaElement> = {
 }
 
 const small = 'text-[13px] leading-[18px] text-muted'
-const button = 'h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4'
-const live = `${button} cursor-pointer bg-surface text-ink`
-const inert = `${button} cursor-not-allowed bg-badge text-muted`
 // Narrower at the sides under 640 px, so an item's three buttons keep to one line inside two boxes at 375 px.
 const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt-1 sm:px-3'
 </script>
@@ -252,7 +248,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
                   type="button"
                   :aria-label="`Move up item ${at + 1}`"
                   :aria-disabled="at === 0 ? 'true' : undefined"
-                  :class="at === 0 ? inert : live"
+                  :class="at === 0 ? rowButtonOffClass : rowButtonClass"
                   @click="moveItem(field, at, -1)"
                 >
                   Move up
@@ -262,17 +258,17 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
                   type="button"
                   :aria-label="`Move down item ${at + 1}`"
                   :aria-disabled="at === itemsOf(field).items.length - 1 ? 'true' : undefined"
-                  :class="at === itemsOf(field).items.length - 1 ? inert : live"
+                  :class="at === itemsOf(field).items.length - 1 ? rowButtonOffClass : rowButtonClass"
                   @click="moveItem(field, at, 1)"
                 >
                   Move down
                 </button>
-                <button type="button" :class="live" @click="removeItem(field, at)">Remove item {{ at + 1 }}</button>
+                <button type="button" :class="rowButtonClass" @click="removeItem(field, at)">Remove item {{ at + 1 }}</button>
               </div>
             </div>
           </fieldset>
           <div>
-            <button :id="`${controlId(field)}--add`" type="button" :class="live" @click="addItem(field)">Add an item to {{ field.name }}</button>
+            <button :id="`${controlId(field)}--add`" type="button" :class="rowButtonClass" @click="addItem(field)">Add an item to {{ field.name }}</button>
           </div>
           <p v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert" :class="errorClass">
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemsOf(field).join(' ') }}</span>
@@ -296,7 +292,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
           v-grow
           rows="1"
           :value="textOf(field)"
-          :aria-invalid="problemsOf(field).length > 0 ? 'true' : undefined"
+          :aria-invalid="ariaInvalid(problemsOf(field))"
           :aria-describedby="describedBy(field)"
           :class="[lineAreaClass, borderOf(problemsOf(field).length > 0)]"
           @input="set(field, { text: ($event.target as HTMLTextAreaElement).value })"
@@ -310,7 +306,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
           :value="textOf(field)"
           spellcheck="false"
           autocomplete="off"
-          :aria-invalid="problemsOf(field).length > 0 ? 'true' : undefined"
+          :aria-invalid="ariaInvalid(problemsOf(field))"
           :aria-describedby="describedBy(field)"
           :class="[controlClass, borderOf(problemsOf(field).length > 0), kindOf(field) === 'number' ? 'sm:max-w-40 font-mono text-[13px]' : '']"
           @input="set(field, { text: ($event.target as HTMLInputElement).value })"
@@ -319,7 +315,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
         <select
           v-else-if="kindOf(field) === 'choice'"
           :id="controlId(field)"
-          :aria-invalid="problemsOf(field).length > 0 ? 'true' : undefined"
+          :aria-invalid="ariaInvalid(problemsOf(field))"
           :aria-describedby="describedBy(field)"
           :class="[controlClass, borderOf(problemsOf(field).length > 0), 'cursor-pointer']"
           @change="set(field, { choice: ($event.target as HTMLSelectElement).value })"
@@ -333,7 +329,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
           :values="valuesOf(field)"
           :label="field.name"
           :mono="field.type !== 'string'"
-          :aria-invalid="problemsOf(field).length > 0 ? 'true' : undefined"
+          :aria-invalid="ariaInvalid(problemsOf(field))"
           :aria-describedby="describedBy(field)"
           @update="set(field, { values: $event })"
         />
@@ -343,7 +339,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
           :id="controlId(field)"
           role="group"
           :aria-labelledby="`${controlId(field)}--label`"
-          :aria-invalid="problemsOf(field).length > 0 ? 'true' : undefined"
+          :aria-invalid="ariaInvalid(problemsOf(field))"
           :aria-describedby="describedBy(field)"
           class="flex min-w-0 flex-wrap gap-x-4 gap-y-1"
         >
@@ -361,7 +357,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
 
         <p v-if="helpOf(field) !== null" :id="`${controlId(field)}--help`" :class="[noteClass, 'text-muted']">{{ helpOf(field) }}</p>
         <p v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemsOf(field).join(' ') }}</span>
         </p>
       </div>

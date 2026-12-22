@@ -1,4 +1,6 @@
 import type { ListedToken } from './types'
+import { isObject, sentences } from './plain'
+import { isSessionEnded, messageOf } from './api'
 
 /**
  * The words of a flow's webhook tokens, and what each answer of `POST flows/{slug}/hook-tokens` and of
@@ -43,12 +45,6 @@ const DELETE_FAILED = 'It could not be deleted.'
 /** The shape of a token, as `Tokens::SHAPE` holds it. */
 const SHAPE = /^plx_[0-9A-Za-z]{40}$/
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
-
-const messageOf = (body: unknown): string | null => (isObject(body) && typeof body.message === 'string' && body.message !== '' ? body.message : null)
-
 /** The row of a made token as the answer gives it; null for anything else. */
 function listed(value: unknown): ListedToken | null {
   if (!isObject(value) || typeof value.id !== 'number' || typeof value.name !== 'string' || typeof value.last_four !== 'string') {
@@ -87,7 +83,7 @@ export function madeOutcome(status: number, body: unknown): MadeOutcome {
     return refused(TOKEN.notAllowed)
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return refused(MAKE_SESSION_ENDED)
   }
 
@@ -114,7 +110,7 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
     return { deleted: false, alert: TOKEN.notAllowed }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { deleted: false, alert: DELETE_SESSION_ENDED }
   }
 

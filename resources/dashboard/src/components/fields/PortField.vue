@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { portRows } from '../../graph/panelWords'
 import type { OptionContext } from '../../registry'
 import type { Field, GraphEdge } from '../../types'
 import StoredOnly from './StoredOnly.vue'
 import { borderOf, controlClass, labelClass } from './style'
 import { drawsStored, GRAPH_PLACES, PORT_PLACES } from './values'
+import { useStored } from './stored'
 
 /**
  * A port of the node that the field `of` beside it chose, as the canvas lists the node's ports. It is emptied when that
@@ -15,7 +16,7 @@ import { drawsStored, GRAPH_PLACES, PORT_PLACES } from './values'
 const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string; context: OptionContext; siblings: Record<string, unknown>; refused?: boolean }>()
 const emit = defineEmits<{ update: [value: unknown] }>()
 
-const stored = ref(!drawsStored('port', props.value))
+const { stored, restart } = useStored(!drawsStored('port', props.value), () => emit('update', undefined))
 const chosenNode = computed(() => (props.field.of === undefined ? undefined : props.siblings[props.field.of]))
 const nodeName = computed(() => (typeof chosenNode.value === 'string' && chosenNode.value !== '' ? chosenNode.value : null))
 
@@ -35,11 +36,6 @@ watch(chosenNode, (now, before) => {
   }
 })
 
-/** The stored value is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  emit('update', undefined)
-}
 </script>
 
 <template>

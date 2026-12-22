@@ -6,6 +6,7 @@ import { againstHeading, againstNotes, comparable, countedOverruled, legendOf, o
 import { EVALUATION_STATUS } from '../evaluations/names'
 import { useResource } from '../resource'
 import type { EvaluationComparison, EvaluationDetail } from '../types'
+import { subheadClass } from '../style'
 
 /**
  * The evaluation set beside the one before it, or one the reader chooses. Nothing changes on choosing: "Compare" keeps
@@ -135,7 +136,6 @@ function compare(): void {
 
 const ids = useId()
 
-const subhead = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 const tones = { heading: 'm-0 font-semibold break-words', muted: 'm-0 text-muted', refused: 'm-0 break-words text-fail-ink' }
 </script>
 
@@ -177,7 +177,7 @@ const tones = { heading: 'm-0 font-semibold break-words', muted: 'm-0 text-muted
         <p v-if="shown.better.length === 0 && shown.worse.length === 0" class="m-0 text-muted">No case moved.</p>
         <div v-for="list in lists" :key="list.name">
           <template v-if="list.lines.length > 0">
-            <h3 :class="subhead">{{ list.name }}</h3>
+            <h3 :class="subheadClass">{{ list.name }}</h3>
             <ul class="m-0 list-none p-0">
               <li v-for="one in list.lines" :key="one.id" class="break-words">
                 <span class="break-all font-mono text-[13px]">{{ one.id }}</span>: {{ one.before }} → {{ one.after }}

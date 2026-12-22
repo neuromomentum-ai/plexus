@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Sign } from '../schedules/page'
+import { codeClass, lineIconLowClass } from '../style'
 
 const props = defineProps<{ sign: Sign }>()
 
 const COMMAND = 'plexus:schedule'
 const LINE = `Schedule::command('${COMMAND}')->everyMinute();`
 // A line to be typed is shown as it is typed: no arrow in place of its two signs.
-const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
 const firstClass = 'inline-flex min-w-0 items-start gap-2 font-semibold'
 
 const box = computed(() =>
@@ -33,7 +33,7 @@ const second = computed(() => (props.sign.kind === 'ran' ? 'text-muted' : 'basis
     -->
     <span role="status" :class="sign.kind === 'ran' ? 'sr-only' : [firstClass, sign.kind === 'unknown' ? 'text-ink' : '']">
       <template v-if="sign.kind !== 'ran'">
-        <svg v-if="sign.kind !== 'unknown'" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
+        <svg v-if="sign.kind !== 'unknown'" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" :class="lineIconLowClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
         <span v-if="sign.kind === 'late'">The scheduler last ran <span aria-live="off">{{ sign.ago }} ago</span>, on {{ sign.at }}.</span>
         <span v-else-if="sign.kind === 'never'">The scheduler has not run on this host yet.</span>
         <span v-else-if="sign.kind === 'queue'">{{ sign.sentence }}</span>

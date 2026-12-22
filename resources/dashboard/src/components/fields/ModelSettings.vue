@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { withSetting } from '../../graph/edit'
 import type { OptionContext } from '../../registry'
 import type { Field, ModelSetting, Registry } from '../../types'
+import FieldFaults from '../FieldFaults.vue'
 import ChoiceField from './ChoiceField.vue'
 import EffortField from './EffortField.vue'
 import { useFaults } from './faults'
@@ -29,6 +30,9 @@ const props = defineProps<{
   stored: Config | null
   versionNumber: number
   id: string
+  /** The server's sentences by key: `temperature` stands under its field, which `temperatureId` names where given. */
+  faults?: Record<string, string[]>
+  temperatureId?: string
 }>()
 const emit = defineEmits<{ update: [config: Config]; invalid: [invalid: boolean] }>()
 
@@ -67,8 +71,8 @@ const nothing = computed(() => effort.value === null && temperatureField.value =
 const context = computed<OptionContext>(() => ({ registry: props.registry, knowledge: [], skills: [], graph: { nodes: [] } }))
 
 /** The ids of a control of the block, its help and its changed line, by its place. */
-function slot(at: number, label: string, path: readonly string[], help: string | null): { id: string; help: string | null; line: string | null; changed: string; described: string } {
-  const id = nestedId(props.id, at)
+function slot(at: number, label: string, path: readonly string[], help: string | null, given?: string): { id: string; help: string | null; line: string | null; changed: string; described: string } {
+  const id = given ?? nestedId(props.id, at)
   const was = props.stored === null ? null : valueAt(props.stored, path)
   const line = props.stored === null ? null : changedLine(label, props.versionNumber, { set: was !== undefined, value: was }, valueAt(props.config, path))
 
@@ -77,7 +81,8 @@ function slot(at: number, label: string, path: readonly string[], help: string |
 
 const effortSlot = computed(() => (effort.value === null ? null : slot(0, 'Effort', heldPath(effort.value), effortHelp(effort.value))))
 const temperatureHelp = computed(() => (temperatureField.value === null ? null : temperatureField.value.off ? MODEL_WORDS.thinking(model.value!) : MODEL_WORDS.temperatureHelp(temperatureField.value.highest)))
-const temperatureSlot = computed(() => (temperatureField.value === null ? null : slot(1, 'Temperature', ['temperature'], temperatureHelp.value)))
+const temperatureSlot = computed(() => (temperatureField.value === null ? null : slot(1, 'Temperature', ['temperature'], temperatureHelp.value, props.temperatureId)))
+const temperatureFaults = computed(() => props.faults?.temperature ?? [])
 const namedSlots = computed(() => named.value.map((one, at) => slot(at + 2, one.setting.label, one.path, one.setting.help ?? null)))
 
 const { mark, keep } = useFaults((invalid) => emit('invalid', invalid))
@@ -127,7 +132,8 @@ function setNamed(path: string[], value: unknown): void {
           :field="{ key: 'temperature', label: 'Temperature', kind: 'number' }"
           :value="temperatureField.shown"
           :id="temperatureSlot.id"
-          :described-by="temperatureSlot.described"
+          :described-by="[temperatureSlot.described, temperatureFaults.length > 0 ? `${temperatureSlot.id}-error` : ''].filter((part) => part !== '').join(' ')"
+          :refused="temperatureFaults.length > 0"
           :min="0"
           :max="temperatureField.highest"
           :off="temperatureField.off"
@@ -136,6 +142,7 @@ function setNamed(path: string[], value: unknown): void {
           @invalid="mark(temperatureKey!, $event)"
         />
         <p :id="temperatureSlot.help!" :class="[noteClass, 'text-muted']">{{ temperatureHelp }}</p>
+        <FieldFaults :id="`${temperatureSlot.id}-error`" :lines="temperatureFaults" />
         <p v-if="temperatureSlot.line !== null" :id="temperatureSlot.changed" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ temperatureSlot.line }}</span>

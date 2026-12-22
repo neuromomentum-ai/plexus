@@ -8,7 +8,9 @@ import { CASES, recentParts, takeCasesSaid } from '../cases/page'
 import { casesIn, lead, NO_CASES, NO_READ } from '../cases/words'
 import { flowPageTitle } from '../navigation'
 import { useResource } from '../resource'
-import type { CasesAnswer, FlowShown } from '../types'
+import type { CasesAnswer, FlowShown, Registry } from '../types'
+import { plural } from '../format'
+import { headingClass, sectionClass } from '../style'
 
 /**
  * The cases of a flow, at `/flows/:slug/cases`, for one who may read them: the lead, which warns that a change makes
@@ -23,6 +25,8 @@ const ids = useId()
 
 const { data, state } = useResource<CasesAnswer>(() => `flows/${encodeURIComponent(props.slug)}/cases`)
 const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
+// The model efforts the registry names say the judge's effort in words; the page reads without them where the registry is not read.
+const { data: registry } = useResource<Registry>(() => 'registry')
 const name = computed(() => flow.value?.flow.name ?? props.slug)
 
 // The title names the flow as the heading does, once it is read; the router titled the page by its slug before that.
@@ -45,7 +49,7 @@ const group = computed(() => {
   return typeof given === 'string' ? given : ''
 })
 const shown = computed(() => casesIn(set.value?.cases ?? [], group.value))
-const counted = computed(() => `${shown.value.length} case${shown.value.length === 1 ? '' : 's'}`)
+const counted = computed(() => plural(shown.value.length, 'case'))
 // A flow with no set has no case to add one to: both ways in start the set, whose runs and groups come first.
 const addTo = computed(() => (set.value === null ? { name: 'case-set', params: { slug: props.slug } } : { name: 'case-new', params: { slug: props.slug } }))
 
@@ -54,8 +58,6 @@ function filter(event: Event): void {
   void router.replace({ query: value === '' ? {} : { group: value } })
 }
 
-const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4'
-const headingClass = 'm-0 text-base font-semibold leading-6'
 </script>
 
 <template>
@@ -97,7 +99,7 @@ const headingClass = 'm-0 text-base font-semibold leading-6'
         <template v-else>
           <section :aria-labelledby="`${ids}-set`" :class="sectionClass">
             <h2 :id="`${ids}-set`" :class="headingClass">{{ CASES.theSet }}</h2>
-            <CaseSetSummary :set="set" :stamp="data.stamp" :active="data.active" />
+            <CaseSetSummary :set="set" :stamp="data.stamp" :active="data.active" :efforts="registry?.model_efforts" />
           </section>
 
           <section :aria-labelledby="`${ids}-cases`" :class="sectionClass">

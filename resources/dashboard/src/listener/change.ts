@@ -1,5 +1,5 @@
 import { ref, shallowRef, watch } from 'vue'
-import { failureOf, get, put } from '../api'
+import { failureOf, get, isSessionEnded, put } from '../api'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
 import { askWords, buttons, LISTENER, saidOf, writeOutcome } from '../listener'
 import { FLOW_UNREAD } from '../runNow'
@@ -30,7 +30,7 @@ export async function saveMode(slug: string, mode: Mode, stamp: string): Promise
   } catch (error) {
     const { status, body } = failureOf(error)
 
-    return { ...writeOutcome(status, body), readAgain: status !== 401 && status !== 419 }
+    return { ...writeOutcome(status, body), readAgain: !isSessionEnded(status) }
   }
 }
 

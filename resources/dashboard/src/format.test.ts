@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetWords, count, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
+import { budgetWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -114,13 +114,13 @@ describe('rate', () => {
 
 describe('count', () => {
   it('chooses the noun by the number', () => {
-    expect(count(1, 'run', 'runs')).toBe('1 run')
-    expect(count(0, 'run', 'runs')).toBe('0 runs')
-    expect(count(495, 'run', 'runs')).toBe('495 runs')
+    expect(count(1, 'run')).toBe('1 run')
+    expect(count(0, 'run')).toBe('0 runs')
+    expect(count(495, 'run')).toBe('495 runs')
   })
 
   it('separates thousands with a comma', () => {
-    expect(count(5461, 'step', 'steps')).toBe('5,461 steps')
+    expect(count(5461, 'step')).toBe('5,461 steps')
   })
 })
 
@@ -410,4 +410,25 @@ describe('timeLeft', () => {
     expect(timeLeft('2026-12-11T07:00:00Z', now)).toBeNull()
     expect(timeLeft(null, now)).toBeNull()
   })
+})
+
+// Fails without: plural counting the noun by the number, with the plain number shown and an s for the many when none is given.
+it('chooses the noun by the number, the number as it is', () => {
+  expect(plural(1, 'run')).toBe('1 run')
+  expect(plural(0, 'run')).toBe('0 runs')
+  expect(plural(2, 'child', 'children')).toBe('2 children')
+  expect(plural(5461, 'step')).toBe('5461 steps')
+})
+
+// Fails without: figure writing a number without the comma between thousands, as every count on a page does.
+it('writes a number with a comma between thousands', () => {
+  expect(figure(5461)).toBe('5,461')
+  expect(figure(12)).toBe('12')
+})
+
+// Fails without: centsText writing the cents without two digits, where 5 cents would read 0.5.
+it('writes whole cents as an amount with two decimals', () => {
+  expect(centsText(1234)).toBe('12.34')
+  expect(centsText(5)).toBe('0.05')
+  expect(centsText(100)).toBe('1.00')
 })

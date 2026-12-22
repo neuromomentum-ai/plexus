@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\ModelFields;
 use NeuroMomentum\Plexus\Registry;
 
 /**
@@ -69,7 +70,7 @@ final class CaseResource
      * The set and what is said of it; `takes` is what the newest version takes, which a case's turn is drawn and saved
      * by, and `runs_now` the active version's number.
      *
-     * @return array{set: ?array, stamp: ?string, problems: list<string>, checks: list<array{name: string, requires: list<string>}>, changes: list<array<string, mixed>>, can_change: bool, active: array{version: int, on_this_set: ?bool}|null, takes: ?array<string, mixed>, runs_now: ?int}
+     * @return array{set: ?array, stamp: ?string, problems: list<string>, checks: list<array{name: string, requires: list<string>, fields: list<array<string, mixed>>, validates: bool}>, judge_fields: list<array<string, mixed>>, changes: list<array<string, mixed>>, can_change: bool, active: array{version: int, on_this_set: ?bool}|null, takes: ?array<string, mixed>, runs_now: ?int}
      */
     public function of(Flow $flow, bool $canChange): array
     {
@@ -81,13 +82,28 @@ final class CaseResource
             'stamp' => $flow->cases_hash,
             'problems' => $this->problems($flow),
             // Sorted by name, as the registry lists them.
-            'checks' => array_map(fn (string $name) => ['name' => $name, 'requires' => $this->registry->checkRequires($name)], $this->registry->checks()),
+            'checks' => array_map(fn (string $name) => [
+                'name' => $name,
+                'requires' => $this->registry->checkRequires($name),
+                'fields' => $this->registry->checkFields($name),
+                'validates' => $this->registry->checkValidates($name),
+            ], $this->registry->checks()),
+            'judge_fields' => $this->judgeFields(),
             'changes' => $flow->caseChanges()->limit(self::RECENT)->get()->map(fn (CaseChange $change) => $this->history->row($change))->all(),
             'can_change' => $canChange,
             'active' => $this->active($flow, $active),
             'takes' => $newest === null ? null : InputFields::taken($newest, $this->registry),
             'runs_now' => $active?->number,
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function judgeFields(): array
+    {
+        return array_map(
+            fn (array $field) => $field['key'] === 'model' ? [...$field, 'help' => 'One of the models of Settings.'] : $field,
+            ModelFields::form(),
+        );
     }
 
     /**

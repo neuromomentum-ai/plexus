@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accentLinkClass, lineIconClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
 import PageState from '../components/PageState.vue'
@@ -85,7 +86,7 @@ async function deleted(name: string): Promise<void> {
     <RouterLink
       v-if="canEdit"
       :to="{ name: 'skill-new' }"
-      class="flex h-9 flex-none items-center rounded-lg border border-solid border-accent bg-accent px-3.5 font-semibold text-surface no-underline"
+      :class="accentLinkClass"
     >
       {{ WRITE.newSkill }}
     </RouterLink>
@@ -109,7 +110,7 @@ async function deleted(name: string): Promise<void> {
               <span class="rounded-md bg-badge px-2 py-px text-xs font-medium leading-4">{{ originWord(skill.origin) }}</span>
             </div>
             <p v-if="skill.problem !== null" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
                 <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
               </svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemWords(skill.problem) }}</span>

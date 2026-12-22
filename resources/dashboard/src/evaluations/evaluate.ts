@@ -1,5 +1,7 @@
-import { count, day } from '../format'
+import { centsText, count, day, figure } from '../format'
 import type { EvaluationEstimate, EvaluationMonth } from '../types'
+import { isObject } from '../plain'
+import { isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dialog evaluates: a version (its id and number), or an evaluation that ended in an error, to be replayed
@@ -37,17 +39,15 @@ function cents(text: string): number | null {
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
 }
 
-const usd = (amount: number) => `${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, '0')}`
-
 /**
  * What is to be played: the cases times the runs. A replay plays only what is missing, fewer than they make, and says
  * how many.
  */
 export function playsLine(cases: number, runs: number, plays: number): string {
   const all = cases * runs
-  const made = `${count(cases, 'case', 'cases')} × ${count(runs, 'run', 'runs')} = ${count(all, 'play', 'plays')}`
+  const made = `${count(cases, 'case')} × ${count(runs, 'run')} = ${count(all, 'play')}`
 
-  return plays === all ? `${made}.` : `${made}: ${plays.toLocaleString('en-US')} ${plays === 1 ? 'is' : 'are'} missing.`
+  return plays === all ? `${made}.` : `${made}: ${figure(plays)} ${plays === 1 ? 'is' : 'are'} missing.`
 }
 
 /** What the evaluation should cost, from the flow's last evaluation played here; the day is UTC's. */
@@ -72,7 +72,7 @@ export function spentLine(spent: string): string | null {
  * ceiling, what is left of it, at most that when the cost is at least, and what is held from it.
  */
 export function monthLines(month: EvaluationMonth): string[] {
-  const counted = `this month (${count(month.evaluations, 'evaluation', 'evaluations')})`
+  const counted = `this month (${count(month.evaluations, 'evaluation')})`
   const lines = [
     month.evaluations === 0
       ? 'No evaluation has been played this month.'
@@ -94,7 +94,7 @@ export function monthLines(month: EvaluationMonth): string[] {
 export function limitToSend(text: string): string | null {
   const amount = cents(text.trim())
 
-  return amount === null || amount <= 0 || amount > MOST ? null : usd(amount)
+  return amount === null || amount <= 0 || amount > MOST ? null : centsText(amount)
 }
 
 /**
@@ -155,10 +155,8 @@ export function playButton(replay: boolean, plays: number): string {
     return 'Settle the evaluation'
   }
 
-  return replay ? `Replay ${count(plays, 'play', 'plays')}` : 'Play the evaluation'
+  return replay ? `Replay ${count(plays, 'play')}` : 'Play the evaluation'
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Whether an answer has the estimate's shape: a 409 of a start carries one when it says why, and what is so now. */
 export function isEstimate(value: unknown): value is EvaluationEstimate {
@@ -174,7 +172,7 @@ export function isEstimate(value: unknown): value is EvaluationEstimate {
 
 /** What the dialog says when the estimate could not be read, and whether reading it again could help. */
 export function estimateFailure(status: number): { message: string; again: boolean } {
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { message: SESSION, again: false }
   }
 
@@ -191,7 +189,7 @@ export type StartRefusal =
   | { kind: 'said'; message: string; open: number | null }
 
 export function startRefusal(status: number, body: unknown): StartRefusal {
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { kind: 'said', message: SESSION, open: null }
   }
 
@@ -200,7 +198,7 @@ export function startRefusal(status: number, body: unknown): StartRefusal {
   }
 
   const found = isObject(body) ? body : {}
-  const message = typeof found.message === 'string' && found.message !== '' ? found.message : FAILED
+  const message = messageOf(body) ?? FAILED
 
   if (status === 422) {
     return { kind: 'field', message }

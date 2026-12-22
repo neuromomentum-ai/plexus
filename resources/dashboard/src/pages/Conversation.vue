@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formButtonClass } from '../style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageState from '../components/PageState.vue'
@@ -131,7 +132,7 @@ const smallClass = 'm-0 text-[13px] leading-5'
             v-if="shown.earlier !== null"
             ref="earlierButton"
             type="button"
-            class="box-border h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink max-sm:h-11 max-sm:w-full"
+            :class="`box-border ${formButtonClass} max-sm:h-11 max-sm:w-full`"
             :disabled="earlierState === 'reading'"
             @click="earlier"
           >

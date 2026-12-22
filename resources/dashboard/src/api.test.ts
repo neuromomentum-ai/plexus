@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiUrl, failureOf, get, patch, post, postKeyed, postRaw, put, remove, UnreadAnswer } from './api'
+import { ApiError, apiUrl, failureOf, get, isSessionEnded, messageOf, patch, post, postKeyed, postRaw, put, remove, stateOf, told, UnreadAnswer } from './api'
 import { resetConfig } from './config'
 
 function setPath(path: string): void {
@@ -427,4 +427,37 @@ it('reads a refusal as its status and body, and anything else as no answer', () 
   expect(failureOf(new UnreadAnswer(200))).toEqual({ status: 0, body: null })
   expect(failureOf(new TypeError('Failed to fetch'))).toEqual({ status: 0, body: null })
   expect(failureOf(new DOMException('The operation was aborted.', 'AbortError'))).toEqual({ status: 0, body: null })
+})
+
+// Fails without: one reading of an ended session, so a host's 401 and Laravel's 419 are both told apart from other refusals.
+it('takes a 401 and a 419 as an ended session and no other status', () => {
+  expect(isSessionEnded(401)).toBe(true)
+  expect(isSessionEnded(419)).toBe(true)
+  expect(isSessionEnded(403)).toBe(false)
+  expect(isSessionEnded(0)).toBe(false)
+})
+
+// Fails without: one reading of a failed request as the state a control shows: refused, ended or failed.
+it('reads a failure as refused, ended or failed', () => {
+  expect(stateOf(new ApiError(403))).toBe('refused')
+  expect(stateOf(new ApiError(401))).toBe('ended')
+  expect(stateOf(new ApiError(419))).toBe('ended')
+  expect(stateOf(new ApiError(500))).toBe('failed')
+  expect(stateOf(new TypeError('Failed to fetch'))).toBe('failed')
+})
+
+// Fails without: one reading of a refusal's message, so an empty or missing one, a list or a scalar body would each be read its own way.
+it('reads the message of a body only when it is a sentence', () => {
+  expect(messageOf({ message: 'No.' })).toBe('No.')
+  expect(messageOf({ message: '' })).toBeNull()
+  expect(messageOf({ message: 3 })).toBeNull()
+  expect(messageOf(['No.'])).toBeNull()
+  expect(messageOf(null)).toBeNull()
+})
+
+// Fails without: told giving a message for a status whose body is the server's own words, which are not a sentence for the reader.
+it('tells the message only for a 404, 409 or 422', () => {
+  expect(told(422, { message: 'No.' })).toBe('No.')
+  expect(told(404, { message: 'Gone.' })).toBe('Gone.')
+  expect(told(500, { message: 'No.' })).toBeNull()
 })

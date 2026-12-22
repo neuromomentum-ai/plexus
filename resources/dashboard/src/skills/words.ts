@@ -1,5 +1,5 @@
 import { VERSION_STATE } from '../evaluations/names'
-import { date } from '../format'
+import { count, date, figure } from '../format'
 
 /**
  * What the dashboard says of the library of skills and of one skill: the section's two pages. Names of skills, tools
@@ -57,12 +57,12 @@ export function heldWords(held: { versions: number; flows: number; flow: string 
     return 'No version yet'
   }
 
-  const versions = `${held.versions.toLocaleString('en-US')} ${held.versions === 1 ? 'version' : 'versions'}`
+  const versions = count(held.versions, 'version')
   const of =
     held.flows === 1 && held.flow !== null
       ? held.flow
-      : `${held.flows.toLocaleString('en-US')} ${held.flows === 1 ? 'flow' : 'flows'}`
-  const older = held.older === 0 ? '' : held.older === 1 ? ', one with another copy' : `, ${held.older.toLocaleString('en-US')} with another copy`
+      : count(held.flows, 'flow')
+  const older = held.older === 0 ? '' : held.older === 1 ? ', one with another copy' : `, ${figure(held.older)} with another copy`
 
   return `${versions} of ${of}${older}`
 }
@@ -323,7 +323,7 @@ export function heldSkillsLines(held: readonly { name: string; library: string }
   const several = (of: readonly string[]) => of.length > 1
 
   return [
-    { text: `Holds ${held.length.toLocaleString('en-US')} ${several(names) ? 'skills' : 'skill'}: ${joined(names)}.`, warn: false },
+    { text: `Holds ${figure(held.length)} ${several(names) ? 'skills' : 'skill'}: ${joined(names)}.`, warn: false },
     ...(changed.length > 0 ? [{ text: `${joined(changed)} ${several(changed) ? 'have' : 'has'} changed in the library since.`, warn: true }] : []),
     ...(unusable.length > 0 ? [{ text: `${joined(unusable)} cannot be used from the library now.`, warn: true }] : []),
     ...(missing.length > 0 ? [{ text: `${joined(missing)} ${several(missing) ? 'are' : 'is'} no longer in the library.`, warn: true }] : []),

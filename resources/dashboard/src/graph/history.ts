@@ -1,5 +1,6 @@
 import { sameConfig } from './edit'
 import type { Positions } from './shape'
+import { has } from '../plain'
 
 /**
  * What an edit changes, as it stood at one moment. The history shares snapshots by reference and writes nothing into
@@ -38,7 +39,7 @@ export const EMPTY: History<never> = { done: [], undone: [], dropped: false }
 export function samePlaces(a: Positions, b: Positions): boolean {
   const ids = Object.keys(a)
 
-  return ids.length === Object.keys(b).length && ids.every((id) => Object.hasOwn(b, id) && a[id]!.x === b[id]!.x && a[id]!.y === b[id]!.y)
+  return ids.length === Object.keys(b).length && ids.every((id) => has(b, id) && a[id]!.x === b[id]!.x && a[id]!.y === b[id]!.y)
 }
 
 /** Whether `after` is an edit of `before`: another copy object, other places or other `gone`. The choice is not an edit. */
@@ -124,5 +125,5 @@ export function redo<C>(history: History<C>): { history: History<C>; entry: Entr
 export function keysChanged(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)])
 
-  return [...keys].filter((key) => !Object.hasOwn(before, key) || !Object.hasOwn(after, key) || !sameConfig(before[key], after[key])).sort()
+  return [...keys].filter((key) => !has(before, key) || !has(after, key) || !sameConfig(before[key], after[key])).sort()
 }

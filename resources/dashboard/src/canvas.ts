@@ -6,12 +6,13 @@ import { EVALUATION_STATUS } from './evaluations/names'
 import { count, shortHash, stateWord } from './format'
 import type { CheckState } from './graph/check'
 import { BUILT_IN_TYPES } from './graph/builtIn'
-import { compare, drawable, NOT_SET } from './graph/shape'
+import { drawable, NOT_SET } from './graph/shape'
 import type { ResourceState } from './resource'
 import { WAIT } from './runs/waits'
 import { heldSkillsLines } from './skills/words'
 import type { DocumentsAgainst, Field, GraphEdge, GraphNode, HeldSkill, Registry } from './types'
 import { documentsLines } from './versions/documents'
+import { compare, isObject } from './plain'
 
 /** Below this width the page opens as the list, which reads better than a drawing on a phone. */
 export const NARROW = '(max-width: 767.98px)'
@@ -179,14 +180,14 @@ export function anyInvalid(held: ReadonlyMap<string, ReadonlySet<string>>): bool
 /** The bottom line: the graph as drawn, counted; whether it is valid is known only when this application can read it. */
 export function graphSentence(readable: boolean, graph: { nodes: GraphNode[]; edges: GraphEdge[] }): string {
   const drawn = drawable(graph)
-  const counts = `${count(drawn.nodes.length, 'node', 'nodes')}, ${count(drawn.edges.length, 'connection', 'connections')}`
+  const counts = `${count(drawn.nodes.length, 'node')}, ${count(drawn.edges.length, 'connection')}`
 
   if (!readable) {
     return `Shown as stored: ${counts}.`
   }
 
   const callers = drawn.nodes.filter((node) => node.calls_model === true).length
-  const calls = callers === 0 ? 'no node calls a model' : callers === 1 ? '1 node calls a model' : `${count(callers, 'node', 'nodes')} call a model`
+  const calls = callers === 0 ? 'no node calls a model' : callers === 1 ? '1 node calls a model' : `${count(callers, 'node')} call a model`
 
   return `The graph is valid: ${counts}, ${calls}.`
 }
@@ -222,7 +223,7 @@ export function checkSentence(line: CheckLine, graph: { nodes: GraphNode[]; edge
       return line.sentence ?? 'The graph could not be checked.'
     default:
       return line.problemCount > 0
-        ? count(line.problemCount, 'problem', 'problems')
+        ? count(line.problemCount, 'problem')
         : line.valid
           ? graphSentence(true, graph)
           : 'The graph is not valid.'
@@ -341,8 +342,6 @@ export type SettingRow = {
   /** A sentence said under the value: why a stored temperature is not sent, with no model chosen or beside a thinking that is on. */
   note?: string
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** A value in words: not set for none, an empty list said so; as stored where it has no words. */
 function wordOf(label: string, named: boolean, value: unknown): SettingWord {

@@ -1,5 +1,6 @@
 import type { GraphEdge, GraphNode } from '../types'
-import { compare, drawable } from './shape'
+import { drawable } from './shape'
+import { compare } from '../plain'
 
 /**
  * The nodes along the route: triggers first (by id), then breadth first by connections in port order, each node once, cycles

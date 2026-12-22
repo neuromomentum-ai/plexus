@@ -1,5 +1,6 @@
 import { fieldsFrom, type InputField } from './components/fields/inputFields'
 import { joinedCode, type NotePart } from './skills/words'
+import { has, isObject, list, removedAt, same, swapped } from './plain'
 
 /**
  * What a run is given, as the form of a list holds it: a box's text, a choice, a list's rows or ticks, a group's own
@@ -48,10 +49,8 @@ export const YES_OR_NO: readonly { value: string; label: string }[] = [
   { value: 'false', label: 'No' },
 ]
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /** What `record` holds under a field's name as its own key: never a member of its prototype, such as `toString`. */
-export const ownOf = <T>(record: Record<string, T>, name: string): T | undefined => (Object.hasOwn(record, name) ? record[name] : undefined)
+export const ownOf = <T>(record: Record<string, T>, name: string): T | undefined => (has(record, name) ? record[name] : undefined)
 
 /** Sets `value` under `name` as an own key of `record`, `__proto__` too, where an assignment sets the prototype. */
 export function put<T>(record: Record<string, T>, name: string, value: T): void {
@@ -106,11 +105,11 @@ function fieldStateFrom(field: InputField, stored: unknown): FieldState {
       return { group: stateFrom(field.fields, own), ...(Object.keys(kept).length > 0 ? { kept } : {}) }
     }
     case 'items': {
-      const list: unknown[] = Array.isArray(stored) ? stored : []
-      const kept = list.map((item) => (isObject(item) ? keptOf(field.fields, item) : item))
+      const given = list(stored)
+      const kept = given.map((item) => (isObject(item) ? keptOf(field.fields, item) : item))
 
       return {
-        items: list.map((item) => stateFrom(field.fields, isObject(item) ? item : {})),
+        items: given.map((item) => stateFrom(field.fields, isObject(item) ? item : {})),
         ...(kept.some((one) => !isObject(one) || Object.keys(one).length > 0) ? { kept } : {}),
       }
     }
@@ -229,7 +228,6 @@ export function inputFrom(fields: readonly InputField[], state: FormState, store
   return objectFrom(fields, state, stored)
 }
 
-const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other)
 
 /** Whether each item stands where it stood: none of them is another's state moved to its place. */
 const inPlace = (was: readonly FormState[], now: readonly FormState[]): boolean =>
@@ -271,7 +269,7 @@ export function untouchedAsRead(fields: readonly InputField[], written: Record<s
     }
 
     if (inside.length === 0) {
-      if (Object.hasOwn(read, field.name)) {
+      if (has(read, field.name)) {
         put(written, field.name, was)
       } else {
         delete written[field.name]
@@ -327,14 +325,6 @@ export function itemAdded(field: InputField, state: ItemsState): ItemsState {
   return { items: [...state.items, empty], ...(state.kept !== undefined ? { kept: [...state.kept, {}] } : {}) }
 }
 
-function swapped<T>(list: readonly T[], index: number, target: number): T[] {
-  const next = [...list]
-
-  ;[next[index], next[target]] = [next[target]!, next[index]!]
-
-  return next
-}
-
 /** The items with the one at `index` moved by one place, its kept keys with it; the same items where it cannot move. */
 export function itemMoved(state: ItemsState, index: number, by: -1 | 1): ItemsState {
   const target = index + by
@@ -343,12 +333,12 @@ export function itemMoved(state: ItemsState, index: number, by: -1 | 1): ItemsSt
     return state
   }
 
-  return { items: swapped(state.items, index, target), ...(state.kept !== undefined ? { kept: swapped(state.kept, index, target) } : {}) }
+  return { items: swapped(state.items, index, by), ...(state.kept !== undefined ? { kept: swapped(state.kept, index, by) } : {}) }
 }
 
 /** The items without the one at `index`, nor its kept keys. */
 export function itemRemoved(state: ItemsState, index: number): ItemsState {
-  return { items: state.items.filter((_, at) => at !== index), ...(state.kept !== undefined ? { kept: state.kept.filter((_, at) => at !== index) } : {}) }
+  return { items: removedAt(state.items, index), ...(state.kept !== undefined ? { kept: removedAt(state.kept, index) } : {}) }
 }
 
 /**

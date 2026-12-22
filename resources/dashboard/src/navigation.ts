@@ -1,3 +1,5 @@
+import { computed, nextTick, type ComputedRef } from 'vue'
+import { has } from './plain'
 /** What a change of page does besides showing it: its title, where it scrolls to, and where focus goes. */
 
 interface Place {
@@ -41,7 +43,7 @@ export function flowPageTitle(page: keyof typeof OF_FLOW, name: string): string 
 export function pageTitle(route: Place): string {
   const name = typeof route.name === 'string' ? route.name : ''
 
-  if (Object.hasOwn(OF_FLOW, name)) {
+  if (has(OF_FLOW, name)) {
     return flowPageTitle(name as keyof typeof OF_FLOW, one(route.params.slug))
   }
 
@@ -181,4 +183,71 @@ export function focusHeading(root: (ParentNode & Node) | null = document.querySe
     waiting = { observer, done: resolve }
     observer.observe(root, { childList: true, subtree: true })
   })
+}
+
+/** Moves focus to the element with this id once the next tick has drawn it; nothing moves when no element has it. */
+export function focusAfter(id: string): void {
+  void nextTick(() => document.getElementById(id)?.focus())
+}
+
+/** The control a fault's link or a new row moves to: the place itself where it is one, else the first control inside it. */
+export const controlIn = (place: HTMLElement | null): HTMLElement | null =>
+  place === null || place.matches('input, textarea, select, button') ? place : (place.querySelector<HTMLElement>('input, textarea, select, button') ?? place)
+
+/** An element, or a component that exposes `focus`. */
+type Focusable = { focus: () => void }
+
+/** The first control inside `root` that says it is faulty, else `fallback`. */
+export const firstInvalid = (root: ParentNode | null, fallback: Focusable | null): Focusable | null => root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? fallback
+
+/** Where a save that is held goes: the first faulty control inside `root`, else `fallback`. */
+export const focusFirstInvalid = (root: ParentNode | null, fallback: Focusable | null): void => firstInvalid(root, fallback)?.focus()
+
+/** Like focusAfter, but to the first control inside the element with this id, or to the element itself when it holds none. */
+export function focusControlAfter(id: string): void {
+  void nextTick(() => controlIn(document.getElementById(id))?.focus())
+}
+
+/**
+ * After a stale save on a form page: reads the page again, then lets `after` say what the refusal becomes (nothing once the
+ * data changed), and focuses the heading when it did. A read that changed nothing keeps the refusal and focus.
+ */
+export async function readAgainAfterStale<Outcome>(
+  data: { value: unknown },
+  reload: (quiet: boolean) => Promise<unknown>,
+  outcome: { value: Outcome | null },
+  after: (outcome: Outcome, read: boolean) => Outcome | null,
+): Promise<void> {
+  const before = data.value
+  await reload(true)
+  const read = data.value !== before
+
+  if (outcome.value !== null) {
+    outcome.value = after(outcome.value, read)
+  }
+
+  if (read) {
+    await focusHeading()
+  }
+}
+
+/** The router location of a page of a list: the first names no page, a later one does, and the list's filters stay. */
+export function pageTo(
+  name: string,
+  params: Record<string, string> | undefined,
+  page: number,
+  filters: Record<string, string> = {},
+): { name: string; params?: Record<string, string>; query: Record<string, string> } {
+  return { name, ...(params === undefined ? {} : { params }), query: page > 1 ? { ...filters, page: String(page) } : filters }
+}
+
+/** The pages before and after the one shown, none at the ends; the one before never lies past the last page, whatever address was typed. */
+export function pagesAround<Place>(
+  data: { value: { page: number; pages: number } | null | undefined },
+  to: (page: number) => Place,
+): { previous: ComputedRef<Place | null>; next: ComputedRef<Place | null> } {
+  return {
+    previous: computed(() => (data.value && data.value.page > 1 ? to(Math.min(data.value.page - 1, data.value.pages)) : null)),
+    next: computed(() => (data.value && data.value.page < data.value.pages ? to(data.value.page + 1) : null)),
+  }
 }

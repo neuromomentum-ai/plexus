@@ -1,6 +1,7 @@
 import type { ClipSource } from './clipboard'
 import type { Pasted } from './paste'
 import { readersWords } from './panelWords'
+import { plural } from '../format'
 
 const nodes = (ids: readonly string[]): string => `${ids.length} nodes`
 
@@ -108,8 +109,6 @@ export function keyWords(mac: boolean): KeyWords {
         said: { undo: 'Control+Z', redo: 'Control+Shift+Z Control+Y', delete: 'Delete', duplicate: 'Control+D', rename: 'F2', copy: 'Control+C', paste: 'Control+V' },
       }
 }
-
-const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
 
 /**
  * The tooltip of Undo or Redo: what it does (`what`, the label of the edit it reaches, or that there is nothing) and how

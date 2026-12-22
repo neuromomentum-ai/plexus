@@ -18,7 +18,9 @@ Some of this changes what an application sees with nothing changed on its side:
 - An application that sets Anthropic's API version to `2026-10-21` or later in `config/ai.php` (the provider's `version`) must hold no `temperature`, since every model refuses one from that version, as Anthropic's model deprecations page says.
 - A model's id is no longer typed on a node, also on a node type of your own whose field takes its list from `models`. A model that Settings does not list is added there first, by one whom `configurePlexus` allows.
 - A key that no field describes can no longer be added to a node of the package's types in the dashboard. It is written in code or in a flow file, and the dashboard lists it under "Also stored in this node", where it can be removed.
-- An option that no field describes can no longer be added to a guard that has no validator.
+- An option that no field describes can no longer be added to a guard or a check that has no validator.
+- A key that no field describes can no longer be added to a check that says fields, or to a case set's judge, in the dashboard. The dashboard lists it under "Also stored in this check" or "Also stored in the judge", where it can be removed, and a stored one is kept.
+- A route in a case's example that the rows cannot draw, as one stored as a list of texts, is shown as it is stored and changed in code. The example's end, steps and values are chosen from the nodes of the flow's newest version, and a stored name that version lacks is kept and said.
 - An empty fallback can no longer be made in the dashboard. A stored one is kept.
 - Classes, or a `route`, that the rows cannot draw can no longer be edited as JSON. They are shown as they are stored, and are replaced in the form or changed in code.
 - On a node type of your own, a `feedback_for` follows a node given a new id only where `form()` makes it a field of the kind `node`. Held as a text, it keeps the old id.
@@ -27,6 +29,7 @@ Some of this changes what an application sees with nothing changed on its side:
 
 ### Added
 
+- A flow's cases and the Settings page hold no box of JSON. A check's options are fields and rows, an example's end, steps and values are chosen, the judge has a model chosen among those of Settings, a value of the flow chosen for what it is shown, and rules for the outputs it is not asked about, and the two lists of addresses are rows. A case or a set saved as it was read is stored as it was.
 - `AgentNode::gives()` reads an answer's schema as deep as its groups go, so a condition and a text after the node can read a value inside a group, as `structured.en.title`. See [Node types](docs/reference/node-types.md#what-a-node-gives).
 - A node type's `form()` may use seven new kinds of field: `list`, `duration`, `pattern`, `node`, `port`, `group` and `rows`. A `choice` may take its list from `providers`, the providers of `config/ai.php`. When a node is given a new id, duplicated or pasted, a field of the kind `node` that names it is changed with it, inside a group and rows too. See [Extending](docs/reference/extending.md).
 - `Plexus::guard()` and `Plexus::check()` take `fields` as a last, optional argument: their options, written as `form()` writes fields. A list the dashboard cannot draw is refused where it is registered, and so is a field keyed `use` or `text` on a guard, or `use` on a check, with `The fields of the guard max_length: text is a key of the guard node itself.` or `The fields of the check mentions_price: use is a key of the check itself.` `Fields::problems($fields, $whose, $taken)` says why, where `$taken` is the keys the owner holds for itself. The package's guards and checks say their fields. See [Extending](docs/reference/extending.md).
@@ -41,9 +44,11 @@ Some of this changes what an application sees with nothing changed on its side:
 - On the canvas a node of the package's types has no "Other settings" box. A classify node's classes are a box a class, with its labels and what each means, and its route is "Leaves by the labels of", a choice among them. A label of that class renamed takes its edge along, in the same step of Undo. A model is chosen among the models of Settings, grouped by provider, with "Add a model" under it, and a provider among those of `config/ai.php`. The effort, the temperature and your application's settings of the model stand under "Settings of {model}". A guard's options are its fields, then a row for each required option no field describes, and a guard that says no fields has a row for each option. An approval's limit and a delay's wait are a number and a unit. A judge's and an approval's feedback go to an agent chosen from the graph, or to "Nobody". What a node stores that no field draws is listed under "Also stored in this node", where it can only be removed. A node type of your application keeps its "Other settings" box, or its one "Settings" box where it has no form. See [Building a flow](docs/guides/building-a-flow.md).
 - The dashboard's live check asks a guard's validator, as the save does, and says `{label} does not compile` of a pattern in a node's form, or in the fields of a guard with no validator, so a sentence the save would refuse with is said while it is typed.
 - The dialog that edits a model is led by `Its provider, prices and highest temperature, whether it is the default for new nodes, and whether it is turned off.`
+- The palette, the canvas menu and the list of values put what a search finds in order, best match first: a name that starts with the words typed, then a word of a name that does, then a name that holds them, then a type whose line alone holds them. Matches of one rank keep their order. The canvas menu ranks its types as one list across the groups, so Enter adds the best match of all, and the list of values ranks a path by its last segment.
 
 ### Fixed
 
+- A set whose group has no threshold can be saved from the dashboard again, without one being asked for.
 - A `temperature` stored on a node or on a case set's judge was never read. It is now sent where the model takes one.
 - A text with values typed in and emptied no longer writes its default into the node.
 

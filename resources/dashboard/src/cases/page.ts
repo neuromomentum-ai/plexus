@@ -1,5 +1,6 @@
 import type { CaseChange, CaseData } from '../types'
-import { CASE_WORDS, refusalList } from './outcome'
+import { JUDGE_KEYS } from './form'
+import { CASE_WORDS, refusalList, type OptionLabel } from './outcome'
 import { recentLine, whenWho } from './words'
 
 /** What the pages of a flow's cases say: the box, the cases, a case, the runs, groups and judge, and the history. */
@@ -50,14 +51,13 @@ export const CASES = {
   addTurn: 'Add a turn',
   removeTurn: (number: number): string => `Remove turn ${number}`,
   checks: 'Its checks',
-  checksHelp: 'Each is one of the checks the application registers. Its options are the ones the check asks for; any other is given as JSON.',
+  checksHelp: 'Each is one of the checks the application registers, with the options that check takes.',
   check: (number: number): string => `Check ${number}`,
   checkLabel: 'Check',
   chooseCheck: 'Choose a check',
   notRegistered: (use: string): string => `${use}, not registered`,
   noOptions: 'This check asks for no options.',
-  others: 'Its other options',
-  othersHelp: 'A JSON object of the options the check does not ask for.',
+  alsoInCheck: 'Also stored in this check',
   removeCheck: (number: number, use: string): string => (use === '' ? `Remove check ${number}` : `Remove check ${number}, ${use}`),
   addCheck: 'Add a check',
   examples: 'Its examples',
@@ -66,9 +66,38 @@ export const CASES = {
   text: 'Its text',
   fixed: "The flow's own fixed text",
   ended: 'Ended at',
-  more: 'More of the output as JSON',
-  moreLabel: 'More of the output',
-  moreHelp: 'A JSON object of the rest of the output: route, earlier, and the keys of the application.',
+  notSaid: 'Not said',
+  inThisExample: 'Stored in this example',
+  notNodeOf: (number: number | null): string => (number === null ? 'in no version' : `gone from version ${number}`),
+  portLack: (port: string, node: string): string => `${port} is not a port of ${node}.`,
+  nodeLack: (node: string, number: number | null): string => `${node} is ${CASES.notNodeOf(number)}.`,
+  way: 'The way the run went',
+  wayHelp: 'A node and the port it left by, in the order the run passed them, the node it ended at last. Read by the check left_by.',
+  wayWhy: 'It is not a list of steps, each a node and the port it left by.',
+  addStep: 'Add a step',
+  stepNode: (number: number): string => `Node of step ${number}`,
+  ruleNode: (number: number, rule: number): string => `Node ${number} of rule ${rule}`,
+  stepPort: (number: number): string => `Port of step ${number}`,
+  choosePort: 'Choose a port',
+  noNodeStep: (number: number): string => `Step ${number} has no node. Choose one or remove the step.`,
+  halfStep: (node: string): string => `Choose the port ${node} was left by, or remove the step.`,
+  removeStep: (number: number): string => `Remove step ${number}`,
+  holds: 'What the answer also holds',
+  holdsHelp: 'The values the output node it ended at names in its data. A check of your application may read them.',
+  addValue: 'Add a value',
+  valueName: (number: number): string => `Name of value ${number}`,
+  valueText: (number: number): string => `Value ${number}`,
+  chooseName: 'Choose a name',
+  notNamedBy: (node: string): string => `not named by ${node === '' ? 'any output node' : node}`,
+  nameLack: (name: string, node: string): string => `${name} is ${CASES.notNamedBy(node)}.`,
+  removeValue: (number: number): string => `Remove value ${number}`,
+  alsoExample: 'Also stored in this example',
+  earlier: 'What the earlier turns answered',
+  earlierHelp: 'For a case of more than one turn: the outputs before the last, oldest first. A check of your application may read them.',
+  earlierWhy: 'It is not a list of outputs.',
+  earlierN: (number: number): string => `Earlier answer ${number}`,
+  addEarlier: 'Add an earlier answer',
+  removeEarlier: (number: number): string => `Remove earlier answer ${number}`,
   removeExample: (kind: 'good' | 'bad', number: number): string => `Remove ${kind} example ${number}`,
   addGood: 'Add a good example',
   addBad: 'Add a bad example',
@@ -115,12 +144,12 @@ export const CASES = {
   remove: 'Remove',
   addGroup: 'Add a group',
   judgeOn: 'A model judges each answer as well as its checks',
-  model: 'Its model',
   asked: 'What the flow asked, from',
-  askedHelp: "A path into a node's output; empty: the turn's text.",
+  askedHelp: "What the judge is shown as each turn. Left at \"The turn's text\", the text the run was given.",
   notAsked: 'Outputs it is not asked about',
-  notAskedHelp: "JSON: an output's key to the values left to the checks. The model's other fields (temperature and the like) are given as JSON below.",
-  modelOthers: "The model's other fields",
+  notAskedHelp: 'An output that holds one of these is left to the checks, and the judge is not asked.',
+  judgeAlso: 'Also stored in the judge',
+  judgeAlsoHelp: 'The judge does not read this key. A setting of the model is one of the fields above.',
   firstCase: 'Its first case',
   saveSet: 'Save runs, groups and judge',
 
@@ -146,10 +175,6 @@ export const NEW_ID = 'new'
 
 export const hasCasePage = (id: string): boolean => id !== NEW_ID
 
-/** The control a fault's link or a new row moves to: the place itself where it is one, else the first control inside it. */
-export const controlIn = (place: HTMLElement | null): HTMLElement | null =>
-  place === null || place.matches('input, textarea, select, button') ? place : (place.querySelector<HTMLElement>('input, textarea, select, button') ?? place)
-
 /** What the form says of an id it refuses before any save: the address of the form of a new case. */
 export const idRefusal = (id: string): string | null => (id.trim() === NEW_ID ? CASES.newIsAddress : null)
 
@@ -164,34 +189,15 @@ export function recentParts(change: CaseChange): { who: string; said: string } {
   return line.startsWith(`${who} `) ? { who, said: line.slice(who.length + 1) } : { who: '', said: line }
 }
 
-/** The help under a required option of a check: what JSON, or what text, it is given as. */
-export function optionHelp(name: string): string {
-  switch (name) {
-    case 'phrases':
-      return 'A JSON list of phrases.'
-    case 'patterns':
-      return 'A JSON list of regular expressions.'
-    case 'node':
-      return "A node's id, as plain text."
-    case 'port':
-      return "A port's name, as plain text."
-    case 'text':
-      return 'The text, as it is.'
-    default:
-      return 'Plain text, or JSON for a list, a number or an object.'
-  }
-}
-
-const EXAMPLE_FIELDS = ['ended_at', 'fixed']
-const JUDGE_FIELDS = ['model', 'instructions', 'asked', 'not_asked']
 const GROUP_FIELDS = ['name', 'kind', 'threshold']
 
 /**
  * The field a fault the server names stands under, by the form's own paths: one of all the answers at their part, of
- * one answer at its row, of a whole check at its choice, of a key the form does not show at "Its other options" or
- * "More of the output". Null for a fault of no field. `requires` is what each check asks for, by its place.
+ * one answer at its row, of a whole check, or of an option the form does not draw, at its choice, of an option it draws
+ * at that option, of an example at the example. Null for a fault of no field. `drawn` are the options each check draws,
+ * by its place.
  */
-export function fieldFor(path: string, requires: (at: number) => readonly string[] = () => []): string | null {
+export function fieldFor(path: string, drawn: (at: number) => readonly string[] = () => []): string | null {
   const parts = path.split('.')
   const [head = '', second = '', third] = parts
 
@@ -209,14 +215,10 @@ export function fieldFor(path: string, requires: (at: number) => readonly string
         return null
       }
 
-      return third === undefined || third === 'use' ? `checks.${second}.use` : requires(Number(second)).includes(third) ? `checks.${second}.${third}` : `checks.${second}.others`
+      return third === undefined || third === 'use' ? `checks.${second}.use` : drawn(Number(second)).includes(third) ? `checks.${second}.${third}` : `checks.${second}.use`
     case 'good':
     case 'bad':
-      if (second === '') {
-        return null
-      }
-
-      return third === undefined || third === 'text' ? `${head}.${second}` : EXAMPLE_FIELDS.includes(third) ? `${head}.${second}.${third}` : `${head}.${second}.more`
+      return second === '' ? null : `${head}.${second}`
     case 'groups': {
       if (parts.length < 2) {
         return null
@@ -229,7 +231,7 @@ export function fieldFor(path: string, requires: (at: number) => readonly string
       return `groups.${name}.${named ? last : 'name'}`
     }
     case 'judge':
-      return second === '' ? 'judge.model' : JUDGE_FIELDS.includes(second) ? `judge.${second}` : 'judge.others'
+      return second === '' ? 'judge.model' : JUDGE_KEYS.includes(second) ? `judge.${second}` : null
     default:
       return null
   }
@@ -251,10 +253,10 @@ export interface PlacedFault {
  * The server's faults as the form says them: the list in the form's order, each linked to the field it is of, and each
  * field's sentences under it, by the form's own paths ({@see fieldFor}).
  */
-export function placed(fields: Record<string, string[]>, requires: (at: number) => readonly string[] = () => []): { items: PlacedFault[]; byField: Record<string, string[]> } {
+export function placed(fields: Record<string, string[]>, drawn: (at: number) => readonly string[] = () => [], optionLabel?: OptionLabel): { items: PlacedFault[]; byField: Record<string, string[]> } {
   const byField: Record<string, string[]> = {}
-  const items = refusalList(fields).map((item) => {
-    const target = fieldFor(item.path, requires)
+  const items = refusalList(fields, optionLabel).map((item) => {
+    const target = fieldFor(item.path, drawn)
     const text = ended(item.text)
 
     if (target !== null) {

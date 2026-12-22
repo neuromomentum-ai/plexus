@@ -1,10 +1,9 @@
+import { isObject } from './plain'
 /** What a run is given as a text, which the run reads as `{"text": …}`. Pure functions, shared by every dialog that asks for an input. */
 export const RUN_INPUT = {
   label: 'What the run is given',
   asText: "Sent as the run's text.",
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The text a box shows of a stored input: its `text` where that is a string. */
 export function textOf(input: unknown): string {

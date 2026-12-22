@@ -29,11 +29,11 @@ export function gateSentence(gate: Gate | null, status: string): string {
   }
 
   if (gate.errors > 0) {
-    return `${count(gate.errors, 'play', 'plays')} ended in an error, so this evaluation says nothing about the version.`
+    return `${count(gate.errors, 'play')} ended in an error, so this evaluation says nothing about the version.`
   }
 
   if (gate.failed > 0) {
-    return `${count(gate.failed, 'play', 'plays')} failed outright: one such play fails an evaluation, whatever the rates.`
+    return `${count(gate.failed, 'play')} failed outright: one such play fails an evaluation, whatever the rates.`
   }
 
   const under = gate.groups.filter((group) => !group.ok)

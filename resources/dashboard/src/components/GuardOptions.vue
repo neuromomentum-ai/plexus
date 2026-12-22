@@ -7,7 +7,8 @@ import FieldOf from './fields/FieldOf.vue'
 import OptionRows from './fields/OptionRows.vue'
 import { refusalsOf, rowsOf, written, type OptionRow } from './fields/options'
 import { labelClass } from './fields/style'
-import { changedLine, drawsStored, guardFields, has, nestedId, withField } from './fields/values'
+import { changedLine, drawsStored, guardFields, nestedId, withField } from './fields/values'
+import { has } from '../plain'
 
 /**
  * A guard node's options under "Options of {guard}": the guard's fields, then a row for each option no field describes,

@@ -4,6 +4,7 @@ import { keepsFocus } from '../rows'
 import type { Comparison, SettingChange } from '../types'
 import SettingValue from './SettingValue.vue'
 import VersionHash from './VersionHash.vue'
+import { monoNameClass } from '../style'
 
 /** Both sides of a changed value. `of` names it in full, for the block a long one scrolls in; `note` is said under the two sides. */
 interface ChangedValue extends Omit<SettingChange, 'path'> {
@@ -23,7 +24,6 @@ const labelOf = (value: ChangedValue, version: { number: number }) => `${value.o
 const open = reactive<Record<string, boolean>>({})
 
 const cell = 'px-3.5 py-2 align-top'
-const nameClass = 'font-mono text-[13px] font-medium'
 </script>
 
 <template>
@@ -47,7 +47,7 @@ const nameClass = 'font-mono text-[13px] font-medium'
         <tbody>
           <template v-for="value in values" :key="value.of">
             <tr class="border-t border-line">
-              <th v-if="value.name !== null" scope="row" :rowspan="value.note !== null ? 2 : undefined" :class="[cell, nameClass]" class="break-words text-left">{{ value.name }}</th>
+              <th v-if="value.name !== null" scope="row" :rowspan="value.note !== null ? 2 : undefined" :class="[cell, monoNameClass]" class="break-words text-left">{{ value.name }}</th>
               <td v-for="{ side, version } in sides" :key="side" :class="cell" class="min-w-0 break-words">
                 <SettingValue v-model:open="open[labelOf(value, version)]" :value="value[side]" :set="value[`${side}_set`]" :label="labelOf(value, version)" :tone="side" />
               </td>
@@ -61,7 +61,7 @@ const nameClass = 'font-mono text-[13px] font-medium'
     </div>
     <ul role="list" :aria-label="title" class="m-0 flex list-none flex-col p-0 md:hidden">
       <li v-for="value in values" :key="value.of" class="flex min-w-0 flex-col gap-1.5 px-3.5 py-2.5 [overflow-wrap:anywhere] not-first:border-t not-first:border-line">
-        <span v-if="value.name !== null" :class="nameClass">{{ value.name }}</span>
+        <span v-if="value.name !== null" :class="monoNameClass">{{ value.name }}</span>
         <div v-for="{ side, version } in sides" :key="side" class="flex min-w-0 flex-col gap-0.5">
           <span class="text-[13px] leading-[18px] text-muted">Version {{ version.number }} <VersionHash :hash="version.hash" /></span>
           <SettingValue block v-model:open="open[labelOf(value, version)]" :value="value[side]" :set="value[`${side}_set`]" :label="labelOf(value, version)" :tone="side" />

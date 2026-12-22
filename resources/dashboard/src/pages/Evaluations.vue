@@ -7,10 +7,11 @@ import PageState from '../components/PageState.vue'
 import RowFacts from '../components/RowFacts.vue'
 import { resultWords } from '../evaluation'
 import { EVALUATION_STATUS } from '../evaluations/names'
-import { date, evaluationCost } from '../format'
+import { date, evaluationCost, figure } from '../format'
 import { useResource } from '../resource'
 import { keepsFocus, ROW } from '../rows'
 import type { EvaluationSummary, FlowSummary } from '../types'
+import { captionClass, monoClass, tableCellClass } from '../style'
 
 const route = useRoute()
 const router = useRouter()
@@ -63,10 +64,7 @@ const ids = useId()
 const caption = 'Evaluations, newest first'
 
 const control = 'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'
-const cell = 'px-2 py-[7px]'
-const captionClass = 'px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6'
 const evaluationLink = 'font-medium text-ink underline'
-const mono = 'font-mono text-[13px]'
 </script>
 
 <template>
@@ -100,27 +98,27 @@ const mono = 'font-mono text-[13px]'
           <caption :id="`${ids}-table`" :class="captionClass">{{ caption }}</caption>
           <thead>
             <tr class="text-left text-[13px] text-muted">
-              <th scope="col" :class="cell" class="pl-[18px] font-semibold">Evaluation</th>
-              <th scope="col" :class="cell" class="font-semibold">Flow and version</th>
-              <th scope="col" :class="cell" class="font-semibold">Started</th>
-              <th scope="col" :class="cell" class="font-semibold">Result</th>
-              <th scope="col" :class="cell" class="text-right font-semibold">Plays</th>
-              <th scope="col" :class="cell" class="pr-[18px] text-right font-semibold">Cost</th>
+              <th scope="col" :class="tableCellClass" class="pl-[18px] font-semibold">Evaluation</th>
+              <th scope="col" :class="tableCellClass" class="font-semibold">Flow and version</th>
+              <th scope="col" :class="tableCellClass" class="font-semibold">Started</th>
+              <th scope="col" :class="tableCellClass" class="font-semibold">Result</th>
+              <th scope="col" :class="tableCellClass" class="text-right font-semibold">Plays</th>
+              <th scope="col" :class="tableCellClass" class="pr-[18px] text-right font-semibold">Cost</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" class="border-t border-line align-top">
-              <td :class="cell" class="pl-[18px]">
+              <td :class="tableCellClass" class="pl-[18px]">
                 <RouterLink :to="`/evaluations/${evaluation.id}`" :class="evaluationLink">Evaluation {{ evaluation.id }}</RouterLink>
               </td>
-              <td :class="cell"><FlowVersion :flow="evaluation.flow" :version="evaluation.version" /></td>
-              <td :class="cell" class="whitespace-nowrap text-muted">{{ date(evaluation.started_at) }}</td>
-              <td :class="cell">
+              <td :class="tableCellClass"><FlowVersion :flow="evaluation.flow" :version="evaluation.version" /></td>
+              <td :class="tableCellClass" class="whitespace-nowrap text-muted">{{ date(evaluation.started_at) }}</td>
+              <td :class="tableCellClass">
                 <EvaluationResult :result="result" />
                 <span v-if="why" class="block max-w-[36ch] pt-0.5 text-[13px] text-muted [overflow-wrap:anywhere]">{{ why }}</span>
               </td>
-              <td :class="cell" class="text-right">{{ evaluation.results.toLocaleString('en-US') }}</td>
-              <td :class="[cell, mono]" class="whitespace-nowrap pr-[18px] text-right">{{ evaluationCost(evaluation.cost_usd, evaluation.cost_partial) }}</td>
+              <td :class="tableCellClass" class="text-right">{{ figure(evaluation.results) }}</td>
+              <td :class="[tableCellClass, monoClass]" class="whitespace-nowrap pr-[18px] text-right">{{ evaluationCost(evaluation.cost_usd, evaluation.cost_partial) }}</td>
             </tr>
           </tbody>
         </table>
@@ -138,7 +136,7 @@ const mono = 'font-mono text-[13px]'
             <RowFacts>
               <span v-if="evaluation.started_at">{{ date(evaluation.started_at) }}</span>
               <span>{{ ROW.plays(evaluation.results) }}</span>
-              <span><span :class="mono" class="text-ink">{{ evaluationCost(evaluation.cost_usd, evaluation.cost_partial) }}</span></span>
+              <span><span :class="monoClass" class="text-ink">{{ evaluationCost(evaluation.cost_usd, evaluation.cost_partial) }}</span></span>
             </RowFacts>
           </li>
         </ul>

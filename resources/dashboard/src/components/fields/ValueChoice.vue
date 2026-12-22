@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { iconClass } from '../../style'
 import { computed, nextTick, ref } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { TypedName } from '../../types'
@@ -106,7 +107,7 @@ const described = computed(() => [props.path === '' ? '' : saidId, props.describ
           <span v-else class="text-muted">Choose a value</span>
         </span>
         <span v-if="path !== '' && !disabled" aria-hidden="true" class="w-6 flex-none" />
-        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" class="flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M3 4.5l3 3 3-3" /></svg>
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" :class="iconClass"><path d="M3 4.5l3 3 3-3" /></svg>
       </button>
       <button
         v-if="path !== '' && !disabled"

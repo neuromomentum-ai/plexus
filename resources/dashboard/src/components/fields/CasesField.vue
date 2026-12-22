@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { lineIconClass } from '../../style'
+import { computed, ref } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { Field, TypedName } from '../../types'
 import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, neverEqual, type CaseRow, type Compare, type Compared, type Kind } from '../../values/cases'
@@ -10,8 +11,13 @@ import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
 import { typeInSentence } from './inputFields'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, errorClass, labelClass, noteClass } from './style'
+import { borderOf, controlClass, errorClass, fieldSubheadClass, labelClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueChoice from './ValueChoice.vue'
+import { keyMaker, removedAt, swapped } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { invalidOnce } from './faults'
+import { rowControlId } from './ids'
+import { useStored } from './stored'
 
 /**
  * A condition's cases, a row a case in the order they are tried. Nothing is sent until a row is changed, and then the
@@ -56,12 +62,15 @@ interface Row {
   fresh: boolean
 }
 
-let keys = 0
-const rowOf = (row: CaseRow, fresh = false): Row => ({ key: keys++, row, drawn: row.none === true ? undefined : row.value, epoch: 0, bad: false, fresh: fresh || row.none === true })
+const nextKey = keyMaker()
+const rowOf = (row: CaseRow, fresh = false): Row => ({ key: nextKey(), row, drawn: row.none === true ? undefined : row.value, epoch: 0, bad: false, fresh: fresh || row.none === true })
 
 const first = props.value === undefined ? [] : casesFrom(props.value)
 const rows = ref<Row[]>((first ?? []).map((row) => rowOf(row)))
-const stored = ref(first === null)
+const { stored, restart } = useStored(first === null, () => {
+  edit([])
+  focusAfter(`${props.id}-add`)
+})
 /** The cases read only, read again from `value` whenever it changes, as nothing here edits them. */
 const read = computed((): Row[] => (casesFrom(props.value) ?? []).map((row, at) => ({ key: at, row, drawn: row.value, epoch: 0, bad: false, fresh: false })))
 
@@ -71,15 +80,10 @@ const givenOf = (path: string): Offered | null => offered.value.get(path) ?? nul
 const node = computed(() => props.graph.nodes.find((one) => one.id === props.nodeId) ?? null)
 const stateOf = (path: string) => node.value?.states?.[path] ?? (offered.value.has(path) ? 'known' : null)
 
-let reported = false
+const say = invalidOnce((invalid) => emit('invalid', invalid))
 
 function report(): void {
-  const bad = rows.value.some((one) => one.bad)
-
-  if (bad !== reported) {
-    reported = bad
-    emit('invalid', bad)
-  }
+  say(rows.value.some((one) => one.bad))
 }
 
 function edit(next: Row[]): void {
@@ -138,16 +142,14 @@ function move(index: number, by: -1 | 1): void {
     return
   }
 
-  const next = [...rows.value]
-  const row = next[index]!
+  const row = rows.value[index]!
 
-  ;[next[index], next[target]] = [next[target]!, row]
-  edit(next)
+  edit(swapped(rows.value, index, by))
   focusAfter(controlId(row, by === -1 ? 'up' : 'down'))
 }
 
 function remove(index: number): void {
-  edit(rows.value.filter((_, at) => at !== index))
+  edit(removedAt(rows.value, index))
   focusAfter(`${props.id}-add`)
 }
 
@@ -158,18 +160,7 @@ function add(): void {
   focusAfter(controlId(row, 'port'))
 }
 
-/** The stored value rows cannot draw is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  edit([])
-  focusAfter(`${props.id}-add`)
-}
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
-}
-
-const controlId = (one: Row, part: string): string => `${props.id}-${one.key}-${part}`
+const controlId = (one: Row, part: string): string => rowControlId(props.id, one.key, part)
 const named = (one: Row): string => (one.row.port === '' ? 'this case' : one.row.port)
 
 /** The ways the choice offers: those of the value's type, and the one a stored case has. */
@@ -216,10 +207,6 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
 const labelId = `${props.id}-label`
 const helpId = `${props.id}-help`
 
-const button = 'h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4'
-const live = `${button} cursor-pointer bg-surface text-ink`
-const inert = `${button} cursor-not-allowed bg-badge text-muted`
-const small = 'text-[13px] font-semibold leading-[18px] text-muted'
 </script>
 
 <template>
@@ -251,12 +238,12 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
       </legend>
       <div class="flex min-w-0 flex-col gap-2">
         <p v-for="line in caseLines(index)" :key="line" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
         </p>
 
         <div class="flex min-w-0 flex-col gap-1">
-          <label :for="controlId(one, 'port')" :class="small">Leaves by</label>
+          <label :for="controlId(one, 'port')" :class="fieldSubheadClass">Leaves by</label>
           <input
             :id="controlId(one, 'port')"
             type="text"
@@ -270,7 +257,7 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
         </div>
 
         <div class="flex min-w-0 flex-col gap-1">
-          <span :id="`${controlId(one, 'when')}-label`" :class="small">When</span>
+          <span :id="`${controlId(one, 'when')}-label`" :class="fieldSubheadClass">When</span>
           <ValueChoice
             :id="controlId(one, 'when')"
             :path="one.row.path"
@@ -283,7 +270,7 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
           />
           <div v-if="whenLines(one).length > 0" :id="controlId(one, 'gone')" class="flex min-w-0 flex-col gap-1">
             <p v-for="line in whenLines(one)" :key="line" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
             </p>
           </div>
@@ -323,7 +310,7 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
           @invalid="mark(one.key, $event)"
         />
         <div v-else-if="one.row.compare === 'matches'" class="flex min-w-0 flex-col gap-1">
-          <label :for="controlId(one, 'pattern')" :class="small">Pattern</label>
+          <label :for="controlId(one, 'pattern')" :class="fieldSubheadClass">Pattern</label>
           <input
             :id="controlId(one, 'pattern')"
             type="text"
@@ -344,7 +331,7 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
             type="button"
             :aria-label="`Move up ${named(one)}`"
             :aria-disabled="index === 0 ? 'true' : undefined"
-            :class="index === 0 ? inert : live"
+            :class="index === 0 ? rowButtonOffClass : rowButtonClass"
             @click="move(index, -1)"
           >
             Move up
@@ -354,18 +341,18 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
             type="button"
             :aria-label="`Move down ${named(one)}`"
             :aria-disabled="index === rows.length - 1 ? 'true' : undefined"
-            :class="index === rows.length - 1 ? inert : live"
+            :class="index === rows.length - 1 ? rowButtonOffClass : rowButtonClass"
             @click="move(index, 1)"
           >
             Move down
           </button>
-          <button type="button" :aria-label="`Remove ${named(one)}`" :class="live" @click="remove(index)">Remove</button>
+          <button type="button" :aria-label="`Remove ${named(one)}`" :class="rowButtonClass" @click="remove(index)">Remove</button>
         </div>
       </div>
     </fieldset>
 
     <div>
-      <button :id="`${id}-add`" type="button" :class="live" @click="add">Add a case</button>
+      <button :id="`${id}-add`" type="button" :class="rowButtonClass" @click="add">Add a case</button>
     </div>
     <p :class="[noteClass, 'text-muted']">When none holds, the run leaves by <code class="font-mono text-[12px] text-ink">else</code>.</p>
   </div>

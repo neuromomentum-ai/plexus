@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed, nextTick, ref } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { Field, Registry, ToolArgument, TypedName } from '../../types'
@@ -8,6 +9,8 @@ import { typeName } from './inputFields'
 import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
 import ValueTextRead from './ValueTextRead.vue'
+import { focusAfter } from '../../navigation'
+import { useStored } from './stored'
 
 /**
  * A tool node's arguments: a text with values for each argument the chosen tool names, in its order. Where the tool
@@ -37,7 +40,7 @@ interface Row {
 
 const first = props.value === undefined ? [] : namedTexts(props.value)
 const rows = ref<Row[]>(first ?? [])
-const stored = ref(first === null)
+const { stored, restart } = useStored(first === null, () => edit([]))
 /** The arguments read only, read again from `value` whenever it changes. */
 const read = computed((): Row[] => namedTexts(props.value) ?? [])
 
@@ -90,16 +93,6 @@ function add(): void {
   }
 
   rows.value = [...rows.value, { name, text: '' }]
-}
-
-/** The stored value rows cannot draw is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  edit([])
-}
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
 }
 
 /** Puts the focus in the editor labelled by `label`. */
@@ -222,7 +215,7 @@ const help = computed(() =>
           <button type="button" :class="wideButtonClass" @click="add">Add an argument</button>
         </div>
         <p v-if="nameless" :id="`${id}-nameless`" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">Type the name of the argument first.</span>
         </p>
       </div>

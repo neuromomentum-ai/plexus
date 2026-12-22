@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { DIALOG_CLASS, useModal } from '../modal'
 import { ANSWER, listed, type Answer } from './answer'
-import { borderOf, errorClass, noteClass } from './style'
+import { borderedOnClass, borderOf, errorClass, inertClass, noteClass } from './style'
 import { parseJson } from './values'
 
 /**
@@ -24,8 +25,7 @@ const empty = computed(() => text.value.trim() === '')
 const described = computed(() => (refusal.value === null ? `${ids}-help` : `${ids}-refusal`))
 
 /** Both buttons of the dialog, drawn alike; off in the muted grey on the badge's ground. */
-const buttonClass =
-  'h-7 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-[13px] font-medium leading-[18px] text-ink aria-disabled:cursor-not-allowed aria-disabled:bg-badge aria-disabled:text-muted'
+const buttonClass = `h-7 rounded-lg border border-solid px-2.5 text-[13px] font-medium leading-[18px] ${borderedOnClass} ${inertClass}`
 
 async function open(from?: Element | null): Promise<void> {
   text.value = ''
@@ -86,7 +86,7 @@ defineExpose({ open })
       ></textarea>
       <div v-if="refusal !== null" :id="`${ids}-refusal`" ref="alertBox" role="alert" tabindex="-1" class="min-w-0">
         <p :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ refusal }}</span>
         </p>
       </div>

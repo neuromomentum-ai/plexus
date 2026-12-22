@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ConversationAnswer, EntryTurn, RunTurn } from '../types'
 import { NO_CONVERSATION, NO_MATCH } from './words'
-import { bubbles, CONVERSATIONS, conversationPath, conversationPlace, conversationTitle, emptyListSentence, filterQuery, flowOfUnreadList, listFilters, pageQuery, placeLine, runsOfThread, threadsPath, withEarlier } from './page'
+import { bubbles, CONVERSATIONS, conversationPath, conversationPlace, conversationTitle, emptyListSentence, filterQuery, flowOfUnreadList, listFilters, listQuery, placeLine, runsOfThread, threadsPath, withEarlier } from './page'
 
 const ID = '8f3cb2aa-0000-4000-8000-000000000a91'
 const run = (over: Partial<RunTurn> = {}): RunTurn => ({
@@ -50,11 +50,10 @@ describe('filterQuery', () => {
   })
 })
 
-describe('pageQuery', () => {
-  it('keeps the filters and names the page, the first one without a number', () => {
-    const filters = listFilters({ key: 'user-42', page: '3' })
-    expect(pageQuery(filters, 4)).toEqual({ key: 'user-42', page: '4' })
-    expect(pageQuery(filters, 1)).toEqual({ key: 'user-42' })
+describe('listQuery', () => {
+  // Fails without: the page number would be kept in the address with the filters, so a changed filter would stay on a later page.
+  it('keeps the filters that are set and leaves the page out', () => {
+    expect(listQuery(listFilters({ key: 'user-42', page: '3' }))).toEqual({ key: 'user-42' })
   })
 })
 

@@ -1,11 +1,10 @@
-import { ApiError, UnreadAnswer } from '../api'
+import { ApiError, isSessionEnded, messageOf, UnreadAnswer } from '../api'
 import type { ImportedFlow } from '../types'
+import { isObject, sentences } from '../plain'
 
 const FAILED = 'The file could not be imported.'
 const UNSENT = 'The file could not be sent: choose it again and import.'
 const UNREAD = 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.'
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** A number, or a string of digits as a driver that gives numbers as strings answers: the dialog only prints them and puts the number in an address. */
 const isCount = (value: unknown): boolean => typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))
@@ -46,9 +45,6 @@ export function importedWords(answer: ImportedFlow): string[] {
   ]
 }
 
-const sentences = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : []
-
 /**
  * A refusal as said: the API's message and problems. A 413 comes from the host's own server, whose body may not be JSON. An
  * unreadable success is no refusal: the import may have been stored. No answer at all is most often a file changed on disk
@@ -67,12 +63,9 @@ export function importRefusal(error: unknown): { message: string; problems: stri
     return { message: 'The file is too large for this server to take.', problems: [] }
   }
 
-  if (error.status === 401 || error.status === 419) {
+  if (isSessionEnded(error.status)) {
     return { message: 'Your session has ended: reload the page to import the file.', problems: [] }
   }
 
-  const body = typeof error.body === 'object' && error.body !== null ? (error.body as { message?: unknown; problems?: unknown }) : {}
-  const message = typeof body.message === 'string' && body.message !== '' ? body.message : FAILED
-
-  return { message, problems: sentences(body.problems) }
+  return { message: messageOf(error.body) ?? FAILED, problems: sentences(isObject(error.body) ? error.body.problems : null) }
 }

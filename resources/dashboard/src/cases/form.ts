@@ -1,8 +1,12 @@
+import { withoutAt } from '../graph/edit'
 import type { InputField } from '../components/fields/inputFields'
 import { changedPaths, inputFrom, ownOf, placed, put, stateFrom, unshown, untouchedAsRead, type FormState } from '../runInputForm'
 import { withSource, type StartSource } from '../startFields'
 import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
+import { checkForm, writeCheck, type CheckForm } from './checks'
+import { exampleForm, writeExample, type ExampleForm } from './examples'
+import { has, isObject, keyMaker, list, typedNumber } from '../plain'
 
 /**
  * The form of a case and of the set's own fields (runs, groups, judge), read from the stored shapes and written back.
@@ -10,9 +14,7 @@ import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
  * case that was stored.
  */
 
-type Rest = Record<string, unknown>
-
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
+export type Rest = Record<string, unknown>
 
 const without = (object: Rest, keys: readonly string[]): Rest => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)))
 
@@ -22,60 +24,6 @@ const shown = (value: unknown): string => (typeof value === 'string' ? value : (
 /** A value as a field of plain text shows it: nothing (an absent or null value) as empty. */
 const shownText = (value: unknown): string => (value === undefined || value === null ? '' : shown(value))
 
-/** An object as the field of "the rest" shows it: its JSON, and nothing for an object holding nothing. */
-const restText = (rest: Rest): string => (Object.keys(rest).length === 0 ? '' : JSON.stringify(rest))
-
-const has = (object: Rest, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
-
-type Parsed = { ok: true; value: unknown } | { ok: false }
-
-const parse = (text: string): Parsed => {
-  try {
-    return { ok: true, value: JSON.parse(text) }
-  } catch {
-    return { ok: false }
-  }
-}
-
-/** The object a field of "the rest" holds: none for an empty field or a text that is not a JSON object. */
-const restOf = (text: string): Rest => {
-  const parsed = text.trim() === '' ? null : parse(text)
-
-  return parsed !== null && parsed.ok && isObject(parsed.value) ? parsed.value : {}
-}
-
-const JSON_FAULT = 'This is not JSON.'
-const OBJECT_FAULT = 'This must be a JSON object.'
-
-/** What is wrong with a field of "the rest", in the words of the page; null when it is a JSON object or empty. */
-const restFault = (text: string): string | null => {
-  if (text.trim() === '') {
-    return null
-  }
-
-  const parsed = parse(text)
-
-  return !parsed.ok ? JSON_FAULT : isObject(parsed.value) ? null : OBJECT_FAULT
-}
-
-/**
- * The value of an option as typed: the value read when the text is what the value showed; otherwise the text, as the JSON it
- * is when it is JSON (a list, a number) and as typed when it is not; an option that was read as a plain string stays text.
- */
-function optionValue(text: string, read: Rest, name: string): unknown {
-  if (has(read, name) && text === shown(read[name])) {
-    return read[name]
-  }
-
-  if (has(read, name) && typeof read[name] === 'string') {
-    return text
-  }
-
-  const parsed = parse(text)
-
-  return parsed.ok ? parsed.value : text
-}
-
 /** A key whose value is text: absent when empty and not read; as read when unchanged. `always`: a key the rules ask for is sent, empty or not. */
 function textKey(text: string, read: Rest, key: string, always: boolean): { send: boolean; value: unknown } {
   if (has(read, key) && text === shownText(read[key])) {
@@ -83,13 +31,6 @@ function textKey(text: string, read: Rest, key: string, always: boolean): { send
   }
 
   return { send: always || text !== '' || (has(read, key) && key === 'text'), value: text }
-}
-
-/** A number when the text is one, otherwise the text as typed, so that the server's sentence names it. */
-const number = (typed: string, whole: boolean): number | string => {
-  const trimmed = typed.trim()
-
-  return (whole ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(trimmed) ? Number(trimmed) : typed
 }
 
 // ---- Turns ----
@@ -113,7 +54,7 @@ export interface TurnForm {
   key: number
 }
 
-let turnKeys = 0
+const nextTurnKey = keyMaker()
 
 export const newTurn = (fields: readonly InputField[] | null = null): TurnForm => ({
   text: '',
@@ -122,7 +63,7 @@ export const newTurn = (fields: readonly InputField[] | null = null): TurnForm =
   rest: {},
   state: fields === null ? {} : stateFrom(fields, {}),
   touched: [],
-  key: turnKeys++,
+  key: nextTurnKey(),
 })
 
 /** A turn given as an object, its text in the box or its keys in the fields, and what neither shows in `rest`. */
@@ -130,10 +71,10 @@ export function filledTurn(input: Rest, fields: readonly InputField[] | null): T
   const texted = typeof input.text === 'string'
 
   if (fields !== null) {
-    return { text: '', object: true, texted, rest: without(input, fields.map((field) => field.name)), state: stateFrom(fields, input), stored: input, touched: [], key: turnKeys++ }
+    return { text: '', object: true, texted, rest: without(input, fields.map((field) => field.name)), state: stateFrom(fields, input), stored: input, touched: [], key: nextTurnKey() }
   }
 
-  return { text: texted ? (input.text as string) : '', object: true, texted, rest: without(input, texted ? ['text'] : []), state: {}, stored: input, touched: [], key: turnKeys++ }
+  return { text: texted ? (input.text as string) : '', object: true, texted, rest: without(input, texted ? ['text'] : []), state: {}, stored: input, touched: [], key: nextTurnKey() }
 }
 
 function turnForm(turn: unknown, fields: readonly InputField[] | null): TurnForm {
@@ -227,116 +168,9 @@ export function turnUnshown(turn: TurnForm, fields: readonly InputField[] | null
   return source === null ? keys : keys.filter((key) => key !== source.kind)
 }
 
-// ---- Checks ----
-
-export interface CheckForm {
-  use: string
-  /** The options the check requires, each as text: a plain string as it is, anything else as JSON. */
-  fields: Record<string, string>
-  /** The other options, as one JSON object; empty when there are none. */
-  others: string
-  /** Every option as read, so that a value the text still shows is written back as it was (a string "5" is no 5). */
-  read: Rest
-}
-
-export const newCheck = (use = ''): CheckForm => ({ use, fields: {}, others: '', read: {} })
-
-/** The options split into the fields the check requires and the rest, which stay as JSON. */
-function split(use: string, options: Rest, read: Rest, requires: readonly string[]): CheckForm {
-  return {
-    use,
-    fields: Object.fromEntries(requires.map((name) => [name, has(options, name) ? shown(options[name]) : ''])),
-    others: restText(without(options, requires)),
-    read,
-  }
-}
-
-function checkForm(check: unknown, registry: Record<string, string[]>): CheckForm {
-  const options = isObject(check) ? without(check, ['use']) : {}
-  const use = isObject(check) && typeof check.use === 'string' ? check.use : ''
-
-  return split(use, options, options, registry[use] ?? [])
-}
-
-/** The options a check form says, without its `use`: the other options, then each field of the required ones. */
-export function checkOptions(check: CheckForm): Rest {
-  const options: Rest = { ...restOf(check.others) }
-
-  for (const [name, text] of Object.entries(check.fields)) {
-    if (text !== '' || (has(check.read, name) && shown(check.read[name]) === '')) {
-      options[name] = optionValue(text, check.read, name)
-    }
-  }
-
-  return options
-}
-
-/** The check chosen anew: its options carried over, those the new check requires as its fields and the rest as JSON. */
-export function setCheck(check: CheckForm, use: string, requires: readonly string[]): CheckForm {
-  const moved = restFault(check.others) === null ? checkOptions(check) : null
-
-  if (moved === null) {
-    // Other options that are no JSON stay as typed, and so do the fields, which are all that can be told.
-    return { use, fields: Object.fromEntries(requires.map((name) => [name, check.fields[name] ?? ''])), others: check.others, read: check.read }
-  }
-
-  return split(use, moved, check.read, requires)
-}
-
 // ---- Examples ----
 
-export interface ExampleForm {
-  /** Whether it was read as a string: written as one while nothing but its text is said. */
-  shape: 'string' | 'object'
-  text: string
-  fixed: boolean
-  ended_at: string
-  /** The rest of the output (`route`, `earlier`, a host's keys) as one JSON object, as read. */
-  more: string
-  read: Rest
-}
-
-export const newExample = (): ExampleForm => ({ shape: 'string', text: '', fixed: false, ended_at: '', more: '', read: {} })
-
-function exampleForm(example: unknown): ExampleForm {
-  if (isObject(example)) {
-    return {
-      shape: 'object',
-      text: shownText(example.text),
-      fixed: example.fixed === true,
-      ended_at: shownText(example.ended_at),
-      more: restText(without(example, ['text', 'fixed', 'ended_at'])),
-      read: example,
-    }
-  }
-
-  return { ...newExample(), text: shownText(example) }
-}
-
-function writeExample(example: ExampleForm): unknown {
-  if (example.shape === 'string' && !example.fixed && example.ended_at === '' && example.more.trim() === '') {
-    return example.text
-  }
-
-  const output: Rest = { ...restOf(example.more) }
-  const text = textKey(example.text, example.read, 'text', false)
-  const ended = textKey(example.ended_at, example.read, 'ended_at', false)
-  const fixed = has(example.read, 'fixed') && example.fixed === (example.read.fixed === true) ? example.read.fixed : example.fixed
-
-  if (text.send) {
-    output.text = text.value
-  }
-
-  if (has(example.read, 'fixed') || example.fixed) {
-    output.fixed = fixed
-  }
-
-  if (ended.send && (ended.value !== '' || has(example.read, 'ended_at'))) {
-    output.ended_at = ended.value
-  }
-
-  return output
-}
+export const newExample = (): ExampleForm => exampleForm('')
 
 // ---- The case ----
 
@@ -358,12 +192,9 @@ export interface CaseForm {
 
 const CASE_KEYS = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad']
 
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
-
-/** The form of a case as read; `registry` is each registered check's name with the options it requires, `nodes` the version's approval nodes. */
+/** The form of a case as read; `nodes` are the version's approval nodes. */
 export function toForm(
   read: CaseData,
-  registry: Record<string, string[]> = {},
   nodes: readonly string[] = [],
   fields: InputField[] | null = null,
   source: StartSource | null = null,
@@ -373,7 +204,7 @@ export function toForm(
     group: shownText(read.group),
     turns: list(read.turns).map((turn) => turnForm(turn, fields)),
     approvals: approvalsForm(read.approvals, nodes),
-    checks: list(read.checks).map((check) => checkForm(check, registry)),
+    checks: list(read.checks).map((check) => checkForm(isObject(check) ? check : {})),
     good: list(read.good).map(exampleForm),
     bad: list(read.bad).map(exampleForm),
     rest: without(read, CASE_KEYS),
@@ -412,35 +243,10 @@ export function toCase(form: CaseForm): CaseData {
     id: form.id,
     group: form.group,
     turns: form.turns.map((turn) => writeTurn(turn, form.fields, form.source)),
-    checks: form.checks.map((check) => ({ use: check.use, ...checkOptions(check) })),
+    checks: form.checks.map(writeCheck),
     good: form.good.map(writeExample),
     bad: form.bad.map(writeExample),
   }
-}
-
-/** What is wrong with the form's JSON fields, by place (`checks.1.others`, `good.2.more`): a text that is no JSON object. */
-export function formFaults(form: CaseForm): Record<string, string[]> {
-  const faults: Record<string, string[]> = {}
-
-  form.checks.forEach((check, index) => {
-    const fault = restFault(check.others)
-
-    if (fault !== null) {
-      faults[`checks.${index}.others`] = [fault]
-    }
-  })
-
-  for (const kind of ['good', 'bad'] as const) {
-    form[kind].forEach((example, index) => {
-      const fault = restFault(example.more)
-
-      if (fault !== null) {
-        faults[`${kind}.${index}.more`] = [fault]
-      }
-    })
-  }
-
-  return faults
 }
 
 // ---- The set's own fields ----
@@ -454,15 +260,24 @@ export interface GroupForm {
   read: Rest
 }
 
+/** A rule of "Outputs it is not asked about": `of` is `ended_at`, `text` or a name an output's data holds. */
+export interface Rule {
+  key: number
+  of: string
+  values: string[]
+}
+
 export interface JudgeForm {
   on: boolean
-  model: string
+  /** `model`, `provider`, `max_tokens`, `timeout`, `temperature` and `options`, as the model's block holds them. */
+  model: Record<string, unknown>
   instructions: string
+  /** The path the flow's wording is read from; empty for the turn's text. */
   asked: string
-  /** An output's key to the values left to the checks, as JSON; empty when there is none. */
-  not_asked: string
-  /** The model's other fields (temperature and the like), as one JSON object. */
-  others: string
+  /** The rules, or `not_asked` as stored where it is no map of lists of texts. */
+  rules: Rule[] | { stored: unknown }
+  /** The keys the judge does not read. */
+  also: Record<string, unknown>
   read: Rest
 }
 
@@ -475,20 +290,35 @@ export interface SetForm {
 
 export const newGroup = (): GroupForm => ({ name: '', kind: 'quality', threshold: '', rest: {}, read: {} })
 
-const noJudge = (): JudgeForm => ({ on: false, model: '', instructions: '', asked: '', not_asked: '', others: '', read: {} })
+const noJudge = (): JudgeForm => ({ on: false, model: {}, instructions: '', asked: '', rules: [], also: {}, read: {} })
 
-function judgeForm(judge: unknown): JudgeForm {
+const MODEL_KEYS = ['model', 'provider', 'max_tokens', 'timeout', 'temperature', 'options'] as const
+const JUDGE_OWN: readonly string[] = [...MODEL_KEYS, 'instructions', 'asked', 'not_asked']
+
+const nextRuleKey = keyMaker()
+
+export const newRule = (of: string): Rule => ({ key: nextRuleKey(), of, values: [] })
+
+function rulesOf(notAsked: unknown): JudgeForm['rules'] {
+  if (!isObject(notAsked) || !Object.values(notAsked).every((values) => Array.isArray(values) && values.every((value) => typeof value === 'string'))) {
+    return { stored: notAsked }
+  }
+
+  return Object.entries(notAsked).map(([of, values]) => ({ key: nextRuleKey(), of, values: values as string[] }))
+}
+
+export function judgeForm(judge: unknown): JudgeForm {
   if (!isObject(judge)) {
     return noJudge()
   }
 
   return {
     on: true,
-    model: shownText(judge.model),
+    model: Object.fromEntries(MODEL_KEYS.filter((key) => has(judge, key)).map((key) => [key, judge[key]])),
     instructions: shownText(judge.instructions),
     asked: shownText(judge.asked),
-    not_asked: has(judge, 'not_asked') ? shown(judge.not_asked) : '',
-    others: restText(without(judge, ['model', 'instructions', 'asked', 'not_asked'])),
+    rules: has(judge, 'not_asked') ? rulesOf(judge.not_asked) : [],
+    also: without(judge, JUDGE_OWN),
     read: judge,
   }
 }
@@ -512,7 +342,11 @@ export function toSetForm(set: CaseSetData | null): SetForm {
 }
 
 function writeGroup(group: GroupForm): Rest {
-  const threshold = has(group.read, 'threshold') && group.threshold === shownText(group.read.threshold) ? group.read.threshold : number(group.threshold, false)
+  if (!has(group.read, 'threshold') && group.threshold === '') {
+    return { ...group.rest, kind: group.kind }
+  }
+
+  const threshold = has(group.read, 'threshold') && group.threshold === shownText(group.read.threshold) ? group.read.threshold : typedNumber(group.threshold, false)
 
   return { ...group.rest, kind: group.kind, threshold }
 }
@@ -520,34 +354,77 @@ function writeGroup(group: GroupForm): Rest {
 /** The groups as the set holds them: an object by name. */
 export const groupsOf = (groups: GroupForm[]): Record<string, Rest> => Object.fromEntries(groups.map((group) => [group.name, writeGroup(group)]))
 
-function writeJudge(judge: JudgeForm): Rest {
-  const written: Rest = { ...restOf(judge.others) }
-  const model = textKey(judge.model, judge.read, 'model', true)
-  const instructions = textKey(judge.instructions, judge.read, 'instructions', true)
-  const asked = textKey(judge.asked, judge.read, 'asked', false)
+/** The values a rule sends: each text but an empty one. */
+const sentOf = (rule: Rule): string[] => rule.values.filter((value) => value !== '')
 
-  written.model = model.value
-  written.instructions = instructions.value
+/** The judge as its parts hold it, for telling whether any was changed. */
+const partsOf = (judge: JudgeForm): string =>
+  JSON.stringify([judge.model, judge.instructions, judge.asked, Array.isArray(judge.rules) ? judge.rules.map(({ of, values }) => [of, values]) : judge.rules, judge.also])
+
+function buildJudge(judge: JudgeForm): Rest {
+  const written: Rest = { ...judge.also }
+
+  for (const key of MODEL_KEYS) {
+    if (has(judge.model, key)) {
+      written[key] = judge.model[key]
+    }
+  }
+
+  written.instructions = textKey(judge.instructions, judge.read, 'instructions', true).value
+
+  const asked = textKey(judge.asked, judge.read, 'asked', false)
 
   if (asked.send && (asked.value !== '' || has(judge.read, 'asked'))) {
     written.asked = asked.value
   }
 
-  if (judge.not_asked.trim() !== '') {
-    written.not_asked = has(judge.read, 'not_asked') && judge.not_asked === shown(judge.read.not_asked) ? judge.read.not_asked : optionValue(judge.not_asked, {}, 'not_asked')
+  if (!Array.isArray(judge.rules)) {
+    written.not_asked = judge.rules.stored
+  } else if (judge.rules.length > 0) {
+    written.not_asked = Object.fromEntries(judge.rules.map((rule) => [rule.of, sentOf(rule)]))
   }
 
   return written
 }
 
-/** The set's own fields as a save sends them, without its stamp: `judge` null removes the judge, and runs left empty are the rules' own. */
-export function toSetPayload(form: SetForm): { runs?: number | string; groups: Record<string, Rest>; judge: Rest | null } {
-  const runs = form.runs.trim() === '' ? null : form.readRuns !== undefined && form.runs === shownText(form.readRuns) ? (form.readRuns as number) : number(form.runs, true)
+/** What the judge waits for before it can be sent: a model, and a value for each rule. Nothing for a judge that is off. */
+export function judgeWaits(judge: JudgeForm): string[] {
+  if (!judge.on) {
+    return []
+  }
 
-  return { ...(runs === null ? {} : { runs }), groups: groupsOf(form.groups), judge: form.judge.on ? writeJudge(form.judge) : null }
+  const model = judge.model.model
+
+  return [
+    ...(typeof model === 'string' && model !== '' ? [] : ['judge.model']),
+    ...(Array.isArray(judge.rules) ? judge.rules.filter((rule) => sentOf(rule).length === 0).map((rule) => `judge.not_asked.${rule.of}`) : []),
+  ]
 }
 
-/** What is wrong with the set form's own fields, by place: a text that is no JSON object, and a group named twice. */
+/** The judge as the set holds it: `read` itself where no part was changed, null while it waits for something. `toSetPayload` falls back to `buildJudge` on null, which relies on the save being locked by `judgeWaits`. */
+export function writeJudge(judge: JudgeForm): Rest | null {
+  if (judgeWaits({ ...judge, on: true }).length > 0) {
+    return null
+  }
+
+  return Object.keys(judge.read).length > 0 && partsOf(judge) === partsOf(judgeForm(judge.read)) ? judge.read : buildJudge(judge)
+}
+
+/** A stored key no field draws, taken out of the part of the judge that holds it. */
+export function withoutStored(judge: JudgeForm, path: readonly string[]): JudgeForm {
+  const key = path[0]!
+
+  return (MODEL_KEYS as readonly string[]).includes(key) ? { ...judge, model: withoutAt(judge.model, path) } : { ...judge, also: without(judge.also, [key]) }
+}
+
+/** The set's own fields as a save sends them, without its stamp: `judge` null removes the judge, and runs left empty are the rules' own. */
+export function toSetPayload(form: SetForm): { runs?: number | string; groups: Record<string, Rest>; judge: Rest | null } {
+  const runs = form.runs.trim() === '' ? null : form.readRuns !== undefined && form.runs === shownText(form.readRuns) ? (form.readRuns as number) : typedNumber(form.runs, true)
+
+  return { ...(runs === null ? {} : { runs }), groups: groupsOf(form.groups), judge: form.judge.on ? (writeJudge(form.judge) ?? buildJudge(form.judge)) : null }
+}
+
+/** What is wrong with the set form's own fields, by place: a group named twice. */
 export function setFaults(form: SetForm): Record<string, string[]> {
   const faults: Record<string, string[]> = {}
   const seen = new Set<string>()
@@ -558,18 +435,6 @@ export function setFaults(form: SetForm): Record<string, string[]> {
     }
 
     seen.add(group.name)
-  }
-
-  if (form.judge.on) {
-    if (form.judge.not_asked.trim() !== '' && !parse(form.judge.not_asked).ok) {
-      faults['judge.not_asked'] = [JSON_FAULT]
-    }
-
-    const others = restFault(form.judge.others)
-
-    if (others !== null) {
-      faults['judge.others'] = [others]
-    }
   }
 
   return faults

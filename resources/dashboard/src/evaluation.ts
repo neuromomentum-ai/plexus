@@ -1,5 +1,5 @@
 import { EVALUATION_STATUS, VERSION_STATE } from './evaluations/names'
-import { count } from './format'
+import { centsText, count, figure } from './format'
 import { gateSentence } from './gate'
 import { progress } from './output'
 import type { EvaluationDetail, EvaluationSummary, FlowSummary, VersionSummary } from './types'
@@ -76,7 +76,7 @@ export function verdict(version: Pick<VersionSummary, 'number' | 'state' | 'eval
 
 /** The plays whose judge's flag a person set aside, counted; never asked of none. */
 export function overruledWords(overruled: number): string {
-  return `${count(overruled, 'play', 'plays')} overruled`
+  return `${count(overruled, 'play')} overruled`
 }
 
 /**
@@ -212,7 +212,7 @@ export function resultWords(status: string, abandoned = false, overruled = 0): {
 
   switch (status) {
     case EVALUATION_STATUS.passed:
-      return { words: overruled > 0 ? `Passed, with ${overruled.toLocaleString('en-US')} overruled` : 'Passed', tone: 'passed' }
+      return { words: overruled > 0 ? `Passed, with ${figure(overruled)} overruled` : 'Passed', tone: 'passed' }
     case EVALUATION_STATUS.error:
       return { words: 'Error', tone: 'error' }
     case EVALUATION_STATUS.running:
@@ -251,7 +251,7 @@ function cents(usd: string | null): string | null {
 
   const amount = Math.floor((read + 5_000) / 10_000)
 
-  return `${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, '0')}`
+  return centsText(amount)
 }
 
 /**
@@ -385,5 +385,5 @@ export function missingLine(evaluation: Pick<EvaluationDetail, 'missing'>): stri
     return null
   }
 
-  return missing === 1 ? '1 play is missing.' : `${missing.toLocaleString('en-US')} plays are missing.`
+  return missing === 1 ? '1 play is missing.' : `${figure(missing)} plays are missing.`
 }

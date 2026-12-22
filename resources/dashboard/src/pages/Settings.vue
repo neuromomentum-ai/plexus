@@ -2,10 +2,11 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { failureOf, patch, put, remove } from '../api'
 import AddModel from '../components/AddModel.vue'
+import AddressRows from '../components/AddressRows.vue'
 import PageState from '../components/PageState.vue'
 import { borderOf, errorClass } from '../components/fields/style'
 import { useLeaving } from '../leaving'
-import { focusHeading } from '../navigation'
+import { focusFirstInvalid, focusHeading } from '../navigation'
 import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import {
@@ -38,6 +39,9 @@ import {
   type ValuesForm,
 } from '../settings/page'
 import type { CatalogEntry, PlexusSettings, SettingKey } from '../types'
+import { same } from '../plain'
+import { ariaInvalid, faultAria, pathId } from '../components/fields/ids'
+import { accentButton38Class, headingClass, lineIconClass } from '../style'
 
 /**
  * The application's settings, at `/settings`. The values are saved with the stamp the page read; each catalog action
@@ -90,11 +94,11 @@ watch(
   { immediate: true, flush: 'sync' },
 )
 
-const edited = computed(() => Object.values(back.value).some(Boolean) || JSON.stringify(form.value) !== JSON.stringify(opened.value))
+const edited = computed(() => Object.values(back.value).some(Boolean) || !same(form.value, opened.value))
 
 useLeaving(() => (editable.value && edited.value && !busy.value ? SETTINGS.leaveQuestion : null))
 
-const idOf = (key: SettingKey) => `${ids}-${key.replace(/\./g, '-')}`
+const idOf = (key: SettingKey) => pathId(ids, key)
 const errorsOf = (key: SettingKey): string[] => outcome.value?.fields[key] ?? []
 const helpOf = (key: SettingKey): string => {
   const shown = data.value?.values[key]
@@ -116,7 +120,8 @@ const helpOf = (key: SettingKey): string => {
 
   return [back.value[key] === true ? SETTINGS.backOnSave : '', ...help].filter((part) => part !== '').join(' ')
 }
-const described = (key: SettingKey) => [helpOf(key) === '' ? '' : `${idOf(key)}-help`, errorsOf(key).length > 0 ? `${idOf(key)}-error` : ''].filter((part) => part !== '').join(' ') || undefined
+const { described: describedAt } = faultAria(idOf, errorsOf)
+const described = (key: SettingKey) => describedAt(key, helpOf(key) === '' ? null : `${idOf(key)}-help`)
 
 /** Where the field's value comes from, as its chip says it now: going back says config, an empty field the config turns off says so. */
 function sourceOf(key: SettingKey): { text: string; here: boolean } {
@@ -149,7 +154,13 @@ async function goBack(key: SettingKey): Promise<void> {
   document.getElementById(idOf(key))?.focus()
 }
 
+/** The address lists that hold a row not yet an address: the save waits for them. */
+const refusing = ref<Partial<Record<SettingKey, boolean>>>({})
+const unsendable = computed(() => Object.values(refusing.value).some(Boolean))
+
 const alertBox = ref<HTMLElement | null>(null)
+const formBox = ref<HTMLFormElement | null>(null)
+const saveButton = ref<HTMLButtonElement | null>(null)
 /** A refusal's sentences of no field the page shows (the stamp, a key it does not know): said in the alert. */
 const unplaced = computed(() =>
   Object.entries(outcome.value?.fields ?? {})
@@ -159,6 +170,12 @@ const unplaced = computed(() =>
 
 async function save(): Promise<void> {
   if (busy.value || data.value === null || !editable.value) {
+    return
+  }
+
+  if (unsendable.value) {
+    focusFirstInvalid(formBox.value, saveButton.value)
+
     return
   }
 
@@ -267,7 +284,6 @@ const priceLine = (model: CatalogEntry) => (model.prices === null ? SETTINGS.noP
 
 const sectionBase = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line px-6 py-5 max-sm:px-4 max-sm:py-4'
 const sectionClass = `${sectionBase} bg-surface`
-const headingClass = 'm-0 text-base font-semibold leading-6'
 const leadClass = 'm-0 max-w-[80ch] text-muted'
 const chipClass = 'inline-flex h-[22px] items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium'
 const configChip = `${chipClass} bg-badge text-muted`
@@ -440,27 +456,47 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
           <p class="m-0 text-muted">{{ SETTINGS.modelsFoot }}</p>
         </section>
 
-        <form class="m-0 flex min-w-0 flex-col gap-5 max-sm:gap-4" novalidate @submit.prevent="save">
+        <form ref="formBox" class="m-0 flex min-w-0 flex-col gap-5 max-sm:gap-4" novalidate @submit.prevent="save">
           <section v-for="part in [{ title: SETTINGS.limits, keys: LIMITS, id: 'limits' }, { title: SETTINGS.keeping, keys: KEEPING, id: 'keeping' }]" :key="part.id" :aria-labelledby="`${ids}-${part.id}`" :class="sectionClass">
             <h2 :id="`${ids}-${part.id}`" :class="headingClass">{{ part.title }}</h2>
             <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-x-6 gap-y-4">
               <div v-for="key in part.keys" :key="key" class="flex min-w-0 flex-col gap-1">
-                <label :for="idOf(key)" class="font-semibold">{{ LABELS[key] }}</label>
+                <span v-if="ADDRESS_KEYS.includes(key)" class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold">{{ LABELS[key] }}</span>
+                  <span class="flex flex-wrap items-center gap-2">
+                    <span :class="sourceOf(key).here ? hereChip : configChip">{{ sourceOf(key).text }}</span>
+                    <button v-if="editable && data.values[key].from === 'here' && back[key] !== true" type="button" :class="backClass" @click="goBack(key)">
+                      {{ backLabel(key, data.values[key].config) }}
+                    </button>
+                  </span>
+                </span>
+                <label v-else :for="idOf(key)" class="font-semibold">{{ LABELS[key] }}</label>
                 <div class="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
+                  <AddressRows
+                    v-if="ADDRESS_KEYS.includes(key)"
+                    :id="idOf(key)"
+                    :label="LABELS[key]"
+                    :value="form[key]"
+                    :read-only="!editable"
+                    :aria-describedby="described(key)"
+                    class="w-full min-w-0"
+                    @update="form[key] = $event; typed(key)"
+                    @invalid="refusing[key] = $event"
+                  />
                   <input
+                    v-else
                     :id="idOf(key)"
                     v-model="form[key]"
                     type="text"
                     :readonly="!editable"
-                    :inputmode="ADDRESS_KEYS.includes(key) ? 'email' : key === CEILING ? 'decimal' : 'numeric'"
-                    :spellcheck="ADDRESS_KEYS.includes(key) ? 'false' : undefined"
+                    :inputmode="key === CEILING ? 'decimal' : 'numeric'"
                     autocomplete="off"
-                    :aria-invalid="errorsOf(key).length > 0 ? 'true' : undefined"
+                    :aria-invalid="ariaInvalid(errorsOf(key))"
                     :aria-describedby="described(key)"
-                    :class="[inputClass, borderOf(errorsOf(key).length > 0), ADDRESS_KEYS.includes(key) ? 'sm:w-[320px]' : 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
+                    :class="[inputClass, borderOf(errorsOf(key).length > 0), 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
                     @input="typed(key)"
                   />
-                  <span class="flex flex-wrap items-center gap-2">
+                  <span v-if="!ADDRESS_KEYS.includes(key)" class="flex flex-wrap items-center gap-2">
                     <span :class="sourceOf(key).here ? hereChip : configChip">{{ sourceOf(key).text }}</span>
                     <button v-if="editable && data.values[key].from === 'here' && back[key] !== true" type="button" :class="backClass" @click="goBack(key)">
                       {{ backLabel(key, data.values[key].config) }}
@@ -470,7 +506,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                 <p v-if="helpOf(key) !== ''" :id="`${idOf(key)}-help`" class="m-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ helpOf(key) }}</p>
                 <div v-if="errorsOf(key).length > 0" :id="`${idOf(key)}-error`" class="flex flex-col gap-1">
                   <p v-for="(line, at) in errorsOf(key)" :key="at" :class="errorClass">
-                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                     <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
                   </p>
                 </div>
@@ -486,9 +522,10 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
             </div>
             <div class="flex min-w-0 flex-wrap items-center gap-2.5">
               <button
+                ref="saveButton"
                 type="submit"
-                :aria-disabled="busy ? 'true' : undefined"
-                class="h-[38px] cursor-pointer rounded-lg border border-solid border-accent bg-accent px-4 font-semibold text-surface"
+                :aria-disabled="busy || unsendable ? 'true' : undefined"
+                :class="accentButton38Class"
               >
                 {{ busy ? SETTINGS.saving : SETTINGS.save }}
               </button>

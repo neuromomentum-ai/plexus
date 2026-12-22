@@ -5663,7 +5663,7 @@ class DocumentationTest extends TestCase
             '`php artisan migrate`', '`temperature`, to `plexus_catalog_models`', 'It is purely additive',
             'is sent where the model is said to take one, and not beside a thinking that is on', '`2026-10-21`',
             'A model\'s id is no longer typed on a node', 'can no longer be added to a node of the package\'s types',
-            'can no longer be added to a guard that has no validator', 'An empty fallback can no longer be made',
+            'can no longer be added to a guard or a check that has no validator', 'An empty fallback can no longer be made',
             'can no longer be edited as JSON', '`temperature_here`', '`Fields::problems($fields, $whose, $taken)`',
             '`config(\'plexus.temperatures\')`', '`config(\'plexus.model_settings\')`', '`AgentSpec`',
             'follows a node given a new id only where', 'as Anthropic\'s model deprecations page says',
@@ -6053,8 +6053,59 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('no active version', $part);
         $this->assertStringContainsString(
             "When the flow's active version or its newest one has an `approval`, the form also asks \"What the person answers\" there",
-            $this->between('The form is structured, with JSON', "\n", 'docs/guides/dashboard.md'),
+            $this->between('The form holds no box of JSON.', "\n", 'docs/guides/dashboard.md'),
         );
+    }
+
+    // Fails without: the dashboard's guide saying that a case, its examples and the judge are filled with fields and choices, in the words the pages show.
+    public function test_the_dashboards_guide_says_a_case_is_filled_with_no_json()
+    {
+        $part = $this->between('The form holds no box of JSON.', "\n", 'docs/guides/dashboard.md');
+        $source = __DIR__.'/../../resources/dashboard/src/';
+        $shown = fn (string $file) => file_get_contents($source.$file);
+
+        foreach ([
+            'The nodes and ports are those of version 3, the newest version of the flow.',
+            'This flow has no version yet.',
+            '"Ended at"',
+            '"The way the run went"',
+            '"What the answer also holds"',
+            '"What the earlier turns answered"',
+            '"What the flow asked, from"',
+            '"Outputs it is not asked about"',
+            '"Add an address"',
+            'This is not an e-mail address.',
+        ] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        foreach (['Its other options', 'More of the output as JSON', "The model's other fields"] as $gone) {
+            $this->assertStringNotContainsString($gone, $part);
+        }
+        $this->assertStringContainsString('are those of version', $shown('cases/graph.ts'));
+        $this->assertStringContainsString('This flow has no version yet.', $shown('cases/graph.ts'));
+        $this->assertStringContainsString('Add an address', $shown('components/AddressRows.vue'));
+        $this->assertStringContainsString('This is not an e-mail address.', $shown('components/AddressRows.vue'));
+    }
+
+    // Fails without: the evaluating guide and the extending reference saying how a check's fields are drawn on a case.
+    public function test_the_evaluating_guide_says_the_fields_of_each_check()
+    {
+        $guide = $this->page('docs/guides/evaluating.md');
+        $extending = $this->page('docs/reference/extending.md');
+
+        foreach ([
+            'In the dashboard, a check\'s options are drawn by its fields',
+            'This check asks for no options.',
+            'The options it must be given',
+            'Others it is given',
+            '"Add an option" is drawn only for a check that says no fields and has a validator',
+            '"Also stored in this check"',
+        ] as $said) {
+            $this->assertStringContainsString($said, $guide);
+        }
+        $this->assertStringContainsString('On a case, a check\'s fields are drawn as a guard\'s are on a node', $extending);
+        $this->assertStringContainsString('Also stored in this check', $extending);
+        $this->assertStringNotContainsString('Its other options', $guide);
     }
 
     // Fails without: the guide naming what the dashboard shows by the words it shows.

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { CatalogEntry, PlexusSettingChange, SettingKey, SettingShown } from '../types'
 import {
   addBody,
+  addressesOf,
+  addressText,
   backLabel,
   bytesWords,
   changeBody,
@@ -459,6 +461,23 @@ describe('the address settings', () => {
   it('puts waits.to after the digest in Keeping and mail, with its label and help', () => {
     expect(KEEPING).toEqual(['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to'])
     expect(LABELS['waits.to']).toBe('A wait for a person is mailed to')
-    expect(SETTINGS.waitsHelp).toBe('Addresses parted by commas. The mail holds the text the person is asked about. To send none, set it in config/plexus.php.')
+    expect(SETTINGS.waitsHelp).toBe('The mail holds the text the person is asked about. To send none, set it in config/plexus.php.')
+  })
+})
+
+describe('addressesOf and addressText', () => {
+  // Fails without: the two functions that turn the stored text into rows and back.
+  it('turns a list into rows and back for one, two and none', () => {
+    for (const rows of [['a@x.io'], ['a@x.io', 'b@x.io'], []]) {
+      expect(addressesOf(addressText(rows))).toEqual(rows)
+    }
+
+    expect(addressText(['a@x.io', 'b@x.io'])).toBe('a@x.io, b@x.io')
+    expect(addressText([])).toBe('')
+  })
+
+  // Fails without: commas parting the text, each address trimmed, no empty one kept.
+  it('parts a typed text at commas, trims each address and drops the empty ones', () => {
+    expect(addressesOf(' a@x.io ,, b@x.io ,')).toEqual(['a@x.io', 'b@x.io'])
   })
 })

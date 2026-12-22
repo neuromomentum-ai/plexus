@@ -8,9 +8,11 @@ import { afterReadAgain, FENCE_WORDS, fencesOutcome, newLimit, REASONS, toForm, 
 import { announceFencesSaved, edited, FENCES, fieldSentence, problemPlace, refusalLine, summarySentence } from '../fences/page'
 import { REASON_LABELS } from '../fences/words'
 import { useLeaving } from '../leaving'
-import { flowPageTitle, focusHeading } from '../navigation'
+import { flowPageTitle, readAgainAfterStale } from '../navigation'
 import { useResource } from '../resource'
 import type { Fences, FlowShown } from '../types'
+import { faultAria, pathId } from '../components/fields/ids'
+import { accentButton38Class, formButtonClass, formLabelClass, headingClass, helpClass, inputClass, lineIconClass, secondaryButton36Class, sectionClass } from '../style'
 
 /**
  * The form of a flow's fences, at `/flows/:slug/fences`: its limits as rows, its budget, its breaker and time, and its
@@ -71,10 +73,9 @@ const budgetCurrency = computed(() => {
 })
 
 /** The id of a field, by the place the server names it: `limits.1.max` is `…-limits-1-max`. */
-const idOf = (path: string) => `${ids}-${path.replace(/\./g, '-')}`
+const idOf = (path: string) => pathId(ids, path)
 const errorsOf = (path: string): string[] => outcome.value?.fields[path] ?? []
-const invalid = (path: string) => (errorsOf(path).length > 0 ? 'true' : undefined)
-const described = (path: string, help?: string) => [help ?? '', errorsOf(path).length > 0 ? `${idOf(path)}-error` : ''].filter((part) => part !== '').join(' ') || undefined
+const { invalid, described } = faultAria(idOf, errorsOf)
 
 const LIMIT_FIELDS = ['name', 'by', 'tag', 'max', 'per_hours'] as const
 /** A field's sentences as they stand under it. */
@@ -89,7 +90,7 @@ const Problems = (given: { lines: string[]; id: string }) =>
         { id: given.id, class: 'flex flex-col gap-1' },
         given.lines.map((line) =>
           h('p', { class: errorClass }, [
-            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: 'mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]' }, [
+            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: lineIconClass }, [
               h('path', { d: 'M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1' }),
             ]),
             h('span', { class: 'min-w-0 [overflow-wrap:anywhere]' }, line),
@@ -217,27 +218,8 @@ async function submit(): Promise<void> {
  * After a stale save: the fences as they are now, with their stamp, and nothing typed kept (the watch of the flow starts
  * the form again). A read that fails keeps the form, the stamp and "Read them again", and says so.
  */
-async function readAgain(): Promise<void> {
-  const before = data.value
-  await reload(true)
-  const read = data.value !== before
+const readAgain = (): Promise<void> => readAgainAfterStale(data, reload, outcome, afterReadAgain)
 
-  if (outcome.value !== null) {
-    outcome.value = afterReadAgain(outcome.value, read)
-  }
-
-  if (!read) {
-    return
-  }
-
-  await focusHeading()
-}
-
-const labelClass = 'font-semibold'
-const helpClass = 'm-0 min-w-0 text-muted [overflow-wrap:anywhere]'
-const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'
-const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4'
-const headingClass = 'm-0 text-base font-semibold leading-6'
 const checkClass = 'm-0 size-4 flex-none cursor-pointer accent-ink'
 const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] items-start gap-x-3 gap-y-2.5'
 </script>
@@ -283,7 +265,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
             </ul>
           </template>
           <p v-if="outcome.stale" class="m-0">
-            <button type="button" class="h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink" @click="readAgain">
+            <button type="button" :class="secondaryButton36Class" @click="readAgain">
               {{ FENCES.readAgain }}
             </button>
           </p>
@@ -300,7 +282,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
               <legend class="mb-1.5 p-0 font-semibold">{{ FENCES.limit(at + 1) }}</legend>
               <div :class="gridClass">
                 <div class="col-span-full flex min-w-0 flex-col gap-1 sm:col-span-2">
-                  <label :for="idOf(`limits.${at}.name`)" :class="labelClass">{{ FENCES.name }}</label>
+                  <label :for="idOf(`limits.${at}.name`)" :class="formLabelClass">{{ FENCES.name }}</label>
                   <input
                     :id="idOf(`limits.${at}.name`)"
                     v-model="limit.name"
@@ -314,7 +296,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                   <Problems :id="`${idOf(`limits.${at}.name`)}-error`" :lines="said(`limits.${at}.name`)" />
                 </div>
                 <div class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`limits.${at}.by`)" :class="labelClass">{{ FENCES.by }}</label>
+                  <label :for="idOf(`limits.${at}.by`)" :class="formLabelClass">{{ FENCES.by }}</label>
                   <select
                     :id="idOf(`limits.${at}.by`)"
                     v-model="limit.by"
@@ -331,7 +313,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                   <Problems :id="`${idOf(`limits.${at}.by`)}-error`" :lines="said(`limits.${at}.by`)" />
                 </div>
                 <div v-for="field in (['tag', 'max', 'per_hours'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`limits.${at}.${field}`)" :class="labelClass">{{ field === 'tag' ? FENCES.tag : field === 'max' ? FENCES.max : FENCES.perHours }}</label>
+                  <label :for="idOf(`limits.${at}.${field}`)" :class="formLabelClass">{{ field === 'tag' ? FENCES.tag : field === 'max' ? FENCES.max : FENCES.perHours }}</label>
                   <input
                     :id="idOf(`limits.${at}.${field}`)"
                     v-model="limit[field]"
@@ -363,7 +345,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
             <button
               ref="addButton"
               type="button"
-              class="h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink"
+              :class="formButtonClass"
               @click="addLimit"
             >
               {{ FENCES.add }}
@@ -379,7 +361,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
           </label>
           <div v-if="form.budget.on" :class="gridClass">
             <div v-for="field in (['day', 'month', 'currency', 'usd_rate'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
-              <label :for="idOf(`budget.${field}`)" :class="labelClass">
+              <label :for="idOf(`budget.${field}`)" :class="formLabelClass">
                 {{ field === 'day' ? FENCES.day : field === 'month' ? FENCES.month : field === 'currency' ? FENCES.currency : FENCES.usdRate }}
               </label>
               <input
@@ -410,7 +392,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
           <div :class="gridClass">
             <template v-if="form.breaker.on">
               <div v-for="field in (['failures', 'window_minutes', 'rest_minutes'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
-                <label :for="idOf(`breaker.${field}`)" :class="labelClass">
+                <label :for="idOf(`breaker.${field}`)" :class="formLabelClass">
                   {{ field === 'failures' ? FENCES.failures : field === 'window_minutes' ? FENCES.window : FENCES.rest }}
                 </label>
                 <input
@@ -428,7 +410,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
               </div>
             </template>
             <div class="flex min-w-0 flex-col gap-1">
-              <label :for="idOf('time_limit')" :class="labelClass">{{ FENCES.time }}</label>
+              <label :for="idOf('time_limit')" :class="formLabelClass">{{ FENCES.time }}</label>
               <input
                 :id="idOf('time_limit')"
                 v-model="form.time_limit"
@@ -452,7 +434,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
             <p class="m-0 max-w-[80ch] text-muted">{{ FENCES.wordsHelp }}</p>
           </div>
           <div v-for="reason in REASONS" :key="reason" class="flex min-w-0 flex-col gap-1">
-            <label :for="idOf(`refused.${reason}`)" :class="labelClass">{{ REASON_LABELS[reason] }}</label>
+            <label :for="idOf(`refused.${reason}`)" :class="formLabelClass">{{ REASON_LABELS[reason] }}</label>
             <textarea
               :id="idOf(`refused.${reason}`)"
               v-model="form.refused[reason]"
@@ -470,7 +452,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
           <button
             type="submit"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-[38px] cursor-pointer rounded-lg border border-solid border-accent bg-accent px-4 font-semibold text-surface"
+            :class="accentButton38Class"
           >
             {{ busy ? FENCES.saving : FENCES.save }}
           </button>

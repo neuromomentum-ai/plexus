@@ -4,8 +4,10 @@ export const STORED_ONLY = 'Rows cannot draw this setting as it is stored.'
 </script>
 
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed } from 'vue'
 import { errorClass, labelClass, noteClass, wideButtonClass } from './style'
+import { prettyJson } from '../../json'
 
 /**
  * A stored setting that rows cannot draw: shown as it is stored, never typed over; `restart` asks for it emptied.
@@ -15,7 +17,7 @@ const props = defineProps<{ id: string; label: string; value: unknown; problems:
 const emit = defineEmits<{ restart: [] }>()
 
 // Text in a <pre>, never markup: a stored setting is shown as it is.
-const text = computed(() => JSON.stringify(props.value, null, 2) ?? 'null')
+const text = computed(() => prettyJson(props.value))
 const labelId = `${props.id}-label`
 const noteId = `${props.id}-stored-note`
 </script>
@@ -26,7 +28,7 @@ const noteId = `${props.id}-stored-note`
     <pre class="m-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5">{{ text }}</pre>
     <p :id="noteId" :class="[noteClass, 'text-muted']">{{ STORED_ONLY }}{{ why === undefined ? '' : ` ${why}` }}</p>
     <p v-for="(problem, at) in problems" :key="at" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ problem }}</span>
     </p>
     <div>

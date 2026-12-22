@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { accentButtonClass, secondaryButtonClass } from '../style'
 import { nextTick, ref, useId } from 'vue'
-import { ApiError, post } from '../api'
+import { ApiError, isSessionEnded, messageOf, post } from '../api'
 import { STOP_LIMIT_MS } from '../evaluation'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
 
@@ -31,13 +32,13 @@ async function open(evaluation: number): Promise<void> {
 /** Why a stop was refused, in the page's words; a 409 says it in the server's own sentence. */
 function refusalOf(error: unknown): string {
   const status = error instanceof ApiError ? error.status : 0
-  const message = error instanceof ApiError ? (error.body as { message?: unknown } | null)?.message : undefined
+  const message = error instanceof ApiError ? messageOf(error.body) : null
 
-  if (status === 409 && typeof message === 'string' && message !== '') {
+  if (status === 409 && message !== null) {
     return message
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return 'Your session has ended: reload the page to stop the evaluation.'
   }
 
@@ -105,7 +106,7 @@ defineExpose({ open })
           ref="cancelButton"
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="dismiss"
         >
           Cancel
@@ -113,7 +114,7 @@ defineExpose({ open })
         <button
           type="submit"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface"
+          :class="accentButtonClass"
         >
           {{ busy ? 'Stopping…' : 'Stop the evaluation' }}
         </button>

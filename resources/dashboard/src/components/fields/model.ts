@@ -1,13 +1,12 @@
 /** What the model's block decides apart from the components that draw it: the temperature sent, the provider, the settings. */
 import type { Option } from '../../registry'
 import type { ModelDetail, ModelSetting, Registry } from '../../types'
+import { isObject } from '../../plain'
 
 /** Why a stored temperature is not sent: the model takes none, it is out of range, it is no number, or thinking is on. */
 export type NotSent = 'none' | 'outside' | 'no number' | 'thinking'
 
 type Config = Record<string, unknown>
-
-const isObject = (value: unknown): value is Config => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Whether a thinking the options hold is on, as the server reads it: any object or list whose `type` is not `disabled`. */
 export function thinkingOn(thinking: unknown): boolean {

@@ -7,6 +7,7 @@ import { date, runCost } from '../format'
 import { useResource } from '../resource'
 import { keepsFocus, ROW } from '../rows'
 import type { RunsPage } from '../types'
+import { monoClass, runLink, tableCellClass } from '../style'
 
 const props = defineProps<{ slug: string }>()
 
@@ -17,9 +18,6 @@ const { data, state, reload } = useResource<RunsPage>(() => `runs?flow=${encodeU
 const rows = computed(() => (data.value?.runs ?? []).slice(0, 5))
 const label = 'Rows of the runs'
 
-const cell = 'px-2 py-[7px]'
-const runLink = 'whitespace-nowrap font-medium text-ink underline'
-const mono = 'font-mono text-[13px]'
 
 // The page reads the runs again, quietly, when a run may have been asked for.
 defineExpose({ reload: () => reload(true) })
@@ -40,22 +38,22 @@ defineExpose({ reload: () => reload(true) })
         <table class="w-full border-collapse text-sm leading-5">
           <thead>
             <tr class="text-left text-[13px] text-muted">
-              <th scope="col" :class="cell" class="pl-0 font-semibold">Run</th>
-              <th scope="col" :class="cell" class="font-semibold">Status</th>
-              <th scope="col" :class="cell" class="font-semibold">Triggered by</th>
-              <th scope="col" :class="cell" class="font-semibold">Started</th>
-              <th scope="col" :class="cell" class="pr-0 text-right font-semibold">Cost</th>
+              <th scope="col" :class="tableCellClass" class="pl-0 font-semibold">Run</th>
+              <th scope="col" :class="tableCellClass" class="font-semibold">Status</th>
+              <th scope="col" :class="tableCellClass" class="font-semibold">Triggered by</th>
+              <th scope="col" :class="tableCellClass" class="font-semibold">Started</th>
+              <th scope="col" :class="tableCellClass" class="pr-0 text-right font-semibold">Cost</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="run in rows" :key="run.id" class="border-t border-line align-top">
-              <td :class="cell" class="pl-0">
+              <td :class="tableCellClass" class="pl-0">
                 <RouterLink :to="`/runs/${run.id}`" :class="runLink">Run {{ run.id }}</RouterLink>
               </td>
-              <td :class="cell"><RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" /></td>
-              <td :class="cell" class="text-muted">{{ run.triggered_by }}</td>
-              <td :class="cell" class="whitespace-nowrap text-muted">{{ date(run.started_at) }}</td>
-              <td :class="[cell, mono]" class="whitespace-nowrap pr-0 text-right"><RunCost :run="run" /></td>
+              <td :class="tableCellClass"><RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" /></td>
+              <td :class="tableCellClass" class="text-muted">{{ run.triggered_by }}</td>
+              <td :class="tableCellClass" class="whitespace-nowrap text-muted">{{ date(run.started_at) }}</td>
+              <td :class="[tableCellClass, monoClass]" class="whitespace-nowrap pr-0 text-right"><RunCost :run="run" /></td>
             </tr>
           </tbody>
         </table>
@@ -69,7 +67,7 @@ defineExpose({ reload: () => reload(true) })
           <RowFacts>
             <span v-if="run.started_at">{{ date(run.started_at) }}</span>
             <span>{{ ROW.by }} {{ run.triggered_by }}</span>
-            <span v-if="runCost(run).shown !== ''"><span :class="mono" class="text-ink"><RunCost :run="run" :none="ROW.noCost" /></span></span>
+            <span v-if="runCost(run).shown !== ''"><span :class="monoClass" class="text-ink"><RunCost :run="run" :none="ROW.noCost" /></span></span>
           </RowFacts>
         </li>
       </ul>

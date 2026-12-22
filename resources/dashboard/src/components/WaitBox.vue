@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { lineIconClass, lineIconLowClass } from '../style'
+import { inertBorderedClass } from './fields/style'
 import { computed, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, useId, watch } from 'vue'
 import { ApiError, post } from '../api'
 import { STOP_LIMIT_MS } from '../evaluation'
@@ -202,9 +204,8 @@ const describedBy = (at: Does) => [fault.value?.at === at ? `${ids}-fault` : '',
 const areaClass = 'block w-full min-w-0 resize-y rounded-lg bg-surface read-only:bg-badge px-2.5 py-2 text-[15px] leading-[22px] text-ink max-sm:text-base max-sm:leading-[22px]'
 const areaBorder = (at: Does) => (fault.value?.at === at ? 'border-2 border-fail' : 'border border-line-strong')
 const faultClass = 'm-0 flex items-start gap-1.5 font-medium text-fail'
-const inertClass = 'aria-disabled:cursor-not-allowed aria-disabled:border-line-strong aria-disabled:bg-badge aria-disabled:text-muted'
-const answerClass = `${inertClass} h-11 min-w-28 cursor-pointer items-center justify-center gap-2 rounded-lg px-5 font-semibold max-sm:h-12 max-sm:min-w-0`
-const stopClass = `${inertClass} inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-solid`
+const answerClass = `${inertBorderedClass} h-11 min-w-28 cursor-pointer items-center justify-center gap-2 rounded-lg px-5 font-semibold max-sm:h-12 max-sm:min-w-0`
+const stopClass = `${inertBorderedClass} inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-solid`
 const bodyClass = computed(() => {
   if (!open.value) {
     return 'gap-2.5 px-4 pb-4 pt-3.5'
@@ -249,7 +250,7 @@ defineExpose({ focus: focusHeading })
       </template>
 
       <p v-if="late !== null" class="m-0 flex max-w-[80ch] items-start gap-2 text-warn-ink">
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
         <span class="min-w-0 [overflow-wrap:anywhere]"><template v-for="(part, at) in late.split(COMMAND)" :key="at"><span v-if="at > 0" class="font-mono text-[13px]">{{ COMMAND }}</span>{{ part }}</template></span>
       </p>
       <p v-else-if="!open && wait.answer !== 'stopped'" class="m-0 text-muted">{{ WAIT.goesOn }}</p>
@@ -280,7 +281,7 @@ defineExpose({ focus: focusHeading })
                 :class="[areaClass, areaBorder('answer')]"
               ></textarea>
               <p v-if="fault?.at === 'answer'" :id="`${ids}-fault`" :key="fault.press" role="alert" :class="faultClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconLowClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ fault.said }}</span>
               </p>
               <p :id="`${ids}-help`" class="m-0 text-muted">{{ WAIT.noteHelp }}</p>
@@ -329,7 +330,7 @@ defineExpose({ focus: focusHeading })
               :class="[areaClass, areaBorder('stop')]"
             ></textarea>
             <p v-if="fault?.at === 'stop'" :id="`${ids}-fault`" :key="fault.press" role="alert" :class="faultClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconLowClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ fault.said }}</span>
             </p>
           </div>

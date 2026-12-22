@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, watch } from 'vue'
-import { ApiError, put } from '../api'
+import { put, stateOf } from '../api'
 import type { Positions } from './shape'
 
 export type LayoutState = 'idle' | 'saving' | 'saved' | 'refused' | 'ended' | 'failed'
@@ -17,14 +17,6 @@ export const layoutWords: Record<LayoutState, string> = {
 interface Flight {
   waiting: Positions | null
 }
-
-/** A host's own middleware may answer an ended session with 401 rather than Laravel's 419: both are an ended session. */
-const stateOf = (error: unknown): LayoutState =>
-  error instanceof ApiError && error.status === 403
-    ? 'refused'
-    : error instanceof ApiError && (error.status === 401 || error.status === 419)
-      ? 'ended'
-      : 'failed'
 
 /**
  * Saves a version's arrangement. One request is in flight at a time; only the latest of what is asked meanwhile is sent. The

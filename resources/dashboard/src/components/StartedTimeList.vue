@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { secondaryButton30Class } from '../style'
 import { computed } from 'vue'
 import RunCost from './RunCost.vue'
 import RunStatus from './RunStatus.vue'
@@ -46,7 +47,7 @@ const items = computed(() => {
             type="button"
             :aria-label="`${TIME.edit} the time ${entry.name}`"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+            :class="secondaryButton30Class"
             @click="$emit('edit', entry.name)"
           >
             {{ TIME.edit }}
@@ -55,7 +56,7 @@ const items = computed(() => {
             type="button"
             :aria-label="flip.label"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+            :class="secondaryButton30Class"
             @click="$emit('switch', entry.name)"
           >
             {{ flip.button }}
@@ -64,7 +65,7 @@ const items = computed(() => {
             type="button"
             :aria-label="`Delete the time ${entry.name}`"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+            :class="secondaryButton30Class"
             @click="$emit('remove', entry.name)"
           >
             Delete

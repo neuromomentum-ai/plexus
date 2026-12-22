@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ranked } from '../graph/finder'
 import { SEARCH_FIELD } from '../graph/palette'
+import { wrappedStep } from '../plain'
 import type { Offered, Source } from '../values/offered'
 import { typeName } from './fields/inputFields'
-import { borderOf, controlClass, noteClass } from './fields/style'
+import { borderOf, buttonOffClass, buttonOnClass, controlClass, noteClass } from './fields/style'
 
 /**
  * The list a value is chosen from: a box that finds, then a group of rows for each source. `at` places it in its
@@ -124,7 +125,7 @@ function walk(event: KeyboardEvent): void {
     event.preventDefault()
 
     if (count > 0) {
-      active.value = event.key === 'ArrowDown' ? (active.value + 1) % count : (active.value <= 0 ? count : active.value) - 1
+      active.value = wrappedStep(active.value, count, event.key === 'ArrowDown')
       void nextTick(() => document.getElementById(optionId(active.value))?.scrollIntoView?.({ block: 'nearest' }))
     }
 
@@ -237,7 +238,7 @@ const button = 'h-8 flex-none rounded-md border border-solid border-line-strong 
             <button
               type="button"
               :disabled="!usable(part.source)"
-              :class="[button, usable(part.source) ? 'cursor-pointer bg-surface text-ink' : 'cursor-not-allowed bg-badge text-muted']"
+              :class="[button, usable(part.source) ? buttonOnClass : buttonOffClass]"
               @click="useKey(part.source)"
             >
               Use this key

@@ -1,3 +1,4 @@
+import { isObject } from '../plain'
 /** What a case says the person answers at each approval node: the part's words, its form, and what the form writes back. */
 
 const OPTIONS = [
@@ -24,8 +25,6 @@ export const APPROVALS = {
 } as const
 
 type Rest = Record<string, unknown>
-
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export interface AnswerRow {
   answer: string

@@ -1,5 +1,6 @@
 import { PLAY_MARK, PLAY_RESULT } from './evaluations/names'
 import type { CaseSummary, PlaySummary } from './types'
+import { plural } from './format'
 
 export type MarkShape = (typeof PLAY_MARK)[keyof typeof PLAY_MARK] | 'unknown'
 
@@ -115,7 +116,7 @@ export function casesWords(
 
   const tail =
     runs === 1 ? (whole === 1 ? 'its 1 play' : 'their 1 play') : `all ${runs} times`
-  const count = `${whole} ${whole === 1 ? 'case' : 'cases'}`
+  const count = plural(whole, 'case')
   // "All" and "only" are said only when no other case has fewer plays than asked for.
   const lead = missed.length > 0 ? `The other ${count}` : partial > 0 ? count : whole === 1 ? 'The only case' : `All ${whole} cases`
 

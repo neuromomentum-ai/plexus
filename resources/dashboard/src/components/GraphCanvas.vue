@@ -21,6 +21,7 @@ import ConnectNote from './ConnectNote.vue'
 import NodeCard from './NodeCard.vue'
 import StartedLine from './StartedLine.vue'
 import WaitMark from './WaitMark.vue'
+import { has } from '../plain'
 
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }
@@ -144,7 +145,7 @@ const nodeOf = (id: string): GraphNode | undefined => byId.value.get(id)
 
 /** A stored position is used only when both numbers are finite; a node without one is drawn at 0, 0. */
 function at(id: string): { x: number; y: number } {
-  const position = Object.hasOwn(props.positions, id) ? props.positions[id] : undefined
+  const position = has(props.positions, id) ? props.positions[id] : undefined
 
   return position !== undefined && Number.isFinite(position.x) && Number.isFinite(position.y) ? { x: position.x, y: position.y } : { x: 0, y: 0 }
 }

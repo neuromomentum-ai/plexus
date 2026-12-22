@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { lineIconClass } from '../../style'
+import { computed, onMounted, ref, watch } from 'vue'
 import { sameConfig } from '../../graph/edit'
 import type { Field } from '../../types'
 import { faults, holdsKeyBesideLabels, listed, moved, soundClass, soundName, storedNames, written, type ClassRow } from './classes'
 import { useFaults } from './faults'
 import StoredOnly from './StoredOnly.vue'
 import { borderOf, controlClass, errorClass, labelClass, noteClass, wideButtonClass } from './style'
+import { keyMaker } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { useStored } from './stored'
 
 /**
  * A classify node's classes, a box a class with its labels and what each means. A class nobody changed is written as
@@ -37,9 +41,14 @@ type Label = ClassRow['labels'][number]
 
 const MOST = 20
 
-let keys = 0
+const nextKey = keyMaker()
 const rows = ref<ClassRow[]>([])
-const stored = ref(false)
+const { stored, restart } = useStored(false, () => {
+  rows.value = []
+  given = undefined
+  sent = { value: undefined }
+  emit('update', undefined)
+})
 /** The value the rows were drawn from: what they write where nothing changed. */
 let given: unknown = undefined
 /** What the rows last sent: the same value given back, as a copy too, leaves them as they are. */
@@ -132,11 +141,11 @@ function change(next: ClassRow[], removed: ClassRow | null = null): void {
 
 const withRow = (row: ClassRow, made: Partial<ClassRow>): ClassRow[] => rows.value.map((one) => (one.key === row.key ? { ...one, ...made } : one))
 const withLabel = (row: ClassRow, label: Label, made: Partial<Label>): ClassRow[] => withRow(row, { labels: row.labels.map((one) => (one.key === label.key ? { ...one, ...made } : one)) })
-const blankLabel = (): Label => ({ key: `n${keys++}`, name: '', meaning: '' })
+const blankLabel = (): Label => ({ key: `n${nextKey()}`, name: '', meaning: '' })
 const typed = (event: Event): string => (event.target as HTMLInputElement).value
 
 function addClass(): void {
-  const row: ClassRow = { key: `n${keys++}`, name: '', labels: [blankLabel(), blankLabel()] }
+  const row: ClassRow = { key: `n${nextKey()}`, name: '', labels: [blankLabel(), blankLabel()] }
 
   change([...rows.value, row])
   focusAfter(`${classId(row)}-name`)
@@ -161,19 +170,6 @@ function removeLabel(row: ClassRow, label: Label): void {
   labelLast.delete(label.key)
   change(withRow(row, { labels: row.labels.filter((one) => one.key !== label.key) }))
   focusAfter(`${classId(row)}-add`)
-}
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
-}
-
-/** The stored value is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  rows.value = []
-  given = undefined
-  sent = { value: undefined }
-  emit('update', undefined)
 }
 
 // Ids by the row's own key, never by a name typed: `--class-` and `--label-` keep a class's apart from a label's.
@@ -210,7 +206,7 @@ const helpId = `${props.id}-help`
             @input="change(withRow(row, { name: typed($event) }))"
           />
           <p v-if="faultOf(row.key) !== null" :id="`${classId(row)}-name-error`" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(row.key) }}</span>
           </p>
         </div>
@@ -238,7 +234,7 @@ const helpId = `${props.id}-help`
               </div>
             </div>
             <p v-if="faultOf(label.key) !== null" :id="`${labelId(label)}-name-error`" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(label.key) }}</span>
             </p>
             <div class="flex min-w-0 flex-col gap-1">
@@ -254,13 +250,13 @@ const helpId = `${props.id}-help`
                 @input="change(withLabel(row, label, { meaning: typed($event) }))"
               />
               <p v-if="faultOf(`${label.key}/meaning`) !== null" :id="`${labelId(label)}-meaning-error`" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(`${label.key}/meaning`) }}</span>
               </p>
             </div>
           </div>
           <p v-if="faultOf(`${row.key}/labels`) !== null" :id="`${classId(row)}-labels-error`" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(`${row.key}/labels`) }}</span>
           </p>
           <div v-if="row.labels.length < MOST">

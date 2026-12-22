@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { secondaryButton30Class, secondaryButtonClass } from '../style'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { copyText } from '../clipboard'
 import StartedListener from './StartedListener.vue'
@@ -90,7 +91,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
       <p v-if="trigger.schedules.length === 0" class="m-0 max-w-[80ch] text-warn-ink">{{ NO_TIME }}</p>
       <StartedTimeList v-else :entries="trigger.schedules" :may="can.trigger" :busy="busy" awake :queued="trigger.queue !== null" :notes="timeNotes" @edit="(name) => $emit('edit', name)" @switch="(name) => $emit('switch', name)" @remove="(name) => $emit('remove', name)" />
       <p v-if="can.trigger" class="m-0">
-        <button type="button" :aria-disabled="busy ? 'true' : undefined" class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink" @click="$emit('add')">
+        <button type="button" :aria-disabled="busy ? 'true' : undefined" :class="secondaryButtonClass" @click="$emit('add')">
           {{ TIME.add }}
         </button>
       </p>
@@ -102,7 +103,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
         <p class="m-0 font-semibold">The address</p>
         <code class="block max-w-full whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]">POST <span ref="addressBlock">{{ trigger.hooks.address }}</span></code>
         <p class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button type="button" class="h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink" @click="copyAddress">{{ TOKEN.copyAddress }}</button>
+          <button type="button" :class="secondaryButton30Class" @click="copyAddress">{{ TOKEN.copyAddress }}</button>
           <span role="status" class="min-w-0 text-[13px] [overflow-wrap:anywhere]">{{ addressSaid }}</span>
         </p>
         <p class="m-0 max-w-[80ch] text-muted">{{ ADDRESS_WORDS }}</p>
@@ -113,7 +114,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
         <button
           v-if="can.trigger && trigger.hooks.address !== null"
           type="button"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="$emit('makeToken')"
         >
           {{ TOKEN.make }}

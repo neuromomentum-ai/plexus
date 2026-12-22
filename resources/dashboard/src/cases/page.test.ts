@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CaseChange } from '../types'
-import { alertShown, announceCases, CASES, fieldFor, hasCasePage, idRefusal, optionHelp, placed, recentParts, takeCasesSaid, usedBy } from './page'
+import { alertShown, announceCases, CASES, fieldFor, hasCasePage, idRefusal, placed, recentParts, takeCasesSaid, usedBy } from './page'
 
 const change = (over: Partial<CaseChange> = {}): CaseChange => ({
   id: 2,
@@ -47,16 +47,8 @@ describe('recentParts', () => {
   })
 })
 
-describe('optionHelp', () => {
-  it('says what a known option is given as, and JSON for any other', () => {
-    expect(optionHelp('phrases')).toBe('A JSON list of phrases.')
-    expect(optionHelp('node')).toBe("A node's id, as plain text.")
-    expect(optionHelp('limit')).toBe('Plain text, or JSON for a list, a number or an object.')
-  })
-})
-
 describe('fieldFor', () => {
-  const requires = (at: number) => (at === 0 ? ['phrases'] : [])
+  const drawn = (at: number) => (at === 0 ? ['phrases', 'limit'] : [])
 
   it('leads a fault of the case to its field', () => {
     expect(fieldFor('id')).toBe('id')
@@ -72,20 +64,23 @@ describe('fieldFor', () => {
     expect(fieldFor('approvals.review.0.note')).toBe('approvals.review.0')
   })
 
-  it('leads a check as a whole to its choice, an option it asks for to its field, and any other to its other options', () => {
-    expect(fieldFor('checks.1', requires)).toBe('checks.1.use')
-    expect(fieldFor('checks.1.use', requires)).toBe('checks.1.use')
-    expect(fieldFor('checks.0.phrases', requires)).toBe('checks.0.phrases')
-    expect(fieldFor('checks.0.limit', requires)).toBe('checks.0.others')
+  // Fails without: an option the form does not draw would lead to a field of its own that no longer exists.
+  it('leads a check as a whole and an option the form does not draw to its choice, and a drawn option to its place', () => {
+    expect(fieldFor('checks.1', drawn)).toBe('checks.1.use')
+    expect(fieldFor('checks.1.use', drawn)).toBe('checks.1.use')
+    expect(fieldFor('checks.0.phrases', drawn)).toBe('checks.0.phrases')
+    expect(fieldFor('checks.0.limit', drawn)).toBe('checks.0.limit')
+    expect(fieldFor('checks.1.limit', drawn)).toBe('checks.1.use')
+    expect(fieldFor('checks.0.phrases')).toBe('checks.0.use')
   })
 
-  it("leads an example's failure to its text, and a key the form does not show to more of the output", () => {
+  // Fails without: a fault of a part of an example would lead to a box that no longer exists.
+  it("leads every failure of an example to the example", () => {
     expect(fieldFor('good.1')).toBe('good.1')
     expect(fieldFor('bad.0.text')).toBe('bad.0')
-    expect(fieldFor('good.0.ended_at')).toBe('good.0.ended_at')
-    expect(fieldFor('good.0.fixed')).toBe('good.0.fixed')
-    expect(fieldFor('bad.2.route')).toBe('bad.2.more')
-    expect(fieldFor('good.0.more')).toBe('good.0.more')
+    expect(fieldFor('bad.2.route')).toBe('bad.2')
+    expect(fieldFor('good.0.ended_at')).toBe('good.0')
+    expect(fieldFor('good.0.fixed')).toBe('good.0')
   })
 
   it("leads the set's own faults to runs, a group's field and the judge's", () => {
@@ -97,8 +92,9 @@ describe('fieldFor', () => {
     expect(fieldFor('judge')).toBe('judge.model')
     expect(fieldFor('judge.instructions')).toBe('judge.instructions')
     expect(fieldFor('judge.not_asked')).toBe('judge.not_asked')
-    expect(fieldFor('judge.temperature')).toBe('judge.others')
-    expect(fieldFor('judge.others')).toBe('judge.others')
+    expect(fieldFor('judge.temperature')).toBe('judge.temperature')
+    expect(fieldFor('judge.max_tokens')).toBe('judge.max_tokens')
+    expect(fieldFor('judge.others')).toBeNull()
   })
 
   it('leads a fault of the set or the stamp nowhere: it is said in the summary alone', () => {
@@ -135,8 +131,10 @@ describe('what a save says on the cases page', () => {
 })
 
 describe('placed', () => {
-  const requires = (at: number) => (at === 0 ? ['phrases'] : [])
+  const requires = (at: number) => (at === 0 ? ['phrases', 'limit'] : [])
+  const labels = (_at: number, key: string) => (key === 'phrases' ? 'Phrases' : null)
 
+  // Fails without: a fault of an option stays under its check's name and its link says the key, not the field's label.
   it("lists each fault in the form's order, linked to its field, as a sentence, and says it under the field", () => {
     const said = placed(
       {
@@ -146,17 +144,18 @@ describe('placed', () => {
         id: ['answering-1: the id is used twice'],
       },
       requires,
+      labels,
     )
 
     expect(said.items).toEqual([
       { label: 'Its id', text: 'the id is used twice.', target: 'id' },
-      { label: 'Check 1, limit', text: 'check 1 limit must be a number.', target: 'checks.0.others' },
-      { label: 'Check 1, phrases', text: 'check 1 phrases must be a list of strings.', target: 'checks.0.phrases' },
+      { label: 'Check 1, limit', text: 'check 1 limit must be a number.', target: 'checks.0.limit' },
+      { label: 'Check 1, Phrases', text: 'check 1 phrases must be a list of strings.', target: 'checks.0.phrases' },
       { label: null, text: 'declining-1: check 1 uses old_check, which is not registered.', target: null },
     ])
     expect(said.byField).toEqual({
       id: ['The id is used twice.'],
-      'checks.0.others': ['Check 1 limit must be a number.'],
+      'checks.0.limit': ['Check 1 limit must be a number.'],
       'checks.0.phrases': ['Check 1 phrases must be a list of strings.'],
     })
   })

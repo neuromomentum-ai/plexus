@@ -1,4 +1,4 @@
-import { wallClock } from '../format'
+import { plural, wallClock } from '../format'
 import { failureWords } from '../runs/failures'
 import { RUN_STATUS } from '../runs/names'
 import { NEVER_WORDS } from '../trigger'
@@ -20,8 +20,6 @@ export type Sign =
   | { kind: 'ran'; ago: string }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** A span in whole units rounded down: `40 seconds`, `1 minute`, `3 hours`, `2 days`. A span below zero is none. */
 export function agoWords(ms: number): string {

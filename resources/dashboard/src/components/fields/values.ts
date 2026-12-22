@@ -7,6 +7,7 @@ import { fieldsOf, type Option } from '../../registry'
 import { BUILT_IN_TYPES } from '../../graph/builtIn'
 import type { Field, GraphNode, GuardDetail, ModelEffort, Registry } from '../../types'
 import { MODEL_WORDS, notSentWords, settingsOf, unnamed } from './model'
+import { has, isObject } from '../../plain'
 
 type Config = Record<string, unknown>
 
@@ -14,12 +15,6 @@ type Config = Record<string, unknown>
 export const OTHER_KEY = '\u0000other'
 
 /** Whether the object holds the key itself. */
-export const has = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
-
-function isObject(value: unknown): value is Config {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** Nothing, or an empty list or object: what a config leaves out. */
 function blank(value: unknown): boolean {
   return value === undefined || value === null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)
@@ -647,7 +642,7 @@ function withStoredLineEndings(typed: string, was: { set: boolean; value: unknow
 
 /** The config with `key` holding `value` even when that is empty, in the place the key has, or last. */
 function withStored(config: Config, key: string, value: unknown): Config {
-  return Object.prototype.hasOwnProperty.call(config, key)
+  return has(config, key)
     ? Object.fromEntries(Object.entries(config).map(([name, held]) => [name, name === key ? value : held]))
     : { ...config, [key]: value }
 }

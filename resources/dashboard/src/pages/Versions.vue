@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { secondaryButton30Class, secondaryButtonClass } from '../style'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ActivateVersion from '../components/ActivateVersion.vue'
@@ -19,6 +20,7 @@ import StateBadge from '../components/StateBadge.vue'
 import VersionHash from '../components/VersionHash.vue'
 import Unreadable from '../components/Unreadable.vue'
 import WhatChanged from '../components/WhatChanged.vue'
+import { borderedOffClass, borderedOnClass, buttonOffClass, buttonOnClass } from '../components/fields/style'
 import AskFirst, { type AskSend, type AskWords } from '../components/AskFirst.vue'
 import { apiUrl, failureOf, remove } from '../api'
 import { changedSince, fileWithout, TONE_INK, verdict } from '../evaluation'
@@ -392,7 +394,7 @@ const rows = computed(() =>
     <button
       v-if="data?.can.edit"
       type="button"
-      class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+      :class="secondaryButtonClass"
       @click="importFlow?.open()"
     >
       Import a flow file
@@ -505,7 +507,7 @@ const rows = computed(() =>
               type="button"
               :aria-expanded="isOpen(version)"
               :aria-controls="`version-graph-${version.id}`"
-              class="h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+              :class="secondaryButton30Class"
               @click="toggle(version)"
             >
               {{ graphButton(isOpen(version)) }}
@@ -523,7 +525,7 @@ const rows = computed(() =>
               v-if="mayEvaluate(version)"
               type="button"
               :aria-label="`Evaluate version ${version.number}`"
-              class="h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+              :class="secondaryButton30Class"
               @click="evaluate(version)"
             >
               Evaluate
@@ -535,7 +537,7 @@ const rows = computed(() =>
               :aria-disabled="version.why_not_activatable !== null ? 'true' : undefined"
               :aria-describedby="version.why_not_activatable !== null ? `activate-why-${version.id}` : undefined"
               class="h-[30px] rounded-lg border border-solid px-2.5 font-medium"
-              :class="version.why_not_activatable === null ? 'cursor-pointer border-line-strong bg-surface text-ink' : 'cursor-not-allowed border-line-strong bg-badge text-muted'"
+              :class="version.why_not_activatable === null ? borderedOnClass : borderedOffClass"
               @click="activate(version)"
             >
               Activate
@@ -555,7 +557,7 @@ const rows = computed(() =>
               :aria-label="drafting === version.id ? undefined : `${DRAFT_BUTTON}, version ${version.number}`"
               :aria-disabled="drafting !== null ? 'true' : undefined"
               class="h-[30px] rounded-lg border border-solid border-line-strong px-2.5 font-medium"
-              :class="drafting === null ? 'cursor-pointer bg-surface text-ink' : 'cursor-not-allowed bg-badge text-muted'"
+              :class="drafting === null ? buttonOnClass : buttonOffClass"
               @click="draft(version)"
             >
               {{ drafting === version.id ? 'Drafting…' : DRAFT_BUTTON }}

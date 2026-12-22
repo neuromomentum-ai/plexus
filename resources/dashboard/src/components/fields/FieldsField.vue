@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { lineIconClass } from '../../style'
+import { computed, ref, watch } from 'vue'
 import type { Field } from '../../types'
 import InputFieldRow, { type Row } from './InputFieldRow.vue'
 import { fieldProblems, fieldsFrom, fieldsToStore, newField, typeChoices, withTypeChoice, type InputField } from './inputFields'
 import StoredOnly from './StoredOnly.vue'
-import { errorClass, labelClass, noteClass } from './style'
+import { errorClass, labelClass, noteClass, rowButtonClass } from './style'
 import { jsonRereads } from './values'
+import { keyMaker, removedAt, swapped } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { invalidOnce } from './faults'
+import { rowControlId } from './ids'
+import { useStored } from './stored'
 
 /**
  * The fields a trigger's input holds, a row each, a group's own rows inside it. Every edit is sent, with `invalid` while
@@ -26,27 +32,22 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
-
-let keys = 0
-const rowsOf = (fields: readonly InputField[]): Row[] => fields.map((field) => ({ ...field, key: keys++, fields: rowsOf(field.fields) }))
+const nextKey = keyMaker()
+const rowsOf = (fields: readonly InputField[]): Row[] => fields.map((field) => ({ ...field, key: nextKey(), fields: rowsOf(field.fields) }))
 
 const first = fieldsFrom(props.value)
 const rows = ref<Row[]>(rowsOf(first ?? []))
-const stored = ref(first === null)
+const { stored, restart } = useStored(first === null, () => {
+  edit([])
+  focusAfter(`${props.id}-add`)
+})
 
 /** What this field last sent, and the value it was last given: neither is read into the rows again. */
 let last: { value: unknown } | null = null
 let seen: { value: unknown } = { value: props.value }
 
 const problems = computed(() => fieldProblems(rows.value, props.chat))
-let reported = false
-
-function report(invalid: boolean): void {
-  if (invalid !== reported) {
-    reported = invalid
-    emit('invalid', invalid)
-  }
-}
+const report = invalidOnce((invalid) => emit('invalid', invalid))
 
 /** Another value than the one this field sent (an undone edit) is drawn again, as rows or as stored. */
 watch(
@@ -77,13 +78,6 @@ function edit(next: Row[]): void {
   emit('update', value)
 }
 
-/** The stored value rows cannot draw is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  edit([])
-  focusAfter(`${props.id}-add`)
-}
-
 /** The rows with the level `parent` holds (the top for none) changed by `change`. */
 function atLevel(parent: Row | null, change: (level: Row[]) => Row[]): Row[] {
   return parent === null ? change(rows.value) : rows.value.map((row) => (row.key === parent.key ? { ...row, fields: change(row.fields) } : row))
@@ -106,36 +100,24 @@ function move(parent: Row | null, index: number, by: -1 | 1): void {
     return
   }
 
-  edit(
-    atLevel(parent, (one) => {
-      const next = [...one]
-
-      ;[next[index], next[target]] = [next[target]!, next[index]!]
-
-      return next
-    }),
-  )
+  edit(atLevel(parent, (one) => swapped(one, index, by)))
   focusAfter(controlId(row, by === -1 ? 'up' : 'down'))
 }
 
 function remove(parent: Row | null, index: number): void {
-  edit(atLevel(parent, (level) => level.filter((_, at) => at !== index)))
+  edit(atLevel(parent, (level) => removedAt(level, index)))
   focusAfter(parent === null ? `${props.id}-add` : controlId(parent, 'add'))
 }
 
 function add(parent: Row | null): void {
-  const row: Row = { ...newField(), key: keys++, fields: [] }
+  const row: Row = { ...newField(), key: nextKey(), fields: [] }
 
   edit(atLevel(parent, (level) => [...level, row]))
   focusAfter(controlId(row, 'name'))
 }
 
 /** A control of a field, by the field's key, so focus can follow a field that moved. */
-const controlId = (row: Row, part: string): string => `${props.id}-${row.key}-${part}`
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
-}
+const controlId = (row: Row, part: string): string => rowControlId(props.id, row.key, part)
 
 const named = (row: Row): string => (row.name === '' ? 'this field' : row.name)
 // A button's name starts with its visible words, then says whose it is: a field inside a group by its path.
@@ -151,8 +133,6 @@ const inputDescribed = computed(() => join(problems.value.length > 0 && errorId)
 const top = typeChoices(false)
 const inner = typeChoices(true)
 
-const button = 'h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4'
-const live = `${button} cursor-pointer bg-surface text-ink`
 </script>
 
 <template>
@@ -208,16 +188,16 @@ const live = `${button} cursor-pointer bg-surface text-ink`
         @remove="remove(row, at)"
       />
       <div>
-        <button :id="controlId(row, 'add')" type="button" :class="live" @click="add(row)">Add a field to {{ named(row) }}</button>
+        <button :id="controlId(row, 'add')" type="button" :class="rowButtonClass" @click="add(row)">Add a field to {{ named(row) }}</button>
       </div>
     </InputFieldRow>
 
     <div>
-      <button :id="`${id}-add`" type="button" :class="live" @click="add(null)">Add a field</button>
+      <button :id="`${id}-add`" type="button" :class="rowButtonClass" @click="add(null)">Add a field</button>
     </div>
     <p v-if="rows.length > 0" :id="orderId" :class="[noteClass, 'text-muted']">The forms ask for the fields in this order.</p>
     <p v-if="problems.length > 0" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems.join(' ') }}</span>
     </p>
   </div>

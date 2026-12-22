@@ -32,6 +32,9 @@ import {
 import { useResource } from '../resource'
 import { announceSkill } from '../skills/write'
 import type { BaseAnswer, BaseDocument, DocumentAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
+import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
+import { newest } from '../plain'
+import { accentButton40Class, formLabelClass, helpClass, lineIconClass, secondaryButton40Class, tallInputClass } from '../style'
 
 /**
  * The form of a document of a base: a new one at `/knowledge/:name/documents/new`, an edit at
@@ -119,13 +122,13 @@ const fileProblem = ref<string | null>(null)
 const filled = ref<string | null>(null)
 const say = useSay(filled)
 
-const idOf = (part: string) => `${ids}-${part}`
+const idOf = (part: string) => pathId(ids, part)
 const described = (field: Field) => {
   const helps = field === 'name' ? [idOf('name-help')] : [idOf('text-help'), idOf('text-count'), fileProblem.value === null ? '' : idOf('file')]
 
-  return [...helps, problems.value[field].length > 0 ? idOf(`${field}-error`) : ''].filter((part) => part !== '').join(' ')
+  return ariaDescribedBy(...helps, problems.value[field].length > 0 ? idOf(`${field}-error`) : null)
 }
-const invalid = (field: Field) => (problems.value[field].length > 0 || (field === 'text' && fileProblem.value !== null) ? 'true' : undefined)
+const invalid = (field: Field) => (field === 'text' && fileProblem.value !== null ? 'true' : ariaInvalid(problems.value[field]))
 
 const nameInput = ref<HTMLInputElement | null>(null)
 const textArea = ref<HTMLTextAreaElement | null>(null)
@@ -160,7 +163,7 @@ async function said(outcome: ReturnType<typeof saveOutcome>): Promise<void> {
 }
 
 // The last file chosen is the one read: a slow read of an earlier one does not land over it.
-let choice = 0
+const choices = newest()
 
 /** A file read as the server will store it, in place of the text; refused, it says why under the text and changes nothing. */
 async function chosen(event: Event): Promise<void> {
@@ -173,11 +176,11 @@ async function chosen(event: Event): Promise<void> {
     return
   }
 
-  const mine = ++choice
+  const isLatest = choices.start()
   // A file that cannot be read (removed since the choice, a placeholder that is offline) is said as the upload says it.
   const read = await readFile(file).catch(() => ({ name: file.name, size: file.size, text: null, refusal: 'unread' as FileRefusal | null }))
 
-  if (mine !== choice) {
+  if (!isLatest()) {
     return
   }
 
@@ -304,9 +307,6 @@ function cancel(): void {
 
 useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draft.value), own }))
 
-const labelClass = 'font-semibold'
-const helpClass = 'm-0 min-w-0 text-muted [overflow-wrap:anywhere]'
-const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-solid bg-surface px-3 text-ink'
 </script>
 
 <template>
@@ -333,7 +333,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
       <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit()">
         <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
           <div class="flex min-w-0 max-w-[560px] flex-col gap-1.5">
-            <label :for="idOf('name')" :class="labelClass">{{ DOCUMENT.nameLabel }}</label>
+            <label :for="idOf('name')" :class="formLabelClass">{{ DOCUMENT.nameLabel }}</label>
             <input
               :id="idOf('name')"
               ref="nameInput"
@@ -344,13 +344,13 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
               autocomplete="off"
               :aria-describedby="described('name')"
               :aria-invalid="invalid('name')"
-              :class="[inputClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
+              :class="[tallInputClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
               @input="typed('name')"
             />
             <p :id="idOf('name-help')" :class="helpClass">{{ DOCUMENT.nameHelp }}</p>
             <div v-if="problems.name.length > 0" :id="idOf('name-error')" class="flex flex-col gap-1">
               <p v-for="(line, at) in problems.name" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
               </p>
             </div>
@@ -358,7 +358,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
 
           <div class="flex min-w-0 flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <label :for="idOf('text')" :class="[labelClass, 'flex-[1_1_200px]']">{{ DOCUMENT.textLabel }}</label>
+              <label :for="idOf('text')" :class="[formLabelClass, 'flex-[1_1_200px]']">{{ DOCUMENT.textLabel }}</label>
               <!-- A file input kept out of sight: the button presses it. It is chosen from, and never sent. -->
               <input
                 ref="fileInput"
@@ -404,12 +404,12 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
               <p :id="idOf('text-count')" :class="['m-0 whitespace-nowrap', count.over ? 'font-medium text-fail-ink' : 'text-muted']">{{ count.text }}</p>
             </div>
             <p v-if="fileProblem !== null" :id="idOf('file')" role="alert" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ fileProblem }}</span>
             </p>
             <div v-if="problems.text.length > 0" :id="idOf('text-error')" class="flex flex-col gap-1">
               <p v-for="(line, at) in problems.text" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
               </p>
             </div>
@@ -428,7 +428,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
         </div>
 
         <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 items-start gap-1.5 text-fail-ink">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ alert }}</span>
         </div>
 
@@ -441,7 +441,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
           <button
             type="button"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-10 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink"
+            :class="secondaryButton40Class"
             @click="overwrite"
           >
             {{ overwriting ? WRITE.saving : DOCUMENT.saveOver }}
@@ -452,11 +452,11 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
           <button
             type="submit"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-10 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-4 font-semibold text-surface"
+            :class="accentButton40Class"
           >
             {{ busy && !overwriting ? WRITE.saving : DOCUMENT.save }}
           </button>
-          <button type="button" class="h-10 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink" @click="cancel">
+          <button type="button" :class="secondaryButton40Class" @click="cancel">
             {{ WRITE.cancel }}
           </button>
           <p class="m-0 min-w-0 flex-[1_1_240px] text-muted [overflow-wrap:anywhere]">{{ whose }}</p>

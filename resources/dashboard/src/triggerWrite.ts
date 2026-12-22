@@ -1,4 +1,6 @@
 import { APPLICATION, type Entry, TIME } from './schedules/write'
+import { isObject } from './plain'
+import { isSessionEnded, messageOf } from './api'
 
 /**
  * What the dashboard says while one who may set a flow's times switches one on or off or deletes one from the box: the
@@ -31,8 +33,6 @@ const STALE = 'The times of this flow had been changed since the page read them.
 const FAILED = 'The times could not be saved.'
 export const SESSION_ENDED = 'Your session has ended: reload the page to save.'
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /** Every sentence of a 422's problems, in the order the server gave them. */
 export function problemLines(problems: unknown): string[] {
   if (typeof problems === 'string') {
@@ -60,7 +60,7 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
 
   if (status === 422) {
     const lines = isObject(body) ? problemLines(body.problems) : []
-    const message = isObject(body) && typeof body.message === 'string' && body.message !== '' ? body.message : null
+    const message = messageOf(body)
     const application = isObject(body) && isObject(body.problems) ? problemLines(body.problems.application) : []
 
     // The host's check refused the times: its sentences after the refusal's own, as the form of a time says them.
@@ -75,7 +75,7 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
     return refused(TIME.notAllowed)
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return refused(SESSION_ENDED)
   }
 

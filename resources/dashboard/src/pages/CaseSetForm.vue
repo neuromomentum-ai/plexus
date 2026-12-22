@@ -2,22 +2,34 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { failureOf, put } from '../api'
+import AskedChoice from '../components/AskedChoice.vue'
 import CaseFields from '../components/CaseFields.vue'
 import FieldFaults from '../components/FieldFaults.vue'
+import JudgeModel from '../components/JudgeModel.vue'
+import JudgeRules from '../components/JudgeRules.vue'
 import PageState from '../components/PageState.vue'
+import AlsoStored from '../components/fields/AlsoStored.vue'
+import StoredOnly from '../components/fields/StoredOnly.vue'
+import { alsoStored, ALSO_STORED } from '../components/fields/values'
 import { borderOf } from '../components/fields/style'
+import { drawnBy, saidOf } from '../cases/checks'
 import { useApprovalNodes } from '../cases/nodes'
-import { firstGroup, formFaults, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, type CaseForm, type SetForm } from '../cases/form'
+import { firstGroup, judgeWaits, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, withoutStored, type CaseForm, type Rule, type SetForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, controlIn, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
-import { faultsTried, sendTry, triedAbove } from '../cases/try'
+import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
+import { sendTry, triedAbove } from '../cases/try'
 import { NO_READ, savedWords, setLegend } from '../cases/words'
 import { edited } from '../fences/page'
 import { useLeaving } from '../leaving'
-import { flowPageTitle, focusHeading } from '../navigation'
+import { controlIn, flowPageTitle, readAgainAfterStale } from '../navigation'
+import { versionLine } from '../cases/graph'
+import { useNewest } from '../cases/newest'
 import { useResource } from '../resource'
 import { formOfTakes, useKept } from '../startFields'
-import type { CasesAnswer, FlowShown } from '../types'
+import type { CasesAnswer, FlowShown, Registry } from '../types'
+import { same } from '../plain'
+import { faultAria, pathId } from '../components/fields/ids'
+import { actionClass, boxedAreaClass, formLabelClass, headingClass, helpClass, inputClass, secondaryButton36Class, sectionClass } from '../style'
 
 /**
  * The runs, groups and judge of a flow's case set, at `/flows/:slug/case-set`, saved together with the stamp the page
@@ -45,6 +57,8 @@ const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
 const editable = computed(() => data.value !== null && data.value.can_change && readable.value)
 /** The approval nodes of the active version and of the newest one, which a first case is asked the answers for; null until they are read. */
 const nodes = useApprovalNodes(flow, flowState, () => editable.value && set.value === null)
+const registryRead = useResource<Registry>(() => 'registry')
+const newest = useNewest(() => props.slug)
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {
     return state.value
@@ -54,10 +68,12 @@ const place = computed(() => {
     return 'forbidden'
   }
 
-  return nodes.value === null ? 'loading' : 'ready'
+  return nodes.value === null || newest.state.value === 'loading' || registryRead.state.value === 'loading' ? 'loading' : 'ready'
 })
 const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.notAllowed))
 const registry = computed(() => data.value?.checks ?? [])
+const judgeFields = computed(() => data.value?.judge_fields ?? [])
+const judgeKeys = ['model', 'provider', 'max_tokens', 'timeout', 'temperature', 'options'] as const
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const stamp = ref<string | null>(null)
@@ -110,8 +126,15 @@ watch(
   },
 )
 
-const idOf = (path: string) => `${ids}-${path.replace(/\./g, '-')}`
-const requires = (at: number): string[] => Object.keys(form.value.first?.checks[at]?.fields ?? {})
+const idOf = (path: string) => pathId(ids, path)
+/** The options each check of the first case draws, and the label its field says for one, by the check's place. */
+const checkAt = (at: number) => form.value.first?.checks[at] ?? null
+const drawn = (at: number): string[] => {
+  const check = checkAt(at)
+
+  return check === null ? [] : drawnBy(check, saidOf(registry.value, check.use))
+}
+const optionLabel = (at: number, key: string): string | null => saidOf(registry.value, checkAt(at)?.use ?? '')?.fields.find((field) => field.key === key)?.label ?? null
 
 /** A group's field by its place in the form: the server names a group by its name. */
 function domPath(target: string): string | null {
@@ -128,7 +151,7 @@ function domPath(target: string): string | null {
 
 const fields = computed(() => outcome.value?.fields ?? tried.value?.fields ?? {})
 const said = computed(() => {
-  const found = placed(fields.value, requires)
+  const found = placed(fields.value, drawn, optionLabel)
   const byField: Record<string, string[]> = {}
 
   for (const [target, lines] of Object.entries(found.byField)) {
@@ -143,9 +166,7 @@ const said = computed(() => {
 })
 
 const errorsOf = (path: string): string[] => said.value.byField[path] ?? []
-const invalid = (path: string) => (errorsOf(path).length > 0 ? 'true' : undefined)
-const errorId = (path: string) => `${idOf(path)}-error`
-const described = (path: string, help?: string) => [help ?? '', errorsOf(path).length > 0 ? errorId(path) : ''].filter((part) => part !== '').join(' ') || undefined
+const { errorId, invalid, described } = faultAria(idOf, errorsOf)
 
 function forget(keep: (path: string) => boolean): void {
   const kept = (given: Record<string, string[]>) => Object.fromEntries(Object.entries(given).filter(([path]) => keep(path)))
@@ -160,7 +181,7 @@ function forget(keep: (path: string) => boolean): void {
 }
 
 const mapped = (server: string): string | null => {
-  const target = fieldFor(server, requires)
+  const target = fieldFor(server, drawn)
 
   return target === null ? null : domPath(target)
 }
@@ -219,14 +240,20 @@ function toField(target: string): void {
   controlIn(field)?.focus()
 }
 
+/** A check still waits for a port: nothing is sent until it has one. */
+const waiting = ref(false)
+/** The judge's model block or a rule of it holds what cannot be sent; and whether the judge waits for a model or a value. */
+const judgeUnsendable = ref({ model: false, rules: false })
+const blocked = computed(() => (waiting.value && form.value.first !== null) || (form.value.set.judge.on && (judgeUnsendable.value.model || judgeUnsendable.value.rules || judgeWaits(form.value.set.judge).length > 0)))
+
 async function save(): Promise<void> {
-  if (busy.value !== null || !editable.value) {
+  if (busy.value !== null || blocked.value || !editable.value) {
     return
   }
 
   const first = form.value.first
   const id = first === null ? null : idRefusal(first.id)
-  const own_ = { ...setFaults(form.value.set), ...(first === null ? {} : formFaults(first)), ...(id === null ? {} : { id: [id] }) }
+  const own_ = { ...setFaults(form.value.set), ...(id === null ? {} : { id: [id] }) }
 
   if (Object.keys(own_).length > 0) {
     tried.value = null
@@ -270,15 +297,6 @@ async function tryFirst(): Promise<void> {
   }
 
   outcome.value = null
-  const own = faultsTried(formFaults(first))
-
-  if (own !== null) {
-    tried.value = own
-    await toSummary()
-
-    return
-  }
-
   busy.value = 'try'
   tried.value = await sendTry(props.slug, tryBody(first, { groups: form.value.set.groups }))
   busy.value = null
@@ -288,32 +306,48 @@ async function tryFirst(): Promise<void> {
   }
 }
 
-async function readAgain(): Promise<void> {
-  const before = data.value
-  await reload(true)
-  const read = data.value !== before
+const readAgain = (): Promise<void> => readAgainAfterStale(data, reload, outcome, afterReadAgain)
 
-  if (outcome.value !== null) {
-    outcome.value = afterReadAgain(outcome.value, read)
-  }
+const buttonClass = 'box-border flex h-9 cursor-pointer items-center justify-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink'
 
-  if (read) {
-    await focusHeading()
+const judgeFaults = computed(() => Object.fromEntries(judgeKeys.map((key) => [key, errorsOf(`judge.${key}`)])))
+const judgeAlso = computed(() => {
+  const judge = form.value.set.judge
+
+  return alsoStored({ ...judge.model, ...judge.also }, judgeFields.value, registryRead.data.value, 'judge')
+})
+const judgeAlsoGroups = computed(() =>
+  judgeAlso.value === null
+    ? []
+    : [
+        { help: CASES.judgeAlsoHelp, entries: judgeAlso.value.node },
+        { help: ALSO_STORED.optionsHelp, entries: judgeAlso.value.options },
+      ],
+)
+
+/** The model's block changed: what each key it holds was said of is forgotten. */
+function judgeModelChanged(next: Record<string, unknown>): void {
+  const was = form.value.set.judge.model
+  const keys = new Set([...Object.keys(was), ...Object.keys(next)])
+
+  form.value.set.judge.model = next
+
+  for (const key of keys) {
+    if (!same(was[key], next[key])) {
+      typed(`judge.${key}`)
+    }
   }
 }
 
-const labelClass = 'font-semibold'
-const helpClass = 'm-0 min-w-0 text-muted [overflow-wrap:anywhere]'
-const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'
-const areaClass = 'box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-2.5 py-2 text-ink'
-const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4'
-const headingClass = 'm-0 text-base font-semibold leading-6'
-const buttonClass = 'box-border flex h-9 cursor-pointer items-center justify-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink'
-const actionClass = 'box-border flex h-[38px] cursor-pointer items-center justify-center rounded-lg border border-solid px-3.5 font-semibold max-sm:w-full'
-const JUDGE_LINES = [
-  { field: 'model', label: CASES.model, help: null, mono: true },
-  { field: 'asked', label: CASES.asked, help: CASES.askedHelp, mono: true },
-] as const
+function judgeRulesChanged(next: Rule[]): void {
+  form.value.set.judge.rules = next
+  typed('judge.not_asked')
+}
+
+function judgeStoredRemoved(path: string[]): void {
+  form.value.set.judge = withoutStored(form.value.set.judge, path)
+  typed(`judge.${path[0]}`)
+}
 </script>
 
 <template>
@@ -363,7 +397,7 @@ const JUDGE_LINES = [
               </ul>
             </template>
             <p v-if="summary.stale" class="m-0">
-              <button type="button" class="h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink" @click="readAgain">
+              <button type="button" :class="secondaryButton36Class" @click="readAgain">
                 {{ CASES.readAgain }}
               </button>
             </p>
@@ -372,7 +406,7 @@ const JUDGE_LINES = [
           <section :aria-labelledby="`${ids}-runs-heading`" :class="sectionClass">
             <h2 :id="`${ids}-runs-heading`" :class="headingClass">{{ CASES.runs }}</h2>
             <div class="flex max-w-[260px] min-w-0 flex-col gap-1">
-              <label :for="idOf('runs')" :class="labelClass">{{ CASES.runsLabel }}</label>
+              <label :for="idOf('runs')" :class="formLabelClass">{{ CASES.runsLabel }}</label>
               <input
                 :id="idOf('runs')"
                 v-model="form.set.runs"
@@ -398,7 +432,7 @@ const JUDGE_LINES = [
               <legend class="float-left mb-1 w-full p-0 font-semibold">{{ CASES.groupN(at + 1) }}</legend>
               <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] items-start gap-x-3 gap-y-2.5">
                 <div class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`groups.${at}.name`)" :class="labelClass">{{ CASES.name }}</label>
+                  <label :for="idOf(`groups.${at}.name`)" :class="formLabelClass">{{ CASES.name }}</label>
                   <input
                     :id="idOf(`groups.${at}.name`)"
                     v-model="group.name"
@@ -414,7 +448,7 @@ const JUDGE_LINES = [
                   <FieldFaults :id="errorId(`groups.${at}.name`)" :lines="errorsOf(`groups.${at}.name`)" />
                 </div>
                 <div class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`groups.${at}.kind`)" :class="labelClass">{{ CASES.kind }}</label>
+                  <label :for="idOf(`groups.${at}.kind`)" :class="formLabelClass">{{ CASES.kind }}</label>
                   <select
                     :id="idOf(`groups.${at}.kind`)"
                     v-model="group.kind"
@@ -430,7 +464,7 @@ const JUDGE_LINES = [
                   <FieldFaults :id="errorId(`groups.${at}.kind`)" :lines="errorsOf(`groups.${at}.kind`)" />
                 </div>
                 <div class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`groups.${at}.threshold`)" :class="labelClass">{{ CASES.threshold }}</label>
+                  <label :for="idOf(`groups.${at}.threshold`)" :class="formLabelClass">{{ CASES.threshold }}</label>
                   <input
                     :id="idOf(`groups.${at}.threshold`)"
                     v-model="group.threshold"
@@ -461,66 +495,43 @@ const JUDGE_LINES = [
               <span>{{ CASES.judgeOn }}</span>
             </label>
             <template v-if="form.set.judge.on">
-              <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] items-start gap-x-3 gap-y-2.5">
-                <div v-for="line in JUDGE_LINES" :key="line.field" class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`judge.${line.field}`)" :class="labelClass">{{ line.label }}</label>
-                  <input
-                    :id="idOf(`judge.${line.field}`)"
-                    v-model="form.set.judge[line.field]"
-                    type="text"
-                    autocomplete="off"
-                    spellcheck="false"
-                    :aria-invalid="invalid(`judge.${line.field}`)"
-                    :aria-describedby="described(`judge.${line.field}`, line.help === null ? undefined : `${ids}-judge-${line.field}-help`)"
-                    :class="[inputClass, borderOf(errorsOf(`judge.${line.field}`).length > 0), 'font-mono text-[13px]']"
-                    @input="typed(`judge.${line.field}`)"
-                  />
-                  <p v-if="line.help !== null" :id="`${ids}-judge-${line.field}-help`" :class="helpClass">{{ line.help }}</p>
-                  <FieldFaults :id="errorId(`judge.${line.field}`)" :lines="errorsOf(`judge.${line.field}`)" />
-                </div>
-              </div>
+              <JudgeModel :model="form.set.judge.model" :fields="judgeFields" :registry="registryRead.data.value" :id="idOf('judge')" :faults="judgeFaults" @update="judgeModelChanged" @added="registryRead.reload(true)" @invalid="judgeUnsendable.model = $event" />
               <div class="flex min-w-0 flex-col gap-1">
-                <label :for="idOf('judge.instructions')" :class="labelClass">{{ CASES.instructions }}</label>
+                <label :for="idOf('judge.instructions')" :class="formLabelClass">{{ CASES.instructions }}</label>
                 <textarea
                   :id="idOf('judge.instructions')"
                   v-model="form.set.judge.instructions"
                   rows="5"
                   :aria-invalid="invalid('judge.instructions')"
                   :aria-describedby="described('judge.instructions')"
-                  :class="[areaClass, borderOf(errorsOf('judge.instructions').length > 0)]"
+                  :class="[boxedAreaClass, borderOf(errorsOf('judge.instructions').length > 0)]"
                   @input="typed('judge.instructions')"
                 ></textarea>
                 <FieldFaults :id="errorId('judge.instructions')" :lines="errorsOf('judge.instructions')" />
               </div>
               <div class="flex min-w-0 flex-col gap-1">
-                <label :for="idOf('judge.not_asked')" :class="labelClass">{{ CASES.notAsked }}</label>
-                <textarea
-                  :id="idOf('judge.not_asked')"
-                  v-model="form.set.judge.not_asked"
-                  rows="2"
-                  spellcheck="false"
-                  :aria-invalid="invalid('judge.not_asked')"
-                  :aria-describedby="described('judge.not_asked', `${ids}-not-asked-help`)"
-                  :class="[areaClass, borderOf(errorsOf('judge.not_asked').length > 0), 'font-mono text-[13px]']"
-                  @input="typed('judge.not_asked')"
-                ></textarea>
+                <label :id="`${idOf('judge.asked')}-label`" :for="idOf('judge.asked')" :class="formLabelClass">{{ CASES.asked }}</label>
+                <AskedChoice :id="idOf('judge.asked')" :value="form.set.judge.asked" :graph="newest.graph.value" :described-by="described('judge.asked', `${ids}-judge-asked-help`)" :refused="errorsOf('judge.asked').length > 0" @update="form.set.judge.asked = $event; typed('judge.asked')" />
+                <p :id="`${ids}-judge-asked-help`" :class="helpClass">{{ CASES.askedHelp }}</p>
+                <FieldFaults :id="errorId('judge.asked')" :lines="errorsOf('judge.asked')" />
+              </div>
+              <div :id="idOf('judge.not_asked')" class="flex min-w-0 flex-col gap-1">
+                <span :id="`${ids}-not-asked-label`" :class="formLabelClass">{{ CASES.notAsked }}</span>
                 <p :id="`${ids}-not-asked-help`" :class="helpClass">{{ CASES.notAskedHelp }}</p>
+                <JudgeRules v-if="Array.isArray(form.set.judge.rules)" :id="`${ids}-rules`" :rules="form.set.judge.rules" :graph="newest.graph.value" :number="newest.number.value" @update="judgeRulesChanged" @invalid="judgeUnsendable.rules = $event" />
+                <StoredOnly v-else :id="`${ids}-rules-stored`" :label="CASES.notAsked" :value="form.set.judge.rules.stored" :problems="[]" @restart="judgeRulesChanged([])" />
                 <FieldFaults :id="errorId('judge.not_asked')" :lines="errorsOf('judge.not_asked')" />
+                <p :class="helpClass">{{ versionLine(newest.number.value) }}</p>
               </div>
-              <div class="flex min-w-0 flex-col gap-1">
-                <label :for="idOf('judge.others')" :class="labelClass">{{ CASES.modelOthers }}</label>
-                <textarea
-                  :id="idOf('judge.others')"
-                  v-model="form.set.judge.others"
-                  rows="2"
-                  spellcheck="false"
-                  :aria-invalid="invalid('judge.others')"
-                  :aria-describedby="described('judge.others')"
-                  :class="[areaClass, borderOf(errorsOf('judge.others').length > 0), 'font-mono text-[13px]']"
-                  @input="typed('judge.others')"
-                ></textarea>
-                <FieldFaults :id="errorId('judge.others')" :lines="errorsOf('judge.others')" />
-              </div>
+              <AlsoStored
+                v-if="judgeAlso !== null && judgeAlso.temperature.length + judgeAlso.node.length + judgeAlso.options.length > 0"
+                :id="`${ids}-judge-also`"
+                :label="CASES.judgeAlso"
+                :help="null"
+                :entries="judgeAlso.temperature"
+                :more="judgeAlsoGroups"
+                @remove="judgeStoredRemoved"
+              />
             </template>
           </section>
 
@@ -529,6 +540,8 @@ const JUDGE_LINES = [
             v-if="form.first !== null"
             :form="form.first"
             :registry="registry"
+            :graph="newest.graph.value"
+            :number="newest.number.value"
             :groups="groupChoices"
             :faults="said.byField"
             :tried="tried"
@@ -537,6 +550,7 @@ const JUDGE_LINES = [
             :takes="data?.takes ?? null"
             :slug="slug"
             @typed="typed"
+            @invalid="waiting = $event"
             @moved="moved"
           />
 
@@ -544,7 +558,7 @@ const JUDGE_LINES = [
             <button v-if="form.first !== null" type="button" :aria-disabled="busy !== null ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="tryFirst">
               {{ busy === 'try' ? CASES.trying : CASES.try }}
             </button>
-            <button type="submit" :aria-disabled="busy !== null ? 'true' : undefined" :class="[actionClass, 'border-accent bg-accent px-4 text-surface']">
+            <button type="submit" :aria-disabled="busy !== null || blocked ? 'true' : undefined" :class="[actionClass, 'border-accent bg-accent px-4 text-surface']">
               {{ busy === 'save' ? CASES.saving : CASES.saveSet }}
             </button>
             <RouterLink :to="{ name: 'cases', params: { slug } }" :class="[actionClass, 'border-line-strong bg-surface text-ink no-underline']">{{ CASES.cancel }}</RouterLink>

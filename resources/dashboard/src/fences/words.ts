@@ -1,5 +1,7 @@
 import type { Change, Fences, FlowListener } from '../types'
 import { REASONS, type Reason } from './form'
+import { isObject, list } from '../plain'
+import { plural } from '../format'
 
 /** What the dashboard says of a flow's fences and of the changes of its settings, in words. */
 
@@ -16,10 +18,8 @@ export const REASON_LABELS: Record<Reason, string> = {
 
 type Rest = Record<string, unknown>
 
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const money = (value: number): string => value.toFixed(2)
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`
 
 /**
  * The tag a limit counts the runs of: null when it has none, so that it counts every run; a tag stored empty is a tag, and
@@ -62,7 +62,7 @@ export function fenceSentences(fences: Fences): {
   refused: Record<Reason, string>
   none: string | null
 } {
-  const limits = (Array.isArray(fences.limits) ? fences.limits : []).map((limit) => (isObject(limit) ? limitSentence(limit) : null) ?? '')
+  const limits = list(fences.limits).map((limit) => (isObject(limit) ? limitSentence(limit) : null) ?? '')
   const budget = isObject(fences.budget) ? budgetSentence(fences.budget) : null
   const breaker = isObject(fences.breaker) ? breakerSentence(fences.breaker) : null
   const time = isNumber(fences.time_limit) ? `A run on a thread may take ${plural(fences.time_limit, 'second')}.` : null
@@ -74,7 +74,8 @@ export function fenceSentences(fences: Fences): {
 }
 
 const json = (value: unknown): string => JSON.stringify(value) ?? 'null'
-const same = (a: unknown, b: unknown): boolean => json(a) === json(b)
+/** Whether two values are alike when one that is undefined counts as null. */
+const sameUndefinedAsNull = (a: unknown, b: unknown): boolean => json(a) === json(b)
 /** A value with the keys of every object in order, so that the same value stored in another order is the same. */
 const sorted = (value: unknown): unknown =>
   Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])])) : value
@@ -82,7 +83,7 @@ const sorted = (value: unknown): unknown =>
 const unsaidDiffer = (was: Rest, became: Rest, said: readonly string[]): boolean => {
   const unsaid = (one: Rest) => sorted(Object.fromEntries(Object.entries(one).filter(([key]) => !said.includes(key))))
 
-  return !same(unsaid(was), unsaid(became))
+  return !sameUndefinedAsNull(unsaid(was), unsaid(became))
 }
 
 /** One thing a change changed: the setting's name, and what it was and became in words. `short` is its phrase for the box's last changes. */
@@ -149,7 +150,7 @@ function limitRows(was: unknown, became: unknown): Said[] | null {
       return null
     } else if (limit.words !== now.words) {
       rows.push({ setting: `Limit ${name}`, was: limit.words, became: now.words, short: `changed the limit ${name}` })
-    } else if (!same(sorted(limit.one), sorted(now.one))) {
+    } else if (!sameUndefinedAsNull(sorted(limit.one), sorted(now.one))) {
       return null
     }
   }
@@ -284,8 +285,8 @@ function timeRows(was: unknown, became: unknown): Said[] | null {
 
     if (now === undefined) {
       rows.push({ setting: `Time ${name}`, was: state(time.one), became: NONE, short: `${name} removed` })
-    } else if (!same(time.one, now.one)) {
-      const switched = time.one.on !== now.one.on && same({ ...time.one, on: null }, { ...now.one, on: null })
+    } else if (!sameUndefinedAsNull(time.one, now.one)) {
+      const switched = time.one.on !== now.one.on && sameUndefinedAsNull({ ...time.one, on: null }, { ...now.one, on: null })
 
       rows.push(
         switched

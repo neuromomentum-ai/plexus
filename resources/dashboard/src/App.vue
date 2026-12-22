@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { iconClass } from './style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WaitMark from './components/WaitMark.vue'
@@ -9,6 +10,7 @@ import { frameOf, markOf } from './navigation'
 import { RUN_STATUS } from './runs/names'
 import { useWaitCount, useWaitPace } from './runs/waitCount'
 import { countLabel } from './runs/waits'
+import { figure } from './format'
 
 const route = useRoute()
 
@@ -142,7 +144,7 @@ const pillClass =
           <div class="flex flex-none items-center gap-1.5 head:hidden">
             <RouterLink v-if="count" v-slot="{ href, navigate }" :to="{ name: 'runs', query: { status: RUN_STATUS.waiting } }" custom>
               <a ref="rowCountLink" :href="href" :aria-label="countLabel(count)" class="flex min-h-11 items-center px-1 no-underline outline-offset-0" :class="{ invisible: open }" @click="navigate">
-                <span class="head-count" :class="pillClass"><WaitMark :size="14" />{{ count.toLocaleString('en-US') }}</span>
+                <span class="head-count" :class="pillClass"><WaitMark :size="14" />{{ figure(count) }}</span>
               </a>
             </RouterLink>
             <!-- Pressed over more than 44 px of height; the box is what is seen. -->
@@ -194,7 +196,7 @@ const pillClass =
                     class="flex min-h-11 items-center pl-0.5 pr-1.5 no-underline max-head:relative max-head:-outline-offset-2 head:min-h-12"
                     @click="navigate($event); choose($event, menuButton)"
                   >
-                    <span :class="pillClass">{{ count.toLocaleString('en-US') }}</span>
+                    <span :class="pillClass">{{ figure(count) }}</span>
                   </a>
                 </RouterLink>
               </div>
@@ -205,7 +207,7 @@ const pillClass =
               :style="{ '--row': sections.length + 1 }"
               class="flex min-h-[45px] min-w-0 items-center gap-1.5 text-muted no-underline hover:text-ink max-head:border-t max-head:border-line max-head:px-gutter max-head:-outline-offset-2 head:ml-auto head:min-h-12"
             >
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="iconClass">
                 <path d="M6.5 3.5 2 8l4.5 4.5M2 8h12" />
               </svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ back.label }}</span>

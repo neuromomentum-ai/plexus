@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetConfig } from '../config'
-import { CASE_WORDS, tryOutcome } from './outcome'
-import { faultsTried, sendTry, triedAbove } from './try'
+import { tryOutcome } from './outcome'
+import { sendTry, triedAbove } from './try'
 
 beforeEach(() => {
   resetConfig()
@@ -10,18 +10,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-})
-
-describe('faultsTried', () => {
-  // Fails without: the module does not exist.
-  it('is null when the form has no faults of its own', () => {
-    expect(faultsTried({})).toBeNull()
-  })
-
-  // Fails without: a form with faults is sent instead of being said at once.
-  it('says the faults without sending, with the alert of a case with problems', () => {
-    expect(faultsTried({ 'case.id': ['x'] })).toEqual({ ok: false, alert: CASE_WORDS.caseProblems, line: null, fields: { 'case.id': ['x'] }, examples: {} })
-  })
 })
 
 describe('triedAbove', () => {

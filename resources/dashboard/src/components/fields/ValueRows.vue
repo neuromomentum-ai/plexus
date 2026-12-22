@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { lineIconClass } from '../../style'
+import { ref, watch } from 'vue'
 import { borderOf, controlClass, errorClass, rowButtonClass, rowButtonOffClass } from './style'
+import { keyMaker, removedAt } from '../../plain'
+import { focusAfter } from '../../navigation'
 
 /**
  * A list of texts, a row a value; an empty row is never sent. `opened` starts an empty list with one empty row. `fault`,
  * where given, says under a row what is wrong with it and sends every row. `named` is whose the values are, said after each button.
  */
-const props = defineProps<{ id: string; values: string[]; label: string; opened?: boolean; mono?: boolean; disabled?: boolean; most?: number; add?: string; fault?: (text: string) => string | null; named?: string }>()
+const props = defineProps<{ id: string; values: string[]; label: string; opened?: boolean; mono?: boolean; disabled?: boolean; most?: number; fixed?: boolean; add?: string; fault?: (text: string) => string | null; named?: string }>()
 const emit = defineEmits<{ update: [values: string[]] }>()
 
 /** A row as the page holds it: `key` keeps its box while another row goes. */
 type Row = { key: number; text: string }
 
-let keys = 0
-const rowsOf = (values: readonly string[]): Row[] => values.map((text) => ({ key: keys++, text }))
+const nextKey = keyMaker()
+const rowsOf = (values: readonly string[]): Row[] => values.map((text) => ({ key: nextKey(), text }))
 const rows = ref<Row[]>(rowsOf(props.opened === true && props.values.length === 0 ? [''] : props.values))
 
 /** What these rows last sent: the same values given back leave the rows, an empty one with them, as they are. */
@@ -55,15 +58,15 @@ function add(): void {
     return
   }
 
-  const row: Row = { key: keys++, text: '' }
+  const row: Row = { key: nextKey(), text: '' }
 
   edit([...rows.value, row])
-  void nextTick(() => document.getElementById(boxId(row))?.focus())
+  focusAfter(boxId(row))
 }
 
 function remove(index: number): void {
-  edit(rows.value.filter((_, at) => at !== index))
-  void nextTick(() => document.getElementById(`${props.id}-add-value`)?.focus())
+  edit(removedAt(rows.value, index))
+  focusAfter(`${props.id}-add-value`)
 }
 
 </script>
@@ -71,7 +74,7 @@ function remove(index: number): void {
 <template>
   <div :id="id" role="group" :aria-label="label" class="flex min-w-0 flex-col gap-2">
     <div v-for="(row, index) in rows" :key="row.key" class="flex min-w-0 flex-col gap-1">
-      <div class="flex min-w-0 items-center gap-2">
+      <div class="flex min-w-0 flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-2">
         <input
           :id="boxId(row)"
           type="text"
@@ -83,13 +86,13 @@ function remove(index: number): void {
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
-          :class="[controlClass, borderOf(faultOf(row) !== null), 'w-auto max-w-full flex-1 text-[13px]', mono ? 'font-mono' : '']"
+          :class="[controlClass, borderOf(faultOf(row) !== null), 'w-auto max-w-full text-[13px]', fixed ? 'sm:w-[200px] sm:flex-none' : 'sm:flex-1', mono ? 'font-mono' : '']"
           @input="edit(rows.map((one, at) => (at === index ? { ...one, text: ($event.target as HTMLInputElement).value } : one)))"
         />
-        <button type="button" :aria-label="`Remove ${row.text === '' ? 'this value' : row.text}${named === undefined ? '' : ` from ${named}`}`" :disabled="disabled" :class="disabled ? rowButtonOffClass : rowButtonClass" @click="remove(index)">Remove</button>
+        <button type="button" :aria-label="`Remove ${row.text === '' ? 'this value' : row.text}${named === undefined ? '' : ` from ${named}`}`" :disabled="disabled" :class="[disabled ? rowButtonOffClass : rowButtonClass, 'self-start']" @click="remove(index)">Remove</button>
       </div>
       <p v-if="faultOf(row) !== null" :id="`${boxId(row)}-error`" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
         <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(row) }}</span>
       </p>
     </div>

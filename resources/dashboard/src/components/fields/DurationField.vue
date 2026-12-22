@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Field } from '../../types'
 import { COUNT, parsed, UNITS, unitWords, written, type Unit } from './duration'
 import StoredOnly from './StoredOnly.vue'
 import { borderOf, controlOf, errorClass, labelClass, shortClass, unitClass } from './style'
 import { drawsStored } from './values'
+import { invalidOnce } from './faults'
+import { useStored } from './stored'
 
 /**
  * A length of time, a number and its unit. A stored text is written back as it is until the number or the unit changes;
@@ -17,7 +20,13 @@ const offered = computed<Unit[]>(() => props.field.units ?? UNITS)
 
 const count = ref('')
 const unit = ref<Unit>(offered.value[0] ?? 'hour')
-const stored = ref(false)
+const { stored, restart } = useStored(false, () => {
+  count.value = ''
+  unit.value = offered.value[0] ?? 'hour'
+  given = undefined
+  send(undefined)
+  report()
+})
 /** The text this field was given from outside, written back while the number and the unit say what it says. */
 let given: unknown = undefined
 let emitted: unknown = undefined
@@ -56,14 +65,9 @@ const units = computed<Unit[]>(() => UNITS.filter((one) => offered.value.include
 /** What is missing: a number that is no whole number from 1, or none where the field must be filled. */
 const fault = computed(() => !stored.value && (count.value === '' ? props.field.required === true : !COUNT.test(count.value)))
 
-let reported = false
+const say = invalidOnce((invalid) => emit('invalid', invalid))
 
-function report(): void {
-  if (fault.value !== reported) {
-    reported = fault.value
-    emit('invalid', reported)
-  }
-}
+const report = (): void => say(fault.value)
 
 onMounted(report)
 
@@ -101,16 +105,6 @@ function chosen(event: Event): void {
   changed()
 }
 
-/** The stored value is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  count.value = ''
-  unit.value = offered.value[0] ?? 'hour'
-  given = undefined
-  send(undefined)
-  report()
-}
-
 const errorId = `${props.id}-error`
 const described = computed(() => [props.describedBy, fault.value ? errorId : ''].filter((part) => part !== '').join(' ') || undefined)
 </script>
@@ -138,7 +132,7 @@ const described = computed(() => [props.describedBy, fault.value ? errorId : '']
       </select>
     </div>
     <p v-if="fault" :id="errorId" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">Type how many {{ unitWords(unit) }}.</span>
     </p>
   </div>

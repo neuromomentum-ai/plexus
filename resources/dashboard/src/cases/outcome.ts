@@ -1,5 +1,7 @@
 import type { CaseTried } from '../types'
 import { APPROVALS } from './approvals'
+import { isObject, list } from '../plain'
+import { isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dashboard says of a flow's cases while one who may change them saves, deletes or tries a case or the set's
@@ -20,8 +22,6 @@ export const CASE_WORDS = {
 
 type Rest = Record<string, unknown>
 type Kind = 'case' | 'set'
-
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * Every list of sentences in a 422's problems by its path: a list of faults arrives as an object keyed by index (as the
@@ -52,8 +52,6 @@ const faultsOf = (body: unknown): Record<string, string[]> => {
   return fields
 }
 
-const message = (body: unknown): string | null => (isObject(body) && typeof body.message === 'string' && body.message !== '' ? body.message : null)
-
 export interface SaveOutcome {
   saved: boolean
   stamp: string | null
@@ -77,19 +75,19 @@ export function saveOutcome(kind: Kind, status: number, body: unknown): SaveOutc
   }
 
   if (status === 422) {
-    return refused(message(body) ?? (kind === 'case' ? CASE_WORDS.caseProblems : CASE_WORDS.setProblems), { fields: faultsOf(body) })
+    return refused(messageOf(body) ?? (kind === 'case' ? CASE_WORDS.caseProblems : CASE_WORDS.setProblems), { fields: faultsOf(body) })
   }
 
   if (status === 403) {
     return refused(CASE_WORDS.notAllowed)
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return refused(`Your session has ended: reload the page to save the ${noun}.`)
   }
 
   if (status === 404) {
-    return refused(message(body) ?? `The ${noun} is no longer here.`)
+    return refused(messageOf(body) ?? `The ${noun} is no longer here.`)
   }
 
   return refused(`The ${noun} could not be saved.`)
@@ -138,14 +136,14 @@ function triedLine(played: CaseTried[]): string | null {
  */
 export function tryOutcome(status: number, body: unknown): TryOutcome {
   if (status === 422) {
-    return { ...tryRefused(message(body) ?? CASE_WORDS.caseProblems), fields: faultsOf(body) }
+    return { ...tryRefused(messageOf(body) ?? CASE_WORDS.caseProblems), fields: faultsOf(body) }
   }
 
   if (status === 403) {
     return tryRefused(CASE_WORDS.readRefused)
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return tryRefused(CASE_WORDS.tryEnded)
   }
 
@@ -153,7 +151,7 @@ export function tryOutcome(status: number, body: unknown): TryOutcome {
     return tryRefused(CASE_WORDS.tryFailed)
   }
 
-  const played = (Array.isArray(body.examples) ? body.examples : []).filter(
+  const played = list(body.examples).filter(
     (one): one is CaseTried => isObject(one) && (one.kind === 'good' || one.kind === 'bad') && typeof one.index === 'number' && typeof one.does === 'boolean',
   )
   const fields = faultsOf(body)
@@ -193,9 +191,11 @@ const RANK = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad', 'run
 
 const ordinal = (index: string): number => Number(index) + 1
 
-function labelOf(path: string): string {
+/** The words of a check's option the form draws by a label, by the check's place and the option's key; null where it has none. */
+export type OptionLabel = (at: number, key: string) => string | null
+
+function labelOf(path: string, optionLabel: OptionLabel): string {
   const [head = '', second = '', third = ''] = path.split('.')
-  const place = (name: string) => (name === 'others' ? 'its other options' : name === 'more' ? 'more of the output' : name)
 
   switch (head) {
     case 'id':
@@ -207,16 +207,16 @@ function labelOf(path: string): string {
     case 'approvals':
       return third === '' ? APPROVALS.heading : APPROVALS.place(ordinal(third), second)
     case 'checks':
-      return third === '' || third === 'use' ? `Check ${ordinal(second)}` : `Check ${ordinal(second)}, ${place(third)}`
+      return third === '' || third === 'use' ? `Check ${ordinal(second)}` : `Check ${ordinal(second)}, ${optionLabel(Number(second), third) ?? third}`
     case 'good':
     case 'bad':
-      return `${head === 'good' ? 'Good' : 'Bad'} example ${ordinal(second)}${third === '' ? '' : `, ${place(third)}`}`
+      return `${head === 'good' ? 'Good' : 'Bad'} example ${ordinal(second)}${third === '' ? '' : `, ${third}`}`
     case 'runs':
       return 'Runs'
     case 'groups':
       return `Group ${path.split('.').slice(1, -1).join('.') || second}, ${path.split('.').slice(-1)[0]}`
     case 'judge':
-      return second === '' ? 'The judge' : `The judge, ${place(second)}`
+      return second === '' ? 'The judge' : `The judge, ${second}`
     case 'set':
       return 'The set'
     default:
@@ -243,7 +243,7 @@ export interface RefusalItem {
 }
 
 /** The refused save's faults as a list: each with the field it links to, in the order of the form. */
-export function refusalList(fields: Record<string, string[]>): RefusalItem[] {
+export function refusalList(fields: Record<string, string[]>, optionLabel: OptionLabel = () => null): RefusalItem[] {
   const rank = (path: string): number => {
     const found = RANK.indexOf(path.split('.')[0] ?? '')
 
@@ -252,5 +252,5 @@ export function refusalList(fields: Record<string, string[]>): RefusalItem[] {
 
   return Object.entries(fields)
     .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, 'en', { numeric: true }))
-    .flatMap(([path, sentences]) => sentences.map((sentence) => ({ path, label: labelOf(path), text: sayFault(path, sentence) })))
+    .flatMap(([path, sentences]) => sentences.map((sentence) => ({ path, label: labelOf(path, optionLabel), text: sayFault(path, sentence) })))
 }

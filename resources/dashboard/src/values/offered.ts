@@ -43,7 +43,7 @@ function triggerOf(graph: Graph): GraphNode | null {
 }
 
 /** What a node gives; null where its type says nothing or the check has not answered yet. */
-const givenOf = (node: GraphNode | undefined): Given[] | null => node?.gives ?? null
+export const givenOf = (node: GraphNode | undefined): Given[] | null => node?.gives ?? null
 
 /** The ids each id can be reached from in one step, or reaches in one step, in the edges' order. */
 function neighbours(graph: Graph, back: boolean): Map<string, string[]> {
@@ -130,7 +130,7 @@ function unlisted(given: readonly Given[]): Given[] {
 }
 
 /** The rows of what a source gives under `at`, none past a list. */
-function rowsOf(given: readonly Given[], at: string): Offered[] {
+export function rowsOf(given: readonly Given[], at: string): Offered[] {
   return unlisted(given)
     .map((row) => ({ path: `${at}${row.path}`, words: row.path.split('.').join(' › '), type: row.type, list: row.list === true }))
 }

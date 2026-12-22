@@ -1,6 +1,7 @@
 import { under } from './runInputForm'
 import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
+import { isSessionEnded, messageOf } from './api'
 
 /** The words of "Run now": pure functions of what the flow's answer and the route's answers hold. */
 export const RUN_NOW = {
@@ -74,12 +75,6 @@ export function creditedWords(actor: string | null): string {
   return actor ?? 'Nobody: your name could not be read.'
 }
 
-const messageOf = (body: unknown): string | null => {
-  const message = (body as { message?: unknown } | null)?.message
-
-  return typeof message === 'string' && message !== '' ? message : null
-}
-
 /** What a press came to; `fields` holds a 422's problems of the input's fields, by their paths, where it names any. */
 export interface RunOutcome {
   run: number | null
@@ -139,7 +134,7 @@ export function runOutcome(status: number, body: unknown): RunOutcome {
     return { run: null, alert: RUN_NOW.notAllowed, refused: false, again: false }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { run: null, alert: RUN_NOW.sessionEnded, refused: false, again: false }
   }
 

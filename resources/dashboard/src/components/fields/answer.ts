@@ -1,10 +1,11 @@
 /**
  * An agent's structured answer (a JSON Schema of an object) as a tree of fields three levels deep, and back. Names may
- * be `__proto__`: objects are made with `Object.fromEntries` and read with `Object.hasOwn`.
+ * be `__proto__`: objects are made with `Object.fromEntries` and read with `has`.
  */
 
 import { FIELD_FAULTS, TYPE_WORDS, typeWords, type InputType } from './inputFields'
 import { numberFrom } from './values'
+import { compare, has, isObject, removedAt, swapped } from '../../plain'
 
 export type SimpleType = 'string' | 'number' | 'integer' | 'boolean'
 
@@ -93,14 +94,7 @@ export const ANSWER = {
 const NOT_AN_OBJECT = 'it is not an object of properties'
 const REFUSED = ['$ref', 'anyOf', 'oneOf']
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 const isSimple = (value: unknown): value is SimpleType => typeof value === 'string' && (SIMPLE as readonly string[]).includes(value)
-
-/** Strings by code unit, as a stored config sorts its keys: never by locale. */
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 /** An object's keys but those named, each read from its own entry. */
 const rest = (value: Record<string, unknown>, taken: readonly string[]): Record<string, unknown> => Object.fromEntries(Object.entries(value).filter(([key]) => !taken.includes(key)))
@@ -109,7 +103,7 @@ const said = (path: readonly string[]): string => path.join(' › ')
 
 type Read<T> = T | { reason: string }
 
-const failed = <T>(read: Read<T>): read is { reason: string } => !Array.isArray(read) && Object.hasOwn(read as object, 'reason')
+const failed = <T>(read: Read<T>): read is { reason: string } => !Array.isArray(read) && has(read as object, 'reason')
 
 /** Whether One of keeps a text's values as they are: no empty one, no outer space, no line break, no repeat. */
 const keptByOneOf = (values: unknown[]): values is string[] =>
@@ -140,7 +134,7 @@ function fieldsOf(properties: Record<string, unknown>, required: string[], path:
   // Each property is read from its own entry, never looked up by its name, which may be `__proto__`.
   const ordered = [
     ...required.map((name) => entries.find(([key]) => key === name)!),
-    ...entries.filter(([name]) => !wanted.has(name)).sort(([a], [b]) => byCodeUnit(a, b)),
+    ...entries.filter(([name]) => !wanted.has(name)).sort(([a], [b]) => compare(a, b)),
   ]
   const fields: AnswerField[] = []
 
@@ -165,13 +159,13 @@ function groupOf(schema: Record<string, unknown>, path: string[], level: number)
     return null
   }
 
-  const required = Object.hasOwn(schema, 'required') ? schema.required : []
+  const required = has(schema, 'required') ? schema.required : []
 
   if (!Array.isArray(required) || !required.every((name) => typeof name === 'string') || new Set(required).size !== required.length) {
     return { reason: `the property ${said(path)} requires what is no list of its fields` }
   }
 
-  const stranger = required.find((name) => !Object.hasOwn(properties, name))
+  const stranger = required.find((name) => !has(properties, name))
 
   if (stranger !== undefined) {
     return { reason: `the property ${said(path)} requires ${stranger}, which is no field of it` }
@@ -180,7 +174,7 @@ function groupOf(schema: Record<string, unknown>, path: string[], level: number)
   return fieldsOf(properties, required, path, level + 1)
 }
 
-const refusedKey = (schema: Record<string, unknown>): string | undefined => REFUSED.find((key) => Object.hasOwn(schema, key))
+const refusedKey = (schema: Record<string, unknown>): string | undefined => REFUSED.find((key) => has(schema, key))
 
 /** One property as a field, or the first reason it cannot be one. */
 function fieldOf(name: string, schema: unknown, required: boolean, path: string[], level: number): Read<AnswerField> {
@@ -194,7 +188,7 @@ function fieldOf(name: string, schema: unknown, required: boolean, path: string[
     return { reason: `the property ${said(path)} holds ${refused}` }
   }
 
-  if (!Object.hasOwn(schema, 'type')) {
+  if (!has(schema, 'type')) {
     return { reason: `the property ${said(path)} says no type` }
   }
 
@@ -265,7 +259,7 @@ function fieldOf(name: string, schema: unknown, required: boolean, path: string[
     return { reason: `the property ${said(path)} is of the type ${typeof type === 'string' ? type : JSON.stringify(type)}` }
   }
 
-  if (type === 'boolean' || !Object.hasOwn(schema, 'enum')) {
+  if (type === 'boolean' || !has(schema, 'enum')) {
     return field({ type, values: [], fields: [], each: {} }, [])
   }
 
@@ -285,13 +279,13 @@ export function listed(value: unknown): Answer | { reason: string } {
     return { reason: NOT_AN_OBJECT }
   }
 
-  const required = Object.hasOwn(value, 'required') ? value.required : []
+  const required = has(value, 'required') ? value.required : []
 
   if (!Array.isArray(required) || !required.every((name) => typeof name === 'string') || new Set(required).size !== required.length) {
     return { reason: NOT_AN_OBJECT }
   }
 
-  const stranger = required.find((name) => !Object.hasOwn(properties, name))
+  const stranger = required.find((name) => !has(properties, name))
 
   if (stranger !== undefined) {
     return { reason: `required names ${stranger}, which is no property` }
@@ -418,16 +412,12 @@ export function moved<T extends AnswerField>(fields: T[], index: number, by: -1 
     return fields
   }
 
-  const next = [...fields]
-
-  ;[next[index], next[target]] = [next[target]!, next[index]!]
-
-  return next
+  return swapped(fields, index, by)
 }
 
 /** Where a field that is not required goes among the others: by name, after those of its name. */
 function optionalPlace(fields: readonly AnswerField[], name: string): number {
-  const at = fields.findIndex((field) => !field.required && byCodeUnit(field.name, name) > 0)
+  const at = fields.findIndex((field) => !field.required && compare(field.name, name) > 0)
 
   return at === -1 ? fields.length : at
 }
@@ -440,7 +430,7 @@ export function withRequired<T extends AnswerField>(fields: T[], index: number, 
     return fields
   }
 
-  const others = fields.filter((_, at) => at !== index)
+  const others = removedAt(fields, index)
   const at = required ? requiredCount(others) : optionalPlace(others, field.name)
 
   return [...others.slice(0, at), { ...field, required }, ...others.slice(at)]

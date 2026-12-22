@@ -1,5 +1,5 @@
 import { VERSION_STATE } from '../evaluations/names'
-import { count } from '../format'
+import { count, figure } from '../format'
 import { keepsNameRule } from '../skills/write'
 import type { BaseHeld } from '../types'
 import { holdsWords } from './words'
@@ -43,10 +43,10 @@ export function heldByWords(held: BaseHeld): string {
     return 'No version yet'
   }
 
-  const of = held.flows === 1 && held.flow !== null ? held.flow : count(held.flows, 'flow', 'flows')
-  const behind = held.behind === 0 ? '' : held.behind === 1 ? ', one behind the library' : `, ${held.behind.toLocaleString('en-US')} behind the library`
+  const of = held.flows === 1 && held.flow !== null ? held.flow : count(held.flows, 'flow')
+  const behind = held.behind === 0 ? '' : held.behind === 1 ? ', one behind the library' : `, ${figure(held.behind)} behind the library`
 
-  return `${count(held.versions, 'version', 'versions')} of ${of}${behind}`
+  return `${count(held.versions, 'version')} of ${of}${behind}`
 }
 
 /** What a node given the base is sent, as the page of the base says it of its documents. */

@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import { failureOf, post } from '../api'
+import { failureOf, isSessionEnded, post } from '../api'
 import { focusHeading } from '../navigation'
 import type { DocumentsAgainst, DraftedVersion } from '../types'
 import { announceDrafted, draftRefusal, takeDrafted } from './documents'
@@ -36,7 +36,7 @@ export async function draftWithCurrentDocuments(id: number): Promise<Drafted> {
       sentence: draftRefusal(status, body),
       number: null,
       failed: true,
-      stale: status !== 401 && status !== 419,
+      stale: !isSessionEnded(status),
     }
   }
 }

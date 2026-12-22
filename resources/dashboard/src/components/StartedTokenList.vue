@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { secondaryButton30Class } from '../style'
 import { tokenWords } from '../trigger'
 import type { ListedToken } from '../types'
 
@@ -18,7 +19,7 @@ defineEmits<{ remove: [token: ListedToken] }>()
           type="button"
           :aria-label="`Delete the token ${token.name}`"
           :aria-disabled="busy ? 'true' : undefined"
-          class="ml-auto h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+          :class="`ml-auto ${secondaryButton30Class}`"
           @click="$emit('remove', token)"
         >
           Delete

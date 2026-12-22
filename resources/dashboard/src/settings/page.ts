@@ -1,5 +1,7 @@
 import { sdkRule } from '../components/fields/model'
 import type { CatalogEntry, ModelPrices, PlexusSettingChange, ProviderStatus, SettingKey, SettingShown, Wiring } from '../types'
+import { isObject } from '../plain'
+import { messageOf } from '../api'
 
 /** What the Settings page and its changes say. */
 export const SETTINGS = {
@@ -41,8 +43,8 @@ export const SETTINGS = {
   bytesHelp: 'Changed here, never turned off: "no cap" is set only in config/plexus.php.',
   ceilingHelp: 'The ceiling is changed here, never taken away.',
   retentionHelp: 'plexus:prune removes older runs, their steps and what they were given.',
-  digestHelp: 'Addresses parted by commas. To send none, set it in config/plexus.php.',
-  waitsHelp: 'Addresses parted by commas. The mail holds the text the person is asked about. To send none, set it in config/plexus.php.',
+  digestHelp: 'To send none, set it in config/plexus.php.',
+  waitsHelp: 'The mail holds the text the person is asked about. To send none, set it in config/plexus.php.',
   backOnSave: 'Goes back to config when the settings are saved.',
   save: 'Save the settings',
   saving: 'Saving…',
@@ -104,6 +106,12 @@ export const KEEPING: SettingKey[] = ['retention_days', 'abandoned_minutes', 'di
 
 /** The settings that hold addresses, as text. */
 export const ADDRESS_KEYS: SettingKey[] = ['digest.to', 'waits.to']
+
+/** The addresses of a stored list: parted at commas, each trimmed, none empty. */
+export const addressesOf = (text: string): string[] => text.split(',').map((address) => address.trim()).filter((address) => address !== '')
+
+/** The text a list of addresses is stored as: parted by a comma and a space, empty for none. */
+export const addressText = (rows: string[]): string => rows.join(', ')
 const KEYS: SettingKey[] = [...LIMITS, ...KEEPING]
 
 /** Each value's label, as the server names it in its sentences. */
@@ -236,8 +244,6 @@ export function highestText(model: Pick<CatalogEntry, 'temperature'>): string {
   return model.temperature === null ? SETTINGS.takesNone : String(model.temperature)
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /** A refusal's sentences by the field the server names, its dotted keys as they are. */
 export function problemsOf(body: unknown): Record<string, string[]> {
   const problems = isObject(body) ? body.problems : null
@@ -272,7 +278,7 @@ export function outcomeOf(status: number, body: unknown): Outcome {
     return { saved: true, stale: false, alert: null, fields: {} }
   }
 
-  const message = isObject(body) && typeof body.message === 'string' && body.message !== '' ? body.message : null
+  const message = messageOf(body)
   const refused = (alert: string, extra: Partial<Outcome> = {}): Outcome => ({ saved: false, stale: false, alert, fields: {}, ...extra })
 
   switch (status) {

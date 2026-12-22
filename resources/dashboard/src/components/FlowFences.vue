@@ -4,6 +4,8 @@ import { REASONS } from '../fences/form'
 import { barLabel, FENCES, restingWords, spentOf, whenWho } from '../fences/page'
 import { fenceSentences, limitTag, recentLine, tagShown } from '../fences/words'
 import type { FlowFences } from '../types'
+import { isObject, list } from '../plain'
+import { smallHeadingClass } from '../style'
 
 /**
  * "Its fences" on a flow's page: the limits, the budget with the day's and the
@@ -17,7 +19,6 @@ const limitsId = useId()
 const lastId = useId()
 
 type Rest = Record<string, unknown>
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
 const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
 /** A value the words cannot say (a fence of another shape than the form writes), as its JSON. */
 const asStored = (value: unknown): string => JSON.stringify(value) ?? ''
@@ -33,7 +34,7 @@ const words = computed(() => (isObject(settings.value.refused) ? settings.value.
 const anyWords = computed(() => REASONS.some((reason) => text(words.value[reason]) !== ''))
 
 const limits = computed(() =>
-  (Array.isArray(settings.value.limits) ? settings.value.limits : []).map((limit, at) => {
+  list(settings.value.limits).map((limit, at) => {
     const one: Rest = isObject(limit) ? limit : {}
 
     // A tag stored empty is a tag: such a limit counts only the runs tagged so, never every run.
@@ -59,7 +60,6 @@ const bars = computed(() => {
   ]
 })
 
-const headingClass = 'm-0 text-sm font-semibold leading-[22px]'
 </script>
 
 <template>
@@ -87,7 +87,7 @@ const headingClass = 'm-0 text-sm font-semibold leading-[22px]'
     <div v-if="said.none === null || anyWords" class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] gap-4">
       <template v-if="said.none === null">
         <div class="flex min-w-0 flex-col gap-2">
-          <h3 :id="limitsId" :class="headingClass">{{ FENCES.limits }}</h3>
+          <h3 :id="limitsId" :class="smallHeadingClass">{{ FENCES.limits }}</h3>
           <p v-if="limits.length === 0" class="m-0 text-muted">{{ FENCES.noLimit }}</p>
           <template v-else>
             <div class="overflow-x-auto max-sm:hidden">
@@ -123,7 +123,7 @@ const headingClass = 'm-0 text-sm font-semibold leading-[22px]'
         </div>
 
         <div class="flex min-w-0 flex-col gap-2">
-          <h3 :class="headingClass">{{ FENCES.budget }}</h3>
+          <h3 :class="smallHeadingClass">{{ FENCES.budget }}</h3>
           <p v-if="budget === null && settings.budget === undefined" class="m-0 text-muted">{{ FENCES.noBudget }}</p>
           <template v-else>
             <p v-if="said.budget !== null" class="m-0">{{ said.budget }}</p>
@@ -142,7 +142,7 @@ const headingClass = 'm-0 text-sm font-semibold leading-[22px]'
         </div>
 
         <div class="flex min-w-0 flex-col gap-2">
-          <h3 :class="headingClass">{{ FENCES.breakerAndTime }}</h3>
+          <h3 :class="smallHeadingClass">{{ FENCES.breakerAndTime }}</h3>
           <p class="m-0 [overflow-wrap:anywhere]">
             <span v-if="said.breaker !== null">{{ said.breaker }}</span>
             <span v-else-if="breaker" class="font-mono text-[13px]">{{ asStored(settings.breaker) }}</span>
@@ -158,7 +158,7 @@ const headingClass = 'm-0 text-sm font-semibold leading-[22px]'
       </template>
 
       <div class="flex min-w-0 flex-col gap-2">
-        <h3 :class="headingClass">{{ FENCES.refused }}</h3>
+        <h3 :class="smallHeadingClass">{{ FENCES.refused }}</h3>
         <dl class="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3.5 gap-y-1.5">
           <template v-for="reason in REASONS" :key="reason">
             <dt class="font-mono text-[13px] text-muted">{{ reason }}</dt>
@@ -170,7 +170,7 @@ const headingClass = 'm-0 text-sm font-semibold leading-[22px]'
 
     <div class="flex min-w-0 flex-col gap-2 border-t border-line pt-3.5">
       <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h3 :id="lastId" :class="[headingClass, 'flex-[1_1_240px]']">{{ FENCES.last }}</h3>
+        <h3 :id="lastId" :class="[smallHeadingClass, 'flex-[1_1_240px]']">{{ FENCES.last }}</h3>
         <RouterLink :to="{ name: 'settings-changes', params: { slug } }" class="text-ink underline">{{ FENCES.all }}</RouterLink>
       </div>
       <p v-if="fences.changes.length === 0" class="m-0 text-muted">{{ FENCES.noChange }}</p>

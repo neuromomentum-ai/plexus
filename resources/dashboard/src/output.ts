@@ -2,6 +2,8 @@
 
 import { PLAY_RESULT } from './evaluations/names'
 import { RUN_STATUS } from './runs/names'
+import { isObject } from './plain'
+import { count, figure } from './format'
 
 export interface Field {
   key: string
@@ -11,12 +13,9 @@ export interface Field {
 /** The keys the engine writes beside an output's fields: the text, whose words they are, and where the run ended. */
 const RESERVED = ['text', 'fixed', 'ended_at', 'route']
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
 /** An output's fields other than its text and the engine's own keys, in stored order; none when it is not an object. */
 export function fieldsOf(output: unknown): Field[] {
-  return isRecord(output) ? Object.entries(output).filter(([key]) => !RESERVED.includes(key)).map(([key, value]) => ({ key, value })) : []
+  return isObject(output) ? Object.entries(output).filter(([key]) => !RESERVED.includes(key)).map(([key, value]) => ({ key, value })) : []
 }
 
 /**
@@ -53,11 +52,11 @@ export function replyOf(output: unknown): Reply {
     return { text: output, fields: [], whole: null, said: null }
   }
 
-  if (output !== null && output !== undefined && output !== '' && !isRecord(output) && !(Array.isArray(output) && output.length === 0)) {
+  if (output !== null && output !== undefined && output !== '' && !isObject(output) && !(Array.isArray(output) && output.length === 0)) {
     return { text: null, fields: [], whole: output, said: null }
   }
 
-  const stored = isRecord(output) ? output.text : undefined
+  const stored = isObject(output) ? output.text : undefined
   const text = typeof stored === 'string' && stored !== '' ? stored : null
   // A text that is not a string is still shown, as a field, so nothing stored is hidden.
   const fields = [...(stored !== undefined && typeof stored !== 'string' ? [{ key: 'text', value: stored }] : []), ...fieldsOf(output)]
@@ -74,7 +73,7 @@ export function replyOf(output: unknown): Reply {
  * as []); anything else is given whole, to be shown as stored.
  */
 export function entriesOf(value: unknown, without: string[] = []): { fields: Field[]; whole: unknown } {
-  if (isRecord(value)) {
+  if (isObject(value)) {
     return { fields: Object.entries(value).filter(([key]) => !without.includes(key)).map(([key, one]) => ({ key, value: one })), whole: null }
   }
 
@@ -158,14 +157,12 @@ export function placeInThread(
   }
 }
 
-const number = (n: number) => n.toLocaleString('en-US')
-
 export function progress(results: number, due: number | null): string {
   if (due === null) {
-    return `${number(results)} ${results === 1 ? 'play' : 'plays'} so far`
+    return `${count(results, 'play')} so far`
   }
 
-  return `${number(results)} of ${number(due)} ${due === 1 ? 'play' : 'plays'}`
+  return `${figure(results)} of ${count(due, 'play')}`
 }
 
 /** A text longer than this is not laid out: it stays the text it is. */

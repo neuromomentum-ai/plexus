@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest'
+import { compare, has, isObject, keyMaker, list, newest, removedAt, same, sentence, sentences, swapped, typedNumber, wrappedStep } from './plain'
+
+describe('plain helpers', () => {
+  // Fails without: isObject accepting an array or null, which would read a list as a keyed config.
+  it('takes an object and refuses null, a list and a scalar', () => {
+    expect(isObject({ a: 1 })).toBe(true)
+    expect(isObject(null)).toBe(false)
+    expect(isObject([])).toBe(false)
+    expect(isObject('a')).toBe(false)
+  })
+
+  // Fails without: has reading the prototype chain, so 'toString' would count as a key the config holds.
+  it('asks only for keys the object holds itself', () => {
+    expect(has({ a: 1 }, 'a')).toBe(true)
+    expect(has({}, 'toString')).toBe(false)
+  })
+
+  // Fails without: same comparing by reference, so two equal lists would differ.
+  it('holds two values the same when they serialise alike', () => {
+    expect(same({ a: [1] }, { a: [1] })).toBe(true)
+    expect(same({ a: [1] }, { a: [2] })).toBe(false)
+  })
+
+  // Fails without: compare using the locale, which puts 'a' before 'B'; by code unit 'B' comes first.
+  it('orders by code unit, never by locale', () => {
+    expect(['a', 'B'].sort(compare)).toEqual(['B', 'a'])
+    expect(compare('a', 'a')).toBe(0)
+  })
+
+  // Fails without: sentence taking an empty string or a number, which would show a blank where a sentence belongs.
+  it('takes a string with something in it as a sentence', () => {
+    expect(sentence('No.')).toBe('No.')
+    expect(sentence('')).toBeNull()
+    expect(sentence(3)).toBeNull()
+  })
+
+  // Fails without: sentences keeping an empty or non-string item, or reading a string as a list.
+  it('keeps the sentences of a list and nothing of anything else', () => {
+    expect(sentences(['a', '', 3, 'b'])).toEqual(['a', 'b'])
+    expect(sentences('a')).toEqual([])
+    expect(sentences(undefined)).toEqual([])
+  })
+
+  // Fails without: removedAt changing the list it is given, or dropping other than the item at the index.
+  it('gives a copy of the list without the item at the index', () => {
+    const items = ['a', 'b', 'c']
+
+    expect(removedAt(items, 1)).toEqual(['a', 'c'])
+    expect(items).toEqual(['a', 'b', 'c'])
+    expect(removedAt(items, 5)).toEqual(['a', 'b', 'c'])
+  })
+
+  // Fails without: swapped moving the wrong neighbour, changing the list it is given, or moving an item past either end.
+  it('gives a copy of the list with the item swapped with its neighbour, and the list as it was at an end', () => {
+    const items = ['a', 'b', 'c']
+
+    expect(swapped(items, 1, -1)).toEqual(['b', 'a', 'c'])
+    expect(swapped(items, 1, 1)).toEqual(['a', 'c', 'b'])
+    expect(swapped(items, 0, -1)).toEqual(['a', 'b', 'c'])
+    expect(swapped(items, 2, 1)).toEqual(['a', 'b', 'c'])
+    expect(items).toEqual(['a', 'b', 'c'])
+  })
+
+  // Fails without: typedNumber turning text that is no number into one, so the server could not name what was typed.
+  it('reads typed text as a number when it is one, else leaves the text as typed', () => {
+    expect(typedNumber(' 12 ', true)).toBe(12)
+    expect(typedNumber('1.5', false)).toBe(1.5)
+    expect(typedNumber('1.5', true)).toBe('1.5')
+    expect(typedNumber('abc', false)).toBe('abc')
+  })
+
+  // Fails without: list passing a non-list through, which a caller would then map over.
+  it('gives a list as it is and no items for anything else', () => {
+    expect(list([1])).toEqual([1])
+    expect(list('a')).toEqual([])
+    expect(list(null)).toEqual([])
+  })
+
+  // Fails without: keyMaker sharing one count between makers, or not starting at 0, so two lists would give a row the same key.
+  it('gives each maker its own count of keys from 0', () => {
+    const first = keyMaker()
+    const second = keyMaker()
+
+    expect([first(), first(), first()]).toEqual([0, 1, 2])
+    expect(second()).toBe(0)
+  })
+
+  // Fails without: wrappedStep, the one forward and back step through a list that wraps at both ends.
+  it('steps to the neighbour, wraps at both ends, and goes back from nothing to the last entry', () => {
+    expect([wrappedStep(1, 4, true), wrappedStep(1, 4, false)]).toEqual([2, 0])
+    expect([wrappedStep(3, 4, true), wrappedStep(0, 4, false)]).toEqual([0, 3])
+    expect([wrappedStep(-1, 4, true), wrappedStep(-1, 4, false)]).toEqual([0, 3])
+  })
+})
+
+describe('newest', () => {
+  // Fails without: an older read lands over a newer one, or the newest read is told it is stale.
+  it('is true only for the read that began last', () => {
+    const { start } = newest()
+    const first = start()
+    expect([first()]).toEqual([true])
+
+    const second = start()
+
+    expect([first(), second()]).toEqual([false, true])
+  })
+
+  // Fails without: a read that was dropped (its dialog closed) still lands.
+  it('makes every read stale once dropped, and the next one begins fresh', () => {
+    const { start, drop } = newest()
+    const first = start()
+
+    drop()
+    const next = start()
+
+    expect([first(), next()]).toEqual([false, true])
+  })
+})

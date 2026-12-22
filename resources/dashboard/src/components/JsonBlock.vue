@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { cut } from '../json'
+import { cut, prettyJson } from '../json'
 
 const LIMIT = 2000
 
@@ -10,7 +10,7 @@ const props = defineProps<{ value: unknown }>()
 const all = defineModel<boolean>('all', { default: false })
 const cutResult = computed(() => cut(props.value, LIMIT))
 // Text in a <pre>, never markup: what a run stored is data and is shown as it is.
-const text = computed(() => JSON.stringify(all.value ? props.value : cutResult.value.value, null, 2) ?? 'null')
+const text = computed(() => prettyJson(all.value ? props.value : cutResult.value.value))
 </script>
 
 <template>

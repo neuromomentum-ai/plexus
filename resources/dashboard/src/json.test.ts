@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cut } from './json'
+import { cut, prettyJson } from './json'
 
 describe('cut', () => {
   it('leaves a value whose strings are short as it is, and says nothing was cut', () => {
@@ -42,4 +42,10 @@ describe('cut', () => {
     expect(cut(12, 1)).toEqual({ value: 12, cut: false })
     expect(cut(false, 1)).toEqual({ value: false, cut: false })
   })
+})
+
+// Fails without: prettyJson writing nothing for a value JSON cannot hold (undefined), where the page shows the word null.
+it('writes a value as JSON indented by two, and undefined as null', () => {
+  expect(prettyJson({ a: [1] })).toBe('{\n  "a": [\n    1\n  ]\n}')
+  expect(prettyJson(undefined)).toBe('null')
 })

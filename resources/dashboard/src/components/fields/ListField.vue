@@ -1,23 +1,19 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { Field } from '../../types'
 import StoredOnly from './StoredOnly.vue'
 import { labelClass } from './style'
 import ValueRows from './ValueRows.vue'
 import { drawsStored, textsFrom } from './values'
+import { useStored } from './stored'
 
 /** A list of texts, a row a text; with `of: 'pattern'` a row a pattern. A stored value that is no list of texts is shown as stored. */
 const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string }>()
 const emit = defineEmits<{ update: [value: unknown] }>()
 
-const stored = ref(!drawsStored('list', props.value))
+const { stored, restart } = useStored(!drawsStored('list', props.value), () => emit('update', undefined))
 const values = computed(() => textsFrom(props.value) ?? [])
 
-/** The stored value is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  emit('update', undefined)
-}
 </script>
 
 <template>

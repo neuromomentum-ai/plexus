@@ -1,13 +1,15 @@
 import { ref, type Ref } from 'vue'
 import { overruledWords, standsWords } from '../evaluation'
 import { VERSION_STATE } from '../evaluations/names'
-import { day } from '../format'
+import { day, figure } from '../format'
 import { sameConfig } from '../graph/edit'
 import { pageWordsOf } from '../graph/words'
 import { focusHeading } from '../navigation'
 import type { NotePart } from '../skills/words'
 import type { ActivatedVersion, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
+import { isSessionEnded, messageOf } from '../api'
+import { isObject, sentences } from '../plain'
 
 const FAILED = 'The version could not be activated.'
 
@@ -55,7 +57,7 @@ export function overruleLines(
   return {
     heading: `Its evaluation passed with ${overruledWords(evaluation.overruled)}:`,
     plays,
-    more: more > 0 ? `and ${more.toLocaleString('en-US')} more.` : null,
+    more: more > 0 ? `and ${figure(more)} more.` : null,
     stands: standsWords(evaluation.overruled, evaluation.stands_without_overrules) ?? '',
   }
 }
@@ -176,21 +178,18 @@ export function activateGone(version: { state: string } | null, may: boolean): b
   return version === null || !may || version.state === VERSION_STATE.active
 }
 
-const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
-
 /**
  * The lines a refusal is said in: the server's message, then each of its notes, then each of its problems (the graph's,
  * in the page's words). An ended session is said in the page's own words; a refusal with no message is never silent.
  */
 export function refusalLines(status: number, body: unknown): string[] {
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return ['Your session has ended: reload the page to activate.']
   }
 
-  const found = typeof body === 'object' && body !== null ? (body as { message?: unknown; notes?: unknown; problems?: unknown }) : {}
-  const message = typeof found.message === 'string' && found.message !== '' ? found.message : FAILED
+  const found = isObject(body) ? body : {}
 
-  return [message, ...sentences(found.notes), ...pageWordsOf(sentences(found.problems))]
+  return [messageOf(body) ?? FAILED, ...sentences(found.notes), ...pageWordsOf(sentences(found.problems))]
 }
 
 /** What the page read again says of the version pressed; null when the page has nothing to show (its list is gone). */

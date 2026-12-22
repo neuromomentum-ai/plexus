@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { foldLines, laidOut } from '../output'
+import { figure } from '../format'
 
 /**
  * A reply's text. One that is JSON is laid out, its first twenty lines first, and the text as stored is a click away;
@@ -37,7 +38,7 @@ const scrolls = computed(() => all.value && fold.value?.folded === true)
         class="h-7 cursor-pointer rounded-lg border border-line-strong bg-surface px-2.5 font-medium text-ink"
         @click="all = !all"
       >
-        {{ all ? 'Show less' : `Show all ${fold.total.toLocaleString('en-US')} lines` }}
+        {{ all ? 'Show less' : `Show all ${figure(fold.total)} lines` }}
       </button>
     </template>
     <p v-else :class="[paragraphClass, 'w-full min-w-0']">{{ text }}</p>

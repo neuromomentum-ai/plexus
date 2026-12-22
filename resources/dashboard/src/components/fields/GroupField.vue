@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
 import { useFaults } from './faults'
 import FieldOf from './FieldOf.vue'
 import StoredOnly from './StoredOnly.vue'
 import { labelClass, noteClass } from './style'
-import { drawsStored, groupFrom, has, INNER_KINDS, nestedId, readWords, withField } from './values'
+import { drawsStored, groupFrom, INNER_KINDS, nestedId, readWords, withField } from './values'
+import { has } from '../../plain'
+import { useStored } from './stored'
 
 /**
  * The fields named in `fields`, set in, stored as one object. A key no field names is kept as stored; a field of a kind
@@ -15,7 +17,10 @@ import { drawsStored, groupFrom, has, INNER_KINDS, nestedId, readWords, withFiel
 const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string; context: OptionContext; readOnly?: boolean; nodeId?: string }>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
-const stored = ref(!drawsStored('group', props.value))
+const { stored, restart } = useStored(!drawsStored('group', props.value), () => {
+  start = {}
+  emit('update', undefined)
+})
 const group = computed(() => groupFrom(props.value) ?? {})
 /** The object as it was drawn: a field emptied whose key it held with an empty value gets that value back. */
 let start = group.value
@@ -28,13 +33,6 @@ function set(one: Field, value: unknown): void {
 }
 
 const { mark } = useFaults((invalid) => emit('invalid', invalid))
-
-/** The stored value is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  start = {}
-  emit('update', undefined)
-}
 
 const labelId = `${props.id}-label`
 </script>

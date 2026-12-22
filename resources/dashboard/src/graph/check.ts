@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { ApiError, post } from '../api'
+import { ApiError, post, stateOf } from '../api'
 import type { GraphCheck } from '../types'
 import { graphToSend, type Graph } from './edit'
 import { pageWordsOf } from './words'
@@ -37,14 +37,6 @@ function inPageWords(answer: GraphCheck): GraphCheck {
     problems: pageWordsOf(answer.problems),
   }
 }
-
-/** A host's own middleware may answer an ended session with 401 rather than Laravel's 419: both are an ended session. */
-const stateOf = (error: unknown): CheckState =>
-  error instanceof ApiError && error.status === 403
-    ? 'refused'
-    : error instanceof ApiError && (error.status === 401 || error.status === 419)
-      ? 'ended'
-      : 'failed'
 
 /**
  * Asks the server to check the edited graph, 400 ms after the last change. Only the answer to the latest graph is kept: one

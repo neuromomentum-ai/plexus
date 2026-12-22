@@ -20,5 +20,5 @@ export function counted(text: string): string {
     characters++
   }
 
-  return `${count(characters, 'character', 'characters')}, ${count(lines, 'line', 'lines')}`
+  return `${count(characters, 'character')}, ${count(lines, 'line')}`
 }

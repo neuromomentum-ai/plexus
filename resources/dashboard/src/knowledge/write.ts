@@ -1,11 +1,13 @@
 import { onScopeDispose, type Ref } from 'vue'
-import { ApiError, UnreadAnswer } from '../api'
+import { ApiError, isSessionEnded, messageOf, told, UnreadAnswer } from '../api'
 import type { ResourceState } from '../resource'
 import { LINE } from '../limits'
 import { characters, flattenLines } from '../skills/write'
 import type { BaseDetail } from '../types'
 import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, phpTrim, storedBytes, storedText } from './files'
 import { UNKNOWN_BASE } from './library'
+import { has, isObject, sentences, swapped } from '../plain'
+import { count, figure } from '../format'
 
 /**
  * What the dashboard says while one who may edit writes the library of knowledge: the base's form, the questions before a
@@ -139,17 +141,6 @@ export interface SaveOutcome {
   stale: boolean
 }
 
-const sentence = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
-
-const messageOf = (body: unknown): string | null => (typeof body === 'object' && body !== null ? sentence((body as { message?: unknown }).message) : null)
-
-/** The server's own sentence, said only of the answers that carry one meant for the reader: a 404, a 409 and a 422. */
-const told = (status: number, body: unknown): string | null => ([404, 409, 422].includes(status) ? messageOf(body) : null)
-
-const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /** What a 404 of the library says is gone, its base or its document; null of any other body, and of a 404 that names nothing (a malformed address). */
 export function goneOf(body: unknown): 'base' | 'document' | null {
   const gone = isObject(body) ? body.gone : null
@@ -214,7 +205,7 @@ export function saveOutcome(status: number, body: unknown, what: 'base' | 'descr
     return { saved: false, fields, alert: WRITE.notAllowed, stale: false }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { saved: false, fields, alert: SESSION_ENDED, stale: false }
   }
 
@@ -388,7 +379,7 @@ export function renameOutcome(status: number, body: unknown): RenameOutcome {
     return { ...none, alert: WRITE.notAllowed }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { ...none, alert: RENAME.sessionEnded }
   }
 
@@ -403,8 +394,6 @@ export function renameFailure(error: unknown): RenameOutcome {
 
   return error instanceof UnreadAnswer ? { renamed: false, name: null, problems: [], alert: RENAME.unread, reread: true } : renameOutcome(0, null)
 }
-
-const noun = (n: number): string => (n === 1 ? 'document' : 'documents')
 
 /**
  * The question before a delete: its heading, what it does and the button. A base says how many documents go with it
@@ -426,13 +415,13 @@ export function deleteQuestion(target: DeleteQuestionTarget): { heading: string;
       ? 'It holds no document.'
       : target.documents === 1
         ? 'Its document is deleted with it.'
-        : `Its ${target.documents.toLocaleString('en-US')} ${noun(target.documents)} are deleted with it.`
+        : `Its ${count(target.documents, 'document')} are deleted with it.`
   const held =
     target.versions === 0
       ? 'No version holds it.'
       : target.versions === 1
         ? '1 version holds it and keeps its copy.'
-        : `${target.versions.toLocaleString('en-US')} versions hold it and keep their copies.`
+        : `${figure(target.versions)} versions hold it and keep their copies.`
 
   return { heading, text: `${goes} ${held} This cannot be undone.`, button: WRITE.deleteBase }
 }
@@ -453,7 +442,7 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
     return { deleted: false, alert: WRITE.notAllowed, stale: false }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { deleted: false, alert: 'Your session has ended: reload the page to delete.', stale: false }
   }
 
@@ -533,7 +522,7 @@ export function overName(opened: string, typed: string, stored: string): { name:
 export function textCount(text: string): { text: string; over: boolean } {
   const bytes = storedBytes(storedText(text))
 
-  return { text: `${Math.ceil(bytes / 1024).toLocaleString('en-US')} of ${MAX_BYTES / 1024} KiB`, over: bytes > MAX_BYTES }
+  return { text: `${figure(Math.ceil(bytes / 1024))} of ${MAX_BYTES / 1024} KiB`, over: bytes > MAX_BYTES }
 }
 
 /**
@@ -577,7 +566,7 @@ export const UPLOAD = {
   adding: 'Adding…',
   takeOut: 'Take out',
   /** What the dialog says to one who does not see the list, while every file listed is sound. */
-  listedSentence: (n: number): string => (n === 1 ? '1 file is listed.' : `${n.toLocaleString('en-US')} files are listed.`),
+  listedSentence: (n: number): string => (n === 1 ? '1 file is listed.' : `${figure(n)} files are listed.`),
 } as const
 
 export const ORDER = { up: 'Move up', down: 'Move down' } as const
@@ -591,7 +580,7 @@ export const named = (word: string, name: string): string => `${word} ${name}`
  */
 export function uploadWords(chosen: number, refused: number): { alert: string | null; add: string } {
   // The button is drawn only once a file is listed: before that there is no sentence to say.
-  const add = chosen === 0 ? '' : `Add ${chosen.toLocaleString('en-US')} ${noun(chosen)}`
+  const add = chosen === 0 ? '' : `Add ${count(chosen, 'document')}`
 
   if (refused === 0) {
     return { alert: null, add }
@@ -601,7 +590,7 @@ export function uploadWords(chosen: number, refused: number): { alert: string | 
     return { alert: 'Nothing is added: this file cannot be read as a document. Choose again.', add }
   }
 
-  const of = `${refused.toLocaleString('en-US')} of the ${chosen.toLocaleString('en-US')} files`
+  const of = `${figure(refused)} of the ${figure(chosen)} files`
 
   return {
     alert:
@@ -623,7 +612,7 @@ const OF_SENTENCE: Record<string, FileRefusal> = {
 
 /** The reason the page says for a sentence of the server about a file, or null for one it does not know. */
 export function refusalOfSentence(sentence: string): FileRefusal | null {
-  return Object.hasOwn(OF_SENTENCE, sentence) ? OF_SENTENCE[sentence]! : null
+  return has(OF_SENTENCE, sentence) ? OF_SENTENCE[sentence]! : null
 }
 
 /**
@@ -671,7 +660,7 @@ export function addOutcome(status: number, body: unknown): { places: Record<numb
         ? 'The files are too large together for one request: nothing is added. Choose fewer at a time.'
         : status === 403
           ? WRITE.notAllowed
-          : status === 401 || status === 419
+          : isSessionEnded(status)
             ? SESSION_ENDED
             : (told(status, body) ?? 'The documents could not be added.')
 
@@ -694,12 +683,7 @@ export function moved(ids: readonly number[], id: number, by: -1 | 1): number[] 
     return null
   }
 
-  const next = [...ids]
-
-  next[at] = ids[to]!
-  next[to] = id
-
-  return next
+  return swapped(ids, at, by)
 }
 
 /** The body of a move: every id in the order the page wants, the stamp of the base it read and the id of its row. */
@@ -730,7 +714,7 @@ export function orderOutcome(status: number, body: unknown): { moved: boolean; r
   const alert =
     status === 403
       ? WRITE.notAllowed
-      : status === 401 || status === 419
+      : isSessionEnded(status)
         ? SESSION_ENDED
         : ((status === 422 ? firstProblem(body) : null) ?? told(status, body) ?? 'The order could not be saved.')
 
@@ -829,6 +813,6 @@ export function useSay(status: Ref<string | null>): (sentence: string | null) =>
   }
 }
 
-export const addedSentence = (n: number): string => (n === 1 ? '1 document is added.' : `${n.toLocaleString('en-US')} documents are added.`)
+export const addedSentence = (n: number): string => (n === 1 ? '1 document is added.' : `${figure(n)} documents are added.`)
 
 export const movedSentence = (name: string, place: number, of: number): string => `${name} is now ${place} of ${of}.`

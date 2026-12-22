@@ -5,18 +5,22 @@ import { failureOf, post, put, remove } from '../api'
 import CaseFields from '../components/CaseFields.vue'
 import CaseRead from '../components/CaseRead.vue'
 import PageState from '../components/PageState.vue'
+import { drawnBy, saidOf } from '../cases/checks'
 import { useApprovalNodes } from '../cases/nodes'
-import { caseBody, formFaults, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
+import { caseBody, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, controlIn, fieldFor, idRefusal, placed } from '../cases/page'
-import { faultsTried, sendTry, triedAbove } from '../cases/try'
+import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed } from '../cases/page'
+import { sendTry, triedAbove } from '../cases/try'
 import { confirmDelete, NO_READ, savedWords } from '../cases/words'
 import { edited } from '../fences/page'
 import { useLeaving } from '../leaving'
-import { focusHeading } from '../navigation'
+import { controlIn, focusFirstInvalid, focusHeading } from '../navigation'
+import { useNewest } from '../cases/newest'
 import { useResource } from '../resource'
 import { formOfTakes, useKept } from '../startFields'
-import type { CasesAnswer, FlowShown } from '../types'
+import type { CasesAnswer, FlowShown, Registry } from '../types'
+import { pathId } from '../components/fields/ids'
+import { actionClass, secondaryButton36Class } from '../style'
 
 /**
  * A case of a flow at `/flows/:slug/cases/:id`, and the form of a new one at `/flows/:slug/cases/new`. `casePlexus`
@@ -39,6 +43,8 @@ const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
 const editable = computed(() => data.value !== null && data.value.can_change && readable.value && set.value !== null && (isNew.value || found.value !== null))
 /** The approval nodes of the active version and of the newest one, which the form asks the answers for; null until they are read. */
 const nodes = useApprovalNodes(flow, flowState, () => editable.value)
+const registryRead = useResource<Registry>(() => 'registry')
+const newest = useNewest(() => props.slug)
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {
     return state.value
@@ -52,12 +58,11 @@ const place = computed(() => {
     return 'forbidden'
   }
 
-  return nodes.value === null ? 'loading' : 'ready'
+  return nodes.value === null || newest.state.value === 'loading' ? 'loading' : 'ready'
 })
 const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.notAllowed))
 
 const registry = computed(() => data.value?.checks ?? [])
-const registryMap = computed(() => Object.fromEntries(registry.value.map((check) => [check.name, check.requires])))
 const groups = computed(() => Object.entries(set.value?.groups ?? {}).map(([group, read]) => ({ name: group, kind: typeof read.kind === 'string' ? read.kind : '' })))
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -86,7 +91,7 @@ function begin(): void {
   stamp.value = data.value.stamp
   originalId.value = found.value?.id ?? null
   const { fields, source } = formOfTakes(data.value.takes, kept.value)
-  opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value, fields, source) : toForm(found.value, registryMap.value, nodes.value, fields, source)
+  opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value, fields, source) : toForm(found.value, nodes.value, fields, source)
   form.value = clone(opened.value)
   outcome.value = null
   tried.value = null
@@ -105,12 +110,19 @@ watch(
 
 useLeaving(() => (!own && editable.value && edited(opened.value, form.value) ? CASES.leaveCase : null))
 
-const idOf = (path: string) => `${ids}-${path.replace(/\./g, '-')}`
-const requires = (at: number): string[] => Object.keys(form.value.checks[at]?.fields ?? {})
+const idOf = (path: string) => pathId(ids, path)
+/** The options each check of the form draws, and the label its field says for one, by the check's place. */
+const checkAt = (at: number) => form.value.checks[at] ?? null
+const drawn = (at: number): string[] => {
+  const check = checkAt(at)
+
+  return check === null ? [] : drawnBy(check, saidOf(registry.value, check.use))
+}
+const optionLabel = (at: number, key: string): string | null => saidOf(registry.value, checkAt(at)?.use ?? '')?.fields.find((field) => field.key === key)?.label ?? null
 
 /** What the server and the form said, by the server's places: the last save's or delete's, else the last try's. */
 const fields = computed(() => outcome.value?.said.fields ?? tried.value?.fields ?? {})
-const said = computed(() => placed(fields.value, requires))
+const said = computed(() => placed(fields.value, drawn, optionLabel))
 
 function forget(keep: (path: string) => boolean): void {
   const kept = (given: Record<string, string[]>) => Object.fromEntries(Object.entries(given).filter(([path]) => keep(path)))
@@ -128,7 +140,7 @@ function forget(keep: (path: string) => boolean): void {
  * A field typed in again loses what was said of it, and an edit of a turn, a check or an example the last try's marks.
  */
 function typed(path: string): void {
-  forget((server) => fieldFor(server, requires) !== path)
+  forget((server) => fieldFor(server, drawn) !== path)
   tried.value = untried(tried.value, path)
 }
 
@@ -173,12 +185,11 @@ function toField(target: string): void {
   controlIn(field)?.focus()
 }
 
-/** What the form finds itself before anything is sent: a JSON field that is no JSON object, and the id `new`. */
-function ownFaults(withId: boolean): Record<string, string[]> {
-  const faults = formFaults(form.value)
-  const id = withId ? idRefusal(form.value.id) : null
+/** What the form finds itself before a save is sent: the id `new`. */
+function ownFaults(): Record<string, string[]> {
+  const id = idRefusal(form.value.id)
 
-  return id === null ? faults : { id: [id], ...faults }
+  return id === null ? {} : { id: [id] }
 }
 
 const casePath = (id: string) => `flows/${encodeURIComponent(props.slug)}/cases/${encodeURIComponent(id)}`
@@ -198,12 +209,23 @@ async function done(words: string): Promise<void> {
   await router.push({ name: 'cases', params: { slug: props.slug } })
 }
 
+/** A field of the case still waits: nothing is sent until it is mended. */
+const waiting = ref(false)
+const formBox = ref<HTMLFormElement | null>(null)
+const saveButton = ref<HTMLButtonElement | null>(null)
+
 async function save(): Promise<void> {
   if (busy.value !== null || !editable.value) {
     return
   }
 
-  const own_ = ownFaults(true)
+  if (waiting.value) {
+    focusFirstInvalid(formBox.value, saveButton.value)
+
+    return
+  }
+
+  const own_ = ownFaults()
 
   if (Object.keys(own_).length > 0) {
     tried.value = null
@@ -235,15 +257,6 @@ async function tryChecks(): Promise<void> {
   }
 
   outcome.value = null
-  const own = faultsTried(ownFaults(false))
-
-  if (own !== null) {
-    tried.value = own
-    await toSummary()
-
-    return
-  }
-
   busy.value = 'try'
   tried.value = await sendTry(props.slug, tryBody(form.value, { originalId: originalId.value }))
   busy.value = null
@@ -301,7 +314,6 @@ async function readAgain(): Promise<void> {
   }
 }
 
-const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justify-center rounded-lg border border-solid px-3.5 font-semibold max-sm:w-full'
 </script>
 
 <template>
@@ -337,7 +349,7 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
           <RouterLink :to="{ name: 'case-set', params: { slug } }" class="text-ink underline">{{ CASES.editSet }}</RouterLink>
         </p>
 
-        <form v-else-if="editable" class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="save">
+        <form v-else-if="editable" ref="formBox" class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="save">
           <!-- What refused a save, a delete or a try, above the form; the focus is moved to it. -->
           <div
             v-if="summary !== null"
@@ -361,7 +373,7 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
               </ul>
             </template>
             <p v-if="summary.stale" class="m-0">
-              <button type="button" class="h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink" @click="readAgain">
+              <button type="button" :class="secondaryButton36Class" @click="readAgain">
                 {{ CASES.readAgain }}
               </button>
             </p>
@@ -370,6 +382,8 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
           <CaseFields
             :form="form"
             :registry="registry"
+            :graph="newest.graph.value"
+            :number="newest.number.value"
             :groups="groups"
             :faults="said.byField"
             :tried="tried"
@@ -377,22 +391,23 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
             :takes="data.takes ?? null"
             :slug="slug"
             @typed="typed"
+            @invalid="waiting = $event"
             @moved="moved"
           />
 
           <div class="flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
-            <button type="button" :aria-disabled="busy !== null ? 'true' : undefined" :class="[buttonClass, 'border-line-strong bg-surface text-ink']" @click="tryChecks">
+            <button type="button" :aria-disabled="busy !== null ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="tryChecks">
               {{ busy === 'try' ? CASES.trying : CASES.try }}
             </button>
-            <button type="submit" :aria-disabled="busy !== null ? 'true' : undefined" :class="[buttonClass, 'border-accent bg-accent px-4 text-surface']">
+            <button ref="saveButton" type="submit" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-accent bg-accent px-4 text-surface']">
               {{ busy === 'save' ? CASES.saving : CASES.save }}
             </button>
-            <RouterLink :to="{ name: 'cases', params: { slug } }" :class="[buttonClass, 'border-line-strong bg-surface text-ink no-underline']">{{ CASES.cancel }}</RouterLink>
+            <RouterLink :to="{ name: 'cases', params: { slug } }" :class="[actionClass, 'border-line-strong bg-surface text-ink no-underline']">{{ CASES.cancel }}</RouterLink>
             <button
               v-if="originalId !== null"
               type="button"
               :aria-disabled="busy !== null ? 'true' : undefined"
-              :class="[buttonClass, 'border-fail bg-surface text-fail sm:ml-auto']"
+              :class="[actionClass, 'border-fail bg-surface text-fail sm:ml-auto']"
               @click="deleteCase"
             >
               {{ CASES.delete }}
@@ -401,7 +416,7 @@ const buttonClass = 'box-border flex h-[38px] cursor-pointer items-center justif
           <p class="m-0 text-muted">{{ CASES.leaving }}</p>
         </form>
 
-        <CaseRead v-else-if="found !== null" :read="found" />
+        <CaseRead v-else-if="found !== null" :read="found" :checks="registry" />
       </template>
     </PageState>
   </div>

@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { secondaryButton36Class } from '../style'
+import { borderedOffClass, primaryOnClass } from './fields/style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { post } from '../api'
 import { boxed, FILE_REFUSALS, type FileRefusal, readFile, refusalsOfFiles, storedBytes } from '../knowledge/files'
 import { addFailure, addOutcome, brokenFile, named, UPLOAD, uploadWords, useSay, WRITE } from '../knowledge/write'
 import { size } from '../format'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { keyMaker, newest } from '../plain'
 
 /**
  * The upload of files into a base. `open()` takes the base's name and the names it holds. Each file is read once as the
@@ -36,9 +39,9 @@ const files = ref<Entry[]>([])
 const fromServer = ref<Record<number, string>>({})
 // A refusal that is of no file: the host's limit, a base gone, a failure.
 const failure = ref<string | null>(null)
-let keys = 0
+const nextKey = keyMaker()
 // The last choice is the list: a slow read of an earlier one does not land over it.
-let choice = 0
+const choices = newest()
 
 const weighed = computed(() => refusalsOfFiles(files.value.map((file) => ({ name: file.name, refusal: file.own })), base.value.held))
 const reasons = computed(() =>
@@ -67,7 +70,7 @@ async function open(what: { name: string; held: string[] }): Promise<void> {
   fromServer.value = {}
   failure.value = null
   say(null)
-  choice++
+  choices.drop()
   await modal.show(() => chooseButton.value)
 }
 
@@ -87,7 +90,7 @@ async function chosen(event: Event): Promise<void> {
     return
   }
 
-  const mine = ++choice
+  const isLatest = choices.start()
   const read = await Promise.all(
     picked.map((file) =>
       readFile(file).catch(() => ({ name: file.name, size: file.size, text: null, refusal: 'unread' as FileRefusal | null })),
@@ -95,11 +98,11 @@ async function chosen(event: Event): Promise<void> {
   )
 
   // A read that ends while the files are being added does not replace the list the request holds the places of.
-  if (mine !== choice || busy.value) {
+  if (!isLatest() || busy.value) {
     return
   }
 
-  files.value = read.map((one) => ({ key: ++keys, name: one.name, size: one.size, text: one.text, own: one.refusal }))
+  files.value = read.map((one) => ({ key: nextKey(), name: one.name, size: one.size, text: one.text, own: one.refusal }))
   fromServer.value = {}
   failure.value = null
   announce()
@@ -238,7 +241,7 @@ defineExpose({ open })
           :aria-disabled="busy || refused > 0 ? 'true' : undefined"
           :aria-describedby="refused > 0 ? `${ids}-alert` : undefined"
           class="h-9 rounded-lg border border-solid px-4 font-semibold"
-          :class="refused > 0 ? 'cursor-not-allowed border-line-strong bg-badge text-muted' : 'cursor-pointer border-accent bg-accent text-surface'"
+          :class="refused > 0 ? borderedOffClass : primaryOnClass"
         >
           {{ busy ? UPLOAD.adding : words.add }}
         </button>
@@ -254,7 +257,7 @@ defineExpose({ open })
         <button
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink"
+          :class="secondaryButton36Class"
           @click="dismiss"
         >
           {{ WRITE.cancel }}

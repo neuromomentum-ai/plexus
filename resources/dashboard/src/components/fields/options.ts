@@ -1,6 +1,6 @@
 /** The options of a guard or a check that no field describes, as rows: each asked as one of four kinds. */
 import type { GuardDetail } from '../../types'
-import { has } from './values'
+import { has } from '../../plain'
 
 type Config = Record<string, unknown>
 

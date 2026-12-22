@@ -8,10 +8,11 @@ import PageState from '../components/PageState.vue'
 import { CASES } from '../cases/page'
 import { byWords, changeTable, NO_READ } from '../cases/words'
 import { footerWords, noChangeWords } from '../fences/page'
-import { date } from '../format'
-import { flowPageTitle } from '../navigation'
+import { date, plural } from '../format'
+import { flowPageTitle, pageTo } from '../navigation'
 import { useResource } from '../resource'
-import type { CaseBefore, CaseChangesPage, FlowShown } from '../types'
+import type { CaseBefore, CaseChangesPage, CasesAnswer, FlowShown } from '../types'
+import { cellClass, headingClass, sectionClass } from '../style'
 
 /**
  * The changes of a flow's cases, at `/flows/:slug/case-changes`: every save, newest first, fifty to a page, with the
@@ -38,6 +39,9 @@ const change = computed(() => one(route.query.change))
 const base = () => `flows/${encodeURIComponent(props.slug)}/case-changes`
 const { data, state } = useResource<CaseChangesPage>(() => (change.value === null ? `${base()}${page.value > 1 ? `?page=${page.value}` : ''}` : null))
 const { data: before, state: beforeState } = useResource<CaseBefore>(() => (change.value === null ? null : `${base()}?change=${encodeURIComponent(change.value)}`))
+// The checks the application registers say what a stored check's options are called.
+const { data: said } = useResource<CasesAnswer>(() => (change.value === null ? null : `flows/${encodeURIComponent(props.slug)}/cases`))
+const registry = computed(() => said.value?.checks ?? [])
 // The flow is read for its name.
 const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 const name = computed(() => flow.value?.flow.name ?? props.slug)
@@ -51,11 +55,7 @@ watch([name, () => route.fullPath], () => {
 })
 
 const changes = computed(() => (data.value?.data ?? []).map((one) => ({ change: one, rows: changeTable(one) })))
-const pageTo = (number: number) => ({ name: 'case-changes', params: { slug: props.slug }, query: number > 1 ? { page: String(number) } : {} })
 
-const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
-const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4'
-const headingClass = 'm-0 text-base font-semibold leading-6'
 </script>
 
 <template>
@@ -88,13 +88,13 @@ const headingClass = 'm-0 text-base font-semibold leading-6'
               <CaseSetSummary :set="before.set" :stamp="before.hash" />
             </div>
             <div :class="sectionClass">
-              <h3 :id="`${ids}-before-cases`" :class="headingClass">{{ `${before.set.cases.length} case${before.set.cases.length === 1 ? '' : 's'}` }}</h3>
+              <h3 :id="`${ids}-before-cases`" :class="headingClass">{{ plural(before.set.cases.length, 'case') }}</h3>
               <CasesTable :cases="before.set.cases" :labelledby="`${ids}-before-cases`" />
             </div>
             <details v-for="(one, at) in before.set.cases" :key="at" class="flex min-w-0 flex-col gap-3">
               <summary class="min-h-7 cursor-pointer font-mono text-[13px] font-medium">{{ one.id }}</summary>
               <div class="mt-3 flex min-w-0 flex-col gap-3">
-                <CaseRead :read="one" />
+                <CaseRead :read="one" :checks="registry" />
               </div>
             </details>
           </template>
@@ -134,8 +134,8 @@ const headingClass = 'm-0 text-base font-semibold leading-6'
       </ol>
 
       <nav v-if="data && (page > 1 || data.next_page !== null)" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RouterLink v-if="page > 1" :to="pageTo(page - 1)" class="text-ink underline">{{ CASES.newer }}</RouterLink>
-        <RouterLink v-if="data.next_page !== null" :to="pageTo(data.next_page)" class="text-ink underline">{{ CASES.older }}</RouterLink>
+        <RouterLink v-if="page > 1" :to="pageTo('case-changes', { slug }, page - 1)" class="text-ink underline">{{ CASES.newer }}</RouterLink>
+        <RouterLink v-if="data.next_page !== null" :to="pageTo('case-changes', { slug }, data.next_page)" class="text-ink underline">{{ CASES.older }}</RouterLink>
       </nav>
       <p class="m-0 text-muted">{{ footerWords(data !== null && data.next_page !== null) }} {{ CASES.asItWasHint }}</p>
     </PageState>

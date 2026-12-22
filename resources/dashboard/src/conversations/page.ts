@@ -17,6 +17,7 @@ import {
   unendedLine,
   userHead,
 } from './words'
+import { count } from '../format'
 
 /** What the pages of a flow's conversations say besides the words of their turns: the box, the list and a conversation. */
 export const CONVERSATIONS = {
@@ -40,7 +41,7 @@ export const CONVERSATIONS = {
   refused: 'Refused',
   said: 'Last said',
   listHeading: 'The conversations',
-  counted: (total: number): string => `${total.toLocaleString('en-US')} conversation${total === 1 ? '' : 's'}`,
+  counted: (total: number): string => count(total, 'conversation'),
   newer: 'Newer conversations',
   pages: 'Pages',
 
@@ -127,8 +128,8 @@ export function filterQuery(form: { key: string; refused: boolean; from: string;
   return query
 }
 
-/** The address of another page of the same list: the first one names no page. */
-export function pageQuery(filters: ListFilters, page: number): Record<string, string> {
+/** The filters of the list as an address, a filter left empty left out; the page is no filter. */
+export function listQuery(filters: ListFilters): Record<string, string> {
   const query: Record<string, string> = {}
 
   for (const name of NAMES) {
@@ -137,7 +138,7 @@ export function pageQuery(filters: ListFilters, page: number): Record<string, st
     }
   }
 
-  return page > 1 ? { ...query, page: String(page) } : query
+  return query
 }
 
 /** The API's path of a conversation, or of the turns before one of its turns. */

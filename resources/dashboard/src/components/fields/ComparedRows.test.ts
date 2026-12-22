@@ -231,4 +231,14 @@ describe('ComparedRows', () => {
     expect(sent.at(-1)).toEqual(['b'])
     expect(invalid).toEqual([true])
   })
+
+  // Fails without: a new row that has a value box leaves the focus on its kind, because the second focus call always runs.
+  it('puts the focus on the value box of a row it adds', async () => {
+    const { root } = await drawn([])
+
+    await press(root, 'Add a value')
+    await nextTick()
+
+    expect(document.activeElement).toBe(root.querySelector('[id$="-value"]'))
+  })
 })

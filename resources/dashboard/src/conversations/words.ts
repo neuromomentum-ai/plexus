@@ -1,6 +1,6 @@
 import type { ConversationTurn, EntryTurn, ThreadHead, ThreadRow, ThreadsBox } from '../types'
 import { tagShown } from '../fences/words'
-import { count, date, duration, money, refusalWords, unendedWords } from '../format'
+import { count, date, duration, figure, money, refusalWords, unendedWords } from '../format'
 import { failureWords } from '../runs/failures'
 
 /** What the dashboard says of a flow's conversations and of the turns of one, in words: the flow's box, the list and a conversation's page. */
@@ -11,8 +11,6 @@ export const OLDER_CONVERSATIONS = 'Older conversations'
 export const EARLIER_TURNS = 'Earlier turns'
 export const ADDED_BY_THE_APPLICATION = 'Added by the application: no model was called.'
 
-const plural = (n: number, one: string): string => count(n, one, `${one}s`)
-
 /** The start of a thread's id that names it when it has no key: its first eight characters. */
 const ID_START = 8
 
@@ -20,9 +18,9 @@ export const keyShown = (key: string | null, id: string): string => (key === nul
 
 /** The box's line: `128 threads; 14 had a turn refused. The newest:`. */
 export function boxLine(box: Pick<ThreadsBox, 'count' | 'refused'>): string {
-  const refused = box.refused === 0 ? 'none' : box.refused.toLocaleString('en-US')
+  const refused = box.refused === 0 ? 'none' : figure(box.refused)
 
-  return `${plural(box.count, 'thread')}; ${refused} had a turn refused. The newest:`
+  return `${count(box.count, 'thread')}; ${refused} had a turn refused. The newest:`
 }
 
 /** An instant as a row says it, in UTC through the dashboard's own date: `7 Dec, 14:09`; empty when it is none. */
@@ -32,7 +30,7 @@ export function rowWhen(iso: string | null): string {
 
 /** A row's second line: when, the turns and, when there are any, the refused ones. */
 export function rowMeta(row: Pick<ThreadRow, 'last' | 'turns' | 'refused'>): string {
-  const turns = row.refused === 0 ? plural(row.turns, 'turn') : `${plural(row.turns, 'turn')}, ${row.refused.toLocaleString('en-US')} refused`
+  const turns = row.refused === 0 ? count(row.turns, 'turn') : `${count(row.turns, 'turn')}, ${figure(row.refused)} refused`
 
   return `${rowWhen(row.last)} · ${turns}`
 }
@@ -60,8 +58,8 @@ export function headSpan(thread: Pick<ThreadHead, 'began' | 'last'>): string {
 /** The head's sentence, after the key: the span, the counts (those that are none are left out) and the cost. */
 export function headWords(thread: ThreadHead): string {
   const parts = [
-    plural(thread.runs, 'run'),
-    thread.refused > 0 ? `${thread.refused.toLocaleString('en-US')} refused` : null,
+    count(thread.runs, 'run'),
+    thread.refused > 0 ? `${figure(thread.refused)} refused` : null,
     thread.entries > 0 ? `${count(thread.entries, 'entry', 'entries')} of the application` : null,
     thread.cost_usd === null ? null : money(thread.cost_usd),
   ].filter((part) => part !== null)
@@ -70,7 +68,7 @@ export function headWords(thread: ThreadHead): string {
 }
 
 /** What the head says of the housekeeping; null when no retention is set. */
-export const retentionLine = (days: number | null): string | null => (days === null ? null : `Turns older than ${plural(days, 'day')} are removed by the housekeeping.`)
+export const retentionLine = (days: number | null): string | null => (days === null ? null : `Turns older than ${count(days, 'day')} are removed by the housekeeping.`)
 
 const at = (turn: ConversationTurn): string => clock(turn.at)
 const head = (...parts: string[]): string => parts.filter((part) => part !== '').join(' · ')

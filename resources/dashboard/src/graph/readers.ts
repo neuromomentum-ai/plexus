@@ -2,6 +2,7 @@
 import type { Field, GraphNode } from '../types'
 import { piecesOf, STATES } from '../values/path'
 import { holds } from './reads'
+import { isObject } from '../plain'
 
 type Config = Record<string, unknown>
 
@@ -10,8 +11,6 @@ export type FormOf = (type: string, config: Record<string, unknown>) => readonly
 
 /** The keys a path reads a node by: its output, and each state the engine keeps under the node's id. */
 const SOURCES = new Set(['nodes', ...STATES])
-
-const isObject = (value: unknown): value is Config => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The path with the node it reads under its new id; the path itself where it reads no node of `ids`. */
 function moved(path: string, ids: ReadonlyMap<string, string>): string {

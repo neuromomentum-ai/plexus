@@ -1,8 +1,7 @@
 /** The words of "Against another evaluation" and of a version's evaluations, apart from the pages so each is tested alone. */
 import type { EvaluationComparison } from '../types'
 import { EVALUATION_STATUS } from './names'
-
-const figure = (n: number) => n.toLocaleString('en-US')
+import { count, figure } from '../format'
 
 /** Only an evaluation that ended as passed or failed is compared, or offered to compare with. */
 export function comparable(status: string): boolean {
@@ -55,7 +54,7 @@ export function againstNotes(comparison: Pick<EvaluationComparison, 'same_cases'
 export function countedOverruled(evaluations: readonly { id: number; overruled: number }[]): string[] {
   return evaluations
     .filter((one) => one.overruled > 0)
-    .map((one) => `Evaluation ${one.id} counts ${figure(one.overruled)} ${one.overruled === 1 ? 'play' : 'plays'} overruled as passed.`)
+    .map((one) => `Evaluation ${one.id} counts ${count(one.overruled, 'play')} overruled as passed.`)
 }
 
 export function optionWords(other: { id: number; version: { number: number }; status: string }): string {

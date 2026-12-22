@@ -2,12 +2,14 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageState from '../components/PageState.vue'
-import { CONVERSATIONS, emptyListSentence, filterQuery, flowOfUnreadList, listFilters, pageQuery, threadsPath } from '../conversations/page'
+import { CONVERSATIONS, emptyListSentence, filterQuery, flowOfUnreadList, listFilters, listQuery, threadsPath } from '../conversations/page'
 import { keyShown, listBegan, listLast, OLDER_CONVERSATIONS, quoted, rowMeta } from '../conversations/words'
-import { flowPageTitle } from '../navigation'
+import { flowPageTitle, pagesAround, pageTo } from '../navigation'
 import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import type { FlowShown, ThreadsAnswer } from '../types'
+import { figure } from '../format'
+import { looseCellClass } from '../style'
 
 /**
  * A flow's conversations, at `/flows/:slug/conversations`: each thread of the flow, newest first by its last turn,
@@ -71,12 +73,9 @@ function show(): void {
   void router.push({ name: 'conversations', params: { slug: props.slug }, query: filterQuery({ key: key.value, refused: refused.value, from: from.value, to: to.value }) })
 }
 
-const pageTo = (page: number) => ({ name: 'conversations', params: { slug: props.slug }, query: pageQuery(filters.value, page) })
-const newer = computed(() => (data.value && data.value.page > 1 ? pageTo(Math.min(data.value.page - 1, data.value.pages)) : null))
-const older = computed(() => (data.value && data.value.page < data.value.pages ? pageTo(data.value.page + 1) : null))
+const { previous: newer, next: older } = pagesAround(data, (page) => pageTo('conversations', { slug: props.slug }, page, listQuery(filters.value)))
 
 const control = 'box-border h-9 rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-ink'
-const cellClass = 'px-3 py-[9px] align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
 const keyClass = 'font-mono text-[13px] font-medium text-ink'
 </script>
 
@@ -134,24 +133,24 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
               <table :aria-labelledby="`${ids}-list`" class="w-full border-collapse text-left">
                 <thead>
                   <tr class="text-muted">
-                    <th scope="col" :class="[cellClass, 'w-[16%] py-1.5 font-medium']">{{ CONVERSATIONS.thread }}</th>
-                    <th scope="col" :class="[cellClass, 'w-[17%] py-1.5 font-medium']">{{ CONVERSATIONS.began }}</th>
-                    <th scope="col" :class="[cellClass, 'w-[12%] py-1.5 font-medium']">{{ CONVERSATIONS.last }}</th>
-                    <th scope="col" :class="[cellClass, 'w-[8%] py-1.5 text-right font-medium']">{{ CONVERSATIONS.turns }}</th>
-                    <th scope="col" :class="[cellClass, 'w-[9%] py-1.5 text-right font-medium']">{{ CONVERSATIONS.refused }}</th>
-                    <th scope="col" :class="[cellClass, 'py-1.5 font-medium']">{{ CONVERSATIONS.said }}</th>
+                    <th scope="col" :class="[looseCellClass, 'w-[16%] py-1.5 font-medium']">{{ CONVERSATIONS.thread }}</th>
+                    <th scope="col" :class="[looseCellClass, 'w-[17%] py-1.5 font-medium']">{{ CONVERSATIONS.began }}</th>
+                    <th scope="col" :class="[looseCellClass, 'w-[12%] py-1.5 font-medium']">{{ CONVERSATIONS.last }}</th>
+                    <th scope="col" :class="[looseCellClass, 'w-[8%] py-1.5 text-right font-medium']">{{ CONVERSATIONS.turns }}</th>
+                    <th scope="col" :class="[looseCellClass, 'w-[9%] py-1.5 text-right font-medium']">{{ CONVERSATIONS.refused }}</th>
+                    <th scope="col" :class="[looseCellClass, 'py-1.5 font-medium']">{{ CONVERSATIONS.said }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="row in data.threads" :key="row.id" class="border-t border-line">
-                    <td :class="cellClass">
+                    <td :class="looseCellClass">
                       <RouterLink :to="{ name: 'conversation', params: { id: row.id } }" :class="keyClass">{{ keyShown(row.key, row.id) }}</RouterLink>
                     </td>
-                    <td :class="cellClass">{{ listBegan(row.began) }}</td>
-                    <td :class="cellClass">{{ listLast(row) }}</td>
-                    <td :class="[cellClass, 'text-right']">{{ row.turns.toLocaleString('en-US') }}</td>
-                    <td :class="[cellClass, 'text-right']">{{ row.refused.toLocaleString('en-US') }}</td>
-                    <td :class="[cellClass, 'text-muted']">{{ row.last_said ?? '' }}</td>
+                    <td :class="looseCellClass">{{ listBegan(row.began) }}</td>
+                    <td :class="looseCellClass">{{ listLast(row) }}</td>
+                    <td :class="[looseCellClass, 'text-right']">{{ figure(row.turns) }}</td>
+                    <td :class="[looseCellClass, 'text-right']">{{ figure(row.refused) }}</td>
+                    <td :class="[looseCellClass, 'text-muted']">{{ row.last_said ?? '' }}</td>
                   </tr>
                 </tbody>
               </table>

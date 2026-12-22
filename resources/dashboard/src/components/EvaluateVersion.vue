@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accentButtonClass, lineIconClass, secondaryButtonClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { failureOf, get, post } from '../api'
 import {
@@ -21,6 +22,7 @@ import { pageWordsOf } from '../graph/words'
 import type { EvaluationEstimate, StartedEvaluation } from '../types'
 import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
+import { newest } from '../plain'
 
 /**
  * The dialog through which a version is evaluated, or an evaluation that ended in an error replayed: nothing is played
@@ -35,7 +37,7 @@ const modal = useModal({
   stays: () => inert.value,
   closing: () => {
     // A reading still in flight is let go.
-    readings++
+    readings.drop()
   },
 })
 // The contents exist only while the dialog is open, so each opening starts from the estimate it reads.
@@ -65,7 +67,7 @@ const stateSaid = ref(false)
 /** Set once a start succeeded: nothing more is sent, and the page that opened the dialog moves on. */
 const started = ref(false)
 // Each reading counts, so that the answer of one made before the dialog was closed, or read again, is let go.
-let readings = 0
+const readings = newest()
 
 const replay = computed(() => target.value !== null && 'evaluation' in target.value)
 const title = computed(() => (target.value === null ? '' : dialogHeading(target.value, estimate.value)))
@@ -134,7 +136,7 @@ async function read(): Promise<void> {
     return
   }
 
-  const mine = ++readings
+  const isLatest = readings.start()
   reading.value = true
   failure.value = null
   estimate.value = null
@@ -147,20 +149,20 @@ async function read(): Promise<void> {
   try {
     const answer = await get<EvaluationEstimate>('evaluation' in at ? `evaluations/${at.evaluation.id}/replay-estimate` : `versions/${at.version.id}/evaluation-estimate`)
 
-    if (mine !== readings) {
+    if (!isLatest()) {
       return
     }
 
     estimate.value = answer
     limitText.value = answer.limit.suggested ?? ''
   } catch (error) {
-    if (mine !== readings) {
+    if (!isLatest()) {
       return
     }
 
     failure.value = estimateFailure(failureOf(error).status)
   } finally {
-    if (mine === readings) {
+    if (isLatest()) {
       reading.value = false
     }
   }
@@ -347,7 +349,7 @@ defineExpose({ open, close })
             @input="written"
           />
           <p v-if="fieldProblem !== null" :id="`${ids}-problem`" :key="problemPresses" role="alert" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ fieldProblem }}</span>
           </p>
           <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">The limit is checked between plays, so an evaluation can pass it by what one play costs.</p>
@@ -366,7 +368,7 @@ defineExpose({ open, close })
           ref="cancelButton"
           type="button"
           :aria-disabled="inert ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="dismiss"
         >
           Cancel
@@ -374,7 +376,7 @@ defineExpose({ open, close })
         <button
           v-if="failure !== null && failure.again"
           type="button"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface"
+          :class="accentButtonClass"
           @click="readAgain"
         >
           Read it again
@@ -383,7 +385,7 @@ defineExpose({ open, close })
           v-if="!reading && estimate !== null && stage === 'ready'"
           type="submit"
           :aria-disabled="inert ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface"
+          :class="accentButtonClass"
         >
           {{ inert ? 'Starting…' : playButton(replay, estimate.plays ?? 0) }}
         </button>

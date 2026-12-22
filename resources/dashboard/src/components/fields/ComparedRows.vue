@@ -2,6 +2,10 @@
 import { nextTick, ref } from 'vue'
 import type { Compared, Kind } from '../../values/cases'
 import ComparedValue from './ComparedValue.vue'
+import { keyMaker, removedAt } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { invalidOnce } from './faults'
+import { rowButtonClass, rowButtonOffClass } from './style'
 
 /**
  * Values compared with, a row a value in its kind. Every row that holds a value is sent, an emptied text box as "";
@@ -27,19 +31,14 @@ interface Row {
   bad: boolean
 }
 
-let keys = 0
-const rows = ref<Row[]>(props.values.map((value) => ({ key: keys++, first: value, held: { value }, bad: false })))
+const nextKey = keyMaker()
+const rows = ref<Row[]>(props.values.map((value) => ({ key: nextKey(), first: value, held: { value }, bad: false })))
 
 let last = JSON.stringify(props.values)
-let reported = false
+const say = invalidOnce((invalid) => emit('invalid', invalid))
 
 function sent(): void {
-  const bad = rows.value.some((row) => row.bad)
-
-  if (bad !== reported) {
-    reported = bad
-    emit('invalid', bad)
-  }
+  say(rows.value.some((row) => row.bad))
 
   const values = rows.value.flatMap((row) => (row.held === null ? [] : [row.held.value]))
 
@@ -75,22 +74,19 @@ function add(): void {
   }
 
   const kind = props.fixed ?? props.kinds[0]!.value
-  const row: Row = { key: keys++, first: undefined, held: kind === 'null' ? { value: null } : null, bad: false }
+  const row: Row = { key: nextKey(), first: undefined, held: kind === 'null' ? { value: null } : null, bad: false }
 
   rows.value = [...rows.value, row]
   sent()
-  void nextTick(() => document.getElementById(`${boxId(row)}-value`)?.focus() ?? document.getElementById(`${boxId(row)}-kind`)?.focus())
+  void nextTick(() => (document.getElementById(`${boxId(row)}-value`) ?? document.getElementById(`${boxId(row)}-kind`))?.focus())
 }
 
 function remove(index: number): void {
-  rows.value = rows.value.filter((_, at) => at !== index)
+  rows.value = removedAt(rows.value, index)
   sent()
-  void nextTick(() => document.getElementById(`${props.id}-add-value`)?.focus())
+  focusAfter(`${props.id}-add-value`)
 }
 
-const button = 'h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4'
-const live = `${button} cursor-pointer bg-surface text-ink`
-const inert = `${button} cursor-not-allowed bg-badge text-muted`
 </script>
 
 <template>
@@ -109,10 +105,10 @@ const inert = `${button} cursor-not-allowed bg-badge text-muted`
           @none="none(row.key)"
         />
       </div>
-      <button type="button" :aria-label="`Remove value ${index + 1}`" :disabled="disabled" :class="disabled ? inert : live" class="mt-0.5" @click="remove(index)">Remove</button>
+      <button type="button" :aria-label="`Remove value ${index + 1}`" :disabled="disabled" :class="disabled ? rowButtonOffClass : rowButtonClass" class="mt-0.5" @click="remove(index)">Remove</button>
     </div>
     <div>
-      <button :id="`${id}-add-value`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? inert : live" @click="add">Add a value</button>
+      <button :id="`${id}-add-value`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? rowButtonOffClass : rowButtonClass" @click="add">Add a value</button>
     </div>
   </div>
 </template>

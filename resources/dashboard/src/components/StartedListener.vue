@@ -5,6 +5,7 @@ import type { FlowListener, KeptFiring } from '../types'
 import ModePill from './ModePill.vue'
 import StartedFirings from './StartedFirings.vue'
 import WarningLine from './WarningLine.vue'
+import { codeClass } from '../style'
 
 /** A record's or an event's trigger in the box that says how a flow is started: what it listens to, its mode and what it recorded. */
 const props = defineProps<{ listener: FlowListener; slug: string; may: boolean; queue: string | null; busy?: boolean; firings: KeptFiring[]; more: boolean; loading?: boolean }>()
@@ -53,7 +54,6 @@ watch(actions, async () => {
 
 defineExpose({ focus })
 
-const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
 const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink'
 </script>
 

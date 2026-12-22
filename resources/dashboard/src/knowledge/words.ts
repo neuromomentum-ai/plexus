@@ -21,7 +21,7 @@ export function stringValues(value: unknown): string[] {
 
 /** How many documents and how much of them: `3 documents, 12 KiB`. */
 export function holdsWords(documents: number, bytes: number): string {
-  return `${count(documents, 'document', 'documents')}, ${size(bytes)}`
+  return `${count(documents, 'document')}, ${size(bytes)}`
 }
 
 const line = (text: string, warn = false, link = false): OptionLine => ({ parts: [{ text, code: false }], warn, link, clamp: false })

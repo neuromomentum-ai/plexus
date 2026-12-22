@@ -1,15 +1,14 @@
-import type { CaseChange, CaseData, CaseGroup, CasesBox } from '../types'
-import { rate } from '../format'
+import { effortOf, heldPath, valueAt } from '../components/fields/values'
+import type { CaseChange, CaseData, CaseGroup, CasesBox, ModelEffort } from '../types'
+import { plural, rate } from '../format'
 import { byWords, whenWho } from '../fences/page'
+import { isObject, list } from '../plain'
 
 /** What the dashboard says of a flow's cases and of the changes of them, in words: the flow's box, the cases page and the history. */
 
 export { byWords, whenWho }
 
 type Rest = Record<string, unknown>
-
-const isObject = (value: unknown): value is Rest => typeof value === 'object' && value !== null && !Array.isArray(value)
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`
 
 export const NO_CASES = 'This flow has no cases, so it cannot be evaluated.'
 export const NO_READ = "Reading a flow's cases needs a permission you do not have."
@@ -44,24 +43,41 @@ function leftToChecks(notAsked: unknown): string[] {
   }
 
   return Object.entries(notAsked).flatMap(([key, values]) => {
-    const said = (Array.isArray(values) ? values : []).filter((value): value is string => typeof value === 'string').join(' or ')
+    const said = list(values).filter((value): value is string => typeof value === 'string').join(' or ')
 
     return said === '' ? [] : [key === 'ended_at' ? `outputs that end at ${said}` : `outputs whose ${key} is ${said}`]
   })
 }
 
-/** The judge as "The set" says it, without its instructions, which the page shows whole. */
-export function judgeLine(judge: Rest): string {
-  const asks = `Asks ${typeof judge.model === 'string' && judge.model !== '' ? judge.model : 'its model'} whether each answer meets the instructions below`
-  const clauses = leftToChecks(judge.not_asked)
-
-  if (clauses.length === 0) {
-    return `${asks}.`
+/** What the judge is shown as each turn, where `asked` is stored. */
+function shownLine(asked: unknown): string[] {
+  if (typeof asked !== 'string' || asked === '') {
+    return []
   }
 
-  const said = clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(', ')}, and ${clauses[clauses.length - 1]}`
+  const path = /^nodes\.([^.]+)\.(.+)$/.exec(asked)
 
-  return `${asks}; ${said} are left to the checks.`
+  return [path === null ? `It is shown what ${asked} gives.` : `It is shown what ${path[1]} gives as ${path[2]}.`]
+}
+
+/** The model's settings the judge stores, in the words of the model's block: max tokens, timeout, the effort, temperature. */
+function settingsLine(judge: Rest, efforts: readonly ModelEffort[]): string[] {
+  const effort = effortOf(judge, efforts)
+  const said = (label: string, value: unknown): string[] => (typeof value === 'number' || (typeof value === 'string' && value !== '') ? [`${label} ${value}`] : [])
+  const parts = [...said('max tokens', judge.max_tokens), ...said('timeout', judge.timeout), ...(effort === null ? [] : said('effort', valueAt(judge, heldPath(effort)))), ...said('temperature', judge.temperature)]
+
+  return parts.length === 0 ? [] : [`Its settings: ${parts.join(', ')}.`]
+}
+
+/** The judge as "The set" says it, without its instructions, which the page shows whole. */
+export function judgeLine(judge: Rest, efforts: readonly ModelEffort[] = []): string {
+  const asks = `Asks ${typeof judge.model === 'string' && judge.model !== '' ? judge.model : 'its model'} whether each answer meets the instructions below`
+  const clauses = leftToChecks(judge.not_asked)
+  const said = clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(', ')}, and ${clauses[clauses.length - 1]}`
+  const first = clauses.length === 0 ? `${asks}.` : `${asks}; ${said} are left to the checks.`
+  const provider = typeof judge.provider === 'string' && judge.provider !== '' ? [`Its provider is ${judge.provider}.`] : []
+
+  return [first, ...shownLine(judge.asked), ...provider, ...settingsLine(judge, efforts)].join(' ')
 }
 
 /** A hash as the pages show it: its first six characters and its last four; none for no hash. */
@@ -77,13 +93,13 @@ export function hashLine(version: number | null, current: boolean | null): strin
 }
 
 const turnText = (turn: unknown): string => (typeof turn === 'string' ? turn : isObject(turn) && typeof turn.text === 'string' ? turn.text : '')
-const turnsOf = (one: CaseData): unknown[] => (Array.isArray(one.turns) ? one.turns : [])
+const turnsOf = (one: CaseData): unknown[] => list(one.turns)
 const count = (list: unknown): number => (Array.isArray(list) ? list.length : 0)
 
 export const caseSaid = (one: CaseData): string => turnsOf(one).map(turnText).join(' · ')
 
 export const caseChecks = (one: CaseData): string =>
-  (Array.isArray(one.checks) ? one.checks : []).map((check) => (isObject(check) && typeof check.use === 'string' ? check.use : '')).join(', ')
+  list(one.checks).map((check) => (isObject(check) && typeof check.use === 'string' ? check.use : '')).join(', ')
 
 export const caseCounts = (one: CaseData): string => `${count(one.good)} / ${count(one.bad)}`
 

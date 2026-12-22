@@ -51,6 +51,20 @@ describe('G1', () => {
     expect(judgeLine({ instructions: 'i' })).toBe('Asks its model whether each answer meets the instructions below.')
   })
 
+  // Fails without: what the judge is shown, its provider and its settings are not said, so a set read as words hides them.
+  it('says what the judge is shown, its provider and its settings, each only where stored', () => {
+    const efforts = [{ model: 'm', provider: 'anthropic', path: ['thinking', 'effort'], values: ['low', 'high'] }]
+    const stored = { model: 'm', provider: 'anthropic', instructions: 'i', asked: 'nodes.draft.text', max_tokens: 400, timeout: 30, temperature: 0.2, options: { thinking: { effort: 'low' } } }
+
+    expect(judgeLine(stored, efforts)).toBe(
+      'Asks m whether each answer meets the instructions below. It is shown what draft gives as text. Its provider is anthropic. Its settings: max tokens 400, timeout 30, effort low, temperature 0.2.',
+    )
+    expect(judgeLine({ model: 'm', instructions: 'i', timeout: 30 })).toBe('Asks m whether each answer meets the instructions below. Its settings: timeout 30.')
+    expect(judgeLine({ model: 'm', instructions: 'i', asked: 'nodes.a.b.c', not_asked: { text: ['x'] } })).toBe(
+      'Asks m whether each answer meets the instructions below; outputs whose text is x are left to the checks. It is shown what a gives as b.c.',
+    )
+  })
+
   it('shortens a hash, and says which set the active version passed on', () => {
     const hash = '9f2c41aabbccddeeff00112233445566778899aabbccddeeff0011223344e07a'
 

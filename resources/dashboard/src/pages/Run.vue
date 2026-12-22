@@ -12,7 +12,7 @@ import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import WaitBox from '../components/WaitBox.vue'
 import WaitMark from '../components/WaitMark.vue'
-import { duration, elapsed, money, refusalWords, shortDate, statusWord, unendedWords, usd } from '../format'
+import { count, duration, elapsed, figure, money, refusalWords, shortDate, statusWord, unendedWords, usd } from '../format'
 import { bracketedCode, failureWords } from '../runs/failures'
 import { RUN_STATUS, unended } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
@@ -28,6 +28,7 @@ import { abandonedWords, atWorkWords, expiredWords, playingWords, pollMs, readsA
 import { keptWords, loadedWords } from '../skills/words'
 import { turnsWords } from '../turns'
 import type { RunAnswer, RunStep, RunWait, VersionDetail } from '../types'
+import { lineIconLowClass, subheadClass } from '../style'
 
 const props = defineProps<{ id: string }>()
 
@@ -329,7 +330,7 @@ const leftBy = (step: RunStep) => (step === last.value && step.type === 'output'
 const stepCost = (step: RunStep) => (step.cost_usd === null && !calls(step) ? '' : usd(step.cost_usd))
 
 const stepsTitle = computed(
-  () => `The route, ${steps.value.length.toLocaleString('en-US')} ${steps.value.length === 1 ? 'step' : 'steps'}${waiting.value || run.value?.status === RUN_STATUS.running ? ' so far' : ''}`,
+  () => `The route, ${count(steps.value.length, 'step')}${waiting.value || run.value?.status === RUN_STATUS.running ? ' so far' : ''}`,
 )
 
 const kind = (step: RunStep) =>
@@ -346,7 +347,6 @@ const tokens = (step: RunStep): [string, number][] => [
 
 const cell = 'px-2 py-[7px] max-sm:px-1.5'
 const firstCell = 'pl-[18px] max-sm:pl-3.5'
-const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 </script>
 
 <template>
@@ -398,20 +398,20 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
         :class="(run.waits ?? []).length > 0 ? 'gap-3.5 px-[18px] pb-[18px] pt-4 max-sm:gap-3 max-sm:px-3 max-sm:pb-3.5 max-sm:pt-3' : 'gap-2.5 px-[18px] py-4'"
       >
         <div class="flex flex-col gap-0.5">
-          <h2 :class="heading">Asked</h2>
+          <h2 :class="subheadClass">Asked</h2>
           <TurnInput :turn="askedTurn" empty="No text was asked." class="text-[15px] leading-[22px]" />
         </div>
 
         <div v-if="refused !== null" ref="refusedAlert" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5 text-fail-ink">
           <p class="m-0 flex items-start gap-1.5 font-semibold">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-[3px] flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconLowClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ refused.sentence }}</span>
           </p>
           <p v-if="refused.readAgain" class="m-0 ml-5">{{ WAIT.readAgain }}</p>
         </div>
 
         <div v-if="run.expired" class="flex flex-col gap-1.5">
-          <h2 :class="heading">Expired</h2>
+          <h2 :class="subheadClass">Expired</h2>
           <p class="m-0 max-w-[80ch] whitespace-pre-wrap break-words">{{ run.error ?? run.expired_error }}</p>
           <p class="m-0 text-muted">{{ expiredWords(run) }}</p>
         </div>
@@ -456,7 +456,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
         </template>
 
         <div v-else-if="run.status === RUN_STATUS.refused" class="flex flex-col gap-1.5">
-          <h2 :class="heading">
+          <h2 :class="subheadClass">
             Refused<template v-if="run.failure">: {{ failureWords(run.failure) }} (<span class="font-mono font-medium text-muted">{{ run.failure }}</span>)</template>
           </h2>
           <p v-if="reply.text !== null" class="m-0 max-w-[70ch] whitespace-pre-wrap break-words text-[15px] leading-[22px]">{{ reply.text }}</p>
@@ -466,7 +466,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 
         <div v-else class="flex flex-col gap-1.5">
           <div class="flex flex-col gap-0.5">
-            <h2 :class="heading">
+            <h2 :class="subheadClass">
               Answered<template v-if="run.ended_at"> at <span class="font-mono font-medium text-ink">{{ run.ended_at }}</span></template>
             </h2>
             <p v-if="holds(reply) && replyHeading(run.fixed, run.called_model)" class="m-0 text-[13px] text-muted">{{ replyHeading(run.fixed, run.called_model) }}</p>
@@ -478,7 +478,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
         </div>
 
         <section v-if="rounds.length > 0" aria-labelledby="rounds-heading" class="flex min-w-0 flex-col gap-1.5">
-          <h2 id="rounds-heading" :class="heading">{{ WAIT.earlier }}</h2>
+          <h2 id="rounds-heading" :class="subheadClass">{{ WAIT.earlier }}</h2>
           <ol class="m-0 flex list-none flex-col gap-2 p-0">
             <li v-for="(round, at) in rounds" :key="at" class="flex min-w-0 flex-col gap-0.5 border-t border-line pt-2 [overflow-wrap:anywhere]">
               <span>{{ round.said }}</span>
@@ -614,7 +614,7 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           <dl v-if="calls(selected)" class="m-0 grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-2">
             <div v-for="[label, number] in tokens(selected)" :key="label" class="flex flex-col rounded-lg bg-ground px-2.5 py-2">
               <dt class="text-[13px] text-muted">{{ label }}</dt>
-              <dd class="m-0 text-base font-semibold leading-6">{{ number.toLocaleString('en-US') }}</dd>
+              <dd class="m-0 text-base font-semibold leading-6">{{ figure(number) }}</dd>
             </div>
             <div class="flex flex-col rounded-lg bg-ground px-2.5 py-2 sm:hidden">
               <dt class="text-[13px] text-muted">Cost</dt>
@@ -642,12 +642,12 @@ const heading = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
           <p v-if="loadedWords(selected.loaded_skills) !== null" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ loadedWords(selected.loaded_skills) }}</p>
 
           <div class="flex flex-col gap-1">
-            <h3 :class="heading">What the node was given</h3>
+            <h3 :class="subheadClass">What the node was given</h3>
             <JsonBlock v-if="selected.input != null" :key="`${selected.sequence}-input`" :value="selected.input" />
             <p v-else class="m-0 text-muted">{{ selected === working ? 'Written when the step ends.' : 'Nothing recorded.' }}</p>
           </div>
           <div class="flex flex-col gap-1">
-            <h3 :class="heading">What it returned</h3>
+            <h3 :class="subheadClass">What it returned</h3>
             <JsonBlock v-if="selected.output != null" :key="`${selected.sequence}-output`" :value="selected.output" />
             <p v-else class="m-0 text-muted">{{ returnedWords(selected) }}</p>
           </div>

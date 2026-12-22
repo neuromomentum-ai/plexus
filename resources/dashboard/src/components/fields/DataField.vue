@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { lineIconClass } from '../../style'
+import { computed, ref } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { Field, TypedName } from '../../types'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, errorClass, labelClass, noteClass, wideButtonClass } from './style'
+import { borderOf, controlClass, errorClass, fieldSubheadClass, labelClass, noteClass, wideButtonClass } from './style'
 import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
 import ValueTextRead from './ValueTextRead.vue'
+import { keyMaker, removedAt } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { invalidOnce } from './faults'
+import { useStored } from './stored'
 
 /**
  * An output's named values, a row a value with its name and its text. Nothing is sent until a row is changed; a row
@@ -33,10 +38,13 @@ interface Row {
   text: string
 }
 
-let keys = 0
+const nextKey = keyMaker()
 const first = props.value === undefined ? [] : namedTexts(props.value)
-const rows = ref<Row[]>((first ?? []).map((row) => ({ key: keys++, ...row })))
-const stored = ref(first === null)
+const rows = ref<Row[]>((first ?? []).map((row) => ({ key: nextKey(), ...row })))
+const { stored, restart } = useStored(first === null, () => {
+  edit([])
+  focusAfter(`${props.id}-add`)
+})
 /** The values read only, read again from `value` whenever it changes. */
 const read = computed(() => namedTexts(props.value) ?? [])
 
@@ -47,17 +55,12 @@ const twice = (index: number): boolean => rows.value[index]!.name !== '' && rows
 /** The server's sentences of the row's name, as `data.{name} …`. */
 const lines = (row: Row): string[] => (row.name === '' ? [] : props.problems.filter((problem) => problem.startsWith(`${props.field.key}.${row.name} `)))
 
-let reported = false
+const say = invalidOnce((invalid) => emit('invalid', invalid))
 
 function edit(next: Row[]): void {
   rows.value = next
 
-  const bad = next.some((_, index) => twice(index))
-
-  if (bad !== reported) {
-    reported = bad
-    emit('invalid', bad)
-  }
+  say(next.some((_, index) => twice(index)))
 
   emit('update', namedMap(next.filter((_, index) => !twice(index))))
 }
@@ -65,27 +68,16 @@ function edit(next: Row[]): void {
 const change = (key: number, part: Partial<Row>): void => edit(rows.value.map((row) => (row.key === key ? { ...row, ...part } : row)))
 
 function remove(index: number): void {
-  edit(rows.value.filter((_, at) => at !== index))
+  edit(removedAt(rows.value, index))
   focusAfter(`${props.id}-add`)
 }
 
 /** A new row stands last, and is written once it has a name. */
 function add(): void {
-  const row = { key: keys++, name: '', text: '' }
+  const row = { key: nextKey(), name: '', text: '' }
 
   rows.value = [...rows.value, row]
   focusAfter(`${props.id}-${row.key}-name`)
-}
-
-/** The stored value rows cannot draw is emptied in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  edit([])
-  focusAfter(`${props.id}-add`)
-}
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
 }
 
 /** A row's value field, known by the row's name so the focus finds its row again when the form is drawn anew, and labelled by it. */
@@ -98,7 +90,6 @@ const valueField = (row: Row): Field => ({
 
 const labelId = `${props.id}-label`
 const helpId = `${props.id}-help`
-const small = 'text-[13px] font-semibold leading-[18px] text-muted'
 </script>
 
 <template>
@@ -121,7 +112,7 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
       </legend>
       <div class="flex min-w-0 flex-col gap-2">
         <div class="flex min-w-0 flex-col gap-1">
-          <label :for="`${id}-${row.key}-name`" :class="small">Name</label>
+          <label :for="`${id}-${row.key}-name`" :class="fieldSubheadClass">Name</label>
           <input
             :id="`${id}-${row.key}-name`"
             type="text"
@@ -137,7 +128,7 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
         </div>
         <div v-if="twice(index) || lines(row).length > 0" :id="`${id}-${row.key}-faults`" class="flex min-w-0 flex-col gap-1">
           <p v-for="line in [...(twice(index) ? [`Two values are named ${row.name}.`] : []), ...lines(row)]" :key="line" role="alert" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
           </p>
         </div>

@@ -1,4 +1,4 @@
-import { duration, shortDate } from '../format'
+import { duration, figure, plural, shortDate } from '../format'
 import { ApiError } from '../api'
 import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import { RUN_STATUS } from './names'
@@ -52,7 +52,7 @@ export const WAIT = {
   statusLine: (words: string) => `Status: ${words}`,
   clearStatus: 'Clear the status',
   closeNotice: 'Close this notice',
-  flowWaiting: (n: number) => `${n.toLocaleString('en-US')} waiting`,
+  flowWaiting: (n: number) => `${figure(n)} waiting`,
   chatHint: 'A flow with a chat trigger may hold no node that waits.',
   forbidden: 'You may not answer or stop this run.',
   gone: 'This wait is no longer here.',
@@ -231,12 +231,12 @@ export function listLine(wait: RunListWait): string {
 
 /** "late: should have gone on 7 minutes ago" ("1 minute" for one). */
 export function lateListWords(minutes: number): string {
-  return `late: should have gone on ${minutes} minute${minutes === 1 ? '' : 's'} ago`
+  return `late: should have gone on ${plural(minutes, 'minute')} ago`
 }
 
 /** The head's count for a screen reader: "2 runs wait for a person", "1 run waits for a person". */
 export function countLabel(n: number): string {
-  return n === 1 ? '1 run waits for a person' : `${n.toLocaleString('en-US')} runs wait for a person`
+  return n === 1 ? '1 run waits for a person' : `${figure(n)} runs wait for a person`
 }
 
 /**
@@ -251,7 +251,7 @@ export function noticeWords(waits: readonly [WaitListed, ...WaitListed[]]): { he
     const which = newest.flow?.name ?? `run ${newest.run_id}`
 
     return {
-      heading: `${waits.length.toLocaleString('en-US')} runs wait for an answer`,
+      heading: `${figure(waits.length)} runs wait for an answer`,
       asked: question === null ? `The newest is ${which}.` : `The newest is ${which}: ${question}`,
       under: 'Since you last looked',
       link: 'See what waits',

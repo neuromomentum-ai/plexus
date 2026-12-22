@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lineIconClass, secondaryButton36Class } from '../style'
 import { computed, ref } from 'vue'
 import PageState from '../components/PageState.vue'
 import ImportFlow from '../components/ImportFlow.vue'
@@ -8,7 +9,7 @@ import StateBadge from '../components/StateBadge.vue'
 import VersionHash from '../components/VersionHash.vue'
 import Unreadable from '../components/Unreadable.vue'
 import { activeWarning, lastEvaluated, verdict, type Verdict } from '../evaluation'
-import { budgetWords, count, date, unattendedWords } from '../format'
+import { budgetWords, count, date, figure, unattendedWords } from '../format'
 import { useResource } from '../resource'
 import { RUN_STATUS } from '../runs/names'
 import { WAIT } from '../runs/waits'
@@ -44,12 +45,12 @@ const canvasOf = (slug: string, number: number) => ({ name: 'canvas', params: { 
 
 const runsLine = (flow: ListedFlow) =>
   flow.runs.failed === 0
-    ? `${count(flow.runs.total, 'run', 'runs')}, none failed`
-    : `${count(flow.runs.total, 'run', 'runs')}, ${flow.runs.failed.toLocaleString('en-US')} failed`
+    ? `${count(flow.runs.total, 'run')}, none failed`
+    : `${count(flow.runs.total, 'run')}, ${figure(flow.runs.failed)} failed`
 
 const limits = (flow: ListedFlow) =>
   [
-    flow.time_limit === null ? null : `A run may take ${count(flow.time_limit, 'second', 'seconds')}.`,
+    flow.time_limit === null ? null : `A run may take ${count(flow.time_limit, 'second')}.`,
     budgetWords(flow.budget),
   ]
     .filter((sentence) => sentence !== null)
@@ -70,7 +71,7 @@ const bands: Record<Verdict['tone'], string> = {
     <div v-if="canEdit" class="flex flex-wrap items-center gap-2">
       <button
         type="button"
-        class="h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink"
+        :class="secondaryButton36Class"
         @click="importFlow?.open()"
       >
         Import a flow file
@@ -180,7 +181,7 @@ const bands: Record<Verdict['tone'], string> = {
                 <StateBadge :state="flow.latest_version.state" />
               </div>
               <p class="m-0 text-muted">
-                {{ count(flow.latest_version.nodes, 'node', 'nodes') }}, made on {{ date(flow.latest_version.created_at) }}.
+                {{ count(flow.latest_version.nodes, 'node') }}, made on {{ date(flow.latest_version.created_at) }}.
                 <template v-if="flow.latest_version.readable && flow.latest_version.calls_model">It calls a model.</template>
               </p>
               <Unreadable v-if="!flow.latest_version.readable" :problems="flow.latest_version.problems" />
@@ -194,7 +195,7 @@ const bands: Record<Verdict['tone'], string> = {
             </div>
             <template v-if="flow.unattended_unwell > 0">
               <p class="m-0 flex min-w-0 items-start gap-2 text-warn-ink [overflow-wrap:anywhere]">
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
                   <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
                 </svg>
                 <span class="min-w-0">{{ unattendedWords(flow.unattended_unwell, since) }}</span>

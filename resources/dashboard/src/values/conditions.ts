@@ -1,5 +1,6 @@
 /** A record's or an event's trigger's conditions as rows, read from and written to the `when` the trigger stores. */
 import type { Compared, Kind } from './cases'
+import { isObject } from '../plain'
 
 export type Is = 'equals' | 'not_equals' | 'in' | 'changed'
 /** A compared value's kind, with "Nothing" for the null a condition may compare with. */
@@ -19,8 +20,6 @@ export interface ConditionRow {
 
 /** The ways of comparing, in the order the choice offers them. */
 export const IS: readonly Is[] = ['equals', 'not_equals', 'in', 'changed']
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isValue = (value: unknown): value is Compared | null =>
   value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))

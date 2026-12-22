@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accentLinkClass, lineIconClass, secondaryButton34Class } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteKnowledge from '../components/DeleteKnowledge.vue'
 import PageState from '../components/PageState.vue'
@@ -99,7 +100,7 @@ async function reread(): Promise<void> {
     <RouterLink
       v-if="canEdit"
       :to="{ name: 'knowledge-new' }"
-      class="flex h-9 flex-none items-center rounded-lg border border-solid border-accent bg-accent px-3.5 font-semibold text-surface no-underline"
+      :class="accentLinkClass"
     >
       {{ WRITE.newBase }}
     </RouterLink>
@@ -121,13 +122,13 @@ async function reread(): Promise<void> {
               <template v-else>{{ base.name }}</template>
             </h2>
             <p v-if="base.documents === 0" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
                 <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
               </svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ NO_DOCUMENT }}</span>
             </p>
             <p v-if="!base.openable" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
                 <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
               </svg>
               <span class="min-w-0 [overflow-wrap:anywhere]">{{ RENAME.broken }}</span>
@@ -142,14 +143,14 @@ async function reread(): Promise<void> {
           <div v-else-if="mendable(base)" class="flex flex-none flex-wrap items-center gap-2">
             <button
               type="button"
-              class="h-[34px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+              :class="secondaryButton34Class"
               @click="renaming?.open({ id: base.id, name: base.name, stamp: base.stamp })"
             >
               {{ RENAME.rename }}<span class="sr-only"> {{ base.name }}</span>
             </button>
             <button
               type="button"
-              class="h-[34px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+              :class="secondaryButton34Class"
               @click="deleting?.open({ kind: 'base', name: base.name, documents: base.documents, versions: base.held.versions, stamp: base.latest, baseId: base.id, byId: true })"
             >
               {{ WRITE.delete }}<span class="sr-only"> {{ base.name }}</span>

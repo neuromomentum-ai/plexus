@@ -6,7 +6,7 @@ import { CONNECTING } from '../graph/editWords'
 import { alongRoute } from '../graph/order'
 import { CODED, CODED_HELP, goToWords, noNodeWords, originLine, portRows, portTargets, READS_UNCHECKED } from '../graph/panelWords'
 import { readings } from '../graph/reads'
-import { compare, drawable, typeWords } from '../graph/shape'
+import { drawable, typeWords } from '../graph/shape'
 import { basePageOf } from '../knowledge/library'
 import { READ_THE_BASE, storedKnowledgeLines } from '../knowledge/words'
 import { READ_THE_SKILL, storedSkillLines } from '../skills/words'
@@ -30,6 +30,8 @@ import NodeId from './NodeId.vue'
 import PortChoice from './PortChoice.vue'
 import StartedLine from './StartedLine.vue'
 import TakenFields from './TakenFields.vue'
+import { compare } from '../plain'
+import { subheadClass } from '../style'
 
 /**
  * `scrolls`: the panel scrolls on its own (a tab stop). `editing`: the settings are the default slot's form, the id
@@ -206,7 +208,6 @@ const ids = useId()
 
 defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.value?.focus() })
 
-const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
 </script>
 
 <template>
@@ -223,17 +224,17 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
       </template>
 
       <div v-if="started" role="group" :aria-labelledby="`${ids}-started`" class="flex flex-col gap-1">
-        <h3 :id="`${ids}-started`" :class="label">How the flow is started</h3>
+        <h3 :id="`${ids}-started`" :class="subheadClass">How the flow is started</h3>
         <StartedLine :line="started.line" :to="started.to" :may="startedMay" />
       </div>
 
       <div v-if="model !== null" class="flex flex-col gap-1">
-        <h3 :class="label">Model</h3>
+        <h3 :class="subheadClass">Model</h3>
         <p class="m-0 break-words font-mono text-[13px]">{{ model }}</p>
       </div>
 
       <div v-if="editing ? rows.length > 0 : lines.length > 0" class="flex flex-col gap-1">
-        <h3 :class="label">Ports</h3>
+        <h3 :class="subheadClass">Ports</h3>
         <ul v-if="editing" role="list" class="m-0 flex list-none flex-col gap-2.5 p-0">
           <li v-for="(row, i) in rows" :key="row.port" class="min-w-0">
             <PortChoice :port="row.port" :value="row.to" :targets="portTargets(order, row.to, triggers)" :described-by="`${ids}-choosing`" :name-id="`${ids}-port-${i}`" @change="chosen(row.port, $event)" />
@@ -269,7 +270,7 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
       </div>
 
       <div v-if="read.length > 0" role="group" :aria-labelledby="`${ids}-reads`" class="flex flex-col gap-1">
-        <h3 :id="`${ids}-reads`" :class="label">Reads from the run</h3>
+        <h3 :id="`${ids}-reads`" :class="subheadClass">Reads from the run</h3>
         <ul role="list" class="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px]">
           <li v-for="(row, i) in read" :key="row.path" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <!-- A space between the parts, which the row's layout does not draw, so the row reads as words when read as one text. -->
@@ -297,7 +298,7 @@ const label = 'm-0 text-[13px] font-semibold leading-[18px] text-muted'
       <slot v-if="editing" />
 
       <div v-else class="flex flex-col gap-1">
-        <h3 :class="label">Settings, as stored</h3>
+        <h3 :class="subheadClass">Settings, as stored</h3>
         <p v-if="notice" role="status" class="m-0 text-[13px] leading-[18px] text-muted">{{ notice }}</p>
         <TakenFields v-if="taken !== null" heading="Input" :lines="takenLines(taken)" />
         <p v-if="settings.length === 0 && taken === null" class="m-0 text-muted">No settings.</p>

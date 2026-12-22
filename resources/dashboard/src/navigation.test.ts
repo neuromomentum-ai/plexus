@@ -1,5 +1,6 @@
+import { nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
-import { flowPageTitle, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, scrollFor } from './navigation'
+import { controlIn, flowPageTitle, focusAfter, focusControlAfter, focusFirstInvalid, firstInvalid, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, pagesAround, pageTo, readAgainAfterStale, scrollFor } from './navigation'
 
 describe('leaveQuestion', () => {
   it("asks, with the version's number, when something is edited and the page is not going on by its own", () => {
@@ -227,5 +228,144 @@ describe('focusHeading', () => {
     await done
 
     expect(document.activeElement).toBe(other.querySelector('h1'))
+  })
+})
+
+describe('focusAfter', () => {
+  // Fails without: focusAfter does not exist, or focuses before the next tick draws the element.
+  it('focuses the element with the id once the next tick has drawn it', async () => {
+    document.body.innerHTML = '<div id="row"></div>'
+
+    focusAfter('later')
+    document.getElementById('row')!.insertAdjacentHTML('afterend', '<button id="later">b</button>')
+    await nextTick()
+
+    expect(document.activeElement).toBe(document.getElementById('later'))
+  })
+
+  // Fails without: an id nothing carries throws instead of leaving focus where it was.
+  it('leaves focus where it is when no element has the id', async () => {
+    document.body.innerHTML = '<button id="b">b</button>'
+    document.getElementById('b')!.focus()
+
+    focusAfter('missing')
+    await nextTick()
+
+    expect(document.activeElement).toBe(document.getElementById('b'))
+  })
+})
+
+describe('focusControlAfter', () => {
+  // Fails without: focus lands on the wrapping element, or nowhere, instead of its first control.
+  it('focuses the first control inside the element, or the element when it holds none', async () => {
+    document.body.innerHTML = '<div id="with" tabindex="-1"><span>x</span><input id="inner"></div><div id="bare" tabindex="-1"></div>'
+
+    focusControlAfter('with')
+    await nextTick()
+    expect(document.activeElement).toBe(document.getElementById('inner'))
+
+    focusControlAfter('bare')
+    await nextTick()
+    expect(document.activeElement).toBe(document.getElementById('bare'))
+  })
+})
+
+describe('controlIn', () => {
+  // Fails without: a control is searched for inside itself, or a place with no control gives null.
+  it('is the place when it is a control, else its first control, else the place', () => {
+    document.body.innerHTML = '<input id="own"><div id="box"><textarea id="area"></textarea></div><div id="none"></div>'
+
+    expect(controlIn(document.getElementById('own'))).toBe(document.getElementById('own'))
+    expect(controlIn(document.getElementById('box'))).toBe(document.getElementById('area'))
+    expect(controlIn(document.getElementById('none'))).toBe(document.getElementById('none'))
+    expect(controlIn(null)).toBeNull()
+  })
+})
+
+describe('focusFirstInvalid', () => {
+  // Fails without: a held save would leave focus where it was, or take it to the last faulty control or the fallback while one is faulty.
+  it('focuses the first faulty control inside the root, else the fallback', () => {
+    document.body.innerHTML = '<form id="root"><input id="fine"><input id="one" aria-invalid="true"><input id="two" aria-invalid="true"></form><button id="save">Save</button>'
+    const root = document.getElementById('root')
+    const save = document.getElementById('save')
+
+    expect(firstInvalid(root, save)).toBe(document.getElementById('one'))
+    focusFirstInvalid(root, save)
+    expect(document.activeElement).toBe(document.getElementById('one'))
+
+    document.getElementById('one')!.removeAttribute('aria-invalid')
+    document.getElementById('two')!.removeAttribute('aria-invalid')
+    focusFirstInvalid(root, save)
+    expect(document.activeElement).toBe(save)
+
+    expect(firstInvalid(null, save)).toBe(save)
+    expect(() => focusFirstInvalid(null, null)).not.toThrow()
+  })
+})
+
+describe('readAgainAfterStale', () => {
+  const after = (outcome: { alert: string }, read: boolean) => (read ? null : { alert: `${outcome.alert} again` })
+
+  // Fails without: a read that came through leaves the refusal on the page, or leaves focus where it was.
+  it('clears the refusal and focuses the heading when the read changed the data', async () => {
+    document.body.innerHTML = '<main><h1>Fences</h1></main>'
+    const data = ref<unknown>('old')
+    const outcome = ref<{ alert: string } | null>({ alert: 'Stale' })
+
+    await readAgainAfterStale(data, async () => { data.value = 'new' }, outcome, after)
+
+    expect(outcome.value).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('h1'))
+  })
+
+  // Fails without: a read that failed drops the refusal and its button, or moves focus away from them.
+  it('keeps the refusal as the words say and leaves focus where it is when the data did not change', async () => {
+    document.body.innerHTML = '<main><h1>Fences</h1></main><button id="b">b</button>'
+    document.getElementById('b')!.focus()
+    const data = ref<unknown>('old')
+    const outcome = ref<{ alert: string } | null>({ alert: 'Stale' })
+
+    await readAgainAfterStale(data, async () => undefined, outcome, after)
+
+    expect(outcome.value).toEqual({ alert: 'Stale again' })
+    expect(document.activeElement).toBe(document.getElementById('b'))
+  })
+
+  // Fails without: a page with no refusal on show throws on the missing outcome.
+  it('reads again and sets no outcome when there is none', async () => {
+    document.body.innerHTML = '<main><h1>Fences</h1></main>'
+    const outcome = ref<{ alert: string } | null>(null)
+
+    await readAgainAfterStale(ref<unknown>('old'), async () => undefined, outcome, after)
+
+    expect(outcome.value).toBeNull()
+  })
+})
+
+describe('pageTo', () => {
+  // Fails without: the first page carries a page number, or a later page loses the filters of the list.
+  it('names the page only after the first, and keeps the filters and the params', () => {
+    expect(pageTo('runs', undefined, 3, { thread: 't1' })).toEqual({ name: 'runs', query: { thread: 't1', page: '3' } })
+    expect(pageTo('runs', undefined, 1, { thread: 't1' })).toEqual({ name: 'runs', query: { thread: 't1' } })
+    expect(pageTo('cases', { slug: 'news' }, 2)).toEqual({ name: 'cases', params: { slug: 'news' }, query: { page: '2' } })
+  })
+})
+
+describe('pagesAround', () => {
+  // Fails without: previous points past the last page of a hand-written address, or a page that does not exist is offered.
+  it('offers the page before, never past the last one, and the page after, none at the ends', () => {
+    const data = ref<{ page: number; pages: number } | null>(null)
+    const { previous, next } = pagesAround(data, (page) => page)
+
+    expect([previous.value, next.value]).toEqual([null, null])
+
+    data.value = { page: 1, pages: 3 }
+    expect([previous.value, next.value]).toEqual([null, 2])
+
+    data.value = { page: 3, pages: 3 }
+    expect([previous.value, next.value]).toEqual([2, null])
+
+    data.value = { page: 9, pages: 3 }
+    expect([previous.value, next.value]).toEqual([3, null])
   })
 })

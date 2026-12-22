@@ -1,4 +1,5 @@
 import type { StepTurns } from './types'
+import { plural } from './format'
 
 /**
  * What a run's step says of the model turns its agent took. Nothing of a step that recorded none, and nothing of an
@@ -11,7 +12,7 @@ export function turnsWords(turns: StepTurns | null | undefined): { text: string;
   }
 
   if (turns.allowed === null) {
-    return { text: `Took ${turns.taken} model ${turns.taken === 1 ? 'turn' : 'turns'}.`, warn: false }
+    return { text: `Took ${plural(turns.taken, 'model turn')}.`, warn: false }
   }
 
   return turns.at_limit

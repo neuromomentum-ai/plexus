@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { lineIconClass } from '../style'
 import { computed, ref, useId } from 'vue'
-import { borderOf, controlClass, errorClass, labelClass } from './fields/style'
+import { borderedOffClass, borderedOnClass, borderOf, controlClass, errorClass, labelClass } from './fields/style'
 
 /**
  * A node's id, as a field with a button of its own: the id changes when the button is pressed (or Enter is), not at each
@@ -52,13 +53,13 @@ defineExpose({ focus: () => input.value?.focus() })
         :aria-disabled="same ? 'true' : undefined"
         :aria-describedby="same ? sameId : undefined"
         class="h-8 flex-none rounded-lg border border-solid px-3 font-medium"
-        :class="same ? 'cursor-not-allowed border-line-strong bg-badge text-muted' : 'cursor-pointer border-line-strong bg-surface text-ink'"
+        :class="same ? borderedOffClass : borderedOnClass"
       >
         Rename
       </button>
     </div>
     <p v-if="problem !== null" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ problem }}</span>
     </p>
     <p v-if="same" :id="sameId" :class="pressed ? 'm-0 min-w-0 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]' : 'sr-only'">The id is the same: type another to rename.</p>

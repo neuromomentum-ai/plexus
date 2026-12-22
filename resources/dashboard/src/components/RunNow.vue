@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { secondaryButtonClass } from '../style'
+import { inertBorderedClass, primaryOnClass } from './fields/style'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { failureOf, postKeyed } from '../api'
+import { focusFirstInvalid } from '../navigation'
 import { inputOf } from '../runInput'
 import { changedPaths, formFieldsOf, inputFrom, stateFrom, untouchedAsRead, type FormState } from '../runInputForm'
 import { alreadyAfter, creditedWords, introWords, newKey, notStarted, RUN_NOW, runOutcome, spentWords } from '../runNow'
@@ -181,7 +184,7 @@ async function submit(): Promise<void> {
     alertBox.value?.focus()
   } else {
     // A refused path the form does not draw is said below it: the focus goes into the form.
-    ;(dialog.value?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? form.value)?.focus()
+    focusFirstInvalid(dialog.value, form.value)
   }
 }
 
@@ -234,12 +237,12 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
           ref="cancelButton"
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="dismiss"
         >
           {{ earlier === null ? RUN_NOW.cancel : RUN_NOW.close }}
         </button>
-        <button v-if="read.refusal === null && !refusedPress && earlier === null" type="submit" :aria-disabled="busy || unknown ? 'true' : undefined" class="h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface aria-disabled:cursor-not-allowed aria-disabled:border-line-strong aria-disabled:bg-badge aria-disabled:text-muted">
+        <button v-if="read.refusal === null && !refusedPress && earlier === null" type="submit" :aria-disabled="busy || unknown ? 'true' : undefined" :class="['h-8 rounded-lg border border-solid px-3 font-semibold', primaryOnClass, inertBorderedClass]">
           {{ busy ? RUN_NOW.asking : RUN_NOW.button }}
         </button>
       </div>

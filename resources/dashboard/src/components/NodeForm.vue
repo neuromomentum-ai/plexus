@@ -52,7 +52,6 @@ import {
   fieldRows,
   givenAtOnce,
   givenOffer,
-  has,
   heldPath,
   keepIfSame,
   namedTexts,
@@ -66,6 +65,7 @@ import {
   withGivenKept,
   withOthers,
 } from './fields/values'
+import { has, isObject } from '../plain'
 
 /**
  * A node's settings as a form: the node's problems, one field for each of its type's settings (a guard's options under
@@ -402,7 +402,7 @@ const routing = computed((): string | null => {
   }
 
   const classes = config.value.classes
-  const names = typeof classes === 'object' && classes !== null && !Array.isArray(classes) ? Object.keys(classes) : []
+  const names = isObject(classes) ? Object.keys(classes) : []
 
   return names.length === 1 ? names[0]! : null
 })
@@ -474,7 +474,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
           <path d="M7 1.5l6 10.5H1z" />
           <path d="M7 5.5v3M7 10.2v.1" />
         </svg>
-        {{ count(problems.length, 'problem', 'problems') }}
+        {{ count(problems.length, 'problem') }}
       </h3>
       <ul role="list" class="m-0 flex list-none flex-col gap-1 p-0 text-[13px] leading-[18px] text-fail-ink">
         <li v-for="(problem, i) in problems" :key="i" class="min-w-0 [overflow-wrap:anywhere]">{{ problem }}</li>

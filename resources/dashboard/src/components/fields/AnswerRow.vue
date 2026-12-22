@@ -1,13 +1,14 @@
 <script lang="ts">
 import { newField, withRequired, type AnswerField } from './answer'
+import { keyMaker } from '../../plain'
 
 /** A field as the rows hold it: `key` keeps its box, and focus, while it moves; its fields are rows too. */
 export type Row = Omit<AnswerField, 'fields'> & { key: number; fields: Row[] }
 
-let keys = 0
+const nextKey = keyMaker()
 
 /** Fields as rows, each with a key no other row holds. */
-export const rowsOf = (fields: readonly AnswerField[]): Row[] => fields.map((field) => ({ ...field, key: keys++, fields: rowsOf(field.fields) }))
+export const rowsOf = (fields: readonly AnswerField[]): Row[] => fields.map((field) => ({ ...field, key: nextKey(), fields: rowsOf(field.fields) }))
 
 /** A field as it is added: a required text, unnamed. */
 export const newRow = (): Row => rowsOf([newField()])[0]!
@@ -22,12 +23,16 @@ export function withEdited(fields: Row[], index: number, next: Row): Row[] {
 </script>
 
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed, nextTick, ref } from 'vue'
 import { ANSWER, added, moved, typesAt, valueFault, withType, type FieldType } from './answer'
 import { FIELD_FAULTS } from './inputFields'
 import Note from './Note.vue'
 import { borderOf, controlClass, errorClass, labelClass, lineAreaClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueRows from './ValueRows.vue'
+import { removedAt } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { rowControlId } from './ids'
 
 /**
  * One field of an agent's answer, ids `{id}-{key}-{part}`, which edits its group's fields as rows of its own. It stands
@@ -48,11 +53,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ update: [field: Row]; move: [by: -1 | 1]; remove: [] }>()
 
-const controlId = (part: string, row: Row = props.field): string => `${props.id}-${row.key}-${part}`
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
-}
+const controlId = (part: string, row: Row = props.field): string => rowControlId(props.id, row.key, part)
 
 const named = (name: string): string => (name === '' ? 'this field' : name)
 // A button's name starts with its visible words, then says whose it is: a field inside a group by its path.
@@ -131,7 +132,7 @@ function moveField(index: number, by: -1 | 1): void {
 }
 
 function removeField(index: number): void {
-  setFields(props.field.fields.filter((_, at) => at !== index))
+  setFields(removedAt(props.field.fields, index))
   focusAfter(controlId('add'))
 }
 
@@ -172,7 +173,7 @@ function addField(): void {
         </div>
       </div>
       <p v-if="own.length > 0" :id="errorId" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
         <span class="min-w-0 [overflow-wrap:anywhere]">{{ own.join(' ') }}</span>
       </p>
 

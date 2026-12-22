@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { ApiError, post } from '../api'
+import { ApiError, isSessionEnded, messageOf, post } from '../api'
 import type { SavedVersion } from '../types'
 import { graphToSend, type Graph } from './edit'
 import type { Positions } from './shape'
@@ -72,12 +72,6 @@ export function takeAnnouncement(slug: string, number: string): number | null {
 }
 
 const isList =(value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string')
-
-function messageOf(body: unknown): string | null {
-  const message = (body as { message?: unknown } | null)?.message
-
-  return typeof message === 'string' && message !== '' ? message : null
-}
 
 /** The problems a 422 named, in the page's words, or null when it named none (the body has no list of problems). */
 function problemsOf(body: unknown): { problems: string[]; nodes: Map<string, string[]> } | null {
@@ -200,7 +194,7 @@ export function useVersionSave(options: { slug: () => string; from: () => number
       state.value = 'problems'
     } else if (failure.status === 403) {
       state.value = 'refused'
-    } else if (failure.status === 401 || failure.status === 419) {
+    } else if (isSessionEnded(failure.status)) {
       state.value = 'ended'
     } else if (failure.status === 409) {
       sentence.value = messageOf(failure.body)

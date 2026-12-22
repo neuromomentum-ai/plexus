@@ -126,7 +126,7 @@ test('a person refused a no without a note answers no with one, and the run wait
   await expect(box.getByRole('heading', { name: 'Publish this?' })).toBeVisible(PLAYED)
   await expect(box.getByRole('region', { name: 'What the person reads' })).toHaveText(/^Runs can now wait for a person\. .+ a note that says what should change\.$/)
   await expect(box.getByText('Round 1 of 4', { exact: true })).toBeVisible()
-  await expect(countOf(page)).toHaveText(String(before + 1))
+  await expect(countOf(page)).toHaveText(String(before + 1), PLAYED)
 
   await button(page, 'No').click()
   await expect(box.getByRole('alert')).toHaveText('A no needs a note that says what should change.')
@@ -137,13 +137,13 @@ test('a person refused a no without a note answers no with one, and the run wait
   await expect(box.getByText('Round 2 of 4', { exact: true })).toBeVisible(PLAYED)
   await expect(roundsOf(page)).toHaveText([/^Round 1 · Answered no by ada@example\.com, \d+ \w+ \d\d:\d\d\s*"Shorter\."$/])
   await expect(page.getByRole('region', { name: 'Steps of this run' }).getByRole('row').nth(3).getByRole('cell').nth(4)).toHaveText(/^waited /)
-  await expect(countOf(page)).toHaveText(String(before + 1))
+  await expect(countOf(page)).toHaveText(String(before + 1), PLAYED)
 
   await button(page, 'Yes').click()
   await expect(page.getByRole('heading', { name: 'Answered at published', exact: true })).toBeVisible(PLAYED)
   await expect(page.getByText('Done', { exact: true }).first()).toBeVisible()
   await expect(roundsOf(page)).toHaveText([/^Round 1 · Answered no /, /^Round 2 · Answered yes by ada@example\.com, /])
-  await expect(countOf(page)).toHaveText(before === 0 ? [] : [String(before)])
+  await expect(countOf(page)).toHaveText(before === 0 ? [] : [String(before)], PLAYED)
 })
 
 // Fails without: the box given with no control to one whom the demo refuses the ability.
@@ -455,7 +455,8 @@ test('a flow with no active version asks what the person answers', async ({ page
   await page.getByRole('button', { name: 'Add a check', exact: true }).click()
   const check = page.getByRole('group', { name: 'Check 1', exact: true })
   await check.getByRole('combobox', { name: 'Check', exact: true }).selectOption('contains_any')
-  await check.getByRole('textbox', { name: 'phrases', exact: true }).fill('["Published"]')
+  await check.getByRole('group', { name: 'Phrases', exact: true }).getByRole('button', { name: 'Add a phrase', exact: true }).click()
+  await check.getByRole('textbox', { name: 'Phrases, value 1', exact: true }).fill('Published')
   await page.getByRole('group', { name: 'Good example 1', exact: true }).getByRole('textbox', { name: 'Its text', exact: true }).fill('Published.')
   await page.getByRole('group', { name: 'Bad example 1', exact: true }).getByRole('textbox', { name: 'Its text', exact: true }).fill('Dropped.')
   await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()

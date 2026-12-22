@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { borderedOnClass, inertClass } from './fields/style'
 import { computed, onBeforeUnmount, ref, useId, watch, type CSSProperties } from 'vue'
 import { barName, type KeyWords } from '../graph/editWords'
 
@@ -291,8 +292,7 @@ const lineClass = computed(() =>
   wide.value ? 'min-h-[1lh] @5xl:flex-1 @5xl:basis-0 @5xl:text-right @5xl:leading-4' : 'min-h-[1lh] @3xl:flex-1 @3xl:basis-0 @3xl:text-right @3xl:leading-4',
 )
 
-const button =
-  'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink aria-disabled:cursor-not-allowed aria-disabled:bg-badge aria-disabled:text-muted'
+const button = `inline-flex h-8 items-center gap-1.5 rounded-lg border border-solid px-3 font-medium ${borderedOnClass} ${inertClass}`
 </script>
 
 <template>

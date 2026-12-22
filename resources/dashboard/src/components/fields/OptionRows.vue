@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { lineIconClass } from '../../style'
+import { computed, onMounted, ref, watch } from 'vue'
 import { sameConfig } from '../../graph/edit'
 import type { Field } from '../../types'
 import { useFaults } from './faults'
@@ -9,7 +10,10 @@ import { borderOf, controlClass, errorClass, groupHeadingClass, labelClass, note
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
 import ValueRows from './ValueRows.vue'
-import { changedLine, EMPTY_LIST, has, textsFrom } from './values'
+import { changedLine, EMPTY_LIST, textsFrom } from './values'
+import { has, keyMaker } from '../../plain'
+import { prettyJson } from '../../json'
+import { focusAfter } from '../../navigation'
 
 /**
  * The options of a guard or a check that no field describes, a row each, asked as one of four kinds, drawn again only from
@@ -28,14 +32,16 @@ const props = defineProps<{
   versionNumber?: number
   /** Sentences the holder was given for options, by an option's name: each is said under the row of that name. */
   refusals?: Record<string, string>
+  /** The id a row of an option stored by this name stands under, where a link must reach it. */
+  linkId?: (name: string) => string
 }>()
 const emit = defineEmits<{ update: [rows: OptionRow[]]; invalid: [invalid: boolean] }>()
 
 /** The value of the kind's choice for a stored value of none of the kinds: no kind can be it. */
 const STORED = '\u0000stored'
 
-let keys = 0
-const fresh = (rows: readonly OptionRow[]): OptionRow[] => rows.map((row) => ({ ...row, key: keys++ }))
+const nextKey = keyMaker()
+const fresh = (rows: readonly OptionRow[]): OptionRow[] => rows.map((row) => ({ ...row, key: nextKey() }))
 const held = ref<OptionRow[]>(fresh(props.rows))
 
 function sameWrites(a: readonly OptionRow[], b: readonly OptionRow[]): boolean {
@@ -95,7 +101,7 @@ function choose(row: OptionRow, chosen: string): void {
 }
 
 function add(): void {
-  const row: OptionRow = { key: keys++, name: '', kind: 'Text', value: undefined, added: true }
+  const row: OptionRow = { key: nextKey(), name: '', kind: 'Text', value: undefined, added: true }
 
   held.value = [...held.value, row]
   focusAfter(`${rowId(row)}-name`)
@@ -105,10 +111,6 @@ function remove(row: OptionRow): void {
   marked(row, false)
   change(held.value.filter((one) => one.key !== row.key))
   focusAfter(`${props.id}-add`)
-}
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
 }
 
 const said = computed(() => new Map(held.value.flatMap((row) => {
@@ -170,7 +172,6 @@ const refusalOf = (row: OptionRow): string | null => (row.added || props.refusal
 /** The ids that describe a row's value: its refusal and its changed line where it says them. */
 const describedOf = (row: OptionRow): string => [refusalOf(row) === null ? '' : `${rowId(row)}-refusal`, lineOf(row) === null ? '' : `${rowId(row)}-changed`].filter((part) => part !== '').join(' ')
 const typed = (event: Event): string => (event.target as HTMLInputElement).value
-const storedText = (value: unknown): string => JSON.stringify(value, null, 2) ?? 'null'
 
 const unsaid = computed(
   () =>
@@ -190,7 +191,7 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
     <template v-for="section in sections" :key="section.id">
       <div v-if="section.drawn" role="group" :aria-labelledby="section.id" class="flex min-w-0 flex-col gap-2">
         <span :id="section.id" :class="groupHeadingClass">{{ section.heading }}</span>
-        <div v-for="row in section.rows" :id="rowId(row)" :key="row.key" role="group" :aria-labelledby="nameOf(row)" class="@container flex min-w-0 flex-col gap-2 rounded-lg border border-solid border-line px-3 py-2.5">
+        <div v-for="row in section.rows" :id="row.added || row.name === '' || linkId === undefined ? rowId(row) : linkId(row.name)" :key="row.key" role="group" :aria-labelledby="nameOf(row)" class="@container flex min-w-0 flex-col gap-2 rounded-lg border border-solid border-line px-3 py-2.5">
           <div class="grid min-w-0 grid-cols-1 items-start gap-2 @min-[22rem]:grid-cols-2">
             <div class="flex min-w-0 flex-col gap-1">
               <template v-if="row.added">
@@ -207,7 +208,7 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
                   @input="change(withRow(row, { name: typed($event) }))"
                 />
                 <p v-if="said.has(`${row.key}/name`)" :id="`${nameOf(row)}-error`" :class="errorClass">
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                   <span class="min-w-0 [overflow-wrap:anywhere]">{{ said.get(`${row.key}/name`) }}</span>
                 </p>
               </template>
@@ -226,7 +227,7 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
           </div>
           <div v-if="row.kind === null" class="flex min-w-0 flex-col gap-1">
             <span :id="`${rowId(row)}-value-label`" :class="labelClass">Value</span>
-            <pre :aria-labelledby="`${rowId(row)}-value-label`" :aria-describedby="describedOf(row) || undefined" class="m-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5">{{ storedText(row.value) }}</pre>
+            <pre :aria-labelledby="`${rowId(row)}-value-label`" :aria-describedby="describedOf(row) || undefined" class="m-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5">{{ prettyJson(row.value) }}</pre>
           </div>
           <NumberField
             v-else-if="row.kind === 'Number'"
@@ -246,7 +247,7 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
           </div>
           <TextField v-else :field="valueField(row, 'Value')" :value="row.value" :id="`${rowId(row)}-value`" :described-by="describedOf(row)" :refused="refusalOf(row) !== null" @update="change(withRow(row, { value: $event }))" />
           <p v-if="refusalOf(row) !== null" :id="`${rowId(row)}-refusal`" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ refusalOf(row) }}</span>
           </p>
           <p v-if="lineOf(row) !== null" :id="`${rowId(row)}-changed`" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">

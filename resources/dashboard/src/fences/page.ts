@@ -2,6 +2,7 @@ import { date } from '../format'
 import type { Change, SpendPartial } from '../types'
 import { FENCE_WORDS } from './form'
 import { REASON_LABELS } from './words'
+import { same } from '../plain'
 
 /** What the pages of a flow's fences say: the box on the flow's page, the form and the changes of its settings. */
 export const FENCES = {
@@ -218,7 +219,7 @@ export function summarySentence(path: string, sentence: string): string {
 }
 
 export function edited(opened: unknown, now: unknown): boolean {
-  return JSON.stringify(opened) !== JSON.stringify(now)
+  return !same(opened, now)
 }
 
 // The flow's page says a save was made once, when it is opened by the save: carried here, as a skill's save is.

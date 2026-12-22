@@ -2,6 +2,7 @@
 import { computed, h, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { ApiError, failureOf, post, put } from '../api'
 import { useLeaving } from '../leaving'
+import { firstInvalid } from '../navigation'
 import { inputOf, notInBox, textOf } from '../runInput'
 import { alsoGivenParts, changedPaths, formFieldsOf, inputFrom, stateFrom, unshown, untouchedAsRead, type FormState } from '../runInputForm'
 import { cronFor, cronOf, nextWords, pickedOf, type Picked, type Repeats } from '../schedules/cron'
@@ -12,6 +13,9 @@ import InputForm from './InputForm.vue'
 import RunInput from './RunInput.vue'
 import { borderOf, errorClass, roomyControlClass, roomyLabelClass, roomyNoteClass } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
+import { ariaDescribedBy, ariaInvalid, pathId } from './fields/ids'
+import { newest } from '../plain'
+import { codeClass, lineIconClass } from '../style'
 
 /**
  * The form of a time: `open()` takes the time to edit or none, and `flows` when it asks first which flow it is for. The
@@ -45,7 +49,7 @@ const Problems = (given: { lines: string[]; id: string }) =>
         { id: given.id, class: 'flex flex-col gap-1' },
         given.lines.map((line) =>
           h('p', { class: errorClass }, [
-            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: 'mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]' }, [
+            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: lineIconClass }, [
               h('path', { d: 'M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1' }),
             ]),
             h('span', { class: 'min-w-0 [overflow-wrap:anywhere]' }, line),
@@ -227,7 +231,7 @@ const pickerProblems = computed(() => {
 // The check of what is typed: the answer of the asking that was sent last, for the expression and zone it was sent for.
 const checked = ref<{ cron: string; zone: string; result: ScheduleCheck | null } | null>(null)
 let timer: ReturnType<typeof setTimeout> | null = null
-let asking = 0
+const askings = newest()
 
 const answered = computed(() => {
   const read = checked.value
@@ -237,7 +241,7 @@ const answered = computed(() => {
 const checkProblems = computed(() => answered.value?.result?.problems ?? { cron: [], timezone: [] })
 
 function stopAsking(): void {
-  asking += 1
+  askings.drop()
 
   if (timer !== null) {
     clearTimeout(timer)
@@ -248,7 +252,7 @@ function stopAsking(): void {
 async function sendCheck(): Promise<void> {
   const cron = expression.value
   const where = zone.value
-  const mine = ++asking
+  const isLatest = askings.start()
 
   if (!shown.value || cron === null) {
     return
@@ -263,7 +267,7 @@ async function sendCheck(): Promise<void> {
   }
 
   // An older asking is dropped: a newer one was sent, or the dialog was closed.
-  if (mine !== asking || !shown.value) {
+  if (!isLatest() || !shown.value) {
     return
   }
 
@@ -333,12 +337,7 @@ const said = computed(() => {
   return { kind: 'ok' as const, words: read.result.words, next: read.result.next, cron: expression.value }
 })
 
-const idOf = (part: string): string => `${ids}-${part}`
-const described = (...parts: string[]): string | undefined => {
-  const kept = parts.filter((part) => part !== '')
-
-  return kept.length === 0 ? undefined : kept.join(' ')
-}
+const idOf = (part: string): string => pathId(ids, part)
 
 /** The sentences of the pickers' row and of the cron field, as the check and the pickers say them, then the save's. */
 const rowLines = computed(() => [...pickerProblems.value, ...(picked.value.repeats === 'cron' ? [] : [...checkProblems.value.cron, ...problems.value.cron])])
@@ -450,7 +449,7 @@ function focusFirst(): void {
     name: () => nameInput.value,
     cron: () => (picked.value.repeats === 'cron' ? cronInput.value : picked.value.repeats === 'month' ? dayInput.value : atInput.value),
     timezone: () => zoneSelect.value,
-    input: () => (fields.value === null ? runInput.value : (inputBox.value?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? inputForm.value)),
+    input: () => (fields.value === null ? runInput.value : firstInvalid(inputBox.value, inputForm.value)),
     on: () => switchInput.value,
   }
 
@@ -524,7 +523,6 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
 
 const fieldClass = [roomyControlClass, 'box-border']
 const helpClass = [roomyNoteClass, 'text-muted']
-const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
 const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid font-semibold'
 </script>
 
@@ -579,8 +577,8 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
-          :aria-describedby="described(idOf('name-help'), problems.name.length > 0 ? idOf('name-error') : '')"
-          :aria-invalid="problems.name.length > 0 ? 'true' : undefined"
+          :aria-describedby="ariaDescribedBy(idOf('name-help'), problems.name.length > 0 ? idOf('name-error') : '')"
+          :aria-invalid="ariaInvalid(problems.name)"
           :class="[fieldClass, borderOf(problems.name.length > 0), codeClass]"
           @input="typedIn('name')"
         />
@@ -594,7 +592,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           <select
             :id="idOf('repeats')"
             :value="picked.repeats"
-            :aria-describedby="described(rowLines.length > 0 ? idOf('row-error') : '')"
+            :aria-describedby="ariaDescribedBy(rowLines.length > 0 ? idOf('row-error') : '')"
             :class="[fieldClass, borderOf(false)]"
             @change="repeat(($event.target as HTMLSelectElement).value as Repeats)"
           >
@@ -611,14 +609,14 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
             ref="atInput"
             v-model="picked.at"
             type="time"
-            :aria-describedby="described(rowLines.length > 0 ? idOf('row-error') : '')"
-            :aria-invalid="rowLines.length > 0 ? 'true' : undefined"
+            :aria-describedby="ariaDescribedBy(rowLines.length > 0 ? idOf('row-error') : '')"
+            :aria-invalid="ariaInvalid(rowLines)"
             :class="[fieldClass, borderOf(rowLines.length > 0)]"
           />
         </div>
       </div>
 
-      <fieldset v-if="picked.repeats === 'week'" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" :aria-describedby="described(rowLines.length > 0 ? idOf('row-error') : '')">
+      <fieldset v-if="picked.repeats === 'week'" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" :aria-describedby="ariaDescribedBy(rowLines.length > 0 ? idOf('row-error') : '')">
         <legend :class="[roomyLabelClass, 'p-0']">{{ TIME.on }}</legend>
         <div class="flex flex-wrap gap-x-3.5 gap-y-1.5">
           <label v-for="(label, i) in TIME.days" :key="label" class="flex min-h-7 cursor-pointer items-center gap-1.5">
@@ -643,8 +641,8 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           min="1"
           max="31"
           step="1"
-          :aria-describedby="described(idOf('day-help'), rowLines.length > 0 ? idOf('row-error') : '')"
-          :aria-invalid="rowLines.length > 0 ? 'true' : undefined"
+          :aria-describedby="ariaDescribedBy(idOf('day-help'), rowLines.length > 0 ? idOf('row-error') : '')"
+          :aria-invalid="ariaInvalid(rowLines)"
           :class="[fieldClass, borderOf(rowLines.length > 0), 'max-w-28']"
         />
         <p :id="idOf('day-help')" :class="helpClass">{{ TIME.dayOfMonthHelp }}</p>
@@ -662,8 +660,8 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
-          :aria-describedby="described(idOf('cron-help'), cronLines.length > 0 ? idOf('cron-error') : '')"
-          :aria-invalid="cronLines.length > 0 ? 'true' : undefined"
+          :aria-describedby="ariaDescribedBy(idOf('cron-help'), cronLines.length > 0 ? idOf('cron-error') : '')"
+          :aria-invalid="ariaInvalid(cronLines)"
           :class="[fieldClass, borderOf(cronLines.length > 0), codeClass]"
           @input="typedIn('cron')"
         />
@@ -677,8 +675,8 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           :id="idOf('zone')"
           ref="zoneSelect"
           v-model="zone"
-          :aria-describedby="described(zoneLines.length > 0 ? idOf('zone-error') : '')"
-          :aria-invalid="zoneLines.length > 0 ? 'true' : undefined"
+          :aria-describedby="ariaDescribedBy(zoneLines.length > 0 ? idOf('zone-error') : '')"
+          :aria-invalid="ariaInvalid(zoneLines)"
           :class="[fieldClass, borderOf(zoneLines.length > 0)]"
           @change="typedIn('timezone')"
         >
@@ -734,8 +732,8 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
             v-model="on"
             type="checkbox"
             class="m-0 size-4 accent-ink"
-            :aria-describedby="described(problems.on.length > 0 ? idOf('on-error') : '')"
-            :aria-invalid="problems.on.length > 0 ? 'true' : undefined"
+            :aria-describedby="ariaDescribedBy(problems.on.length > 0 ? idOf('on-error') : '')"
+            :aria-invalid="ariaInvalid(problems.on)"
             @change="typedIn('on')"
           />
           <span>{{ TIME.switch }}</span>

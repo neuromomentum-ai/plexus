@@ -3,8 +3,9 @@ import { computed, nextTick, ref } from 'vue'
 import { ANSWER } from './answer'
 import { typeChoice, type InputField } from './inputFields'
 import Note from './Note.vue'
-import { borderOf, controlClass, rowButtonClass, rowButtonOffClass } from './style'
+import { borderOf, controlClass, fieldSubheadClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueRows from './ValueRows.vue'
+import { rowControlId } from './ids'
 
 /** A field as the rows hold it: `key` keeps its box, and focus, while it moves. */
 export type Row = Omit<InputField, 'fields'> & { key: number; fields: Row[] }
@@ -27,9 +28,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ name: [name: string]; type: [choice: string]; required: [required: boolean]; values: [values: string[]]; move: [by: -1 | 1]; remove: [] }>()
 
-const controlId = (part: string): string => `${props.id}-${props.row.key}-${part}`
+const controlId = (part: string): string => rowControlId(props.id, props.row.key, part)
 
-const small = 'text-[13px] font-semibold leading-[18px] text-muted'
 
 /** A text that is no list can be one of values; the box opens on a press or an edit, and stays while the panel is drawn. */
 const valued = computed(() => props.row.type === 'string' && !props.row.list)
@@ -53,7 +53,7 @@ function setValues(values: string[]): void {
     <div class="@container flex min-w-0 flex-col gap-2">
       <div class="grid grid-cols-1 gap-2 @min-[20rem]:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-1">
-          <label :for="controlId('name')" :class="small">Name</label>
+          <label :for="controlId('name')" :class="fieldSubheadClass">Name</label>
           <input
             :id="controlId('name')"
             type="text"
@@ -68,7 +68,7 @@ function setValues(values: string[]): void {
           />
         </div>
         <div class="flex min-w-0 flex-col gap-1">
-          <label :for="controlId('type')" :class="small">Type</label>
+          <label :for="controlId('type')" :class="fieldSubheadClass">Type</label>
           <select :id="controlId('type')" :aria-describedby="describedBy" :class="[controlClass, borderOf(false), 'cursor-pointer']" @change="emit('type', ($event.target as HTMLSelectElement).value)">
             <option v-for="choice in choices" :key="choice.value" :value="choice.value" :selected="choice.value === typeChoice(row)">{{ choice.label }}</option>
           </select>
@@ -88,13 +88,13 @@ function setValues(values: string[]): void {
       </label>
 
       <div v-if="valuesShown" class="flex min-w-0 flex-col gap-1">
-        <span :class="small">One of</span>
+        <span :class="fieldSubheadClass">One of</span>
         <ValueRows :id="controlId('values')" :values="row.values" label="One of" opened :most="50" @update="setValues" />
         <Note :id="controlId('values-note')" text="With none, any text." />
       </div>
 
       <div v-if="row.type === 'group'" class="flex min-w-0 flex-col gap-2">
-        <span :class="small">Its fields</span>
+        <span :class="fieldSubheadClass">Its fields</span>
         <slot />
       </div>
 

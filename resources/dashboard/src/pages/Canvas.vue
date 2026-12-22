@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
+import { secondaryButtonClass } from '../style'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import CanvasMenu from '../components/CanvasMenu.vue'
 import ChosenNodes from '../components/ChosenNodes.vue'
@@ -71,8 +72,8 @@ import { layoutWords, useLayoutSave } from '../graph/save'
 import { renamedWords } from '../graph/panelWords'
 import { readersOf } from '../graph/reads'
 import { announce, callsModel, savedWords, saveWords, takeAnnouncement, useVersionSave } from '../graph/saveVersion'
-import { CARD_BASE, CARD_PORT_ROW, CARD_WIDTH, cardSize, compare, drawable, type Positions } from '../graph/shape'
-import { labelClass, controlClass, borderOf, noteClass } from '../components/fields/style'
+import { CARD_BASE, CARD_PORT_ROW, CARD_WIDTH, cardSize, drawable, type Positions } from '../graph/shape'
+import { labelClass, controlClass, borderOf, noteClass, borderedOffClass, primaryOnClass } from '../components/fields/style'
 import { fieldsOfNode } from '../components/fields/values'
 import { NOTE } from '../limits'
 import { useResource, type ResourceState } from '../resource'
@@ -81,6 +82,7 @@ import { triggerOffLine, triggerOnLine } from '../versions/activate'
 import { takeDrafted } from '../versions/documents'
 import { fieldsOf, startingConfig } from '../registry'
 import type { Field, FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
+import { compare, has } from '../plain'
 
 const props = defineProps<{ slug: string; number: string }>()
 const router = useRouter()
@@ -631,7 +633,7 @@ function added(id: string): void {
 function drawnBoxes(): Map<string, { x: number; y: number; width: number; height: number }> {
   return new Map(
     drawable(shownGraph.value).nodes.flatMap((node) => {
-      const at = Object.hasOwn(positions.value, node.id) ? positions.value[node.id] : undefined
+      const at = has(positions.value, node.id) ? positions.value[node.id] : undefined
 
       return at === undefined ? [] : [[node.id, { x: at.x, y: at.y, ...cardSize(node) }] as const]
     }),
@@ -676,7 +678,7 @@ const renamed = ref<{ from: string; to: string; changed: number } | null>(null)
 function renameWords(from: string, to: string, changed: number): string {
   const answer = check.answer.value
 
-  return renamedWords(from, to, changed, answer !== null && Object.hasOwn(answer.cases_name, from) ? answer.cases_name[from]! : 0, answer?.cases_judge ?? null)
+  return renamedWords(from, to, changed, answer !== null && has(answer.cases_name, from) ? answer.cases_name[from]! : 0, answer?.cases_judge ?? null)
 }
 const renameSaid = computed(() => (renamed.value === null ? '' : renameWords(renamed.value.from, renamed.value.to, renamed.value.changed)))
 // The check answers after the rename: what it says of the cases is added to the line while the line still says the rename.
@@ -1366,7 +1368,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
       <button
         v-if="isEdited"
         type="button"
-        class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+        :class="secondaryButtonClass"
         @click="discard"
       >
         Discard edits
@@ -1383,7 +1385,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           :aria-disabled="reason !== null ? 'true' : undefined"
           :aria-describedby="reason !== null ? reasonId : undefined"
           class="h-8 rounded-lg border border-solid px-3 font-medium"
-          :class="reason === null ? 'cursor-pointer border-accent bg-accent text-surface' : 'cursor-not-allowed border-line-strong bg-badge text-muted'"
+          :class="reason === null ? primaryOnClass : borderedOffClass"
           @click="saveNow"
         >
           Save as version {{ nextN }}

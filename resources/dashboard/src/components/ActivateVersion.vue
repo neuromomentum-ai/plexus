@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { accentButtonClass, secondaryButtonClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
 import { activateQuestion, documentsParagraph, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
 import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { figure } from '../format'
 
 /**
  * The dialog that activates a version. `open()` takes the version, the flow's name and the number of the version that
@@ -108,7 +110,7 @@ defineExpose({ open })
              under it, a step quieter: text as written, its line breaks kept, never quoted. -->
         <ul
           tabindex="0"
-          :aria-label="`Plays overruled (${overrules.plays.length.toLocaleString('en-US')})`"
+          :aria-label="`Plays overruled (${figure(overrules.plays.length)})`"
           class="m-0 max-h-[12.5rem] min-w-0 list-disc overflow-y-auto pl-5 text-[13px]"
         >
           <li v-for="(play, index) in overrules.plays" :key="index" class="min-w-0 [overflow-wrap:anywhere]">
@@ -130,7 +132,7 @@ defineExpose({ open })
           ref="cancelButton"
           type="button"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink"
+          :class="secondaryButtonClass"
           @click="dismiss"
         >
           Cancel
@@ -138,7 +140,7 @@ defineExpose({ open })
         <button
           type="submit"
           :aria-disabled="busy ? 'true' : undefined"
-          class="h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface"
+          :class="accentButtonClass"
         >
           {{ busy ? 'Activating…' : `Activate version ${target.number}` }}
         </button>

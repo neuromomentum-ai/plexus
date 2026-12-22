@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { lineIconClass } from '../../style'
+import { computed, ref } from 'vue'
 import type { StartSource } from '../../startFields'
 import type { Field, TypedName } from '../../types'
 import { kindFor, kindOf, neverEqual, type Compared, type Kind } from '../../values/cases'
@@ -8,7 +9,12 @@ import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
 import { typeInSentence, typeName } from './inputFields'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, errorClass, labelClass, noteClass } from './style'
+import { borderOf, controlClass, errorClass, fieldSubheadClass, labelClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
+import { keyMaker, removedAt } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { invalidOnce } from './faults'
+import { rowControlId } from './ids'
+import { useStored } from './stored'
 
 /**
  * A record's or an event's trigger's conditions, a row a condition, all of which must hold. Nothing is sent until a
@@ -60,12 +66,15 @@ interface Row {
   fresh: boolean
 }
 
-let keys = 0
-const rowOf = (row: ConditionRow, fresh = false): Row => ({ key: keys++, row, drawn: fresh || row.none === true ? undefined : row.value, epoch: 0, bad: false, fresh: fresh || row.none === true })
+const nextKey = keyMaker()
+const rowOf = (row: ConditionRow, fresh = false): Row => ({ key: nextKey(), row, drawn: fresh || row.none === true ? undefined : row.value, epoch: 0, bad: false, fresh: fresh || row.none === true })
 
 const first = props.value === undefined ? [] : conditionsFrom(props.value)
 const rows = ref<Row[]>((first ?? []).map((row) => rowOf(row)))
-const stored = ref(first === null)
+const { stored, restart } = useStored(first === null, () => {
+  edit([])
+  focusAfter(`${props.id}-add`)
+})
 /** The conditions read only, read again from `value` whenever it changes, as nothing here edits them. */
 const read = computed(() => conditionsFrom(props.value) ?? [])
 
@@ -85,15 +94,10 @@ const isOf = (one: Row): Is[] => IS.filter((is) => offered.value.includes(is) ||
 
 const single = (is: Is): boolean => is === 'equals' || is === 'not_equals'
 
-let reported = false
+const say = invalidOnce((invalid) => emit('invalid', invalid))
 
 function report(): void {
-  const bad = rows.value.some((one) => one.bad)
-
-  if (bad !== reported) {
-    reported = bad
-    emit('invalid', bad)
-  }
+  say(rows.value.some((one) => one.bad))
 }
 
 function edit(next: Row[]): void {
@@ -162,7 +166,7 @@ function compared(one: Row, is: Is): void {
 }
 
 function remove(index: number): void {
-  edit(rows.value.filter((_, at) => at !== index))
+  edit(removedAt(rows.value, index))
   focusAfter(`${props.id}-add`)
 }
 
@@ -179,18 +183,7 @@ function add(): void {
   focusAfter(controlId(row, 'field'))
 }
 
-/** The stored value rows cannot draw is taken out in one edit, so one Undo brings it back. */
-function restart(): void {
-  stored.value = false
-  edit([])
-  focusAfter(`${props.id}-add`)
-}
-
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
-}
-
-const controlId = (one: Row, part: string): string => `${props.id}-${one.key}-${part}`
+const controlId = (one: Row, part: string): string => rowControlId(props.id, one.key, part)
 const nameOf = (one: Row): string => (one.row.field === '' ? 'this condition' : one.row.field)
 
 /** The fields a row's choice offers: those named, and a stored one they do not name in its place. */
@@ -233,10 +226,6 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
 const labelId = `${props.id}-label`
 const helpId = `${props.id}-help`
 
-const button = 'h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4'
-const live = `${button} cursor-pointer bg-surface text-ink`
-const inert = `${button} cursor-not-allowed bg-badge text-muted`
-const small = 'text-[13px] font-semibold leading-[18px] text-muted'
 </script>
 
 <template>
@@ -261,12 +250,12 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
       </legend>
       <div class="flex min-w-0 flex-col gap-2">
         <p v-for="line in conditionLines(index)" :key="line" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
         </p>
 
         <div class="flex min-w-0 flex-col gap-1">
-          <label :for="controlId(one, 'field')" :class="small">Field</label>
+          <label :for="controlId(one, 'field')" :class="fieldSubheadClass">Field</label>
           <select
             v-if="named.length > 0"
             :id="controlId(one, 'field')"
@@ -328,13 +317,13 @@ const small = 'text-[13px] font-semibold leading-[18px] text-muted'
         <p v-for="line in neverLines(one)" :key="line" :class="[noteClass, 'text-muted']">{{ line }}</p>
 
         <div>
-          <button type="button" :aria-label="`Remove ${nameOf(one)}`" :class="live" @click="remove(index)">Remove</button>
+          <button type="button" :aria-label="`Remove ${nameOf(one)}`" :class="rowButtonClass" @click="remove(index)">Remove</button>
         </div>
       </div>
     </fieldset>
 
     <div>
-      <button :id="`${id}-add`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? inert : live" @click="add">Add a condition</button>
+      <button :id="`${id}-add`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? rowButtonOffClass : rowButtonClass" @click="add">Add a condition</button>
     </div>
   </div>
 </template>

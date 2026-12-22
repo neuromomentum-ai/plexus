@@ -9,6 +9,7 @@ import type { Pasted } from './paste'
 import type { FormOf } from './readers'
 import type { Positions } from './shape'
 import { layoutToSave } from './shapeEdit'
+import { has } from '../plain'
 
 type Config = Record<string, unknown>
 
@@ -261,7 +262,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
         for (const id of found) {
           const was = edit.origin(id)
 
-          if (was !== null && Object.hasOwn(places.value, id)) {
+          if (was !== null && has(places.value, id)) {
             gone.set(was, places.value[id]!)
           }
         }
@@ -368,7 +369,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
 
     const copied = made.pairs.map(([from]) => from)
     const corner = copied.reduce<{ x: number; y: number } | null>((top, id) => {
-      const place = Object.hasOwn(places.value, id) ? places.value[id]! : null
+      const place = has(places.value, id) ? places.value[id]! : null
 
       return place === null ? top : { x: Math.min(top?.x ?? place.x, place.x), y: Math.min(top?.y ?? place.y, place.y) }
     }, null)
@@ -380,7 +381,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
       () => {
         const placed = Object.fromEntries(
           made.pairs.map(([from, to]) => {
-            const place = Object.hasOwn(places.value, from) ? places.value[from]! : null
+            const place = has(places.value, from) ? places.value[from]! : null
 
             return [to, corner === null || place === null ? { x: at.x, y: at.y } : { x: at.x + place.x - corner.x, y: at.y + place.y - corner.y }]
           }),
@@ -426,7 +427,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
       () => {
         const placed = Object.fromEntries(
           ids.map((id) => {
-            const offset = Object.hasOwn(made.places, id) ? made.places[id]! : { x: 0, y: 0 }
+            const offset = has(made.places, id) ? made.places[id]! : { x: 0, y: 0 }
 
             return [id, { x: at.x + offset.x, y: at.y + offset.y }]
           }),
@@ -506,7 +507,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     }
 
     const now = places.value
-    const ids = Object.keys(next).filter((id) => !Object.hasOwn(now, id) || now[id]!.x !== next[id]!.x || now[id]!.y !== next[id]!.y)
+    const ids = Object.keys(next).filter((id) => !has(now, id) || now[id]!.x !== next[id]!.x || now[id]!.y !== next[id]!.y)
 
     run(
       'move',

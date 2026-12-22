@@ -1,6 +1,9 @@
 import { VERSION_STATE } from '../evaluations/names'
 import type { ResourceState } from '../resource'
 import { toolDescription } from './words'
+import { isObject, sentence, sentences } from '../plain'
+import { isSessionEnded, messageOf, told } from '../api'
+import { figure } from '../format'
 
 /**
  * What the dashboard says while one who may edit writes the library: the skill's form, the question before a delete, and what
@@ -133,7 +136,7 @@ export function editNote(versions: readonly { number: number; state: string; flo
   const held =
     versions.length === 1
       ? 'Saving changes no version. 1 version holds it as it was, and keeps it.'
-      : `Saving changes no version. ${versions.length.toLocaleString('en-US')} versions hold it as it was, and keep it.`
+      : `Saving changes no version. ${figure(versions.length)} versions hold it as it was, and keep it.`
   const active = versions.filter((version) => version.state === VERSION_STATE.active).map((version) => `Version ${version.number} of ${version.flow.name} is live with it as it was.`)
 
   return [held, ...active, WRITE.reaches]
@@ -159,7 +162,7 @@ export function deleteQuestion(name: string, versions: number | null): { heading
         ? 'No version holds it.'
         : versions === 1
           ? '1 version holds it and keeps its copy.'
-          : `${versions.toLocaleString('en-US')} versions hold it and keep their copies.`
+          : `${figure(versions)} versions hold it and keep their copies.`
 
   return { heading: `Delete ${name}?`, held, after: WRITE.deleteAfter }
 }
@@ -264,15 +267,6 @@ export interface SaveOutcome {
 
 const noProblems = (): Record<SkillField, string[]> => ({ name: [], description: [], instructions: [], tools: [] })
 
-const sentence = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
-
-const messageOf = (body: unknown): string | null => (typeof body === 'object' && body !== null ? sentence((body as { message?: unknown }).message) : null)
-
-/** The server's own sentence, said only of the answers that carry one meant for the reader: a 404, a 409 and a 422. */
-const told = (status: number, body: unknown): string | null => ([404, 409, 422].includes(status) ? messageOf(body) : null)
-
-const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
-
 /**
  * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields,
  * those of no field (`saved_at`) in the alert, and with `edit` the name's too, as the form has no name field then. A
@@ -291,7 +285,7 @@ export function saveOutcome(status: number, body: unknown, edit = false): SaveOu
     const problems = (body as { problems?: unknown } | null)?.problems
     const others: string[] = []
 
-    if (typeof problems === 'object' && problems !== null && !Array.isArray(problems)) {
+    if (isObject(problems)) {
       for (const [key, value] of Object.entries(problems)) {
         if ((FIELDS as readonly string[]).includes(key) && !(edit && key === 'name')) {
           fields[key as SkillField] = sentences(value)
@@ -310,7 +304,7 @@ export function saveOutcome(status: number, body: unknown, edit = false): SaveOu
     return { go: null, fields, alert: WRITE.notAllowed }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { go: null, fields, alert: 'Your session has ended: reload the page to save the skill.' }
   }
 
@@ -347,7 +341,7 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
     return { deleted: false, alert: WRITE.notAllowed }
   }
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return { deleted: false, alert: 'Your session has ended: reload the page to delete the skill.' }
   }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { Field } from '../../types'
 import AlsoStored from './AlsoStored.vue'
 import { ANSWER, added, faults, listed, moved, reasonSentence, schemaOf, stored, without, type Answer, type StoredKey } from './answer'
@@ -8,6 +8,9 @@ import PasteSchema from './PasteSchema.vue'
 import StoredOnly from './StoredOnly.vue'
 import { labelClass, noteClass, rowButtonClass } from './style'
 import { jsonRereads, type StoredEntry } from './values'
+import { removedAt } from '../../plain'
+import { focusAfter } from '../../navigation'
+import { invalidOnce } from './faults'
 
 /**
  * An agent's structured answer as rows of fields three levels deep, the keys they do not draw listed under them. It sends
@@ -38,14 +41,7 @@ let last: { value: unknown } | null = null
 let seen: { value: unknown } = { value: props.value }
 
 const said = computed(() => faults(rows.value))
-let reported = false
-
-function report(invalid: boolean): void {
-  if (invalid !== reported) {
-    reported = invalid
-    emit('invalid', invalid)
-  }
-}
+const report = invalidOnce((invalid) => emit('invalid', invalid))
 
 /** Another value than the one this field sent (an undone edit) is drawn again, as rows or as stored. */
 watch(
@@ -85,10 +81,6 @@ function edit(next: Row[], kept: Record<string, unknown> = also.value): void {
   emit('update', value)
 }
 
-function focusAfter(id: string): void {
-  void nextTick(() => document.getElementById(id)?.focus())
-}
-
 function add(): void {
   const row = newRow()
 
@@ -105,7 +97,7 @@ function move(index: number, by: -1 | 1): void {
 }
 
 function remove(index: number): void {
-  edit(rows.value.filter((_, at) => at !== index))
+  edit(removedAt(rows.value, index))
   focusAfter(`${props.id}-add`)
 }
 

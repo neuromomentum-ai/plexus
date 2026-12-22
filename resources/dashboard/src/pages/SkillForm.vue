@@ -32,6 +32,8 @@ import {
   type SkillField,
 } from '../skills/write'
 import type { Registry, SkillAnswer, SkillsAnswer } from '../types'
+import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
+import { accentButton40Class, formLabelClass, helpClass, lineIconClass, secondaryButton40Class, tallInputClass } from '../style'
 
 /**
  * The form of a skill of the library: a new one at `/skills/new`, an edit at `/skills/:name/edit`. Every field is
@@ -124,14 +126,14 @@ const lineDescribed = computed(() => [described('description'), breaks.value ===
 const note = computed(() => (editing.value ? editNote(skill.value?.versions ?? []) : [WRITE.newNote]))
 const whose = computed(() => whoseName(answer.value?.actor))
 
-const idOf = (field: SkillField, part: 'help' | 'error') => `${ids}-${field}-${part}`
+const idOf = (field: SkillField, part: 'help' | 'error') => pathId(ids, `${field}-${part}`)
 const described = (field: SkillField, help = true) =>
-  [help ? idOf(field, 'help') : '', problems.value[field].length > 0 ? idOf(field, 'error') : ''].filter((part) => part !== '').join(' ') || undefined
+  ariaDescribedBy(help ? idOf(field, 'help') : null, problems.value[field].length > 0 ? idOf(field, 'error') : null)
 /** The tools a problem of the tools names: their boxes are invalid, drawn with the failing outline. */
 const refused = computed(() => new Set(refusedTools(problems.value.tools)))
 /** Each box is described by what its tool does, and by the tools' problem while there is one. */
-const boxDescribed = (at: number) => [`${ids}-tool-${at}-text`, problems.value.tools.length > 0 ? idOf('tools', 'error') : ''].filter((part) => part !== '').join(' ')
-const invalid = (field: SkillField) => (problems.value[field].length > 0 ? 'true' : undefined)
+const boxDescribed = (at: number) => ariaDescribedBy(`${ids}-tool-${at}-text`, problems.value.tools.length > 0 ? idOf('tools', 'error') : null)
+const invalid = (field: SkillField) => ariaInvalid(problems.value[field])
 
 const nameInput = ref<HTMLInputElement | null>(null)
 const lineInput = ref<HTMLInputElement | null>(null)
@@ -257,9 +259,6 @@ function cancel(): void {
 
 useLeaving(() => leaveSkillQuestion({ edited: isEdited(opened.value, draft.value), own }))
 
-const labelClass = 'font-semibold'
-const helpClass = 'm-0 min-w-0 text-muted [overflow-wrap:anywhere]'
-const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-solid bg-surface px-3 text-ink'
 </script>
 
 <template>
@@ -283,12 +282,12 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
       <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit()">
         <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
           <div v-if="editing" class="flex min-w-0 flex-col gap-1">
-            <span :class="labelClass">{{ WRITE.nameLabel }}</span>
+            <span :class="formLabelClass">{{ WRITE.nameLabel }}</span>
             <span class="min-w-0 font-mono [overflow-wrap:anywhere]">{{ name }}</span>
             <p :class="helpClass">{{ WRITE.nameFixed }}</p>
           </div>
           <div v-else class="flex min-w-0 flex-col gap-1.5">
-            <label :for="`${ids}-name`" :class="labelClass">{{ WRITE.nameLabel }}</label>
+            <label :for="`${ids}-name`" :class="formLabelClass">{{ WRITE.nameLabel }}</label>
             <input
               :id="`${ids}-name`"
               ref="nameInput"
@@ -300,20 +299,20 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
               autocapitalize="off"
               :aria-describedby="described('name')"
               :aria-invalid="invalid('name')"
-              :class="[inputClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
+              :class="[tallInputClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
               @input="typed('name')"
             />
             <p :id="idOf('name', 'help')" :class="helpClass">{{ WRITE.nameHelp }}</p>
             <div v-if="problems.name.length > 0" :id="idOf('name', 'error')" class="flex flex-col gap-1">
               <p v-for="(line, at) in problems.name" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
               </p>
             </div>
           </div>
 
           <div class="flex min-w-0 flex-col gap-1.5">
-            <label :for="`${ids}-description`" :class="labelClass">{{ WRITE.descriptionLabel }}</label>
+            <label :for="`${ids}-description`" :class="formLabelClass">{{ WRITE.descriptionLabel }}</label>
             <input
               :id="`${ids}-description`"
               ref="lineInput"
@@ -323,7 +322,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
               autocomplete="off"
               :aria-describedby="lineDescribed"
               :aria-invalid="invalid('description')"
-              :class="[inputClass, borderOf(problems.description.length > 0)]"
+              :class="[tallInputClass, borderOf(problems.description.length > 0)]"
               @input="typed('description')"
             />
             <!-- The count follows the text; past 1024 it is said in the failing ink, its number saying it too. -->
@@ -336,7 +335,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
             </p>
             <div v-if="problems.description.length > 0" :id="idOf('description', 'error')" class="flex flex-col gap-1">
               <p v-for="(line, at) in problems.description" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
               </p>
             </div>
@@ -344,7 +343,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
 
           <div class="flex min-w-0 flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <label :for="`${ids}-instructions`" :class="[labelClass, 'flex-[1_1_200px]']">{{ WRITE.instructionsLabel }}</label>
+              <label :for="`${ids}-instructions`" :class="[formLabelClass, 'flex-[1_1_200px]']">{{ WRITE.instructionsLabel }}</label>
               <!-- Named by its visible words first, then by the field: "Open wide, Instructions". -->
               <button
                 type="button"
@@ -370,7 +369,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
             <p :id="idOf('instructions', 'help')" :class="helpClass">{{ WRITE.instructionsHelp }}</p>
             <div v-if="problems.instructions.length > 0" :id="idOf('instructions', 'error')" class="flex flex-col gap-1">
               <p v-for="(line, at) in problems.instructions" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
               </p>
             </div>
@@ -412,7 +411,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
             <p :id="idOf('tools', 'help')" :class="helpClass">{{ choices.length === 0 ? WRITE.noTool : WRITE.toolsHelp }}</p>
             <div v-if="problems.tools.length > 0" :id="idOf('tools', 'error')" class="flex flex-col gap-1">
               <p v-for="(line, at) in problems.tools" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
                 <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
               </p>
             </div>
@@ -429,7 +428,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
         </div>
 
         <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 items-start gap-1.5 text-fail-ink">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
           <span class="min-w-0 [overflow-wrap:anywhere]">{{ alert }}</span>
         </div>
 
@@ -442,7 +441,7 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
           <button
             type="button"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-10 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink"
+            :class="secondaryButton40Class"
             @click="overwrite"
           >
             {{ overwriting ? WRITE.saving : WRITE.saveOver }}
@@ -453,11 +452,11 @@ const inputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-soli
           <button
             type="submit"
             :aria-disabled="busy ? 'true' : undefined"
-            class="h-10 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-4 font-semibold text-surface"
+            :class="accentButton40Class"
           >
             {{ busy && !overwriting ? WRITE.saving : WRITE.save }}
           </button>
-          <button type="button" class="h-10 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink" @click="cancel">
+          <button type="button" :class="secondaryButton40Class" @click="cancel">
             {{ WRITE.cancel }}
           </button>
           <p class="m-0 min-w-0 flex-[1_1_240px] text-muted [overflow-wrap:anywhere]">{{ whose }}</p>

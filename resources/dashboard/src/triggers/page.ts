@@ -1,5 +1,5 @@
 import type { AskWords } from '../components/AskFirst.vue'
-import { count, date } from '../format'
+import { count, date, figure } from '../format'
 import { askWords, atMost, buttons, pendingWords, windowWords } from '../listener'
 import { labelsOf } from '../schedules/page'
 import type { FlowListener, TriggersFlow, TriggersRead } from '../types'
@@ -22,8 +22,6 @@ export const TRIGGERS = {
   open: 'Open the flow',
 } as const
 
-const number = (n: number): string => n.toLocaleString('en-US')
-
 const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
 
 /** The flows as this page calls them: one that shares its name with another has its slug beside it. */
@@ -37,7 +35,7 @@ export function toldApart(flows: TriggersFlow[]): TriggersFlow[] {
 export function listensWords(listener: FlowListener): { kind: 'Record' | 'Event'; source: string; events: string; line: string | null } {
   const conditions = (listener.when ?? []).length
   const window = windowWords(listener)
-  const parts = [conditions > 0 ? count(conditions, 'condition', 'conditions') : null, window === null ? null : `one run for ${window}`].filter((part) => part !== null)
+  const parts = [conditions > 0 ? count(conditions, 'condition') : null, window === null ? null : `one run for ${window}`].filter((part) => part !== null)
 
   return {
     kind: listener.kind === 'record' ? 'Record' : 'Event',
@@ -73,16 +71,16 @@ export function underWords(listener: FlowListener): { before: string; strong: st
     return { before: '', strong: null, words: 'Nothing yet that it would have started', since: since === '' ? null : `since ${since}` }
   }
 
-  return { before: capital(atMost(listener)), strong: count(watched, 'run', 'runs'), words: ' would have started', since: since === '' ? null : `since ${since}` }
+  return { before: capital(atMost(listener)), strong: count(watched, 'run'), words: ' would have started', since: since === '' ? null : `since ${since}` }
 }
 
 /** The runs of the last 24 hours; null where there are none of either, which the page writes as a muted `None`. */
 export function dayWords(day: TriggersFlow['day']): string | null {
   if (day.refused === 0) {
-    return day.started === 0 ? null : `${number(day.started)} started`
+    return day.started === 0 ? null : `${figure(day.started)} started`
   }
 
-  return `${day.started === 0 ? 'None' : number(day.started)} started, ${number(day.refused)} refused`
+  return `${day.started === 0 ? 'None' : figure(day.started)} started, ${figure(day.refused)} refused`
 }
 
 const ACTION_LABELS = (name: string): Record<Mode, string> => ({ on: `Turn on the trigger of ${name}`, off: `Turn off the trigger of ${name}`, trial: `Have the trigger of ${name} watch only` })
@@ -119,9 +117,9 @@ export function countsWords(flows: TriggersFlow[]): string {
   const parts = ([['on', 'on'], ['trial', 'watching only'], ['off', 'off']] as const)
     .map(([mode, words]) => [flows.filter((flow) => flow.listener.mode === mode).length, words] as const)
     .filter(([n]) => n > 0)
-    .map(([n, words]) => `${number(n)} ${words}`)
+    .map(([n, words]) => `${figure(n)} ${words}`)
 
-  return `${count(flows.length, 'trigger', 'triggers')}: ${parts.join(', ')}.`
+  return `${count(flows.length, 'trigger')}: ${parts.join(', ')}.`
 }
 
 export const NOTE =

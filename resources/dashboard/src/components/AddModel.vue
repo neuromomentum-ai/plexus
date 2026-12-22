@@ -21,6 +21,8 @@ import {
 import type { CatalogEntry, ProviderStatus } from '../types'
 import { borderOf, errorClass, shortClass } from './fields/style'
 import { DIALOG_CLASS, useModal } from './modal'
+import { ariaInvalid } from './fields/ids'
+import { accentButton38Class, formLabelClass, lineIconClass } from '../style'
 
 /**
  * The dialog of a model of the catalog: "Add a model", or a model's fields to change, whether it is turned off and its
@@ -142,7 +144,6 @@ const temperatureBox = (): HTMLElement | null => document.getElementById(`${ids}
 
 defineExpose({ open })
 
-const labelClass = 'font-semibold'
 const inputOf = (width: string): string => `box-border h-9 ${width} min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink`
 const inputClass = inputOf('w-full')
 const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
@@ -164,7 +165,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
       </div>
 
       <div v-if="editing === null" class="flex min-w-0 flex-col gap-1">
-        <label :for="`${ids}-model`" :class="labelClass">{{ SETTINGS.modelId }}</label>
+        <label :for="`${ids}-model`" :class="formLabelClass">{{ SETTINGS.modelId }}</label>
         <input
           :id="`${ids}-model`"
           v-model="form.model"
@@ -179,7 +180,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
       </div>
 
       <div class="flex min-w-0 flex-col gap-1">
-        <label :for="`${ids}-provider`" :class="labelClass">Provider</label>
+        <label :for="`${ids}-provider`" :class="formLabelClass">Provider</label>
         <select
           v-if="providers.length > 0"
           :id="`${ids}-provider`"
@@ -225,14 +226,14 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
       </fieldset>
 
       <div v-if="temperatureDrawn" class="flex min-w-0 flex-col gap-1">
-        <label :for="`${ids}-temperature`" :class="labelClass">{{ SETTINGS.highestTemperature }}</label>
+        <label :for="`${ids}-temperature`" :class="formLabelClass">{{ SETTINGS.highestTemperature }}</label>
         <input
           :id="`${ids}-temperature`"
           v-model="form.temperature"
           type="text"
           inputmode="decimal"
           autocomplete="off"
-          :aria-invalid="temperatureFaults.length > 0 ? 'true' : undefined"
+          :aria-invalid="ariaInvalid(temperatureFaults)"
           :aria-describedby="`${ids}-temperature-help`"
           :class="[inputOf(shortClass), borderOf(temperatureFaults.length > 0)]"
           @input="typed('temperature')"
@@ -241,7 +242,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
         <!-- The help said as the fault of a text that is no number from 0 to 2, or the server's refusal in its place. -->
         <div v-else :id="`${ids}-temperature-help`" class="flex min-w-0 flex-col gap-1">
           <p v-for="(line, at) in temperatureFaults" :key="at" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
             <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
           </p>
         </div>
@@ -274,7 +275,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
         >
           {{ SETTINGS.cancel }}
         </button>
-        <button type="submit" :aria-disabled="busy ? 'true' : undefined" class="h-[38px] cursor-pointer rounded-lg border border-solid border-accent bg-accent px-4 font-semibold text-surface">
+        <button type="submit" :aria-disabled="busy ? 'true' : undefined" :class="accentButton38Class">
           {{ editing === null ? SETTINGS.addTheModel : SETTINGS.saveTheModel }}
         </button>
       </div>

@@ -2,11 +2,12 @@
 import { computed, ref } from 'vue'
 import { count } from '../format'
 import { alongRoute } from '../graph/order'
-import { compare, drawable, modelOf, typeWords } from '../graph/shape'
+import { drawable, modelOf, typeWords } from '../graph/shape'
 import type { RouteLocationRaw } from 'vue-router'
 import type { CanvasLine } from '../trigger'
 import type { GraphEdge, GraphNode } from '../types'
 import StartedLine from './StartedLine.vue'
+import { compare } from '../plain'
 
 /**
  * `started`: how the flow is started, by node id, said under the entry of each node it names. `menus`: each row has a ⋯
@@ -91,7 +92,7 @@ const lines = computed(() => {
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" class="mr-1 inline-block align-[-1px] fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
               <path d="M7 1.5L13 12.5H1Z" />
               <path d="M7 5.5v3.2M7 10.6v.1" />
-            </svg>{{ count((node.problems ?? []).length, 'problem', 'problems') }}
+            </svg>{{ count((node.problems ?? []).length, 'problem') }}
           </span>
         </button>
         <button

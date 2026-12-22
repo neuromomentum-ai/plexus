@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lineIconClass } from '../../style'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Field } from '../../types'
 import { useGrowing } from './grow'
@@ -117,7 +118,7 @@ const described = computed(() => [props.describedBy, error.value === null ? '' :
       @input="typed"
     ></textarea>
     <p v-if="error !== null" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ error }}</span>
     </p>
     <WideEditor

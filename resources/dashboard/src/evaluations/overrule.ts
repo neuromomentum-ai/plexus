@@ -1,6 +1,7 @@
-import { day, needs, rate } from '../format'
+import { day, figure, needs, rate } from '../format'
 import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '../types'
+import { isSessionEnded, messageOf } from '../api'
 
 /**
  * What the evaluation's page hands to a play's panel so that it hears a press whose panel has gone from the page (another
@@ -28,7 +29,7 @@ export function historyLines(history: OverruleEntry[]): { said: string; note: st
 }
 
 const groupLine = (group: GateGroup) =>
-  `${group.name} ${group.passed.toLocaleString('en-US')} of ${group.total.toLocaleString('en-US')} (${rate(group.rate)}, needs ${needs(group.threshold)})`
+  `${group.name} ${figure(group.passed)} of ${figure(group.total)} (${rate(group.rate)}, needs ${needs(group.threshold)})`
 
 /**
  * What an overrule, or its withdrawal, would change: each group whose count would change, as it would then be; then
@@ -92,7 +93,7 @@ export function noteProblem(text: string): string | null {
 export function refusalWords(status: number, body: unknown, does: 'overrule' | 'withdraw' = 'overrule'): string {
   const failed = does === 'overrule' ? 'The overrule could not be recorded.' : 'The withdrawal could not be recorded.'
 
-  if (status === 401 || status === 419) {
+  if (isSessionEnded(status)) {
     return `Your session has ended: reload the page to ${does === 'overrule' ? 'overrule' : 'withdraw the overrule'}.`
   }
 
@@ -105,9 +106,7 @@ export function refusalWords(status: number, body: unknown, does: 'overrule' | '
   }
 
   if (status === 409 || status === 422) {
-    const message = typeof body === 'object' && body !== null ? (body as { message?: unknown }).message : undefined
-
-    return typeof message === 'string' && message !== '' ? message : failed
+    return messageOf(body) ?? failed
   }
 
   return failed

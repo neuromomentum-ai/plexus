@@ -10,7 +10,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function drawn(props: { value: string; nodes: { outputs: string[]; others: string[] } | string[]; disabled?: boolean }): Promise<{ select: HTMLSelectElement; sent: string[] }> {
+async function drawn(props: { value: string; nodes: { outputs: string[]; others: string[] } | string[]; disabled?: boolean; bare?: boolean }): Promise<{ select: HTMLSelectElement; sent: string[] }> {
   const root = document.createElement('div')
   document.body.append(root)
   const sent: string[] = []
@@ -61,6 +61,13 @@ describe('NodeSelect', () => {
     expect(options(select)).toEqual(['Nobody', 'draft', 'Stored in this node: gone (not a node of this graph)'])
     expect(select.value).toBe('gone')
     expect(sent).toEqual([])
+  })
+
+  // Fails without: a caller that says the stored id elsewhere still gets the words of what it lacks inside the option.
+  it('keeps a stored id bare when it is asked to', async () => {
+    const { select } = await drawn({ value: 'gone', nodes: ['draft'], bare: true })
+
+    expect(options(select)).toEqual(['Nobody', 'draft', 'Stored in this node: gone'])
   })
 
   // Fails without: a choice that may not be changed turned off.

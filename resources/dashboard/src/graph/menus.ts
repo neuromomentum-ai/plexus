@@ -1,4 +1,5 @@
 /** What a menu offers, by who is reading, and how it is walked and placed: pure, so each rule is tested alone. */
+import { wrappedStep } from '../plain'
 import { barName, disconnectedManyWords, disconnectedWords, NOTHING_COPIED, triggerWords, type KeyWords } from './editWords'
 
 export type Reader = 'edit' | 'arrange' | 'view'
@@ -107,11 +108,11 @@ export function menuStep(items: readonly MenuItem<string>[], at: number, key: st
   }
 
   if (key === 'ArrowDown') {
-    return (at + 1) % count
+    return wrappedStep(at, count, true)
   }
 
   if (key === 'ArrowUp') {
-    return (at - 1 + count) % count
+    return wrappedStep(at, count, false)
   }
 
   if (key === 'Home') {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, h, nextTick, reactive, type App } from 'vue'
 import AddressRows from './AddressRows.vue'
+import { firstInvalid } from '../navigation'
 
 let app: App | null = null
 
@@ -161,5 +162,19 @@ describe('AddressRows: every route to an address', () => {
     await type(boxes(root)[0]!, 'still bad')
 
     expect(invalid.at(-1)).toBe(true)
+  })
+
+  // Fails without: a stored faulty row marked invalid, so a refused save focuses it instead of the row that holds the save.
+  it('marks invalid only the row that holds the save, and still says the stored fault', async () => {
+    const { root } = await drawn('nope')
+
+    button(root, 'Add an address').click()
+    await nextTick()
+
+    const [stored, added] = boxes(root)
+
+    expect(firstInvalid(root, null)).toBe(added)
+    expect(stored!.hasAttribute('aria-invalid')).toBe(false)
+    expect(root.querySelector(`#${stored!.getAttribute('aria-describedby')}`)?.textContent).toContain('This is not an e-mail address.')
   })
 })

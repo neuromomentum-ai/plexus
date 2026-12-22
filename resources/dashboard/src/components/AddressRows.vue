@@ -73,7 +73,7 @@ reportInvalid(
           inputmode="email"
           :value="row.text"
           :aria-label="`${label}, address ${index + 1}`"
-          :aria-invalid="faultOf(row) === null ? undefined : 'true'"
+          :aria-invalid="faultOf(row) === null || row.read ? undefined : 'true'"
           :aria-describedby="faultOf(row) === null ? undefined : `${boxId(row)}-error`"
           spellcheck="false"
           autocomplete="off"

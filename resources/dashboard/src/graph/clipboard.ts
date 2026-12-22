@@ -1,10 +1,9 @@
 import { shallowRef, type ShallowRef } from 'vue'
 import type { GraphEdge, GraphNode } from '../types'
-import { copied } from './duplicate'
 import type { Graph } from './edit'
 import type { Positions } from './shape'
 import { isId } from './shapeEdit'
-import { has, isObject } from '../plain'
+import { clone, has, isObject } from '../plain'
 
 export const CLIP_KEY = 'plexus:clipboard'
 
@@ -48,7 +47,7 @@ export function clipOf(graph: Graph, ids: readonly string[], places: Positions, 
       return {
         ...kept,
         ports: [...node.ports],
-        config: copied(node.config),
+        config: clone(node.config),
         ...(node.reads === undefined ? {} : { reads: [...node.reads] }),
         at: place === null || place === undefined ? { x: 0, y: 0 } : { x: place.x - left, y: place.y - top },
       }
@@ -90,7 +89,7 @@ function nodeFrom(value: unknown): ClipNode | null {
     return null
   }
 
-  return { id, type, known, trigger, calls_model: callsModel, ports: [...ports], ...(reads === undefined ? {} : { reads: [...reads] }), config: copied(config), at: { x, y } }
+  return { id, type, known, trigger, calls_model: callsModel, ports: [...ports], ...(reads === undefined ? {} : { reads: [...reads] }), config: clone(config), at: { x, y } }
 }
 
 /**

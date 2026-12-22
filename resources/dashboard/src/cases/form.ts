@@ -6,7 +6,7 @@ import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
 import { checkForm, writeCheck, type CheckForm } from './checks'
 import { exampleForm, writeExample, type ExampleForm } from './examples'
-import { has, isObject, keyMaker, list, typedNumber } from '../plain'
+import { has, isObject, keyMaker, list, typedNumber, without } from '../plain'
 
 /**
  * The form of a case and of the set's own fields (runs, groups, judge), read from the stored shapes and written back.
@@ -16,7 +16,6 @@ import { has, isObject, keyMaker, list, typedNumber } from '../plain'
 
 export type Rest = Record<string, unknown>
 
-const without = (object: Rest, keys: readonly string[]): Rest => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)))
 
 /** A value as a field of JSON shows it: a string as it is, anything else as its JSON. */
 const shown = (value: unknown): string => (typeof value === 'string' ? value : (JSON.stringify(value) ?? ''))
@@ -292,8 +291,10 @@ export const newGroup = (): GroupForm => ({ name: '', kind: 'quality', threshold
 
 const noJudge = (): JudgeForm => ({ on: false, model: {}, instructions: '', asked: '', rules: [], also: {}, read: {} })
 
-const MODEL_KEYS = ['model', 'provider', 'max_tokens', 'timeout', 'temperature', 'options'] as const
-const JUDGE_OWN: readonly string[] = [...MODEL_KEYS, 'instructions', 'asked', 'not_asked']
+/** The judge's keys that name its model. */
+export const JUDGE_MODEL_KEYS = ['model', 'provider', 'max_tokens', 'timeout', 'temperature', 'options'] as const
+/** Every key the judge holds as its own; the rest of what it stores is carried as it was read. */
+export const JUDGE_KEYS: readonly string[] = [...JUDGE_MODEL_KEYS, 'instructions', 'asked', 'not_asked']
 
 const nextRuleKey = keyMaker()
 
@@ -314,11 +315,11 @@ export function judgeForm(judge: unknown): JudgeForm {
 
   return {
     on: true,
-    model: Object.fromEntries(MODEL_KEYS.filter((key) => has(judge, key)).map((key) => [key, judge[key]])),
+    model: Object.fromEntries(JUDGE_MODEL_KEYS.filter((key) => has(judge, key)).map((key) => [key, judge[key]])),
     instructions: shownText(judge.instructions),
     asked: shownText(judge.asked),
     rules: has(judge, 'not_asked') ? rulesOf(judge.not_asked) : [],
-    also: without(judge, JUDGE_OWN),
+    also: without(judge, JUDGE_KEYS),
     read: judge,
   }
 }
@@ -355,7 +356,7 @@ function writeGroup(group: GroupForm): Rest {
 export const groupsOf = (groups: GroupForm[]): Record<string, Rest> => Object.fromEntries(groups.map((group) => [group.name, writeGroup(group)]))
 
 /** The values a rule sends: each text but an empty one. */
-const sentOf = (rule: Rule): string[] => rule.values.filter((value) => value !== '')
+export const sentOf = (rule: Rule): string[] => rule.values.filter((value) => value !== '')
 
 /** The judge as its parts hold it, for telling whether any was changed. */
 const partsOf = (judge: JudgeForm): string =>
@@ -364,7 +365,7 @@ const partsOf = (judge: JudgeForm): string =>
 function buildJudge(judge: JudgeForm): Rest {
   const written: Rest = { ...judge.also }
 
-  for (const key of MODEL_KEYS) {
+  for (const key of JUDGE_MODEL_KEYS) {
     if (has(judge.model, key)) {
       written[key] = judge.model[key]
     }
@@ -414,7 +415,7 @@ export function writeJudge(judge: JudgeForm): Rest | null {
 export function withoutStored(judge: JudgeForm, path: readonly string[]): JudgeForm {
   const key = path[0]!
 
-  return (MODEL_KEYS as readonly string[]).includes(key) ? { ...judge, model: withoutAt(judge.model, path) } : { ...judge, also: without(judge.also, [key]) }
+  return (JUDGE_MODEL_KEYS as readonly string[]).includes(key) ? { ...judge, model: withoutAt(judge.model, path) } : { ...judge, also: without(judge.also, [key]) }
 }
 
 /** The set's own fields as a save sends them, without its stamp: `judge` null removes the judge, and runs left empty are the rules' own. */

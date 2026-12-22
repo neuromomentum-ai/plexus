@@ -1,5 +1,5 @@
 import type { Fences } from '../types'
-import { isObject, list, sentences, typedNumber } from '../plain'
+import { isObject, list, sentences, typedNumber, without } from '../plain'
 import { isSessionEnded, messageOf } from '../api'
 
 /**
@@ -51,7 +51,6 @@ export const FENCE_WORDS = {
 /** A value as the form's field holds it: a number as its digits, text as it is, nothing as empty. */
 const text = (value: unknown): string => (typeof value === 'number' || typeof value === 'string' ? String(value) : '')
 
-const without = (object: Rest, keys: readonly string[]): Rest => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)))
 
 const LIMIT_KEYS = ['name', 'by', 'tag', 'max', 'per_hours']
 const BUDGET_KEYS = ['day', 'month', 'currency', 'usd_rate']

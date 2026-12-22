@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { waitingPorts, type CheckForm, type CheckSaid } from '../cases/checks'
 import { nodesOf } from '../cases/graph'
 import { CASES } from '../cases/page'
-import type { Graph } from '../graph/edit'
+import { withoutAt, type Graph } from '../graph/edit'
 import type { OptionContext } from '../registry'
 import type { Field } from '../types'
 import AlsoStored from './fields/AlsoStored.vue'
@@ -71,7 +71,7 @@ function setRows(next: OptionRow[]): void {
 }
 
 function removeStored(path: string[]): void {
-  send(Object.fromEntries(Object.entries(options.value).filter(([key]) => key !== path[0])))
+  send(withoutAt(options.value, path))
 }
 
 const refusalOf = (key: string): string | null => (props.faults[key] === undefined ? null : props.faults[key]!.join(' '))

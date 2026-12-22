@@ -33,7 +33,7 @@ const VERSION = { version: { id: 1, graph: { nodes: [node('ask', 'agent', ['yes'
 let app: App | null = null
 
 beforeEach(() => {
-  get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/cases') ? CASES : path === 'versions/1' ? VERSION : path === 'registry' ? {} : FLOW))
+  get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/cases') ? CASES : path === 'versions/1' ? VERSION : FLOW))
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'b' })
   post.mockReset()
 })

@@ -16,6 +16,14 @@ export const sentence = (value: unknown): string | null => (typeof value === 'st
 /** The strings with something in them of a list; anything but a list gives none. */
 export const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
 
+/**
+ * A deep copy of a JSON value. Not structuredClone: the page holds its data in a deep ref, and a reactive proxy cannot be cloned.
+ */
+export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+/** A copy of the object without the keys. */
+export const without = <T extends Record<string, unknown>>(object: T, keys: readonly string[]): Record<string, unknown> => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)))
+
 /** A copy of the list without the item at the index. */
 export const removedAt = <T>(list: readonly T[], index: number): T[] => list.filter((_, at) => at !== index)
 

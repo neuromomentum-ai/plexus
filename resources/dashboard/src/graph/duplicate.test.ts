@@ -59,7 +59,7 @@ describe('duplicated', () => {
   })
 
   it('shares no nested setting with the original', () => {
-    // Fails without: the deep copy (copied()) of the config in duplicated().
+    // Fails without: the deep copy (clone()) of the config in duplicated().
     const nested = { nodes: [], edges: [], rules: [{ when: 'yes', to: ['a'] }] }
     const made = duplicated({ nodes: [node('plan', { config: nested })], edges: [] }, 'plan', noForm)
 
@@ -69,7 +69,7 @@ describe('duplicated', () => {
   })
 
   it('copies the settings of a graph held as the page holds it, in a deep ref', () => {
-    // Fails without: copied()'s JSON round trip; structuredClone in its place throws on the reactive proxies.
+    // Fails without: clone()'s JSON round trip; structuredClone in its place throws on the reactive proxies.
     const held = ref<Graph>({ nodes: [node('plan', { config: { rules: [{ when: 'yes' }] } })], edges: [] })
     // A list a field spread from the reactive config: a raw array holding a reactive proxy.
     held.value.nodes[0]!.config = { ...held.value.nodes[0]!.config, rules: [...(held.value.nodes[0]!.config.rules as object[])] }
@@ -121,7 +121,7 @@ describe('copiesOf', () => {
   })
 
   it('copies the settings, not the object of the original', () => {
-    // Fails without: copied() of the config in copiesOf().
+    // Fails without: clone() of the config in copiesOf().
     const original = node('plan', { config: { rules: [1] } })
     const made = copiesOf(new Set(), [original], [], noForm)
 
@@ -224,7 +224,7 @@ describe('duplicatedGroup', () => {
   })
 
   it('shares no setting with the originals and drops what a check found', () => {
-    // Fails without: copied() and the `problems` drop in the group's copy.
+    // Fails without: clone() and the `problems` drop in the group's copy.
     const nested = { rules: [{ to: ['a'] }] }
     const made = duplicatedGroup({ nodes: [node('plan', { config: nested, problems: ['wrong'] })], edges: [] }, ['plan'], noForm)
 

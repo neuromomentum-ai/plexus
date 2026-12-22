@@ -5,7 +5,7 @@ import { failureOf, post, put, remove } from '../api'
 import CaseFields from '../components/CaseFields.vue'
 import CaseRead from '../components/CaseRead.vue'
 import PageState from '../components/PageState.vue'
-import { drawnBy, saidOf } from '../cases/checks'
+import { checkPlaces } from '../cases/checks'
 import { useApprovalNodes } from '../cases/nodes'
 import { caseBody, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
@@ -17,8 +17,9 @@ import { useLeaving } from '../leaving'
 import { controlIn, focusFirstInvalid, focusHeading } from '../navigation'
 import { useNewest } from '../cases/newest'
 import { useResource } from '../resource'
+import { clone } from '../plain'
 import { formOfTakes, useKept } from '../startFields'
-import type { CasesAnswer, FlowShown, Registry } from '../types'
+import type { CasesAnswer, FlowShown } from '../types'
 import { pathId } from '../components/fields/ids'
 import { actionClass, secondaryButton36Class } from '../style'
 
@@ -43,7 +44,6 @@ const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
 const editable = computed(() => data.value !== null && data.value.can_change && readable.value && set.value !== null && (isNew.value || found.value !== null))
 /** The approval nodes of the active version and of the newest one, which the form asks the answers for; null until they are read. */
 const nodes = useApprovalNodes(flow, flowState, () => editable.value)
-const registryRead = useResource<Registry>(() => 'registry')
 const newest = useNewest(() => props.slug)
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {
@@ -65,7 +65,6 @@ const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.not
 const registry = computed(() => data.value?.checks ?? [])
 const groups = computed(() => Object.entries(set.value?.groups ?? {}).map(([group, read]) => ({ name: group, kind: typeof read.kind === 'string' ? read.kind : '' })))
 
-const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const stamp = ref<string | null>(null)
 const originalId = ref<string | null>(null)
 const opened = ref<CaseForm>(newCase([]))
@@ -112,13 +111,7 @@ useLeaving(() => (!own && editable.value && edited(opened.value, form.value) ? C
 
 const idOf = (path: string) => pathId(ids, path)
 /** The options each check of the form draws, and the label its field says for one, by the check's place. */
-const checkAt = (at: number) => form.value.checks[at] ?? null
-const drawn = (at: number): string[] => {
-  const check = checkAt(at)
-
-  return check === null ? [] : drawnBy(check, saidOf(registry.value, check.use))
-}
-const optionLabel = (at: number, key: string): string | null => saidOf(registry.value, checkAt(at)?.use ?? '')?.fields.find((field) => field.key === key)?.label ?? null
+const { drawn, optionLabel } = checkPlaces(() => form.value.checks, () => registry.value)
 
 /** What the server and the form said, by the server's places: the last save's or delete's, else the last try's. */
 const fields = computed(() => outcome.value?.said.fields ?? tried.value?.fields ?? {})

@@ -69,3 +69,17 @@ export function drawnBy(check: CheckForm, said: CheckSaid | null): string[] {
 
 /** The registry's account of the check called `use`; null for one it does not register. */
 export const saidOf = (registry: readonly CheckSaid[], use: string): CheckSaid | null => registry.find((check) => check.name === use) ?? null
+
+/** For each place of the form's checks: the options drawn there and the label its registry field says for one. */
+export function checkPlaces(checks: () => readonly CheckForm[], registry: () => readonly CheckSaid[]): { drawn: (at: number) => string[]; optionLabel: (at: number, key: string) => string | null } {
+  const checkAt = (at: number): CheckForm | null => checks()[at] ?? null
+
+  return {
+    drawn: (at) => {
+      const check = checkAt(at)
+
+      return check === null ? [] : drawnBy(check, saidOf(registry(), check.use))
+    },
+    optionLabel: (at, key) => saidOf(registry(), checkAt(at)?.use ?? '')?.fields.find((field) => field.key === key)?.label ?? null,
+  }
+}

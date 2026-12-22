@@ -2,7 +2,7 @@
 import { lineIconClass } from '../style'
 import { computed, ref } from 'vue'
 import { dataNames, lacksNode, nodesOf } from '../cases/graph'
-import { newRule, type Rule } from '../cases/form'
+import { newRule, sentOf, type Rule } from '../cases/form'
 import { CASES } from '../cases/page'
 import type { Graph } from '../graph/edit'
 import { controlOf, errorClass, noteClass, rowButtonClass } from './fields/style'
@@ -27,8 +27,7 @@ const nodes = computed(() => nodesOf(props.graph))
 const offeredTo = (rule: Rule): { key: string; words: string }[] => KEYS.value.filter((one) => one.key === rule.of || !props.rules.some((other) => other !== rule && other.of === one.key))
 const lacks = (rule: Rule): boolean => !KEYS.value.some((one) => one.key === rule.of)
 const free = computed(() => KEYS.value.find((one) => !props.rules.some((rule) => rule.of === one.key)) ?? null)
-const sent = (rule: Rule): string[] => rule.values.filter((value) => value !== '')
-const bare = (rule: Rule): boolean => sent(rule).length === 0
+const bare = (rule: Rule): boolean => sentOf(rule).length === 0
 const slot = (rule: Rule): string => `${props.id}-${rule.key}`
 const linkOf = (rule: Rule): string => pathId(props.id, rule.of)
 

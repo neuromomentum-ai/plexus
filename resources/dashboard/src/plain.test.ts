@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compare, has, isObject, keyMaker, list, newest, removedAt, same, sentence, sentences, swapped, typedNumber, wrappedStep } from './plain'
+import { clone, compare, has, isObject, keyMaker, list, newest, removedAt, same, sentence, sentences, swapped, typedNumber, without, wrappedStep } from './plain'
 
 describe('plain helpers', () => {
   // Fails without: isObject accepting an array or null, which would read a list as a keyed config.
@@ -115,5 +115,29 @@ describe('newest', () => {
     const next = start()
 
     expect([first(), next()]).toEqual([false, true])
+  })
+})
+
+describe('without', () => {
+  // Fails without: a key meant to go would stay, or a key meant to stay would go, or the object read would be changed.
+  it('copies the object without the named keys and leaves the object read as it was', () => {
+    const read = { a: 1, b: 2, c: 3 }
+
+    expect(without(read, ['a', 'c', 'missing'])).toEqual({ b: 2 })
+    expect(without(read, [])).toEqual(read)
+    expect(read).toEqual({ a: 1, b: 2, c: 3 })
+  })
+})
+
+describe('clone', () => {
+  // Fails without: the copy would share its nested objects with the original, or a reactive proxy would not be copied.
+  it('copies a JSON value deeply, so a change to the copy leaves the original', () => {
+    const read = { a: { b: [1, 2] }, c: 'x' }
+    const copy = clone(read)
+
+    copy.a.b.push(3)
+
+    expect(copy).toEqual({ a: { b: [1, 2, 3] }, c: 'x' })
+    expect(read.a.b).toEqual([1, 2])
   })
 })

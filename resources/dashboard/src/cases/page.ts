@@ -1,4 +1,5 @@
 import type { CaseChange, CaseData } from '../types'
+import { JUDGE_KEYS } from './form'
 import { CASE_WORDS, refusalList, type OptionLabel } from './outcome'
 import { recentLine, whenWho } from './words'
 
@@ -188,7 +189,6 @@ export function recentParts(change: CaseChange): { who: string; said: string } {
   return line.startsWith(`${who} `) ? { who, said: line.slice(who.length + 1) } : { who: '', said: line }
 }
 
-const JUDGE_FIELDS = ['model', 'provider', 'max_tokens', 'timeout', 'temperature', 'options', 'instructions', 'asked', 'not_asked']
 const GROUP_FIELDS = ['name', 'kind', 'threshold']
 
 /**
@@ -231,7 +231,7 @@ export function fieldFor(path: string, drawn: (at: number) => readonly string[] 
       return `groups.${name}.${named ? last : 'name'}`
     }
     case 'judge':
-      return second === '' ? 'judge.model' : JUDGE_FIELDS.includes(second) ? `judge.${second}` : null
+      return second === '' ? 'judge.model' : JUDGE_KEYS.includes(second) ? `judge.${second}` : null
     default:
       return null
   }

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { ownKeys, storedSteps, type Held, type OutputForm, type Step } from '../cases/examples'
 import { dataNames, nodesOf } from '../cases/graph'
 import { CASES } from '../cases/page'
-import type { Graph } from '../graph/edit'
+import { withoutAt, type Graph } from '../graph/edit'
 import AlsoStored from './fields/AlsoStored.vue'
 import { useFaults } from './fields/faults'
 import StoredOnly from './fields/StoredOnly.vue'
@@ -32,7 +32,7 @@ const entries = computed(() => Object.entries(props.output.also).map(([key, valu
 const change = (part: Partial<OutputForm>): void => emit('update', { ...props.output, ...part })
 const setSteps = (route: Step[]): void => change({ route })
 const setHeld = (holds: Held[]): void => change({ holds })
-const removeAlso = (path: string[]): void => change({ also: Object.fromEntries(Object.entries(props.output.also).filter(([key]) => key !== path[0])) })
+const removeAlso = (path: string[]): void => change({ also: withoutAt(props.output.also, path) })
 
 const holder = useFaults((invalid) => emit('invalid', invalid))
 </script>

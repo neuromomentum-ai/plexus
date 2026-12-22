@@ -10,6 +10,7 @@ import { REASON_LABELS } from '../fences/words'
 import { useLeaving } from '../leaving'
 import { flowPageTitle, readAgainAfterStale } from '../navigation'
 import { useResource } from '../resource'
+import { clone } from '../plain'
 import type { Fences, FlowShown } from '../types'
 import { faultAria, pathId } from '../components/fields/ids'
 import { accentButton38Class, formButtonClass, formLabelClass, headingClass, helpClass, inputClass, lineIconClass, secondaryButton36Class, sectionClass } from '../style'
@@ -36,7 +37,6 @@ watch(name, (named) => {
   }
 })
 
-const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const empty: FencesForm = toForm({})
 const read = ref<Fences>({})
 const stamp = ref('')

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Graph } from '../graph/edit'
 import type { CheckDetail, GraphNode } from '../types'
-import { checkForm, checkWaits, drawnBy, newCheck, setCheck, writeCheck } from './checks'
+import { checkForm, checkPlaces, checkWaits, drawnBy, newCheck, setCheck, writeCheck } from './checks'
 
 const checks: Record<string, unknown>[] = [
   { use: 'contains_any', phrases: ['documents', 'knowledge base'], mode: { strict: true }, ratio: 0.5, flag: false, nothing: null, empty: '' },
@@ -96,5 +96,22 @@ describe('drawnBy', () => {
     expect(drawnBy(checkForm({ use: 'host', limit: 1, other: 'x' }), none)).toEqual(['limit', 'other'])
     expect(drawnBy(checkForm({ use: 'host' }), none)).toEqual(['limit'])
     expect(drawnBy(checkForm({ use: 'gone', a: 1 }), null)).toEqual(['a'])
+  })
+})
+
+describe('checkPlaces', () => {
+  const places = checkPlaces(() => [checkForm({ use: 'left_by', node: 'ask' })], () => [registered])
+
+  // Fails without: a fault at a place with no check would be told at a check that is not there.
+  it('draws nothing for a place with no check', () => {
+    expect(places.drawn(3)).toEqual([])
+    expect(places.drawn(0)).toEqual(['node', 'port'])
+  })
+
+  // Fails without: a fault of an option would be told under its key instead of the label its field says.
+  it('says the label of a field the check says and null for a key it does not say', () => {
+    expect(places.optionLabel(0, 'port')).toBe('Port')
+    expect(places.optionLabel(0, 'other')).toBeNull()
+    expect(places.optionLabel(2, 'port')).toBeNull()
   })
 })

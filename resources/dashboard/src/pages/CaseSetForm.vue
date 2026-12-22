@@ -12,9 +12,9 @@ import AlsoStored from '../components/fields/AlsoStored.vue'
 import StoredOnly from '../components/fields/StoredOnly.vue'
 import { alsoStored, ALSO_STORED } from '../components/fields/values'
 import { borderOf } from '../components/fields/style'
-import { drawnBy, saidOf } from '../cases/checks'
+import { checkPlaces } from '../cases/checks'
 import { useApprovalNodes } from '../cases/nodes'
-import { firstGroup, judgeWaits, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, withoutStored, type CaseForm, type Rule, type SetForm } from '../cases/form'
+import { firstGroup, JUDGE_MODEL_KEYS, judgeWaits, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, withoutStored, type CaseForm, type Rule, type SetForm } from '../cases/form'
 import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
 import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
 import { sendTry, triedAbove } from '../cases/try'
@@ -27,7 +27,7 @@ import { useNewest } from '../cases/newest'
 import { useResource } from '../resource'
 import { formOfTakes, useKept } from '../startFields'
 import type { CasesAnswer, FlowShown, Registry } from '../types'
-import { same } from '../plain'
+import { clone, same } from '../plain'
 import { faultAria, pathId } from '../components/fields/ids'
 import { actionClass, boxedAreaClass, formLabelClass, headingClass, helpClass, inputClass, secondaryButton36Class, sectionClass } from '../style'
 
@@ -73,9 +73,7 @@ const place = computed(() => {
 const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.notAllowed))
 const registry = computed(() => data.value?.checks ?? [])
 const judgeFields = computed(() => data.value?.judge_fields ?? [])
-const judgeKeys = ['model', 'provider', 'max_tokens', 'timeout', 'temperature', 'options'] as const
 
-const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const stamp = ref<string | null>(null)
 const opened = ref<{ set: SetForm; first: CaseForm | null }>({ set: toSetForm(null), first: null })
 const form = ref<{ set: SetForm; first: CaseForm | null }>({ set: toSetForm(null), first: null })
@@ -128,13 +126,7 @@ watch(
 
 const idOf = (path: string) => pathId(ids, path)
 /** The options each check of the first case draws, and the label its field says for one, by the check's place. */
-const checkAt = (at: number) => form.value.first?.checks[at] ?? null
-const drawn = (at: number): string[] => {
-  const check = checkAt(at)
-
-  return check === null ? [] : drawnBy(check, saidOf(registry.value, check.use))
-}
-const optionLabel = (at: number, key: string): string | null => saidOf(registry.value, checkAt(at)?.use ?? '')?.fields.find((field) => field.key === key)?.label ?? null
+const { drawn, optionLabel } = checkPlaces(() => form.value.first?.checks ?? [], () => registry.value)
 
 /** A group's field by its place in the form: the server names a group by its name. */
 function domPath(target: string): string | null {
@@ -310,7 +302,7 @@ const readAgain = (): Promise<void> => readAgainAfterStale(data, reload, outcome
 
 const buttonClass = 'box-border flex h-9 cursor-pointer items-center justify-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink'
 
-const judgeFaults = computed(() => Object.fromEntries(judgeKeys.map((key) => [key, errorsOf(`judge.${key}`)])))
+const judgeFaults = computed(() => Object.fromEntries(JUDGE_MODEL_KEYS.map((key) => [key, errorsOf(`judge.${key}`)])))
 const judgeAlso = computed(() => {
   const judge = form.value.set.judge
 

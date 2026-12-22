@@ -7,7 +7,7 @@ import { CASES } from '../cases/page'
 import type { CaseData, CheckDetail, Field } from '../types'
 import AlsoStored from './fields/AlsoStored.vue'
 import type { StoredEntry } from './fields/values'
-import { isObject, list } from '../plain'
+import { isObject, list, without } from '../plain'
 import { headingClass, sectionClass } from '../style'
 
 /**
@@ -21,7 +21,6 @@ const ids = useId()
 type Rest = Record<string, unknown>
 const json = (value: unknown): string => JSON.stringify(value) ?? ''
 const shown = (value: unknown): string => (typeof value === 'string' ? value : json(value))
-const without = (object: Rest, keys: string[]): Rest => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)))
 
 const turns = computed(() =>
   list(props.read.turns).map((turn) => {

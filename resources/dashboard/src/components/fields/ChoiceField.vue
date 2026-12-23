@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { ariaDescribedBy } from './ids'
 import { computed } from 'vue'
 import { optionsOf, type OptionContext } from '../../registry'
 import type { Field } from '../../types'
 import { MODEL_WORDS, modelGroups } from './model'
+import FieldBox from './FieldBox.vue'
 import Note from './Note.vue'
-import { borderOf, controlClass, labelClass } from './style'
+import { borderOf, controlClass } from './style'
 import { choiceOptions, STORED_OPTION, textFrom } from './values'
 
 const props = defineProps<{
@@ -58,7 +60,7 @@ const note = computed(() => {
   return props.context.registry?.model_details?.some((detail) => detail.model === kept.value!.value) === true ? null : MODEL_WORDS.modelLacking
 })
 const noteId = `${props.id}-note`
-const described = computed(() => [props.describedBy, note.value === null ? '' : noteId].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.describedBy, note.value === null ? '' : noteId))
 
 /** Choosing the option that stands for the stored value changes nothing: it is already what is stored. */
 function chosenFrom(value: string): void {
@@ -69,8 +71,7 @@ function chosenFrom(value: string): void {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="labelClass">{{ field.label }}</label>
+  <FieldBox :id="id" :label="field.label">
     <select :id="id" :aria-describedby="described" :aria-invalid="refused === true ? 'true' : undefined" :class="[controlClass, borderOf(refused === true), 'cursor-pointer']" @change="chosenFrom(($event.target as HTMLSelectElement).value)">
       <option v-if="!noNone" value="" :selected="current === ''">{{ noneWords }}</option>
       <option v-else-if="current === ''" value="" disabled selected hidden></option>
@@ -83,5 +84,5 @@ function chosenFrom(value: string): void {
       </optgroup>
     </select>
     <Note v-if="note !== null" :id="noteId" :text="note" />
-  </div>
+  </FieldBox>
 </template>

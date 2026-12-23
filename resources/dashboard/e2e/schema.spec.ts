@@ -1,5 +1,8 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Request, type Route } from '@playwright/test'
+import { saveOf } from './canvas'
+import { isCheck, isSave, PATH, writesOf } from './editable'
+import { VIEWER } from './demo'
+import { panelOf, type Row, scan, WIDTHS } from './page'
 import { storedTextOf } from './values'
 
 // The agent's structured answer as rows, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php):
@@ -14,24 +17,14 @@ import { storedTextOf } from './values'
 // the draft the page holds, which is what a version saved from it would hold.
 //
 // The pictures of each state at 375 and 1280 px are kept in test-results/schema/ (ignored by git).
-const PATH = '/plexus/flows/editable/versions/1'
 const DIR = 'test-results/schema'
-const WIDTHS = [375, 768, 1280, 1920, 2560]
 const PICTURED = [375, 1280]
 const UNSENDABLE = 'A field holds what cannot be sent: mend it to save.'
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
 test.use({ viewport: { width: 1920, height: 1080 } })
 
-const panelOf = (page: Page) => page.getByRole('complementary')
-const listOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Structured answer', exact: true })
+const structuredAnswerOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Structured answer', exact: true })
 /** A field of the first level by its name. */
-const fieldOf = (page: Page, name: string) => listOf(page).getByRole('group', { name, exact: true }).first()
-const saveOf = (page: Page) => page.getByRole('button', { name: /^Save as version \d+$/ })
-const isCheck = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/graphs\/check$/.test(request.url())
-const isSave = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/flows\/editable\/versions$/.test(request.url())
-
-type Schema = Record<string, unknown>
+const fieldGroupOf = (page: Page, name: string) => structuredAnswerOf(page).getByRole('group', { name, exact: true }).first()
 
 /** What a request carried for the config of the node `id`. */
 const configIn = (request: Request, id: string): Record<string, unknown> =>
@@ -44,10 +37,10 @@ const outputIn = (request: Request): unknown => configIn(request, 'answer').outp
 async function opened(page: Page): Promise<void> {
   await page.goto(PATH)
   await expect(page.locator('.vue-flow__node')).toHaveCount(5)
-  await choose(page, 'answer')
+  await chooseByCard(page, 'answer')
 }
 
-async function choose(page: Page, id: string): Promise<void> {
+async function chooseByCard(page: Page, id: string): Promise<void> {
   await page.locator(`.vue-flow__node[data-id="${id}"]`).click()
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
 }
@@ -61,14 +54,6 @@ async function unstored(page: Page, slug = 'editable'): Promise<{ checks: Reques
   return { checks }
 }
 
-/** Every request that is not a GET, from now on. */
-function writesOf(page: Page): Request[] {
-  const sent: Request[] = []
-  page.on('request', (request) => request.method() !== 'GET' && sent.push(request))
-
-  return sent
-}
-
 /** Every read of the version gives the node `id` this config beside its own: what the rows cannot draw. */
 async function storedWith(page: Page, id: string, more: Record<string, unknown>): Promise<void> {
   await page.route(/\/plexus\/api\/versions\/\d+$/, async (route: Route) => {
@@ -78,16 +63,6 @@ async function storedWith(page: Page, id: string, more: Record<string, unknown>)
     node.config = { ...node.config, ...more }
     await route.fulfill({ response, json: body })
   })
-}
-
-/** What an axe scan finds against WCAG 2.1 A and AA; as the suite's other scans do. */
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
 }
 
 /**
@@ -122,10 +97,10 @@ test('the rows show kind and then text, each as stored; opening the node edits n
   const sent = writesOf(page)
   await opened(page)
 
-  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'text'])
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'text'])
   await expect(panelOf(page).getByText('What the model must answer, as named fields. A condition and a text after this node can read each of them.', { exact: true })).toBeVisible()
 
-  const kind = fieldOf(page, 'kind')
+  const kind = fieldGroupOf(page, 'kind')
   await expect(kind.getByLabel('Name', { exact: true })).toHaveValue('kind')
   await expect(kind.getByLabel('Type', { exact: true }).locator('option:checked')).toHaveText('Text')
   await expect(kind.getByLabel('Required', { exact: true })).toBeChecked()
@@ -136,14 +111,14 @@ test('the rows show kind and then text, each as stored; opening the node edits n
   await expect(kind.getByRole('button', { name: 'Move down kind', exact: true })).not.toHaveAttribute('aria-disabled', 'true')
 
   // A field that holds no values and no sentence draws neither, and offers both.
-  const text = fieldOf(page, 'text')
+  const text = fieldGroupOf(page, 'text')
   await expect(text.getByLabel('Name', { exact: true })).toHaveValue('text')
   await expect(text.getByText('One of', { exact: true })).toHaveCount(0)
   await expect(text.getByText('What it is', { exact: true })).toHaveCount(0)
   await expect(text.getByRole('button', { name: 'Add values text', exact: true })).toBeVisible()
   await expect(text.getByRole('button', { name: 'Add what it is text', exact: true })).toBeVisible()
   await expect(text.getByRole('button', { name: 'Move down text', exact: true })).toHaveAttribute('aria-disabled', 'true')
-  await expect(listOf(page).getByText('The model is asked for the required fields in this order; the others follow by name.', { exact: true })).toBeVisible()
+  await expect(structuredAnswerOf(page).getByText('The model is asked for the required fields in this order; the others follow by name.', { exact: true })).toBeVisible()
   await expect(panelOf(page).getByRole('button', { name: 'Paste a schema', exact: true })).toBeVisible()
 
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
@@ -162,31 +137,31 @@ test('a field added, renamed, made optional, moved and removed: the check is sen
 
   // Added: a required text with no name, after the required ones; its name box has the focus, and it holds the rest back.
   await panelOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
-  const added = fieldOf(page, 'New field')
+  const added = fieldGroupOf(page, 'New field')
   await expect(added.getByLabel('Name', { exact: true })).toBeFocused()
-  await expect(listOf(page).getByText('A field needs a name.', { exact: true })).toBeVisible()
+  await expect(structuredAnswerOf(page).getByText('A field needs a name.', { exact: true })).toBeVisible()
   await expect(added.getByLabel('Name', { exact: true })).toHaveAttribute('aria-invalid', 'true')
   await page.keyboard.type('lang')
-  await expect(listOf(page).getByText('A field needs a name.', { exact: true })).toHaveCount(0)
-  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'text', 'lang'])
+  await expect(structuredAnswerOf(page).getByText('A field needs a name.', { exact: true })).toHaveCount(0)
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'text', 'lang'])
 
   await addField(page, 'Add a field', 'tone')
-  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'text', 'lang', 'tone'])
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'text', 'lang', 'tone'])
 
   // Renamed.
-  await fieldOf(page, 'tone').getByLabel('Name', { exact: true }).fill('mood')
+  await fieldGroupOf(page, 'tone').getByLabel('Name', { exact: true }).fill('mood')
   // Made optional: it goes among the others, by name.
-  await fieldOf(page, 'text').getByLabel('Required', { exact: true }).uncheck()
-  await expect(fieldOf(page, 'text').getByLabel('Required', { exact: true })).toBeFocused()
-  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'lang', 'mood', 'text'])
+  await fieldGroupOf(page, 'text').getByLabel('Required', { exact: true }).uncheck()
+  await expect(fieldGroupOf(page, 'text').getByLabel('Required', { exact: true })).toBeFocused()
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'lang', 'mood', 'text'])
   // Moved: the focus stays on the button, with the field.
-  await fieldOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true }).click()
-  await fieldOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true }).click()
-  await expect(listOf(page).locator('legend')).toHaveText(['mood', 'kind', 'lang', 'text'])
-  await expect(fieldOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true })).toBeFocused()
+  await fieldGroupOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true }).click()
+  await fieldGroupOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true }).click()
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['mood', 'kind', 'lang', 'text'])
+  await expect(fieldGroupOf(page, 'mood').getByRole('button', { name: 'Move up mood', exact: true })).toBeFocused()
   // Removed: the focus goes to Add a field.
-  await fieldOf(page, 'lang').getByRole('button', { name: 'Remove lang', exact: true }).click()
-  await expect(listOf(page).locator('legend')).toHaveText(['mood', 'kind', 'text'])
+  await fieldGroupOf(page, 'lang').getByRole('button', { name: 'Remove lang', exact: true }).click()
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['mood', 'kind', 'text'])
   await expect(panelOf(page).getByRole('button', { name: 'Add a field', exact: true })).toBeFocused()
 
   const expected = {
@@ -206,14 +181,14 @@ test('a field added, renamed, made optional, moved and removed: the check is sen
 test('a name two fields share holds the save back, and naming them apart sets it free', async ({ page }) => {
   await opened(page)
 
-  await fieldOf(page, 'text').getByLabel('Name', { exact: true }).fill('kind')
-  await expect(listOf(page).getByText('Two fields are named kind.', { exact: true }).first()).toBeVisible()
-  await expect(listOf(page).locator('input[aria-invalid="true"]').first()).toBeVisible()
+  await fieldGroupOf(page, 'text').getByLabel('Name', { exact: true }).fill('kind')
+  await expect(structuredAnswerOf(page).getByText('Two fields are named kind.', { exact: true }).first()).toBeVisible()
+  await expect(structuredAnswerOf(page).locator('input[aria-invalid="true"]').first()).toBeVisible()
   await expect(page.getByText(UNSENDABLE, { exact: true })).toBeVisible()
   await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
 
-  await listOf(page).getByLabel('Name', { exact: true }).last().fill('text')
-  await expect(listOf(page).getByText('Two fields are named kind.', { exact: true })).toHaveCount(0)
+  await structuredAnswerOf(page).getByLabel('Name', { exact: true }).last().fill('text')
+  await expect(structuredAnswerOf(page).getByText('Two fields are named kind.', { exact: true })).toHaveCount(0)
   await expect(page.getByText(UNSENDABLE)).toHaveCount(0)
 })
 
@@ -224,12 +199,12 @@ test('a group with two fields and a list of groups under it is saved, read back,
 
   await panelOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
   await page.keyboard.type('en')
-  await fieldOf(page, 'en').getByLabel('Type', { exact: true }).selectOption('group')
+  await fieldGroupOf(page, 'en').getByLabel('Type', { exact: true }).selectOption('group')
   // A group with no field waits.
-  await expect(listOf(page).getByText('en is a group and needs a field.', { exact: true })).toBeVisible()
+  await expect(structuredAnswerOf(page).getByText('en is a group and needs a field.', { exact: true })).toBeVisible()
   await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
 
-  const en = fieldOf(page, 'en')
+  const en = fieldGroupOf(page, 'en')
   await en.getByRole('button', { name: 'Add a field to en', exact: true }).click()
   await page.keyboard.type('title')
   await en.getByRole('button', { name: 'Add a field to en', exact: true }).click()
@@ -238,7 +213,7 @@ test('a group with two fields and a list of groups under it is saved, read back,
   await en.getByRole('button', { name: 'Add a field to links', exact: true }).click()
   await page.keyboard.type('href')
   await expect(en.locator('legend')).toHaveText(['en', 'title', 'links', 'href'])
-  await expect(listOf(page).getByText('is a group and needs a field.')).toHaveCount(0)
+  await expect(structuredAnswerOf(page).getByText('is a group and needs a field.')).toHaveCount(0)
 
   const expected = {
     type: 'object',
@@ -263,13 +238,13 @@ test('a group with two fields and a list of groups under it is saved, read back,
   expect(outputIn(await saved)).toEqual(expected)
 
   // Read back: another node, then the agent again; the node is drawn anew from the draft the page holds.
-  await choose(page, 'route')
-  await choose(page, 'answer')
-  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'text', 'en', 'title', 'links', 'href'])
-  await expect(fieldOf(page, 'en').getByLabel('Type', { exact: true }).first().locator('option:checked')).toHaveText('Group of fields')
+  await chooseByCard(page, 'route')
+  await chooseByCard(page, 'answer')
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'text', 'en', 'title', 'links', 'href'])
+  await expect(fieldGroupOf(page, 'en').getByLabel('Type', { exact: true }).first().locator('option:checked')).toHaveText('Group of fields')
 
   // A later node chooses a value inside the group.
-  await choose(page, 'answered')
+  await chooseByCard(page, 'answered')
   const text = panelOf(page).getByLabel('Text', { exact: true })
   await text.focus()
   await text.press('ControlOrMeta+a')
@@ -285,7 +260,7 @@ test('a number takes values through Add values, a sentence through Add what it i
   await opened(page)
 
   await addField(page, 'Add a field', 'fit')
-  const fit = fieldOf(page, 'fit')
+  const fit = fieldGroupOf(page, 'fit')
   await fit.getByLabel('Type', { exact: true }).selectOption('number')
   await expect(fit.getByText('One of', { exact: true })).toHaveCount(0)
   await fit.getByRole('button', { name: 'Add values fit', exact: true }).click()
@@ -326,7 +301,7 @@ test("a trigger's text of the input takes values through Add values, and keeps t
   const { checks } = await unstored(page, 'order-note')
   await page.goto('/plexus/flows/order-note/versions/1')
   await expect(page.locator('.vue-flow__node')).not.toHaveCount(0)
-  await choose(page, 'start')
+  await chooseByCard(page, 'start')
 
   await panelOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
   await page.keyboard.type('note')
@@ -342,8 +317,8 @@ test("a trigger's text of the input takes values through Add values, and keeps t
   await expect.poll(() => (checks.length === 0 ? null : sent(checks.at(-1)!))).toMatchObject({ name: 'note', type: 'string', one_of: ['brief', 'long'] })
 
   // Opened again from the draft the page holds, it still has the values.
-  await choose(page, 'done')
-  await choose(page, 'start')
+  await chooseByCard(page, 'done')
+  await chooseByCard(page, 'start')
   await expect(note.getByLabel('One of, value 1', { exact: true })).toHaveValue('brief')
   await expect(note.getByLabel('One of, value 2', { exact: true })).toHaveValue('long')
   await atEveryWidth(page, 'input-values')
@@ -370,7 +345,7 @@ test('a schema pasted is read into the rows, its extra key is listed and removed
   await atEveryWidth(page, 'paste-refused')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(listOf(page).locator('legend')).toHaveText(['kind', 'text'])
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'text'])
 
   // Read: it takes the place of the rows, and what the rows do not draw is listed.
   const pasted = { type: 'object', additionalProperties: false, properties: { topic: { type: 'string', enum: ['a', 'b'] }, score: { type: 'integer' } }, required: ['topic'] }
@@ -378,7 +353,7 @@ test('a schema pasted is read into the rows, its extra key is listed and removed
   await dialog.getByRole('textbox').fill(JSON.stringify(pasted))
   await dialog.getByRole('button', { name: 'Read it into the list', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(listOf(page).locator('legend')).toHaveText(['topic', 'score'])
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['topic', 'score'])
   const also = panelOf(page).getByRole('group', { name: 'Also stored in this answer', exact: true })
   await expect(also.locator('code', { hasText: 'additionalProperties' })).toBeVisible()
   await expect.poll(() => (checks.length === 0 ? null : outputIn(checks.at(-1)!))).toEqual(pasted)
@@ -386,7 +361,7 @@ test('a schema pasted is read into the rows, its extra key is listed and removed
 
   await also.getByRole('button', { name: 'Remove additionalProperties', exact: true }).click()
   await expect(also).toHaveCount(0)
-  await expect.poll(() => (checks.length === 0 ? null : (outputIn(checks.at(-1)!) as Schema).additionalProperties)).toBeUndefined()
+  await expect.poll(() => (checks.length === 0 ? null : (outputIn(checks.at(-1)!) as Row).additionalProperties)).toBeUndefined()
 })
 
 // Fails without: an answer the rows cannot draw shown as stored with its reason and started again with rows.
@@ -401,13 +376,13 @@ test('an answer the rows cannot draw is shown as stored with its reason, also af
   await atEveryWidth(page, 'rows-as-stored')
 
   // Another node, then the agent again: the form is drawn anew.
-  await choose(page, 'route')
-  await choose(page, 'answer')
+  await chooseByCard(page, 'route')
+  await chooseByCard(page, 'answer')
   await expect(panelOf(page).getByText(reason, { exact: true })).toBeVisible()
   await expect(panelOf(page).getByRole('button', { name: 'Start with rows', exact: true })).toBeVisible()
 
   await panelOf(page).getByRole('button', { name: 'Start with rows', exact: true }).click()
-  await expect(listOf(page)).toBeVisible()
+  await expect(structuredAnswerOf(page)).toBeVisible()
   await expect(panelOf(page).getByText('No structured answer: the model answers in text.', { exact: true })).toBeVisible()
 })
 
@@ -437,8 +412,8 @@ test('an answer pasted into an agent of a flow of its own is stored, and the sto
   await panelOf(page).getByRole('button', { name: 'Paste a schema', exact: true }).click()
   await page.getByRole('dialog').getByRole('textbox').fill(JSON.stringify(answer))
   await page.getByRole('dialog').getByRole('button', { name: 'Read it into the list', exact: true }).click()
-  await expect(listOf(page).locator('legend')).toHaveText(['fit', 'notes', 'text', 'tags'])
-  await choose(page, 'start')
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['fit', 'notes', 'text', 'tags'])
+  await chooseByCard(page, 'start')
   await panelOf(page).getByLabel('out leads to', { exact: true }).selectOption('agent')
 
   const saved = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith(`/plexus/api/flows/${slug}/versions`))
@@ -457,10 +432,10 @@ test('an answer pasted into an agent of a flow of its own is stored, and the sto
   await page.goto(`/plexus/flows/${slug}/versions/2`)
   await expect(page.locator('.vue-flow__node')).toHaveCount(2)
   const sent = writesOf(page)
-  await choose(page, 'agent')
-  await expect(listOf(page).locator('legend')).toHaveText(['fit', 'notes', 'text', 'tags'])
-  await expect(fieldOf(page, 'fit').getByLabel('One of, value 1', { exact: true })).toHaveValue('0.5')
-  await expect(fieldOf(page, 'fit').getByLabel('One of, value 2', { exact: true })).toHaveValue('2')
+  await chooseByCard(page, 'agent')
+  await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['fit', 'notes', 'text', 'tags'])
+  await expect(fieldGroupOf(page, 'fit').getByLabel('One of, value 1', { exact: true })).toHaveValue('0.5')
+  await expect(fieldGroupOf(page, 'fit').getByLabel('One of, value 2', { exact: true })).toHaveValue('2')
   await page.waitForTimeout(700)
   expect(sent).toEqual([])
 })
@@ -482,7 +457,7 @@ test.describe("a stored version's panel", () => {
       },
     })
     await page.goto(PATH)
-    await choose(page, 'answer')
+    await chooseByCard(page, 'answer')
 
     await expect(panelOf(page).getByRole('button', { name: /^Edit as/ })).toHaveCount(0)
     await expect(panelOf(page).getByRole('button', { name: 'Add a field', exact: true })).toHaveCount(0)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 import { borderOf, controlClass, labelClass } from './fields/style'
+import { wrapClass } from '../style'
 
 /**
  * Where one port of a node leads: a choice of `nowhere` and every node. It changes nothing itself: a change is said in
@@ -15,7 +16,7 @@ const id = useId()
 
 <template>
   <div class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="[labelClass, 'min-w-0 [overflow-wrap:anywhere]']"><span :id="nameId" class="font-mono">{{ port }}</span> leads to</label>
+    <label :for="id" :class="[wrapClass, labelClass]"><span :id="nameId" class="font-mono">{{ port }}</span> leads to</label>
     <select :id="id" :aria-describedby="describedBy" :class="[controlClass, borderOf(false), 'cursor-pointer font-mono text-[13px]']" @change="emit('change', ($event.target as HTMLSelectElement).value)">
       <option value="" :selected="value === ''">nowhere</option>
       <option v-for="target in targets" :key="target" :value="target" :selected="target === value">{{ target }}</option>

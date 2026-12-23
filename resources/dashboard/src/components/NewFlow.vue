@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { accentButtonClass, lineIconClass, secondaryButtonClass } from '../style'
+import { ariaDescribedBy } from './fields/ids'
+import { accentButtonClass } from '../style'
+import { canvasPlace } from '../navigation'
 import { computed, nextTick, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, post } from '../api'
 import { MAKING, outcomeOf, slugOf, statusLine, type Outcome } from '../flows/newFlow'
-import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import DialogForm from './DialogForm.vue'
+import ErrorLine from './ErrorLine.vue'
 
 /**
  * The dialog that makes a flow: a name and a slug, sent as typed. The slug follows the name until the person edits
@@ -16,7 +22,7 @@ const router = useRouter()
 const ids = useId()
 const modal = useModal()
 // The dialog's contents exist only while it is open, so each opening starts from empty fields and no sentences.
-const { dialog, shown, busy, dismiss } = modal
+const { busy, dismiss } = modal
 const nameInput = ref<HTMLInputElement | null>(null)
 const slugInput = ref<HTMLInputElement | null>(null)
 const name = ref('')
@@ -26,7 +32,7 @@ const problems = ref<Outcome['fields']>({ slug: null, name: null })
 const status = ref('')
 const line = computed(() => statusLine(busy.value, status.value))
 
-const describedSlug = computed(() => [`${ids}-help`, problems.value.slug === null ? '' : `${ids}-slug-error`].filter((part) => part !== '').join(' '))
+const describedSlug = computed(() => ariaDescribedBy(`${ids}-help`, problems.value.slug === null ? '' : `${ids}-slug-error`) ?? '')
 
 async function open(): Promise<void> {
   name.value = ''
@@ -74,7 +80,7 @@ async function submit(): Promise<void> {
   if (outcome.go !== null) {
     // The page moves on, and focus goes where the page puts it.
     modal.leave()
-    await router.push({ name: 'canvas', params: { slug: outcome.go.slug, number: String(outcome.go.number) } })
+    await router.push(canvasPlace(outcome.go.slug, outcome.go.number))
 
     return
   }
@@ -94,16 +100,12 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="new-flow"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">New flow</h2>
+    <DialogForm :ids="ids" heading="New flow" @submit="submit">
 
       <div class="flex min-w-0 flex-col gap-1">
         <label :for="`${ids}-name`" :class="labelClass">Name</label>
@@ -118,10 +120,7 @@ defineExpose({ open })
           :class="[controlClass, borderOf(problems.name !== null)]"
           @input="typedName"
         />
-        <p v-if="problems.name !== null" :id="`${ids}-name-error`" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems.name }}</span>
-        </p>
+        <ErrorLine v-if="problems.name !== null" :id="`${ids}-name-error`">{{ problems.name }}</ErrorLine>
       </div>
 
       <div class="flex min-w-0 flex-col gap-1">
@@ -142,23 +141,12 @@ defineExpose({ open })
         <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">
           Lower-case letters and digits in words joined by hyphens. It is the flow's address and cannot be changed here.
         </p>
-        <p v-if="problems.slug !== null" :id="`${ids}-slug-error`" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems.slug }}</span>
-        </p>
+        <ErrorLine v-if="problems.slug !== null" :id="`${ids}-slug-error`">{{ problems.slug }}</ErrorLine>
       </div>
 
       <p role="status" :class="[noteClass, line.tone === 'none' ? '-my-2' : line.tone === 'muted' ? 'text-muted' : 'text-fail-ink']">{{ line.text }}</p>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          Cancel
-        </button>
+      <DialogFoot cancel="Cancel" :disabled="busy" @cancel="dismiss">
         <button
           type="submit"
           :aria-disabled="busy ? 'true' : undefined"
@@ -166,7 +154,7 @@ defineExpose({ open })
         >
           {{ busy ? MAKING : 'Make the flow' }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

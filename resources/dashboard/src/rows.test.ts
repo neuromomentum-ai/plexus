@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createApp, h } from 'vue'
-import { keepsFocus } from './rows'
+import { flowChoices, keepsFocus } from './rows'
 
 const frame = () => new Promise(requestAnimationFrame)
 
@@ -21,4 +21,14 @@ it('keepsFocus gives the box the focus its content lost to nothing, and takes no
   link.blur()
   await frame()
   expect(document.activeElement).toBe(box)
+})
+
+// Fails without: a flow that the address names and the list lacks is not among the choices, so the filter shows another flow than the one it filters by.
+it('offers the flows by slug and name, and a chosen slug the list lacks under its slug, once', () => {
+  const flows = [{ slug: 'answering', name: 'Answering' }]
+
+  expect(flowChoices(flows, '')).toEqual([{ slug: 'answering', name: 'Answering' }])
+  expect(flowChoices(flows, 'answering')).toEqual([{ slug: 'answering', name: 'Answering' }])
+  expect(flowChoices(flows, 'gone')).toEqual([{ slug: 'answering', name: 'Answering' }, { slug: 'gone', name: 'gone' }])
+  expect(flowChoices([], 'gone')).toEqual([{ slug: 'gone', name: 'gone' }])
 })

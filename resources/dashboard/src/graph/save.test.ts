@@ -2,6 +2,7 @@ import { effectScope, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import { layoutWords, useLayoutSave } from './save'
+import { flush } from '../testing'
 
 const put = vi.hoisted(() => vi.fn())
 
@@ -38,8 +39,6 @@ beforeEach(() => {
       }),
   )
 })
-
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const at = (x: number) => ({ start: { x, y: 0 } })
 

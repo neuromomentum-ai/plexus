@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { changed, regionOf, type Row, scan, sideways } from './page'
 
 // A flow's conversations: the box "Its conversations" on the flow's page, the list of
 // them at `/flows/{slug}/conversations`, a conversation (at a phone's width too) and the line of a run's page
@@ -21,7 +21,6 @@ const THREAD = /\/plexus\/api\/threads\/[^/?]+(\?.*)?$/
 
 const LONG_WORD = 'Lengthy'.repeat(60)
 
-type Row = Record<string, unknown>
 interface Turn {
   kind: string
   key: string
@@ -36,28 +35,6 @@ interface Conversation {
   turns: Turn[]
   earlier: string | null
   retention_days: number | null
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
 }
 
 /** The id of the demo's conversation of a key. */
@@ -84,11 +61,11 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const box = (page: Page) => page.getByRole('region', { name: 'Its conversations', exact: true })
+const conversationsBox = (page: Page) => regionOf(page, 'Its conversations')
 const allOf = (page: Page) => page.getByRole('link', { name: 'All conversations', exact: true })
 const rowsOf = (page: Page) => page.getByRole('table').getByRole('row').filter({ has: page.getByRole('cell') })
 const bubblesOf = (page: Page) => page.getByRole('region', { name: 'The conversation', exact: true }).getByRole('listitem')
-const fieldOf = (page: Page, name: string) => page.getByLabel(name, { exact: true })
+const fieldLabelled = (page: Page, name: string) => page.getByLabel(name, { exact: true })
 const showOf = (page: Page) => page.getByRole('button', { name: 'Show', exact: true })
 
 async function opened(page: Page, id: string): Promise<void> {
@@ -105,7 +82,7 @@ async function heads(bubbles: Locator): Promise<string[]> {
 test.describe("the box on the flow's page", () => {
   test('counts the conversations and shows the three newest, with the filled button that opens them, after its cases, and All conversations opens the list', async ({ page }) => {
     await page.goto(PAGE)
-    const own = box(page)
+    const own = conversationsBox(page)
     await expect(own).toBeVisible()
 
     await test.step('counts the conversations and shows the three newest, with the filled button that opens them, after its cases', async () => {
@@ -146,9 +123,9 @@ test.describe("the box on the flow's page", () => {
     )
     await page.goto(PAGE)
 
-    await expect(box(page).getByText('This flow has no conversation yet.', { exact: true })).toBeVisible()
+    await expect(conversationsBox(page).getByText('This flow has no conversation yet.', { exact: true })).toBeVisible()
     await expect(allOf(page)).toHaveCount(0)
-    await expect(box(page).getByRole('listitem')).toHaveCount(0)
+    await expect(conversationsBox(page).getByRole('listitem')).toHaveCount(0)
     await scan(page)
   })
 
@@ -161,7 +138,7 @@ test.describe("the box on the flow's page", () => {
     await page.goto(PAGE)
 
     await expect(page.getByRole('region', { name: 'Its cases', exact: true })).toBeVisible()
-    await expect(box(page)).toHaveCount(0)
+    await expect(conversationsBox(page)).toHaveCount(0)
     await expect(page.getByText('Its conversations could not be read.', { exact: true })).toHaveCount(0)
   })
 })
@@ -191,7 +168,7 @@ test.describe('the list', () => {
     await page.goto(LIST)
     await expect(rowsOf(page)).toHaveCount(3)
 
-    await fieldOf(page, 'Thread').fill('user-17')
+    await fieldLabelled(page, 'Thread').fill('user-17')
     await showOf(page).click()
     await expect(page).toHaveURL(new RegExp(`${LIST}\\?key=user-17$`))
     await expect(rowsOf(page)).toHaveCount(1)
@@ -199,27 +176,27 @@ test.describe('the list', () => {
 
     // A reload shows the same list, and the form says what it holds.
     await page.reload()
-    await expect(fieldOf(page, 'Thread')).toHaveValue('user-17')
+    await expect(fieldLabelled(page, 'Thread')).toHaveValue('user-17')
     await expect(rowsOf(page)).toHaveCount(1)
 
     await page.getByRole('link', { name: 'Clear', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${LIST}$`))
     await expect(rowsOf(page)).toHaveCount(3)
-    await expect(fieldOf(page, 'Thread')).toHaveValue('')
+    await expect(fieldLabelled(page, 'Thread')).toHaveValue('')
 
     await page.getByRole('checkbox', { name: 'Only those with a refused turn' }).check()
     await showOf(page).click()
     await expect(page).toHaveURL(new RegExp(`${LIST}\\?refused=1$`))
     await expect(rowsOf(page)).toHaveCount(2)
 
-    await fieldOf(page, 'From (UTC)').fill('2026-12-01')
+    await fieldLabelled(page, 'From (UTC)').fill('2026-12-01')
     await showOf(page).click()
     await expect(page).toHaveURL(new RegExp(`${LIST}\\?refused=1&from=2026-12-01$`))
     await expect(rowsOf(page)).toHaveCount(1)
     await expect(rowsOf(page).first().getByRole('cell').first()).toHaveText('user-42')
 
     await page.goto(`${LIST}?to=2026-11-30`)
-    await expect(fieldOf(page, 'To (UTC)')).toHaveValue('2026-11-30')
+    await expect(fieldLabelled(page, 'To (UTC)')).toHaveValue('2026-11-30')
     await expect(rowsOf(page)).toHaveCount(2)
   })
 
@@ -227,15 +204,15 @@ test.describe('the list', () => {
     await page.goto(LIST)
     await expect(rowsOf(page)).toHaveCount(3)
 
-    await fieldOf(page, 'Thread').fill('user-17')
+    await fieldLabelled(page, 'Thread').fill('user-17')
     await page.getByRole('checkbox', { name: 'Only those with a refused turn' }).check()
-    await fieldOf(page, 'From (UTC)').fill('2026-12-01')
+    await fieldLabelled(page, 'From (UTC)').fill('2026-12-01')
     await page.getByRole('link', { name: 'Clear', exact: true }).click()
 
     await expect(page).toHaveURL(new RegExp(`${LIST}$`))
-    await expect(fieldOf(page, 'Thread')).toHaveValue('')
+    await expect(fieldLabelled(page, 'Thread')).toHaveValue('')
     await expect(page.getByRole('checkbox', { name: 'Only those with a refused turn' })).not.toBeChecked()
-    await expect(fieldOf(page, 'From (UTC)')).toHaveValue('')
+    await expect(fieldLabelled(page, 'From (UTC)')).toHaveValue('')
     await expect(rowsOf(page)).toHaveCount(3)
   })
 
@@ -481,7 +458,7 @@ for (const width of [375, 768, 1280, 2560]) {
 
     test('the box, the list and a conversation with a long entry do not scroll sideways', async ({ page }) => {
       await page.goto(PAGE)
-      await expect(box(page)).toBeVisible()
+      await expect(conversationsBox(page)).toBeVisible()
       expect(await sideways(page), 'the box').toBeLessThanOrEqual(0)
 
       await page.goto(LIST)
@@ -508,9 +485,9 @@ test.describe('at 375 px, as I4 draws it', () => {
 
   test("the box's button is full width, the list a list, and a conversation's bubbles and Its runs the whole width", async ({ page }) => {
     await page.goto(PAGE)
-    const own = (await box(page).boundingBox())!
+    const own = (await conversationsBox(page).boundingBox())!
     const all = (await allOf(page).boundingBox())!
-    const heading = (await box(page).getByRole('heading', { name: 'Its conversations', level: 2 }).boundingBox())!
+    const heading = (await conversationsBox(page).getByRole('heading', { name: 'Its conversations', level: 2 }).boundingBox())!
     expect(Math.abs(all.x - heading.x)).toBeLessThanOrEqual(1)
     expect(all.width).toBeGreaterThanOrEqual(own.width - 2 * (heading.x - own.x) - 1)
 

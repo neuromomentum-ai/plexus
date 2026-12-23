@@ -1,17 +1,13 @@
 import { effectScope, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REREAD_AFTER_MS, useRefresh } from './refresh'
+import { setVisible } from '../testing'
 
 type Entry = { on: boolean; fault: string | null; next: string | null }
 
 const NOW = new Date('2026-12-08T10:00:00Z')
 const at = (ms: number): string => new Date(NOW.getTime() + ms).toISOString()
 const entry = (ms: number | null, over: Partial<Entry> = {}): Entry => ({ on: true, fault: null, next: ms === null ? null : at(ms), ...over })
-
-function setVisible(state: 'visible' | 'hidden'): void {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
-  document.dispatchEvent(new Event('visibilitychange'))
-}
 
 beforeEach(() => {
   vi.useFakeTimers()

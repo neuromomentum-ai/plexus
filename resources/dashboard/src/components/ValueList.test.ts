@@ -1,57 +1,33 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Graph } from '../graph/edit'
 import type { Given, GraphNode } from '../types'
 import { sourcesFor, type Source } from '../values/offered'
 import ValueList from './ValueList.vue'
-
-const node = (id: string, type: string, gives: Given[] | undefined, trigger = false): GraphNode => ({
-  id,
-  type,
-  known: true,
-  trigger,
-  calls_model: false,
-  ports: [],
-  config: {},
-  ...(gives === undefined ? {} : { gives }),
-})
-
-const edge = (from: string, to: string) => ({ from, port: 'out', to })
-
-const AGENT: Given[] = [
-  { path: 'text', type: 'string' },
-  { path: 'structured', type: 'group' },
-  { path: 'structured.tags', type: 'string', list: true },
-]
+import { button, type, mountsApps } from '../testing'
+import { AGENT } from '../values/testing'
+import { givingNode, link } from '../graph/testing'
 
 /** A line of trigger, agent `sort` and agent `write`. */
 const line: Graph = {
-  nodes: [node('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true), node('sort', 'agent', AGENT), node('write', 'agent', AGENT)],
-  edges: [edge('start', 'sort'), edge('sort', 'write')],
+  nodes: [givingNode('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true), givingNode('sort', 'agent', AGENT), givingNode('write', 'agent', AGENT)],
+  edges: [link('start', 'sort'), link('sort', 'write')],
 }
 
 /** A node `crm` whose type says nothing of what it gives, before `write`, under the trigger `start`. */
 const silent = (start: GraphNode): Graph => ({
-  nodes: [start, node('crm', 'agent', undefined), node('write', 'agent', AGENT)],
-  edges: [edge('start', 'crm'), edge('crm', 'write')],
+  nodes: [start, givingNode('crm', 'agent', undefined), givingNode('write', 'agent', AGENT)],
+  edges: [link('start', 'crm'), link('crm', 'write')],
 })
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 /** Mounts the list as a field opens it: a choice or a close is kept, and a close takes the list away. */
 async function shown(sources: Source[]): Promise<{ root: HTMLElement; chosen: string[]; closed: () => number }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive({ open: true })
   const chosen: string[] = []
   let closes = 0
-  app = createApp({
+  const { root } = mount({
     render: () =>
       held.open
         ? h(ValueList, {
@@ -66,19 +42,12 @@ async function shown(sources: Source[]): Promise<{ root: HTMLElement; chosen: st
           })
         : null,
   })
-  app.mount(root)
   await nextTick()
 
   return { root, chosen, closed: () => closes }
 }
 
 const box = (root: HTMLElement): HTMLInputElement => root.querySelector<HTMLInputElement>('[role="combobox"]')!
-
-async function type(input: HTMLInputElement, text: string): Promise<void> {
-  input.value = text
-  input.dispatchEvent(new Event('input'))
-  await nextTick()
-}
 
 async function press(target: HTMLElement, key: string): Promise<void> {
   target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
@@ -91,8 +60,6 @@ const drawn = (root: HTMLElement): [string, string[]][] =>
     root.querySelector(`[id="${list.getAttribute('aria-labelledby')}"]`)!.textContent!.trim(),
     [...list.querySelectorAll('[role="option"]')].map((row) => row.textContent!.replace(/\s+/g, ' ').trim()),
   ])
-
-const button = (root: HTMLElement, words: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((found) => found.textContent?.trim() === words)!
 
 describe('the list of values', () => {
   // Fails without: the heading naming the dialog for a screen reader alone, the list beginning at the box.
@@ -146,7 +113,7 @@ describe('the list of values', () => {
       { path: 'text_two', type: 'string' },
       { path: 'text.more', type: 'string' },
     ]
-    const graph: Graph = { nodes: [node('start', 'trigger.manual', [], true), node('sort', 'agent', gives), node('write', 'agent', AGENT)], edges: [edge('start', 'sort'), edge('sort', 'write')] }
+    const graph: Graph = { nodes: [givingNode('start', 'trigger.manual', [], true), givingNode('sort', 'agent', gives), givingNode('write', 'agent', AGENT)], edges: [link('start', 'sort'), link('sort', 'write')] }
     const { root } = await shown(sourcesFor(graph, 'write'))
 
     await type(box(root), 'text')
@@ -228,7 +195,7 @@ describe('the list of values', () => {
 })
 
 describe('a source that says nothing', () => {
-  const crm = sourcesFor(silent(node('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true)), 'write')
+  const crm = sourcesFor(silent(givingNode('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true)), 'write')
 
   // Fails without: the sentence, the box Key and the button under a source with byHand.
   it('draws its sentence, a box Key and the button Use this key after its rows', async () => {
@@ -252,8 +219,8 @@ describe('a source that says nothing', () => {
 
   // Fails without: the prefix of an event trigger whose fields nothing names.
   it('emits the key after the fields of an event', async () => {
-    const event = node('start', 'trigger.event', [{ path: 'event', type: 'string' }], true)
-    const { root, chosen } = await shown(sourcesFor({ nodes: [event, node('write', 'agent', AGENT)], edges: [edge('start', 'write')] }, 'write'))
+    const event = givingNode('start', 'trigger.event', [{ path: 'event', type: 'string' }], true)
+    const { root, chosen } = await shown(sourcesFor({ nodes: [event, givingNode('write', 'agent', AGENT)], edges: [link('start', 'write')] }, 'write'))
 
     await type(root.querySelector<HTMLInputElement>('[id="prompt-key-0"]')!, 'total')
     await press(root.querySelector<HTMLInputElement>('[id="prompt-key-0"]')!, 'Enter')
@@ -304,7 +271,7 @@ describe('a source that says nothing', () => {
 describe('a key composed with an input method', () => {
   // Fails without: Enter that ends a composition left to the input method, in the search box and in the box of a key.
   it('chooses nothing on an Enter that ends a composition', async () => {
-    const { root, chosen } = await shown(sourcesFor(silent(node('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true)), 'write'))
+    const { root, chosen } = await shown(sourcesFor(silent(givingNode('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true)), 'write'))
     const key = root.querySelector<HTMLInputElement>('[id="prompt-key-1"]')!
 
     await press(box(root), 'ArrowDown')
@@ -320,12 +287,9 @@ describe('a key composed with an input method', () => {
 describe('sources given anew', () => {
   // Fails without: the active row let go when the rows change, so Enter never chooses a row the person did not reach.
   it('lets the active row go when the sources change', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const held = reactive({ sources: sourcesFor(line, 'write') })
     const chosen: string[] = []
-    app = createApp({ render: () => h(ValueList, { id: 'prompt', sources: held.sources, at: null, onChoose: (path: string) => chosen.push(path) }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(ValueList, { id: 'prompt', sources: held.sources, at: null, onChoose: (path: string) => chosen.push(path) }) })
     await nextTick()
 
     await press(box(root), 'ArrowDown')
@@ -343,8 +307,8 @@ describe('a node named as a source', () => {
   // Fails without: each source's parts named by its place in the list, so a node named input is not the run's input.
   it('keeps the key of a node named input apart from the run input', async () => {
     const graph: Graph = {
-      nodes: [node('start', 'trigger.manual', undefined, true), node('input', 'agent', undefined), node('write', 'agent', AGENT)],
-      edges: [edge('start', 'input'), edge('input', 'write')],
+      nodes: [givingNode('start', 'trigger.manual', undefined, true), givingNode('input', 'agent', undefined), givingNode('write', 'agent', AGENT)],
+      edges: [link('start', 'input'), link('input', 'write')],
     }
     const { root, chosen } = await shown(sourcesFor(graph, 'write'))
     const ids = [...root.querySelectorAll('[id]')].map((element) => element.id)
@@ -424,7 +388,7 @@ describe('the window losing the focus', () => {
 })
 
 describe('a press inside the list', () => {
-  const crm = (): Source[] => sourcesFor(silent(node('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true)), 'write')
+  const crm = (): Source[] => sourcesFor(silent(givingNode('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true)), 'write')
 
   // Fails without: a press inside the list kept from closing it, where the engine blurs the box and focuses nothing.
   it('uses the key when its button is pressed in an engine that focuses no button', async () => {
@@ -474,8 +438,7 @@ describe('the list as a whole', () => {
     const removed = vi.spyOn(window, 'removeEventListener')
 
     root.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
-    app!.unmount()
-    app = null
+    unmount()
 
     expect(removed.mock.calls.some(([type]) => type === 'mouseup')).toBe(true)
     removed.mockRestore()

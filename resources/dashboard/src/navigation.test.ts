@@ -1,6 +1,6 @@
-import { nextTick, ref } from 'vue'
+import { createApp, defineComponent, nextTick, ref, type Ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
-import { controlIn, flowPageTitle, focusAfter, focusControlAfter, focusFirstInvalid, firstInvalid, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, pagesAround, pageTo, readAgainAfterStale, scrollFor } from './navigation'
+import { controlIn, flowPageTitle, focusAfter, focusControlAfter, focusFirstInvalid, firstInvalid, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, pagesAround, pageTo, readAgainAfterStale, scrollFor, scrollToControl, focusDrawn, focusDrawnId, focusFirstProblem, walkToolbar, useMedia } from './navigation'
 
 describe('leaveQuestion', () => {
   it("asks, with the version's number, when something is edited and the page is not going on by its own", () => {
@@ -367,5 +367,161 @@ describe('pagesAround', () => {
 
     data.value = { page: 9, pages: 3 }
     expect([previous.value, next.value]).toEqual([3, null])
+  })
+})
+
+describe('walkToolbar', () => {
+  const toolbar = (): { bar: HTMLElement; buttons: HTMLButtonElement[] } => {
+    const bar = document.createElement('div')
+    bar.innerHTML = '<button>a</button><button>b</button><button>c</button>'
+    document.body.append(bar)
+
+    return { bar, buttons: [...bar.querySelectorAll('button')] }
+  }
+  const press = (bar: HTMLElement, key: string): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key, cancelable: true })
+    walkToolbar(bar, event)
+
+    return event
+  }
+
+  afterEach(() => document.body.replaceChildren())
+
+  // Fails without: the arrows stop at the ends in place of going round, or Home and End go nowhere.
+  it('moves between the buttons, round past either end, and to the first and the last', () => {
+    const { bar, buttons } = toolbar()
+    buttons[2]!.focus()
+
+    expect(press(bar, 'ArrowRight').defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(buttons[0])
+    press(bar, 'ArrowLeft')
+    expect(document.activeElement).toBe(buttons[2])
+    press(bar, 'Home')
+    expect(document.activeElement).toBe(buttons[0])
+    press(bar, 'End')
+    expect(document.activeElement).toBe(buttons[2])
+  })
+
+  // Fails without: a key the toolbar does not walk by, or one pressed while no button of it has the focus, is taken from the page.
+  it('leaves another key, and a key pressed outside its buttons, to the page', () => {
+    const { bar, buttons } = toolbar()
+    buttons[1]!.focus()
+
+    expect(press(bar, 'ArrowDown').defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(buttons[1])
+
+    buttons[1]!.blur()
+    expect(press(bar, 'ArrowRight').defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('scrollToControl', () => {
+  afterEach(() => document.body.replaceChildren())
+
+  // Fails without: a fault's link scrolls to its field but leaves the focus where it was, or focuses the field's box.
+  it('brings the place of this id to the middle and focuses the control in it', () => {
+    document.body.innerHTML = '<div id="field" tabindex="-1"><label>Id <input></label></div>'
+    const place = document.getElementById('field')!
+    const scrolled: ScrollIntoViewOptions[] = []
+    place.scrollIntoView = (options) => void scrolled.push(options as ScrollIntoViewOptions)
+
+    scrollToControl('field')
+
+    expect(scrolled).toEqual([{ block: 'center' }])
+    expect(document.activeElement).toBe(place.querySelector('input'))
+  })
+})
+
+describe('focusDrawn', () => {
+  afterEach(() => document.body.replaceChildren())
+
+  // Fails without: the focus goes to a box before the tick that draws it, while the ref still holds nothing.
+  it('focuses what the ref holds once the next tick has drawn it', async () => {
+    const box = ref<HTMLElement | null>(null)
+    const focusing = focusDrawn(box)
+    const drawn = document.createElement('div')
+    drawn.tabIndex = -1
+    document.body.append(drawn)
+    box.value = drawn
+
+    await focusing
+
+    expect(document.activeElement).toBe(drawn)
+  })
+})
+
+describe('focusDrawnId', () => {
+  afterEach(() => document.body.replaceChildren())
+
+  // Fails without: the focus goes to the element before the tick that draws it, when it is not yet in the page.
+  it('focuses the element of the id once the next tick has drawn it', async () => {
+    const focusing = focusDrawnId('drawn-later')
+    const drawn = document.createElement('div')
+    drawn.id = 'drawn-later'
+    drawn.tabIndex = -1
+    document.body.append(drawn)
+
+    await focusing
+
+    expect(document.activeElement).toBe(drawn)
+  })
+})
+
+describe('focusFirstProblem', () => {
+  const box = () => {
+    const focused: string[] = []
+    const of = (name: string) => ({ focus: () => void focused.push(name) })
+
+    return { focused, of }
+  }
+
+  // Fails without: a refused save focuses a field later in the form, or the alert, while an earlier field has a problem.
+  it('focuses the first field in the order given that has a problem, and the fallback when none has', () => {
+    const { focused, of } = box()
+    const targets = { name: () => of('name'), text: () => of('text') }
+
+    focusFirstProblem(['name', 'text'], { name: [], text: ['Required.'] }, targets, of('alert'))
+    focusFirstProblem(['name', 'text'], { name: ['Taken.'], text: ['Required.'] }, targets, of('alert'))
+    focusFirstProblem(['name', 'text'], { name: [], text: [] }, targets, of('alert'))
+
+    expect(focused).toEqual(['text', 'name', 'alert'])
+  })
+
+  // Fails without: a field not drawn yet throws, or a missing alert box does.
+  it('moves nothing where the target or the fallback is not drawn', () => {
+    expect(() => focusFirstProblem(['name'], { name: ['Taken.'] }, { name: () => null }, null)).not.toThrow()
+    expect(() => focusFirstProblem(['name'], { name: [] }, { name: () => undefined }, null)).not.toThrow()
+  })
+})
+
+describe('useMedia', () => {
+  // Fails without: the page keeping the width it first had, or still listening after it is gone.
+  it('follows the query while mounted and stops when unmounted', async () => {
+    const listeners = new Set<(event: MediaQueryListEvent) => void>()
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(min-width: 10rem)',
+      addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+    })) as unknown as typeof window.matchMedia
+    let holds: Ref<boolean> | null = null
+    const app = createApp(defineComponent({ setup: () => { holds = useMedia('(min-width: 10rem)') }, render: () => null }))
+
+    app.mount(document.createElement('div'))
+
+    expect(holds!.value).toBe(true)
+
+    for (const listener of listeners) {
+      listener({ matches: false } as MediaQueryListEvent)
+    }
+
+    expect(holds!.value).toBe(false)
+
+    app.unmount()
+
+    expect(listeners.size).toBe(0)
+
+    window.matchMedia = original
   })
 })

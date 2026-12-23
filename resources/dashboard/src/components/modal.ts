@@ -4,6 +4,8 @@ import { nextTick, ref, type Ref } from 'vue'
 export const DIALOG_CLASS = 'm-auto box-border max-h-[calc(100dvh-2rem)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]'
 /** The width of most: the window less 1rem each side, up to 480 px. */
 export const DIALOG_WIDTH = 'w-[min(calc(100vw-2rem),480px)]'
+/** The width of the wider two: up to 496 px. */
+export const DIALOG_WIDTH_WIDE = 'w-[min(calc(100vw-2rem),496px)]'
 
 export interface ModalOptions {
   /** Escape and Cancel do nothing while this holds. Default: while busy. */
@@ -33,6 +35,8 @@ export interface Modal {
   closed(): void
   /** Cancel, Keep, "Read it again": closes it and gives the focus back, unless it stays. */
   dismiss(): void
+  /** After a refusal that only reading mends, and unless busy: calls `read` to ask the page to read again, then dismisses. */
+  readAgain(read: () => void): void
   /** Closes it and gives no focus back: the page moves the focus (done, followed, left). Whatever it is doing. */
   leave(): void
   /** Closes it and gives the focus back, whatever it is doing (a success that returns the focus; a dialog's own Cancel). */
@@ -41,7 +45,7 @@ export interface Modal {
 
 /**
  * The opening, closing and focus of a modal dialog, written once. The component keeps its contents and resets them before
- * `show()`; its `<dialog>` takes `ref="dialog"`, `@cancel="modal.cancel"` and `@close="modal.closed"`.
+ * `show()`; it draws its dialog with `<ModalDialog :modal="modal">`.
  */
 export function useModal(options: ModalOptions = {}): Modal {
   const dialog = ref<HTMLDialogElement | null>(null)
@@ -109,6 +113,13 @@ export function useModal(options: ModalOptions = {}): Modal {
     }
   }
 
+  function readAgain(read: () => void): void {
+    if (!busy.value) {
+      read()
+      dismiss()
+    }
+  }
+
   function leave(): void {
     opener = null
 
@@ -127,5 +138,5 @@ export function useModal(options: ModalOptions = {}): Modal {
     dialog.value?.close()
   }
 
-  return { dialog, shown, busy, show, cancel, closed, dismiss, leave, close }
+  return { dialog, shown, busy, show, cancel, closed, dismiss, readAgain, leave, close }
 }

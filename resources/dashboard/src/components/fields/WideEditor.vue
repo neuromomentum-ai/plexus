@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
-import { areaWide, borderOf, errorClass, noteClass } from './style'
+import { areaWide, borderOf, noteClass } from './style'
+import { ariaDescribedBy } from './ids'
 import { counted } from './wide'
+import ErrorLine from '../ErrorLine.vue'
+import WarnLine from '../WarnLine.vue'
 
 /**
  * One text, opened in a dialog. It holds nothing: the field owns the text and is told of every keystroke in `input`, so
@@ -34,16 +36,13 @@ let opener: Element | null = null
 let pressedBeside = false
 
 const length = computed(() => props.count?.(props.text) ?? { text: counted(props.text), over: false })
-const described = computed(
-  () =>
-    [
-      props.help === null ? '' : `${ids}-help`,
-      props.count === undefined ? '' : `${ids}-count`,
-      props.changed === null ? '' : `${ids}-changed`,
-      props.error === null ? '' : `${ids}-error`,
-    ]
-      .filter((part) => part !== '')
-      .join(' ') || undefined,
+const described = computed(() =>
+  ariaDescribedBy(
+    props.help === null ? '' : `${ids}-help`,
+    props.count === undefined ? '' : `${ids}-count`,
+    props.changed === null ? '' : `${ids}-changed`,
+    props.error === null ? '' : `${ids}-error`,
+  ),
 )
 
 async function open(): Promise<void> {
@@ -106,14 +105,8 @@ defineExpose({ open })
         :class="[areaWide, mono ? 'font-mono text-[13px] leading-5' : 'text-[15px] leading-6', borderOf(error !== null)]"
         @input="emit('input', ($event.target as HTMLTextAreaElement).value)"
       ></textarea>
-      <p v-if="changed !== null" :id="`${ids}-changed`" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ changed }}</span>
-      </p>
-      <p v-if="error !== null" :id="`${ids}-error`" role="alert" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ error }}</span>
-      </p>
+      <WarnLine v-if="changed !== null" warn wrap :id="`${ids}-changed`">{{ changed }}</WarnLine>
+      <ErrorLine v-if="error !== null" :id="`${ids}-error`" role="alert">{{ error }}</ErrorLine>
       <div class="flex items-center justify-between gap-3">
         <p :id="count === undefined ? undefined : `${ids}-count`" :class="['m-0 text-[13px] leading-[18px]', length.over ? 'font-medium text-fail-ink' : 'text-muted']">{{ length.text }}</p>
         <button type="button" class="h-8 cursor-pointer rounded-lg border border-solid border-ink bg-ink px-4 font-medium text-surface" @click="dialog?.close()">Done</button>

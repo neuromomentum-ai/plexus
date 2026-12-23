@@ -1,6 +1,10 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { MARKUP, VIEWER } from './demo'
 import { openSections, sectionsOf } from './head'
+import { chooseShownAndRead } from './canvas'
+import { HARBOUR_OFFICE, INFORMED_VERSIONS, KNOWLEDGE_PAGE, LONG, NO_BASE } from './knowledge'
+import { entryOf, termOf } from './library'
+import { articleNamed, panelOf, scan, sideways } from './page'
 
 // Reading the library of knowledge and one base, against the demo's seed (workbench/database/seeders/DemoSeeder.php):
 // six bases. `harbour-office` (three documents of 1, 9 and 2 KiB, saved by ada@example.com on 3 Dec 2026 at 11:05 UTC)
@@ -13,14 +17,10 @@ import { openSections, sectionsOf } from './head'
 // It only reads, so it runs with the other files that read (the project `dashboard`): knowledge.spec.ts, which saves a
 // version of `informed` and so changes what is counted of `prices` and `house-rules` here, runs after every one of them.
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const LONG = 'harbour-regulations-for-visiting-yachts-and-fishing-boats-2026-7'
 const LEAD =
   'Documents an agent is given whole, with its instructions, on every call. A version keeps its own copy of each base it uses, so nothing here goes live until a new version is drafted and evaluated.'
 const NOTE = "Documents can also come from the application's own code, as a source it registers. Those are listed on Components and are not edited here."
 const NO_DOCUMENT = 'This base has no document yet. No node is offered it until it has one.'
-const UNKNOWN = 'There is no knowledge base of that name in the library.'
-const ASKED = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
 const OPENING_HOURS = [
   '# Opening hours',
   '',
@@ -28,24 +28,6 @@ const OPENING_HOURS = [
   'It is closed on Saturdays, Sundays and public holidays.',
   'On the last working day of each month it closes at 15:00.',
 ].join('\n')
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-/** The cards of the library, by the heading each has. */
-const cardOf = (page: Page, name: string): Locator =>
-  page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { name, level: 2, exact: true }) })
-
-/** What a card says under a term of its list. */
-const termOf = (card: Locator, term: string): Locator => card.locator('dt', { hasText: term }).locator('xpath=following-sibling::dd[1]')
 
 /** A base as `GET api/knowledge` lists it, for an answer routed in place of the demo's. */
 function listed(over: Record<string, unknown>): Record<string, unknown> {
@@ -85,7 +67,7 @@ const WARN_INK = 'rgb(146, 64, 14)'
 const brokenLibrary = (edit: boolean) => ({ bases: [BROKEN, listed({ name: 'sound' })], can: { edit }, actor: null })
 
 async function library(page: Page): Promise<void> {
-  await page.goto('/plexus/knowledge')
+  await page.goto(KNOWLEDGE_PAGE)
   await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
 }
 
@@ -116,7 +98,7 @@ test.describe('the head', () => {
         expect(at.y + at.height).toBeGreaterThanOrEqual(brand.y)
       }
 
-      await cardOf(page, 'harbour-office').getByRole('link', { name: 'Open harbour-office' }).click()
+      await entryOf(page, 'harbour-office').getByRole('link', { name: 'Open harbour-office' }).click()
       await expect(page.getByRole('heading', { name: 'harbour-office', level: 1 })).toBeVisible()
       await expect(sections.filter({ hasText: 'Knowledge' })).toHaveAttribute('aria-current', 'true')
       await expect(sections.and(page.locator('[aria-current]'))).toHaveCount(1)
@@ -127,7 +109,7 @@ test.describe('the head', () => {
       // Back to the library, which the page has just left by a click: the history, not a new load.
       await page.goBack()
       await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
-      await cardOf(page, 'prices').getByRole('link', { name: 'Open prices' }).click()
+      await entryOf(page, 'prices').getByRole('link', { name: 'Open prices' }).click()
 
       await expect(page).toHaveURL(/\/plexus\/knowledge\/prices$/)
       await expect(page.getByRole('heading', { name: 'prices', level: 1 })).toBeFocused()
@@ -160,9 +142,9 @@ test.describe('the library', () => {
     await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['harbour-office', LONG, 'house-rules', 'opening-hours', 'prices', 'returns'])
     await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(6)
 
-    const office = cardOf(page, 'harbour-office')
+    const office = entryOf(page, 'harbour-office')
     await expect(office.getByText('What the Harbour Office does, when it is open and how to reach it.', { exact: true })).toBeVisible()
-    await expect(office.getByRole('heading').getByRole('link', { name: 'harbour-office', exact: true })).toHaveAttribute('href', '/plexus/knowledge/harbour-office')
+    await expect(office.getByRole('heading').getByRole('link', { name: 'harbour-office', exact: true })).toHaveAttribute('href', HARBOUR_OFFICE)
     await expect(office.getByRole('link', { name: 'Open harbour-office' })).toHaveClass(/primary-action/)
     await expect(office.locator('dt')).toHaveText(['Documents', 'Held by', 'Saved'])
     await expect(termOf(office, 'Documents')).toHaveText('3 documents, 12 KiB')
@@ -170,7 +152,7 @@ test.describe('the library', () => {
     await expect(termOf(office, 'Saved')).toHaveText('3 Dec 2026, 11:05 UTC, by ada@example.com')
     await expect(page.getByRole('heading', { name: 'harbour-office', level: 2 })).toHaveCSS('font-family', /JetBrains Mono/)
 
-    const long = cardOf(page, LONG)
+    const long = entryOf(page, LONG)
     await expect(long.getByRole('link', { name: `Open ${LONG}` })).toBeVisible()
     await expect(termOf(long, 'Documents')).toHaveText('1 document, 1 KiB')
     await expect(termOf(long, 'Held by')).toHaveText('No version yet')
@@ -178,19 +160,19 @@ test.describe('the library', () => {
     await expect(termOf(long, 'Saved')).toHaveText(/^3 Dec 2026, 11:35 UTC, by harbour-regulations\.editorial-board\.of-the-harbour-office@visitors\.harbour-authority\.example$/)
 
     // A base held as the library has it, one behind it, one held by none.
-    const rules = cardOf(page, 'house-rules')
+    const rules = entryOf(page, 'house-rules')
     await expect(rules.getByText('No description.', { exact: true })).toHaveClass(/text-muted/)
     await expect(termOf(rules, 'Documents')).toHaveText('1 document, 1 KiB')
     await expect(termOf(rules, 'Held by')).toHaveText('1 version of Informed')
     // The time of seeding: its shape, not its minute.
     await expect(termOf(rules, 'Saved')).toHaveText(/^\d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC, by ada@example\.com$/)
-    await expect(termOf(cardOf(page, 'prices'), 'Documents')).toHaveText('2 documents, 1 KiB')
-    await expect(termOf(cardOf(page, 'prices'), 'Held by')).toHaveText('1 version of Informed, one behind the library')
-    await expect(termOf(cardOf(page, 'opening-hours'), 'Held by')).toHaveText('No version yet')
-    await expect(cardOf(page, 'opening-hours').getByText('When the Quay Desk is open.', { exact: true })).toBeVisible()
+    await expect(termOf(entryOf(page, 'prices'), 'Documents')).toHaveText('2 documents, 1 KiB')
+    await expect(termOf(entryOf(page, 'prices'), 'Held by')).toHaveText('1 version of Informed, one behind the library')
+    await expect(termOf(entryOf(page, 'opening-hours'), 'Held by')).toHaveText('No version yet')
+    await expect(entryOf(page, 'opening-hours').getByText('When the Quay Desk is open.', { exact: true })).toBeVisible()
 
     // A base with no document says so first, has "None", no "Held by", and no "No description.".
-    const empty = cardOf(page, 'returns')
+    const empty = entryOf(page, 'returns')
     await expect(empty.getByText(NO_DOCUMENT, { exact: true })).toBeVisible()
     await expect(empty.getByText(NO_DOCUMENT, { exact: true }).locator('xpath=..')).toHaveClass(/text-warn-ink/)
     await expect(empty.locator('dt')).toHaveText(['Documents', 'Saved'])
@@ -206,7 +188,7 @@ test.describe('the library', () => {
 
   test('says so when it is empty, and still says where the other documents come from', async ({ page }) => {
     await page.route('**/plexus/api/knowledge', (route) => route.fulfill({ json: { bases: [] } }))
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
     await expect(page.getByText('There are no knowledge bases yet.', { exact: true })).toBeVisible()
     await expect(page.getByText(NOTE, { exact: true })).toBeVisible()
@@ -219,9 +201,9 @@ test.describe('the library', () => {
         json: { bases: [listed({ name: 'emptied', description: null, documents: 0, bytes: 0, held: { versions: 2, flows: 1, flow: 'Harbour assistant', behind: 2 } })] },
       }),
     )
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    const card = cardOf(page, 'emptied')
+    const card = entryOf(page, 'emptied')
     await expect(card.getByText(NO_DOCUMENT, { exact: true })).toBeVisible()
     await expect(card.locator('dt')).toHaveText(['Documents', 'Held by'])
     await expect(termOf(card, 'Documents')).toHaveText('None')
@@ -233,20 +215,20 @@ test.describe('the library', () => {
     await page.route('**/plexus/api/knowledge', (route) =>
       route.fulfill({ json: { bases: [listed({ name: 'Not_A_Name', openable: false }), listed({ name: 'sound', openable: true })] } }),
     )
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    await expect(cardOf(page, 'Not_A_Name')).toBeVisible()
-    await expect(cardOf(page, 'Not_A_Name').getByRole('link')).toHaveCount(0)
-    await expect(cardOf(page, 'sound').getByRole('link')).toHaveCount(2)
+    await expect(entryOf(page, 'Not_A_Name')).toBeVisible()
+    await expect(entryOf(page, 'Not_A_Name').getByRole('link')).toHaveCount(0)
+    await expect(entryOf(page, 'sound').getByRole('link')).toHaveCount(2)
   })
 
   test('a base whose name breaks the rule says so on its card, and offers Rename and Delete to one who may edit and none to one who may only view', async ({ page }) => {
     // Fails without: the card's line and buttons in `Knowledge.vue`.
     let edit = true
     await page.route('**/plexus/api/knowledge', (route) => route.fulfill({ json: brokenLibrary(edit) }))
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    const card = cardOf(page, 'Pricing & FAQ')
+    const card = entryOf(page, 'Pricing & FAQ')
     const line = card.getByText(BROKEN_LINE, { exact: true })
     await expect(line).toBeVisible()
     expect(await line.evaluate((element) => getComputedStyle(element).color)).toBe(WARN_INK)
@@ -256,9 +238,9 @@ test.describe('the library', () => {
 
     edit = false
     await page.reload()
-    await expect(cardOf(page, 'Pricing & FAQ').getByText(BROKEN_LINE, { exact: true })).toBeVisible()
-    await expect(cardOf(page, 'Pricing & FAQ').getByRole('button')).toHaveCount(0)
-    await expect(cardOf(page, 'Pricing & FAQ').getByRole('link')).toHaveCount(0)
+    await expect(entryOf(page, 'Pricing & FAQ').getByText(BROKEN_LINE, { exact: true })).toBeVisible()
+    await expect(entryOf(page, 'Pricing & FAQ').getByRole('button')).toHaveCount(0)
+    await expect(entryOf(page, 'Pricing & FAQ').getByRole('link')).toHaveCount(0)
   })
 
   test("Rename opens M6's dialog with the focus in Name; a rename sends the name and the stamp to the row's id, and the library is read again and says it", async ({ page }) => {
@@ -274,9 +256,9 @@ test.describe('the library', () => {
 
       return route.fulfill({ json: { written: { id: 990001, name: 'pricing-faq', stamp: 1764324800, latest: 1764324800 } } })
     })
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    await cardOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Rename Pricing & FAQ', exact: true }).click()
+    await entryOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Rename Pricing & FAQ', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Rename Pricing & FAQ', exact: true })
     await expect(dialog).toBeVisible()
     await expect(dialog).toHaveAccessibleDescription(RENAME_LEAD)
@@ -291,8 +273,8 @@ test.describe('the library', () => {
     expect(bodies).toEqual([{ name: 'pricing-faq', stamp: 1764324720 }])
     await expect(page.getByRole('status').filter({ hasText: 'is renamed' })).toHaveText('Pricing & FAQ is renamed pricing-faq.')
     await expect(page.getByRole('heading', { name: 'Knowledge', level: 1 })).toBeFocused()
-    await expect(cardOf(page, 'pricing-faq').getByRole('link', { name: 'Open pricing-faq' })).toBeVisible()
-    await expect(cardOf(page, 'Pricing & FAQ')).toHaveCount(0)
+    await expect(entryOf(page, 'pricing-faq').getByRole('link', { name: 'Open pricing-faq' })).toBeVisible()
+    await expect(entryOf(page, 'Pricing & FAQ')).toHaveCount(0)
   })
 
   test("a rename refused is said in the dialog: a name's problem under Name, a name held above the buttons, a fixed name with Read it again; Cancel sends nothing", async ({ page }) => {
@@ -315,9 +297,9 @@ test.describe('the library', () => {
 
       return route.fulfill(answers[puts.length - 1]!)
     })
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    const open = cardOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Rename Pricing & FAQ', exact: true })
+    const open = entryOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Rename Pricing & FAQ', exact: true })
     const dialog = page.getByRole('dialog', { name: 'Rename Pricing & FAQ', exact: true })
     const name = dialog.getByRole('textbox', { name: 'Name', exact: true })
     const press = dialog.getByRole('button', { name: 'Rename the knowledge base', exact: true })
@@ -371,8 +353,8 @@ test.describe('the library', () => {
     await dialog.getByRole('button', { name: 'Read it again', exact: true }).click()
     await expect(dialog).toBeHidden()
     await expect.poll(() => reads).toBeGreaterThan(before)
-    await expect(cardOf(page, 'Pricing & FAQ')).toHaveCount(0)
-    await expect(cardOf(page, 'sound')).toBeVisible()
+    await expect(entryOf(page, 'Pricing & FAQ')).toHaveCount(0)
+    await expect(entryOf(page, 'sound')).toBeVisible()
     // The card that held the opening button is gone: the page's heading has the focus.
     await expect(page.getByRole('heading', { name: 'Knowledge', level: 1 })).toBeFocused()
   })
@@ -393,9 +375,9 @@ test.describe('the library', () => {
 
       return route.fulfill({ json: { deleted: true } })
     })
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    await cardOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Delete Pricing & FAQ', exact: true }).click()
+    await entryOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Delete Pricing & FAQ', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Delete Pricing & FAQ?', exact: true })
     await expect(dialog).toBeVisible()
     await expect(dialog).toHaveAccessibleDescription('Its 2 documents are deleted with it. 1 version holds it and keeps its copy. This cannot be undone.')
@@ -405,7 +387,7 @@ test.describe('the library', () => {
     await expect(dialog).toBeHidden()
     expect(bodies).toEqual([{ stamp: 1764324730 }])
     await expect(page.getByRole('status').filter({ hasText: 'is deleted' })).toHaveText('Pricing & FAQ is deleted.')
-    await expect(cardOf(page, 'Pricing & FAQ')).toHaveCount(0)
+    await expect(entryOf(page, 'Pricing & FAQ')).toHaveCount(0)
   })
 
   test("a delete refused because another renamed the base meanwhile says the base has changed and offers \"Read it again\" in place of the delete", async ({ page }) => {
@@ -418,9 +400,9 @@ test.describe('the library', () => {
 
       return route.fulfill({ status: 409, json: { message: 'A name that keeps the rule is fixed once the base is made: versions hold their copies under it.' } })
     })
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    await cardOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Delete Pricing & FAQ', exact: true }).click()
+    await entryOf(page, 'Pricing & FAQ').getByRole('button', { name: 'Delete Pricing & FAQ', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Delete Pricing & FAQ?', exact: true })
     await dialog.getByRole('button', { name: 'Delete the knowledge base', exact: true }).click()
 
@@ -433,8 +415,8 @@ test.describe('the library', () => {
     // A pin: no line of the card or the dialogs is the one that keeps the page from scrolling sideways. Tried by hand: the card's line in a light ink in place of `text-warn-ink` (Knowledge.vue) is seen red by axe (color-contrast); the rename dialog's width taken out, or 600 px wide, leaves it green (a dialog is fixed, so it adds nothing to what the document scrolls).
     await page.setViewportSize({ width: 375, height: 812 })
     await page.route('**/plexus/api/knowledge', (route) => route.fulfill({ json: brokenLibrary(true) }))
-    await page.goto('/plexus/knowledge')
-    const card = cardOf(page, 'Pricing & FAQ')
+    await page.goto(KNOWLEDGE_PAGE)
+    const card = entryOf(page, 'Pricing & FAQ')
     await expect(card.getByText(BROKEN_LINE, { exact: true })).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)
@@ -461,10 +443,10 @@ test.describe('the library', () => {
       asked.push(new URL(route.request().url()).pathname)
       return route.fulfill({ json: { base: { ...listed({ name }), contents: [], versions: [] } } })
     })
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
 
-    await expect(cardOf(page, name).getByRole('link', { name: `Open ${name}` })).toHaveAttribute('href', '/plexus/knowledge/a%20b%25%23')
-    await cardOf(page, name).getByRole('link', { name: `Open ${name}` }).click()
+    await expect(entryOf(page, name).getByRole('link', { name: `Open ${name}` })).toHaveAttribute('href', '/plexus/knowledge/a%20b%25%23')
+    await entryOf(page, name).getByRole('link', { name: `Open ${name}` }).click()
     await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
     await expect(page.getByText(NO_DOCUMENT, { exact: true })).toBeVisible()
     expect(asked).toEqual(['/plexus/api/knowledge/a%20b%25%23'])
@@ -479,7 +461,7 @@ test.describe('one base', () => {
 
     await expect(page.getByRole('heading', { name: 'harbour-office', level: 1 })).toBeVisible()
     const crumb = page.getByRole('navigation', { name: 'Breadcrumb' })
-    await expect(crumb.getByRole('link', { name: 'Knowledge' })).toHaveAttribute('href', '/plexus/knowledge')
+    await expect(crumb.getByRole('link', { name: 'Knowledge' })).toHaveAttribute('href', KNOWLEDGE_PAGE)
     await expect(crumb).toHaveText(/^Knowledge\s*\/\s*harbour-office$/)
     await expect(crumb.locator('[aria-current="page"]')).toHaveText('harbour-office')
     await expect(crumb.locator('[aria-current="page"]')).toHaveCSS('font-weight', '600')
@@ -533,7 +515,7 @@ test.describe('one base', () => {
 
     const text = page.locator('details').nth(1).locator('pre')
     await expect(text).toBeVisible()
-    expect(await text.evaluate((pre) => pre.textContent!.split('\n')[0])).toBe(ASKED)
+    expect(await text.evaluate((pre) => pre.textContent!.split('\n')[0])).toBe(MARKUP)
     await expect(page.getByRole('main').locator('img')).toHaveCount(0)
     expect(await page.title()).toBe('harbour-office · Plexus')
     expect(await sideways(page)).toBeLessThanOrEqual(0)
@@ -645,15 +627,15 @@ test.describe('one base', () => {
         await page.goto(`/plexus/knowledge/${name}`)
 
         await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
-        await expect(page.getByRole('main').getByRole('status')).toHaveText(UNKNOWN)
+        await expect(page.getByRole('main').getByRole('status')).toHaveText(NO_BASE)
         await expect(page.getByRole('region')).toHaveCount(0)
       })
     }
   })
 
   for (const [what, address, api] of [
-    ['the library', '/plexus/knowledge', '**/plexus/api/knowledge'],
-    ['a base', '/plexus/knowledge/harbour-office', '**/plexus/api/knowledge/harbour-office'],
+    ['the library', KNOWLEDGE_PAGE, '**/plexus/api/knowledge'],
+    ['a base', HARBOUR_OFFICE, '**/plexus/api/knowledge/harbour-office'],
   ] as const) {
     test(`${what}: says it is reading while it reads, and that it could not read when the read fails`, async ({ page }) => {
       let release: () => void = () => {}
@@ -687,8 +669,8 @@ test.describe('no way of writing the library', () => {
     await page.setExtraHTTPHeaders(VIEWER)
 
     for (const [address, links] of [
-      ['/plexus/knowledge', LIBRARY_LINKS],
-      ['/plexus/knowledge/harbour-office', ['Knowledge', ...HOLDER_LINKS]],
+      [KNOWLEDGE_PAGE, LIBRARY_LINKS],
+      [HARBOUR_OFFICE, ['Knowledge', ...HOLDER_LINKS]],
       ['/plexus/knowledge/returns', ['Knowledge']],
     ] as const) {
       await page.goto(address)
@@ -706,8 +688,8 @@ test.describe('no way of writing the library', () => {
 
   test('one who may edit sees exactly the controls of writing, by their names, in order, on each of the three pages', async ({ page }) => {
     for (const [address, links, buttons] of [
-      ['/plexus/knowledge', ['New knowledge base', ...LIBRARY_LINKS], []],
-      ['/plexus/knowledge/harbour-office', ['Knowledge', 'Edit the description', 'Add a document', 'Edit Opening hours.md', 'Edit Services.md', 'Edit Contact.txt', ...HOLDER_LINKS], ['Delete', 'Upload files', 'Move up Opening hours.md', 'Move down Opening hours.md', 'Delete Opening hours.md', 'Move up Services.md', 'Move down Services.md', 'Delete Services.md', 'Move up Contact.txt', 'Move down Contact.txt', 'Delete Contact.txt']],
+      [KNOWLEDGE_PAGE, ['New knowledge base', ...LIBRARY_LINKS], []],
+      [HARBOUR_OFFICE, ['Knowledge', 'Edit the description', 'Add a document', 'Edit Opening hours.md', 'Edit Services.md', 'Edit Contact.txt', ...HOLDER_LINKS], ['Delete', 'Upload files', 'Move up Opening hours.md', 'Move down Opening hours.md', 'Delete Opening hours.md', 'Move up Services.md', 'Move down Services.md', 'Delete Services.md', 'Move up Contact.txt', 'Move down Contact.txt', 'Delete Contact.txt']],
       ['/plexus/knowledge/returns', ['Knowledge', 'Edit the description', 'Add a document'], ['Delete', 'Upload files']],
     ] as const) {
       await page.goto(address)
@@ -734,7 +716,7 @@ test.describe('at the width of a phone', () => {
 
   test('the library, with the base of the longest name, scrolls nothing sideways and holds under axe', async ({ page }) => {
     await library(page)
-    await expect(cardOf(page, LONG)).toBeVisible()
+    await expect(entryOf(page, LONG)).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)
   })
@@ -815,7 +797,7 @@ const isWrite = (request: Request): boolean => {
   return !(request.method() === 'POST' && /\/plexus\/api\/graphs\/check$/.test(new URL(request.url()).pathname))
 }
 
-const writes = (page: Page): string[] => {
+const writeLinesOf = (page: Page): string[] => {
   const sent: string[] = []
   page.on('request', (request) => {
     if (isWrite(request)) {
@@ -825,8 +807,6 @@ const writes = (page: Page): string[] => {
 
   return sent
 }
-
-const flowCardOf = (page: Page, name: string): Locator => page.getByRole('article').filter({ has: page.getByRole('heading', { name, level: 2, exact: true }) })
 
 type Listed = { flows: { slug: string; active_version: { documents: Record<string, unknown> } | null }[] }
 
@@ -843,10 +823,10 @@ async function routeFlowsDocuments(page: Page, slug: string, documents: Record<s
 test.describe('the flows page and the dialog before activating', () => {
   test('the card of Harbour assistant says its active version is behind the library, in the warning ink, and leads to its canvas', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
-    const sent = writes(page)
+    const sent = writeLinesOf(page)
     await page.goto('/plexus/flows')
 
-    const card = flowCardOf(page, 'Harbour assistant')
+    const card = articleNamed(page, 'Harbour assistant')
     await expect(card.getByText(HARBOUR_ACTIVE, { exact: true })).toHaveClass(/text-warn-ink/)
     await card.getByRole('link', { name: 'Open version 1', exact: true }).click()
     await expect(page).toHaveURL(/\/plexus\/flows\/harbour\/versions\/1$/)
@@ -857,7 +837,7 @@ test.describe('the flows page and the dialog before activating', () => {
     await routeFlowsDocuments(page, 'harbour', { behind: ['site'], unreadable: [], library: { behind: ['harbour-office'], gone: [] } })
     await page.goto('/plexus/flows')
 
-    const card = flowCardOf(page, 'Harbour assistant')
+    const card = articleNamed(page, 'Harbour assistant')
     await expect(
       card.getByText('Version 1 answers with the documents it was made with; those of "site" have changed at their source and those of "harbour-office" in the library since.', {
         exact: true,
@@ -870,7 +850,7 @@ test.describe('the flows page and the dialog before activating', () => {
     await routeFlowsDocuments(page, 'harbour', { behind: [], unreadable: [], library: { behind: [], gone: ['harbour-office'] } })
     await page.goto('/plexus/flows')
 
-    const card = flowCardOf(page, 'Harbour assistant')
+    const card = articleNamed(page, 'Harbour assistant')
     await expect(card.getByText('Version 1', { exact: true })).toBeVisible()
     await expect(card.getByText(/documents it was made with/)).toHaveCount(0)
     await expect(card.getByRole('link', { name: /^Open version/ })).toHaveCount(0)
@@ -878,7 +858,7 @@ test.describe('the flows page and the dialog before activating', () => {
 
   test('Activate on version 2 says the library has moved on, in the warning ink; Cancel writes nothing; axe finds nothing', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
-    const sent = writes(page)
+    const sent = writeLinesOf(page)
     await page.goto('/plexus/flows/harbour/versions')
     await page.getByRole('button', { name: 'Activate version 2', exact: true }).click()
 
@@ -917,7 +897,7 @@ test.describe('the flows page and the dialog before activating', () => {
   test('at 375 px the dialog and the flows page scroll nothing sideways', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/plexus/flows')
-    await expect(flowCardOf(page, 'Harbour assistant').getByText(HARBOUR_ACTIVE, { exact: true })).toBeVisible()
+    await expect(articleNamed(page, 'Harbour assistant').getByText(HARBOUR_ACTIVE, { exact: true })).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await page.goto('/plexus/flows/harbour/versions')
     await page.getByRole('button', { name: 'Activate version 2', exact: true }).click()
@@ -927,17 +907,10 @@ test.describe('the flows page and the dialog before activating', () => {
   })
 })
 
-const CANVAS = '/plexus/flows/informed/versions'
-const panelOf = (page: Page): Locator => page.getByRole('complementary')
-
 /** Opens a version of `informed` and chooses the agent, from the list a narrow window opens or from the drawing. */
 async function agentOf(page: Page, number = 1): Promise<void> {
-  await page.goto(`${CANVAS}/${number}`)
-  const list = page.getByRole('button', { name: 'answer Agent' })
-  const card = page.locator('.vue-flow__node[data-id="answer"]')
-  await expect(list.or(card)).toBeVisible()
-  await ((await list.isVisible()) ? list : card).click()
-  await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+  await page.goto(`${INFORMED_VERSIONS}/${number}`)
+  await chooseShownAndRead(page)
 }
 
 test.describe('the read-only panel of a node', () => {
@@ -947,7 +920,7 @@ test.describe('the read-only panel of a node', () => {
 
   test('under the stored knowledge, each copy of the library the version holds with what it holds; a base that is not the library\'s says nothing', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
-    const sent = writes(page)
+    const sent = writeLinesOf(page)
     await agentOf(page)
 
     await expect(panelOf(page).getByRole('group', { name: 'Knowledge', exact: true })).toHaveCount(0)
@@ -1031,7 +1004,7 @@ test.describe('"Read the base" on the form', () => {
       asked.push(dialog.message())
       void dialog.dismiss()
     })
-    const sent = writes(page)
+    const sent = writeLinesOf(page)
     await agentOf(page)
     // The check of the edited graph goes out by itself 400 ms after the edit, and stores nothing: waited for, set up before
     // the edit so that a slow container cannot let it go by, and so that the test says what it means.
@@ -1042,7 +1015,7 @@ test.describe('"Read the base" on the form', () => {
     await panelOf(page).getByRole('group', { name: 'Knowledge', exact: true }).getByRole('link', { name: 'Read the base', exact: true }).click()
 
     await expect.poll(() => asked).toEqual(['Leave without saving? Your edits to version 1 are not stored.'])
-    await expect(page).toHaveURL(new RegExp(`${CANVAS}/1$`))
+    await expect(page).toHaveURL(new RegExp(`${INFORMED_VERSIONS}/1$`))
     expect(sent).toEqual([])
   })
 })

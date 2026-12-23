@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { ADDRESS_WORDS, canvasLine, WATCHING_WORDS, entryWords, missedWords, NEVER_WORDS, leadWords, NO_TIME, NO_TOKEN, REVOKE_WORDS, earliestNext, rereadDelay, startedHeading, tokenWords } from './trigger'
 import { eventListenerOf, listenerOf } from './listener/fixture'
 import type { FlowTrigger, ListedToken, ScheduleEntry } from './types'
+import { TIMES_QUEUE, TRIGGER_QUEUE } from './testing'
 
 const P = 'How this flow is started'
-const QUEUE = 'The times cannot run on this host: its queue would play a run inside the scheduler.'
 const HOOK_QUEUE = 'The address cannot start a run on this host: its queue would play the run inside the request.'
 
 describe('startedHeading', () => {
@@ -39,7 +39,7 @@ describe('startedHeading', () => {
 
 describe('leadWords where the host cannot run the times or the address', () => {
   it('leaves out the clause that says they run, and keeps the rest', () => {
-    expect(leadWords('trigger.schedule', 4, QUEUE)).toBe(
+    expect(leadWords('trigger.schedule', 4, TIMES_QUEUE)).toBe(
       "Version 4 starts at a schedule trigger. A time is changed at once, with no new version, by php artisan plexus:settings. The application's own code and the console can start it too.",
     )
     expect(leadWords('trigger.webhook', 2, HOOK_QUEUE)).toBe('Version 2 starts at a webhook trigger.')
@@ -277,8 +277,8 @@ describe('canvasLine: the short word of a warning, which the drawing always show
 
 describe('canvasLine of a host whose queue would play a run where nobody waits', () => {
   it('warns Not run here. with the queue\'s sentence, for a schedule and for a webhook', () => {
-    expect(canvasLine(flow({ queue: QUEUE }), 'trigger.schedule', 4)).toEqual({
-      strong: 'Every Monday at 08:00', code: null, rest: ', Europe/Vilnius, on', notes: [QUEUE], word: 'Not run here.', warn: true,
+    expect(canvasLine(flow({ queue: TIMES_QUEUE }), 'trigger.schedule', 4)).toEqual({
+      strong: 'Every Monday at 08:00', code: null, rest: ', Europe/Vilnius, on', notes: [TIMES_QUEUE], word: 'Not run here.', warn: true,
     })
 
     const hooked = flow({ kind: 'trigger.webhook', schedules: [], queue: HOOK_QUEUE, hooks: { address: 'https://example.test/hooks/decide', off: null, tokens: [token()] } })
@@ -339,7 +339,7 @@ describe('leadWords and REVOKE_WORDS for one who may set', () => {
     expect(leadWords('trigger.schedule', 4, null, null, { run: false, trigger: true })).toBe(
       "Version 4 starts at a schedule trigger, so the times below run it, on the queue. A time is changed here at once, with no new version. The application's own code and the console can start it too.",
     )
-    expect(leadWords('trigger.schedule', 4, QUEUE, null, MAY)).toBe(
+    expect(leadWords('trigger.schedule', 4, TIMES_QUEUE, null, MAY)).toBe(
       'Version 4 starts at a schedule trigger. A time is changed here at once, with no new version. "Run now" and the application\'s own code can start it too.',
     )
   })
@@ -402,7 +402,6 @@ describe('rereadDelay', () => {
 describe('canvasLine of a record trigger and an event trigger', () => {
   const RECORD = { record: 'orders', on: ['created', 'updated'] }
   const EVENT = { event: 'order-paid' }
-  const QUEUE_SENTENCE = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
   const WATCHES_FIRST = 'Not what the flow listens to now: once a version with this trigger is active, it watches until it is turned on, unless it was turned on before.'
   const listening = (over: Partial<FlowTrigger> = {}) => flow({ kind: 'trigger.record', schedules: [], listener: listenerOf(), ...over })
   const hearing = (over: Partial<FlowTrigger> = {}) => flow({ kind: 'trigger.event', schedules: [], listener: eventListenerOf(), ...over })
@@ -450,21 +449,21 @@ describe('canvasLine of a record trigger and an event trigger', () => {
 
   // Fails without: the word of a trigger that watches kept on a host whose queue cannot play its runs; it records there all the same.
   it("says it watches where the host cannot start a run too, and the queue's sentence after that", () => {
-    const line = canvasLine(listening({ queue: QUEUE_SENTENCE }), 'trigger.record', 4, RECORD)
+    const line = canvasLine(listening({ queue: TRIGGER_QUEUE }), 'trigger.record', 4, RECORD)
 
-    expect(line).toMatchObject({ word: 'Watching only.', notes: [WATCHING_WORDS, QUEUE_SENTENCE] })
+    expect(line).toMatchObject({ word: 'Watching only.', notes: [WATCHING_WORDS, TRIGGER_QUEUE] })
   })
 
   // Fails without: the queue's sentence first among the notes, with its word.
   it('puts the queue first among the notes, with its word, as a schedule does', () => {
-    const line = canvasLine(listening({ listener: listenerOf({ mode: 'on' }), queue: QUEUE_SENTENCE }), 'trigger.record', 4, RECORD)
+    const line = canvasLine(listening({ listener: listenerOf({ mode: 'on' }), queue: TRIGGER_QUEUE }), 'trigger.record', 4, RECORD)
 
-    expect(line).toMatchObject({ notes: [QUEUE_SENTENCE], word: 'Not run here.', warn: true, said: ': created, updated. On.' })
+    expect(line).toMatchObject({ notes: [TRIGGER_QUEUE], word: 'Not run here.', warn: true, said: ': created, updated. On.' })
   })
 
   it("says a node that names another record or other events than the flow listens to by its own words, as one that watches first", () => {
     // Fails without: the comparison of the node's source and events with the listener's.
-    const other = canvasLine(listening({ queue: QUEUE_SENTENCE }), 'trigger.record', 4, { record: 'invoices', on: ['deleted'] })
+    const other = canvasLine(listening({ queue: TRIGGER_QUEUE }), 'trigger.record', 4, { record: 'invoices', on: ['deleted'] })
 
     expect(other).toEqual({ strong: 'invoices', code: null, rest: ': deleted', notes: [WATCHES_FIRST], word: 'Watches first.', warn: false, said: ': deleted.' })
     expect(canvasLine(listening(), 'trigger.record', 4, { record: 'orders', on: ['created'] })?.word).toBe('Watches first.')

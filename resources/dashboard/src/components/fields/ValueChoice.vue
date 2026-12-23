@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { ariaDescribedBy } from './ids'
 import { iconClass } from '../../style'
-import { computed, nextTick, ref } from 'vue'
+import { computed } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { TypedName } from '../../types'
 import { said } from '../../values/editor'
-import { sourcesFor } from '../../values/offered'
+import { pieceState, sourcesFor } from '../../values/offered'
 import { pathWords, sourceOf } from '../../values/path'
 import ValueList from '../ValueList.vue'
 import { typeName } from './inputFields'
-import { borderOf, noteClass } from './style'
+import { useListButton } from './listButton'
+import { noteClass } from './style'
+import ChevronMark from '../ChevronMark.vue'
+import ChoiceButton from './ChoiceButton.vue'
 
 /**
  * A field that takes one value of the run: a button that shows the piece it holds, or `Choose a value`, and opens the
@@ -29,7 +33,7 @@ const emit = defineEmits<{ update: [path: string] }>()
 
 const sources = computed(() => sourcesFor(props.graph, props.node, props.kept ?? []))
 const offered = computed(() => sources.value.flatMap((source) => source.rows).find((row) => row.path === props.path) ?? null)
-const state = computed(() => props.graph.nodes.find((one) => one.id === props.node)?.states?.[props.path] ?? (offered.value === null ? null : 'known'))
+const state = computed(() => pieceState(props.graph.nodes.find((one) => one.id === props.node), props.path, offered.value !== null))
 const words = computed(() => pathWords(props.path))
 
 /** Where the node the path reads is one not every run passes before this one. */
@@ -40,65 +44,22 @@ const note = computed(() => {
   return props.path !== '' && mayNotRun ? `Not every run passes ${source.id} before this node; where it has not run, this is empty.` : null
 })
 
-const open = ref(false)
-const button = ref<HTMLButtonElement | null>(null)
-
-/** Whether the list was open at the press: the press closes it by taking the focus, and the click must not open it. */
-let pressedOpen: boolean | null = null
-
-function toggle(): void {
-  const was = pressedOpen ?? open.value
-  pressedOpen = null
-  open.value = !was
-}
-
-function choose(path: string): void {
-  open.value = false
-  emit('update', path)
-  void nextTick(() => button.value?.focus())
-}
+const listId = `${props.id}-values`
+const { open, button, pressed, toggle, choose, closed } = useListButton(listId, (path) => emit('update', path))
 
 /** The piece taken out by its ×: the field holds no value, and the focus goes to the choice. */
-function takeOut(): void {
-  open.value = false
-  emit('update', '')
-  void nextTick(() => button.value?.focus())
-}
+const takeOut = (): void => choose('')
 
-/** Closed with nothing chosen: the focus comes back to the button where it was in the list. */
-function closed(): void {
-  const inside = document.getElementById(`${props.id}-values`)?.contains(document.activeElement) === true
-  open.value = false
-
-  if (inside) {
-    void nextTick(() => button.value?.focus())
-  }
-}
-
-const listId = `${props.id}-values`
 const noteId = `${props.id}-note`
 const saidId = `${props.id}-said`
-const described = computed(() => [props.path === '' ? '' : saidId, props.describedBy, note.value === null ? '' : noteId].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.path === '' ? '' : saidId, props.describedBy, note.value === null ? '' : noteId))
 </script>
 
 <template>
   <div class="flex min-w-0 flex-col gap-1">
     <!-- The × is a button of its own laid over the choice's box, since a button may not hold another. -->
     <div class="relative min-w-0">
-      <button
-        :id="id"
-        ref="button"
-        type="button"
-        :aria-labelledby="`${id}-label ${id}-shown`"
-        :aria-describedby="described"
-        aria-haspopup="dialog"
-        :aria-expanded="open ? 'true' : 'false'"
-        :aria-controls="open ? listId : undefined"
-        :disabled="disabled"
-        :class="[borderOf(refused === true), 'flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border bg-surface px-2 py-1 text-left text-[13px] text-ink']"
-        @mousedown="pressedOpen = open"
-        @click="toggle"
-      >
+      <ChoiceButton :id="id" ref="button" :open="open" :described-by="described" :refused="refused" :disabled="disabled" @press="pressed" @toggle="toggle">
         <span :id="`${id}-shown`" class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           <template v-if="path !== ''">
             <span :class="state === null ? 'cm-piece' : `cm-piece cm-piece-${state}`" :data-path="path"><span>{{ words }}</span></span>
@@ -107,8 +68,8 @@ const described = computed(() => [props.path === '' ? '' : saidId, props.describ
           <span v-else class="text-muted">Choose a value</span>
         </span>
         <span v-if="path !== '' && !disabled" aria-hidden="true" class="w-6 flex-none" />
-        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" :class="iconClass"><path d="M3 4.5l3 3 3-3" /></svg>
-      </button>
+        <ChevronMark :class="iconClass" />
+      </ChoiceButton>
       <button
         v-if="path !== '' && !disabled"
         type="button"

@@ -1,43 +1,26 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, reactive, ref, type App } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { ApiError } from '../api'
 import type { Entry } from '../schedules/write'
 import type { InputTakes } from '../types'
 import ScheduleForm from './ScheduleForm.vue'
+import { MISFIT_WARNING, button, choose, control, controlNamed, duplicateIds, type, mountsApps } from '../testing'
 
 const { post, put } = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), post, put }))
 vi.mock('../leaving', () => ({ useLeaving: () => undefined }))
 
-// jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a
-// dialog that is open.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (this.hasAttribute('open')) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-}
-
 const entry = (name: string): Entry => ({ name, cron: '0 7 * * *', timezone: 'UTC', input: {}, on: true })
 const FLOWS = [{ slug: 'daily-news', name: 'Daily news' }, { slug: 'stock-check', name: 'Stock check' }]
 const NOTE = 'The flows whose active version starts at a schedule trigger. One flow is not listed: Old report.'
-
-let app: App | null = null
 
 beforeEach(() => {
   post.mockReset().mockResolvedValue({ words: 'Every day at 08:00', next: [], problems: { cron: [], timezone: [] }, timezones: ['UTC'] })
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'z' })
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 type Opening = Parameters<InstanceType<typeof ScheduleForm>['open']>[0]
 
@@ -46,9 +29,7 @@ async function opened(what: Opening, more: { takes?: InputTakes | null; runsNow?
   const given = reactive<{ entries: Entry[]; stamp: string; takes?: InputTakes | null; runsNow?: number | null }>({ entries: [entry('morning')], stamp: 'of-daily-news', ...more })
   const sent: unknown[][] = []
   const form = ref<InstanceType<typeof ScheduleForm> | null>(null)
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp(
+  const { root } = mount(
     defineComponent({
       setup: () => () =>
         h(ScheduleForm, {
@@ -62,30 +43,12 @@ async function opened(what: Opening, more: { takes?: InputTakes | null; runsNow?
         }),
     }),
   )
-  app.mount(root)
   await form.value!.open(what)
 
   return { root, sent, given, form: () => root.querySelector('form')! }
 }
 
 const labels = (root: Element) => [...root.querySelectorAll('label')].map((label) => (label.textContent ?? '').trim())
-const field = <T extends HTMLElement>(root: Element, label: string): T => {
-  const of = [...root.querySelectorAll('label')].find((one) => (one.textContent ?? '').trim() === label)!
-
-  return root.querySelector<T>(`[id="${of.getAttribute('for')}"]`)!
-}
-
-async function type(control: HTMLInputElement | HTMLTextAreaElement, text: string): Promise<void> {
-  control.value = text
-  control.dispatchEvent(new Event('input'))
-  await nextTick()
-}
-
-async function choose(control: HTMLSelectElement, value: string): Promise<void> {
-  control.value = value
-  control.dispatchEvent(new Event('change'))
-  await nextTick()
-}
 
 async function save(form: HTMLFormElement): Promise<void> {
   form.dispatchEvent(new Event('submit', { cancelable: true }))
@@ -98,7 +61,7 @@ describe('ScheduleForm: the flow of a new time', () => {
 
     expect(root.querySelector('h2')?.textContent).toBe('Add a time')
     expect(labels(root).slice(0, 2)).toEqual(['Flow', 'Name'])
-    const select = field<HTMLSelectElement>(root, 'Flow')
+    const select = control<HTMLSelectElement>(root, 'Flow')
     expect([...select.options].map((option) => [option.value, option.text])).toEqual([['daily-news', 'Daily news'], ['stock-check', 'Stock check']])
     expect(select.value).toBe('daily-news')
     expect(document.activeElement).toBe(select)
@@ -109,19 +72,19 @@ describe('ScheduleForm: the flow of a new time', () => {
   it('gives what the run is given three rows', async () => {
     const { root } = await opened({ slug: 'daily-news', entry: null, flows: FLOWS, note: NOTE })
 
-    expect(field<HTMLTextAreaElement>(root, 'What the run is given').rows).toBe(3)
+    expect(control<HTMLTextAreaElement>(root, 'What the run is given').rows).toBe(3)
   })
 
   // Fails without: the flow the form saves to following the choice; the address would stay the first flow's.
   it('says which flow is chosen, keeps what was typed, and saves to that flow from its times and its stamp', async () => {
     const { root, sent, form } = await opened({ slug: 'daily-news', entry: null, flows: FLOWS, note: NOTE })
-    await type(field<HTMLInputElement>(root, 'Name'), 'evening')
-    await type(field<HTMLTextAreaElement>(root, 'What the run is given'), 'Collect the news.')
+    await type(control<HTMLInputElement>(root, 'Name'), 'evening')
+    await type(control<HTMLTextAreaElement>(root, 'What the run is given'), 'Collect the news.')
 
-    await choose(field<HTMLSelectElement>(root, 'Flow'), 'stock-check')
+    await choose(control<HTMLSelectElement>(root, 'Flow'), 'stock-check')
     expect(sent).toEqual([['flow', 'stock-check']])
-    expect(field<HTMLInputElement>(root, 'Name').value).toBe('evening')
-    expect(field<HTMLTextAreaElement>(root, 'What the run is given').value).toBe('Collect the news.')
+    expect(control<HTMLInputElement>(root, 'Name').value).toBe('evening')
+    expect(control<HTMLTextAreaElement>(root, 'What the run is given').value).toBe('Collect the news.')
 
     await save(form())
     expect(put.mock.calls).toHaveLength(1)
@@ -135,13 +98,13 @@ describe('ScheduleForm: the flow of a new time', () => {
   it('takes back what a save said of one flow when another is chosen', async () => {
     const { root, form } = await opened({ slug: 'daily-news', entry: null, flows: FLOWS, note: NOTE })
     put.mockRejectedValueOnce(new ApiError(422, null, { message: 'The times have problems.', problems: { 1: { name: ['settings.schedules.1.name is taken'] } } }))
-    await type(field<HTMLInputElement>(root, 'Name'), 'morning')
+    await type(control<HTMLInputElement>(root, 'Name'), 'morning')
     await save(form())
     expect(root.textContent).toContain('name is taken')
 
-    await choose(field<HTMLSelectElement>(root, 'Flow'), 'stock-check')
+    await choose(control<HTMLSelectElement>(root, 'Flow'), 'stock-check')
     expect(root.textContent).not.toContain('name is taken')
-    expect(field<HTMLInputElement>(root, 'Name').getAttribute('aria-invalid')).toBeNull()
+    expect(control<HTMLInputElement>(root, 'Name').getAttribute('aria-invalid')).toBeNull()
   })
 
   // Fails without: the choice held while a save is in flight; its answer would be read as the other flow's.
@@ -149,10 +112,10 @@ describe('ScheduleForm: the flow of a new time', () => {
     const { root, sent, form } = await opened({ slug: 'daily-news', entry: null, flows: FLOWS, note: NOTE })
     let answer: (body: unknown) => void = () => {}
     put.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
-    await type(field<HTMLInputElement>(root, 'Name'), 'evening')
+    await type(control<HTMLInputElement>(root, 'Name'), 'evening')
     await save(form())
 
-    const select = field<HTMLSelectElement>(root, 'Flow')
+    const select = control<HTMLSelectElement>(root, 'Flow')
     await choose(select, 'stock-check')
     expect(select.value).toBe('daily-news')
     answer({ saved: true, stamp: 'z' })
@@ -167,7 +130,7 @@ describe("ScheduleForm: on a flow's own page", () => {
 
     expect(root.querySelector('h2')?.textContent).toBe('A time of daily-news')
     expect(labels(root)).toEqual(['Name', 'Repeats', 'At', 'By the clock of', 'What the run is given', 'This time is on'])
-    expect(document.activeElement).toBe(field(root, 'Name'))
+    expect(document.activeElement).toBe(control(root, 'Name'))
 
     await save(form())
     expect(put).toHaveBeenCalledWith('flows/daily-news/schedules', { schedules: [entry('morning')], stamp: 'of-daily-news' })
@@ -195,7 +158,7 @@ describe('ScheduleForm: what the run is given, as a text', () => {
   // Fails without: the other keys' line under the box and the stored keys written back, so a save would drop locale unseen.
   it('names the stored keys the box does not show, and saves them back', async () => {
     const { root, form } = await opened({ slug: 'daily-news', entry: { ...entry('morning'), input: { text: 'Hi', locale: 'lt' } } })
-    const box = field<HTMLTextAreaElement>(root, 'What the run is given')
+    const box = control<HTMLTextAreaElement>(root, 'What the run is given')
     const line = root.querySelector(`[id="${box.id.replace(/-field$/, '-more')}"]`)!
 
     expect(box.value).toBe('Hi')
@@ -219,13 +182,6 @@ const ORDER_NOTE = (version = 5): InputTakes => ({
   fields: [{ name: 'order', type: 'integer', required: true }, { name: 'tone', type: 'string', one_of: ['warm', 'plain'] }, { name: 'tags', type: 'string', list: true }],
 })
 
-/** The control of a field of the form, found by the name its label shows. */
-const control = (root: Element, name: string): HTMLElement => {
-  const label = [...root.querySelectorAll('label, span')].find((one) => one.querySelector('code')?.textContent === name)!
-
-  return root.querySelector<HTMLElement>(`[id="${label.getAttribute('for') ?? label.id.replace(/--label$/, '')}"]`)!
-}
-
 describe('ScheduleForm: a flow whose newest version names fields', () => {
   // Fails without: the form of the list drawn in the place of the box, and its input saved.
   it('draws the fields, and saves what they hold as the entry\'s input', async () => {
@@ -233,10 +189,9 @@ describe('ScheduleForm: a flow whose newest version names fields', () => {
 
     expect([...root.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['order', 'tone', 'tags'])
     expect(root.querySelector('textarea')).toBeNull()
-    const ids = [...root.querySelectorAll('[id]')].map((one) => one.id)
-    expect(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([])
-    await type(control(root, 'order') as HTMLInputElement, '1042')
-    await type(field<HTMLInputElement>(root, 'Name'), 'evening')
+    expect(duplicateIds(root)).toEqual([])
+    await type(controlNamed(root, 'order') as HTMLInputElement, '1042')
+    await type(control<HTMLInputElement>(root, 'Name'), 'evening')
     await save(form())
     expect(put.mock.calls[0]![1].schedules[1]).toMatchObject({ name: 'evening', input: { order: 1042 } })
   })
@@ -246,7 +201,7 @@ describe('ScheduleForm: a flow whose newest version names fields', () => {
     const { root } = await opened({ slug: 'daily-news', entry: entry('morning') }, { takes: ORDER_NOTE(), runsNow: 4 })
 
     expect(root.textContent).toContain('The fields are those version 5 names, the newest version of the flow. Version 4, the active one, runs this time now.')
-    app?.unmount()
+    unmount()
     const same = await opened({ slug: 'daily-news', entry: entry('morning') }, { takes: ORDER_NOTE(), runsNow: 5 })
     expect(same.root.textContent).toContain('The fields are those version 5 names, the newest version of the flow.')
     expect(same.root.textContent).not.toContain('the active one, runs this time now')
@@ -255,7 +210,7 @@ describe('ScheduleForm: a flow whose newest version names fields', () => {
   // Fails without: the entry's misfit put under the field it names as the form opens.
   it('opens with the stored input\'s misfit under its field', async () => {
     const { root } = await opened({ slug: 'daily-news', entry: entry('morning'), misfit: { order: ['order is required'] } }, { takes: ORDER_NOTE() })
-    const order = control(root, 'order')
+    const order = controlNamed(root, 'order')
 
     expect(order.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById(`${order.id}--problem`)?.textContent).toContain('order is required')
@@ -267,7 +222,7 @@ describe('ScheduleForm: a flow whose newest version names fields', () => {
     const { root, form } = await opened({ slug: 'daily-news', entry: entry('morning') }, { takes: ORDER_NOTE() })
 
     await save(form())
-    expect(document.getElementById(`${control(root, 'order').id}--problem`)?.textContent).toContain('order is required')
+    expect(document.getElementById(`${controlNamed(root, 'order').id}--problem`)?.textContent).toContain('order is required')
     expect(root.textContent).toContain('input must be an object')
     expect(root.textContent).not.toContain('settings.schedules.0.input')
   })
@@ -285,12 +240,11 @@ describe('ScheduleForm: a flow whose newest version names fields', () => {
 
   // Fails without: the warnings of a save given to the page, which says them with the save.
   it('gives the page the warnings of a save that went through', async () => {
-    const warning = "Version 4, which runs now, does not take this: order is required. This time's runs are refused until version 5 is activated."
-    put.mockResolvedValueOnce({ saved: true, stamp: 'z', warnings: { 0: [warning] } })
+    put.mockResolvedValueOnce({ saved: true, stamp: 'z', warnings: { 0: [MISFIT_WARNING] } })
     const { sent, form } = await opened({ slug: 'daily-news', entry: { ...entry('morning'), input: { order: 7 } } }, { takes: ORDER_NOTE(), runsNow: 4 })
 
     await save(form())
-    expect(sent).toEqual([['saved', 'morning', 'daily-news', [warning]]])
+    expect(sent).toEqual([['saved', 'morning', 'daily-news', [MISFIT_WARNING]]])
   })
 })
 
@@ -314,7 +268,7 @@ describe('ScheduleForm: a stored input the person has not touched', () => {
     const stored = { count: 3, locale: 'lt' }
     const { root, form } = await opened({ slug: 'daily-news', entry: { ...entry('morning'), input: stored } }, { takes: ALERT() })
 
-    await type(field<HTMLInputElement>(root, 'Name'), 'evening')
+    await type(control<HTMLInputElement>(root, 'Name'), 'evening')
     await save(form())
     expect(JSON.stringify(put.mock.calls[0]![1].schedules[0].input)).toBe(JSON.stringify(stored))
   })
@@ -323,7 +277,7 @@ describe('ScheduleForm: a stored input the person has not touched', () => {
   it('keeps an untouched field\'s stored value beside a touched one', async () => {
     const { root, form } = await opened({ slug: 'daily-news', entry: { ...entry('morning'), input: { urgent: false, count: '5' } } }, { takes: ALERT() })
 
-    await choose(control(root, 'urgent') as HTMLSelectElement, 'true')
+    await choose(controlNamed(root, 'urgent') as HTMLSelectElement, 'true')
     await save(form())
     expect(JSON.stringify(put.mock.calls[0]![1].schedules[0].input)).toBe(JSON.stringify({ urgent: true, count: '5' }))
   })
@@ -331,11 +285,11 @@ describe('ScheduleForm: a stored input the person has not touched', () => {
   // Fails without: a required yes or no the stored input lacks shown at Yes, a value that is not stored.
   it('opens a required yes or no the stored input lacks at "Choose", and saves nothing for it untouched', async () => {
     const { root, form } = await opened({ slug: 'daily-news', entry: { ...entry('morning'), input: { count: 3 } } }, { takes: ALERT() })
-    const urgent = control(root, 'urgent') as HTMLSelectElement
+    const urgent = controlNamed(root, 'urgent') as HTMLSelectElement
 
     expect(urgent.value).toBe('')
     expect(urgent.options[0]!.text).toBe('Choose')
-    await type(control(root, 'count') as HTMLInputElement, '4')
+    await type(controlNamed(root, 'count') as HTMLInputElement, '4')
     await save(form())
     expect(put.mock.calls[0]![1].schedules[0].input).toEqual({ count: 4 })
   })
@@ -344,8 +298,8 @@ describe('ScheduleForm: a stored input the person has not touched', () => {
   it('saves nothing for a new time\'s required yes or no left at "Choose"', async () => {
     const { root, form } = await opened({ slug: 'daily-news', entry: null }, { takes: ALERT() })
 
-    await type(field<HTMLInputElement>(root, 'Name'), 'evening')
-    await type(control(root, 'count') as HTMLInputElement, '2')
+    await type(control<HTMLInputElement>(root, 'Name'), 'evening')
+    await type(controlNamed(root, 'count') as HTMLInputElement, '2')
     await save(form())
     expect(put.mock.calls[0]![1].schedules[1].input).toEqual({ count: 2 })
   })
@@ -354,7 +308,7 @@ describe('ScheduleForm: a stored input the person has not touched', () => {
   it('keeps a group\'s untouched fields as stored when one of its fields is touched', async () => {
     const { root, form } = await opened({ slug: 'daily-news', entry: { ...entry('morning'), input: { urgent: false, meta: { who: 'Ann', where: 5 } } } }, { takes: ALERT() })
 
-    await type(control(root, 'who') as HTMLInputElement, 'Bo')
+    await type(controlNamed(root, 'who') as HTMLInputElement, 'Bo')
     await save(form())
     expect(put.mock.calls[0]![1].schedules[0].input).toEqual({ urgent: false, meta: { who: 'Bo', where: 5 } })
   })
@@ -366,7 +320,7 @@ describe('ScheduleForm: a stored input the person has not touched', () => {
 
     given.takes = ALERT()
     await nextTick()
-    ;[...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Cancel')!.click()
+    button(root, 'Cancel').click()
     expect(confirm).not.toHaveBeenCalled()
     confirm.mockRestore()
   })

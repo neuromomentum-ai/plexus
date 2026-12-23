@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field, GraphNode, ModelDetail, Registry } from '../../types'
 import ChoiceField from './ChoiceField.vue'
+import { choose, describedLines, mountsApps } from '../../testing'
+import { MODEL } from './testing'
 
-const MODEL: Field = { key: 'model', label: 'Model', kind: 'choice', options: 'models' }
 const PROVIDER: Field = { key: 'provider', label: 'Provider', kind: 'choice', options: 'providers' }
 
 const detail = (model: string, provider: string | null, off = false): ModelDetail => ({ model, provider, temperature: null, by_sdk: false, off })
@@ -23,21 +24,13 @@ const REGISTRY: Registry = {
   model_details: [detail('claude-haiku-4-5', 'anthropic'), detail('claude-opus-4-1', 'anthropic'), detail('gpt-5.2', 'openai'), detail('local-one', null), detail('old-one', 'openai', true)],
 }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(field: Field, value: unknown, nodes: GraphNode[] = []): Promise<{ root: HTMLElement; sent: unknown[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const context: OptionContext = { registry: REGISTRY, knowledge: [], skills: [], graph: { nodes } }
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ChoiceField, {
         field,
@@ -51,7 +44,6 @@ async function drawn(field: Field, value: unknown, nodes: GraphNode[] = []): Pro
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
@@ -59,15 +51,6 @@ async function drawn(field: Field, value: unknown, nodes: GraphNode[] = []): Pro
 
 const options = (select: HTMLSelectElement): string[] =>
   [...select.options].map((option) => [option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : null, option.textContent?.trim()].filter((part) => part !== null).join(': '))
-
-const describing = (root: HTMLElement, control: Element): string[] =>
-  (control.getAttribute('aria-describedby') ?? '').split(' ').map((id) => root.querySelector(`[id="${id}"]`)?.textContent?.trim() ?? '')
-
-async function choose(select: HTMLSelectElement, value: string): Promise<void> {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
-}
 
 describe('ChoiceField of the models', () => {
   // Fails without: the models chosen from a list grouped by their provider, with no box to type an id into.
@@ -90,7 +73,7 @@ describe('ChoiceField of the models', () => {
 
     expect(select.value).toBe('claude-3-opus')
     expect(options(select).at(-1)).toBe('Stored in this node: claude-3-opus')
-    expect(describing(root, select)).toContain('Not among the models of Settings. It is kept until another is chosen.')
+    expect(describedLines(root, select)).toContain('Not among the models of Settings. It is kept until another is chosen.')
     expect(sent).toEqual([])
   })
 
@@ -106,10 +89,7 @@ describe('ChoiceField of the models', () => {
 
   // Fails without: `requireModel` leaving out the provider's default.
   it("offers no provider's default where a model is required", async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
-    app = createApp({ render: () => h(ChoiceField, { field: MODEL, value: 'gpt-5.2', id: 'model', describedBy: '', context: { registry: REGISTRY, knowledge: [], skills: [], graph: { nodes: [] } }, requireModel: true }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(ChoiceField, { field: MODEL, value: 'gpt-5.2', id: 'model', describedBy: '', context: { registry: REGISTRY, knowledge: [], skills: [], graph: { nodes: [] } }, requireModel: true }) })
     await nextTick()
 
     expect(options(root.querySelector('select')!)).not.toContain("The provider's default")
@@ -124,6 +104,6 @@ describe('ChoiceField of the providers', () => {
 
     expect(options(select)).toEqual(["The SDK's default", 'anthropic', 'openai', 'Stored in this node: mistral'])
     expect(select.value).toBe('mistral')
-    expect(describing(root, select)).toContain('Not among the providers of config/ai.php. It is kept until another is chosen.')
+    expect(describedLines(root, select)).toContain('Not among the providers of config/ai.php. It is kept until another is chosen.')
   })
 })

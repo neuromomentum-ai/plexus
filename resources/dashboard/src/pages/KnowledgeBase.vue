@@ -2,8 +2,11 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, put, UnreadAnswer } from '../api'
+import { canvasPlace, focusDrawn } from '../navigation'
+import CrumbSlash from '../components/CrumbSlash.vue'
 import DeleteKnowledge from '../components/DeleteKnowledge.vue'
 import PageState from '../components/PageState.vue'
+import WarningNote from '../components/WarningNote.vue'
 import StateBadge from '../components/StateBadge.vue'
 import VersionHash from '../components/VersionHash.vue'
 import UploadFiles from '../components/UploadFiles.vue'
@@ -12,7 +15,6 @@ import { size } from '../format'
 import { BASE_PAGE, holderWords, NO_DESCRIPTION, NO_DOCUMENT, sentWords, UNKNOWN_BASE } from '../knowledge/library'
 import {
   addedSentence,
-  deletedSentence,
   deleteStamp,
   DOCUMENT,
   moved,
@@ -27,11 +29,12 @@ import {
   WRITE,
   type DeleteTarget,
 } from '../knowledge/write'
+import { deletedSentence } from '../writing'
 import { useResource } from '../resource'
 import { holderName, savedLine } from '../skills/words'
 import { announceSkill, takeSkillAnnouncement } from '../skills/write'
-import type { BaseAnswer, BaseHolder } from '../types'
-import { accentLinkClass, lineIconClass, panelClass, panelHeadClass } from '../style'
+import type { BaseAnswer } from '../types'
+import { accentLinkClass, panelClass, panelHeadClass, wrapClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -77,8 +80,7 @@ async function deleted(target: DeleteTarget): Promise<void> {
   orderAlert.value = null
   await reload(true)
   say(deletedSentence(target.name))
-  await nextTick()
-  documentsHeading.value?.focus()
+  await focusDrawn(documentsHeading)
 }
 
 /** After a delete refused as stale: the base as it is now, read quietly, so the page and its stamps are those of now. */
@@ -155,8 +157,6 @@ async function move(id: number, by: -1 | 1): Promise<void> {
   list.value?.querySelector<HTMLElement>(`[data-move="${id}-${by === -1 ? 'up' : 'down'}"]`)?.focus()
 }
 const saved = computed(() => (base.value === null ? null : savedLine(base.value.saved_at, base.value.author)))
-const canvasOf = (version: BaseHolder) => ({ name: 'canvas', params: { slug: version.flow.slug, number: String(version.number) } })
-
 </script>
 
 <template>
@@ -165,10 +165,10 @@ const canvasOf = (version: BaseHolder) => ({ name: 'canvas', params: { slug: ver
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
         <RouterLink to="/knowledge" class="text-muted no-underline">Knowledge</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span aria-current="page" class="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">{{ name }}</span>
+        <CrumbSlash />
+        <span aria-current="page" class="font-semibold text-ink" :class="wrapClass">{{ name }}</span>
       </nav>
-      <h1 class="m-0 min-w-0 font-mono text-2xl font-medium leading-8 [overflow-wrap:anywhere]">{{ name }}</h1>
+      <h1 class="m-0 font-mono text-2xl font-medium leading-8" :class="wrapClass">{{ name }}</h1>
       <!-- Only what was read for this name: while the next base is read, the former one's head is not left under it. -->
       <template v-if="base && state === 'ready'">
         <p v-if="base.description !== null" class="m-0 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{{ base.description }}</p>
@@ -198,12 +198,7 @@ const canvasOf = (version: BaseHolder) => ({ name: 'canvas', params: { slug: ver
           <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
             <!-- Out of the tab order, and where the focus goes when the button that was pressed is gone with its document. -->
             <h2 id="base-documents" ref="documentsHeading" tabindex="-1" class="m-0 text-base font-bold leading-6">{{ BASE_PAGE.documents }}</h2>
-            <p v-if="base.contents.length === 0" class="m-0 flex items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
-                <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-              </svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ NO_DOCUMENT }}</span>
-            </p>
+            <WarningNote v-if="base.contents.length === 0">{{ NO_DOCUMENT }}</WarningNote>
             <p v-else class="m-0 text-muted">{{ sentWords(base.documents, base.bytes) }}</p>
           </div>
           <div v-if="canEdit" class="flex flex-wrap items-center gap-2">
@@ -227,7 +222,7 @@ const canvasOf = (version: BaseHolder) => ({ name: 'canvas', params: { slug: ver
           <li v-for="(document, at) in base.contents" :key="document.id" class="flex min-w-0 flex-col gap-2 border-b border-line px-6 py-3 last:border-b-0 max-sm:px-4">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
               <span class="w-5 flex-none text-muted">{{ at + 1 }}</span>
-              <h3 class="m-0 min-w-0 flex-[1_1_200px] font-mono text-sm font-medium leading-[22px] [overflow-wrap:anywhere]">{{ document.name }}</h3>
+              <h3 class="m-0 flex-[1_1_200px] font-mono text-sm font-medium leading-[22px]" :class="wrapClass">{{ document.name }}</h3>
               <span class="flex-none text-muted">{{ size(document.bytes) }}</span>
               <!-- Named by its visible word first, then by the document: "Edit Opening hours.md". The address holds the id alone. -->
               <div v-if="canEdit" class="flex min-w-0 flex-wrap items-center gap-2 max-sm:basis-full">
@@ -287,7 +282,7 @@ const canvasOf = (version: BaseHolder) => ({ name: 'canvas', params: { slug: ver
         <p v-if="base.versions.length === 0" class="m-0 px-6 py-3 text-muted">{{ BASE_PAGE.noHolder }}</p>
         <ul v-else role="list" class="m-0 list-none p-0">
           <li v-for="version in base.versions" :key="version.id" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-6 py-3 last:border-b-0">
-            <RouterLink :to="canvasOf(version)" class="min-w-0 font-semibold text-ink no-underline hover:text-accent [overflow-wrap:anywhere]">
+            <RouterLink :to="canvasPlace(version.flow.slug, version.number)" class="font-semibold text-ink no-underline hover:text-accent" :class="wrapClass">
               {{ holderName(version) }}
             </RouterLink>
             <VersionHash :hash="version.hash ?? null" />

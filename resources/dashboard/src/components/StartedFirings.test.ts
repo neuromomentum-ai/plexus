@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import { eventListenerOf, listenerOf } from '../listener/fixture'
 import type { FlowListener, KeptFiring } from '../types'
 import StartedFirings from './StartedFirings.vue'
+import { mountsApps } from '../testing'
 
 interface Props {
   listener: FlowListener
@@ -11,23 +12,14 @@ interface Props {
   loading?: boolean
 }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** What was recorded, in the page, with the presses of "Show 20 more" counted; `props` can be changed as the page changes them. */
 function draw(over: Partial<Props> = {}) {
   const listener = over.listener ?? listenerOf()
   const props = reactive<Props>({ listener, firings: listener.firings, more: listener.more, ...over })
   const asked = { times: 0 }
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({ render: () => h(StartedFirings, { ...props, onMore: () => asked.times++ }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(StartedFirings, { ...props, onMore: () => asked.times++ }) })
 
   return { root, props, asked }
 }

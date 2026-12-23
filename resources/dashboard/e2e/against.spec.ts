@@ -1,32 +1,15 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { MARKUP } from './demo'
+import { applied, articleNamed, changed } from './page'
 
 // One evaluation beside another, what a version's card says of its evaluations, and what a flow's card says of the
 // last version with an evaluation, against the demo's seeded database (workbench/database/seeders/DemoSeeder.php): evaluations 1
 // and 3 of `decide` failed, evaluation 2 is the only one of `stored`. What the seed holds no row for (a running
 // evaluation, one closed as an error, a version evaluated four times) is the real answer changed in the test.
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
 const PANEL = 'Against another evaluation'
 
-const panelOf = (page: Page) => page.getByRole('region', { name: PANEL })
+const comparePanelOf = (page: Page) => page.getByRole('region', { name: PANEL })
 const isCompare = (url: string) => /\/api\/evaluations\/\d+\/compare\//.test(url)
-
-/**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
- * is back any request the page made before it has been sent and answered, and the page has had it. It is no comparison,
- * so it is never one of `asked`.
- */
-const applied = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
-    await fetch('/plexus/api/flows')
-  })
-
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
 
 type Detail = { evaluation: Record<string, unknown> }
 
@@ -70,7 +53,7 @@ test('the flow\'s first finished evaluation, with a later one of the flow, offer
   page.on('request', (request) => isCompare(request.url()) && asked.push(request.url()))
   await page.goto('/plexus/evaluations/1')
 
-  const panel = panelOf(page)
+  const panel = comparePanelOf(page)
   await expect(panel.getByRole('heading', { name: PANEL, level: 2 })).toBeVisible()
   await expect(panel.getByRole('status')).toHaveText('No evaluation of this flow had finished when this one began.')
   const chooser = panel.getByRole('combobox', { name: 'Compare with' })
@@ -84,7 +67,7 @@ test('the only finished evaluation of a flow says there is none to compare it wi
   page.on('request', (request) => isCompare(request.url()) && asked.push(request.url()))
   await page.goto('/plexus/evaluations/2')
 
-  const panel = panelOf(page)
+  const panel = comparePanelOf(page)
   await expect(panel.getByRole('heading', { name: PANEL, level: 2 })).toBeVisible()
   await expect(panel.getByText("This is the flow's first finished evaluation: there is none to compare it with.")).toBeVisible()
   await expect(panel.getByRole('combobox')).toHaveCount(0)
@@ -106,7 +89,7 @@ test('arrives against the evaluation before, asks nothing more, and a choice is 
   )
   await page.goto('/plexus/evaluations/1')
 
-  const panel = panelOf(page)
+  const panel = comparePanelOf(page)
   await expect(panel.getByRole('status')).toHaveText('Against evaluation 7, the same version played before')
   await expect(panel.getByText('It was played with a different case set, so this compares different questions.')).toBeVisible()
   await expect(panel.getByText('Each line reads: evaluation 7, then this one.', { exact: true })).toBeVisible()
@@ -159,15 +142,15 @@ test('a later evaluation of the same version is said to be of that version, neve
   )
   await page.goto('/plexus/evaluations/1?with=9')
 
-  await expect(panelOf(page).getByRole('status')).toHaveText('Against evaluation 9, also of version 1')
-  await expect(panelOf(page).getByText(/played before/)).toHaveCount(0)
+  await expect(comparePanelOf(page).getByRole('status')).toHaveText('Against evaluation 9, also of version 1')
+  await expect(comparePanelOf(page).getByText(/played before/)).toHaveCount(0)
 })
 
 test('with nothing finished before it, the chooser offers the others and stands on none', async ({ page }) => {
   await withOthers(page, null)
   await page.goto('/plexus/evaluations/1')
 
-  const panel = panelOf(page)
+  const panel = comparePanelOf(page)
   await expect(panel.getByRole('status')).toHaveText('No evaluation of this flow had finished when this one began.')
   await expect(panel.getByRole('combobox', { name: 'Compare with' }).locator('option:checked')).toHaveText('Choose an evaluation')
   await expect(panel.getByRole('heading', { name: 'Better' })).toHaveCount(0)
@@ -183,7 +166,7 @@ for (const { name, asked, said } of [
   test(`an address asking to compare with ${name} says why it is not, and the page stays whole`, async ({ page }) => {
     await page.goto(`/plexus/evaluations/1?with=${encodeURIComponent(asked)}`)
 
-    await expect(panelOf(page).getByRole('status')).toHaveText(said)
+    await expect(comparePanelOf(page).getByRole('status')).toHaveText(said)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Evaluation 1')
     await expect(page.getByRole('region', { name: 'The selected play' }).getByRole('heading', { name: /answering-1/ })).toBeVisible()
     await expect(page.locator('img[src="x"]')).toHaveCount(0)
@@ -198,7 +181,7 @@ test('the API\'s refusal of an evaluation still being played is said as it is', 
   )
   await page.goto('/plexus/evaluations/1?with=9')
 
-  const panel = panelOf(page)
+  const panel = comparePanelOf(page)
   await expect(panel.getByRole('status')).toHaveText('An evaluation that has not ended as passed or failed cannot be compared.')
   await expect(panel.getByRole('heading', { name: 'Better' })).toHaveCount(0)
   // Nothing in the chooser is the one refused: it waits for a choice.
@@ -221,7 +204,7 @@ for (const { status, said } of [
     )
     await page.goto('/plexus/evaluations/1?with=7')
 
-    const panel = panelOf(page)
+    const panel = comparePanelOf(page)
     await expect(panel.getByText(said)).toBeVisible()
     await expect(panel.getByRole('combobox')).toHaveCount(0)
     await expect(panel.getByRole('status')).toHaveCount(0)
@@ -245,7 +228,7 @@ test('a version evaluated several times says each evaluation in order, and when 
   )
   await page.goto('/plexus/flows/decide/versions')
 
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+  const card = articleNamed(page, 'Version 1')
   await expect(card.getByText('Evaluated 4 times: not passed, then passed, then ended in an error, then being played.')).toBeVisible()
   // One thought, in one line: the change, then what it means for an evaluation played before it.
   await expect(card.locator('p').filter({ hasText: 'A component this version uses' })).toHaveText(
@@ -257,7 +240,7 @@ test('a version evaluated several times says each evaluation in order, and when 
 test('a version evaluated twice says both, and its export says the file carries no evaluation', async ({ page }) => {
   await page.goto('/plexus/flows/decide/versions')
 
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+  const card = articleNamed(page, 'Version 1')
   await expect(card.getByText(/^Evaluation 3 of version 1 did not pass$/)).toBeVisible()
   await expect(card.getByText('Evaluated 2 times: not passed, then not passed.')).toBeVisible()
   await expect(card.getByText(/An evaluation played before that change/)).toHaveCount(0)
@@ -287,7 +270,7 @@ test('a flow whose newest version is not evaluated names the last one that was, 
   )
   await page.goto('/plexus/flows')
 
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Decide, then act', level: 2 }) })
+  const card = articleNamed(page, 'Decide, then act')
   await expect(card.getByText('Version 2 has not been evaluated.')).toBeVisible()
   await expect(card.getByText('The last version with an evaluation is version 1: evaluation 3 of version 1 did not pass.')).toBeVisible()
   const read = card.getByRole('link', { name: 'Read the evaluation' })
@@ -298,7 +281,7 @@ test('a flow whose newest version is not evaluated names the last one that was, 
 
 test('a flow whose newest version has an evaluation of its own says nothing of an earlier one', async ({ page }) => {
   await page.goto('/plexus/flows')
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Decide, then act', level: 2 }) })
+  const card = articleNamed(page, 'Decide, then act')
   await expect(card).toBeVisible()
   await expect(card.getByText(/^The last version with an evaluation is/)).toHaveCount(0)
 })

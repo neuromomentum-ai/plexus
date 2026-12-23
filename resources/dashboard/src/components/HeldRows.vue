@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { patched } from '../plain'
 import { computed } from 'vue'
 import { exampleWaits, type Held } from '../cases/examples'
 import { CASES } from '../cases/page'
@@ -19,7 +20,7 @@ const waiting = computed(() => exampleWaits({ route: [], holds: props.held }, nu
 const offered = (row: Held): string[] => props.names.filter((name) => name === row.name || !props.held.some((other) => other.key !== row.key && other.name === name))
 const lacks = (row: Held): boolean => row.name !== '' && !props.names.includes(row.name)
 
-const change = (row: Held, part: Partial<Held>): void => emit('update', props.held.map((one) => (one.key === row.key ? { ...one, ...part } : one)))
+const change = (row: Held, part: Partial<Held>): void => emit('update', patched(props.held, row.key, part))
 
 function add(): void {
   const key = props.held.reduce((most, one) => Math.max(most, one.key + 1), 0)

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { lineIconClass } from '../style'
 import { computed, ref, type Directive } from 'vue'
 import { RUN_INPUT } from '../runInput'
 import { itemAdded, itemMoved, itemRemoved, kindOf, NOT_GIVEN, ownOf, placed, YES_OR_NO, type FieldState, type FormState, type ItemsState } from '../runInputForm'
 import { typeWords, type InputField } from './fields/inputFields'
-import { borderOf, controlClass, errorClass, labelClass, lineAreaClass, noteClass, rowButtonClass, rowButtonOffClass } from './fields/style'
+import { borderOf, controlClass, labelClass, lineAreaClass, noteClass, rowButtonClass, rowButtonOffClass } from './fields/style'
 import ValueRows from './fields/ValueRows.vue'
 import { focusAfter } from '../navigation'
-import { ariaInvalid } from './fields/ids'
+import { ariaDescribedBy, ariaInvalid } from './fields/ids'
+import ErrorLine from './ErrorLine.vue'
+import { wrapClass } from '../style'
 
 /**
  * The form of a list: a control a field, in the list's order, a group's fields and an item's inside a box of their own.
@@ -51,9 +52,7 @@ const wordsOf = (field: InputField): string => typeWords(kindOf(field) === 'tick
 const helpOf = (field: InputField): string | null => (kindOf(field) === 'any' ? ANY_HELP : kindOf(field) === 'choice' && !field.required ? NOT_GIVEN_HELP : null)
 
 function describedBy(field: InputField): string | undefined {
-  const ids = [helpOf(field) !== null ? `${controlId(field)}--help` : null, problemsOf(field).length > 0 ? `${controlId(field)}--problem` : null].filter((id) => id !== null)
-
-  return ids.length > 0 ? ids.join(' ') : undefined
+  return ariaDescribedBy(helpOf(field) !== null ? `${controlId(field)}--help` : null, problemsOf(field).length > 0 ? `${controlId(field)}--problem` : null)
 }
 
 const stateOf = (field: InputField): FieldState => ownOf(props.modelValue, field.name)!
@@ -221,9 +220,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
           {{ ' ' }}<span :class="small">{{ typeWords(field) }}</span>
         </legend>
         <div class="flex min-w-0 flex-col gap-2">
-          <p v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert" :class="errorClass">
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemsOf(field).join(' ') }}</span>
-          </p>
+          <ErrorLine v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert" bare>{{ problemsOf(field).join(' ') }}</ErrorLine>
           <InputForm :id="id" :fields="field.fields" :model-value="groupOf(field)" :problems="problems" :path="pathOf(field)" @update:model-value="setGroup(field, $event)" />
         </div>
       </fieldset>
@@ -238,9 +235,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
           <fieldset v-for="(item, at) in itemsOf(field).items" :key="at" :class="box">
             <legend class="max-w-full px-1 text-[13px] font-semibold leading-[18px] text-ink">Item {{ at + 1 }}</legend>
             <div class="flex min-w-0 flex-col gap-2">
-              <p v-if="(problems[`${keyOf(field)}.${at}`] ?? []).length > 0" role="alert" :class="errorClass">
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems[`${keyOf(field)}.${at}`]!.join(' ') }}</span>
-              </p>
+              <ErrorLine v-if="(problems[`${keyOf(field)}.${at}`] ?? []).length > 0" role="alert" bare>{{ problems[`${keyOf(field)}.${at}`]!.join(' ') }}</ErrorLine>
               <InputForm :id="id" :fields="field.fields" :model-value="item" :problems="problems" :path="[...pathOf(field), String(at)]" @update:model-value="setItem(field, at, $event)" />
               <div class="flex flex-wrap gap-2">
                 <button
@@ -270,18 +265,16 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
           <div>
             <button :id="`${controlId(field)}--add`" type="button" :class="rowButtonClass" @click="addItem(field)">Add an item to {{ field.name }}</button>
           </div>
-          <p v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert" :class="errorClass">
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemsOf(field).join(' ') }}</span>
-          </p>
+          <ErrorLine v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert" bare>{{ problemsOf(field).join(' ') }}</ErrorLine>
         </div>
       </fieldset>
 
       <div v-else class="flex min-w-0 flex-col gap-1">
-        <label v-if="kindOf(field) !== 'values' && kindOf(field) !== 'ticks'" :for="controlId(field)" class="min-w-0 [overflow-wrap:anywhere]">
+        <label v-if="kindOf(field) !== 'values' && kindOf(field) !== 'ticks'" :for="controlId(field)" :class="wrapClass">
           <code class="font-mono text-[13px] font-semibold text-ink">{{ field.name }}</code>
           {{ ' ' }}<span :class="small">{{ wordsOf(field) }}</span>
         </label>
-        <span v-else :id="`${controlId(field)}--label`" class="min-w-0 [overflow-wrap:anywhere]">
+        <span v-else :id="`${controlId(field)}--label`" :class="wrapClass">
           <code class="font-mono text-[13px] font-semibold text-ink">{{ field.name }}</code>
           {{ ' ' }}<span :class="small">{{ wordsOf(field) }}</span>
         </span>
@@ -356,15 +349,10 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
         </div>
 
         <p v-if="helpOf(field) !== null" :id="`${controlId(field)}--help`" :class="[noteClass, 'text-muted']">{{ helpOf(field) }}</p>
-        <p v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemsOf(field).join(' ') }}</span>
-        </p>
+        <ErrorLine v-if="problemsOf(field).length > 0" :id="`${controlId(field)}--problem`" role="alert">{{ problemsOf(field).join(' ') }}</ErrorLine>
       </div>
     </template>
 
-    <p v-if="elsewhere.length > 0" :id="`${id}-elsewhere`" role="alert" :class="errorClass">
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ elsewhere.join(' ') }}</span>
-    </p>
+    <ErrorLine v-if="elsewhere.length > 0" :id="`${id}-elsewhere`" role="alert" bare>{{ elsewhere.join(' ') }}</ErrorLine>
   </div>
 </template>

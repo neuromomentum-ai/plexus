@@ -1,6 +1,6 @@
 /** The options of a guard or a check that no field describes, as rows: each asked as one of four kinds. */
 import type { GuardDetail } from '../../types'
-import { has } from '../../plain'
+import { has, isStrings } from '../../plain'
 
 type Config = Record<string, unknown>
 
@@ -34,7 +34,7 @@ export function kindOf(value: unknown): Kind | null {
     return 'Yes or no'
   }
 
-  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? 'List of texts' : null
+  return isStrings(value) ? 'List of texts' : null
 }
 
 /** What a row holds once its kind is changed: the empty value its control shows, or nothing where the control is an empty box. */

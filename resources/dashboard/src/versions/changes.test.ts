@@ -13,12 +13,12 @@ import {
   readAlike,
   removedLine,
   settingCount,
-  settingName,
   settingNote,
   showAll,
   skillLine,
   summary,
 } from './changes'
+import { edge } from '../graph/testing'
 
 const one = { id: 11, number: 1 }
 const two = { id: 12, number: 2 }
@@ -57,7 +57,6 @@ const skill = (name: string, change: 'added' | 'removed' | 'changed' = 'added', 
 
 const node = (id: string, type = 'agent') => ({ id, type })
 const changedNode = (id: string, type_was: string | null = null) => ({ id, type: 'agent', type_was, settings: [] })
-const edge = (from: string, port: string, to: string) => ({ from, port, to })
 const nodes = (n: number, make: (id: string) => unknown) => Array.from({ length: n }, (_, i) => make(`n${i}`))
 
 describe('pair', () => {
@@ -289,17 +288,6 @@ describe('documentsChanged', () => {
         unchanged: 0,
       }),
     ).toBe(3)
-  })
-})
-
-describe('settingName', () => {
-  it('joins the keys down to a setting', () => {
-    expect(settingName(['options', 'effort'])).toBe('options › effort')
-    expect(settingName(['instructions'])).toBe('instructions')
-  })
-
-  it('keeps a key that holds a dot as one segment', () => {
-    expect(settingName(['a.b', 'c'])).toBe('a.b › c')
   })
 })
 

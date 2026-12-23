@@ -1,5 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIRequestContext, type Locator, type Page, type Request, type Route } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from '@playwright/test'
+import { token } from './api'
+import { VIEWER } from './demo'
+import { changed, DECIDE_READ, NO_HOOK_ADDRESS, type Row, scan, sideways } from './page'
 
 // The tokens of a flow's webhook, on the flow's page: "Make a token", the dialog that asks a name and shows the token
 // once, each token's "Delete" and its question, and "Copy the address". They are made and deleted for real on the
@@ -15,43 +17,11 @@ declare global {
   }
 }
 
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-type Row = Record<string, unknown>
-
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const FLOW = /\/plexus\/api\/flows\/decide$/
 const ADDRESS = 'https://example.test/hooks/decide'
-const OFF = 'No address answers on this host: its configuration names no path for hooks.'
 const SHAPE = /plx_[0-9A-Za-z]{40}/
 const UNSOUND = "A token's name must be 1 to 64 letters, digits, - or _."
 
-/** The token the demo set in its cookie, as a write sends it back. */
-async function xsrf(api: APIRequestContext): Promise<string> {
-  const cookie = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')
-
-  return decodeURIComponent(cookie?.value ?? '')
-}
-
-const headers = async (api: APIRequestContext, more: Record<string, string> = {}) => ({ Accept: 'application/json', 'X-XSRF-TOKEN': await xsrf(api), ...more })
+const headers = async (api: APIRequestContext, more: Record<string, string> = {}) => ({ Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...more })
 
 interface Listed {
   id: number
@@ -103,7 +73,7 @@ async function opened(page: Page, options: { viewer?: boolean; off?: boolean; ab
     await page.setExtraHTTPHeaders(VIEWER)
   }
 
-  await page.route(FLOW, (route) =>
+  await page.route(DECIDE_READ, (route) =>
     changed<{ flow: { active_version: Row | null }; trigger: { hooks: Row } & Row; can: { trigger: boolean } }>(route, (body) => {
       if (options.ability?.trigger !== undefined) {
         body.can = { ...body.can, trigger: options.ability.trigger }
@@ -114,7 +84,7 @@ async function opened(page: Page, options: { viewer?: boolean; off?: boolean; ab
         kind: 'trigger.webhook',
         asleep: [],
         queue: null,
-        hooks: { ...body.trigger.hooks, address: options.off === true ? null : ADDRESS, off: options.off === true ? OFF : null },
+        hooks: { ...body.trigger.hooks, address: options.off === true ? null : ADDRESS, off: options.off === true ? NO_HOOK_ADDRESS : null },
       }
       body.flow.active_version = { id: 1, hash: '0'.repeat(64), evaluation: null, documents: {}, number: 2 }
     }),
@@ -122,14 +92,14 @@ async function opened(page: Page, options: { viewer?: boolean; off?: boolean; ab
   await page.goto('/plexus/flows/decide/versions')
 }
 
-const box = (page: Page) => page.getByRole('region', { name: 'How this flow is started: by a webhook' })
-const dialogOf = (page: Page) => page.locator('dialog.make-token[open]')
+const webhookBoxOf = (page: Page) => page.getByRole('region', { name: 'How this flow is started: by a webhook' })
+const tokenDialogOf = (page: Page) => page.locator('dialog.make-token[open]')
 const questionOf = (page: Page, name: string) => page.getByRole('dialog', { name: `Delete the token ${name}?` })
 
 /** Opens the dialog and makes a token of that name; answers the dialog, showing the token. */
 async function making(page: Page, name: string): Promise<{ dialog: Locator; token: string }> {
-  await box(page).getByRole('button', { name: 'Make a token' }).click()
-  const dialog = dialogOf(page)
+  await webhookBoxOf(page).getByRole('button', { name: 'Make a token' }).click()
+  const dialog = tokenDialogOf(page)
   await expect(dialog.getByRole('heading', { name: 'Make a token for decide' })).toBeVisible()
   await dialog.getByLabel('Name').fill(name)
   await dialog.getByRole('button', { name: 'Make the token' }).click()
@@ -143,10 +113,10 @@ async function making(page: Page, name: string): Promise<{ dialog: Locator; toke
 test('a token is made, shown once with a way to copy it, and kept nowhere after the dialog closes', async ({ page, request }) => {
   await withClipboard(page)
   await opened(page)
-  await expect(box(page).getByText('e2e-crm')).toHaveCount(0)
+  await expect(webhookBoxOf(page).getByText('e2e-crm')).toHaveCount(0)
 
-  await box(page).getByRole('button', { name: 'Make a token' }).click()
-  const dialog = dialogOf(page)
+  await webhookBoxOf(page).getByRole('button', { name: 'Make a token' }).click()
+  const dialog = tokenDialogOf(page)
   await expect(dialog.getByRole('heading', { name: 'Make a token for decide' })).toBeVisible()
   await expect(dialog.getByLabel('Name')).toBeFocused()
   await expect(dialog.getByText('Letters, digits, - and _. The runs it starts are counted under this name.')).toBeVisible()
@@ -183,7 +153,7 @@ test('a token is made, shown once with a way to copy it, and kept nowhere after 
   await expect(page.locator('dialog.make-token')).toBeHidden()
 
   // The box, read again, lists the token by its name and last four: never the token.
-  const row = box(page).getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'e2e-crm' }) })
+  const row = webhookBoxOf(page).getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'e2e-crm' }) })
   await expect(row.getByText(`plx_…${token.slice(-4)}`)).toBeVisible()
 
   const answer = await (await request.get('/plexus/api/flows/decide')).text()
@@ -237,8 +207,8 @@ test('a name that is not one, or is taken, is said under Name, focused, and noth
   await made(request, 'e2e-crm')
   await opened(page)
 
-  await box(page).getByRole('button', { name: 'Make a token' }).click()
-  const dialog = dialogOf(page)
+  await webhookBoxOf(page).getByRole('button', { name: 'Make a token' }).click()
+  const dialog = tokenDialogOf(page)
   const name = dialog.getByLabel('Name')
 
   await name.fill('a b')
@@ -257,7 +227,7 @@ test('a name that is not one, or is taken, is said under Name, focused, and noth
 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.locator('dialog.make-token')).toBeHidden()
-  await expect(box(page).getByRole('button', { name: 'Make a token' })).toBeFocused()
+  await expect(webhookBoxOf(page).getByRole('button', { name: 'Make a token' })).toBeFocused()
 })
 
 test('a lost answer (a 502 with an HTML body) is not said to be a token not made: the flow is read again, and no token was made here', async ({ page, request }) => {
@@ -282,8 +252,8 @@ test('a lost answer (a 502 with an HTML body) is not said to be a token not made
     }
   })
 
-  await box(page).getByRole('button', { name: 'Make a token' }).click()
-  const dialog = dialogOf(page)
+  await webhookBoxOf(page).getByRole('button', { name: 'Make a token' }).click()
+  const dialog = tokenDialogOf(page)
   await dialog.getByLabel('Name').fill('e2e-lost')
   const before = reads.length
   await dialog.getByRole('button', { name: 'Make the token' }).click()
@@ -303,8 +273,8 @@ test('a 403 whose re-read says the reader no longer may set keeps the dialog, it
   )
   await opened(page, { ability })
 
-  await box(page).getByRole('button', { name: 'Make a token' }).click()
-  const dialog = dialogOf(page)
+  await webhookBoxOf(page).getByRole('button', { name: 'Make a token' }).click()
+  const dialog = tokenDialogOf(page)
   await dialog.getByLabel('Name').fill('e2e-gone')
   // The ability is taken away: the flow read after the press says so.
   ability.trigger = false
@@ -313,7 +283,7 @@ test('a 403 whose re-read says the reader no longer may set keeps the dialog, it
   await expect(dialog.getByRole('alert')).toHaveText("You may not make or delete this flow's tokens.")
   await expect(dialog.getByRole('alert')).toBeFocused()
   // Let the read after the press come in, then the dialog is still there with its alert.
-  await expect(box(page).getByRole('button', { name: 'Make a token' })).toHaveCount(0)
+  await expect(webhookBoxOf(page).getByRole('button', { name: 'Make a token' })).toHaveCount(0)
   await expect(dialog.getByRole('alert')).toBeVisible()
   await expect(dialog).toBeVisible()
 
@@ -329,7 +299,7 @@ test('a token is deleted after a question: keeping it sends nothing, deleting it
 
   page.on('request', (one) => one.method() !== 'GET' && one.url().includes('/plexus/api/') && sent.push(one))
 
-  await box(page).getByRole('button', { name: 'Delete the token e2e-old' }).click()
+  await webhookBoxOf(page).getByRole('button', { name: 'Delete the token e2e-old' }).click()
   const question = questionOf(page, 'e2e-old')
   await expect(question.getByText('Whoever sends with it is refused from now on. This cannot be undone.')).toBeVisible()
   await expect(question.getByRole('button', { name: 'Delete the token' })).toBeVisible()
@@ -340,7 +310,7 @@ test('a token is deleted after a question: keeping it sends nothing, deleting it
   expect(sent).toHaveLength(0)
   expect((await listed(request)).map((one) => one.id)).toContain(id)
 
-  await box(page).getByRole('button', { name: 'Delete the token e2e-old' }).click()
+  await webhookBoxOf(page).getByRole('button', { name: 'Delete the token e2e-old' }).click()
   const answered = page.waitForResponse((response) => response.request().method() === 'DELETE')
   await questionOf(page, 'e2e-old').getByRole('button', { name: 'Delete the token' }).click()
   const response = await answered
@@ -349,7 +319,7 @@ test('a token is deleted after a question: keeping it sends nothing, deleting it
   expect(new URL(response.url()).pathname).toBe(`/plexus/api/flows/decide/hook-tokens/${id}`)
 
   await expect(page.getByText('e2e-old is deleted.')).toBeVisible()
-  await expect(box(page).getByRole('heading', { name: 'e2e-old' })).toHaveCount(0)
+  await expect(webhookBoxOf(page).getByRole('heading', { name: 'e2e-old' })).toHaveCount(0)
   expect((await listed(request)).map((one) => one.id)).not.toContain(id)
 })
 
@@ -357,8 +327,8 @@ test('Copy the address copies the address and says so, for one who may set and f
   await withClipboard(page)
   await opened(page)
 
-  await box(page).getByRole('button', { name: 'Copy the address' }).click()
-  await expect(box(page).getByRole('status')).toHaveText('Copied.')
+  await webhookBoxOf(page).getByRole('button', { name: 'Copy the address' }).click()
+  await expect(webhookBoxOf(page).getByRole('status')).toHaveText('Copied.')
   expect(await page.evaluate(() => window.__copied)).toBe(ADDRESS)
   await scan(page)
 
@@ -366,7 +336,7 @@ test('Copy the address copies the address and says so, for one who may set and f
   await withClipboard(viewer)
   await opened(viewer, { viewer: true })
   await viewer.getByRole('button', { name: 'Copy the address' }).click()
-  await expect(box(viewer).getByRole('status')).toHaveText('Copied.')
+  await expect(webhookBoxOf(viewer).getByRole('status')).toHaveText('Copied.')
   expect(await viewer.evaluate(() => window.__copied)).toBe(ADDRESS)
   await scan(viewer)
 })
@@ -381,26 +351,26 @@ test('where no clipboard is given, the address is selected and copied by the bro
   })
   await opened(page)
 
-  await box(page).getByRole('button', { name: 'Copy the address' }).click()
-  await expect(box(page).getByRole('status')).toHaveText('Copied.')
+  await webhookBoxOf(page).getByRole('button', { name: 'Copy the address' }).click()
+  await expect(webhookBoxOf(page).getByRole('status')).toHaveText('Copied.')
   expect(await page.evaluate(() => window.__copied)).toContain(ADDRESS)
 
   await page.evaluate(() => {
     ;(document as unknown as { execCommand: () => boolean }).execCommand = () => false
   })
-  await box(page).getByRole('button', { name: 'Copy the address' }).click()
-  await expect(box(page).getByRole('status')).toHaveText('It could not be copied here: select it and copy it.')
+  await webhookBoxOf(page).getByRole('button', { name: 'Copy the address' }).click()
+  await expect(webhookBoxOf(page).getByRole('status')).toHaveText('It could not be copied here: select it and copy it.')
 })
 
 test('with hooks off no token can be made from the box, and one that is held can still be deleted', async ({ page, request }) => {
   await made(request, 'e2e-off')
   await opened(page, { off: true })
 
-  await expect(box(page).getByText(OFF)).toBeVisible()
-  await expect(box(page).getByRole('heading', { name: 'e2e-off' })).toBeVisible()
-  await expect(box(page).getByRole('button', { name: 'Make a token' })).toHaveCount(0)
-  await expect(box(page).getByRole('button', { name: 'Copy the address' })).toHaveCount(0)
-  await expect(box(page).getByRole('button', { name: 'Delete the token e2e-off' })).toBeVisible()
+  await expect(webhookBoxOf(page).getByText(NO_HOOK_ADDRESS)).toBeVisible()
+  await expect(webhookBoxOf(page).getByRole('heading', { name: 'e2e-off' })).toBeVisible()
+  await expect(webhookBoxOf(page).getByRole('button', { name: 'Make a token' })).toHaveCount(0)
+  await expect(webhookBoxOf(page).getByRole('button', { name: 'Copy the address' })).toHaveCount(0)
+  await expect(webhookBoxOf(page).getByRole('button', { name: 'Delete the token e2e-off' })).toBeVisible()
   await scan(page)
 })
 
@@ -408,9 +378,9 @@ test('one who may not set is shown no Make a token and no Delete, and the routes
   const id = await made(request, 'e2e-keep')
   await opened(page, { viewer: true })
 
-  await expect(box(page).getByRole('heading', { name: 'e2e-keep' })).toBeVisible()
+  await expect(webhookBoxOf(page).getByRole('heading', { name: 'e2e-keep' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Make a token|Delete the token/ })).toHaveCount(0)
-  await expect(box(page).getByRole('button', { name: 'Copy the address' })).toBeVisible()
+  await expect(webhookBoxOf(page).getByRole('button', { name: 'Copy the address' })).toBeVisible()
   await scan(page)
 
   const post = await request.post('/plexus/api/flows/decide/hook-tokens', { data: { name: 'e2e-viewer' }, headers: await headers(request, VIEWER) })
@@ -432,8 +402,8 @@ test.describe('at 375 px', () => {
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)
 
-    await box(page).getByRole('button', { name: 'Make a token' }).click()
-    const dialog = dialogOf(page)
+    await webhookBoxOf(page).getByRole('button', { name: 'Make a token' }).click()
+    const dialog = tokenDialogOf(page)
     await expect(dialog.getByLabel('Name')).toBeFocused()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)
@@ -455,7 +425,7 @@ test.describe('at 375 px', () => {
     await dialog.getByRole('button', { name: 'I have it, close' }).click()
     await expect(page.locator('dialog.make-token')).toBeHidden()
 
-    await box(page).getByRole('button', { name: `Delete the token e2e-${'a'.repeat(60)}` }).click()
+    await webhookBoxOf(page).getByRole('button', { name: `Delete the token e2e-${'a'.repeat(60)}` }).click()
     await expect(questionOf(page, `e2e-${'a'.repeat(60)}`)).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)

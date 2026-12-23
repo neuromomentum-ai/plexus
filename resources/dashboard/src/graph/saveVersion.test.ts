@@ -1,8 +1,8 @@
 import { effectScope, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetConfig } from '../config'
 import type { Graph } from './edit'
 import { announce, callsModel, savedWords, saveWords, takeAnnouncement, useVersionSave } from './saveVersion'
+import { configuredAt, flush } from '../testing'
 
 const graph: Graph = {
   nodes: [{ id: 'a', type: 'x', config: { k: 1 }, ports: [], known: true, trigger: true, calls_model: false, problems: [] }],
@@ -16,11 +16,9 @@ interface Pending {
 }
 
 let requests: Pending[] = []
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
-  resetConfig()
-  document.body.innerHTML = '<script type="application/json" id="plexus-config">{"path":"/plexus"}</script>'
+  configuredAt()
   requests = []
   vi.stubGlobal(
     'fetch',

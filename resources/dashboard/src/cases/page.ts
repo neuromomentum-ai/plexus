@@ -1,7 +1,8 @@
-import type { CaseChange, CaseData } from '../types'
+import type { CaseChange, CaseData, CasesAnswer } from '../types'
 import { JUDGE_KEYS } from './form'
-import { CASE_WORDS, refusalList, type OptionLabel } from './outcome'
-import { recentLine, whenWho } from './words'
+import { CASE_WORDS, refusalList, type OptionLabel, type TryOutcome } from './outcome'
+import { NO_READ, recentLine, whenWho } from './words'
+import { oneShot } from '../plain'
 
 /** What the pages of a flow's cases say: the box, the cases, a case, the runs, groups and judge, and the history. */
 export const CASES = {
@@ -181,6 +182,15 @@ export const idRefusal = (id: string): string | null => (id.trim() === NEW_ID ? 
 /** How many cases use a group: such a group cannot be removed, and its name is not edited. */
 export const usedBy = (cases: Pick<CaseData, 'group'>[], group: string): number => cases.filter((one) => one.group === group).length
 
+/** Whether the stored set can be read here: it has no problem, or there is no answer yet. */
+export const readableSet = (answer: Pick<CasesAnswer, 'problems'> | null): boolean => (answer?.problems.length ?? 0) === 0
+
+/** Whether the reader may change the set as read: one who may change it, a set that can be read here. */
+export const mayChange = (answer: Pick<CasesAnswer, 'problems' | 'can_change'> | null): boolean => answer !== null && answer.can_change && readableSet(answer)
+
+/** What a form of the cases says in place of itself to one who may not use it: nothing read, or no right to change. */
+export const forbiddenWords = (answer: Pick<CasesAnswer, 'can_change'> | null): string => (answer === null ? NO_READ : CASE_WORDS.notAllowed)
+
 /** A change in the box's last changes: when and by whom, as the muted words begin it, and what it changed. */
 export function recentParts(change: CaseChange): { who: string; said: string } {
   const line = recentLine(change)
@@ -276,17 +286,31 @@ export function alertShown(alert: string | null, listed: number): string | null 
   return general && listed > 0 ? null : alert
 }
 
+/** What a refused save, delete or try says above a case or set form. */
+export interface Summary {
+  heading: string
+  intro: string | null
+  alert: string | null
+  stale: boolean
+}
+
+/** The box for a try that found a problem: null when the last try has no alert. */
+export function triedSummary(tried: TryOutcome | null, listed: number): Summary | null {
+  if (tried === null || tried.alert === null) {
+    return null
+  }
+
+  return { heading: tried.line === null && listed === 0 ? CASES.notTried : CASES.hasProblems, intro: null, alert: alertShown(tried.alert, listed), stale: false }
+}
+
 // The cases page says a save or a delete once, when it is opened by it: carried here, as the fences' save is.
-let announced: { slug: string; words: string } | null = null
+const announcement = oneShot<{ slug: string; words: string }>()
 
 export function announceCases(slug: string, words: string): void {
-  announced = { slug, words }
+  announcement.announce({ slug, words })
 }
 
 /** What a save or a delete that led here said, for this flow; asking ends it. */
 export function takeCasesSaid(slug: string): string | null {
-  const found = announced
-  announced = null
-
-  return found !== null && found.slug === slug ? found.words : null
+  return announcement.take((found) => found.slug === slug)?.words ?? null
 }

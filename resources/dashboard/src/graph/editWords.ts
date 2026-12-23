@@ -1,7 +1,7 @@
 import type { ClipSource } from './clipboard'
 import type { Pasted } from './paste'
 import { readersWords } from './panelWords'
-import { plural } from '../format'
+import { andList, plural, spoken } from '../format'
 
 const nodes = (ids: readonly string[]): string => `${ids.length} nodes`
 
@@ -35,24 +35,6 @@ export function spareWords(count: number): string {
   return `Drag any of the ${count >= 2 && count <= 10 ? SPELLED[count] : count} to move them together.`
 }
 
-/** Who reads the nodes of a deleted group, from outside it: up to three by id, and past three their number with the first three. */
-function readersOfMany(readers: readonly string[]): string {
-  const [a, b, c] = readers
-
-  switch (readers.length) {
-    case 0:
-      return ''
-    case 1:
-      return `The node ${a} reads them.`
-    case 2:
-      return `The nodes ${a} and ${b} read them.`
-    case 3:
-      return `The nodes ${a}, ${b} and ${c} read them.`
-    default:
-      return `${readers.length} nodes read them: ${a}, ${b}, ${c} and ${readers.length - 3} more.`
-  }
-}
-
 /**
  * The status line after a delete of several: their number and their connections, who reads them from outside the
  * group, and the key that brings them back; with none of those, that they are deleted and nothing is chosen.
@@ -64,7 +46,7 @@ export function deletedManyWords(count: number, connections: number, readers: re
 
   const went = connections === 0 ? '' : connections === 1 ? ' and their connection' : ` and their ${connections} connections`
 
-  return [`Deleted ${count} nodes${went}.`, readersOfMany(readers), `${undoKey} brings them back.`].filter((part) => part !== '').join(' ')
+  return spoken([`Deleted ${count} nodes${went}.`, readersWords(readers, 'them'), `${undoKey} brings them back.`])
 }
 
 /** The status line after Disconnect all of several: how many connections went, or that the nodes had none. */
@@ -160,7 +142,7 @@ export function deletedWords(id: string, connections: number, readers: readonly 
   const went = connections === 0 ? '' : connections === 1 ? ' and its connection' : ` and its ${connections} connections`
   const read = readersWords(readers)
 
-  return [`Deleted ${id}${went}.`, read, `${undoKey} brings it back.`].filter((part) => part !== '').join(' ')
+  return spoken([`Deleted ${id}${went}.`, read, `${undoKey} brings it back.`])
 }
 
 /** Said where an action on the chosen node finds none chosen: Delete's and Duplicate's tooltips, and F2. */
@@ -170,14 +152,9 @@ export function deleteTip(id: string | null): string {
   return id === null ? CHOOSE_FIRST : `Delete ${id}`
 }
 
-/** The ids joined by commas and a final "and". */
-function listed(ids: readonly string[]): string {
-  return ids.length < 2 ? (ids[0] ?? '') : `${ids.slice(0, -1).join(', ')} and ${ids[ids.length - 1]}`
-}
-
 /** An id list as a sentence holds it: up to three listed, and past three the first three and the number of the rest. */
 function bounded(ids: readonly string[]): string {
-  return ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : listed(ids)
+  return ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : andList(ids)
 }
 
 /**
@@ -188,7 +165,7 @@ export function duplicatedWords(pairs: readonly (readonly [string, string])[], t
   const copied =
     pairs.length === 0 ? '' : pairs.length === 1 ? `Duplicated ${pairs[0]![0]} as ${pairs[0]![1]}.` : `Duplicated ${pairs.length} nodes as ${bounded(pairs.map(([, to]) => to))}.`
 
-  return [copied, ...triggers.map(triggerWords)].filter((part) => part !== '').join(' ')
+  return spoken([copied, ...triggers.map(triggerWords)])
 }
 
 export function copyTip(id: string | null): string {

@@ -2,7 +2,7 @@
 
 import { PLAY_RESULT } from './evaluations/names'
 import { RUN_STATUS } from './runs/names'
-import { isObject } from './plain'
+import { isObject, sentence } from './plain'
 import { count, figure } from './format'
 
 export interface Field {
@@ -57,7 +57,7 @@ export function replyOf(output: unknown): Reply {
   }
 
   const stored = isObject(output) ? output.text : undefined
-  const text = typeof stored === 'string' && stored !== '' ? stored : null
+  const text = sentence(stored)
   // A text that is not a string is still shown, as a field, so nothing stored is hidden.
   const fields = [...(stored !== undefined && typeof stored !== 'string' ? [{ key: 'text', value: stored }] : []), ...fieldsOf(output)]
 

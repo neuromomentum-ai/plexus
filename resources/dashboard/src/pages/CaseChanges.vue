@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import ChangePager from '../components/ChangePager.vue'
+import FlowCrumbs from '../components/FlowCrumbs.vue'
 import CaseRead from '../components/CaseRead.vue'
 import CaseSetSummary from '../components/CaseSetSummary.vue'
 import CasesTable from '../components/CasesTable.vue'
@@ -9,10 +11,11 @@ import { CASES } from '../cases/page'
 import { byWords, changeTable, NO_READ } from '../cases/words'
 import { footerWords, noChangeWords } from '../fences/page'
 import { date, plural } from '../format'
-import { flowPageTitle, pageTo } from '../navigation'
+import { sentence } from '../plain'
+import { flowPageTitle } from '../navigation'
 import { useResource } from '../resource'
 import type { CaseBefore, CaseChangesPage, CasesAnswer, FlowShown } from '../types'
-import { cellClass, headingClass, sectionClass } from '../style'
+import { cellClass, headingClass, sectionClass, wrapClass } from '../style'
 
 /**
  * The changes of a flow's cases, at `/flows/:slug/case-changes`: every save, newest first, fifty to a page, with the
@@ -25,9 +28,7 @@ const route = useRoute()
 const ids = useId()
 
 const one = (value: unknown): string | null => {
-  const given = Array.isArray(value) ? value[0] : value
-
-  return typeof given === 'string' && given !== '' ? given : null
+  return sentence(Array.isArray(value) ? value[0] : value)
 }
 const page = computed(() => {
   const given = Number(one(route.query.page))
@@ -61,15 +62,7 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ change: 
 <template>
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'versions', params: { slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'cases', params: { slug } }" class="text-muted no-underline">{{ CASES.breadcrumb }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span class="text-ink">{{ CASES.historyBreadcrumb }}</span>
-      </nav>
+      <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="CASES.historyBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CASES.historyHeading(name) }}</h1>
       <p class="m-0 max-w-[80ch] text-muted">{{ CASES.historyLead }}</p>
     </div>
@@ -109,7 +102,7 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ change: 
           <!-- The line of when and by whom names the change's table. -->
           <p :id="`${ids}-change-${one.id}`" class="m-0 flex flex-wrap gap-x-2">
             <b class="font-semibold">{{ date(one.at) }}</b>
-            <span class="min-w-0 text-muted [overflow-wrap:anywhere]">{{ byWords(one) }}</span>
+            <span class="text-muted" :class="wrapClass">{{ byWords(one) }}</span>
           </p>
           <table :aria-labelledby="`${ids}-change-${one.id}`" class="w-full border-collapse text-left">
             <thead>
@@ -133,10 +126,7 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ change: 
         </li>
       </ol>
 
-      <nav v-if="data && (page > 1 || data.next_page !== null)" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RouterLink v-if="page > 1" :to="pageTo('case-changes', { slug }, page - 1)" class="text-ink underline">{{ CASES.newer }}</RouterLink>
-        <RouterLink v-if="data.next_page !== null" :to="pageTo('case-changes', { slug }, data.next_page)" class="text-ink underline">{{ CASES.older }}</RouterLink>
-      </nav>
+      <ChangePager v-if="data" route="case-changes" :params="{ slug }" :page="page" :next="data.next_page" :newer="CASES.newer" :older="CASES.older" />
       <p class="m-0 text-muted">{{ footerWords(data !== null && data.next_page !== null) }} {{ CASES.asItWasHint }}</p>
     </PageState>
   </div>

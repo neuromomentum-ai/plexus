@@ -1,4 +1,8 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
+import { alsoOf, cardOf, instructions, problemsOf, saveButton, stateOf } from './canvas'
+import { isCheck, isSave, MODEL, ORIGINAL, standing, withEfforts, writesOf } from './editable'
+import { VIEWER } from './demo'
+import { applied, panelOf } from './page'
 
 // Editing a node's settings and saving a version, against the demo's seeded flow `editable`
 // (workbench/database/seeders/DemoSeeder.php): one version, five nodes (a chat trigger, the agent `answer`, a condition
@@ -16,22 +20,9 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
 // those leave the database as it was.
 test.describe.configure({ mode: 'serial' })
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 const CANVAS = '/plexus/flows/editable/versions'
-const OLD = 'Answer from the documents in one short paragraph.'
-const VALID = 'The graph is valid: 5 nodes, 4 connections, 1 node calls a model.'
+const FIVE_NODES_VALID = 'The graph is valid: 5 nodes, 4 connections, 1 node calls a model.'
 const NO_INSTRUCTIONS = 'instructions must be a non-empty string'
-
-const panelOf = (page: Page) => page.getByRole('complementary')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
-const instructions = (page: Page) => panelOf(page).getByLabel('Instructions', { exact: true })
-/** The graph's own sentence under the drawing, found by its name (the layout's line is the region's other status). */
-const sentenceOf = (page: Page) => page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: "The graph's state", exact: true })
-const problemsOf = (page: Page) => page.getByRole('list', { name: 'Problems of the graph' })
-const saveButton = (page: Page, number: number) => page.getByRole('button', { name: `Save as version ${number}`, exact: true })
-const isCheck = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/graphs\/check$/.test(request.url())
-const isSave = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/flows\/editable\/versions$/.test(request.url())
-const standing = (edited: boolean) => `${edited ? 'Edited, not saved. ' : ''}No version is active yet.`
 
 interface Stored {
   id: number
@@ -73,23 +64,6 @@ async function withNote(page: Page): Promise<void> {
   await expect(panelOf(page).getByLabel('Extra', { exact: true })).toBeVisible()
 }
 
-/** Every request that is not a GET, from now on. */
-function writesOf(page: Page): Request[] {
-  const sent: Request[] = []
-  page.on('request', (request) => request.method() !== 'GET' && sent.push(request))
-
-  return sent
-}
-
-/**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
- * is back any request the page made before it has been sent, and any read has been given to the page.
- */
-const applied = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
-    await fetch('/plexus/api/flows')
-  })
-
 /**
  * Runs the page's own clock past the check's 400 ms debounce (a test that installed it before its navigation), then
  * awaits a request of the page: a check that the page would send after its delay has been sent by then, and `sent`
@@ -106,26 +80,11 @@ async function quiet(page: Page, ms = 700): Promise<void> {
   await page.waitForTimeout(ms)
 }
 
-const MODEL = 'claude-opus-5-5'
-const OPUS = { model: MODEL, provider: 'anthropic', path: ['output_config', 'effort'], values: ['low', 'medium', 'high'] }
 const effortOf = (page: Page) => panelOf(page).getByLabel('Effort', { exact: true })
-/** The read-only list of what a node of the package stores that no field draws. */
-const alsoOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Also stored in this node', exact: true })
 /** The id a node of the demo's type demo.note is given when it is added: its type's last word. */
 const NOTE = 'note'
-const noteOf = (page: Page) => page.getByLabel(/^Note for version \d+$/)
+const versionNoteOf = (page: Page) => page.getByLabel(/^Note for version \d+$/)
 const addNote = (page: Page) => page.getByRole('button', { name: 'Add a note', exact: true })
-
-/** The registry with the one effort entry above, and the model among those a node may choose. */
-async function withEfforts(page: Page): Promise<void> {
-  await page.route('**/plexus/api/registry', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as { models: string[]; model_efforts: unknown[] }
-    body.models = body.models.includes(MODEL) ? body.models : [...body.models, MODEL]
-    body.model_efforts = [OPUS]
-    await route.fulfill({ response, json: body })
-  })
-}
 
 /** Every POST of a save, answered with `status` and `json` and never stored; their bodies, as sent. */
 function savesAnswered(page: Page, status: number, json: unknown): Promise<{ note: unknown; graph: { nodes: { id: string; config: Record<string, unknown> }[] } }[]> {
@@ -159,7 +118,7 @@ test('the form of the agent shows its fields, what a save would make, and that n
   for (const legend of ['Knowledge', 'Tools', 'Leave by a port of its own when']) {
     await expect(panel.getByRole('group', { name: legend }), legend).toBeVisible()
   }
-  await expect(instructions(page)).toHaveValue(OLD)
+  await expect(instructions(page)).toHaveValue(ORIGINAL)
   await expect(panel.getByRole('checkbox', { name: 'site' })).toBeChecked()
   // The structured answer is rows of its fields, each a group named by the field, in the order required.
   await expect(panel.getByRole('group', { name: 'Structured answer', exact: true }).locator('legend')).toHaveText(['kind', 'text'])
@@ -174,7 +133,7 @@ test('the form of the agent shows its fields, what a save would make, and that n
   await expect(page.getByText(standing(false), { exact: true })).toBeVisible()
   await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
 
   await pastTheCheck(page)
   expect(sent).toEqual([])
@@ -203,16 +162,16 @@ test('an edit is said, shown against the old words, checked once, and the check 
   // Three keystrokes within the debounce: one check, after the last.
   const answered = page.waitForResponse((response) => isCheck(response.request()))
   await page.keyboard.type('abc')
-  await expect(instructions(page)).toHaveValue(`${OLD}abc`)
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL}abc`)
 
   await expect(page.getByText(standing(true), { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Discard edits' })).toBeVisible()
-  await expect(panelOf(page).getByText(`Instructions is “${OLD}” in version 1.`, { exact: true })).toBeVisible()
-  await expect(sentenceOf(page)).toHaveText('Checking…')
+  await expect(panelOf(page).getByText(`Instructions is “${ORIGINAL}” in version 1.`, { exact: true })).toBeVisible()
+  await expect(stateOf(page)).toHaveText('Checking…')
 
   const response = await answered
   expect(response.status()).toBe(200)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   // Valid, edited: it can be saved, so there is no reason.
   await expect(page.getByText('Nothing is edited.')).toHaveCount(0)
   await expect(saveButton(page, 2)).not.toHaveAttribute('aria-disabled', 'true')
@@ -221,16 +180,16 @@ test('an edit is said, shown against the old words, checked once, and the check 
   expect(sent.map((request) => `${request.method()} ${new URL(request.url()).pathname}`)).toEqual(['POST /plexus/api/graphs/check'])
   // The token goes back as a header, as a write of this dashboard always sends it.
   expect(await sent[0]!.headerValue('x-xsrf-token')).toBeTruthy()
-  expect(sent[0]!.postDataJSON().graph.nodes.find((node: { id: string }) => node.id === 'answer').config.instructions).toBe(`${OLD}abc`)
+  expect(sent[0]!.postDataJSON().graph.nodes.find((node: { id: string }) => node.id === 'answer').config.instructions).toBe(`${ORIGINAL}abc`)
 })
 
 test('an edit changed back by hand is not an edit', async ({ page }) => {
   await opened(page)
 
-  await instructions(page).fill(`${OLD}!`)
+  await instructions(page).fill(`${ORIGINAL}!`)
   await expect(page.getByText(standing(true), { exact: true })).toBeVisible()
 
-  await instructions(page).fill(OLD)
+  await instructions(page).fill(ORIGINAL)
   await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
   await expect(page.getByText(standing(false), { exact: true })).toBeVisible()
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
@@ -243,14 +202,14 @@ test('a problem is named on the card, in the panel and under the graph, and the 
   await opened(page)
 
   await instructions(page).fill('')
-  await expect(sentenceOf(page)).toHaveText('1 problem')
+  await expect(stateOf(page)).toHaveText('1 problem')
 
   await expect(cardOf(page, 'answer').getByText('1 problem', { exact: true })).toBeVisible()
   await expect(panelOf(page).getByRole('heading', { name: '1 problem', level: 3 })).toBeVisible()
   await expect(panelOf(page).getByText(NO_INSTRUCTIONS, { exact: true })).toBeVisible()
   const button = problemsOf(page).getByRole('button', { name: `answer: ${NO_INSTRUCTIONS}`, exact: true })
   await expect(button).toBeVisible()
-  await expect(panelOf(page).getByText(`Instructions is “${OLD}” in version 1.`, { exact: true })).toBeVisible()
+  await expect(panelOf(page).getByText(`Instructions is “${ORIGINAL}” in version 1.`, { exact: true })).toBeVisible()
 
   // The button takes the reader to the node: another is chosen first, so that the press has something to do.
   await cardOf(page, 'start').click()
@@ -294,7 +253,7 @@ test('JSON that does not parse is named, keeps its text, and blocks the save', a
 
 test('discarding asks, and gives back the stored settings and the page\'s heading', async ({ page }) => {
   await opened(page)
-  await instructions(page).fill(`${OLD} More.`)
+  await instructions(page).fill(`${ORIGINAL} More.`)
   await expect(page.getByText('Edited, not saved.')).toBeVisible()
 
   const asked: string[] = []
@@ -304,14 +263,14 @@ test('discarding asks, and gives back the stored settings and the page\'s headin
   })
   await page.getByRole('button', { name: 'Discard edits' }).click()
   await expect.poll(() => asked).toEqual(['Discard your edits to version 1?'])
-  await expect(instructions(page)).toHaveValue(`${OLD} More.`)
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL} More.`)
 
   page.once('dialog', (dialog) => {
     asked.push(dialog.message())
     void dialog.accept()
   })
   await page.getByRole('button', { name: 'Discard edits' }).click()
-  await expect(instructions(page)).toHaveValue(OLD)
+  await expect(instructions(page)).toHaveValue(ORIGINAL)
   await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Editable, version 1', level: 1 })).toBeFocused()
@@ -322,9 +281,9 @@ test('a session that ended while checking says so, and the edit stays', async ({
   await page.route('**/plexus/api/graphs/check', (route) => route.fulfill({ status: 419, json: { message: 'CSRF token mismatch.' } }))
   await opened(page)
 
-  await instructions(page).fill(`${OLD}!`)
-  await expect(sentenceOf(page)).toHaveText('Your session has ended: reload the page to go on editing.')
-  await expect(instructions(page)).toHaveValue(`${OLD}!`)
+  await instructions(page).fill(`${ORIGINAL}!`)
+  await expect(stateOf(page)).toHaveText('Your session has ended: reload the page to go on editing.')
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL}!`)
   await expect(page.getByText('Edited, not saved.')).toBeVisible()
 })
 
@@ -336,17 +295,17 @@ test('where an edit could not be checked, the panel says its readings may be out
   const reads = panelOf(page).getByRole('group', { name: 'Reads from the run' })
   await expect(reads.getByText('May be out of date: your edits could not be checked.')).toHaveCount(0)
 
-  await instructions(page).fill(`${OLD}!`)
+  await instructions(page).fill(`${ORIGINAL}!`)
   await expect(reads.getByText('May be out of date: your edits could not be checked.')).toBeVisible()
 
   // The next check is on its way (400 ms): the sentence stays, so it does not come and go with each keystroke.
-  await instructions(page).fill(`${OLD}!!`)
+  await instructions(page).fill(`${ORIGINAL}!!`)
   // The proof that the sentence stays through the next check is the unit test in check.test.ts; this line only looks at the page.
   await expect(reads.getByText('May be out of date: your edits could not be checked.')).toBeVisible({ timeout: 200 })
 
   broken = false
-  await instructions(page).fill(`${OLD}!!!`)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await instructions(page).fill(`${ORIGINAL}!!!`)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await expect(reads.getByText('May be out of date: your edits could not be checked.')).toHaveCount(0)
 })
 
@@ -362,13 +321,13 @@ test('a session that ended while saving says so, and the edit stays', async ({ p
   })
   await opened(page)
 
-  await instructions(page).fill(`${OLD}!`)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await instructions(page).fill(`${ORIGINAL}!`)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await saveButton(page, 2).click()
 
   await expect(page.getByText('Your session has ended: reload the page to save. Your edits are still here.', { exact: true })).toBeVisible()
   expect(saves).toHaveLength(1)
-  await expect(instructions(page)).toHaveValue(`${OLD}!`)
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL}!`)
   await expect(page.getByText('Edited, not saved.')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`${CANVAS}/1$`))
 })
@@ -391,12 +350,12 @@ test('a save refused with problems the check did not show lists them, marks the 
   await opened(page)
 
   // The check, which is the real one, finds this graph valid.
-  await instructions(page).fill(`${OLD}!`)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await instructions(page).fill(`${ORIGINAL}!`)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await saveButton(page, 2).click()
 
   await expect(page.getByText('The graph has problems: they are listed under the graph.', { exact: true })).toBeVisible()
-  await expect(sentenceOf(page)).toHaveText('2 problems')
+  await expect(stateOf(page)).toHaveText('2 problems')
   await expect(problemsOf(page).getByText('a graph needs exactly one trigger, found 2', { exact: true })).toBeVisible()
   await expect(problemsOf(page).getByRole('button', { name: `answer: ${NO_INSTRUCTIONS}`, exact: true })).toBeVisible()
   await expect(cardOf(page, 'answer').getByText('1 problem', { exact: true })).toBeVisible()
@@ -406,7 +365,7 @@ test('a save refused with problems the check did not show lists them, marks the 
   await instructions(page).press('End')
   await page.keyboard.type('?')
   await expect(problemsOf(page)).toHaveCount(0)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await expect(page.getByText('The graph has problems: they are listed under the graph.')).toHaveCount(0)
   await expect(cardOf(page, 'answer').getByText('1 problem', { exact: true })).toHaveCount(0)
 })
@@ -421,12 +380,12 @@ test('a save refused with problems stops saying so once the edit is changed back
   })
   await opened(page)
 
-  await instructions(page).fill(`${OLD}!`)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await instructions(page).fill(`${ORIGINAL}!`)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await saveButton(page, 2).click()
   await expect(page.getByText('The graph has problems: they are listed under the graph.', { exact: true })).toBeVisible()
 
-  await instructions(page).fill(OLD)
+  await instructions(page).fill(ORIGINAL)
   await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
   await expect(page.getByText('The graph has problems: they are listed under the graph.')).toHaveCount(0)
   await expect(problemsOf(page)).toHaveCount(0)
@@ -446,24 +405,24 @@ test('a long text opens wide with its stored words and its length, and what is t
   await expect(wide).toBeVisible()
   await expect(wide.getByRole('heading', { name: 'answer: Instructions', level: 2 })).toBeVisible()
   await expect(wide.getByText('The system instructions the model is given, to which the documents of the knowledge are appended. Required.', { exact: true })).toBeVisible()
-  await expect(wideText(page, 'Instructions')).toHaveValue(OLD)
-  await expect(wide.getByText(`${OLD.length} characters, 1 line`, { exact: true })).toBeVisible()
+  await expect(wideText(page, 'Instructions')).toHaveValue(ORIGINAL)
+  await expect(wide.getByText(`${ORIGINAL.length} characters, 1 line`, { exact: true })).toBeVisible()
   await expect(wide.getByText('Edited, not saved.')).toHaveCount(0)
 
-  const NEW = `${OLD}\nThen say where it came from.`
+  const NEW = `${ORIGINAL}\nThen say where it came from.`
   await wideText(page, 'Instructions').fill(NEW)
   await expect(wide.getByText(`${NEW.length} characters, 2 lines`, { exact: true })).toBeVisible()
-  await expect(wide.getByText(`Instructions is “${OLD}” in version 1.`, { exact: true })).toBeVisible()
+  await expect(wide.getByText(`Instructions is “${ORIGINAL}” in version 1.`, { exact: true })).toBeVisible()
   // Behind the dialog the page already knows.
   await expect(page.getByText('Edited, not saved.')).toBeVisible()
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
 
   await wide.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(wide).toHaveCount(0)
   // A closed dialog holds no copy of the text and of the lines under it.
   await expect(page.locator('dialog.wide-editor > *')).toHaveCount(0)
   await expect(instructions(page)).toHaveValue(NEW)
-  await expect(panelOf(page).getByText(`Instructions is “${OLD}” in version 1.`, { exact: true })).toBeVisible()
+  await expect(panelOf(page).getByText(`Instructions is “${ORIGINAL}” in version 1.`, { exact: true })).toBeVisible()
   await expect(openWide(page, 'Instructions')).toBeFocused()
 
   // What is typed in the panel is seen in the dialog the next time it opens.
@@ -475,12 +434,12 @@ test('a long text opens wide with its stored words and its length, and what is t
 test('Escape closes the wide view, loses nothing, and puts the focus back on the button that opened it', async ({ page }) => {
   await opened(page)
   await openWide(page, 'Instructions').click()
-  await wideText(page, 'Instructions').fill(`${OLD} Edited.`)
+  await wideText(page, 'Instructions').fill(`${ORIGINAL} Edited.`)
   await page.keyboard.press('Escape')
 
   await expect(wideOf(page, 'Instructions')).toHaveCount(0)
   await expect(openWide(page, 'Instructions')).toBeFocused()
-  await expect(instructions(page)).toHaveValue(`${OLD} Edited.`)
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL} Edited.`)
 
   // The backdrop closes it too.
   await openWide(page, 'Instructions').click()
@@ -488,7 +447,7 @@ test('Escape closes the wide view, loses nothing, and puts the focus back on the
   await page.mouse.click(2, 2)
   await expect(wideOf(page, 'Instructions')).toHaveCount(0)
   await expect(openWide(page, 'Instructions')).toBeFocused()
-  await expect(instructions(page)).toHaveValue(`${OLD} Edited.`)
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL} Edited.`)
 })
 
 test('a JSON field opened wide holds its text as typed and its error, closed and opened again', async ({ page }) => {
@@ -530,13 +489,13 @@ test('with the wide view open and an edit made, leaving the page asks, as the cl
   await opened(page)
   await openWide(page, 'Instructions').click()
   await wideText(page, 'Instructions').click()
-  await wideText(page, 'Instructions').fill(`${OLD} Edited.`)
+  await wideText(page, 'Instructions').fill(`${ORIGINAL} Edited.`)
   await expect(page.getByText('Edited, not saved.')).toBeVisible()
 
   await page.close({ runBeforeUnload: true })
   await expect.poll(() => asked).toEqual(['beforeunload'])
   expect(page.isClosed()).toBe(false)
-  await expect(wideText(page, 'Instructions')).toHaveValue(`${OLD} Edited.`)
+  await expect(wideText(page, 'Instructions')).toHaveValue(`${ORIGINAL} Edited.`)
 })
 
 test('a text of fifty thousand characters opens wide, and the textarea scrolls, not the page', async ({ page }) => {
@@ -572,45 +531,45 @@ test('"Add a note" stands only while edited; its row takes the focus, the note i
   await opened(page)
   await expect(addNote(page)).toHaveCount(0)
 
-  await instructions(page).fill(`${OLD} More.`)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await instructions(page).fill(`${ORIGINAL} More.`)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await addNote(page).click()
-  await expect(noteOf(page)).toBeFocused()
+  await expect(versionNoteOf(page)).toBeFocused()
   await expect(page.getByText('Note for version 2', { exact: true })).toBeVisible()
-  await expect(noteOf(page)).toHaveAccessibleDescription("Shown with the version on the versions' page (optional). At most 2,000 characters.")
-  await expect(noteOf(page)).toHaveAttribute('maxlength', '2000')
+  await expect(versionNoteOf(page)).toHaveAccessibleDescription("Shown with the version on the versions' page (optional). At most 2,000 characters.")
+  await expect(versionNoteOf(page)).toHaveAttribute('maxlength', '2000')
   await expect(addNote(page)).toHaveCount(0)
 
-  await noteOf(page).fill('Softer decline.')
+  await versionNoteOf(page).fill('Softer decline.')
   await saveButton(page, 2).click()
   await expect(page.getByText('note must be text of at most 2,000 characters.', { exact: true })).toBeVisible()
   expect(bodies.map((body) => body.note)).toEqual(['Softer decline.'])
-  await expect(noteOf(page)).toHaveValue('Softer decline.')
+  await expect(versionNoteOf(page)).toHaveValue('Softer decline.')
 
   page.once('dialog', (dialog) => void dialog.accept())
   await page.getByRole('button', { name: 'Discard edits' }).click()
-  await expect(noteOf(page)).toHaveCount(0)
-  await instructions(page).fill(`${OLD} Again.`)
+  await expect(versionNoteOf(page)).toHaveCount(0)
+  await instructions(page).fill(`${ORIGINAL} Again.`)
   await expect(addNote(page)).toBeVisible()
-  await expect(noteOf(page)).toHaveCount(0)
+  await expect(versionNoteOf(page)).toHaveCount(0)
 })
 
 test('the note is no edit: Undo back to the version hides its row and keeps its text, and a blank note is posted as null', async ({ page }) => {
   // Fails without: `isEdited` in the row's v-if of Canvas.vue (the row would stand over an unedited graph).
   const bodies = await savesAnswered(page, 500, { message: 'Broken.' })
   await opened(page)
-  await instructions(page).fill(`${OLD} More.`)
+  await instructions(page).fill(`${ORIGINAL} More.`)
   await addNote(page).click()
-  await noteOf(page).fill('Kept.')
+  await versionNoteOf(page).fill('Kept.')
 
   await page.getByRole('region', { name: 'The graph' }).getByRole('button', { name: /^Undo/ }).click()
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-  await expect(noteOf(page)).toHaveCount(0)
-  await instructions(page).fill(`${OLD} More.`)
-  await expect(noteOf(page)).toHaveValue('Kept.')
+  await expect(versionNoteOf(page)).toHaveCount(0)
+  await instructions(page).fill(`${ORIGINAL} More.`)
+  await expect(versionNoteOf(page)).toHaveValue('Kept.')
 
-  await noteOf(page).fill('   ')
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await versionNoteOf(page).fill('   ')
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await saveButton(page, 2).click()
   await expect.poll(() => bodies.length).toBe(1)
   expect(bodies[0]!.note).toBeNull()
@@ -619,12 +578,12 @@ test('the note is no edit: Undo back to the version hides its row and keeps its 
 test('the note row and its field are reached by the keyboard from the save group', async ({ page }) => {
   // Fails without: the button standing first in the save group, before "Save as version N".
   await opened(page)
-  await instructions(page).fill(`${OLD} More.`)
+  await instructions(page).fill(`${ORIGINAL} More.`)
   await page.getByRole('button', { name: 'Discard edits' }).focus()
   await page.keyboard.press('Tab')
   await expect(addNote(page)).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(noteOf(page)).toBeFocused()
+  await expect(versionNoteOf(page)).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(saveButton(page, 2)).toBeFocused()
 })
@@ -653,7 +612,7 @@ test('Effort stands in the settings of the model the catalog names efforts for; 
 
   await effortOf(page).selectOption('high')
   await expect(alsoOf(page)).toHaveCount(0)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await saveButton(page, 2).click()
   await expect.poll(() => bodies.length).toBe(1)
   const answer = bodies[0]!.graph.nodes.find((node) => node.id === 'answer')!
@@ -697,8 +656,8 @@ test('a stored effort opens in Effort with nothing edited, and a save of another
   await expect(alsoOf(page)).toHaveCount(0)
   await expect(saveButton(page, 2)).toHaveAttribute('aria-disabled', 'true')
 
-  await instructions(page).fill(`${OLD} More.`)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await instructions(page).fill(`${ORIGINAL} More.`)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await saveButton(page, 2).click()
   await expect.poll(() => bodies.length).toBe(1)
   expect(bodies[0]!.graph.nodes.find((node) => node.id === 'answer')!.config.options).toEqual({ output_config: { effort: 'high' } })
@@ -711,9 +670,9 @@ test('a save makes version 2, opens it with the new words, and leaves version 1 
   await opened(page)
 
   await instructions(page).fill(NEW)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   await addNote(page).click()
-  await noteOf(page).fill('Two paragraphs now.')
+  await versionNoteOf(page).fill('Two paragraphs now.')
   const made = page.waitForResponse((response) => isSave(response.request()))
   await saveButton(page, 2).click()
   expect((await made).status()).toBe(201)
@@ -729,13 +688,13 @@ test('a save makes version 2, opens it with the new words, and leaves version 1 
   // The note went with the save, and the move left no note behind: a new edit offers the button again.
   await instructions(page).fill(`${NEW} Again.`)
   await expect(addNote(page)).toBeVisible()
-  await expect(noteOf(page)).toHaveCount(0)
+  await expect(versionNoteOf(page)).toHaveCount(0)
   await instructions(page).fill(NEW)
 
   // What the API holds: version 1 as it was, version 2 a draft with the new words, and an author or none.
   const one = await stored(page.request, 1)
   const two = await stored(page.request, 2)
-  expect(instructionsOf(one)).toBe(OLD)
+  expect(instructionsOf(one)).toBe(ORIGINAL)
   expect(instructionsOf(two)).toBe(NEW)
   expect(two.state).toBe('draft')
   // The demo has no login, so nobody is named.
@@ -754,8 +713,8 @@ test('a graph that equals a version the flow holds makes none, and says which', 
   const before = await stored(page.request, 2)
 
   // Version 1's words put back on version 2: the graph is version 1's.
-  await instructions(page).fill(OLD)
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await instructions(page).fill(ORIGINAL)
+  await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
   const answered = page.waitForResponse((response) => isSave(response.request()))
   await saveButton(page, 3).click()
   expect((await answered).status()).toBe(200)
@@ -765,7 +724,7 @@ test('a graph that equals a version the flow holds makes none, and says which', 
   const link = page.getByRole('link', { name: 'Open version 1', exact: true })
   await expect(link).toHaveAttribute('href', `${CANVAS}/1`)
   await expect(page).toHaveURL(new RegExp(`${CANVAS}/2$`))
-  await expect(instructions(page)).toHaveValue(OLD)
+  await expect(instructions(page)).toHaveValue(ORIGINAL)
 
   // No version 3, and version 2 is as it was.
   const list = (await (await page.request.get('/plexus/api/flows/editable/versions')).json()) as { versions: { number: number }[] }
@@ -798,7 +757,7 @@ test('leaving with an edit asks first: staying keeps it, leaving goes', async ({
     void (answer === 'dismiss' ? dialog.dismiss() : dialog.accept())
   })
   await opened(page)
-  await instructions(page).fill(`${OLD} Edited.`)
+  await instructions(page).fill(`${ORIGINAL} Edited.`)
   await expect(page.getByText('Edited, not saved.')).toBeVisible()
 
   // The breadcrumb's Flows.
@@ -806,7 +765,7 @@ test('leaving with an edit asks first: staying keeps it, leaving goes', async ({
   await flows.click()
   await expect.poll(() => asked).toEqual([question])
   await expect(page).toHaveURL(new RegExp(`${CANVAS}/1$`))
-  await expect(instructions(page)).toHaveValue(`${OLD} Edited.`)
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL} Edited.`)
 
   // Another version of the picker, opened with "Open".
   const picker = page.getByLabel('Version', { exact: true })
@@ -815,7 +774,7 @@ test('leaving with an edit asks first: staying keeps it, leaving goes', async ({
   await expect.poll(() => asked).toEqual([question, question])
   await expect(page).toHaveURL(new RegExp(`${CANVAS}/1$`))
   await expect(picker).toHaveValue('1')
-  await expect(instructions(page)).toHaveValue(`${OLD} Edited.`)
+  await expect(instructions(page)).toHaveValue(`${ORIGINAL} Edited.`)
 
   answer = 'accept'
   await picker.selectOption('2')
@@ -828,7 +787,7 @@ test('leaving with an edit asks first: staying keeps it, leaving goes', async ({
 
   // Back on version 1 with an edit, the Flows link leaves when it is answered "leave".
   await opened(page)
-  await instructions(page).fill(`${OLD} Edited again.`)
+  await instructions(page).fill(`${ORIGINAL} Edited again.`)
   await flows.click()
   await expect(page).toHaveURL(/\/plexus\/flows$/)
   expect(asked).toEqual([question, question, question, question])
@@ -841,7 +800,7 @@ test('agreeing to open another version gives the edits up at once, not when that
     void dialog.accept()
   })
   await opened(page)
-  await instructions(page).fill(`${OLD} Edited.`)
+  await instructions(page).fill(`${ORIGINAL} Edited.`)
   await expect(page.getByText('Edited, not saved.')).toBeVisible()
 
   // The other version's read is held: the page is still on what it has of this one, and loading.
@@ -879,13 +838,13 @@ test.describe('one who may only view', () => {
 
     await expect(panel.getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
     await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
-    await expect(panel.getByText(OLD, { exact: true })).toBeVisible()
+    await expect(panel.getByText(ORIGINAL, { exact: true })).toBeVisible()
     await expect(panel.getByRole('textbox')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Save as version/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
     await expect(page.getByText('Nothing is edited.')).toHaveCount(0)
     await expect(page.getByText('Saving makes version')).toHaveCount(0)
-    await expect(sentenceOf(page)).toHaveText(VALID)
+    await expect(stateOf(page)).toHaveText(FIVE_NODES_VALID)
 
     await pastTheCheck(page)
     expect(sent).toEqual([])

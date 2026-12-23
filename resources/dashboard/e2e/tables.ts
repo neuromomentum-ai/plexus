@@ -27,3 +27,15 @@ export async function oneDrawing(box: Locator, rowsShown: boolean): Promise<void
   const stops = await box.evaluate((one) => [one, ...one.querySelectorAll('*')].filter((inner) => inner.getAttribute('tabindex') === '0' && inner.checkVisibility()).length)
   expect(stops, 'the tab stops that are no link or button').toBe(rowsShown ? 0 : 1)
 }
+
+/** From a phone to a very wide screen. */
+export const LIST_WIDTHS = [375, 640, 768, 1000, 1158, 1280, 1920, 2560]
+
+/** The narrowest window whose list is 640 px wide, where two cards stand beside each other. */
+export const LIST_TWO_FROM = 674
+
+/** The narrowest window whose list is 900 px wide, where the table fits with one button for what a row can do. */
+export const LIST_TABLE_FROM = 948
+
+/** The narrowest window whose list is 1100 px wide, where the table fits with every button. */
+export const LIST_BUTTONS_FROM = 1158

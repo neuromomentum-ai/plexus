@@ -1,5 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { token } from './api'
+import { MARKUP, NAME, VIEWER } from './demo'
+import { FAIL_INK, watched, writes } from './library'
+import { closesOf, countCloses, field, scan, sideways } from './page'
+import { DRAFT_MESSAGE, NAME_RULE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, REACHES, SKILLS_PAGE } from './skills'
 
 // Writing the library of skills: a skill made, opened, edited and deleted in the dashboard, against the demo's seed
 // (workbench/database/seeders/DemoSeeder.php): the file `draft-message`, which brings `send_message` (one of the two tools
@@ -11,32 +15,8 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
 // every one is deleted through the API after each test, also when the test fails, so the demo's library is left as it
 // was seeded. The seeded skills are never written: the delete of the row a file hides is answered by a routed JSON answer.
 
-const NAME = { 'X-Plexus-Demo-Name': 'ada@example.com' }
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
 const LEAVE = 'Leave without saving? Your edits to this skill are not stored.'
 const DESCRIPTION_HELP = 'The one line the model always sees, beside the name. It decides from this whether to load the skill.'
-const REACHES = 'What you save goes live only through a new version that is saved, evaluated and activated.'
-const FAIL_INK = 'rgb(153, 27, 27)'
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-/** The token the demo set in its cookie, as a write sends it back. */
-async function token(api: APIRequestContext): Promise<string> {
-  const cookie = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')
-
-  return decodeURIComponent(cookie?.value ?? '')
-}
-
 /** Makes a skill through the API, as one who may edit, named ada@example.com. */
 async function made(api: APIRequestContext, name: string, over: Record<string, unknown> = {}): Promise<{ saved_at: string }> {
   await api.get('/plexus/api/skills')
@@ -63,21 +43,11 @@ test.afterEach(async ({ request }) => {
   await removeMade(request)
 })
 
-const writes = (requests: Request[]) => requests.filter((request) => request.method() !== 'GET').map((request) => `${request.method()} ${new URL(request.url()).pathname}`)
-
-function watched(page: Page): Request[] {
-  const requests: Request[] = []
-  page.on('request', (request) => request.url().includes('/plexus/api/') && requests.push(request))
-
-  return requests
-}
-
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const tools = (page: Page) => page.getByRole('group', { name: 'Tools it brings', exact: true })
 const save = (page: Page) => page.getByRole('button', { name: 'Save the skill', exact: true })
 
 async function newForm(page: Page): Promise<void> {
-  await page.goto('/plexus/skills/new')
+  await page.goto(NEW_SKILL)
   await expect(page.getByRole('heading', { name: 'New skill', level: 1 })).toBeVisible()
   await expect(field(page, 'Name')).toBeVisible()
 }
@@ -94,7 +64,7 @@ test.describe('a new skill', () => {
   })
 
   test('"New skill" on the library opens the form, whose fields, helps and note are the plan\'s', async ({ page }) => {
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     const way = page.getByRole('link', { name: 'New skill', exact: true })
     await expect(way).toBeVisible()
     await way.click()
@@ -234,7 +204,7 @@ test.describe('a new skill', () => {
     await expect(page.getByRole('heading', { name: 'e2e-made', level: 1 })).toBeVisible()
     await expect(page.getByText('e2e-made is saved.')).toHaveCount(0)
 
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     await expect(page.getByRole('heading', { name: 'e2e-made', level: 2 })).toBeVisible()
     expect(posts).toBe(1)
   })
@@ -420,7 +390,7 @@ test.describe('leaving the form', () => {
   })
 
   test('with edits, by a link, by Cancel and by the browser\'s back, asks first; no keeps the text', async ({ page }) => {
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     await page.getByRole('link', { name: 'New skill', exact: true }).click()
     await expect(field(page, 'Name')).toBeVisible()
     await field(page, 'Instructions').fill('Not saved yet.')
@@ -552,7 +522,7 @@ test.describe('a delete', () => {
       await route.fulfill({ response: answer, json: { ...body, skills: body.skills.filter((one) => !(one.name === 'draft-message' && one.origin === 'database')) } })
     })
 
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     const button = page.getByRole('button', { name: 'Delete draft-message, the one written here', exact: true })
     await expect(button).toHaveText('Delete')
     await button.click()
@@ -568,7 +538,7 @@ test.describe('a delete', () => {
 
   test('the dialog at 375 px scrolls nothing sideways, axe finds nothing, and it is described by its paragraph', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 })
-    await page.goto('/plexus/skills/office-hours')
+    await page.goto(OFFICE_HOURS)
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Delete office-hours?' })).toBeVisible()
 
@@ -595,7 +565,7 @@ test.describe('a delete', () => {
 
 test.describe('what is offered', () => {
   test('a file\'s skill offers neither Edit nor Delete, and says it is edited in the code', async ({ page }) => {
-    await page.goto('/plexus/skills/draft-message')
+    await page.goto(DRAFT_MESSAGE)
     await expect(page.getByText('It is read from files, and edited in the code.', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
@@ -604,11 +574,11 @@ test.describe('what is offered', () => {
   test('a viewer is offered nothing, and the form\'s addresses refuse with the way back, sending nothing', async ({ page }) => {
     await page.setExtraHTTPHeaders(VIEWER)
     const requests = watched(page)
-    await page.goto('/plexus/skills/draft-message')
+    await page.goto(DRAFT_MESSAGE)
     await expect(page.getByRole('heading', { name: 'draft-message', level: 1 })).toBeVisible()
     await expect(page.getByText('It is read from files, and edited in the code.')).toHaveCount(0)
 
-    for (const address of ['/plexus/skills/new', '/plexus/skills/office-hours/edit']) {
+    for (const address of [NEW_SKILL, OFFICE_HOURS_EDIT]) {
       await page.goto(address)
       await expect(page.getByText('You may not write a skill.', { exact: true })).toBeVisible()
       await expect(page.getByRole('link', { name: 'Back to the skills' })).toBeVisible()
@@ -624,7 +594,7 @@ test.describe('what is offered', () => {
       const skill = { ...body.skills[0], name: 'new', openable: true }
       await route.fulfill({ response: answer, json: { ...body, skills: [skill, ...body.skills] } })
     })
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     await expect(page.getByRole('heading', { name: 'new', level: 2, exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'new', level: 2, exact: true }).getByRole('link')).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Open new', exact: true })).toHaveCount(0)
@@ -653,8 +623,6 @@ async function detailOf(page: Page, name: string, over: Record<string, unknown>)
     await route.fulfill({ response: answer, json: { ...body, skill: { ...body.skill, ...over } } })
   })
 }
-
-const NAME_RULE = 'name must be lower-case letters and digits in words joined by single hyphens, at most 64 characters'
 
 test.describe('after the review of the form and the dialog', () => {
   test.beforeEach(async ({ page }) => {
@@ -716,7 +684,7 @@ test.describe('after the review of the form and the dialog', () => {
   })
 
   test('before deleting the row a file hides, the dialog counts nothing: the versions of the name keep their copies, whichever they hold', async ({ page }) => {
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     await page.getByRole('button', { name: 'Delete draft-message, the one written here', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Delete draft-message?' })
     await expect(dialog).toHaveAccessibleDescription(
@@ -1011,20 +979,15 @@ test.describe('after the review of the whole slice', () => {
     const deleting = dialog.getByRole('button', { name: 'Deleting…' })
     await expect(deleting).toHaveAttribute('aria-disabled', 'true')
     // Each guard keeps the dialog from closing at all: no close event, which a closed dialog shown again would fire.
-    await page.evaluate(() => {
-      const shown = document.querySelector('dialog[open]') as HTMLDialogElement & { closes?: number }
-      shown.closes = 0
-      shown.addEventListener('close', () => (shown.closes = (shown.closes ?? 0) + 1))
-    })
-    const closes = () => page.evaluate(() => (document.querySelector('dialog[open]') as (HTMLDialogElement & { closes?: number }) | null)?.closes ?? -1)
+    await countCloses(page)
     await expect(deleting).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
     await expect(deleting).toBeFocused()
-    expect(await closes()).toBe(0)
+    expect(await closesOf(page)).toBe(0)
     await dialog.getByRole('button', { name: 'Cancel' }).click({ force: true })
     await expect(dialog).toBeVisible()
-    expect(await closes()).toBe(0)
+    expect(await closesOf(page)).toBe(0)
     await deleting.click({ force: true })
     await expect(dialog).toBeVisible()
     expect(deletes).toBe(1)

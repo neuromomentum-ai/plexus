@@ -1,4 +1,7 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { stateOf } from './canvas'
+import { describedBy, settled } from './page'
+import { ARRANGER, VIEWER } from './demo'
 
 // Making a flow from the Flows page, against the demo's seeded database (workbench/database/seeders/DemoSeeder.php). The
 // demo has no login: it allows editing unless a request carries a header that takes the ability away.
@@ -6,49 +9,23 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 // The whole run shares one database. A flow made here has a slug of its own, unique within the run (the worker's index and
 // the time), so that no other test's list of flows is changed except by one more card, and nothing here rests on another
 // test's flows. The slug a test makes is the only thing it leaves behind.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
 const BAD_SLUG = 'Slug must be lower-case letters and digits in words joined by single hyphens, at most 64 characters.'
 
 test.use({ viewport: { width: 1280, height: 700 } })
 
-const buttonOf = (page: Page) => page.getByRole('button', { name: 'New flow', exact: true })
-const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'New flow', exact: true })
-const nameOf = (page: Page) => dialogOf(page).getByLabel('Name', { exact: true })
-const slugOf = (page: Page) => dialogOf(page).getByLabel('Slug', { exact: true })
-const sentenceOf = (page: Page) => page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: "The graph's state", exact: true })
-
+const newFlowButtonOf = (page: Page) => page.getByRole('button', { name: 'New flow', exact: true })
+const newFlowDialogOf = (page: Page) => page.getByRole('dialog', { name: 'New flow', exact: true })
+const nameOf = (page: Page) => newFlowDialogOf(page).getByLabel('Name', { exact: true })
+const slugOf = (page: Page) => newFlowDialogOf(page).getByLabel('Slug', { exact: true })
 /** A slug no other test makes: lower-case letters and digits, in words joined by hyphens. */
 const unique = (worker: number, name = 'made'): string => `${name}-${worker}-${Date.now().toString(36)}`
-
-/** What was sent, once it has stopped changing: two readings, a moment apart, that agree. */
-async function settled<T>(sent: T[]): Promise<T[]> {
-  let before = -1
-  await expect
-    .poll(async () => {
-      const same = sent.length === before
-      before = sent.length
-
-      return same
-    }, { intervals: [300] })
-    .toBe(true)
-
-  return sent
-}
 
 /** Opens the Flows page once its cards are there, and the dialog by its button. */
 async function opened(page: Page): Promise<void> {
   await page.goto('/plexus/flows')
   await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
-  await buttonOf(page).click()
-  await expect(dialogOf(page)).toBeVisible()
-}
-
-/** The words under a field: the element `aria-describedby` names last holds them. */
-async function describedBy(field: Locator, page: Page): Promise<string[]> {
-  const ids = ((await field.getAttribute('aria-describedby')) ?? '').split(' ').filter((id) => id !== '')
-
-  return Promise.all(ids.map(async (id) => (await page.locator(`[id="${id}"]`).textContent())?.trim() ?? ''))
+  await newFlowButtonOf(page).click()
+  await expect(newFlowDialogOf(page)).toBeVisible()
 }
 
 test.describe('one who may only view', () => {
@@ -58,7 +35,7 @@ test.describe('one who may only view', () => {
     await page.goto('/plexus/flows')
     await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Flows', level: 1 })).toBeVisible()
-    await expect(buttonOf(page)).toHaveCount(0)
+    await expect(newFlowButtonOf(page)).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 })
@@ -70,7 +47,7 @@ test.describe('one who may only arrange', () => {
     await page.goto('/plexus/flows')
     await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Flows', level: 1 })).toBeVisible()
-    await expect(buttonOf(page)).toHaveCount(0)
+    await expect(newFlowButtonOf(page)).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 })
@@ -98,66 +75,66 @@ for (const closing of ['Cancel', 'Escape']) {
     await opened(page)
     await nameOf(page).fill('Bad name')
     await slugOf(page).fill('Bad Slug')
-    await dialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
-    await expect(dialogOf(page).getByText(BAD_SLUG, { exact: true })).toBeVisible()
+    await newFlowDialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
+    await expect(newFlowDialogOf(page).getByText(BAD_SLUG, { exact: true })).toBeVisible()
 
     if (closing === 'Cancel') {
-      await dialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+      await newFlowDialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
     } else {
       await page.keyboard.press('Escape')
     }
 
-    await expect(dialogOf(page)).toHaveCount(0)
-    await expect(buttonOf(page)).toBeFocused()
+    await expect(newFlowDialogOf(page)).toHaveCount(0)
+    await expect(newFlowButtonOf(page)).toBeFocused()
 
-    await buttonOf(page).click()
+    await newFlowButtonOf(page).click()
     await expect(nameOf(page)).toBeFocused()
     await expect(nameOf(page)).toHaveValue('')
     await expect(slugOf(page)).toHaveValue('')
-    await expect(dialogOf(page).getByText(BAD_SLUG, { exact: true })).toHaveCount(0)
+    await expect(newFlowDialogOf(page).getByText(BAD_SLUG, { exact: true })).toHaveCount(0)
     await expect(slugOf(page)).not.toHaveAttribute('aria-invalid', 'true')
-    await expect(dialogOf(page).getByRole('status')).toHaveText('')
+    await expect(newFlowDialogOf(page).getByRole('status')).toHaveText('')
   })
 }
 
 test('by keyboard alone: Enter opens the dialog on Name, Escape closes it and gives the focus back, and opened again at once it is whole', async ({ page }) => {
   await page.goto('/plexus/flows')
   await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
-  const button = await buttonOf(page).elementHandle()
-  await buttonOf(page).focus()
+  const button = await newFlowButtonOf(page).elementHandle()
+  await newFlowButtonOf(page).focus()
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(newFlowDialogOf(page)).toBeVisible()
   await expect(nameOf(page)).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
-  await expect(buttonOf(page)).toBeFocused()
+  await expect(newFlowDialogOf(page)).toHaveCount(0)
+  await expect(newFlowButtonOf(page)).toBeFocused()
 
   // At once again, as a quick hand would: the dialog opens whole.
   await page.keyboard.press('Enter')
   await expect(nameOf(page)).toBeFocused()
 
   // And opened again before the closing's own event has come, which a quick hand may do: the late event leaves it whole.
-  await dialogOf(page).evaluate((dialog, opener) => {
+  await newFlowDialogOf(page).evaluate((dialog, opener) => {
     ;(dialog as HTMLDialogElement).close()
     ;(opener as HTMLElement).click()
   }, button)
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(newFlowDialogOf(page)).toBeVisible()
   await expect(nameOf(page)).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(slugOf(page)).toBeFocused()
-  await dialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).focus()
+  await newFlowDialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).focus()
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page)).toHaveCount(0)
-  await expect(buttonOf(page)).toBeFocused()
+  await expect(newFlowDialogOf(page)).toHaveCount(0)
+  await expect(newFlowButtonOf(page)).toBeFocused()
 })
 
 test('a slug the server refuses is said under the slug field, tied to it, with focus on it, and goes when the field is edited', async ({ page }) => {
   await opened(page)
   await nameOf(page).fill('A flow')
   await slugOf(page).fill('Bad Slug')
-  await dialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
+  await newFlowDialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
 
-  const refusal = dialogOf(page).getByText(BAD_SLUG, { exact: true })
+  const refusal = newFlowDialogOf(page).getByText(BAD_SLUG, { exact: true })
   await expect(refusal).toBeVisible()
   await expect(slugOf(page)).toHaveAttribute('aria-invalid', 'true')
   await expect(slugOf(page)).toBeFocused()
@@ -177,14 +154,14 @@ test('a slug a flow has is said under the slug field, and no flow is made', asyn
   await opened(page)
   await nameOf(page).fill('Editable again')
   await slugOf(page).fill('editable')
-  await dialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
+  await newFlowDialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
 
-  const refusal = dialogOf(page).getByText('A flow with the slug editable already exists.', { exact: true })
+  const refusal = newFlowDialogOf(page).getByText('A flow with the slug editable already exists.', { exact: true })
   await expect(refusal).toBeVisible()
   await expect(slugOf(page)).toHaveAttribute('aria-invalid', 'true')
   await expect(slugOf(page)).toBeFocused()
   expect(await describedBy(slugOf(page), page)).toContain('A flow with the slug editable already exists.')
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(newFlowDialogOf(page)).toBeVisible()
   expect(made).toEqual([])
 })
 
@@ -219,24 +196,24 @@ test('a flow is made once though Enter is pressed twice, and the dialog stays un
   await expect.poll(() => posts.length).toBe(1)
 
   // Fails without: `{{ busy ? MAKING : 'Make the flow' }}` in NewFlow.vue.
-  await expect(dialogOf(page).getByRole('button', { name: 'Making the flow…', exact: true })).toBeVisible()
-  await expect(dialogOf(page).getByRole('status')).toHaveText('Making the flow…')
-  await expect(dialogOf(page).getByRole('status')).toHaveClass(/text-muted/)
-  await expect(dialogOf(page).getByRole('button', { name: 'Make the flow', exact: true })).toHaveCount(0)
+  await expect(newFlowDialogOf(page).getByRole('button', { name: 'Making the flow…', exact: true })).toBeVisible()
+  await expect(newFlowDialogOf(page).getByRole('status')).toHaveText('Making the flow…')
+  await expect(newFlowDialogOf(page).getByRole('status')).toHaveClass(/text-muted/)
+  await expect(newFlowDialogOf(page).getByRole('button', { name: 'Make the flow', exact: true })).toHaveCount(0)
 
   // While the request is in flight neither Cancel nor Escape closes the dialog (the button says it cannot, and is pressed
   // all the same, as a hand would).
-  await expect(dialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toHaveAttribute('aria-disabled', 'true')
-  await dialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click({ force: true })
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(newFlowDialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await newFlowDialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click({ force: true })
+  await expect(newFlowDialogOf(page)).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(dialogOf(page)).toHaveJSProperty('open', true)
+  await expect(newFlowDialogOf(page)).toBeVisible()
+  await expect(newFlowDialogOf(page)).toHaveJSProperty('open', true)
 
   release()
   await expect(page).toHaveURL(new RegExp(`/plexus/flows/${slug}/versions/1$`))
   await expect(page.getByRole('heading', { name: 'A made flow, version 1', level: 1 })).toBeVisible()
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(newFlowDialogOf(page)).toHaveCount(0)
   expect(JSON.parse(posts[0]!)).toEqual({ slug, name: 'A made flow' })
 
   // One node, the chat trigger, and the line under the graph says so.
@@ -244,7 +221,7 @@ test('a flow is made once though Enter is pressed twice, and the dialog stays un
   await expect(cards).toHaveCount(1)
   await expect(cards.first()).toHaveAttribute('data-id', 'start')
   await expect(cards.first()).toContainText('Chat trigger')
-  await expect(sentenceOf(page)).toHaveText('The graph is valid: 1 node, 0 connections, no node calls a model.')
+  await expect(stateOf(page)).toHaveText('The graph is valid: 1 node, 0 connections, no node calls a model.')
   await expect(page.getByRole('complementary').getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
 
   // Its one node is placed: opening it stores no layout. Nothing but the one POST was sent.
@@ -254,8 +231,8 @@ test('a flow is made once though Enter is pressed twice, and the dialog stays un
 
 test('the document scrolls again after the dialog is closed', async ({ page }) => {
   await opened(page)
-  await dialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(dialogOf(page)).toHaveCount(0)
+  await newFlowDialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(newFlowDialogOf(page)).toHaveCount(0)
 
   const room = await page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight)
   expect(room, 'the Flows page is taller than the window').toBeGreaterThan(200)
@@ -275,17 +252,17 @@ for (const width of [375, 2560]) {
       // With a refusal shown, the dialog is at its fullest.
       await nameOf(page).fill('A flow')
       await slugOf(page).fill('Bad Slug')
-      await dialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
-      await expect(dialogOf(page).getByText(BAD_SLUG, { exact: true })).toBeVisible()
+      await newFlowDialogOf(page).getByRole('button', { name: 'Make the flow', exact: true }).click()
+      await expect(newFlowDialogOf(page).getByText(BAD_SLUG, { exact: true })).toBeVisible()
 
-      const at = (await dialogOf(page).boundingBox())!
+      const at = (await newFlowDialogOf(page).boundingBox())!
       expect(at.x).toBeGreaterThanOrEqual(15.5)
       expect(at.y).toBeGreaterThanOrEqual(15.5)
       expect(at.x + at.width).toBeLessThanOrEqual(width - 15.5)
       expect(at.y + at.height).toBeLessThanOrEqual(700 - 15.5)
       expect(Math.abs(at.width - Math.min(width - 32, 480))).toBeLessThanOrEqual(1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
-      expect(await dialogOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
+      expect(await newFlowDialogOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
     })
   })
 }

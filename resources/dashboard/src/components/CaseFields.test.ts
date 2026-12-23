@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import { toForm, toCase, type CaseForm } from '../cases/form'
 import { formOfTakes } from '../startFields'
-import type { CaseData, FlowStart, InputTakes } from '../types'
+import type { FlowStart, InputTakes } from '../types'
 import CaseFields from './CaseFields.vue'
+import { button, settle, mountsApps } from '../testing'
+import { caseOf } from '../cases/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -19,30 +21,19 @@ const takesOf = (trigger: string, fields: unknown[] | null): InputTakes => ({ ve
 
 const START: FlowStart = { at: '2026-12-16T09:12:00Z', by: 'manual', version: 5, source: null, event: null, subject: null, input: { text: 'Three items.', items: [{ title: 'A' }], ready: true } }
 
-const caseOf = (turns: unknown[]): CaseData => ({ id: 'a', group: 'g', turns, checks: [], good: [], bad: [] })
-
-let app: App | null = null
-
 beforeEach(() => {
   get.mockReset().mockResolvedValue({ starts: [START] })
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 /** The fields of a case whose turns are drawn by what `takes` names, with the faults said of them. */
 async function drawn(turns: unknown[], takes: InputTakes, faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm }> {
   const { fields, source } = formOfTakes(takes, [])
   const form = reactive(toForm(caseOf(turns), [], fields, source)) as CaseForm
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({
+  const { root } = mount({
     render: () => h(CaseFields, { form, registry: [], graph: null, number: null, groups: [{ name: 'g', kind: '' }], faults, tried: null, idOf: (path: string) => `case-${path.replace(/\./g, '-')}`, takes, slug: 'order-note' }),
   })
-  app.mount(root)
   await vi.waitFor(() => expect(get.mock.calls.length > 0 || !['trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record'].includes(takes.trigger ?? '')).toBe(true))
   await nextTick()
   await nextTick()
@@ -176,7 +167,7 @@ describe('CaseFields: Fill it from an earlier run', () => {
     expect(turnsOf(manual.root).querySelector('select')?.id).toBeTruthy()
     expect(turnsOf(manual.root).querySelector('label')?.textContent).toBe('Fill it from an earlier run')
     expect(turnsOf(manual.root).textContent).toContain("A case keeps what these fields hold, and goes with the flow's export. Change what should not be kept.")
-    app?.unmount()
+    unmount()
     document.body.innerHTML = ''
     get.mockClear()
 
@@ -262,10 +253,7 @@ describe('CaseFields: a turn of an event whose kept fields could not be read', (
     const takes: InputTakes = { version: 5, trigger: 'trigger.event', source: 'order-paid', on: [], named: [], fields: null }
     const { fields, source } = formOfTakes(takes, 'unread')
     const form = reactive(toForm(caseOf(['']), [], fields, source)) as CaseForm
-    const root = document.createElement('div')
-    document.body.append(root)
-    app = createApp({ render: () => h(CaseFields, { form, registry: [], graph: null, number: null, groups: [{ name: 'g', kind: '' }], faults: {}, tried: null, idOf: (path: string) => `case-${path}`, takes, slug: 'order-note' }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(CaseFields, { form, registry: [], graph: null, number: null, groups: [{ name: 'g', kind: '' }], faults: {}, tried: null, idOf: (path: string) => `case-${path}`, takes, slug: 'order-note' }) })
     await nextTick()
 
     expect(turnsOf(root).textContent).toContain('The fields of the event order-paid could not be read: try once more, or reload the page.')
@@ -293,11 +281,9 @@ describe('CaseFields: a check', () => {
 
   async function withChecks(checks: Record<string, unknown>[], faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm; typed: string[]; moved: string[] }> {
     const form = reactive(toForm({ ...caseOf(['Hi']), checks }, [], null, null)) as CaseForm
-    const root = document.createElement('div')
     const typed: string[] = []
     const moved: string[] = []
-    document.body.append(root)
-    app = createApp({
+    const { root } = mount({
       render: () =>
         h(CaseFields, {
           form,
@@ -313,7 +299,6 @@ describe('CaseFields: a check', () => {
           onMoved: (path: string) => moved.push(path),
         }),
     })
-    app.mount(root)
     await nextTick()
     await nextTick()
 
@@ -373,10 +358,8 @@ describe('CaseFields: a check that waits, and a row that is linked', () => {
 
   async function mountedWith(check: Record<string, unknown>, registry: (typeof LEFT_BY)[] | (typeof HOST)[]): Promise<{ root: HTMLElement; invalid: boolean[] }> {
     const form = reactive(toForm({ ...caseOf(['Hi']), checks: [check] }, [], null, null)) as CaseForm
-    const root = document.createElement('div')
     const invalid: boolean[] = []
-    document.body.append(root)
-    app = createApp({
+    const { root } = mount({
       render: () =>
         h(CaseFields, {
           form,
@@ -391,7 +374,6 @@ describe('CaseFields: a check that waits, and a row that is linked', () => {
           onInvalid: (is: boolean) => invalid.push(is),
         }),
     })
-    app.mount(root)
     await nextTick()
     await nextTick()
 
@@ -425,10 +407,8 @@ describe('CaseFields: an example drawn as its parts', () => {
 
   async function mountedWith(turns: unknown[], good: unknown[], faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm; invalid: boolean[] }> {
     const form = reactive(toForm({ ...caseOf(turns), good }, [], null, null)) as CaseForm
-    const root = document.createElement('div')
     const invalid: boolean[] = []
-    document.body.append(root)
-    app = createApp({
+    const { root } = mount({
       render: () =>
         h(CaseFields, {
           form,
@@ -443,7 +423,6 @@ describe('CaseFields: an example drawn as its parts', () => {
           onInvalid: (is: boolean) => invalid.push(is),
         }),
     })
-    app.mount(root)
     await nextTick()
     await nextTick()
 
@@ -451,11 +430,6 @@ describe('CaseFields: an example drawn as its parts', () => {
   }
 
   const examples = (root: HTMLElement): HTMLElement => [...root.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === 'Its examples')!
-  const button = (root: HTMLElement, text: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === text || one.getAttribute('aria-label') === text)!
-  const settle = async (): Promise<void> => {
-    await nextTick()
-    await nextTick()
-  }
 
   // Fails without: the JSON box of the example stays, or its parts are not drawn.
   it('draws the parts of an example and no JSON box', async () => {
@@ -522,14 +496,14 @@ describe('CaseFields: an example drawn as its parts', () => {
   it('offers "Add an earlier answer" only where the case has more than one turn, and draws one wherever stored', async () => {
     const one = await mountedWith(['Hi'], ['x'])
     expect(examples(one.root).textContent).not.toContain('Add an earlier answer')
-    app?.unmount()
+    unmount()
     document.body.innerHTML = ''
 
     const stored = await mountedWith(['Hi'], [{ text: 'a', earlier: [{ text: 'before', count: 2 }] }])
     expect(examples(stored.root).textContent).toContain('What the earlier turns answered')
     expect(examples(stored.root).textContent).toContain('Also stored in this example')
     expect([...examples(stored.root).querySelectorAll('textarea')].map((box) => box.value)).toEqual(['a', 'before'])
-    app?.unmount()
+    unmount()
     document.body.innerHTML = ''
 
     const two = await mountedWith(['Hi', 'And?'], ['x'])

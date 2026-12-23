@@ -6,9 +6,10 @@ import Note from './Note.vue'
 import { borderOf, controlClass, fieldSubheadClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueRows from './ValueRows.vue'
 import { rowControlId } from './ids'
+import type { Keyed } from './keyedRows'
 
 /** A field as the rows hold it: `key` keeps its box, and focus, while it moves. */
-export type Row = Omit<InputField, 'fields'> & { key: number; fields: Row[] }
+export type Row = Keyed<InputField>
 
 /**
  * One field of a trigger's input, at the top or inside a group: its controls, ids `{id}-{key}-{part}`, and what is

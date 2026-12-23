@@ -1,24 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, ref, type App } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { ApiError } from '../api'
 import type { RunNowRead } from '../types'
 import RunNow from './RunNow.vue'
+import { button, controlNamed, duplicateIds, mountsApps } from '../testing'
 
 const { get, postKeyed } = vi.hoisted(() => ({ get: vi.fn(), postKeyed: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, postKeyed }))
-vi.mock('vue-router', () => ({ RouterLink: defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }) }))
-
-// jsdom may lack the dialog's methods.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (this.hasAttribute('open')) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-}
+vi.mock('vue-router', async () => ({ RouterLink: (await import('../testing')).AnchorStub }))
 
 /** The flow order-note: a whole number that is required, a text that is one of two values, a list of texts. */
 const ORDER_NOTE = [
@@ -36,36 +26,21 @@ const read = (fields: unknown[] | null): RunNowRead => ({
   takes: { version: 4, trigger: 'trigger.manual', source: null, on: [], named: [], fields },
 })
 
-let app: App | null = null
-
 beforeEach(() => {
   postKeyed.mockReset().mockResolvedValue({ status: 202, body: { run: 9001, status: 'queued' } })
   get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/starts') ? { starts: [] } : { fields: [] }))
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function opened(what: RunNowRead): Promise<{ root: HTMLElement; asked: number[] }> {
   const dialog = ref<InstanceType<typeof RunNow> | null>(null)
   const asked: number[] = []
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp(defineComponent({ setup: () => () => h(RunNow, { ref: dialog, slug: 'order-note', onAsked: (run: number) => asked.push(run) }) }))
-  app.mount(root)
+  const { root } = mount(defineComponent({ setup: () => () => h(RunNow, { ref: dialog, slug: 'order-note', onAsked: (run: number) => asked.push(run) }) }))
   await dialog.value!.open(what, 'trigger.manual', 'dashboard:gp')
   await nextTick()
 
   return { root, asked }
-}
-
-const control = (root: Element, name: string): HTMLElement => {
-  const label = [...root.querySelectorAll('label, span')].find((one) => one.querySelector('code')?.textContent === name)!
-
-  return root.querySelector<HTMLElement>(`[id="${label.getAttribute('for') ?? label.id.replace(/--label$/, '')}"]`)!
 }
 
 async function press(root: Element): Promise<void> {
@@ -81,22 +56,20 @@ describe('RunNow: a flow whose trigger names fields', () => {
 
     expect([...root.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['order', 'tone', 'tags'])
     expect(root.textContent).not.toContain("Sent as the run's text.")
-    expect(control(root, 'order').tagName).toBe('INPUT')
-    expect(document.activeElement).toBe(control(root, 'order'))
+    expect(controlNamed(root, 'order').tagName).toBe('INPUT')
+    expect(document.activeElement).toBe(controlNamed(root, 'order'))
   })
 
   // Fails without: the form's ids of its own; its heading would take the id of the dialog's heading.
   it('gives the form ids that no other element of the dialog has', async () => {
     const { root } = await opened(read(ORDER_NOTE))
-    const ids = [...root.querySelectorAll('[id]')].map((one) => one.id)
-
-    expect(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([])
+    expect(duplicateIds(root)).toEqual([])
   })
 
   // Fails without: the form's input sent, so the run would be given a text the list does not name.
   it('sends what the form holds', async () => {
     const { root, asked } = await opened(read(ORDER_NOTE))
-    const order = control(root, 'order') as HTMLInputElement
+    const order = controlNamed(root, 'order') as HTMLInputElement
     order.value = '1042'
     order.dispatchEvent(new Event('input'))
     await nextTick()
@@ -109,9 +82,9 @@ describe('RunNow: a flow whose trigger names fields', () => {
   // Fails without: a field named like a member of every object read and written as the form's own key.
   it('opens a field named toString or __proto__ empty, and sends what is typed in it under its name', async () => {
     const { root } = await opened(read([{ name: 'toString', type: 'string' }, { name: '__proto__', type: 'string' }]))
-    const proto = control(root, '__proto__') as HTMLInputElement
+    const proto = controlNamed(root, '__proto__') as HTMLInputElement
 
-    expect((control(root, 'toString') as HTMLInputElement).value).toBe('')
+    expect((controlNamed(root, 'toString') as HTMLInputElement).value).toBe('')
     proto.value = 'd'
     proto.dispatchEvent(new Event('input'))
     await nextTick()
@@ -126,7 +99,7 @@ describe('RunNow: a flow whose trigger names fields', () => {
     const { root } = await opened(read(ORDER_NOTE))
 
     await press(root)
-    const order = control(root, 'order')
+    const order = controlNamed(root, 'order')
     expect(order.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById(`${order.id}--problem`)?.textContent).toContain('order is required')
     expect(root.querySelector('[role="alert"][tabindex="-1"]')).toBeNull()
@@ -143,7 +116,7 @@ describe('RunNow: a flow whose trigger names fields', () => {
 
     await press(root)
     expect(postKeyed.mock.calls[0]![1]).toEqual({ input: {} })
-    expect(document.getElementById(`${control(root, 'title').id}--problem`)?.textContent).toContain('title is required')
+    expect(document.getElementById(`${controlNamed(root, 'title').id}--problem`)?.textContent).toContain('title is required')
   })
 
   // Fails without: the focus given to the form where a 422 names only paths the form does not draw, so it is left nowhere.
@@ -154,7 +127,7 @@ describe('RunNow: a flow whose trigger names fields', () => {
     ;(document.activeElement as HTMLElement | null)?.blur()
     await press(root)
     expect(root.textContent).toContain('nope is not taken')
-    expect(document.activeElement).toBe(control(root, 'order'))
+    expect(document.activeElement).toBe(controlNamed(root, 'order'))
   })
 })
 
@@ -247,7 +220,7 @@ describe('RunNow: a flow that starts at a record or an event', () => {
     await press(root)
     expect(postKeyed.mock.calls[0]![1]).toEqual({ input: firing.input })
 
-    const id = control(root, 'id') as HTMLInputElement
+    const id = controlNamed(root, 'id') as HTMLInputElement
     id.value = '7'
     id.dispatchEvent(new Event('input'))
     await nextTick()
@@ -259,7 +232,7 @@ describe('RunNow: a flow that starts at a record or an event', () => {
   it("asks for the fields of the event's newest kept start where nothing names them, and sends them under the event's name", async () => {
     get.mockImplementation(async (path: string) => (path.endsWith('/starts') ? { starts: [] } : { fields: [{ name: 'order', type: 'integer', list: false }] }))
     const { root } = await opened(started('trigger.event', 'order-paid'))
-    const order = control(root, 'order') as HTMLInputElement
+    const order = controlNamed(root, 'order') as HTMLInputElement
 
     expect(get).toHaveBeenCalledWith('flows/order-note/event-fields/order-paid')
     order.value = '7'
@@ -272,16 +245,16 @@ describe('RunNow: a flow that starts at a record or an event', () => {
   // Fails without: the box that says nothing names the event's fields, and a button that is off and sends nothing.
   it('says that nothing names the fields of an event never caught, and its button is off', async () => {
     const { root } = await opened(started('trigger.event', 'order-paid'))
-    const button = [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Run now')!
+    const run = button(root, 'Run now')
 
     expect(root.textContent).toContain(
       'Nothing says which fields the event order-paid holds: your application\'s code does not name them, and none has been caught yet. Name them where the event is registered, or run this once one has been caught.',
     )
     expect(root.querySelector('code')?.textContent).toBe('order-paid')
     expect(root.querySelectorAll('textarea, input, select')).toHaveLength(0)
-    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(run.getAttribute('aria-disabled')).toBe('true')
 
-    button.click()
+    run.click()
     await press(root)
     expect(postKeyed).not.toHaveBeenCalled()
   })
@@ -296,10 +269,10 @@ describe('RunNow: a flow that starts at a record or an event', () => {
       throw new ApiError(500)
     })
     const { root } = await opened(started('trigger.event', 'order-paid'))
-    const button = [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Run now')!
+    const run = button(root, 'Run now')
 
     expect(root.textContent).toContain('The fields of the event order-paid could not be read: try once more, or reload the page.')
     expect(root.textContent).not.toContain('none has been caught yet')
-    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(run.getAttribute('aria-disabled')).toBe('true')
   })
 })

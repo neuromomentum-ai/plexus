@@ -1,23 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, ref, type App } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, nextTick, ref } from 'vue'
 import { ApiError } from '../api'
 import type { CatalogEntry, ProviderStatus } from '../types'
 import AddModel from './AddModel.vue'
+import { settleTimers, mountsApps } from '../testing'
 
 const { patch, post } = vi.hoisted(() => ({ patch: vi.fn(), post: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), patch, post }))
-
-// jsdom may lack the dialog's methods.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (this.hasAttribute('open')) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-}
 
 const HELP = 'From 0 to 2. Left empty, what config/plexus.php says of the model; with nothing there, the model takes no temperature and none is sent to it.'
 const UP_TO_1 = 'The SDK sends this model a temperature up to 1.'
@@ -44,60 +34,46 @@ const row = (given: Partial<CatalogEntry>): CatalogEntry => ({
   ...given,
 })
 
-let app: App | null = null
-
 beforeEach(() => {
   post.mockReset().mockResolvedValue({})
   patch.mockReset().mockResolvedValue({})
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
-
-const settle = async (): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve))
-  await nextTick()
-}
+const { mount, unmount } = mountsApps()
 
 async function opened(listed: ProviderStatus[], model: CatalogEntry | null = null): Promise<HTMLElement> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const dialog = ref<InstanceType<typeof AddModel> | null>(null)
-  app = createApp({ setup: () => () => h(AddModel, { ref: dialog, providers: listed, stamp: 'stamp-1' }) })
-  app.mount(root)
+  const { root } = mount({ setup: () => () => h(AddModel, { ref: dialog, providers: listed, stamp: 'stamp-1' }) })
   await nextTick()
   await dialog.value!.open(model)
-  await settle()
+  await settleTimers(1)
 
   return root
 }
 
-const control = <T extends HTMLElement>(root: HTMLElement, label: string): T | null => {
+const controlIfDrawn = <T extends HTMLElement>(root: HTMLElement, label: string): T | null => {
   const id = [...root.querySelectorAll('label')].find((one) => one.textContent === label)?.htmlFor
 
   return id === undefined ? null : root.querySelector<T>(`[id="${id}"]`)
 }
 
 async function typeInto(root: HTMLElement, label: string, text: string): Promise<void> {
-  const input = control<HTMLInputElement>(root, label)!
+  const input = controlIfDrawn<HTMLInputElement>(root, label)!
   input.value = text
   input.dispatchEvent(new Event('input'))
-  await settle()
+  await settleTimers(1)
 }
 
-async function choose(root: HTMLElement, provider: string): Promise<void> {
-  const select = control<HTMLSelectElement>(root, 'Provider')!
+async function chooseProvider(root: HTMLElement, provider: string): Promise<void> {
+  const select = controlIfDrawn<HTMLSelectElement>(root, 'Provider')!
   select.value = provider
   select.dispatchEvent(new Event('change'))
-  await settle()
+  await settleTimers(1)
 }
 
 async function submit(root: HTMLElement): Promise<void> {
   root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  await settle()
+  await settleTimers(1)
 }
 
 const description = (root: HTMLElement, element: HTMLElement): string =>
@@ -112,7 +88,7 @@ describe('the highest temperature of a model', () => {
     const root = await opened(providers('openai'))
     await typeInto(root, 'Model id', 'gpt-5.2')
     await typeInto(root, 'Highest temperature', '1.5')
-    const box = control(root, 'Highest temperature')!
+    const box = controlIfDrawn(root, 'Highest temperature')!
 
     expect(description(root, box)).toBe(HELP)
     expect(box.getAttribute('aria-invalid')).toBeNull()
@@ -126,7 +102,7 @@ describe('the highest temperature of a model', () => {
     await typeInto(root, 'Model id', 'gpt-5.2')
     await typeInto(root, 'Highest temperature', text)
     await submit(root)
-    const box = control(root, 'Highest temperature')!
+    const box = controlIfDrawn(root, 'Highest temperature')!
 
     expect(post).not.toHaveBeenCalled()
     expect(box.getAttribute('aria-invalid')).toBe('true')
@@ -137,12 +113,12 @@ describe('the highest temperature of a model', () => {
   // Fails without: the field left out for a row the SDK decides for, and its place saying which of the two holds.
   it('is not drawn for a row the SDK decides for, and says what the SDK sends', async () => {
     let root = await opened(providers('anthropic'), row({ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 1, temperature_by_sdk: true }))
-    expect(control(root, 'Highest temperature')).toBeNull()
+    expect(controlIfDrawn(root, 'Highest temperature')).toBeNull()
     expect(root.textContent).toContain(UP_TO_1)
-    app!.unmount()
+    unmount()
 
     root = await opened(providers('anthropic'), row({ model: 'claude-opus-5', provider: 'anthropic', temperature: null, temperature_by_sdk: true }))
-    expect(control(root, 'Highest temperature')).toBeNull()
+    expect(controlIfDrawn(root, 'Highest temperature')).toBeNull()
     expect(root.textContent).toContain(NONE)
   })
 
@@ -150,11 +126,11 @@ describe('the highest temperature of a model', () => {
   it('is not drawn while the id typed with no provider begins claude-', async () => {
     const root = await opened([])
     await typeInto(root, 'Model id', 'claude-sonnet-4-5')
-    expect(control(root, 'Highest temperature')).toBeNull()
+    expect(controlIfDrawn(root, 'Highest temperature')).toBeNull()
     expect(root.textContent).toContain(UP_TO_1)
 
     await typeInto(root, 'Model id', 'house-model')
-    expect(control(root, 'Highest temperature')).not.toBeNull()
+    expect(controlIfDrawn(root, 'Highest temperature')).not.toBeNull()
   })
 
   // Fails without: the provider chosen in the dialog asked of, and nothing sent for the temperature while it is not drawn.
@@ -162,9 +138,9 @@ describe('the highest temperature of a model', () => {
     const root = await opened(providers('openai', 'anthropic'))
     await typeInto(root, 'Model id', 'my-model')
     await typeInto(root, 'Highest temperature', '0.5')
-    await choose(root, 'anthropic')
+    await chooseProvider(root, 'anthropic')
 
-    expect(control(root, 'Highest temperature')).toBeNull()
+    expect(controlIfDrawn(root, 'Highest temperature')).toBeNull()
     expect(root.textContent).toContain(NONE)
     await submit(root)
     expect(post).toHaveBeenCalledTimes(1)
@@ -174,9 +150,9 @@ describe('the highest temperature of a model', () => {
   // Fails without: the field drawn again when the provider chosen is one the SDK does not decide for.
   it('comes back, empty, when the provider changes away from anthropic', async () => {
     const root = await opened(providers('anthropic', 'openai'), row({ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 1, temperature_by_sdk: true }))
-    await choose(root, 'openai')
+    await chooseProvider(root, 'openai')
 
-    expect(control<HTMLInputElement>(root, 'Highest temperature')!.value).toBe('')
+    expect(controlIfDrawn<HTMLInputElement>(root, 'Highest temperature')!.value).toBe('')
     expect(root.textContent).not.toContain(UP_TO_1)
   })
 
@@ -187,7 +163,7 @@ describe('the highest temperature of a model', () => {
     const root = await opened(providers('openai'), row({ temperature: null }))
     await typeInto(root, 'Highest temperature', '1')
     await submit(root)
-    const box = control(root, 'Highest temperature')!
+    const box = controlIfDrawn(root, 'Highest temperature')!
 
     expect(patch).toHaveBeenCalledWith('settings/models/gpt-5.2', { temperature: 1, stamp: 'stamp-1' })
     expect(box.getAttribute('aria-invalid')).toBe('true')
@@ -198,7 +174,7 @@ describe('the highest temperature of a model', () => {
   // Fails without: the number set here said as taken away, and sent as null, once the provider chosen is one the SDK decides for.
   it('says a number set here is taken away when anthropic is chosen, and sends it away', async () => {
     const root = await opened(providers('openai', 'anthropic'), row({ temperature: 1.5, temperature_here: 1.5 }))
-    await choose(root, 'anthropic')
+    await chooseProvider(root, 'anthropic')
 
     expect(root.textContent).toContain(NONE)
     expect(root.textContent).toContain(TAKEN_AWAY('1.5'))
@@ -209,10 +185,10 @@ describe('the highest temperature of a model', () => {
   // Fails without: the field, the sentence and the body judged from the provider the dialog holds at the send.
   it('keeps the number set here once the provider is changed back before the save', async () => {
     const root = await opened(providers('openai', 'anthropic'), row({ temperature: 1.5, temperature_here: 1.5 }))
-    await choose(root, 'anthropic')
-    await choose(root, 'openai')
+    await chooseProvider(root, 'anthropic')
+    await chooseProvider(root, 'openai')
 
-    expect(control<HTMLInputElement>(root, 'Highest temperature')!.value).toBe('1.5')
+    expect(controlIfDrawn<HTMLInputElement>(root, 'Highest temperature')!.value).toBe('1.5')
     expect(root.textContent).not.toContain(TAKEN_AWAY('1.5'))
     await submit(root)
     expect(patch).toHaveBeenCalledWith('settings/models/gpt-5.2', { stamp: 'stamp-1' })
@@ -222,7 +198,7 @@ describe('the highest temperature of a model', () => {
   it('says a number set here is taken away for a row the SDK decides for, and nothing where none is set here', async () => {
     let root = await opened(providers('anthropic'), row({ model: 'claude-z', provider: 'anthropic', temperature: null, temperature_here: 0.7, temperature_by_sdk: true }))
     expect(root.textContent).toContain(TAKEN_AWAY('0.7'))
-    app!.unmount()
+    unmount()
 
     root = await opened(providers('anthropic'), row({ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 1, temperature_by_sdk: true }))
     expect(root.textContent).not.toContain('is taken away when this is saved')

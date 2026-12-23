@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { fieldsOf, type Field } from '../output'
 import SettingValue from './SettingValue.vue'
+import { subheadClass } from '../style'
 
 /**
  * A reply's fields beside its text, what a flow's output node carries (`kind`, `lang`, a draft's `subject`), each as
@@ -19,7 +20,7 @@ const shown = computed(() => props.fields ?? fieldsOf(props.output))
 
 <template>
   <div v-if="shown.length > 0" class="flex min-w-0 flex-col gap-1">
-    <h3 v-if="heading" class="m-0 text-[13px] font-semibold leading-[18px] text-muted">{{ heading }}</h3>
+    <h3 v-if="heading" :class="subheadClass">{{ heading }}</h3>
     <dl class="m-0 flex min-w-0 flex-col gap-1.5">
       <div v-for="field in shown" :key="field.key" class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
         <dt class="break-all font-mono text-[13px] font-medium">{{ field.key }}</dt>

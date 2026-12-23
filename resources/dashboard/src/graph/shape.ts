@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode } from '../types'
 import { BUILT_IN_TYPES } from './builtIn'
-import { compare } from '../plain'
+import { compare, sentence } from '../plain'
 
 export type { GraphEdge, GraphNode }
 
@@ -39,7 +39,7 @@ export function listensTo(type: string, config: GraphNode['config']): { source: 
   }
 
   const stored = type === 'trigger.record' ? config.record : config.event
-  const source = typeof stored === 'string' && stored !== '' ? stored : null
+  const source = sentence(stored)
   const events = type === 'trigger.record' && source !== null && Array.isArray(config.on) ? config.on.filter((name): name is string => typeof name === 'string') : []
 
   return { source, events }
@@ -67,17 +67,21 @@ export function cardSize(node: Pick<GraphNode, 'type' | 'known' | 'ports' | 'cal
   }
 }
 
+export const nodeIds = (nodes: readonly Pick<GraphNode, 'id'>[]): Set<string> => new Set(nodes.map((node) => node.id))
+
 /** One key for an edge, shared by the drawing and a run's route. NUL appears in no id or port, so no two edges share a key. */
 export function edgeKey(edge: GraphEdge): string {
   return `${edge.from}\u0000${edge.port}\u0000${edge.to}`
 }
+
+export const edgeKeys = (edges: readonly GraphEdge[]): Set<string> => new Set(edges.map(edgeKey))
 
 /**
  * The graph as it can be drawn: an edge whose end is not a node is left out (and one that repeats another), and an
  * edge leaving by a port its node does not list adds that port to the drawn node, after the listed ones.
  */
 export function drawable(graph: { nodes: GraphNode[]; edges: GraphEdge[] }): { nodes: GraphNode[]; edges: GraphEdge[] } {
-  const ids = new Set(graph.nodes.map((node) => node.id))
+  const ids = nodeIds(graph.nodes)
   const seen = new Set<string>()
   const edges: GraphEdge[] = []
   const added = new Map<string, Set<string>>()

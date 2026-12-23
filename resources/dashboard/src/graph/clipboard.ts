@@ -3,7 +3,7 @@ import type { GraphEdge, GraphNode } from '../types'
 import type { Graph } from './edit'
 import type { Positions } from './shape'
 import { isId } from './shapeEdit'
-import { clone, has, isObject } from '../plain'
+import { clone, has, isObject, isStrings } from '../plain'
 
 export const CLIP_KEY = 'plexus:clipboard'
 
@@ -62,8 +62,6 @@ function placeOf(places: Positions, id: string): { x: number; y: number } | null
 
   return typeof place?.x === 'number' && typeof place.y === 'number' && Number.isFinite(place.x) && Number.isFinite(place.y) ? { x: place.x, y: place.y } : null
 }
-
-const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
 
 const orNull = (value: unknown): value is boolean | null => typeof value === 'boolean' || value === null
 

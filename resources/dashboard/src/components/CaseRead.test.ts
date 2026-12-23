@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h } from 'vue'
 import type { CaseData, CheckDetail } from '../types'
 import CaseRead from './CaseRead.vue'
+import { mountsApps } from '../testing'
 
 const REGISTRY: CheckDetail[] = [
   {
@@ -17,19 +18,10 @@ const REGISTRY: CheckDetail[] = [
   },
 ]
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 function drawn(read: Partial<CaseData>, checks: CheckDetail[] = REGISTRY): string {
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [], checks: [], good: [], bad: [], ...read } as CaseData, checks }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [], checks: [], good: [], bad: [], ...read } as CaseData, checks }) })
 
   return root.textContent ?? ''
 }

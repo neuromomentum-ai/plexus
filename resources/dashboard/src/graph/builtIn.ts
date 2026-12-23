@@ -25,3 +25,8 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'approval', words: 'Approval', group: 'People and time', line: "Waits for a person's yes or no", waits: true },
   { type: 'delay', words: 'Delay', group: 'People and time', line: 'Waits a set time', waits: true },
 ]
+
+const BUILT_IN_NAMES = new Set(BUILT_IN_TYPES.map((row) => row.type))
+
+/** Whether the type is one of the built-in node types. */
+export const isBuiltInType = (type: string): boolean => BUILT_IN_NAMES.has(type)

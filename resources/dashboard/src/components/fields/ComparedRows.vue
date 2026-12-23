@@ -2,8 +2,8 @@
 import { nextTick, ref } from 'vue'
 import type { Compared, Kind } from '../../values/cases'
 import ComparedValue from './ComparedValue.vue'
-import { keyMaker, removedAt } from '../../plain'
-import { focusAfter } from '../../navigation'
+import { keyMaker } from '../../plain'
+import { removeRow } from '../../navigation'
 import { invalidOnce } from './faults'
 import { rowButtonClass, rowButtonOffClass } from './style'
 
@@ -82,9 +82,15 @@ function add(): void {
 }
 
 function remove(index: number): void {
-  rows.value = removedAt(rows.value, index)
-  sent()
-  focusAfter(`${props.id}-add-value`)
+  removeRow(
+    rows.value,
+    index,
+    (next) => {
+      rows.value = next
+      sent()
+    },
+    `${props.id}-add-value`,
+  )
 }
 
 </script>

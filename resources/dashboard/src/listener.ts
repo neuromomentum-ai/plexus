@@ -1,10 +1,10 @@
 import type { AskWords } from './components/AskFirst.vue'
 import { count, date, plural } from './format'
+import { lineJson } from './json'
 import { LATE_MS } from './schedules/page'
-import { problemLines, SESSION_ENDED } from './triggerWrite'
+import { problemsWithApplication } from './triggerWrite'
 import type { FlowListener, KeptFiring, ListenerCondition } from './types'
-import { isObject } from './plain'
-import { isSessionEnded, messageOf } from './api'
+import { isSessionEnded, messageOf, SESSION_ENDED } from './api'
 
 /** The words of a record's or an event's trigger on the flow's page: pure functions of what the flow's answer holds. */
 
@@ -284,7 +284,7 @@ function line(value: unknown): string {
     return pairs.length === 0 ? '{}' : `{ ${pairs.join(', ')} }`
   }
 
-  return JSON.stringify(value) ?? 'null'
+  return lineJson(value)
 }
 
 /** The fields of a firing as one line of JSON, keys in the order given. No fields are `{}`, also where PHP sends them as an empty list. */
@@ -313,8 +313,7 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
 
   if (status === 422) {
     const message = messageOf(body)
-    const problems = isObject(body) ? problemLines(body.problems) : []
-    const application = isObject(body) && isObject(body.problems) ? problemLines(body.problems.application) : []
+    const { lines: problems, application } = problemsWithApplication(body)
 
     if (message !== null) {
       return refused([message, ...application].join(' '))

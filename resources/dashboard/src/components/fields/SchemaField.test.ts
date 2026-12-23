@@ -1,42 +1,23 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import SchemaField from './SchemaField.vue'
+import { button, buttons, choose, labelled, press, type, mountsApps } from '../../testing'
+import type { Step } from './testing'
 
 const OUTPUT: Field = { key: 'output', label: 'Structured answer', kind: 'schema', help: 'What the model must answer, as named fields. A condition and a text after this node can read each of them.' }
 
 const SEEDED = { type: 'object', properties: { kind: { type: 'string', enum: ['answer', 'decline'] }, text: { type: 'string' } }, required: ['kind', 'text'] }
 const KEPT = { type: 'object', additionalProperties: false, properties: { kind: { type: 'string' }, fit: { type: 'integer', minimum: 0 } }, required: ['kind'] }
 
-// jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a dialog that is open.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (!this.hasAttribute('open')) {
-    return
-  }
-
-  this.removeAttribute('open')
-  this.dispatchEvent(new Event('close'))
-}
-
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** The field as a node's form holds it: what it emits becomes the value it is given. */
 async function shown(value: unknown): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[]; held: { value: unknown } }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(SchemaField, {
         field: OUTPUT,
@@ -53,36 +34,12 @@ async function shown(value: unknown): Promise<{ root: HTMLElement; sent: unknown
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid, held }
 }
 
-const buttons = (root: ParentNode, name: string): HTMLButtonElement[] =>
-  [...root.querySelectorAll('button')].filter((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)
-const button = (root: ParentNode, name: string): HTMLButtonElement => buttons(root, name)[0]!
-const labelled = <T extends HTMLElement = HTMLInputElement>(root: HTMLElement, label: string): T[] =>
-  [...root.querySelectorAll('label')].filter((one) => one.textContent?.trim() === label).map((one) => root.querySelector<T>(`[id="${one.htmlFor}"]`)!)
 const valueBoxes = (root: HTMLElement): HTMLInputElement[] => [...root.querySelectorAll<HTMLInputElement>('[role="group"][aria-label="One of"] input')]
-
-async function press(root: ParentNode, name: string): Promise<void> {
-  button(root, name).click()
-  await nextTick()
-  await nextTick()
-}
-
-async function type(box: HTMLInputElement | HTMLTextAreaElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
-
-async function choose(select: HTMLSelectElement, value: string): Promise<void> {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
-}
 
 /** Opens Paste a schema, types `schema` into its box as JSON, and presses `act`. */
 async function paste(root: HTMLElement, schema: unknown, act = 'Read it into the list'): Promise<void> {
@@ -266,8 +223,6 @@ describe('SchemaField', () => {
     expect(document.activeElement).toBe(button(root, 'Paste a schema'))
   })
 })
-
-type Step = (root: HTMLElement) => Promise<void>
 
 const added: Step = (root) => press(root, 'Add a field')
 const named =

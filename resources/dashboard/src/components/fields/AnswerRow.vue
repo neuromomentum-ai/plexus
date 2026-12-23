@@ -1,14 +1,15 @@
 <script lang="ts">
 import { newField, withRequired, type AnswerField } from './answer'
 import { keyMaker } from '../../plain'
+import { keyedFields, type Keyed } from './keyedRows'
 
 /** A field as the rows hold it: `key` keeps its box, and focus, while it moves; its fields are rows too. */
-export type Row = Omit<AnswerField, 'fields'> & { key: number; fields: Row[] }
+export type Row = Keyed<AnswerField>
 
 const nextKey = keyMaker()
 
 /** Fields as rows, each with a key no other row holds. */
-export const rowsOf = (fields: readonly AnswerField[]): Row[] => fields.map((field) => ({ ...field, key: nextKey(), fields: rowsOf(field.fields) }))
+export const rowsOf = (fields: readonly AnswerField[]): Row[] => keyedFields(fields, nextKey)
 
 /** A field as it is added: a required text, unnamed. */
 export const newRow = (): Row => rowsOf([newField()])[0]!
@@ -23,16 +24,16 @@ export function withEdited(fields: Row[], index: number, next: Row): Row[] {
 </script>
 
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { computed, nextTick, ref } from 'vue'
 import { ANSWER, added, moved, typesAt, valueFault, withType, type FieldType } from './answer'
 import { FIELD_FAULTS } from './inputFields'
 import Note from './Note.vue'
-import { borderOf, controlClass, errorClass, labelClass, lineAreaClass, rowButtonClass, rowButtonOffClass } from './style'
+import { borderOf, controlClass, labelClass, lineAreaClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueRows from './ValueRows.vue'
 import { removedAt } from '../../plain'
 import { focusAfter } from '../../navigation'
 import { rowControlId } from './ids'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * One field of an agent's answer, ids `{id}-{key}-{part}`, which edits its group's fields as rows of its own. It stands
@@ -172,10 +173,7 @@ function addField(): void {
           </select>
         </div>
       </div>
-      <p v-if="own.length > 0" :id="errorId" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ own.join(' ') }}</span>
-      </p>
+      <ErrorLine v-if="own.length > 0" :id="errorId">{{ own.join(' ') }}</ErrorLine>
 
       <label :for="controlId('required')" class="flex min-w-0 cursor-pointer items-start gap-2 py-0.5 text-[13px] font-medium leading-[18px] text-ink">
         <input

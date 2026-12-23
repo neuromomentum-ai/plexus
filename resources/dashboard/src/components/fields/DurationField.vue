@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
+import { ariaDescribedBy } from './ids'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Field } from '../../types'
 import { COUNT, parsed, UNITS, unitWords, written, type Unit } from './duration'
+import FieldBox from './FieldBox.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlOf, errorClass, labelClass, shortClass, unitClass } from './style'
+import { borderOf, controlOf, shortClass, unitClass } from './style'
 import { drawsStored } from './values'
 import { invalidOnce } from './faults'
 import { useStored } from './stored'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A length of time, a number and its unit. A stored text is written back as it is until the number or the unit changes;
@@ -106,13 +108,12 @@ function chosen(event: Event): void {
 }
 
 const errorId = `${props.id}-error`
-const described = computed(() => [props.describedBy, fault.value ? errorId : ''].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.describedBy, fault.value ? errorId : ''))
 </script>
 
 <template>
   <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="[]" :why="why" @restart="restart" />
-  <div v-else class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="labelClass">{{ field.label }}</label>
+  <FieldBox v-else :id="id" :label="field.label">
     <div class="flex min-w-0 gap-2">
       <input
         :id="id"
@@ -131,9 +132,6 @@ const described = computed(() => [props.describedBy, fault.value ? errorId : '']
         <option v-for="one in units" :key="one" :value="one" :selected="one === unit">{{ unitWords(one) }}</option>
       </select>
     </div>
-    <p v-if="fault" :id="errorId" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">Type how many {{ unitWords(unit) }}.</span>
-    </p>
-  </div>
+    <ErrorLine v-if="fault" :id="errorId">Type how many {{ unitWords(unit) }}.</ErrorLine>
+  </FieldBox>
 </template>

@@ -40,5 +40,8 @@ export function cut(value: unknown, limit: number): { value: unknown; cut: boole
   return { value: result, cut: any }
 }
 
+/** A value as JSON on one line; undefined, which JSON cannot hold, as null. */
+export const lineJson = (value: unknown): string => JSON.stringify(value) ?? 'null'
+
 /** A value as JSON indented by two; undefined, which JSON cannot hold, as null. */
 export const prettyJson = (value: unknown): string => JSON.stringify(value, null, 2) ?? 'null'

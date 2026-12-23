@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { askWords, buttons, conditionParts, eventsWords, facts, firingFacts, firingFields, footWords, lead, mayNotWords, modeWords, noteParts, pendingWords, pill, schedulerWords, windowWords, writeOutcome } from './listener'
 import { eventListenerOf, listenerOf } from './listener/fixture'
 import type { FlowListener, ListenerCondition } from './types'
+import { SCHEDULE_NEVER_RAN } from './testing'
 
 const NOTE = { words: 'Version 4 listens to more than version 3 did: deleted was added. The trigger watches again until you turn it on.', names: ['deleted'] }
 
@@ -365,14 +366,13 @@ describe('a trigger with conditions and a window', () => {
 
   const NOW = '2026-12-13T08:00:00+00:00'
   const ranAt = (at: string | null, known = true) => ({ scheduler: { known, ran_at: at, now: NOW } })
-  const NEVER = 'Nothing asks for these runs: php artisan plexus:schedule has not run on this host yet.'
   const LATE = 'Nothing asks for these runs now: php artisan plexus:schedule last ran on 13 Dec 2026, 07:56 UTC.'
 
   // Fails without: schedulerWords() for a scheduler that never ran and for one past LATE_MS, by the server's two clocks alone.
   it('says that nothing asks for the runs where the scheduler never ran, or is late as the Schedules page says it', () => {
     const said = (over: Partial<FlowListener>) => schedulerWords(listenerOf({ ...gathers, ...over }))
 
-    expect(said(ranAt(null))).toBe(NEVER)
+    expect(said(ranAt(null))).toBe(SCHEDULE_NEVER_RAN)
     expect(said(ranAt('2026-12-13T07:56:59+00:00'))).toBe(LATE)
     expect(said(ranAt('2026-12-13T07:57:00+00:00'))).toBeNull()
     expect(said(ranAt('2026-12-13T08:00:09+00:00'))).toBeNull()
@@ -393,7 +393,7 @@ describe('a trigger with conditions and a window', () => {
   it('ends the question with the scheduler that does not run, or with the queue alone', () => {
     const asked = (queue: string | null) => (askWords(listenerOf({ ...gathers, ...ranAt(null) }), queue, new Date('2026-12-13T14:20:00+00:00')).text as unknown[])[2]
 
-    expect(asked(null)).toMatch(new RegExp(` make one run\\. While it watched, it would have started at most 4,012 runs in 4 days\\. ${NEVER.replaceAll('.', '\\.')}$`))
+    expect(asked(null)).toMatch(new RegExp(` make one run\\. While it watched, it would have started at most 4,012 runs in 4 days\\. ${SCHEDULE_NEVER_RAN.replaceAll('.', '\\.')}$`))
     expect(asked('The trigger cannot start a run on this host.')).toMatch(/ in 4 days\. The trigger cannot start a run on this host\.$/)
   })
 

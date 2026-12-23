@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clone, compare, has, isObject, keyMaker, list, newest, removedAt, same, sentence, sentences, swapped, typedNumber, without, wrappedStep } from './plain'
+import { clone, compare, given, has, isObject, isStrings, keyMaker, list, newest, patched, queryPage, removedAt, replacedAt, same, sentence, sentences, swapped, typedNumber, without, withoutSaid, withoutSaidAt, wrappedStep } from './plain'
 
 describe('plain helpers', () => {
   // Fails without: isObject accepting an array or null, which would read a list as a keyed config.
@@ -8,6 +8,14 @@ describe('plain helpers', () => {
     expect(isObject(null)).toBe(false)
     expect(isObject([])).toBe(false)
     expect(isObject('a')).toBe(false)
+  })
+
+  // Fails without: isStrings taking a list with a non-text item, or a value that is no list.
+  it('takes a list of texts, empty too, and refuses any other value', () => {
+    expect(isStrings(['a', ''])).toBe(true)
+    expect(isStrings([])).toBe(true)
+    expect(isStrings(['a', 1])).toBe(false)
+    expect(isStrings('a')).toBe(false)
   })
 
   // Fails without: has reading the prototype chain, so 'toString' would count as a key the config holds.
@@ -125,7 +133,18 @@ describe('without', () => {
 
     expect(without(read, ['a', 'c', 'missing'])).toEqual({ b: 2 })
     expect(without(read, [])).toEqual(read)
+    expect(without(read, new Set(['a']))).toEqual({ b: 2, c: 3 })
     expect(read).toEqual({ a: 1, b: 2, c: 3 })
+  })
+})
+
+describe('replacedAt', () => {
+  // Fails without: the replaced key moving to the end, or the object read being changed.
+  it('replaces one key\'s value in its place and leaves the object read as it was', () => {
+    const read = { a: 1, b: 2, c: 3 }
+
+    expect(Object.entries(replacedAt(read, 'b', 9))).toEqual([['a', 1], ['b', 9], ['c', 3]])
+    expect(read.b).toBe(2)
   })
 })
 
@@ -139,5 +158,55 @@ describe('clone', () => {
 
     expect(copy).toEqual({ a: { b: [1, 2, 3] }, c: 'x' })
     expect(read.a.b).toEqual([1, 2])
+  })
+})
+
+describe('a route query', () => {
+  // Fails without: queryPage reading a page that is not a whole number above 1, or other than the first of several.
+  it('reads the page of a route query as a whole number above 1, else 1', () => {
+    expect(queryPage({ page: '3' })).toBe(3)
+    expect(queryPage({ page: ['2', '5'] })).toBe(2)
+    expect(queryPage({ page: ['0', '5'] })).toBe(1)
+    expect(queryPage({ page: '2.5' })).toBe(1)
+    expect(queryPage({})).toBe(1)
+  })
+
+  // Fails without: given reading other than the last string of a route query's name.
+  it('reads the last string a route query gives a name, else empty', () => {
+    expect(given({ a: ['x', 'y'] }, 'a')).toBe('y')
+    expect(given({ a: 1 }, 'a')).toBe('')
+    expect(given({}, 'a')).toBe('')
+  })
+})
+
+describe('withoutSaid', () => {
+  // Fails without: typing in a field that was said nothing of would give a new object, and a redraw.
+  it('empties what a field was said, and returns the same object when nothing was said', () => {
+    const said = { name: ['too long'], text: [] as string[] }
+
+    expect(withoutSaid(said, 'name')).toEqual({ name: [], text: [] })
+    expect(withoutSaid(said, 'text')).toBe(said)
+  })
+})
+
+describe('withoutSaidAt', () => {
+  // Fails without: a path that is said nothing of would give a new outcome, and a null outcome would be read.
+  it('drops what the fields say of a path, and returns the same outcome when they say nothing of it', () => {
+    const outcome = { fields: { 'a.b': ['wrong'], c: ['also'] } }
+
+    expect(withoutSaidAt(outcome, 'a.b')).toEqual({ fields: { c: ['also'] } })
+    expect(withoutSaidAt(outcome, 'd')).toBe(outcome)
+    expect(withoutSaidAt(null, 'a.b')).toBeNull()
+  })
+})
+
+describe('patched', () => {
+  // Fails without: an item of another key would change, or the item of the key would lose the part given.
+  it('changes the item of the key by the part, and leaves every item as it was when no key is its own', () => {
+    const list = [{ key: 1, name: 'a' }, { key: 2, name: 'b' }]
+
+    expect(patched(list, 2, { name: 'c' })).toEqual([{ key: 1, name: 'a' }, { key: 2, name: 'c' }])
+    expect(patched(list, 3, { name: 'c' })[0]).toBe(list[0])
+    expect(patched(list, 3, { name: 'c' })[1]).toBe(list[1])
   })
 })

@@ -1,4 +1,4 @@
-import { ApiError, isSessionEnded, messageOf, UnreadAnswer } from '../api'
+import { ApiError, endedWords, isSessionEnded, messageOf, UnreadAnswer } from '../api'
 import type { ImportedFlow } from '../types'
 import { isObject, sentences } from '../plain'
 
@@ -64,7 +64,7 @@ export function importRefusal(error: unknown): { message: string; problems: stri
   }
 
   if (isSessionEnded(error.status)) {
-    return { message: 'Your session has ended: reload the page to import the file.', problems: [] }
+    return { message: endedWords('import the file'), problems: [] }
   }
 
   return { message: messageOf(error.body) ?? FAILED, problems: sentences(isObject(error.body) ? error.body.problems : null) }

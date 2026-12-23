@@ -5,10 +5,11 @@ import { saidOf } from '../cases/checks'
 import { exampleForm, type OutputForm } from '../cases/examples'
 import { CASES } from '../cases/page'
 import type { CaseData, CheckDetail, Field } from '../types'
+import FormSection from './FormSection.vue'
 import AlsoStored from './fields/AlsoStored.vue'
 import type { StoredEntry } from './fields/values'
-import { isObject, list, without } from '../plain'
-import { headingClass, sectionClass } from '../style'
+import { isObject, jsonOf, list, shown, without } from '../plain'
+import { monoNameClass, wrapClass } from '../style'
 
 /**
  * A case read-only, for one who may read the set but not change it, and for a case of a set that cannot be read here:
@@ -19,8 +20,6 @@ const props = withDefaults(defineProps<{ read: CaseData; checks?: CheckDetail[] 
 const ids = useId()
 
 type Rest = Record<string, unknown>
-const json = (value: unknown): string => JSON.stringify(value) ?? ''
-const shown = (value: unknown): string => (typeof value === 'string' ? value : json(value))
 
 const turns = computed(() =>
   list(props.read.turns).map((turn) => {
@@ -30,7 +29,7 @@ const turns = computed(() =>
 
     const rest = without(turn, ['text'])
 
-    return { text: shown(turn.text ?? ''), more: Object.keys(rest).length === 0 ? '' : json(rest) }
+    return { text: shown(turn.text ?? ''), more: Object.keys(rest).length === 0 ? '' : jsonOf(rest) }
   }),
 )
 
@@ -54,7 +53,7 @@ const checks = computed(() =>
     const described = (name: string): boolean => fields.some((field) => field.key === name)
 
     return {
-      use: typeof one.use === 'string' ? one.use : json(check),
+      use: typeof one.use === 'string' ? one.use : jsonOf(check),
       options: stored.filter(([name]) => fields.length === 0 || described(name)).map(([name, value]) => ({ name, label: fields.find((field) => field.key === name)?.label ?? name, lines: linesOf(value) })),
       also: (fields.length === 0 ? [] : stored.filter(([name]) => !described(name))).map(([name, value]): StoredEntry => ({ path: [name], value })),
     }
@@ -103,32 +102,29 @@ const examples = computed(() =>
   ),
 )
 
-const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overflow-wrap:anywhere]'
+const itemClass = `flex ${wrapClass} flex-col gap-1 border-t border-line pt-3`
 </script>
 
 <template>
-  <section :aria-labelledby="`${ids}-case`" :class="sectionClass">
-    <h2 :id="`${ids}-case`" :class="headingClass">{{ CASES.theCase }}</h2>
+  <FormSection :id="`${ids}-case`" :heading="CASES.theCase">
     <dl class="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5">
       <dt class="text-muted">{{ CASES.id }}</dt>
       <dd class="m-0 font-mono text-[13px] [overflow-wrap:anywhere]">{{ read.id }}</dd>
       <dt class="text-muted">{{ CASES.groupLabel }}</dt>
       <dd class="m-0 [overflow-wrap:anywhere]">{{ read.group }}</dd>
     </dl>
-  </section>
+  </FormSection>
 
-  <section :aria-labelledby="`${ids}-turns`" :class="sectionClass">
-    <h2 :id="`${ids}-turns`" :class="headingClass">{{ CASES.said }}</h2>
+  <FormSection :id="`${ids}-turns`" :heading="CASES.said">
     <p v-if="turns.length === 0" class="m-0 text-muted">{{ CASES.noTurn }}</p>
     <div v-for="(turn, at) in turns" :key="at" :class="itemClass">
       <span class="font-semibold">{{ CASES.turn(at + 1) }}</span>
       <p class="m-0 whitespace-pre-wrap">{{ turn.text }}</p>
       <p v-if="turn.more !== ''" class="m-0 font-mono text-[13px] text-muted">{{ turn.more }}</p>
     </div>
-  </section>
+  </FormSection>
 
-  <section v-if="approvals.length > 0" :aria-labelledby="`${ids}-approvals`" :class="sectionClass">
-    <h2 :id="`${ids}-approvals`" :class="headingClass">{{ APPROVALS.heading }}</h2>
+  <FormSection v-if="approvals.length > 0" :id="`${ids}-approvals`" :heading="APPROVALS.heading">
     <div v-for="one in approvals" :key="one.node" :class="itemClass">
       <h3 v-if="one.node !== ''" class="m-0 font-mono text-sm font-medium leading-5">{{ one.node }}</h3>
       <div v-for="(answer, at) in one.answers" :key="at" class="flex min-w-0 flex-col gap-1">
@@ -137,13 +133,12 @@ const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overfl
       </div>
       <p v-if="one.other !== ''" class="m-0 font-mono text-[13px] text-muted">{{ one.other }}</p>
     </div>
-  </section>
+  </FormSection>
 
-  <section :aria-labelledby="`${ids}-checks`" :class="sectionClass">
-    <h2 :id="`${ids}-checks`" :class="headingClass">{{ CASES.checks }}</h2>
+  <FormSection :id="`${ids}-checks`" :heading="CASES.checks">
     <p v-if="checks.length === 0" class="m-0 text-muted">{{ CASES.noCheck }}</p>
     <div v-for="(check, at) in checks" :key="at" :class="itemClass">
-      <span class="font-semibold">{{ CASES.check(at + 1) }}: <code class="font-mono text-[13px] font-medium">{{ check.use }}</code></span>
+      <span class="font-semibold">{{ CASES.check(at + 1) }}: <code :class="monoNameClass">{{ check.use }}</code></span>
       <p v-if="check.options.length === 0 && check.also.length === 0" class="m-0 text-muted">{{ CASES.noOptions }}</p>
       <dl v-if="check.options.length > 0" class="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
         <template v-for="option in check.options" :key="option.name">
@@ -153,13 +148,9 @@ const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overfl
       </dl>
       <AlsoStored v-if="check.also.length > 0" :id="`${ids}-check-${at}-also`" :label="CASES.alsoInCheck" :help="null" :entries="check.also" read-only />
     </div>
-  </section>
+  </FormSection>
 
-  <section :aria-labelledby="`${ids}-examples`" :class="sectionClass">
-    <div class="flex flex-col gap-1">
-      <h2 :id="`${ids}-examples`" :class="headingClass">{{ CASES.examples }}</h2>
-      <p class="m-0 max-w-[80ch] text-muted">{{ CASES.examplesHelp }}</p>
-    </div>
+  <FormSection :id="`${ids}-examples`" :heading="CASES.examples" :lead="CASES.examplesHelp">
     <div v-for="one in examples" :key="`${one.kind}-${one.at}`" :class="itemClass">
       <span class="font-semibold">{{ CASES.example(one.kind, one.at + 1) }}</span>
       <template v-for="(part, place) in [one, ...one.earlier]" :key="place">
@@ -183,5 +174,5 @@ const itemClass = 'flex min-w-0 flex-col gap-1 border-t border-line pt-3 [overfl
         <span v-if="place === 0 && one.earlier.length > 0" class="mt-1 font-medium">{{ CASES.earlier }}</span>
       </template>
     </div>
-  </section>
+  </FormSection>
 </template>

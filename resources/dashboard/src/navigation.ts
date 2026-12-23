@@ -1,5 +1,5 @@
-import { computed, nextTick, type ComputedRef } from 'vue'
-import { has } from './plain'
+import { computed, nextTick, onBeforeUnmount, ref, type ComputedRef, type Ref } from 'vue'
+import { has, removedAt } from './plain'
 /** What a change of page does besides showing it: its title, where it scrolls to, and where focus goes. */
 
 interface Place {
@@ -203,6 +203,50 @@ export const firstInvalid = (root: ParentNode | null, fallback: Focusable | null
 /** Where a save that is held goes: the first faulty control inside `root`, else `fallback`. */
 export const focusFirstInvalid = (root: ParentNode | null, fallback: Focusable | null): void => firstInvalid(root, fallback)?.focus()
 
+/** The arrows, Home and End move between the buttons of a toolbar, round past either end; any other key is the page's. */
+export function walkToolbar(toolbar: ParentNode | null, event: KeyboardEvent): void {
+  const buttons = [...(toolbar?.querySelectorAll('button') ?? [])]
+  const here = buttons.findIndex((button) => button === document.activeElement)
+  const to = { ArrowRight: here + 1, ArrowLeft: here - 1, Home: 0, End: buttons.length - 1 }[event.key]
+
+  if (here < 0 || to === undefined) {
+    return
+  }
+
+  event.preventDefault()
+  buttons[(to + buttons.length) % buttons.length]?.focus()
+}
+
+/** Brings the place of this id to the middle of the window and focuses the control in it, as a fault's link does. */
+export function scrollToControl(id: string): void {
+  const place = document.getElementById(id)
+  place?.scrollIntoView({ block: 'center' })
+  controlIn(place)?.focus()
+}
+
+/** Focuses what the ref holds once the next tick has drawn it. */
+export async function focusDrawn(box: { value: Focusable | null }): Promise<void> {
+  await nextTick()
+  box.value?.focus()
+}
+
+/** Focuses the element of this id once the next tick has drawn it. */
+export async function focusDrawnId(id: string): Promise<void> {
+  await nextTick()
+  document.getElementById(id)?.focus()
+}
+
+/** After a refused save: the focus on the first field in `fields` that has a problem, or on `fallback`, the alert, when none has. */
+export function focusFirstProblem<Field extends string>(
+  fields: readonly Field[],
+  problems: Record<Field, string[]>,
+  targets: Record<Field, () => Focusable | null | undefined>,
+  fallback: Focusable | null | undefined,
+): void {
+  const first = fields.find((field) => problems[field].length > 0)
+  ;(first === undefined ? fallback : targets[first]())?.focus()
+}
+
 /** Like focusAfter, but to the first control inside the element with this id, or to the element itself when it holds none. */
 export function focusControlAfter(id: string): void {
   void nextTick(() => controlIn(document.getElementById(id))?.focus())
@@ -251,3 +295,40 @@ export function pagesAround<Place>(
     next: computed(() => (data.value && data.value.page < data.value.pages ? to(data.value.page + 1) : null)),
   }
 }
+
+/** The focus has fallen out of the page with the element that held it. */
+export const focusFell = (): boolean => document.activeElement === null || document.activeElement === document.body
+
+/** Whether a media query holds, kept current while the component is mounted; false where the browser has no media queries. */
+export function useMedia(query: string): Ref<boolean> {
+  const list = typeof window.matchMedia === 'function' ? window.matchMedia(query) : null
+  const holds = ref(list?.matches ?? false)
+  const follow = (event: MediaQueryListEvent): void => {
+    holds.value = event.matches
+  }
+
+  list?.addEventListener('change', follow)
+  onBeforeUnmount(() => list?.removeEventListener('change', follow))
+
+  return holds
+}
+
+/** The canvas of one version of a flow. */
+export const canvasPlace = (slug: string, number: number | string): { name: 'canvas'; params: { slug: string; number: string } } => ({ name: 'canvas', params: { slug, number: String(number) } })
+
+export const evaluationPlace = (id: number): { name: 'evaluation'; params: { id: string } } => ({ name: 'evaluation', params: { id: String(id) } })
+
+/** A row removed from the list itself, which the page holds: `moved` tells the page, and the focus goes to the button that adds a row (a ref or its id), once it is drawn. */
+export async function removeRowInPlace(rows: unknown[], index: number, moved: () => void, addButton: { value: Focusable | null } | string): Promise<void> {
+  rows.splice(index, 1)
+  moved()
+  await (typeof addButton === 'string' ? focusDrawnId(addButton) : focusDrawn(addButton))
+}
+
+/** A row removed: the rows without it are given to `edit`, and the focus goes to the button that adds a row. */
+export function removeRow<T>(rows: readonly T[], index: number, edit: (rows: T[]) => void, addId: string): void {
+  edit(removedAt(rows, index))
+  focusAfter(addId)
+}
+
+export const typedValue = (event: Event): string => (event.target as HTMLInputElement).value

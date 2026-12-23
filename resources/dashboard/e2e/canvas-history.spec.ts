@@ -1,5 +1,29 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import {
+  activeIs,
+  barOf,
+  cardOf,
+  CHOOSE,
+  deleteOf,
+  idField,
+  instructions,
+  layoutLine,
+  leadsTo,
+  listboxOf,
+  nodesOf,
+  pullCard,
+  redoOf,
+  rowOf,
+  saidOf,
+  stateOf,
+  toListButton,
+  typeOf,
+  typesUnread,
+  undoOf,
+} from './canvas'
+import { layoutsOf, ORIGINAL, PATH, SEEDED, sentOf } from './editable'
+import { ARRANGER, VIEWER } from './demo'
+import { panelOf, scan, settled, sideways, still } from './page'
 
 // Undo and Redo of every edit of the canvas, on the edit bar above the drawing, against the demo's seeded flow
 // `editable` (workbench/database/seeders/DemoSeeder.php): `start` leads to `answer`, which leads to `route`, whose
@@ -7,89 +31,13 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 //
 // Nothing here stores anything: every `PUT …/layout` is fulfilled with a made answer and its body kept, so the drag
 // tests may run again and again on one demo. The real round trip of a layout undone is in graph.spec.ts and shape.spec.ts.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
-const PATH = '/plexus/flows/editable/versions/1'
-const SEEDED = {
-  start: { x: 0, y: 80 },
-  answer: { x: 320, y: 40 },
-  route: { x: 640, y: 40 },
-  declined: { x: 960, y: 0 },
-  answered: { x: 960, y: 220 },
-}
-const ORIGINAL = 'Answer from the documents in one short paragraph.'
-
 test.use({ viewport: { width: 1920, height: 1080 } })
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const graphOf = (page: Page) => page.getByRole('region', { name: 'The graph' })
-const barOf = (page: Page) => page.getByRole('toolbar', { name: 'Edit the drawing' })
-const saidOf = (page: Page) => graphOf(page).getByRole('status', { name: 'Edits', exact: true })
-const layoutLine = (page: Page) => graphOf(page).getByRole('status', { name: 'Layout', exact: true })
-const stateOf = (page: Page) => graphOf(page).getByRole('status', { name: "The graph's state", exact: true })
-const undoOf = (page: Page) => barOf(page).getByRole('button', { name: 'Undo', exact: true })
-const redoOf = (page: Page) => barOf(page).getByRole('button', { name: 'Redo', exact: true })
-const panelOf = (page: Page) => page.getByRole('complementary')
-const cards = (page: Page) => page.locator('.vue-flow__node')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
-const idField = (page: Page) => panelOf(page).getByLabel('Id', { exact: true })
-const instructions = (page: Page) => panelOf(page).getByLabel('Instructions', { exact: true })
-const leadsTo = (page: Page, port: string) => panelOf(page).getByLabel(`${port} leads to`, { exact: true })
-const typeOf = (page: Page, words: string) => page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: words, exact: true })
 const nothingEdited = (page: Page) => page.getByText('Nothing is edited.', { exact: true })
-
-type Positions = Record<string, { x: number; y: number }>
-
-/** Every layout the page asks to save, answered at once by a made `200`, and what was sent. */
-async function layoutsOf(page: Page): Promise<Positions[]> {
-  const sent: Positions[] = []
-
-  await page.route('**/plexus/api/versions/*/layout', async (route) => {
-    if (route.request().method() !== 'PUT') {
-      await route.continue()
-
-      return
-    }
-
-    const { positions } = route.request().postDataJSON() as { positions: Positions }
-    sent.push(positions)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ positions }) })
-  })
-
-  return sent
-}
-
-/** Every request that is not a read or a check. */
-function sentOf(page: Page): string[] {
-  const sent: string[] = []
-  page.on('request', (request) => {
-    if (request.method() !== 'GET' && !/\/api\/graphs\/check$/.test(request.url())) {
-      sent.push(`${request.method()} ${new URL(request.url()).pathname}`)
-    }
-  })
-
-  return sent
-}
-
-/** Waits until the element has stopped moving: the page's check of an edit answers a moment after it, and may shift what lies below. */
-async function still(element: Locator): Promise<void> {
-  let before = ''
-  await expect
-    .poll(
-      async () => {
-        const box = JSON.stringify(await element.boundingBox())
-        const same = box === before
-        before = box
-
-        return same
-      },
-      { intervals: [250] },
-    )
-    .toBe(true)
-}
 
 /**
  * An edit, then the page's check of it: the answer grows what lies above the bar, which moves the bar under a resting
@@ -104,40 +52,22 @@ async function edited(page: Page, act: () => Promise<void>): Promise<void> {
   await still(undoOf(page))
 }
 
-/** What was sent, once it has stopped changing: two readings, a moment apart, that agree. */
-async function settled<T>(sent: T[]): Promise<T[]> {
-  let before = -1
-  await expect
-    .poll(
-      async () => {
-        const same = sent.length === before
-        before = sent.length
-
-        return same
-      },
-      { intervals: [300] },
-    )
-    .toBe(true)
-
-  return sent
-}
-
 /**
  * The page opened (and `id` chosen), once it knows who reads it. Until the registry has come, Canvas.vue's `editing`
  * is false and Delete, Ctrl+D and F2 are refused, so for one who may edit this waits until the node types are listed.
  */
 async function opened(page: Page, id?: string): Promise<void> {
   await page.goto(PATH)
-  await expect(cards(page).first().or(page.getByRole('button', { name: /^start /, exact: false }))).toBeVisible()
+  await expect(nodesOf(page).first().or(page.getByRole('button', { name: /^start /, exact: false }))).toBeVisible()
   await expect(saidOf(page)).toBeVisible()
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
+  await expect(typesUnread(page)).toHaveCount(0)
 
   if (id !== undefined) {
-    await choose(page, id)
+    await chooseByRowOrCard(page, id)
   }
 }
 
-async function choose(page: Page, id: string): Promise<void> {
+async function chooseByRowOrCard(page: Page, id: string): Promise<void> {
   // The list's row by its `data-row`: with several chosen, the panel's lines are buttons of the same name.
   const line = page.locator(`button[data-row="${id}"]`)
   const card = cardOf(page, id)
@@ -153,23 +83,10 @@ async function choose(page: Page, id: string): Promise<void> {
 }
 
 async function rename(page: Page, from: string, to: string): Promise<void> {
-  await choose(page, from)
+  await chooseByRowOrCard(page, from)
   await idField(page).fill(to)
   await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
   await expect(panelOf(page).getByRole('heading', { name: to, level: 2 })).toBeVisible()
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 }
 
 /** Takes a card by its head and drops it `by` further, in steps, from boxes measured now. */
@@ -189,12 +106,7 @@ async function drag(page: Page, id: string, by: { x: number; y: number }): Promi
     box = (await cardOf(page, id).boundingBox())!
   }
 
-  const from = { x: box.x + box.width / 2, y: box.y + 14 }
-
-  await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
-  await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2, { steps: 5 })
-  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 5 })
+  await pullCard(page, box, by)
   await page.mouse.up()
 }
 
@@ -232,7 +144,7 @@ test('each edit is undone and redone in order: a port, a rename, a setting, a no
   const sent = sentOf(page)
   await opened(page)
 
-  await choose(page, 'route')
+  await chooseByRowOrCard(page, 'route')
   await leadsTo(page, 'else').selectOption({ label: 'declined' })
   await rename(page, 'answer', 'writer')
   await instructions(page).fill(`${ORIGINAL} More.`)
@@ -240,11 +152,11 @@ test('each edit is undone and redone in order: a port, a rename, a setting, a no
   await page.getByRole('button', { name: 'Discard edits' }).focus()
   await typeOf(page, 'Agent').click()
   await expect(panelOf(page).getByRole('heading', { name: 'agent', level: 2 })).toBeVisible()
-  await expect(cards(page)).toHaveCount(6)
+  await expect(nodesOf(page)).toHaveCount(6)
 
   await undoOf(page).click()
   await expect(saidOf(page)).toHaveText('Undone: add node agent.')
-  await expect(cards(page)).toHaveCount(5)
+  await expect(nodesOf(page)).toHaveCount(5)
   await expect(panelOf(page).getByRole('heading', { name: 'writer', level: 2 })).toBeVisible()
 
   await undoOf(page).click()
@@ -277,7 +189,7 @@ test('each edit is undone and redone in order: a port, a rename, a setting, a no
 
   await redoOf(page).click()
   await expect(saidOf(page)).toHaveText('Redone: add node agent.')
-  await expect(cards(page)).toHaveCount(6)
+  await expect(nodesOf(page)).toHaveCount(6)
   await expect(panelOf(page).getByRole('heading', { name: 'agent', level: 2 })).toBeVisible()
   await expect(redoOf(page)).toHaveAttribute('aria-disabled', 'true')
   await scan(page)
@@ -665,8 +577,6 @@ function dialogsOf(page: Page): { count: number } {
   return seen
 }
 
-const deleteOf = (page: Page) => barOf(page).getByRole('button', { name: 'Delete', exact: true })
-const CHOOSE = 'Choose a node to see its id, its ports and its settings.'
 const REACH = 'Undo and Redo reach every edit since the last save: adding, deleting, renaming, connecting, settings and moves. Saving starts the list again.'
 
 // Fails without: remove() in canvasEdits.ts or the bar's `emit('delete')` (reasoned, not tried by hand).
@@ -676,7 +586,7 @@ test('Delete on the bar takes the chosen node at once, says so, chooses nothing,
   await expect(deleteOf(page)).toHaveAccessibleDescription(/^Delete answered/)
 
   await deleteOf(page).click()
-  await expect(cards(page)).toHaveCount(4)
+  await expect(nodesOf(page)).toHaveCount(4)
   await expect(cardOf(page, 'answered')).toHaveCount(0)
   await expect(saidOf(page)).toHaveText('Deleted answered and its connection. Ctrl+Z brings it back.')
   await expect(panelOf(page).getByRole('heading', { name: 'Nothing chosen', level: 2 })).toBeVisible()
@@ -719,8 +629,6 @@ test('Delete this node in the panel does the same, and the focus is on the drawi
 
 // Fails without: the readers passed to remove() and deletedWords() in editWords.ts (reasoned, not tried by hand).
 test.describe('in the list, as at 375 px', () => {
-  /** The list's row of a node: by its `data-row`, since the panel for several has a line button of the same name. */
-  const rowOf = (page: Page, id: string) => page.locator(`button[data-row="${id}"]`)
 
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 })
@@ -759,11 +667,11 @@ test('a node others read is deleted with their names said; a node nothing touche
   await deleteOf(page).click()
   await expect(saidOf(page)).toHaveText('Deleted answer and its 2 connections. The nodes answered and route read it. Ctrl+Z brings it back.')
   await undoOf(page).click()
-  await expect(cards(page)).toHaveCount(5)
+  await expect(nodesOf(page)).toHaveCount(5)
 
-  await choose(page, 'route')
+  await chooseByRowOrCard(page, 'route')
   await leadsTo(page, 'declined').selectOption({ label: 'nowhere' })
-  await choose(page, 'declined')
+  await chooseByRowOrCard(page, 'declined')
   await deleteOf(page).click()
   await expect(saidOf(page)).toHaveText('Deleted declined. Nothing chosen.')
   expect(dialogs.count).toBe(0)
@@ -839,18 +747,7 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
 
 // The drawing as a list of options, and the keys of the graph's column. The tests that follow store nothing.
 
-const listboxOf = (page: Page) => page.getByRole('listbox', { name: 'The drawing' })
 const optionOf = (page: Page, name: string) => listboxOf(page).getByRole('option', { name, exact: true })
-const toListButton = (page: Page) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Show as a list' })
-
-/** The listbox names the card as its active option: its `aria-activedescendant` is the id the card's wrapper has. */
-async function activeIs(page: Page, id: string): Promise<void> {
-  const want = await cardOf(page, id).getAttribute('id')
-
-  expect(want, `the card ${id} has an id`).toBeTruthy()
-  await expect(listboxOf(page)).toHaveAttribute('aria-activedescendant', want!)
-}
-
 /** Whether the element that has the focus is outside the listbox (the listbox itself is not outside). */
 async function focusIsOutsideTheList(page: Page): Promise<boolean> {
   return page.evaluate(() => {
@@ -925,7 +822,7 @@ test('each option is named by the words its card draws, in order, with the model
 
 test('a press on bare ground focuses the drawing and draws the keyboard\'s ring on no card; the keys then draw it', async ({ page }) => {
   await opened(page)
-  const ring = cards(page).locator('div[style*="outline"]')
+  const ring = nodesOf(page).locator('div[style*="outline"]')
   const frame = (await page.locator('.vue-flow').boundingBox())!
 
   // The ground at the bottom left, clear of every card and of the minimap and the zoom controls.
@@ -941,8 +838,8 @@ test('a press on bare ground focuses the drawing and draws the keyboard\'s ring 
 test('a Discard after an add and a delete leaves the active card where the loss puts it, not on the node that came back', async ({ page }) => {
   await opened(page)
   await typeOf(page, 'Agent').click()
-  await expect(cards(page)).toHaveCount(6)
-  await choose(page, 'declined')
+  await expect(nodesOf(page)).toHaveCount(6)
+  await chooseByRowOrCard(page, 'declined')
   await deleteOf(page).click()
   await expect(cardOf(page, 'declined')).toHaveCount(0)
   await cardOf(page, 'agent').click()
@@ -1071,7 +968,7 @@ test('a click on a card keeps the focus on the drawing; Delete then takes the ca
 
   await page.keyboard.press('Delete')
   await expect(cardOf(page, 'answer')).toHaveCount(0)
-  await expect(cards(page)).toHaveCount(4)
+  await expect(nodesOf(page)).toHaveCount(4)
   await expect(saidOf(page)).toHaveText(/^Deleted answer and its 2 connections\. .*Ctrl\+Z brings it back\.$/)
   await expect(listboxOf(page)).toBeFocused()
   await activeIs(page, 'route')
@@ -1117,7 +1014,7 @@ test('Control+Z, Control+Shift+Z and Control+Y undo and redo from the drawing, t
   await page.keyboard.press('Control+Y')
   await expect(saidOf(page)).toHaveText('Redone: connect else to declined.')
   await page.getByRole('button', { name: 'Show as a drawing' }).click()
-  await expect(cards(page)).toHaveCount(5)
+  await expect(nodesOf(page)).toHaveCount(5)
 
   const address = page.url()
   await cardOf(page, 'declined').click()
@@ -1148,7 +1045,7 @@ test("Delete, Backspace and Control+Z in a field are the field's: five cards, th
   await rename(page, 'answer', 'writer')
 
   const unchanged = async () => {
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
     await expect(cardOf(page, 'writer')).toBeVisible()
     await expect(cardOf(page, 'answer')).toHaveCount(0)
   }
@@ -1173,7 +1070,7 @@ test("Delete, Backspace and Control+Z in a field are the field's: five cards, th
   await page.keyboard.press('Control+Z')
   await unchanged()
 
-  await choose(page, 'route')
+  await chooseByRowOrCard(page, 'route')
 
   for (const key of ['Delete', 'Backspace', 'Control+Z']) {
     await leadsTo(page, 'else').focus()
@@ -1209,7 +1106,7 @@ test.describe('a key the reader may not use says why', () => {
 
       await page.keyboard.press('Delete')
       await expect(saidOf(page)).toHaveText('You may not edit this version.')
-      await expect(cards(page)).toHaveCount(5)
+      await expect(nodesOf(page)).toHaveCount(5)
 
       await page.keyboard.press('ArrowDown')
       await expect(saidOf(page)).toHaveText('You may not edit this version.')
@@ -1218,7 +1115,7 @@ test.describe('a key the reader may not use says why', () => {
 
       await page.keyboard.press('Control+Z')
       await expect(saidOf(page)).toHaveText('You may not edit this version.')
-      await expect(cards(page)).toHaveCount(5)
+      await expect(nodesOf(page)).toHaveCount(5)
       await scan(page)
     })
   })
@@ -1235,7 +1132,7 @@ test.describe('a key the reader may not use says why', () => {
 
       await page.keyboard.press('Delete')
       await expect(saidOf(page)).toHaveText('You may not edit this version.')
-      await expect(cards(page)).toHaveCount(5)
+      await expect(nodesOf(page)).toHaveCount(5)
 
       await page.keyboard.press('Control+Z')
       await expect(saidOf(page)).toHaveText('Undone: tidy up.')
@@ -1248,14 +1145,14 @@ test.describe('a key the reader may not use says why', () => {
     // The first arrangement of `stored` is graph.spec.ts's to save: answered here, it is not stored, whichever runs first.
     await layoutsOf(page)
     await page.goto('/plexus/flows/stored/versions/1')
-    await expect(cards(page)).toHaveCount(2)
+    await expect(nodesOf(page)).toHaveCount(2)
     await expect(saidOf(page)).toBeVisible()
-    await cards(page).first().click()
+    await nodesOf(page).first().click()
     await expect(listboxOf(page)).toBeFocused()
 
     await page.keyboard.press('Delete')
     await expect(saidOf(page)).toHaveText('This version cannot be edited here: this application cannot run it.')
-    await expect(cards(page)).toHaveCount(2)
+    await expect(nodesOf(page)).toHaveCount(2)
   })
 })
 
@@ -1284,7 +1181,7 @@ test('Delete with a card active and nothing chosen says Choose a node first', as
 
   await page.keyboard.press('Delete')
   await expect(saidOf(page)).toHaveText('Choose a node first.')
-  await expect(cards(page)).toHaveCount(4)
+  await expect(nodesOf(page)).toHaveCount(4)
 })
 
 // Fails without: `role="listbox"` and `tabindex` drawn only on the canvas in GraphCanvas.vue (reasoned, not tried by hand).

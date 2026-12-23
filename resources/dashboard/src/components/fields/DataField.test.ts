@@ -1,39 +1,31 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Graph } from '../../graph/edit'
-import type { Field, GraphNode } from '../../types'
+import type { Field } from '../../types'
 import { stubLayout } from '../../values/fixture'
 import DataField from './DataField.vue'
+import { press, mountsApps } from '../../testing'
+import { nodeOfType } from '../../graph/testing'
 
 const DATA: Field = { key: 'data', label: 'Data', kind: 'values', help: "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used." }
 
-const node = (id: string, type: string, more: Partial<GraphNode> = {}): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports: ['out'], config: {}, ...more })
-
 /** A chat trigger, then the output `end` whose data is drawn. */
 const GRAPH: Graph = {
-  nodes: [node('start', 'trigger.chat', { trigger: true }), node('end', 'output', { gives: null })],
+  nodes: [nodeOfType('start', 'trigger.chat', { trigger: true }), nodeOfType('end', 'output', { gives: null })],
   edges: [{ from: 'start', port: 'out', to: 'end' }],
 }
-
-let app: App | null = null
 
 beforeAll(() => {
   stubLayout()
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 async function drawn(value: unknown, more: { problems?: string[]; readOnly?: boolean } = {}): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(DataField, {
         field: DATA,
@@ -53,7 +45,6 @@ async function drawn(value: unknown, more: { problems?: string[]; readOnly?: boo
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
@@ -67,10 +58,6 @@ const valueLabels = (root: HTMLElement): string[] =>
 const typeName = async (box: HTMLInputElement, text: string): Promise<void> => {
   box.value = text
   box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
-const press = async (root: HTMLElement, name: string): Promise<void> => {
-  ;[...root.querySelectorAll('button')].find((button) => button.textContent!.trim() === name)!.click()
   await nextTick()
 }
 
@@ -205,7 +192,7 @@ describe('DataField', () => {
 
     await press(root, 'Remove')
     texts()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }))
-    app!.unmount()
+    unmount()
     document.body.innerHTML = ''
     const again = await drawn(stored)
     const boxes = [...again.root.querySelectorAll<HTMLElement>('[role=textbox]')]

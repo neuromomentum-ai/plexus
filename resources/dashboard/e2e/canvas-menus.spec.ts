@@ -1,5 +1,32 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import {
+  activeIs,
+  anyMenu,
+  barOf,
+  cardOf,
+  cards,
+  checkAnswered,
+  CHOOSE,
+  deleteOf,
+  dotsOf,
+  drawnAndKnown,
+  idField,
+  instructions,
+  itemOf,
+  leadsTo,
+  listboxOf,
+  menuOf,
+  redoOf,
+  rightClick,
+  rowOf,
+  saidOf,
+  typeOf,
+  undoOf,
+  zoomShown,
+} from './canvas'
+import { layoutsOf, PATH } from './editable'
+import { ARRANGER, VIEWER } from './demo'
+import { panelOf, scan, settled, sideways } from './page'
 
 // A node's menu on the drawing (a right-click, Shift+F10 and the Menu key), its five actions, Duplicate on the edit bar
 // and the keys F2 and Ctrl+D, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php):
@@ -9,86 +36,15 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 // a right-click on bare ground or on a connection, with its search "Add a node here", and the panel with nothing chosen.
 //
 // Nothing here stores anything: no version is saved, and every `PUT …/layout` is fulfilled with a made answer and its
-// body kept (`layoutsOf`, copied from canvas-history.spec.ts).
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
-const PATH = '/plexus/flows/editable/versions/1'
-
+// body kept (`layoutsOf` of editable.ts).
 test.use({ viewport: { width: 1920, height: 1080 } })
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const graphOf = (page: Page) => page.getByRole('region', { name: 'The graph' })
-const barOf = (page: Page) => page.getByRole('toolbar', { name: 'Edit the drawing' })
-const saidOf = (page: Page) => graphOf(page).getByRole('status', { name: 'Edits', exact: true })
-const undoOf = (page: Page) => barOf(page).getByRole('button', { name: 'Undo', exact: true })
-const redoOf = (page: Page) => barOf(page).getByRole('button', { name: 'Redo', exact: true })
-const deleteOf = (page: Page) => barOf(page).getByRole('button', { name: 'Delete', exact: true })
 const duplicateOf = (page: Page) => barOf(page).getByRole('button', { name: 'Duplicate', exact: true })
-const panelOf = (page: Page) => page.getByRole('complementary')
-const cards = (page: Page) => page.locator('.vue-flow__node[role="option"]')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
-const idField = (page: Page) => panelOf(page).getByLabel('Id', { exact: true })
-const instructions = (page: Page) => panelOf(page).getByLabel('Instructions', { exact: true })
-const leadsTo = (page: Page, port: string) => panelOf(page).getByLabel(`${port} leads to`, { exact: true })
-const listboxOf = (page: Page) => page.getByRole('listbox', { name: 'The drawing' })
-const menuOf = (page: Page, name: string) => page.getByRole('menu', { name, exact: true })
-const anyMenu = (page: Page) => page.getByRole('menu')
-const itemOf = (page: Page, menu: string, words: string) => menuOf(page, menu).getByRole('menuitem', { name: words, exact: true })
 const headingOf = (page: Page, id: string) => panelOf(page).getByRole('heading', { name: id, level: 2 })
-
-type Positions = Record<string, { x: number; y: number }>
-
-/** Every layout the page asks to save, answered at once by a made `200`, and what was sent. */
-async function layoutsOf(page: Page): Promise<Positions[]> {
-  const sent: Positions[] = []
-
-  await page.route('**/plexus/api/versions/*/layout', async (route) => {
-    if (route.request().method() !== 'PUT') {
-      await route.continue()
-
-      return
-    }
-
-    const { positions } = route.request().postDataJSON() as { positions: Positions }
-    sent.push(positions)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ positions }) })
-  })
-
-  return sent
-}
-
-const stateOf = (page: Page) => graphOf(page).getByRole('status', { name: "The graph's state", exact: true })
-
-/**
- * The check has answered the last edit (copied from canvas-several.spec.ts): its line says something, and not "Checking…".
- * An edit and "Checking…" are one step (graph/check.ts), so once the page has said the edit, this waits for the answer,
- * which can grow what lies above the bar and move Undo from under a pointer at rest. Undo is hovered after it.
- */
-async function checkAnswered(page: Page): Promise<void> {
-  await expect(stateOf(page)).toHaveText(/\S/)
-  await expect(stateOf(page)).not.toHaveText(/Checking/)
-}
-
-/** What was sent, once it has stopped changing: two readings, a moment apart, that agree. */
-async function settled<T>(sent: T[]): Promise<T[]> {
-  let before = -1
-  await expect
-    .poll(
-      async () => {
-        const same = sent.length === before
-        before = sent.length
-
-        return same
-      },
-      { intervals: [300] },
-    )
-    .toBe(true)
-
-  return sent
-}
 
 /**
  * The page opened, and it knows who reads it. Until the registry has come, Canvas.vue's `editing` is false and one who may
@@ -97,35 +53,7 @@ async function settled<T>(sent: T[]): Promise<T[]> {
  */
 async function opened(page: Page, path = PATH): Promise<void> {
   await page.goto(path)
-  await expect(cards(page).first().or(page.getByRole('button', { name: /^start /, exact: false }))).toBeVisible()
-  await expect(saidOf(page)).toBeVisible()
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-/** The listbox names the card as its active option: its `aria-activedescendant` is the id the card's wrapper has. */
-async function activeIs(page: Page, id: string): Promise<void> {
-  const want = await cardOf(page, id).getAttribute('id')
-
-  expect(want, `the card ${id} has an id`).toBeTruthy()
-  await expect(listboxOf(page)).toHaveAttribute('aria-activedescendant', want!)
-}
-
-/** A right-click on the card's id text. */
-async function rightClick(page: Page, id: string): Promise<void> {
-  await cardOf(page, id).getByText(id, { exact: true }).click({ button: 'right' })
+  await drawnAndKnown(page)
 }
 
 /**
@@ -740,9 +668,6 @@ async function listShown(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Show as a drawing' })).toBeVisible()
 }
 
-const dots = (page: Page, id: string) => page.getByRole('button', { name: `Actions for ${id}`, exact: true })
-const rowOf = (page: Page, id: string) => page.locator(`button[data-row="${id}"]`)
-
 // The ⋯ of each row of the list: the menu stands under its row, roomy, at every width.
 test.describe('the list\'s ⋯', () => {
   test.describe('at 375 px', () => {
@@ -755,23 +680,23 @@ test.describe('the list\'s ⋯', () => {
       await listShown(page)
 
       for (const id of ['start', 'answer', 'route', 'declined', 'answered']) {
-        const box = (await dots(page, id).boundingBox())!
+        const box = (await dotsOf(page, id).boundingBox())!
 
         expect(box.width, `${id} wide`).toBeGreaterThanOrEqual(44)
         expect(box.height, `${id} high`).toBeGreaterThanOrEqual(44)
       }
 
-      await expect(dots(page, 'route')).toHaveAttribute('aria-expanded', 'false')
+      await expect(dotsOf(page, 'route')).toHaveAttribute('aria-expanded', 'false')
       // The row at the top of the window, so there is room below it: near the bottom edge menuPlace lifts the menu over the row.
-      await dots(page, 'route').evaluate((element) => element.scrollIntoView({ block: 'start' }))
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').evaluate((element) => element.scrollIntoView({ block: 'start' }))
+      await dotsOf(page, 'route').click()
       const menu = menuOf(page, 'Node route')
       await expect(menu).toBeVisible()
-      await expect(dots(page, 'route')).toHaveAttribute('aria-expanded', 'true')
+      await expect(dotsOf(page, 'route')).toHaveAttribute('aria-expanded', 'true')
       await expect(rowOf(page, 'route')).toHaveAttribute('aria-pressed', 'true')
       await insideViewport(page, menu)
       const under = (await menu.boundingBox())!
-      const button = (await dots(page, 'route').boundingBox())!
+      const button = (await dotsOf(page, 'route').boundingBox())!
       expect(under.y).toBeGreaterThanOrEqual(button.y + button.height - 1)
       expect(await sideways(page)).toBeLessThanOrEqual(0)
 
@@ -788,12 +713,12 @@ test.describe('the list\'s ⋯', () => {
       await layoutsOf(page)
       await opened(page)
       await listShown(page)
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').click()
       await expect(menuOf(page, 'Node route')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(anyMenu(page)).toHaveCount(0)
-      await expect(dots(page, 'route')).toBeFocused()
-      await expect(dots(page, 'route')).toHaveAttribute('aria-expanded', 'false')
+      await expect(dotsOf(page, 'route')).toBeFocused()
+      await expect(dotsOf(page, 'route')).toHaveAttribute('aria-expanded', 'false')
     })
 
     // Fails without: `from.opener?.focus()` in Canvas.vue's giveBack() (tried: the focus falls to the body), or the `tab` close of
@@ -802,13 +727,13 @@ test.describe('the list\'s ⋯', () => {
       await layoutsOf(page)
       await opened(page)
       await listShown(page)
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').click()
       await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
 
       await page.keyboard.press('Tab')
       await expect(anyMenu(page)).toHaveCount(0)
-      await expect(dots(page, 'route')).toBeFocused()
-      await expect(dots(page, 'route')).toHaveAttribute('aria-expanded', 'false')
+      await expect(dotsOf(page, 'route')).toBeFocused()
+      await expect(dotsOf(page, 'route')).toHaveAttribute('aria-expanded', 'false')
     })
 
     // Fails without: the `toggle` of the ⋯ in ContextMenu.vue's outside() (the press closes the menu and the click opens it again), or
@@ -817,17 +742,17 @@ test.describe('the list\'s ⋯', () => {
       await layoutsOf(page)
       await opened(page)
       await listShown(page)
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').click()
       await expect(menuOf(page, 'Node route')).toBeVisible()
 
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').click()
       await expect(anyMenu(page)).toHaveCount(0)
-      await expect(dots(page, 'route')).toHaveAttribute('aria-expanded', 'false')
-      await expect(dots(page, 'route')).toBeFocused()
+      await expect(dotsOf(page, 'route')).toHaveAttribute('aria-expanded', 'false')
+      await expect(dotsOf(page, 'route')).toBeFocused()
 
       // Another row's ⋯ is outside: its press closes this menu and its click opens its own.
-      await dots(page, 'route').click()
-      await dots(page, 'answer').click()
+      await dotsOf(page, 'route').click()
+      await dotsOf(page, 'answer').click()
       await expect(menuOf(page, 'Node answer')).toBeVisible()
       await expect(menuOf(page, 'Node route')).toHaveCount(0)
     })
@@ -837,14 +762,14 @@ test.describe('the list\'s ⋯', () => {
       await layoutsOf(page)
       await opened(page)
       await listShown(page)
-      await dots(page, 'route').evaluate((element) => element.scrollIntoView({ block: 'start' }))
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').evaluate((element) => element.scrollIntoView({ block: 'start' }))
+      await dotsOf(page, 'route').click()
       await expect(itemOf(page, 'Node route', 'Open settings')).toBeFocused()
       const before = await page.evaluate(() => window.scrollY)
 
       await page.keyboard.press('PageDown')
       await expect(anyMenu(page)).toHaveCount(0)
-      await expect(dots(page, 'route')).toBeFocused()
+      await expect(dotsOf(page, 'route')).toBeFocused()
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before)
     })
 
@@ -854,7 +779,7 @@ test.describe('the list\'s ⋯', () => {
       await layoutsOf(page)
       await opened(page)
       await listShown(page)
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').click()
       await itemOf(page, 'Node route', 'Duplicate').click()
       await expect(rowOf(page, 'route-2')).toBeVisible()
       await expect(rowOf(page, 'route-2')).toBeFocused()
@@ -870,7 +795,7 @@ test.describe('the list\'s ⋯', () => {
       await listShown(page)
       const order = await page.locator('[data-row]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.row!))
       const next = order[order.indexOf('route') + 1]!
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').click()
       await itemOf(page, 'Node route', 'Delete').click()
       await expect(rowOf(page, 'route')).toHaveCount(0)
       await expect(rowOf(page, next)).toBeFocused()
@@ -886,8 +811,8 @@ test.describe('the list\'s ⋯', () => {
       const before = order[order.length - 2]!
       // The last row at the top of the window, so there is room below it for its menu, as for route's above (near the bottom edge
       // menuPlace lifts the menu over the row).
-      await dots(page, last).evaluate((element) => element.scrollIntoView({ block: 'start' }))
-      await dots(page, last).click()
+      await dotsOf(page, last).evaluate((element) => element.scrollIntoView({ block: 'start' }))
+      await dotsOf(page, last).click()
       await itemOf(page, `Node ${last}`, 'Delete').click()
       await expect(rowOf(page, last)).toHaveCount(0)
       await expect(rowOf(page, before)).toBeFocused()
@@ -900,9 +825,9 @@ test.describe('the list\'s ⋯', () => {
     await layoutsOf(page)
     await opened(page)
     await listShown(page)
-    await dots(page, 'route').click()
+    await dotsOf(page, 'route').click()
     await expect(menuOf(page, 'Node route')).toBeVisible()
-    await expect(dots(page, 'route')).toHaveAttribute('aria-expanded', 'true')
+    await expect(dotsOf(page, 'route')).toHaveAttribute('aria-expanded', 'true')
     await scan(page)
   })
 
@@ -913,7 +838,7 @@ test.describe('the list\'s ⋯', () => {
     test('the ⋯ opens Open settings and Copy, and axe passes', async ({ page }) => {
       await opened(page)
       await listShown(page)
-      await dots(page, 'route').click()
+      await dotsOf(page, 'route').click()
       await expect(menuOf(page, 'Node route').getByRole('menuitem')).toHaveText(['Open settings', /^Copy(\s*Ctrl\+C)?$/])
       await scan(page)
     })
@@ -925,7 +850,6 @@ test.describe('the list\'s ⋯', () => {
 const searchOf = (page: Page) => page.getByRole('combobox', { name: 'Add a node here', exact: true })
 const foundOf = (page: Page) => page.getByRole('listbox', { name: 'Node types found', exact: true })
 const viewToolOf = (page: Page, name: string) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name, exact: true })
-const zoomShown = (page: Page) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: /%, zoom to 100%$/ })
 const zoomWords = async (page: Page) => (await zoomShown(page).getAttribute('aria-label')) ?? ''
 
 /**
@@ -1307,8 +1231,6 @@ test.describe('the canvas\'s menu', () => {
 // canvas-history.spec.ts holds ("one who may only arrange sees the panel with nothing chosen", and "…only view…": their lines and
 // their count of lines; seen failing with that paragraph drawn for every reader).
 const ADD = 'To add a node, drag it in from Add a node, or right-click the canvas where it should go.'
-const CHOOSE = 'Choose a node to see its id, its ports and its settings.'
-
 // Fails without: the paragraph of `EMPTY_PANEL.add` in NothingChosen.vue (tried: the editor's panel has two lines).
 test('the panel with nothing chosen, for one who may edit, says how a node is added', async ({ page }) => {
   await page.route(/\/plexus\/api\/versions\/\d+$/, async (route) => {
@@ -1332,8 +1254,6 @@ test('the panel with nothing chosen, for one who may edit, says how a node is ad
 // status
 // line (`… chosen`), never assumed. The drag is made with `page.mouse` in steps from boxes measured after the drawing opened, and
 // waits for what the page says; its keyboard twin is pressing the type.
-const typeOf = (page: Page, words: string) => page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: words, exact: true })
-
 /** The id the status line says is chosen. */
 async function chosenNow(page: Page): Promise<string> {
   await expect(saidOf(page)).toHaveText(/ chosen$/)

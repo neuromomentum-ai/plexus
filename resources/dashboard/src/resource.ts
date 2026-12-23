@@ -167,3 +167,14 @@ export function useResource<T>(path: () => string | null) {
 
   return { data, readAt, state, message, refusal, quietFailedAt, reload }
 }
+
+/** What a page shows in place of its form while one of the things it reads is loading, failed or forbidden, in that order; null when none is. */
+export function readsPlace(reads: readonly ResourceState[]): { state: ResourceState; sentence: null } | null {
+  for (const state of ['loading', 'failed', 'forbidden'] as const) {
+    if (reads.includes(state)) {
+      return { state, sentence: null }
+    }
+  }
+
+  return null
+}

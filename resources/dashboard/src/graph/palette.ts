@@ -1,5 +1,5 @@
 import type { Registry } from '../types'
-import { BUILT_IN_TYPES } from './builtIn'
+import { BUILT_IN_TYPES, isBuiltInType } from './builtIn'
 import { ranked, type Findable } from './finder'
 import { typeWords } from './shape'
 
@@ -30,8 +30,6 @@ const BUILT_IN: { name: string; types: [string, string][] }[] = [...new Set(BUIL
   types: BUILT_IN_TYPES.filter((row) => row.group === name).map((row): [string, string] => [row.type, row.line]),
 }))
 
-const KNOWN = new Set(BUILT_IN_TYPES.map((row) => row.type))
-
 /**
  * The types the registry holds, in their groups: a built-in type is told by its name alone, and stands in its group in
  * a fixed order; every other type is from the host's application, shown by its name, in the registry's order. A group
@@ -43,7 +41,7 @@ export function groups(registry: Pick<Registry, 'nodes'>): PaletteGroup[] {
     name: group.name,
     types: group.types.filter(([type]) => held.includes(type)).map(([type, line]) => ({ type, words: typeWords(type), line })),
   }))
-  const own = { name: 'From your app', types: held.filter((type) => !KNOWN.has(type)).map((type) => ({ type, words: type, line: null })) }
+  const own = { name: 'From your app', types: held.filter((type) => !isBuiltInType(type)).map((type) => ({ type, words: type, line: null })) }
 
   return [...builtIn, own].filter((group) => group.types.length > 0)
 }

@@ -1,29 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { OptionContext } from '../../registry'
-import type { Field, GraphNode } from '../../types'
+import type { Field } from '../../types'
 import PortField from './PortField.vue'
+import { node } from '../../graph/testing'
+import { mountsApps } from '../../testing'
 
-const node = (id: string, ports: string[]): GraphNode => ({ id, type: 'agent', known: true, trigger: false, calls_model: false, ports, config: {} })
 const NODES = [node('route', ['', 'billing', 'support']), node('ask', ['yes', 'no'])]
 
 const PORT: Field = { key: 'port', label: 'Port', kind: 'port', of: 'node' }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(value: unknown, siblings: Record<string, unknown>): Promise<{ root: HTMLElement; sent: unknown[]; held: { value: unknown; siblings: Record<string, unknown> } }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown; siblings: Record<string, unknown> }>({ value, siblings })
   const sent: unknown[] = []
   const context: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: NODES } }
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(PortField, {
         field: PORT,
@@ -38,7 +31,6 @@ async function drawn(value: unknown, siblings: Record<string, unknown>): Promise
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, held }
@@ -119,12 +111,9 @@ describe('PortField', () => {
 describe('PortField, on a graph with its edges', () => {
   // Fails without: the ports read as the canvas reads them, with a port an edge leaves by that the node's type does not list.
   it('offers a port an edge leaves the node by', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const graph = { nodes: NODES, edges: [{ from: 'ask', port: 'later', to: 'route' }] }
     const context: OptionContext = { registry: null, knowledge: [], skills: [], graph }
-    app = createApp({ render: () => h(PortField, { field: PORT, value: undefined, id: 'port', describedBy: '', context, siblings: { node: 'ask' } }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(PortField, { field: PORT, value: undefined, id: 'port', describedBy: '', context, siblings: { node: 'ask' } }) })
     await nextTick()
 
     expect(options(root.querySelector('select')!)).toEqual(['Choose a port', 'yes', 'no', 'later'])

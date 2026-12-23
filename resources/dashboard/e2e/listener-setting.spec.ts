@@ -1,4 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
+import { token } from './api'
+import { FLOW_UNREAD, said } from './page'
+import { OTHER_FIELDS_NOTE } from './scheduler'
 
 // The mode of a record's trigger, set for real on the flow's page and, at the end of this file, on the Triggers page: the
 // question before it is turned on, the way back to watching, and what a save from an old read and a refusal say. It writes
@@ -14,7 +17,6 @@ const API = '/plexus/api/flows/order-follow-up'
 const ARCHIVE = '/plexus/api/flows/order-archive'
 const FLOW = /\/plexus\/api\/flows\/order-follow-up$/
 const PUT = /\/plexus\/api\/flows\/order-follow-up\/trigger$/
-const UNREAD = 'The flow could not be read again: try once more, or reload the page.'
 const STALE = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
 
 type Mode = 'on' | 'off' | 'trial'
@@ -29,8 +31,7 @@ async function setTo(api: APIRequestContext, mode: Mode, flow = API): Promise<vo
     return
   }
 
-  const token = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')?.value ?? ''
-  const answer = await api.put(`${flow}/trigger`, { data: { mode, stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token) } })
+  const answer = await api.put(`${flow}/trigger`, { data: { mode, stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api) } })
   expect(answer.status(), await answer.text()).toBe(200)
 }
 
@@ -46,7 +47,6 @@ const boxOf = (page: Page) => page.getByRole('region', { name: "How this flow is
 const partOf = (page: Page) => boxOf(page).getByRole('group', { name: 'The trigger', exact: true })
 const button = (page: Page, name: string) => partOf(page).getByRole('button', { name, exact: true })
 const questionOf = (page: Page) => page.getByRole('dialog', { name: 'Turn the trigger on?', exact: true })
-const said = (page: Page, sentence: string) => page.getByRole('status').filter({ hasText: sentence })
 const rows = (page: Page) => boxOf(page).getByRole('listitem')
 const pill = (page: Page, word: string) => partOf(page).getByText(word, { exact: true })
 
@@ -155,13 +155,13 @@ test('a page left open asks nothing of a trigger that is on by now, and says whe
 
   await page.route(FLOW, (route: Route) => route.fulfill({ status: 500, json: {} }))
   await button(page, 'Turn on the trigger').click()
-  await expect(boxOf(page).getByRole('alert')).toHaveText(UNREAD)
+  await expect(boxOf(page).getByRole('alert')).toHaveText(FLOW_UNREAD)
   await expect(questionOf(page)).toBeHidden()
   await page.unroute(FLOW)
 
   await button(page, 'Turn on the trigger').click()
   await expect(questionOf(page)).toBeVisible()
-  await expect(page.getByText(UNREAD, { exact: true })).toHaveCount(0)
+  await expect(page.getByText(FLOW_UNREAD, { exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   const tab = await context.newPage()
@@ -216,8 +216,7 @@ test('a refusal stands in the question, the box behind it is read again, and aft
     const real = await route.fetch()
     const body = (await real.json()) as { trigger: { listener: Record<string, unknown> } }
     if (refused) {
-      const note = { words: 'The application now gives other fields of orders than this version was made with: email was added. The trigger watches until a new version is made, evaluated and turned on.', names: ['orders', 'email'] }
-      Object.assign(body.trigger.listener, { fixed: true, note, watched: null, watched_since: null, firings: [], more: false, kept: 0 })
+      Object.assign(body.trigger.listener, { fixed: true, note: OTHER_FIELDS_NOTE, watched: null, watched_since: null, firings: [], more: false, kept: 0 })
     }
     await route.fulfill({ response: real, json: body })
   })

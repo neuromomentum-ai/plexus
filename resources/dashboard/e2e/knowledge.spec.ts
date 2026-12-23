@@ -1,5 +1,8 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { chooseShownAndRead, stateOf } from './canvas'
+import { BUTTON, buttonOf, INFORMED_VERSIONS, LONG } from './knowledge'
+import { articleNamed, panelOf, scan, sideways } from './page'
+import { isSaveOf } from './editable'
 
 // A node's Knowledge field and the press that drafts a version again with the library's documents, against the demo's
 // seeded flow `informed` (workbench/database/seeders/DemoSeeder.php): one draft, a chat trigger, the agent `answer` and
@@ -14,49 +17,28 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 // flow, which the lists of flows and versions show beside every other.
 test.describe.configure({ mode: 'serial' })
 
-const CANVAS = '/plexus/flows/informed/versions'
 // The demo's base with the longest name there may be: it is offered to this flow's agent beside the others.
-const LONG = 'harbour-regulations-for-visiting-yachts-and-fishing-boats-2026-7'
 const HELP =
   "Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it."
 const BEHIND_WARNING =
   'Its documents have changed in the library since this copy was taken. "Draft with the current documents" makes a draft with them.'
 const LEFT_OUT = 'A save that leaves it unticked leaves it out of the version.'
 const LEFT_OUT_GONE = 'A save that leaves it unticked leaves it out of the version, and the library has none to take again.'
-const BUTTON = 'Draft with the current documents'
 const DRAFTED = 'Version 3 is version 1 with the documents as the library holds them now.'
 const BEHIND = 'The documents of "prices" have changed in the library since this version was made.'
 const GONE = '"closed-days" is no longer in the library: this version keeps the documents it was made with.'
 
-const panelOf = (page: Page) => page.getByRole('complementary')
 const knowledgeOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Knowledge', exact: true })
-const sentenceOf = (page: Page) => page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: "The graph's state", exact: true })
 /** What the canvas says of where the version stands, its documents among it. */
 const standingOf = (page: Page) => page.getByText(/^(This is the active version|No version is active yet|Version \d+ is active)\./)
-const buttonOf = (page: Page) => page.getByRole('button', { name: BUTTON, exact: true })
-const isSave = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/flows\/informed\/versions$/.test(request.url())
+const isSaveOfInformed = isSaveOf('informed')
 
 /** Opens a version of `informed` and chooses the agent, from the list a narrow window opens or from the drawing. */
 async function opened(page: Page, number = 1): Promise<void> {
-  await page.goto(`${CANVAS}/${number}`)
-  const list = page.getByRole('button', { name: 'answer Agent' })
-  const card = page.locator('.vue-flow__node[data-id="answer"]')
-  await expect(list.or(card)).toBeVisible()
-  await ((await list.isVisible()) ? list : card).click()
-  await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+  await page.goto(`${INFORMED_VERSIONS}/${number}`)
+  await chooseShownAndRead(page)
   await expect(knowledgeOf(page)).toBeVisible()
 }
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 /** The names of the boxes of the group, in the order they stand. */
 async function boxes(group: Locator): Promise<string[]> {
@@ -136,7 +118,7 @@ test("the agent's Knowledge group says its help, and each base with what stands 
 
 test("a copy of the library that a save would leave out says so once it is unticked, and a base that is the version's own does not", async ({ page }) => {
   const saves: Request[] = []
-  page.on('request', (request) => isSave(request) && saves.push(request))
+  page.on('request', (request) => isSaveOfInformed(request) && saves.push(request))
   await opened(page)
   const group = knowledgeOf(page)
   const named = (name: string) => group.getByRole('checkbox', { name, exact: true })
@@ -204,7 +186,7 @@ test.describe('at 375 px', () => {
 })
 
 test('the canvas of version 1 offers the press while the library is ahead of it, and not when the answer says it is not', async ({ page }) => {
-  await page.goto(`${CANVAS}/1`)
+  await page.goto(`${INFORMED_VERSIONS}/1`)
   await expect(page.getByRole('heading', { name: 'Informed, version 1', level: 1 })).toBeVisible()
   await expect(standingOf(page)).toContainText(`${BEHIND} ${GONE}`)
   await expect(buttonOf(page)).toBeVisible()
@@ -232,17 +214,17 @@ test('the canvas of version 1 offers the press while the library is ahead of it,
 
 test('ticking opening-hours and unticking house-rules makes version 2, which holds the one and offers the other', async ({ page }) => {
   const saves: Request[] = []
-  page.on('request', (request) => isSave(request) && saves.push(request))
+  page.on('request', (request) => isSaveOfInformed(request) && saves.push(request))
   await opened(page)
   const group = knowledgeOf(page)
 
   await group.getByRole('checkbox', { name: 'opening-hours (from the library)', exact: true }).check()
   await group.getByRole('checkbox', { name: 'house-rules (from the library)', exact: true }).uncheck()
-  await expect(sentenceOf(page)).toContainText('The graph is valid')
-  const made = page.waitForResponse((response) => isSave(response.request()))
+  await expect(stateOf(page)).toContainText('The graph is valid')
+  const made = page.waitForResponse((response) => isSaveOfInformed(response.request()))
   await page.getByRole('button', { name: 'Save as version 2', exact: true }).click()
   expect((await made).status()).toBe(201)
-  await expect(page).toHaveURL(new RegExp(`${CANVAS}/2$`))
+  await expect(page).toHaveURL(new RegExp(`${INFORMED_VERSIONS}/2$`))
   expect(saves).toHaveLength(1)
 
   await opened(page, 2)
@@ -265,13 +247,13 @@ test('ticking opening-hours and unticking house-rules makes version 2, which hol
 })
 
 test('the press on version 1 arrives at version 3, which holds the library as it is now', async ({ page }) => {
-  await page.goto(`${CANVAS}/1`)
+  await page.goto(`${INFORMED_VERSIONS}/1`)
   await expect(buttonOf(page)).toBeVisible()
   const made = page.waitForResponse((response) => response.request().method() === 'POST' && /\/plexus\/api\/versions\/\d+\/documents$/.test(response.url()))
   await buttonOf(page).click()
   expect((await made).status()).toBe(201)
 
-  await expect(page).toHaveURL(new RegExp(`${CANVAS}/3$`))
+  await expect(page).toHaveURL(new RegExp(`${INFORMED_VERSIONS}/3$`))
   await expect(page.getByRole('status').filter({ hasText: DRAFTED })).toHaveText(DRAFTED)
 
   await opened(page, 3)
@@ -285,8 +267,8 @@ test('the press on version 1 arrives at version 3, which holds the library as it
 })
 
 test("version 1's card on the versions page says it is behind and that a base is gone, and offers the press", async ({ page }) => {
-  await page.goto(CANVAS)
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2, exact: true }) })
+  await page.goto(INFORMED_VERSIONS)
+  const card = articleNamed(page, 'Version 1')
 
   await expect(card.getByText(BEHIND, { exact: true })).toBeVisible()
   await expect(card.getByText(GONE, { exact: true })).toBeVisible()
@@ -295,7 +277,7 @@ test("version 1's card on the versions page says it is behind and that a base is
   await expect(card.getByRole('button', { name: `${BUTTON}, version 1`, exact: true })).toBeVisible()
 
   // Version 3 holds the library as it is now: it says no more than that a base is gone.
-  const third = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 3', level: 2, exact: true }) })
+  const third = articleNamed(page, 'Version 3')
   await expect(third.getByText(GONE, { exact: true })).toBeVisible()
   await expect(third.getByText(/changed in the library/)).toHaveCount(0)
   await expect(third.getByRole('button', { name: /^Draft with the current documents/ })).toHaveCount(0)

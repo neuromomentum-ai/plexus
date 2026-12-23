@@ -3,6 +3,7 @@ import { computed, onBeforeUpdate, onUpdated, ref, useId, watch } from 'vue'
 import { firingFacts, firingFields, footWords, LISTENER } from '../listener'
 import type { FlowListener, KeptFiring } from '../types'
 import RowFacts from './RowFacts.vue'
+import { helpClass, wrapClass } from '../style'
 
 /** What a watching trigger recorded, newest first. The page adds the earlier ones that `more` asks for to `firings`. */
 const props = defineProps<{ listener: FlowListener; firings: KeptFiring[]; more: boolean; loading?: boolean }>()
@@ -69,10 +70,10 @@ onUpdated(() => {
         class="flex min-w-0 flex-col gap-1 border-t border-line py-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       >
         <RowFacts>
-          <span v-for="(fact, i) in firingFacts(listener, firing)" :key="i" class="min-w-0 [overflow-wrap:anywhere]">{{ fact }}</span>
+          <span v-for="(fact, i) in firingFacts(listener, firing)" :key="i" :class="wrapClass">{{ fact }}</span>
         </RowFacts>
         <code class="block whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [font-variant-ligatures:none] [overflow-wrap:anywhere]">{{ firingFields(firing) }}</code>
-        <p v-if="firing.cut === true" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ LISTENER.cut }}</p>
+        <p v-if="firing.cut === true" :class="helpClass">{{ LISTENER.cut }}</p>
       </li>
     </ul>
     <p v-if="foot !== null || more" class="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line pt-2.5 text-muted">

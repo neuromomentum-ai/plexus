@@ -1,4 +1,4 @@
-import { wallClock } from '../format'
+import { MONTHS, wallClock } from '../format'
 import { NEVER_WORDS } from '../trigger'
 
 /**
@@ -155,7 +155,6 @@ export function cronFor(picked: Picked, stored: string | null): string | null {
   return cronOf(picked)
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /** The parts of an ISO time's own digits, never through a zone. */

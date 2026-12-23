@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
-import { failureOf, patch, put, remove } from '../api'
+import { computed, ref, useId, watch } from 'vue'
+import { patch, put, remove } from '../api'
 import AddModel from '../components/AddModel.vue'
 import AddressRows from '../components/AddressRows.vue'
+import FieldFaults from '../components/FieldFaults.vue'
 import PageState from '../components/PageState.vue'
-import { borderOf, errorClass } from '../components/fields/style'
+import { borderOf } from '../components/fields/style'
+import { spoken } from '../format'
 import { useLeaving } from '../leaving'
-import { focusFirstInvalid, focusHeading } from '../navigation'
+import { focusDrawn, focusDrawnId, focusFirstInvalid, focusHeading } from '../navigation'
 import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import {
@@ -23,7 +25,7 @@ import {
   modelSource,
   offersBack,
   offInConfig,
-  outcomeOf,
+  outcomeOfCall,
   priceText,
   providerModelsWords,
   SETTINGS,
@@ -39,9 +41,9 @@ import {
   type ValuesForm,
 } from '../settings/page'
 import type { CatalogEntry, PlexusSettings, SettingKey } from '../types'
-import { same } from '../plain'
+import { same, withoutSaidAt } from '../plain'
 import { ariaInvalid, faultAria, pathId } from '../components/fields/ids'
-import { accentButton38Class, headingClass, lineIconClass } from '../style'
+import { accentButton38Class, formLabelClass, headingClass, monoClass } from '../style'
 
 /**
  * The application's settings, at `/settings`. The values are saved with the stamp the page read; each catalog action
@@ -118,7 +120,7 @@ const helpOf = (key: SettingKey): string => {
             ? [key === 'digest.to' ? SETTINGS.digestHelp : SETTINGS.waitsHelp]
             : []
 
-  return [back.value[key] === true ? SETTINGS.backOnSave : '', ...help].filter((part) => part !== '').join(' ')
+  return spoken([back.value[key] === true ? SETTINGS.backOnSave : '', ...help])
 }
 const { described: describedAt } = faultAria(idOf, errorsOf)
 const described = (key: SettingKey) => describedAt(key, helpOf(key) === '' ? null : `${idOf(key)}-help`)
@@ -139,19 +141,14 @@ function typed(key: SettingKey): void {
     back.value = { ...back.value, [key]: false }
   }
 
-  if (outcome.value !== null && outcome.value.fields[key] !== undefined) {
-    const fields = { ...outcome.value.fields }
-    delete fields[key]
-    outcome.value = { ...outcome.value, fields }
-  }
+  outcome.value = withoutSaidAt(outcome.value, key)
 }
 
 async function goBack(key: SettingKey): Promise<void> {
   const config = data.value!.values[key].config
   back.value = { ...back.value, [key]: true }
   form.value[key] = valueText(key, config)
-  await nextTick()
-  document.getElementById(idOf(key))?.focus()
+  await focusDrawnId(idOf(key))
 }
 
 /** The address lists that hold a row not yet an address: the save waits for them. */
@@ -181,15 +178,7 @@ async function save(): Promise<void> {
 
   busy.value = true
   said.value = ''
-  let result: Outcome
-
-  try {
-    await put('settings', { stamp: data.value.stamp, values: valuesToSend(data.value.values, form.value, back.value) })
-    result = outcomeOf(200, null)
-  } catch (error) {
-    const fault = failureOf(error)
-    result = outcomeOf(fault.status, fault.body)
-  }
+  const result = await outcomeOfCall(put('settings', { stamp: data.value.stamp, values: valuesToSend(data.value.values, form.value, back.value) }))
 
   busy.value = false
 
@@ -203,8 +192,7 @@ async function save(): Promise<void> {
   }
 
   outcome.value = result
-  await nextTick()
-  alertBox.value?.focus()
+  await focusDrawn(alertBox)
 }
 
 /** After a stale save: the page as it is now, and nothing typed kept. A read that fails says so and keeps the button. */
@@ -244,8 +232,7 @@ async function modelDone(words: string): Promise<void> {
 async function modelRefused(result: Outcome): Promise<void> {
   modelSaid.value = ''
   modelOutcome.value = result
-  await nextTick()
-  modelAlert.value?.focus()
+  await focusDrawn(modelAlert)
 }
 
 async function act(model: CatalogEntry, action: 'on' | 'back' | 'remove'): Promise<void> {
@@ -257,15 +244,7 @@ async function act(model: CatalogEntry, action: 'on' | 'back' | 'remove'): Promi
   modelSaid.value = ''
   const path = modelPath(model.model)
   const stamp = data.value.stamp
-  let result: Outcome
-
-  try {
-    await (action === 'remove' ? remove(path, { stamp }) : patch(path, action === 'on' ? { off: false, stamp } : { back: true, stamp }))
-    result = outcomeOf(200, null)
-  } catch (error) {
-    const fault = failureOf(error)
-    result = outcomeOf(fault.status, fault.body)
-  }
+  const result = await outcomeOfCall(action === 'remove' ? remove(path, { stamp }) : patch(path, action === 'on' ? { off: false, stamp } : { back: true, stamp }))
 
   modelBusy.value = false
 
@@ -407,7 +386,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
               <tbody>
                 <tr v-for="model in data.models" :key="model.model" class="border-t border-line" :class="model.off ? 'text-muted' : ''">
                   <td :class="[cellClass, '[overflow-wrap:anywhere]']">
-                    <span class="font-mono text-[13px]" :class="model.off ? '' : 'font-semibold'">{{ model.model }}</span>
+                    <span :class="[monoClass, model.off ? '' : 'font-semibold']">{{ model.model }}</span>
                     <span v-if="model.default" :class="[defaultChip, 'ml-1.5']">{{ SETTINGS.isDefault }}</span>
                     <span v-if="model.off" class="ml-1.5">{{ SETTINGS.turnedOff }}</span>
                   </td>
@@ -434,7 +413,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
             <ul role="list" class="m-0 flex list-none flex-col p-0 lg:hidden">
               <li v-for="model in data.models" :key="model.model" class="flex min-w-0 flex-col gap-1 border-t border-line py-2.5" :class="model.off ? 'text-muted' : ''">
                 <span class="[overflow-wrap:anywhere]">
-                  <span class="font-mono text-[13px]" :class="model.off ? '' : 'font-semibold'">{{ model.model }}</span>
+                  <span :class="[monoClass, model.off ? '' : 'font-semibold']">{{ model.model }}</span>
                   <span v-if="model.default" :class="[defaultChip, 'ml-1.5']">{{ SETTINGS.isDefault }}</span>
                   <span v-if="model.off" class="ml-1.5">{{ SETTINGS.turnedOff }}</span>
                 </span>
@@ -462,7 +441,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
             <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-x-6 gap-y-4">
               <div v-for="key in part.keys" :key="key" class="flex min-w-0 flex-col gap-1">
                 <span v-if="ADDRESS_KEYS.includes(key)" class="flex flex-wrap items-center gap-2">
-                  <span class="font-semibold">{{ LABELS[key] }}</span>
+                  <span :class="formLabelClass">{{ LABELS[key] }}</span>
                   <span class="flex flex-wrap items-center gap-2">
                     <span :class="sourceOf(key).here ? hereChip : configChip">{{ sourceOf(key).text }}</span>
                     <button v-if="editable && data.values[key].from === 'here' && back[key] !== true" type="button" :class="backClass" @click="goBack(key)">
@@ -470,7 +449,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                     </button>
                   </span>
                 </span>
-                <label v-else :for="idOf(key)" class="font-semibold">{{ LABELS[key] }}</label>
+                <label v-else :for="idOf(key)" :class="formLabelClass">{{ LABELS[key] }}</label>
                 <div class="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
                   <AddressRows
                     v-if="ADDRESS_KEYS.includes(key)"
@@ -504,12 +483,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                   </span>
                 </div>
                 <p v-if="helpOf(key) !== ''" :id="`${idOf(key)}-help`" class="m-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ helpOf(key) }}</p>
-                <div v-if="errorsOf(key).length > 0" :id="`${idOf(key)}-error`" class="flex flex-col gap-1">
-                  <p v-for="(line, at) in errorsOf(key)" :key="at" :class="errorClass">
-                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                    <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-                  </p>
-                </div>
+                <FieldFaults :id="`${idOf(key)}-error`" :lines="errorsOf(key)" />
               </div>
             </div>
           </section>

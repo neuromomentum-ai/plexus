@@ -1,26 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import ListField from './ListField.vue'
+import { boxes, press, mountsApps } from '../../testing'
 
 const PHRASES: Field = { key: 'phrases', label: 'Phrases', kind: 'list', add: 'Add a phrase' }
 const TEXTS: Field = { key: 'texts', label: 'Texts', kind: 'list' }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** The field as a form holds it: what it sends is given back to it. */
 async function drawn(field: Field, value: unknown): Promise<{ root: HTMLElement; sent: unknown[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ListField, {
         field,
@@ -33,17 +26,10 @@ async function drawn(field: Field, value: unknown): Promise<{ root: HTMLElement;
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
 }
-
-const press = async (root: HTMLElement, name: string): Promise<void> => {
-  ;[...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)!.click()
-  await nextTick()
-}
-const boxes = (root: HTMLElement): HTMLInputElement[] => [...root.querySelectorAll('input')]
 
 describe('ListField', () => {
   // Fails without: a stored list drawn a row a text under its label, its help tied to the rows, and a row removed sent as the list left.

@@ -1,6 +1,10 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { MARKUP, VIEWER } from './demo'
 import { openSections, sectionsOf } from './head'
+import { chooseShown, chooseShownAndRead } from './canvas'
+import { entryOf, termOf } from './library'
+import { panelOf, scan, sideways, versionCardOf } from './page'
+import { DRAFT_MESSAGE, NAME_RULE, OFFICE_HOURS, SKILLS_PAGE, skillsOf } from './skills'
 
 // Reading the library of skills and one skill, and a version's skills where a version is shown, against the demo's seed (workbench/database/seeders/DemoSeeder.php): the
 // file `draft-message`, which brings `send_message`; a `draft-message` written here that the file hides; `office-hours`,
@@ -11,30 +15,10 @@ import { openSections, sectionsOf } from './head'
 // It only reads, so it runs with the other files that read (the project `dashboard`): skills.spec.ts, which saves a
 // version holding `draft-message` and so changes what is counted here, runs after every one of them.
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
 const LEAD =
   'Instructions an agent loads when a task calls for them. A version keeps its own copy of each skill it uses, so nothing here goes live until a new version is saved and evaluated.'
 const NOTE_START = "A skill also arrives as a file in the application's code: a directory with a SKILL.md in it, under "
 const UNKNOWN = 'There is no skill of that name in the library.'
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-/** The rows of the library, by the heading each has; of one name, the first is the file's. */
-const rowsOf = (page: Page, name: string): Locator =>
-  page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { name, level: 2, exact: true }) })
-
-/** What a row says under a term of its list. */
-const termOf = (row: Locator, term: string): Locator => row.locator('dt', { hasText: term }).locator('xpath=following-sibling::dd[1]')
 
 /** A skill as `GET api/skills` lists it, for an answer routed in place of the demo's: usable, from files, held by none. */
 function listed(over: Record<string, unknown>): Record<string, unknown> {
@@ -55,7 +39,7 @@ function listed(over: Record<string, unknown>): Record<string, unknown> {
 }
 
 async function library(page: Page): Promise<void> {
-  await page.goto('/plexus/skills')
+  await page.goto(SKILLS_PAGE)
   await expect(page.getByRole('heading', { name: 'price-list', level: 2 })).toBeVisible()
 }
 
@@ -81,7 +65,7 @@ test.describe('the head', () => {
       expect(at.y + at.height).toBeGreaterThanOrEqual(brand.y)
     }
 
-    await rowsOf(page, 'draft-message').first().getByRole('link', { name: 'Open draft-message' }).click()
+    await entryOf(page, 'draft-message').first().getByRole('link', { name: 'Open draft-message' }).click()
     await expect(page.getByRole('heading', { name: 'draft-message', level: 1 })).toBeVisible()
     await expect(sections.filter({ hasText: 'Skills' })).toHaveAttribute('aria-current', 'true')
     await expect(page).toHaveTitle('draft-message · Plexus')
@@ -112,10 +96,10 @@ test.describe('the library', () => {
     await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['draft-message', 'draft-message', 'office-hours', 'price-list'])
 
     // The file's skill: its link and its button, what it brings, the versions that hold it, its file.
-    const file = rowsOf(page, 'draft-message').first()
+    const file = entryOf(page, 'draft-message').first()
     await expect(file.getByText('From files', { exact: true })).toBeVisible()
     await expect(file.getByText('Drafts a short message to the reader and sends it when they ask for one.', { exact: true })).toBeVisible()
-    await expect(file.getByRole('heading').getByRole('link', { name: 'draft-message', exact: true })).toHaveAttribute('href', '/plexus/skills/draft-message')
+    await expect(file.getByRole('heading').getByRole('link', { name: 'draft-message', exact: true })).toHaveAttribute('href', DRAFT_MESSAGE)
     await expect(file.getByRole('link', { name: 'Open draft-message' })).toHaveClass(/primary-action/)
     await expect(termOf(file, 'Tools it brings')).toHaveText('send_message')
     await expect(termOf(file, 'Held by')).toHaveText('2 versions of Held skills, one with another copy')
@@ -123,7 +107,7 @@ test.describe('the library', () => {
     await expect(file.locator('dt')).toHaveText(['Tools it brings', 'Held by', 'Read from'])
 
     // The one written here that the file hides: no page of its own, and no "Held by", which counts the file's.
-    const hidden = rowsOf(page, 'draft-message').nth(1)
+    const hidden = entryOf(page, 'draft-message').nth(1)
     await expect(hidden.getByText('Written here', { exact: true })).toBeVisible()
     await expect(hidden.getByText('A file of this name is read in its place, so this one is not used.', { exact: true })).toBeVisible()
     await expect(hidden.getByRole('link')).toHaveCount(0)
@@ -138,7 +122,7 @@ test.describe('the library', () => {
     expect(await file.getByText('Drafts a short message', { exact: false }).evaluate((element) => getComputedStyle(element).color)).toBe('rgb(24, 24, 27)')
 
     // Written here, and held by none.
-    const written = rowsOf(page, 'office-hours')
+    const written = entryOf(page, 'office-hours')
     await expect(written.getByText('Written here', { exact: true })).toBeVisible()
     await expect(written.getByRole('link', { name: 'Open office-hours' })).toBeVisible()
     await expect(termOf(written, 'Tools it brings')).toHaveText('send_message')
@@ -146,7 +130,7 @@ test.describe('the library', () => {
     await expect(termOf(written, 'Saved')).toHaveText('2 Dec 2026, 14:20 UTC, by ada@example.com')
 
     // A file that cannot be used: its problem, and its file.
-    const broken = rowsOf(page, 'price-list')
+    const broken = entryOf(page, 'price-list')
     await expect(
       broken.getByText('This skill cannot be used: description must be a non-empty string. No agent is offered it until it is mended.', { exact: true }),
     ).toBeVisible()
@@ -159,35 +143,34 @@ test.describe('the library', () => {
 
   test('says so when it is empty', async ({ page }) => {
     await page.route('**/plexus/api/skills', (route) => route.fulfill({ json: { skills: [], paths: ['resources/skills', 'resources/more-skills'] } }))
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     await expect(page.getByText('There are no skills yet.', { exact: true })).toBeVisible()
     await expect(page.getByText(NOTE_START)).toHaveText(`${NOTE_START}resources/skills and resources/more-skills. Those are read here and edited in the code.`)
   })
 
   test('links a skill and draws its Open exactly when the library says its page opens it', async ({ page }) => {
-    const BROKEN_NAME = 'name must be lower-case letters and digits in words joined by single hyphens, at most 64 characters'
     await page.route('**/plexus/api/skills', (route) =>
       route.fulfill({
         json: {
           skills: [
-            listed({ name: 'My_Skill', problem: BROKEN_NAME, openable: true }),
+            listed({ name: 'My_Skill', problem: NAME_RULE, openable: true }),
             listed({ name: 'twice', openable: true }),
             listed({ name: 'twice', problem: 'name "twice" is taken by the SKILL.md in resources/skills/one, which is read first', openable: false }),
-            listed({ name: 'a/b', problem: BROKEN_NAME, openable: false }),
+            listed({ name: 'a/b', problem: NAME_RULE, openable: false }),
           ],
           paths: ['resources/skills'],
         },
       }),
     )
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
 
-    const broken = rowsOf(page, 'My_Skill')
+    const broken = entryOf(page, 'My_Skill')
     await expect(broken.getByText(/^This skill cannot be used: name must be lower-case/)).toBeVisible()
     await expect(broken.getByRole('heading').getByRole('link', { name: 'My_Skill', exact: true })).toHaveAttribute('href', '/plexus/skills/My_Skill')
     await expect(broken.getByRole('link', { name: 'Open My_Skill' })).toBeVisible()
-    await expect(rowsOf(page, 'twice').first().getByRole('link')).toHaveCount(2)
-    await expect(rowsOf(page, 'twice').nth(1).getByRole('link')).toHaveCount(0)
-    await expect(rowsOf(page, 'a/b').getByRole('link')).toHaveCount(0)
+    await expect(entryOf(page, 'twice').first().getByRole('link')).toHaveCount(2)
+    await expect(entryOf(page, 'twice').nth(1).getByRole('link')).toHaveCount(0)
+    await expect(entryOf(page, 'a/b').getByRole('link')).toHaveCount(0)
   })
 
   test('a name that needs encoding is linked encoded, and its page asks the library by it', async ({ page }) => {
@@ -198,11 +181,11 @@ test.describe('the library', () => {
       asked.push(new URL(route.request().url()).pathname)
       return route.fulfill({ json: { skill: { ...listed({ name, openable: true }), tools: [], instructions: 'Say it.', versions: [] } } })
     })
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
 
-    const open = rowsOf(page, name).getByRole('link', { name: `Open ${name}` })
+    const open = entryOf(page, name).getByRole('link', { name: `Open ${name}` })
     await expect(open).toHaveAttribute('href', '/plexus/skills/a%20b%25%23')
-    await expect(rowsOf(page, name).getByRole('heading').getByRole('link')).toHaveAttribute('href', '/plexus/skills/a%20b%25%23')
+    await expect(entryOf(page, name).getByRole('heading').getByRole('link')).toHaveAttribute('href', '/plexus/skills/a%20b%25%23')
     await open.click()
     await expect(page).toHaveURL(/\/plexus\/skills\/a%20b%25%23$/)
     await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
@@ -223,7 +206,7 @@ test.describe('one skill', () => {
       ]
       await route.fulfill({ response: real, json: body })
     })
-    await page.goto('/plexus/skills/draft-message')
+    await page.goto(DRAFT_MESSAGE)
 
     const tools = page.getByRole('region', { name: 'Tools it brings' }).locator('ul')
     await expect(tools).toHaveAttribute('role', 'list')
@@ -232,15 +215,15 @@ test.describe('one skill', () => {
     await expect(tools.locator('li').first()).toHaveCSS('border-bottom-width', '1px')
     await expect(tools.locator('li').last()).toHaveCSS('border-bottom-width', '0px')
 
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     await expect(page.getByRole('main').locator('ul').first()).toHaveAttribute('role', 'list')
   })
 
   test("of files: its line, its file, its instructions, its tool and the versions that hold it, each a way to its canvas", async ({ page }) => {
-    await page.goto('/plexus/skills/draft-message')
+    await page.goto(DRAFT_MESSAGE)
 
     await expect(page.getByRole('heading', { name: 'draft-message', level: 1 })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Skills' })).toHaveAttribute('href', '/plexus/skills')
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Skills' })).toHaveAttribute('href', SKILLS_PAGE)
     await expect(page.getByText('From files', { exact: true })).toBeVisible()
     await expect(page.getByText('Drafts a short message to the reader and sends it when they ask for one.', { exact: true })).toBeVisible()
     await expect(page.getByRole('main').locator('p').filter({ hasText: /^Read from / })).toHaveText(/^Read from \S*resources\/skills\/draft-message\/SKILL\.md\.$/)
@@ -271,7 +254,7 @@ test.describe('one skill', () => {
   })
 
   test('written here: when and by whom it was saved, and that no version holds it', async ({ page }) => {
-    await page.goto('/plexus/skills/office-hours')
+    await page.goto(OFFICE_HOURS)
 
     await expect(page.getByRole('heading', { name: 'office-hours', level: 1 })).toBeVisible()
     await expect(page.getByText('Written here', { exact: true })).toBeVisible()
@@ -316,8 +299,8 @@ test.describe('one skill', () => {
     await page.route('**/plexus/api/skills', (route) =>
       route.fulfill({ json: { skills: [listed({ name: 'price-list', description: 'Quotes the prices.', problem: 'SKILL.md cannot be read' })], paths: [] } }),
     )
-    await page.goto('/plexus/skills')
-    const row = rowsOf(page, 'price-list')
+    await page.goto(SKILLS_PAGE)
+    const row = entryOf(page, 'price-list')
     expect(await top(row.getByText(/^This skill cannot be used: /))).toBeLessThan(await top(row.getByText('Quotes the prices.', { exact: true })))
   })
 
@@ -335,7 +318,7 @@ test.describe('one skill', () => {
       ]
       await route.fulfill({ response: real, json: body })
     })
-    await page.goto('/plexus/skills/draft-message')
+    await page.goto(DRAFT_MESSAGE)
 
     const held = page.getByRole('region', { name: 'Versions that hold it' })
     const inkOf = (number: number) =>
@@ -370,7 +353,7 @@ test.describe('one skill', () => {
       body.skill.tools = [{ name: 'lookup', description: 'Looks a word up.', registered: true }, ...twice]
       await route.fulfill({ response: real, json: body })
     })
-    await page.goto('/plexus/skills/office-hours')
+    await page.goto(OFFICE_HOURS)
     const tools = page.getByRole('region', { name: 'Tools it brings' }).getByRole('listitem')
     await expect(tools).toHaveText([/^send_message/, /^send_message/])
 
@@ -394,7 +377,7 @@ test.describe('one skill', () => {
       ]
       await route.fulfill({ response: real, json: body })
     })
-    await page.goto('/plexus/skills/office-hours')
+    await page.goto(OFFICE_HOURS)
 
     await expect(page.getByRole('region', { name: 'Tools it brings' }).getByRole('listitem')).toHaveText([
       /^send_message\s*Sends a message the reader has agreed to\.$/,
@@ -413,7 +396,7 @@ test.describe('one skill', () => {
       await route.fulfill({ response: real, json: body })
     })
     await page.setViewportSize({ width: 375, height: 812 })
-    await page.goto('/plexus/skills/office-hours')
+    await page.goto(OFFICE_HOURS)
 
     const text = page.getByRole('region', { name: 'Instructions' })
     await expect(text.getByText(MARKUP)).toBeVisible()
@@ -464,15 +447,15 @@ test.describe('for one who may only view, and for one who may change', () => {
     await expect(page.getByRole('main').getByRole('link', { name: /^Open / })).toHaveCount(3)
     expect(await writingControls(page)).toEqual(['New skill', 'Delete'])
     await expect(page.getByRole('link', { name: 'New skill', exact: true })).toBeVisible()
-    const hidden = rowsOf(page, 'draft-message').nth(1)
+    const hidden = entryOf(page, 'draft-message').nth(1)
     await expect(hidden.getByRole('button', { name: 'Delete draft-message, the one written here', exact: true })).toBeVisible()
 
-    await page.goto('/plexus/skills/office-hours')
+    await page.goto(OFFICE_HOURS)
     await expect(page.getByRole('heading', { name: 'office-hours', level: 1 })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible()
     expect(await writingControls(page)).toEqual(['Edit', 'Delete'])
 
-    await page.goto('/plexus/skills/draft-message')
+    await page.goto(DRAFT_MESSAGE)
     await expect(page.getByRole('link', { name: 'Held skills, version 1' })).toBeVisible()
     await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
     expect(await writingControls(page)).toEqual([])
@@ -520,13 +503,13 @@ test.describe('at 375 px, with a name of 64 characters and an address as its aut
     )
 
     await library(page)
-    await expect(rowsOf(page, name)).toBeVisible()
-    await expect(termOf(rowsOf(page, name), 'Saved')).toHaveText(`2 Dec 2026, 14:20 UTC, by ${author}`)
-    await expect(termOf(rowsOf(page, name), 'Held by')).toHaveText('12 versions of 3 flows, 2 with another copy')
+    await expect(entryOf(page, name)).toBeVisible()
+    await expect(termOf(entryOf(page, name), 'Saved')).toHaveText(`2 Dec 2026, 14:20 UTC, by ${author}`)
+    await expect(termOf(entryOf(page, name), 'Held by')).toHaveText('12 versions of 3 flows, 2 with another copy')
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)
 
-    await rowsOf(page, name).getByRole('link', { name: `Open ${name}` }).click()
+    await entryOf(page, name).getByRole('link', { name: `Open ${name}` }).click()
     await expect(page.getByText(`Saved on 2 Dec 2026, 14:20 UTC, by ${author}.`, { exact: true })).toBeVisible()
     await expect(page.getByText('Retired', { exact: true })).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
@@ -575,9 +558,9 @@ test.describe('what the demo does not hold', () => {
     const row = listed({ name: 'odd-tools', origin: 'database', problem, path: null, author: 'ada@example.com', saved_at: '2026-12-02T14:20:00+00:00' })
     await page.route('**/plexus/api/skills', (route) => route.fulfill({ json: { skills: [row], paths: ['resources/skills'] } }))
     await page.route('**/plexus/api/skills/odd-tools', (route) => route.fulfill({ json: detail({ ...row, instructions: 'Use the tools.' }) }))
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
 
-    const card = rowsOf(page, 'odd-tools')
+    const card = entryOf(page, 'odd-tools')
     await expect(card.getByText('Written here', { exact: true })).toBeVisible()
     await expect(card.getByText(`This skill cannot be used: ${problem}. No agent is offered it until it is mended.`, { exact: true })).toBeVisible()
     await expect(card.locator('dt')).toHaveText(['Saved'])
@@ -591,8 +574,8 @@ test.describe('what the demo does not hold', () => {
   })
 
   for (const [what, address, api] of [
-    ['the library', '/plexus/skills', '**/plexus/api/skills'],
-    ['a skill', '/plexus/skills/draft-message', '**/plexus/api/skills/draft-message'],
+    ['the library', SKILLS_PAGE, '**/plexus/api/skills'],
+    ['a skill', DRAFT_MESSAGE, '**/plexus/api/skills/draft-message'],
   ] as const) {
     test(`${what}: says it is reading while it reads, and that it could not read when the read fails`, async ({ page }) => {
       let release: () => void = () => {}
@@ -626,10 +609,10 @@ test.describe('what the demo does not hold', () => {
     const held = { versions: 30, flows: 3, flow: null, older: versions.filter((one) => !one.same).length }
     await page.route('**/plexus/api/skills', (route) => route.fulfill({ json: { skills: [listed({ name: 'many', held })], paths: ['resources/skills'] } }))
     await page.route('**/plexus/api/skills/many', (route) => route.fulfill({ json: detail({ name: 'many', held, versions }) }))
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
 
-    await expect(termOf(rowsOf(page, 'many'), 'Held by')).toHaveText('30 versions of 3 flows, 12 with another copy')
-    await rowsOf(page, 'many').getByRole('link', { name: 'Open many' }).click()
+    await expect(termOf(entryOf(page, 'many'), 'Held by')).toHaveText('30 versions of 3 flows, 12 with another copy')
+    await entryOf(page, 'many').getByRole('link', { name: 'Open many' }).click()
     const list = page.getByRole('region', { name: 'Versions that hold it' }).getByRole('listitem')
     await expect(list).toHaveCount(30)
     await expect(list.first().getByRole('link')).toHaveText('First, version 10')
@@ -650,7 +633,7 @@ test.describe('what the demo does not hold', () => {
 
   test('an answer with no directories has no note under the list', async ({ page }) => {
     await page.route('**/plexus/api/skills', (route) => route.fulfill({ json: { skills: [listed({ name: 'only-here', origin: 'database', path: null })], paths: [] } }))
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
 
     await expect(page.getByRole('heading', { name: 'only-here', level: 2 })).toBeVisible()
     await expect(page.getByText(NOTE_START)).toHaveCount(0)
@@ -665,8 +648,6 @@ test.describe("the agent's form of a version that holds skills", () => {
   const KEPT = 'Brings no tool. Version 2 holds its copy, and a save keeps it.'
   const DROPPED = 'Brings no tool. Version 2 holds its copy; a save that leaves it unticked drops it.'
 
-  const panelOf = (page: Page) => page.getByRole('complementary')
-  const skillsOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Skills', exact: true })
   /** An option of the Skills group: its box, and the lines under it. */
   const optionOf = (page: Page, name: string): Locator =>
     skillsOf(page).locator('> div').filter({ has: page.getByRole('checkbox', { name: new RegExp(`^${name}( \\(not in the library\\))?$`) }) })
@@ -674,11 +655,7 @@ test.describe("the agent's form of a version that holds skills", () => {
   /** Opens a version of `held-skills` and chooses the agent, from the list a narrow window opens or from the drawing. */
   async function opened(page: Page, number: number): Promise<void> {
     await page.goto(`/plexus/flows/held-skills/versions/${number}`)
-    const list = page.getByRole('button', { name: 'answer Agent' })
-    const card = page.locator('.vue-flow__node[data-id="answer"]')
-    await expect(list.or(card)).toBeVisible()
-    await ((await list.isVisible()) ? list : card).click()
-    await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+    await chooseShownAndRead(page)
   }
 
   test('a held copy that has changed in the library: what it brings, the version that took it, and the way to read the skill; unticked, its line', async ({ page }) => {
@@ -774,7 +751,7 @@ test.describe("the agent's form of a version that holds skills", () => {
     await expect(text).toHaveCSS('white-space', 'pre-line')
     const box = (await text.boundingBox())!
     expect(box.height).toBeLessThanOrEqual(3 * 18 + 1)
-    await expect(optionOf(page, 'office-hours').getByRole('link', { name: 'Read the skill' })).toHaveAttribute('href', '/plexus/skills/office-hours')
+    await expect(optionOf(page, 'office-hours').getByRole('link', { name: 'Read the skill' })).toHaveAttribute('href', OFFICE_HOURS)
     // The name stays the label's own text: no link stands inside the label.
     await expect(optionOf(page, 'office-hours').locator('label a')).toHaveCount(0)
 
@@ -839,10 +816,7 @@ test.describe("the agent's form of a version that holds skills", () => {
     })
     // Not waiting for the page's load, which waits for the fonts.
     await page.goto('/plexus/flows/held-skills/versions/2', { waitUntil: 'domcontentloaded' })
-    const list = page.getByRole('button', { name: 'answer Agent' })
-    const card = page.locator('.vue-flow__node[data-id="answer"]')
-    await expect(list.or(card)).toBeVisible()
-    await ((await list.isVisible()) ? list : card).click()
+    await chooseShown(page)
     const text = optionOf(page, 'office-hours').getByText(description, { exact: true })
     await expect(text).toBeVisible()
     expect(await page.evaluate(() => document.fonts.check('13px "Instrument Sans Variable"'))).toBe(false)
@@ -879,21 +853,21 @@ test.describe("the agent's form of a version that holds skills", () => {
 
   /** What the read-only panel says under the agent's stored `skills`: one item a skill the version holds. */
   const storedOf = (page: Page) => panelOf(page).getByRole('list', { name: 'The skills this version holds', exact: true })
-  const itemOf = (page: Page, name: string) => storedOf(page).getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+  const storedItemOf = (page: Page, name: string) => storedOf(page).getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
 
   test("one who may only view reads, under the agent's skills as stored, what each held copy brings and how it stands to the library", async ({ page }) => {
     await page.setExtraHTTPHeaders(VIEWER)
     await opened(page, 1)
     await expect(panelOf(page).getByRole('checkbox')).toHaveCount(0)
-    const draft = itemOf(page, 'draft-message')
+    const draft = storedItemOf(page, 'draft-message')
     await expect(draft.getByText('Brings send_message.', { exact: true })).toBeVisible()
     const changed = draft.locator('p').filter({ hasText: 'It has changed in the library since version 1 took it.' })
     await expect(changed).toHaveText('It has changed in the library since version 1 took it. Read the skill')
-    await expect(changed.getByRole('link', { name: 'Read the skill' })).toHaveAttribute('href', '/plexus/skills/draft-message')
+    await expect(changed.getByRole('link', { name: 'Read the skill' })).toHaveAttribute('href', DRAFT_MESSAGE)
 
     await opened(page, 2)
     await expect(storedOf(page).getByRole('listitem')).toHaveCount(2)
-    await expect(itemOf(page, 'draft-message').locator('p')).toHaveText(['Brings send_message.'])
+    await expect(storedItemOf(page, 'draft-message').locator('p')).toHaveText(['Brings send_message.'])
     const old = storedOf(page).getByRole('listitem').filter({ hasText: 'old-pricing' })
     await expect(old.getByText('(not in the library)', { exact: true })).toBeVisible()
     await expect(old.locator('p')).toHaveText(['Brings no tool. Version 2 holds its copy.'])
@@ -921,28 +895,25 @@ test.describe("the agent's form of a version that holds skills", () => {
 
     await expect(panelOf(page).getByRole('checkbox')).toHaveCount(0)
     await expect(storedOf(page).getByRole('listitem')).toHaveCount(2)
-    await expect(itemOf(page, 'draft-message').locator('p')).toHaveText(['Brings send_message.'])
+    await expect(storedItemOf(page, 'draft-message').locator('p')).toHaveText(['Brings send_message.'])
     await expect(storedOf(page).getByText('never-held')).toHaveCount(0)
     await expect(storedOf(page).getByRole('listitem').filter({ hasText: 'old-pricing' }).locator('p')).toHaveText(['Brings no tool. Version 2 holds its copy.'])
   })
 })
 
-/** A card of the Versions page, by its version's number. */
-const cardOf = (page: Page, number: number) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${number}`, level: 2, exact: true }) })
-
 test.describe("a version's card", () => {
   test('says the skills it holds, then how a copy stands to the library, in the warning ink', async ({ page }) => {
     await page.goto('/plexus/flows/held-skills/versions')
-    const holds = cardOf(page, 1).getByText('Holds 1 skill: draft-message.', { exact: true })
+    const holds = versionCardOf(page, 1).getByText('Holds 1 skill: draft-message.', { exact: true })
     await expect(holds).toBeVisible()
-    const changed = cardOf(page, 1).getByText('draft-message has changed in the library since.', { exact: true })
+    const changed = versionCardOf(page, 1).getByText('draft-message has changed in the library since.', { exact: true })
     await expect(changed).toBeVisible()
-    await expect(cardOf(page, 1).getByText(/no longer in the library/)).toHaveCount(0)
+    await expect(versionCardOf(page, 1).getByText(/no longer in the library/)).toHaveCount(0)
 
-    await expect(cardOf(page, 2).getByText('Holds 2 skills: draft-message and old-pricing.', { exact: true })).toBeVisible()
-    const missing = cardOf(page, 2).getByText('old-pricing is no longer in the library.', { exact: true })
+    await expect(versionCardOf(page, 2).getByText('Holds 2 skills: draft-message and old-pricing.', { exact: true })).toBeVisible()
+    const missing = versionCardOf(page, 2).getByText('old-pricing is no longer in the library.', { exact: true })
     await expect(missing).toBeVisible()
-    await expect(cardOf(page, 2).getByText(/has changed in the library since/)).toHaveCount(0)
+    await expect(versionCardOf(page, 2).getByText(/has changed in the library since/)).toHaveCount(0)
 
     const ink = await changed.evaluate((element) => getComputedStyle(element).color)
     expect(await missing.evaluate((element) => getComputedStyle(element).color)).toBe(ink)
@@ -950,7 +921,7 @@ test.describe("a version's card", () => {
 
     // A version that holds none says nothing of skills.
     await page.goto('/plexus/flows/decide/versions')
-    await expect(cardOf(page, 1)).toBeVisible()
+    await expect(versionCardOf(page, 1)).toBeVisible()
     await expect(page.getByText(/^Holds \d/)).toHaveCount(0)
   })
 
@@ -986,20 +957,17 @@ test.describe("a version's card", () => {
     const SAID = 'old-pricing cannot be used from the library now.'
 
     await page.goto('/plexus/flows/held-skills/versions')
-    await expect(cardOf(page, 2).getByText(SAID, { exact: true })).toBeVisible()
-    await expect(cardOf(page, 2).getByText(/no longer in the library/)).toHaveCount(0)
+    await expect(versionCardOf(page, 2).getByText(SAID, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 2).getByText(/no longer in the library/)).toHaveCount(0)
 
     await page.goto('/plexus/flows/held-skills/versions/2')
     await expect(page.getByText(/^Version 1 is active\./)).toHaveText(`Version 1 is active. Holds 2 skills: draft-message and old-pricing. ${SAID}`)
 
     const panel = page.getByRole('complementary')
-    const choose = async (): Promise<void> => {
-      const list = page.getByRole('button', { name: 'answer Agent' })
-      const card = page.locator('.vue-flow__node[data-id="answer"]')
-      await expect(list.or(card)).toBeVisible()
-      await ((await list.isVisible()) ? list : card).click()
+    const chooseAnswer = async (): Promise<void> => {
+      await chooseShown(page)
     }
-    await choose()
+    await chooseAnswer()
     const old = panel.getByRole('group', { name: 'Skills', exact: true }).getByRole('checkbox', { name: 'old-pricing (cannot be used from the library)', exact: true })
     await expect(old).toBeChecked()
     await expect(old).toHaveAccessibleDescription('Brings no tool. Version 2 holds its copy, and a save keeps it.')
@@ -1008,7 +976,7 @@ test.describe("a version's card", () => {
 
     await page.setExtraHTTPHeaders(VIEWER)
     await page.goto('/plexus/flows/held-skills/versions/2')
-    await choose()
+    await chooseAnswer()
     const item = panel.getByRole('list', { name: 'The skills this version holds', exact: true }).getByRole('listitem').filter({ hasText: 'old-pricing' })
     await expect(item.getByText('(cannot be used from the library)', { exact: true })).toBeVisible()
     await expect(item.locator('p')).toHaveText(['Brings no tool. Version 2 holds its copy.'])
@@ -1016,11 +984,11 @@ test.describe("a version's card", () => {
 
   test('"What changed" names each skill whose copy differs, after the documents\' part, and shows a changed text as a changed prompt is', async ({ page }) => {
     const panelOf = () => page.getByRole('region', { name: 'What changed' })
-    const said = (text: string) => panelOf().getByText(text, { exact: true }).and(page.locator(':not([role="status"])'))
+    const panelLineOf = (text: string) => panelOf().getByText(text, { exact: true }).and(page.locator(':not([role="status"])'))
 
     // Version 1 holds another copy of draft-message than the library's; version 2 the library's, and old-pricing, which 1 lacks.
     await page.goto('/plexus/flows/held-skills/versions?from=1&to=2')
-    await expect(said('One node changed and 2 skills changed.')).toBeVisible()
+    await expect(panelLineOf('One node changed and 2 skills changed.')).toBeVisible()
     await expect(panelOf().getByRole('heading', { name: 'Skills', level: 3, exact: true })).toBeVisible()
     const lines = panelOf().getByRole('list', { name: 'Skills' }).getByRole('listitem').locator('> p')
     await expect(lines).toHaveText(['draft-message: its text changed', 'old-pricing: added'])
@@ -1076,7 +1044,7 @@ test.describe("a version's card", () => {
 
   test('axe finds nothing on Versions, and at 375 px it scrolls nothing sideways', async ({ page }) => {
     await page.goto('/plexus/flows/held-skills/versions')
-    await expect(cardOf(page, 2).getByText('Holds 2 skills: draft-message and old-pricing.', { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 2).getByText('Holds 2 skills: draft-message and old-pricing.', { exact: true })).toBeVisible()
     await scan(page)
     await page.setViewportSize({ width: 375, height: 812 })
     expect(await sideways(page)).toBeLessThanOrEqual(0)

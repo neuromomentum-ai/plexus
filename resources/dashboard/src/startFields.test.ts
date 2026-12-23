@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
 import { eventFields, formOfTakes, keptFields, recordFields, startForm, startOf, withSource } from './startFields'
 import type { InputTakes, TypedName } from './types'
+import { ORDER } from './components/fields/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -10,13 +11,6 @@ vi.mock('./api', async (original) => ({ ...(await original<typeof import('./api'
 afterEach(() => {
   get.mockReset()
 })
-
-/** An order: an id that is a whole number, a status that is a text, a total whose type is not named. */
-const ORDER: TypedName[] = [
-  { name: 'id', type: 'integer', list: false },
-  { name: 'status', type: 'string', list: false },
-  { name: 'total', type: 'any', list: false },
-]
 
 const field = (name: string, more: Record<string, unknown> = {}) => ({ name, type: 'string', list: false, required: false, values: [], fields: [], ...more })
 

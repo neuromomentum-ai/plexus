@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { secondaryButton36Class } from '../style'
+import { focusDrawn } from '../navigation'
+import { secondaryButton36Class, helpClass, wrapClass } from '../style'
 import { borderedOffClass, primaryOnClass } from './fields/style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { post } from '../api'
 import { boxed, FILE_REFUSALS, type FileRefusal, readFile, refusalsOfFiles, storedBytes } from '../knowledge/files'
 import { addFailure, addOutcome, brokenFile, named, UPLOAD, uploadWords, useSay, WRITE } from '../knowledge/write'
 import { size } from '../format'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
 import { keyMaker, newest } from '../plain'
 
 /**
@@ -28,7 +30,7 @@ interface Entry {
 const ids = useId()
 const modal = useModal()
 // The contents exist only while the dialog is open, so each opening starts empty.
-const { dialog, shown, busy, dismiss } = modal
+const { busy, dismiss } = modal
 const picker = ref<HTMLInputElement | null>(null)
 const chooseButton = ref<HTMLButtonElement | null>(null)
 const list = ref<HTMLElement | null>(null)
@@ -147,8 +149,7 @@ async function submit(): Promise<void> {
     fromServer.value = halves
     failure.value = null
     announce()
-    await nextTick()
-    alertBox.value?.focus()
+    await focusDrawn(alertBox)
 
     return
   }
@@ -186,33 +187,29 @@ async function submit(): Promise<void> {
   fromServer.value = said
   failure.value = outcome.alert
   announce()
-  await nextTick()
-  alertBox.value?.focus()
+  await focusDrawn(alertBox)
 }
 
 defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="upload-files"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="`${ids}-lead`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    :described-by="`${ids}-lead`"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
+    <form class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ UPLOAD.heading(base.name) }}</h2>
-      <p :id="`${ids}-lead`" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ UPLOAD.lead }}</p>
+      <p :id="`${ids}-lead`" :class="helpClass">{{ UPLOAD.lead }}</p>
       <!-- Kept out of sight: "Choose files" presses it, so the page's own button is the one that is seen and named. -->
       <input ref="picker" type="file" hidden multiple accept=".txt,.md,text/plain,text/markdown" :aria-label="UPLOAD.choose" @change="chosen" />
 
       <ul v-if="files.length > 0" ref="list" role="list" class="m-0 flex list-none flex-col rounded-lg border border-solid border-line p-0">
         <li v-for="(file, at) in files" :key="file.key" class="flex min-w-0 flex-col gap-0.5 border-t border-line px-3 py-2.5 first:border-t-0">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span class="min-w-0 flex-[1_1_160px] font-mono text-[13px] [overflow-wrap:anywhere]">{{ file.name }}</span>
+            <span class="flex-[1_1_160px] font-mono text-[13px]" :class="wrapClass">{{ file.name }}</span>
             <span class="flex-none text-muted">{{ size(file.text === null ? file.size : storedBytes(file.text)) }}</span>
             <button
               type="button"
@@ -224,13 +221,13 @@ defineExpose({ open })
               {{ UPLOAD.takeOut }}
             </button>
           </div>
-          <span v-if="reasons[at] !== null" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ reasons[at] }}</span>
+          <span v-if="reasons[at] !== null" class="text-[13px] text-fail-ink" :class="wrapClass">{{ reasons[at] }}</span>
         </li>
       </ul>
 
       <p role="status" class="sr-only">{{ listedLine }}</p>
 
-      <div v-if="alert !== null" :id="`${ids}-alert`" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 rounded-lg border border-solid border-fail-line bg-fail-tint px-3 py-2.5 text-fail-ink [overflow-wrap:anywhere]">
+      <div v-if="alert !== null" :id="`${ids}-alert`" ref="alertBox" role="alert" tabindex="-1" class="rounded-lg border border-solid border-fail-line bg-fail-tint px-3 py-2.5 text-fail-ink" :class="wrapClass">
         {{ alert }}
       </div>
 
@@ -264,5 +261,5 @@ defineExpose({ open })
         </button>
       </div>
     </form>
-  </dialog>
+  </ModalDialog>
 </template>

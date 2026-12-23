@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { computed, nextTick, ref } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { Field, Registry, ToolArgument, TypedName } from '../../types'
+import NamedTextsRead from './NamedTextsRead.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, errorClass, labelClass, noteClass, wideButtonClass } from './style'
+import { borderOf, controlClass, labelClass, noteClass, wideButtonClass } from './style'
 import { typeName } from './inputFields'
 import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
-import ValueTextRead from './ValueTextRead.vue'
 import { focusAfter } from '../../navigation'
 import { useStored } from './stored'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A tool node's arguments: a text with values for each argument the chosen tool names, in its order. Where the tool
@@ -113,12 +113,7 @@ const help = computed(() =>
 <template>
   <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => problem.startsWith(`${field.key} `))" @restart="restart" />
 
-  <dl v-else-if="readOnly" :aria-label="field.label" class="m-0 flex flex-col gap-2 text-[13px] leading-[18px]">
-    <div v-for="row in read" :key="row.name" class="flex min-w-0 flex-col gap-0.5">
-      <dt class="font-mono font-medium [overflow-wrap:anywhere]">{{ row.name }}</dt>
-      <dd class="m-0 min-w-0"><ValueTextRead v-if="node !== null" :text="row.text" :node="node" /></dd>
-    </div>
-  </dl>
+  <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 
   <div v-else :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-3">
     <div class="flex min-w-0 flex-col gap-1">
@@ -214,10 +209,7 @@ const help = computed(() =>
           />
           <button type="button" :class="wideButtonClass" @click="add">Add an argument</button>
         </div>
-        <p v-if="nameless" :id="`${id}-nameless`" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">Type the name of the argument first.</span>
-        </p>
+        <ErrorLine v-if="nameless" :id="`${id}-nameless`" role="alert">Type the name of the argument first.</ErrorLine>
       </div>
     </template>
   </div>

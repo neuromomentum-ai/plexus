@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { lineIconClass, secondaryButtonClass } from '../style'
+import { focusDrawn } from '../navigation'
+import { formLabelClass, helpClass, tallNameInputClass, wrapClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { put } from '../api'
-import { borderOf, errorClass } from './fields/style'
-import { brokenFields, nameRefusal, RENAME, renameBody, renameFailure, renameOutcome, WRITE } from '../knowledge/write'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { borderOf } from './fields/style'
+import { brokenFields, RENAME, renameBody, renameFailure, renameOutcome, WRITE } from '../knowledge/write'
+import { nameRefusal } from '../writing'
+import { useModal } from './modal'
+import DialogAlert from './DialogAlert.vue'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import DialogForm from './DialogForm.vue'
 import { ariaInvalid } from './fields/ids'
+import FieldFaults from './FieldFaults.vue'
 
 /**
  * The dialog that renames a base of the library whose stored name breaks the rule. `open()` takes the row. The page
@@ -17,9 +24,9 @@ const emit = defineEmits<{ renamed: [old: string, now: string]; reread: [] }>()
 const ids = useId()
 const modal = useModal()
 // The contents exist only while the dialog is open, so each opening starts without a refusal.
-const { dialog, shown, busy, dismiss } = modal
+const { busy, dismiss } = modal
 const nameInput = ref<HTMLInputElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const alertBox = ref<InstanceType<typeof DialogAlert> | null>(null)
 const alert = ref<string | null>(null)
 const reread = ref(false)
 const problems = ref<string[]>([])
@@ -39,10 +46,7 @@ async function open(what: { id: number; name: string; stamp: number | null }): P
 
 /** After a refusal that only reading mends: the dialog closes, giving the focus back, and the page reads the library again. */
 function readAgain(): void {
-  if (!busy.value) {
-    emit('reread')
-    modal.dismiss()
-  }
+  modal.readAgain(() => emit('reread'))
 }
 
 async function submit(): Promise<void> {
@@ -57,8 +61,7 @@ async function submit(): Promise<void> {
 
   if (refused.length > 0) {
     problems.value = refused
-    await nextTick()
-    nameInput.value?.focus()
+    await focusDrawn(nameInput)
 
     return
   }
@@ -98,21 +101,17 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="rename-knowledge"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="`${ids}-lead`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    :described-by="`${ids}-lead`"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ RENAME.heading(row.name) }}</h2>
-      <p :id="`${ids}-lead`" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ RENAME.lead }}</p>
+    <DialogForm :ids="ids" :heading="RENAME.heading(row.name)" wrap @submit="submit">
+      <p :id="`${ids}-lead`" class="m-0" :class="wrapClass">{{ RENAME.lead }}</p>
 
       <div class="flex min-w-0 flex-col gap-1.5">
-        <label :for="`${ids}-name`" class="font-semibold">{{ RENAME.nameLabel }}</label>
+        <label :for="`${ids}-name`" :class="formLabelClass">{{ RENAME.nameLabel }}</label>
         <input
           :id="`${ids}-name`"
           ref="nameInput"
@@ -124,34 +123,21 @@ defineExpose({ open })
           autocapitalize="off"
           :aria-describedby="described"
           :aria-invalid="ariaInvalid(problems)"
-          :class="['box-border h-10 w-full min-w-0 rounded-lg border border-solid bg-surface px-3 font-mono text-[13px] text-ink', borderOf(problems.length > 0)]"
+          :class="[tallNameInputClass, borderOf(problems.length > 0)]"
           @input="problems = []"
         />
-        <p :id="`${ids}-help`" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ RENAME.nameHelp }}</p>
-        <div v-if="problems.length > 0" :id="`${ids}-error`" class="flex flex-col gap-1">
-          <p v-for="(line, at) in problems" :key="at" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-          </p>
-        </div>
+        <p :id="`${ids}-help`" :class="helpClass">{{ RENAME.nameHelp }}</p>
+        <FieldFaults :id="`${ids}-error`" :lines="problems" />
       </div>
 
-      <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ alert }}</div>
+      <DialogAlert v-if="alert !== null" ref="alertBox">{{ alert }}</DialogAlert>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          {{ WRITE.cancel }}
-        </button>
+      <DialogFoot :cancel="WRITE.cancel" :disabled="busy" @cancel="dismiss">
         <button v-if="reread" type="button" class="primary-action h-8 px-3 font-semibold" @click="readAgain">{{ WRITE.readAgain }}</button>
         <button v-else type="submit" :aria-disabled="busy ? 'true' : undefined" class="primary-action h-8 px-3 font-semibold">
           {{ busy ? RENAME.busy : RENAME.button }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

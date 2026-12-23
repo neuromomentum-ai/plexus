@@ -1,31 +1,23 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, shallowReactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, shallowReactive } from 'vue'
 import newsFile from '../../../../../tests/fixtures/forms/news-answer.json?raw'
 import { faults, listed, newField, type AnswerField } from './answer'
 import AnswerRow, { rowsOf, type Row } from './AnswerRow.vue'
+import { button, buttons, labelled, press, type, mountsApps } from '../../testing'
 
 const news = JSON.parse(newsFile) as { schema: unknown }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 const fieldOf = (made: Partial<AnswerField>): AnswerField => ({ ...newField(), ...made })
 const rowOf = (made: Partial<AnswerField>): Row => rowsOf([fieldOf(made)])[0]!
 
 /** A row as a level of the answer holds it: what it sends becomes the field it is given, its faults read again from it. */
 async function shown(field: Row, level = 1, more: { first?: boolean; last?: boolean; disabled?: boolean } = {}): Promise<{ root: HTMLElement; sent: Row[]; moves: number[]; removed: number }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = shallowReactive({ field })
   const sent: Row[] = []
   const moves: number[] = []
-  const result = { root, sent, moves, removed: 0 }
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(AnswerRow, {
         field: held.field,
@@ -44,31 +36,14 @@ async function shown(field: Row, level = 1, more: { first?: boolean; last?: bool
         onRemove: () => (result.removed += 1),
       }),
   })
-  app.mount(root)
+  const result = { root, sent, moves, removed: 0 }
   await nextTick()
 
   return result
 }
 
-const buttons = (root: ParentNode, name: string): HTMLButtonElement[] =>
-  [...root.querySelectorAll('button')].filter((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)
-const button = (root: ParentNode, name: string): HTMLButtonElement => buttons(root, name)[0]!
-const labelled = <T extends HTMLElement = HTMLInputElement>(root: HTMLElement, label: string): T[] =>
-  [...root.querySelectorAll('label')].filter((one) => one.textContent?.trim() === label).map((one) => root.querySelector<T>(`[id="${one.htmlFor}"]`)!)
 const legends = (root: HTMLElement): string[] => [...root.querySelectorAll('legend')].map((one) => one.textContent!.trim())
 const optionsOf = (select: HTMLSelectElement): string[] => [...select.options].map((one) => one.textContent!.trim())
-
-async function type(box: HTMLInputElement | HTMLTextAreaElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
-
-async function press(root: ParentNode, name: string): Promise<void> {
-  button(root, name).click()
-  await nextTick()
-  await nextTick()
-}
 
 describe('AnswerRow', () => {
   // Fails without: a text's row drawing its name, type, Required, What it is, One of as rows with its note, and its buttons.
@@ -151,8 +126,7 @@ describe('AnswerRow', () => {
     const offered = optionsOf(labelled<HTMLSelectElement>(second.root, 'Type')[0]!)
 
     expect(offered).toEqual(['Text', 'Number', 'Whole number', 'Yes or no', 'List of texts', 'List of numbers', 'List of whole numbers', 'List of yes or no', 'Group of fields (fields of its own)', "List of groups (items that each hold the group's fields)"])
-    app!.unmount()
-    app = null
+    unmount()
 
     const third = await shown(rowOf({ name: 'x' }), 3)
 

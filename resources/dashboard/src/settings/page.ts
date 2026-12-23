@@ -1,7 +1,8 @@
 import { sdkRule } from '../components/fields/model'
 import type { CatalogEntry, ModelPrices, PlexusSettingChange, ProviderStatus, SettingKey, SettingShown, Wiring } from '../types'
-import { isObject } from '../plain'
-import { messageOf } from '../api'
+import { isObject, sentencesByKey } from '../plain'
+import { endedWords, failureOf, messageOf } from '../api'
+import { MONTHS } from '../format'
 
 /** What the Settings page and its changes say. */
 export const SETTINGS = {
@@ -63,7 +64,7 @@ export const SETTINGS = {
   unmigrated: "Run php artisan migrate: the settings' tables are missing.",
   problems: 'The settings have problems.',
   notAllowed: 'You may not change the settings.',
-  sessionEnded: 'Your session has ended: reload the page to save the settings.',
+  sessionEnded: endedWords('save the settings'),
   noSuchModel: 'There is no such model in the catalog.',
   failed: 'The settings could not be saved.',
   rereadFailed: 'The settings could not be read again: try once more, or reload the page.',
@@ -126,7 +127,6 @@ export const LABELS: Record<SettingKey, string> = {
 }
 
 export const CEILING: SettingKey = 'evaluations.monthly_limit_usd'
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** The day of an instant in UTC, as "6 Dec"; empty when it cannot be read. */
 function dayMonth(iso: string | null): string {
@@ -246,23 +246,7 @@ export function highestText(model: Pick<CatalogEntry, 'temperature'>): string {
 
 /** A refusal's sentences by the field the server names, its dotted keys as they are. */
 export function problemsOf(body: unknown): Record<string, string[]> {
-  const problems = isObject(body) ? body.problems : null
-
-  if (!isObject(problems)) {
-    return {}
-  }
-
-  const fields: Record<string, string[]> = {}
-
-  for (const [key, lines] of Object.entries(problems)) {
-    const said = Array.isArray(lines) ? lines.filter((line): line is string => typeof line === 'string' && line !== '') : []
-
-    if (said.length > 0) {
-      fields[key] = said
-    }
-  }
-
-  return fields
+  return sentencesByKey(isObject(body) ? body.problems : null)
 }
 
 export interface Outcome {
@@ -297,6 +281,17 @@ export function outcomeOf(status: number, body: unknown): Outcome {
       return refused(message ?? SETTINGS.noSuchModel)
     default:
       return refused(SETTINGS.failed)
+  }
+}
+
+/** What a save came to, from the call that made it: saved when it resolves, else the outcome of what it was refused with. */
+export async function outcomeOfCall(call: Promise<unknown>): Promise<Outcome> {
+  try {
+    await call
+    return outcomeOf(200, null)
+  } catch (error) {
+    const fault = failureOf(error)
+    return outcomeOf(fault.status, fault.body)
   }
 }
 

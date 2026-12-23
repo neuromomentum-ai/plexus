@@ -1,5 +1,37 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import {
+  activeIs,
+  anyMenu,
+  barButton,
+  bareGround,
+  barOf,
+  cardOf,
+  cards,
+  checkAnswered,
+  chooseThree,
+  chosenOptions,
+  clickCard,
+  CLIP_KEY,
+  dotsOf,
+  drawnAndKnown,
+  idField,
+  itemOf,
+  itemsOf,
+  listboxOf,
+  menuOf,
+  problemsOf,
+  redoOf,
+  rightClick,
+  rowOf,
+  saidOf,
+  scanNames,
+  severalOf,
+  toListButton,
+  undoOf,
+} from './canvas'
+import { layoutsOf, PATH } from './editable'
+import { ARRANGER, VIEWER } from './demo'
+import { panelOf, scan, settled, sideways, still } from './page'
 
 // Copy and Paste on the canvas editor: Ctrl+C, the edit bar, a node's menu, the list's ⋯ and the panel for several
 // copy; Ctrl+V, the edit bar, a node's menu, the list's ⋯ and the canvas's menu paste into the version copied from. Against
@@ -8,140 +40,24 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 // `sessionStorage` under `plexus:clipboard` and is never sent.
 //
 // Nothing here stores anything: no version is saved, and every `PUT …/layout` is fulfilled with a made answer and its body
-// kept (`layoutsOf`, copied from canvas-several.spec.ts), opened first in every test.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
-const PATH = '/plexus/flows/editable/versions/1'
+// kept (`layoutsOf` of editable.ts), which a test sets up before it opens the page.
 /** The demo's flow `sketch`: version 1 holds start and reply; version 2 start, check, shout and reply. */
 const SKETCH_2 = '/plexus/flows/sketch/versions/2'
 /** The demo's flow `shapable`, whose agent `answer` names no knowledge base, and whose version holds none. */
 const SHAPABLE = '/plexus/flows/shapable/versions/1'
-const CLIP_KEY = 'plexus:clipboard'
-
 test.use({ viewport: { width: 1920, height: 1080 } })
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const graphOf = (page: Page) => page.getByRole('region', { name: 'The graph' })
-const saidOf = (page: Page) => graphOf(page).getByRole('status', { name: 'Edits', exact: true })
-const stateOf = (page: Page) => graphOf(page).getByRole('status', { name: "The graph's state", exact: true })
-const barOf = (page: Page) => page.getByRole('toolbar', { name: 'Edit the drawing' })
-const barButton = (page: Page, name: string) => barOf(page).getByRole('button', { name, exact: true })
-const panelOf = (page: Page) => page.getByRole('complementary')
-const severalOf = (page: Page) => page.getByRole('complementary', { name: 'Chosen nodes', exact: true })
-const idField = (page: Page) => panelOf(page).getByLabel('Id', { exact: true })
-const cards = (page: Page) => page.locator('.vue-flow__node[role="option"]')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
-const listboxOf = (page: Page) => page.getByRole('listbox', { name: 'The drawing' })
-const menuOf = (page: Page, name: string) => page.getByRole('menu', { name, exact: true })
-const anyMenu = (page: Page) => page.getByRole('menu')
-const itemOf = (page: Page, menu: string, words: string) => menuOf(page, menu).getByRole('menuitem', { name: words, exact: true })
-const itemsOf = (page: Page, name: string) =>
-  menuOf(page, name)
-    .locator('[role="menuitem"], [role="separator"]')
-    .evaluateAll((all) => all.map((one) => (one.getAttribute('role') === 'separator' ? '—' : (one.querySelector('[data-words]')?.textContent ?? '').trim())))
-const dotsOf = (page: Page, id: string) => page.getByRole('button', { name: `Actions for ${id}`, exact: true })
-
-type Positions = Record<string, { x: number; y: number }>
-
-/** Every layout the page asks to save, answered at once by a made `200`, and what was sent (copied from canvas-several.spec.ts). */
-async function layoutsOf(page: Page): Promise<Positions[]> {
-  const sent: Positions[] = []
-
-  await page.route('**/plexus/api/versions/*/layout', async (route) => {
-    if (route.request().method() !== 'PUT') {
-      await route.continue()
-
-      return
-    }
-
-    const { positions } = route.request().postDataJSON() as { positions: Positions }
-    sent.push(positions)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ positions }) })
-  })
-
-  return sent
-}
-
-/** What was sent, once it has stopped changing: two readings, a moment apart, that agree (copied from canvas-several.spec.ts). */
-async function settled<T>(sent: T[]): Promise<T[]> {
-  let before = -1
-  await expect
-    .poll(
-      async () => {
-        const same = sent.length === before
-        before = sent.length
-
-        return same
-      },
-      { intervals: [300] },
-    )
-    .toBe(true)
-
-  return sent
-}
-
 /**
- * The page opened, and it knows who reads it (copied from canvas-several.spec.ts). Until the registry has come one who may
- * edit is read as one who may only arrange, so this waits until the list of node types holds its types: attached, since it
- * is folded under a button below 1024 px. One who may not edit has no list, and waits for nothing.
+ * The page opened, once it knows who reads it: until the registry has come, one who may edit is read as one who may
+ * only arrange, so this waits for the list of node types to hold its types (attached: below 1024 px it is folded).
  */
 async function opened(page: Page, path = PATH): Promise<void> {
   await page.goto(path)
-  await ready(page)
-}
-
-/** What opened() waits for, also after the page has gone to another version by the picker or been read again. */
-async function ready(page: Page): Promise<void> {
-  await expect(cards(page).first().or(page.getByRole('button', { name: /^start /, exact: false }))).toBeVisible()
-  await expect(saidOf(page)).toBeVisible()
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
-}
-
-/** The check has answered (copied from canvas-several.spec.ts): its line says something, and not "Checking…". */
-async function checkAnswered(page: Page): Promise<void> {
-  await expect(stateOf(page)).toHaveText(/\S/)
-  await expect(stateOf(page)).not.toHaveText(/Checking/)
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** Axe's check that each name starts with the words its control shows (WCAG 2.5.3), run on its own (copied from canvas-several.spec.ts). */
-async function scanNames(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withRules(['label-content-name-mismatch']).analyze()
-
-  expect(found.violations.map((violation) => violation.nodes.map((node) => node.target.join(' ')).join(', '))).toEqual([])
-  expect(found.passes.map((pass) => pass.id), 'the check ran on a control named by aria-label').toContain('label-content-name-mismatch')
-}
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-/** A click on the card's id text, with the modifiers given. */
-async function clickCard(page: Page, id: string, modifiers: ('Shift' | 'Control')[] = []): Promise<void> {
-  await cardOf(page, id).getByText(id, { exact: true }).click({ modifiers })
-}
-
-async function rightClick(page: Page, id: string): Promise<void> {
-  await cardOf(page, id).getByText(id, { exact: true }).click({ button: 'right' })
-}
-
-/** Chooses route, declined and answered by a click and two Shift-clicks (copied from canvas-several.spec.ts). */
-async function chooseThree(page: Page): Promise<void> {
-  await clickCard(page, 'route')
-  await clickCard(page, 'declined', ['Shift'])
-  await clickCard(page, 'answered', ['Shift'])
-  await expect(saidOf(page)).toHaveText('3 nodes chosen')
+  await drawnAndKnown(page)
 }
 
 /** The ids of the nodes the tab's clipboard holds, in its order; null for nothing stored. */
@@ -192,65 +108,9 @@ async function watchPasteKey(page: Page): Promise<() => Promise<boolean | null>>
   return () => page.evaluate(() => (window as unknown as { vPrevented: boolean | null }).vPrevented)
 }
 
-const undoOf = (page: Page) => barButton(page, 'Undo')
-const redoOf = (page: Page) => barButton(page, 'Redo')
 const pasteOf = (page: Page) => barButton(page, 'Paste')
-const toListOf = (page: Page) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Show as a list' })
-/** The list's row of a node: by its `data-row`, since the panel for several has a line button of the same name. */
-const rowOf = (page: Page, id: string) => page.locator(`button[data-row="${id}"]`)
 /** The lines under a row of the list: where each port of the node leads. */
 const linesOf = (page: Page, id: string) => page.locator('li', { has: rowOf(page, id) }).locator('ul li')
-/** The ids of the cards chosen, sorted (copied from canvas-several.spec.ts). */
-const chosenOptions = (page: Page) => listboxOf(page).locator('[aria-selected="true"]').evaluateAll((all) => all.map((one) => one.getAttribute('data-id')!).sort())
-
-/** The listbox names the card as its active option (copied from canvas-several.spec.ts). */
-async function activeIs(page: Page, id: string): Promise<void> {
-  const want = await cardOf(page, id).getAttribute('id')
-
-  expect(want, `the card ${id} has an id`).toBeTruthy()
-  await expect(listboxOf(page)).toHaveAttribute('aria-activedescendant', want!)
-}
-
-/** Waits until the element has stopped moving (copied from canvas-several.spec.ts). */
-async function still(element: Locator): Promise<void> {
-  let before = ''
-  await expect
-    .poll(
-      async () => {
-        const box = JSON.stringify(await element.boundingBox())
-        const same = box === before
-        before = box
-
-        return same
-      },
-      { intervals: [250] },
-    )
-    .toBe(true)
-}
-
-/** A point of bare ground in the window, away from every card, the toolbars and the small map (copied from canvas-several.spec.ts). */
-async function bareGround(page: Page): Promise<{ x: number; y: number }> {
-  const found = await page.evaluate(() => {
-    const frame = document.querySelector('.vue-flow')!.getBoundingClientRect()
-
-    for (let y = frame.top + 40; y < frame.bottom - 40; y += 20) {
-      for (let x = frame.left + 40; x < frame.right - 40; x += 20) {
-        const there = document.elementFromPoint(x, y)
-
-        if (there !== null && there.classList.contains('vue-flow__pane')) {
-          return { x, y }
-        }
-      }
-    }
-
-    return null
-  })
-
-  expect(found, 'a point of bare ground').not.toBeNull()
-
-  return found!
-}
-
 /** A point of the window in the drawing's own coordinates (those of the cards' places), by the drawing's transform now. */
 async function inDrawing(page: Page, point: { x: number; y: number }): Promise<{ x: number; y: number }> {
   return page.evaluate((at) => {
@@ -676,7 +536,7 @@ test.describe('Ctrl+V', () => {
     await expect(saidOf(page)).toHaveText('Redone: paste 2 nodes.')
     await expect(cards(page)).toHaveCount(7)
 
-    await toListOf(page).click()
+    await toListButton(page).click()
     await expect(rowOf(page, 'route-2')).toHaveAttribute('aria-pressed', 'true')
     await expect(rowOf(page, 'declined-2')).toHaveAttribute('aria-pressed', 'true')
     await expect(linesOf(page, 'route-2')).toHaveText(['declined leads to declined-2', 'else leads nowhere'])
@@ -827,7 +687,7 @@ test.describe('Ctrl+V', () => {
     await page.keyboard.press('Control+v')
     await expect(saidOf(page)).toHaveText('Pasted declined.')
     await expect(cards(page)).toHaveCount(5)
-    await toListOf(page).click()
+    await toListButton(page).click()
     await expect(rowOf(page, 'declined')).toBeVisible()
     await expect(page.locator('li li').filter({ hasText: /leads to declined$/ })).toHaveCount(0)
   })
@@ -1383,8 +1243,6 @@ test.describe('Paste in the menus', () => {
   })
 })
 
-const problemsOf = (page: Page) => page.getByRole('list', { name: 'Problems of the graph' })
-
 /** Chooses check and shout in sketch's version 2 and copies them by Ctrl+C. */
 async function copyCheckAndShout(page: Page): Promise<void> {
   await clickCard(page, 'check')
@@ -1448,7 +1306,7 @@ test.describe('another version, another flow, a reload', () => {
     await page.getByLabel('Version', { exact: true }).selectOption('1')
     await page.getByRole('button', { name: 'Open', exact: true }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sketch, version 1')
-    await ready(page)
+    await drawnAndKnown(page)
     await expect(cards(page)).toHaveCount(2)
     await clickCard(page, 'reply')
     await expect(saidOf(page)).toHaveText('reply chosen')
@@ -1500,7 +1358,7 @@ test.describe('another version, another flow, a reload', () => {
     await copyRouteAndDeclined(page)
 
     await page.reload()
-    await ready(page)
+    await drawnAndKnown(page)
     expect(await clipped(page)).toEqual(['route', 'declined'])
     await clickCard(page, 'answered')
     await expect(saidOf(page)).toHaveText('answered chosen')
@@ -1583,7 +1441,7 @@ test.describe('a storage that cannot be trusted', () => {
   async function storedThenReloaded(page: Page, text: string): Promise<void> {
     await page.evaluate(([key, value]) => window.sessionStorage.setItem(key, value), [CLIP_KEY, text] as const)
     await page.reload()
-    await ready(page)
+    await drawnAndKnown(page)
   }
 
   // A pin of the stored value read back, so that the tests below fail by their one fault alone. Fails without `stored(storage)`

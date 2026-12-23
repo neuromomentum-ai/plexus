@@ -2,6 +2,7 @@
 import type { EvaluationComparison } from '../types'
 import { EVALUATION_STATUS } from './names'
 import { count, figure } from '../format'
+import { given } from '../plain'
 
 /** Only an evaluation that ended as passed or failed is compared, or offered to compare with. */
 export function comparable(status: string): boolean {
@@ -83,8 +84,5 @@ export function history(evaluations: readonly { id: number; status: string }[], 
 
 /** The evaluation the address asks to compare with (`?with=`), as given: the last one, or null when there is none. */
 export function withOf(query: Record<string, unknown>): string | null {
-  const value = query.with
-  const last = Array.isArray(value) ? value[value.length - 1] : value
-
-  return typeof last === 'string' && last !== '' ? last : null
+  return given(query, 'with') || null
 }

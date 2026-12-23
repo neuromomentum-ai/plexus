@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import type { Field } from '../../types'
 import AlsoStored from './AlsoStored.vue'
-import { ANSWER, added, faults, listed, moved, reasonSentence, schemaOf, stored, without, type Answer, type StoredKey } from './answer'
+import { ANSWER, added, faults, listed, moved, reasonSentence, schemaOf, stored, withoutStored, type Answer, type StoredKey } from './answer'
 import AnswerRow, { newRow, rowsOf, withEdited, type Row } from './AnswerRow.vue'
 import PasteSchema from './PasteSchema.vue'
 import StoredOnly from './StoredOnly.vue'
 import { labelClass, noteClass, rowButtonClass } from './style'
-import { jsonRereads, type StoredEntry } from './values'
-import { removedAt } from '../../plain'
-import { focusAfter } from '../../navigation'
+import { useRereads } from './rereads'
+import type { StoredEntry } from './values'
+import { focusAfter, removeRow } from '../../navigation'
 import { invalidOnce } from './faults'
 
 /**
@@ -36,30 +36,19 @@ const reason = ref<string | null>('reason' in first ? first.reason : null)
 const rows = shallowRef<Row[]>('reason' in first ? [] : rowsOf(first.fields))
 const also = shallowRef<Record<string, unknown>>('reason' in first ? {} : first.also)
 
-/** What this field last sent, and the value it was last given: neither is read into the rows again. */
-let last: { value: unknown } | null = null
-let seen: { value: unknown } = { value: props.value }
-
 const said = computed(() => faults(rows.value))
 const report = invalidOnce((invalid) => emit('invalid', invalid))
 
 /** Another value than the one this field sent (an undone edit) is drawn again, as rows or as stored. */
-watch(
+const sent = useRereads(
   () => props.value,
   (now) => {
-    const reread = jsonRereads(now, last, seen)
+    const read = answerOf(now)
 
-    seen = { value: now }
-
-    if (reread) {
-      const read = answerOf(now)
-
-      last = null
-      reason.value = 'reason' in read ? read.reason : null
-      rows.value = 'reason' in read ? [] : rowsOf(read.fields)
-      also.value = 'reason' in read ? {} : read.also
-      report(faults(rows.value).size > 0)
-    }
+    reason.value = 'reason' in read ? read.reason : null
+    rows.value = 'reason' in read ? [] : rowsOf(read.fields)
+    also.value = 'reason' in read ? {} : read.also
+    report(faults(rows.value).size > 0)
   },
 )
 
@@ -77,7 +66,7 @@ function edit(next: Row[], kept: Record<string, unknown> = also.value): void {
   const value = schemaOf({ fields: next, also: also.value })
 
   report(false)
-  last = { value }
+  sent(value)
   emit('update', value)
 }
 
@@ -97,17 +86,16 @@ function move(index: number, by: -1 | 1): void {
 }
 
 function remove(index: number): void {
-  edit(removedAt(rows.value, index))
-  focusAfter(`${props.id}-add`)
+  removeRow(rows.value, index, edit, `${props.id}-add`)
 }
 
 /** The kept keys, read again from the rows drawn: their places hold only for these rows. */
 const keys = computed(() => stored({ fields: rows.value, also: also.value }))
 
 function removeKey(_path: string[], entry: StoredEntry): void {
-  const next = without({ fields: rows.value, also: also.value }, entry as StoredKey)
+  const next = withoutStored({ fields: rows.value, also: also.value }, entry as StoredKey)
 
-  // without() keeps each field it does not open as it is, its key with it.
+  // withoutStored() keeps each field it does not open as it is, its key with it.
   edit(next.fields as Row[], next.also)
 }
 

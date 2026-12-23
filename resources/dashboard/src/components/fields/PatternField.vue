@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Field } from '../../types'
+import FieldBox from './FieldBox.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, labelClass } from './style'
+import { borderOf, controlClass } from './style'
 import { drawsStored, textFrom, textShown } from './values'
 import { useStored } from './stored'
 
@@ -18,8 +19,7 @@ const { stored, restart } = useStored(!drawsStored('pattern', props.value), () =
 
 <template>
   <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="[]" @restart="restart" />
-  <div v-else class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="labelClass">{{ field.label }}</label>
+  <FieldBox v-else :id="id" :label="field.label">
     <input
       :id="id"
       type="text"
@@ -32,5 +32,5 @@ const { stored, restart } = useStored(!drawsStored('pattern', props.value), () =
       :class="[controlClass, borderOf(refused === true), 'font-mono text-[13px]']"
       @input="emit('update', textFrom(($event.target as HTMLInputElement).value))"
     />
-  </div>
+  </FieldBox>
 </template>

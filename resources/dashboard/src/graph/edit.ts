@@ -3,7 +3,7 @@ import type { Field, GraphEdge, GraphNode, GraphToSend } from '../types'
 import type { FormOf } from './readers'
 import type { Positions } from './shape'
 import { connected, disconnected, idProblem, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withoutConnections, withoutNode, withoutNodes, withPortsMoved } from './shapeEdit'
-import { has, isObject, without } from '../plain'
+import { has, isObject, replacedAt, without } from '../plain'
 
 type Config = Record<string, unknown>
 
@@ -64,13 +64,12 @@ export function withoutAt(config: Config, path: readonly string[]): Config {
 
   return Object.keys(next).length === 0
     ? without(config, [key])
-    : Object.fromEntries(Object.entries(config).map(([name, held]) => [name, name === key ? next : held]))
+    : replacedAt(config, key, next)
 }
 
 /** The entries of the config that no field of the form names, in the config's order, and not the key a field of its own holds at the `held` path. */
 export function otherSettings(config: Config, form: Field[], held: readonly string[] | null = null): Config {
-  const covered = new Set(form.map((field) => field.key))
-  const others = Object.fromEntries(Object.entries(config).filter(([key]) => !covered.has(key)))
+  const others = without(config, form.map((field) => field.key))
 
   return held === null ? others : withoutAt(others, held)
 }

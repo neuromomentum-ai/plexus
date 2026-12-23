@@ -2,6 +2,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import EvaluationResult from '../components/EvaluationResult.vue'
+import FlowFilter from '../components/FlowFilter.vue'
 import FlowVersion from '../components/FlowVersion.vue'
 import PageState from '../components/PageState.vue'
 import RowFacts from '../components/RowFacts.vue'
@@ -9,19 +10,13 @@ import { resultWords } from '../evaluation'
 import { EVALUATION_STATUS } from '../evaluations/names'
 import { date, evaluationCost, figure } from '../format'
 import { useResource } from '../resource'
-import { keepsFocus, ROW } from '../rows'
+import { given } from '../plain'
+import { flowChoices, keepsFocus, ROW } from '../rows'
 import type { EvaluationSummary, FlowSummary } from '../types'
-import { captionClass, monoClass, tableCellClass } from '../style'
+import { captionClass, monoClass, tableCellClass, wrapClass } from '../style'
 
 const route = useRoute()
 const router = useRouter()
-
-function given(): string {
-  const value = route.query.flow
-  const last = Array.isArray(value) ? value[value.length - 1] : value
-
-  return typeof last === 'string' ? last : ''
-}
 
 // Leaving for an evaluation's page changes the query too; the list is not read again for that.
 let last = 'evaluations'
@@ -30,7 +25,7 @@ const path = computed(() => {
     return last
   }
 
-  last = given() === '' ? 'evaluations' : `evaluations?${new URLSearchParams({ flow: given() })}`
+  last = given(route.query, 'flow') === '' ? 'evaluations' : `evaluations?${new URLSearchParams({ flow: given(route.query, 'flow') })}`
 
   return last
 })
@@ -40,14 +35,9 @@ const { data: flowsData } = useResource<{ flows: FlowSummary[] }>(() => 'flows')
 
 const flow = ref('')
 
-watch(() => route.query, () => (flow.value = given()), { immediate: true })
+watch(() => route.query, () => (flow.value = given(route.query, 'flow')), { immediate: true })
 
-/** The flows to choose from; a slug that the address names and the list lacks stays selectable, so the form never lies. */
-const flowOptions = computed(() => {
-  const options = (flowsData.value?.flows ?? []).map((one) => ({ slug: one.slug, name: one.name }))
-
-  return flow.value !== '' && !options.some((one) => one.slug === flow.value) ? [...options, { slug: flow.value, name: flow.value }] : options
-})
+const flowOptions = computed(() => flowChoices(flowsData.value?.flows ?? [], flow.value))
 
 function show(): void {
   void router.push({ name: 'evaluations', query: flow.value === '' ? {} : { flow: flow.value } })
@@ -63,7 +53,6 @@ const rows = computed(() =>
 const ids = useId()
 const caption = 'Evaluations, newest first'
 
-const control = 'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'
 const evaluationLink = 'font-medium text-ink underline'
 </script>
 
@@ -71,13 +60,7 @@ const evaluationLink = 'font-medium text-ink underline'
   <h1 class="m-0 text-2xl font-bold leading-8">Evaluations</h1>
 
   <form class="flex flex-wrap items-end gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-[18px] py-4" @submit.prevent="show">
-    <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
-      Flow
-      <select v-model="flow" :class="control" class="min-w-[160px] text-sm font-normal">
-        <option value="">Any flow</option>
-        <option v-for="one in flowOptions" :key="one.slug" :value="one.slug">{{ one.name }}</option>
-      </select>
-    </label>
+    <FlowFilter v-model="flow" :options="flowOptions" />
     <div class="flex gap-2">
       <button type="submit" class="primary-action h-9 px-4">Show</button>
       <RouterLink to="/evaluations" class="flex h-9 items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline">
@@ -88,7 +71,7 @@ const evaluationLink = 'font-medium text-ink underline'
 
   <PageState :state="state" :message="message">
     <p v-if="data && data.evaluations.length === 0" class="m-0 text-muted">
-      {{ given() === '' ? 'No evaluations yet.' : 'No evaluations of this flow.' }}
+      {{ given(route.query, 'flow') === '' ? 'No evaluations yet.' : 'No evaluations of this flow.' }}
     </p>
 
     <!-- From md the box holds a table, which scrolls in a tab stop of its own; narrower, a list. -->
@@ -126,7 +109,7 @@ const evaluationLink = 'font-medium text-ink underline'
       <div class="md:hidden">
         <h2 :id="`${ids}-rows`" :class="captionClass" class="m-0">{{ caption }}</h2>
         <ul role="list" :aria-labelledby="`${ids}-rows`" class="m-0 flex list-none flex-col p-0">
-          <li v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" class="flex min-w-0 flex-col gap-0.5 border-t border-line px-[18px] py-3 [overflow-wrap:anywhere]">
+          <li v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" class="flex flex-col gap-0.5 border-t border-line px-[18px] py-3" :class="wrapClass">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
               <RouterLink :to="`/evaluations/${evaluation.id}`" :class="evaluationLink">Evaluation {{ evaluation.id }}</RouterLink>
               <EvaluationResult :result="result" class="ml-auto" />

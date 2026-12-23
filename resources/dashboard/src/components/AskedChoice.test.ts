@@ -1,31 +1,21 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import type { Graph } from '../graph/edit'
-import type { Given, GraphNode } from '../types'
 import AskedChoice from './AskedChoice.vue'
+import { givingNode } from '../graph/testing'
+import { mountsApps } from '../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
-
-const node = (id: string, type: string, gives: Given[] | undefined, trigger = false): GraphNode => ({ id, type, known: true, trigger, calls_model: false, ports: [], config: {}, ...(gives === undefined ? {} : { gives }) })
+const { mount } = mountsApps()
 
 const graph: Graph = {
-  nodes: [node('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true), node('draft', 'agent', [{ path: 'text', type: 'string' }, { path: 'tags', type: 'string', list: true }])],
+  nodes: [givingNode('start', 'trigger.manual', [{ path: 'order', type: 'string' }], true), givingNode('draft', 'agent', [{ path: 'text', type: 'string' }, { path: 'tags', type: 'string', list: true }])],
   edges: [{ from: 'start', port: 'out', to: 'draft' }],
 }
 
 async function drawn(value: string): Promise<{ root: HTMLElement; sent: string[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const sent: string[] = []
 
-  app = createApp({ render: () => h('div', [h('span', { id: 'asked-label' }, 'What the flow asked, from'), h(AskedChoice, { id: 'asked', value, graph, onUpdate: (path: string) => sent.push(path) })]) })
-  app.mount(root)
+  const { root } = mount({ render: () => h('div', [h('span', { id: 'asked-label' }, 'What the flow asked, from'), h(AskedChoice, { id: 'asked', value, graph, onUpdate: (path: string) => sent.push(path) })]) })
   await nextTick()
 
   return { root, sent }

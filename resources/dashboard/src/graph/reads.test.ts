@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { GraphNode } from '../types'
 import { nodeRead, readersOf, readings } from './reads'
-
-const node = (id: string, more: Partial<GraphNode> = {}): GraphNode => ({
-  id,
-  type: 'agent',
-  known: true,
-  trigger: false,
-  calls_model: false,
-  ports: ['out'],
-  config: {},
-  ...more,
-})
+import { nodeWith } from './testing'
 
 describe('nodeRead', () => {
   it('is the id of the node a path reads, as the engine reads a path', () => {
@@ -32,7 +21,7 @@ describe('nodeRead', () => {
 
 describe('readings', () => {
   it('has a row for each path, in the order read, with the node it reads and whether the graph has it', () => {
-    const ask = node('ask', { reads: ['nodes.classify.language', 'input.text', 'nodes.gone.text'], config: { prompt: '{{ nodes.classify.language }} {{ input.text }} {{ nodes.gone.text }}' } })
+    const ask = nodeWith('ask', { reads: ['nodes.classify.language', 'input.text', 'nodes.gone.text'], config: { prompt: '{{ nodes.classify.language }} {{ input.text }} {{ nodes.gone.text }}' } })
 
     expect(readings(ask, new Set(['ask', 'classify']))).toEqual([
       { path: 'nodes.classify.language', node: 'classify', held: true, coded: false },
@@ -42,7 +31,7 @@ describe('readings', () => {
   })
 
   it('says a reading of a node is in the code of the type when no setting of the node holds the path', () => {
-    const ask = node('ask', { type: 'acme.ask', reads: ['nodes.classify.language', 'nodes.state'], config: {} })
+    const ask = nodeWith('ask', { type: 'acme.ask', reads: ['nodes.classify.language', 'nodes.state'], config: {} })
 
     expect(readings(ask, new Set(['ask', 'state']))).toEqual([
       { path: 'nodes.classify.language', node: 'classify', held: false, coded: true },
@@ -51,7 +40,7 @@ describe('readings', () => {
   })
 
   it('finds the path in a setting however deep: a case of a condition, a line of a list', () => {
-    const route = node('route', {
+    const route = nodeWith('route', {
       type: 'condition',
       reads: ['nodes.answer.structured.kind', 'nodes.b.text', 'nodes.c.text'],
       config: { cases: [{ port: 'x', path: 'nodes.answer.structured.kind', equals: 'no' }], more: { deep: ['say {{ nodes.b.text }}'] }, n: 5, off: null },
@@ -61,7 +50,7 @@ describe('readings', () => {
   })
 
   it('finds a path only as a whole placeholder or as the whole of a setting: a longer path, or a mention in prose, is not it', () => {
-    const coded = (path: string, config: Record<string, unknown>) => readings(node('a', { reads: [path], config }), new Set())[0]!.coded
+    const coded = (path: string, config: Record<string, unknown>) => readings(nodeWith('a', { reads: [path], config }), new Set())[0]!.coded
 
     expect(coded('nodes.state', { prompt: '{{ nodes.state_2.text }}' })).toBe(true)
     expect(coded('nodes.a.text', { prompt: '{{ nodes.a.textual }}' })).toBe(true)
@@ -73,28 +62,28 @@ describe('readings', () => {
   })
 
   it('never says that of a path that reads no node: a default of the type reads the input', () => {
-    expect(readings(node('answer', { reads: ['input.text'] }), new Set(['answer']))).toEqual([{ path: 'input.text', node: null, held: true, coded: false }])
+    expect(readings(nodeWith('answer', { reads: ['input.text'] }), new Set(['answer']))).toEqual([{ path: 'input.text', node: null, held: true, coded: false }])
   })
 
   it('is empty for a node that reads nothing, and for one the API said nothing of', () => {
-    expect(readings(node('a', { reads: [] }), new Set())).toEqual([])
-    expect(readings(node('a'), new Set())).toEqual([])
+    expect(readings(nodeWith('a', { reads: [] }), new Set())).toEqual([])
+    expect(readings(nodeWith('a'), new Set())).toEqual([])
   })
 
   it.each(['__proto__', 'constructor', 'toString'])('finds a node named %s', (id) => {
-    expect(readings(node('a', { reads: [`nodes.${id}.text`] }), new Set([id]))[0]).toMatchObject({ node: id, held: true })
-    expect(readings(node('a', { reads: [`nodes.${id}.text`] }), new Set())[0]).toMatchObject({ node: id, held: false })
+    expect(readings(nodeWith('a', { reads: [`nodes.${id}.text`] }), new Set([id]))[0]).toMatchObject({ node: id, held: true })
+    expect(readings(nodeWith('a', { reads: [`nodes.${id}.text`] }), new Set())[0]).toMatchObject({ node: id, held: false })
   })
 })
 
 describe('readersOf', () => {
   const nodes = [
-    node('z', { reads: ['nodes.state.turn'] }),
-    node('ask', { reads: ['nodes.classify.language', 'nodes.state'] }),
-    node('state', { reads: ['nodes.state.before', 'input.text'] }),
-    node('b10', { reads: ['nodes.state', 'nodes.state.turn'] }),
-    node('b9', { reads: ['nodes.stateful.x'] }),
-    node('plain'),
+    nodeWith('z', { reads: ['nodes.state.turn'] }),
+    nodeWith('ask', { reads: ['nodes.classify.language', 'nodes.state'] }),
+    nodeWith('state', { reads: ['nodes.state.before', 'input.text'] }),
+    nodeWith('b10', { reads: ['nodes.state', 'nodes.state.turn'] }),
+    nodeWith('b9', { reads: ['nodes.stateful.x'] }),
+    nodeWith('plain'),
   ]
 
   it('is the other nodes that read the node, each once, by id', () => {

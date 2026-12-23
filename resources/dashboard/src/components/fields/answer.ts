@@ -4,8 +4,9 @@
  */
 
 import { FIELD_FAULTS, TYPE_WORDS, typeWords, type InputType } from './inputFields'
+import { pathWords } from '../../format'
 import { numberFrom } from './values'
-import { compare, has, isObject, removedAt, swapped } from '../../plain'
+import { compare, has, isObject, isStrings, removedAt, swapped, without } from '../../plain'
 
 export type SimpleType = 'string' | 'number' | 'integer' | 'boolean'
 
@@ -96,11 +97,6 @@ const REFUSED = ['$ref', 'anyOf', 'oneOf']
 
 const isSimple = (value: unknown): value is SimpleType => typeof value === 'string' && (SIMPLE as readonly string[]).includes(value)
 
-/** An object's keys but those named, each read from its own entry. */
-const rest = (value: Record<string, unknown>, taken: readonly string[]): Record<string, unknown> => Object.fromEntries(Object.entries(value).filter(([key]) => !taken.includes(key)))
-
-const said = (path: readonly string[]): string => path.join(' › ')
-
 type Read<T> = T | { reason: string }
 
 const failed = <T>(read: Read<T>): read is { reason: string } => !Array.isArray(read) && has(read as object, 'reason')
@@ -161,14 +157,14 @@ function groupOf(schema: Record<string, unknown>, path: string[], level: number)
 
   const required = has(schema, 'required') ? schema.required : []
 
-  if (!Array.isArray(required) || !required.every((name) => typeof name === 'string') || new Set(required).size !== required.length) {
-    return { reason: `the property ${said(path)} requires what is no list of its fields` }
+  if (!isStrings(required) || new Set(required).size !== required.length) {
+    return { reason: `the property ${pathWords(path)} requires what is no list of its fields` }
   }
 
   const stranger = required.find((name) => !has(properties, name))
 
   if (stranger !== undefined) {
-    return { reason: `the property ${said(path)} requires ${stranger}, which is no field of it` }
+    return { reason: `the property ${pathWords(path)} requires ${stranger}, which is no field of it` }
   }
 
   return fieldsOf(properties, required, path, level + 1)
@@ -179,17 +175,17 @@ const refusedKey = (schema: Record<string, unknown>): string | undefined => REFU
 /** One property as a field, or the first reason it cannot be one. */
 function fieldOf(name: string, schema: unknown, required: boolean, path: string[], level: number): Read<AnswerField> {
   if (!isObject(schema)) {
-    return { reason: `the property ${said(path)} is not an object` }
+    return { reason: `the property ${pathWords(path)} is not an object` }
   }
 
   const refused = refusedKey(schema)
 
   if (refused !== undefined) {
-    return { reason: `the property ${said(path)} holds ${refused}` }
+    return { reason: `the property ${pathWords(path)} holds ${refused}` }
   }
 
   if (!has(schema, 'type')) {
-    return { reason: `the property ${said(path)} says no type` }
+    return { reason: `the property ${pathWords(path)} says no type` }
   }
 
   const type = schema.type
@@ -200,63 +196,63 @@ function fieldOf(name: string, schema: unknown, required: boolean, path: string[
     required,
     what,
     ...made,
-    also: rest(schema, ['type', ...(described ? ['description'] : []), ...taken]),
+    also: without(schema, ['type', ...(described ? ['description'] : []), ...taken]),
   })
 
   if (Array.isArray(type)) {
-    return { reason: `the property ${said(path)} is of more than one type` }
+    return { reason: `the property ${pathWords(path)} is of more than one type` }
   }
 
   if (type === 'array') {
     const items = schema.items
 
     if (!isObject(items)) {
-      return { reason: `the property ${said(path)} lists what the list cannot show` }
+      return { reason: `the property ${pathWords(path)} lists what the list cannot show` }
     }
 
     const refusedOfItems = refusedKey(items)
 
     if (refusedOfItems !== undefined) {
-      return { reason: `the property ${said(path)} holds ${refusedOfItems}` }
+      return { reason: `the property ${pathWords(path)} holds ${refusedOfItems}` }
     }
 
     if (items.type === 'array') {
-      return { reason: `the property ${said(path)} is a list of lists` }
+      return { reason: `the property ${pathWords(path)} is a list of lists` }
     }
 
     if (isSimple(items.type)) {
-      return field({ type: `${items.type}[]`, values: [], fields: [], each: rest(items, ['type']) }, ['items'])
+      return field({ type: `${items.type}[]`, values: [], fields: [], each: without(items, ['type']) }, ['items'])
     }
 
     if (items.type === 'object' && level >= LEVELS) {
-      return { reason: `the property ${said(path)} is a list of groups on the third level` }
+      return { reason: `the property ${pathWords(path)} is a list of groups on the third level` }
     }
 
     const fields = items.type === 'object' ? groupOf(items, path, level) : null
 
     if (fields === null) {
-      return { reason: `the property ${said(path)} lists what the list cannot show` }
+      return { reason: `the property ${pathWords(path)} lists what the list cannot show` }
     }
 
-    return failed(fields) ? fields : field({ type: 'group[]', values: [], fields, each: rest(items, ['type', 'properties', 'required']) }, ['items'])
+    return failed(fields) ? fields : field({ type: 'group[]', values: [], fields, each: without(items, ['type', 'properties', 'required']) }, ['items'])
   }
 
   if (type === 'object') {
     if (level >= LEVELS) {
-      return { reason: `the property ${said(path)} is a group on the third level` }
+      return { reason: `the property ${pathWords(path)} is a group on the third level` }
     }
 
     const fields = groupOf(schema, path, level)
 
     if (fields === null) {
-      return { reason: `the property ${said(path)} is of the type object` }
+      return { reason: `the property ${pathWords(path)} is of the type object` }
     }
 
     return failed(fields) ? fields : field({ type: 'group', values: [], fields, each: {} }, ['properties', 'required'])
   }
 
   if (!isSimple(type)) {
-    return { reason: `the property ${said(path)} is of the type ${typeof type === 'string' ? type : JSON.stringify(type)}` }
+    return { reason: `the property ${pathWords(path)} is of the type ${typeof type === 'string' ? type : JSON.stringify(type)}` }
   }
 
   if (type === 'boolean' || !has(schema, 'enum')) {
@@ -265,7 +261,7 @@ function fieldOf(name: string, schema: unknown, required: boolean, path: string[
 
   const values = valuesOf(type, schema.enum)
 
-  return values === null ? { reason: `the property ${said(path)} holds enum` } : field({ type, values, fields: [], each: {} }, ['enum'])
+  return values === null ? { reason: `the property ${pathWords(path)} holds enum` } : field({ type, values, fields: [], each: {} }, ['enum'])
 }
 
 /**
@@ -281,7 +277,7 @@ export function listed(value: unknown): Answer | { reason: string } {
 
   const required = has(value, 'required') ? value.required : []
 
-  if (!Array.isArray(required) || !required.every((name) => typeof name === 'string') || new Set(required).size !== required.length) {
+  if (!isStrings(required) || new Set(required).size !== required.length) {
     return { reason: NOT_AN_OBJECT }
   }
 
@@ -293,7 +289,7 @@ export function listed(value: unknown): Answer | { reason: string } {
 
   const fields = fieldsOf(properties, required, [], 1)
 
-  return failed(fields) ? fields : { fields, also: rest(value, ['type', 'properties', 'required']) }
+  return failed(fields) ? fields : { fields, also: without(value, ['type', 'properties', 'required']) }
 }
 
 /** What a row of One of holds that the field's type does not take, as said under the row; null where it fits. */
@@ -476,11 +472,11 @@ export function stored(answer: Answer): StoredKey[] {
 }
 
 /** The answer without the key an entry of `stored()` stands for. */
-export function without(answer: Answer, entry: StoredKey): Answer {
+export function withoutStored(answer: Answer, entry: StoredKey): Answer {
   const { place, item, key } = entry.at
 
   if (place.length === 0) {
-    return { ...answer, also: rest(answer.also, [key]) }
+    return { ...answer, also: without(answer.also, [key]) }
   }
 
   const down = (fields: AnswerField[], [at, ...deeper]: number[]): AnswerField[] =>
@@ -493,7 +489,7 @@ export function without(answer: Answer, entry: StoredKey): Answer {
         return { ...field, fields: down(field.fields, deeper) }
       }
 
-      return item ? { ...field, each: rest(field.each, [key]) } : { ...field, also: rest(field.also, [key]) }
+      return item ? { ...field, each: without(field.each, [key]) } : { ...field, also: without(field.also, [key]) }
     })
 
   return { ...answer, fields: down(answer.fields, place) }
@@ -506,7 +502,7 @@ const asInput = (type: FieldType): { type: InputType; list: boolean } => (type.e
 export function lines(answer: Answer): { path: string; words: string; what: string }[] {
   const level = (fields: readonly AnswerField[], names: string[]): { path: string; words: string; what: string }[] =>
     fields.flatMap((field) => [
-      { path: said([...names, field.name]), words: typeWords({ ...asInput(field.type), required: field.required, values: field.values }), what: field.what },
+      { path: pathWords([...names, field.name]), words: typeWords({ ...asInput(field.type), required: field.required, values: field.values }), what: field.what },
       ...level(field.fields, [...names, field.name]),
     ])
 

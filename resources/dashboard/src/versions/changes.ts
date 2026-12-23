@@ -1,16 +1,8 @@
 /** The words of "What changed" on a flow's versions page, apart from the page so each is tested alone. */
-import { edgeKey } from '../graph/shape'
+import { edgeKeys, nodeIds } from '../graph/shape'
 import type { Comparison, SettingChange, SkillChange } from '../types'
-import { has } from '../plain'
-import { count, figure } from '../format'
-
-/** The last value of an address's name, as the runs page reads it; '' when there is none. */
-function given(query: Record<string, unknown>, name: string): string {
-  const value = query[name]
-  const last = Array.isArray(value) ? value[value.length - 1] : value
-
-  return typeof last === 'string' ? last : ''
-}
+import { given, has } from '../plain'
+import { andList, count, figure } from '../format'
 
 /**
  * The two versions to compare: those the address names by number (`?from=1&to=2`) when both exist and differ, else
@@ -49,11 +41,6 @@ export function documentsChanged(knowledge: Comparison['knowledge']): number {
   }
 
   return n
-}
-
-/** "a", "a and b", "a, b and c". */
-function listed(parts: string[]): string {
-  return parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -125,7 +112,7 @@ export function summary(comparison: Comparison): string[] {
     ...kind('document', 'documents', [[documents, 'changed']]),
     ...kind('skill', 'skills', [[skills, 'changed']]),
   ]
-  const sentences = [`${listed(differs).replace(/^1 /, 'One ')}.`]
+  const sentences = [`${andList(differs).replace(/^1 /, 'One ')}.`]
 
   const kept = [
     same(nodes.unchanged, nodesDiffer, 'node', 'nodes'),
@@ -135,7 +122,7 @@ export function summary(comparison: Comparison): string[] {
 
   if (kept.length > 0) {
     const verb = kept.length === 1 && kept[0]?.plural === false ? 'is' : 'are'
-    sentences.push(`${capital(listed(kept.map((part) => part.text)))} ${verb} the same.`)
+    sentences.push(`${capital(andList(kept.map((part) => part.text)))} ${verb} the same.`)
   }
 
   if (componentCount > 0) {
@@ -143,11 +130,6 @@ export function summary(comparison: Comparison): string[] {
   }
 
   return sentences
-}
-
-/** The keys down to a setting, as one name; a key that holds a dot stays one segment. */
-export function settingName(path: readonly string[]): string {
-  return path.join(' › ')
 }
 
 export function settingCount(n: number): string {
@@ -161,8 +143,8 @@ export function settingCount(n: number): string {
 /** What the map of the version compared to marks: nodes changed or added, connections added. What was removed is not on it. */
 export function marked(comparison: Comparison): { nodes: Set<string>; edges: Set<string> } {
   return {
-    nodes: new Set([...comparison.nodes.changed, ...comparison.nodes.added].map((node) => node.id)),
-    edges: new Set(comparison.edges.added.map(edgeKey)),
+    nodes: nodeIds([...comparison.nodes.changed, ...comparison.nodes.added]),
+    edges: edgeKeys(comparison.edges.added),
   }
 }
 

@@ -10,6 +10,7 @@ import { useDraft } from '../versions/draft'
 import { editsReason } from '../evaluations/evaluate'
 import { VERSION_STATE } from '../evaluations/names'
 import type { VersionDetail } from '../types'
+import { canvasPlace, evaluationPlace } from '../navigation'
 
 /**
  * The canvas's actions on the version it shows: Evaluate, Activate, "Draft with the current documents", the status line
@@ -56,7 +57,7 @@ function evaluateNow(): void {
 }
 
 function wasStarted(id: number): void {
-  void router.push({ name: 'evaluation', params: { id: String(id) } })
+  void router.push(evaluationPlace(id))
 }
 
 // Activate is for one who may activate, whether or not they may edit, and not on the version that answers now. The
@@ -107,7 +108,7 @@ const { drafting, draftSaid, draft, forget: forgetDraft } = useDraft({
   readAgain: () => props.readAgain(),
   offered: () => mayDraft.value,
   // The new version's page says what it is; it is the canvas page with other parameters, as after a save.
-  go: (number) => router.push({ name: 'canvas', params: { slug: props.slug, number: String(number) } }),
+  go: (number) => router.push(canvasPlace(props.slug, number)),
   beforeGo: () => props.readList(),
 })
 
@@ -125,7 +126,7 @@ function draftNow(): Promise<void> {
   <div v-if="mayEdit || version?.can.activate || mayEvaluate || draftSaid !== null || activated !== '' || reading" class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-5 gap-y-2">
     <p role="status" :class="activated === '' && said === '' && otherAnswer === null ? 'sr-only' : ['m-0 min-w-0 break-words text-[13px]', activated === '' && saidFailing ? 'text-fail-ink' : 'text-muted']">
       {{ activated === '' ? said : activated }}
-      <RouterLink v-if="otherAnswer !== null" :to="{ name: 'canvas', params: { slug, number: String(otherAnswer) } }" class="font-medium text-ink underline">
+      <RouterLink v-if="otherAnswer !== null" :to="canvasPlace(slug, otherAnswer)" class="font-medium text-ink underline">
         Open version {{ otherAnswer }}
       </RouterLink>
     </p>
@@ -179,7 +180,7 @@ function draftNow(): Promise<void> {
       <p role="status" :class="draftSaid !== null && !draftSaid.failed ? 'm-0 min-w-0 break-words text-[13px] text-muted' : 'sr-only'">
         <template v-if="draftSaid !== null && !draftSaid.failed">
           {{ draftSaid.sentence }}
-          <RouterLink v-if="draftSaid.number !== null" :to="{ name: 'canvas', params: { slug, number: String(draftSaid.number) } }" class="font-medium text-ink underline">
+          <RouterLink v-if="draftSaid.number !== null" :to="canvasPlace(slug, draftSaid.number)" class="font-medium text-ink underline">
             Open version {{ draftSaid.number }}
           </RouterLink>
         </template>

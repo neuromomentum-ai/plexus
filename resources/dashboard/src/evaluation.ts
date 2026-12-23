@@ -1,5 +1,5 @@
 import { EVALUATION_STATUS, VERSION_STATE } from './evaluations/names'
-import { centsText, count, figure } from './format'
+import { centsText, count, figure, spoken } from './format'
 import { gateSentence } from './gate'
 import { progress } from './output'
 import type { EvaluationDetail, EvaluationSummary, FlowSummary, VersionSummary } from './types'
@@ -130,7 +130,7 @@ function base(evaluation: EvaluationSummary): Omit<Verdict, 'caveat' | 'warning'
     return { tone: 'passed', heading: overruled === null ? `${of} passed` : `${of} passed, with ${overruled}`, detail: gate }
   }
 
-  const detail = overruled === null ? gate : [gate, `${overruled}.`].filter((part) => part !== '').join(' ')
+  const detail = overruled === null ? gate : spoken([gate, `${overruled}.`])
 
   if (evaluation.status === EVALUATION_STATUS.error) {
     return { tone: 'error', heading: `${of} ended in an error`, detail }
@@ -368,6 +368,14 @@ export const STORED = 'Every play is stored: nothing is played and nothing is sp
 
 /** How long the stop dialog waits for the answer of its request: a server that gives none is given up on after it. */
 export const STOP_LIMIT_MS = 30_000
+
+/** A controller that aborts after `STOP_LIMIT_MS`, and the clearing of its timer. The timer is the page's own, not `AbortSignal.timeout`, so a test's clock runs it. */
+export function stopLimit(): { controller: AbortController; end: () => void } {
+  const controller = new AbortController()
+  const limit = setTimeout(() => controller.abort(), STOP_LIMIT_MS)
+
+  return { controller, end: () => clearTimeout(limit) }
+}
 
 /**
  * Whether the evaluation lacks no play but did not end as its plays would: an error stopped during its very last play,

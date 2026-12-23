@@ -31,6 +31,7 @@ import {
   toolsWords,
   UNKNOWN_SKILL,
 } from './words'
+import { heldSkill } from './testing'
 
 describe('the sentences said as they are', () => {
   it("says the library's lead, its empty state, a hidden row and an unknown name", () => {
@@ -459,14 +460,13 @@ describe('keptWords', () => {
 })
 
 describe('heldSkillsLines', () => {
-  const held = (name: string, library: 'same' | 'changed' | 'unusable' | 'missing') => ({ name, tools: [], library })
 
   it('says those the library lists and cannot use after those that have changed and before those it no longer has, as a warning', () => {
-    expect(heldSkillsLines([held('draft-message', 'unusable')])).toEqual([
+    expect(heldSkillsLines([heldSkill('draft-message', 'unusable')])).toEqual([
       { text: 'Holds 1 skill: draft-message.', warn: false },
       { text: 'draft-message cannot be used from the library now.', warn: true },
     ])
-    expect(heldSkillsLines([held('a', 'missing'), held('b', 'unusable'), held('c', 'changed'), held('d', 'unusable')])).toEqual([
+    expect(heldSkillsLines([heldSkill('a', 'missing'), heldSkill('b', 'unusable'), heldSkill('c', 'changed'), heldSkill('d', 'unusable')])).toEqual([
       { text: 'Holds 4 skills: a, b, c and d.', warn: false },
       { text: 'c has changed in the library since.', warn: true },
       { text: 'b and d cannot be used from the library now.', warn: true },
@@ -475,18 +475,18 @@ describe('heldSkillsLines', () => {
   })
 
   it('says the skills a version holds, then those that have changed in the library since, then those it no longer has, the last two as warnings', () => {
-    expect(heldSkillsLines([held('draft-message', 'changed')])).toEqual([
+    expect(heldSkillsLines([heldSkill('draft-message', 'changed')])).toEqual([
       { text: 'Holds 1 skill: draft-message.', warn: false },
       { text: 'draft-message has changed in the library since.', warn: true },
     ])
-    expect(heldSkillsLines([held('draft-message', 'same'), held('old-pricing', 'missing')])).toEqual([
+    expect(heldSkillsLines([heldSkill('draft-message', 'same'), heldSkill('old-pricing', 'missing')])).toEqual([
       { text: 'Holds 2 skills: draft-message and old-pricing.', warn: false },
       { text: 'old-pricing is no longer in the library.', warn: true },
     ])
   })
 
   it('joins several of a kind as names are joined', () => {
-    expect(heldSkillsLines([held('a', 'changed'), held('b', 'missing'), held('c', 'changed'), held('d', 'missing'), held('e', 'missing')])).toEqual([
+    expect(heldSkillsLines([heldSkill('a', 'changed'), heldSkill('b', 'missing'), heldSkill('c', 'changed'), heldSkill('d', 'missing'), heldSkill('e', 'missing')])).toEqual([
       { text: 'Holds 5 skills: a, b, c, d and e.', warn: false },
       { text: 'a and c have changed in the library since.', warn: true },
       { text: 'b, d and e are no longer in the library.', warn: true },
@@ -494,7 +494,7 @@ describe('heldSkillsLines', () => {
   })
 
   it('says only what it holds when every copy is the library\'s', () => {
-    expect(heldSkillsLines([held('a', 'same')])).toEqual([{ text: 'Holds 1 skill: a.', warn: false }])
+    expect(heldSkillsLines([heldSkill('a', 'same')])).toEqual([{ text: 'Holds 1 skill: a.', warn: false }])
   })
 
   it('says nothing of a version that holds none, or of an answer without the key', () => {
@@ -503,7 +503,7 @@ describe('heldSkillsLines', () => {
   })
 
   it('counts in thousands as the dashboard counts', () => {
-    const many = Array.from({ length: 1200 }, (_, i) => held(`s${i}`, 'same'))
+    const many = Array.from({ length: 1200 }, (_, i) => heldSkill(`s${i}`, 'same'))
 
     expect(heldSkillsLines(many)[0]!.text.startsWith('Holds 1,200 skills: s0, s1')).toBe(true)
   })

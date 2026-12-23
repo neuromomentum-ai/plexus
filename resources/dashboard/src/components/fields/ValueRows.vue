@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { ref, watch } from 'vue'
-import { borderOf, controlClass, errorClass, rowButtonClass, rowButtonOffClass } from './style'
-import { keyMaker, removedAt } from '../../plain'
-import { focusAfter } from '../../navigation'
+import { borderOf, controlClass, rowButtonClass, rowButtonOffClass } from './style'
+import { keyMaker } from '../../plain'
+import { focusAfter, removeRow } from '../../navigation'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A list of texts, a row a value; an empty row is never sent. `opened` starts an empty list with one empty row. `fault`,
@@ -65,8 +65,7 @@ function add(): void {
 }
 
 function remove(index: number): void {
-  edit(removedAt(rows.value, index))
-  focusAfter(`${props.id}-add-value`)
+  removeRow(rows.value, index, edit, `${props.id}-add-value`)
 }
 
 </script>
@@ -91,10 +90,7 @@ function remove(index: number): void {
         />
         <button type="button" :aria-label="`Remove ${row.text === '' ? 'this value' : row.text}${named === undefined ? '' : ` from ${named}`}`" :disabled="disabled" :class="[disabled ? rowButtonOffClass : rowButtonClass, 'self-start']" @click="remove(index)">Remove</button>
       </div>
-      <p v-if="faultOf(row) !== null" :id="`${boxId(row)}-error`" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(row) }}</span>
-      </p>
+      <ErrorLine v-if="faultOf(row) !== null" :id="`${boxId(row)}-error`">{{ faultOf(row) }}</ErrorLine>
     </div>
     <div>
       <button :id="`${id}-add-value`" type="button" :aria-label="named === undefined ? undefined : `${props.add ?? 'Add a value'} to ${named}`" :aria-disabled="full() ? 'true' : undefined" :class="full() ? rowButtonOffClass : rowButtonClass" @click="add">{{ props.add ?? 'Add a value' }}</button>

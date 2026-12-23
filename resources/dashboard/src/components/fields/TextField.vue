@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ariaDescribedBy } from './ids'
 import { computed } from 'vue'
 import type { Field } from '../../types'
+import FieldBox from './FieldBox.vue'
 import Note from './Note.vue'
-import { borderOf, controlClass, labelClass } from './style'
+import { borderOf, controlClass } from './style'
 import { textFrom, textNote, textShown } from './values'
 
 /** `refused` draws the box in its fault state, for a sentence said under it by its holder. */
@@ -11,12 +13,11 @@ const emit = defineEmits<{ update: [value: unknown] }>()
 
 const note = computed(() => textNote(props.value))
 const noteId = `${props.id}-note`
-const described = computed(() => [props.describedBy, note.value === null ? '' : noteId].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.describedBy, note.value === null ? '' : noteId))
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="labelClass">{{ field.label }}</label>
+  <FieldBox :id="id" :label="field.label">
     <input
       :id="id"
       type="text"
@@ -28,5 +29,5 @@ const described = computed(() => [props.describedBy, note.value === null ? '' : 
       @input="emit('update', textFrom(($event.target as HTMLInputElement).value))"
     />
     <Note v-if="note !== null" :id="noteId" :text="note" />
-  </div>
+  </FieldBox>
 </template>

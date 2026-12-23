@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { accentLinkClass, lineIconClass, secondaryButton34Class } from '../style'
+import { focusDrawn } from '../navigation'
+import { accentLinkClass, secondaryButton34Class, panelClass, wrapClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteKnowledge from '../components/DeleteKnowledge.vue'
 import PageState from '../components/PageState.vue'
+import WarningNote from '../components/WarningNote.vue'
 import RenameKnowledge from '../components/RenameKnowledge.vue'
 import { basePageRoute, documentsWords, EMPTY_LIBRARY, heldByWords, LIBRARY_LEAD, NO_DESCRIPTION, NO_DOCUMENT, SOURCES_NOTE } from '../knowledge/library'
-import { deletedSentence, hasPage, RENAME, useSay, WRITE, type DeleteTarget } from '../knowledge/write'
+import { RENAME, useSay, WRITE, type DeleteTarget } from '../knowledge/write'
+import { deletedSentence, hasPage } from '../writing'
 import { useResource } from '../resource'
 import { savedWords } from '../skills/words'
 import { takeSkillAnnouncement } from '../skills/write'
 import type { KnowledgeAnswer, LibraryBase } from '../types'
+import { fieldSubheadClass } from '../components/fields/style'
 
 const { data, state, reload } = useResource<KnowledgeAnswer>(() => 'knowledge')
 
@@ -64,15 +68,13 @@ const heading = ref<HTMLElement | null>(null)
 async function renamed(old: string, now: string): Promise<void> {
   await reload(true)
   say(RENAME.renamed(old, now))
-  await nextTick()
-  heading.value?.focus()
+  await focusDrawn(heading)
 }
 
 async function deleted(target: DeleteTarget): Promise<void> {
   await reload(true)
   say(deletedSentence(target.name))
-  await nextTick()
-  heading.value?.focus()
+  await focusDrawn(heading)
 }
 
 /** After a refusal that only reading mends: the library as it is now, read quietly, under no sentence of the last write. */
@@ -114,25 +116,15 @@ async function reread(): Promise<void> {
 
     <!-- One card a row, kept to the 1120 px measure from the frame's left edge, as the skills' list is. -->
     <ul v-if="rows.length > 0" role="list" class="m-0 flex w-full max-w-[1120px] list-none flex-col gap-3 p-0">
-      <li v-for="{ base, terms, opens: openable } in rows" :key="base.name" class="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
+      <li v-for="{ base, terms, opens: openable } in rows" :key="base.name" :class="panelClass">
         <div class="flex flex-wrap items-start gap-x-6 gap-y-3 px-6 py-[18px]">
           <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
-            <h2 class="m-0 min-w-0 font-mono text-[17px] font-medium leading-[26px] [overflow-wrap:anywhere]">
+            <h2 class="m-0 font-mono text-[17px] font-medium leading-[26px]" :class="wrapClass">
               <RouterLink v-if="openable" :to="basePageRoute(base.name)" class="text-ink no-underline hover:text-accent">{{ base.name }}</RouterLink>
               <template v-else>{{ base.name }}</template>
             </h2>
-            <p v-if="base.documents === 0" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
-                <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-              </svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ NO_DOCUMENT }}</span>
-            </p>
-            <p v-if="!base.openable" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
-                <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-              </svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ RENAME.broken }}</span>
-            </p>
+            <WarningNote v-if="base.documents === 0" max="70ch">{{ NO_DOCUMENT }}</WarningNote>
+            <WarningNote v-if="!base.openable" max="70ch">{{ RENAME.broken }}</WarningNote>
             <p v-if="base.description !== null" class="m-0 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{{ base.description }}</p>
             <p v-else-if="base.documents > 0" class="m-0 max-w-[70ch] text-muted">{{ NO_DESCRIPTION }}</p>
           </div>
@@ -161,7 +153,7 @@ async function reread(): Promise<void> {
              in a row or one under another, a rule stands only between two side by side. -->
         <dl class="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] border-t border-line [clip-path:inset(0_0_0_1px)]">
           <div v-for="term in terms" :key="term.term" class="flex min-w-0 flex-col gap-1 border-l border-line px-6 py-3">
-            <dt class="text-[13px] font-semibold leading-[18px] text-muted">{{ term.term }}</dt>
+            <dt :class="fieldSubheadClass">{{ term.term }}</dt>
             <dd class="m-0 [overflow-wrap:anywhere]" :class="term.quiet ? 'text-muted' : ''">{{ term.value }}</dd>
           </div>
         </dl>

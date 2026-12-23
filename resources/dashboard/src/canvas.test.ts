@@ -26,19 +26,8 @@ import {
   withProblems,
 } from './canvas'
 import type { Field, GraphEdge, GraphNode } from './types'
-
-const node = (id: string, more: Partial<GraphNode> = {}): GraphNode => ({
-  id,
-  type: 'agent',
-  known: true,
-  trigger: false,
-  calls_model: false,
-  ports: ['out'],
-  config: {},
-  ...more,
-})
-
-const edge = (from: string, to: string, port = 'out'): GraphEdge => ({ from, port, to })
+import { link, nodeWith } from './graph/testing'
+import { heldSkill } from './skills/testing'
 
 describe('standing', () => {
   it('says this version is the active one', () => {
@@ -57,12 +46,12 @@ describe('standing', () => {
 describe('graphSentence', () => {
   const graph = {
     nodes: [
-      node('start', { type: 'trigger.chat', trigger: true }),
-      node('decide', { calls_model: true }),
-      node('judge', { calls_model: true }),
-      node('out', { ports: [] }),
+      nodeWith('start', { type: 'trigger.chat', trigger: true }),
+      nodeWith('decide', { calls_model: true }),
+      nodeWith('judge', { calls_model: true }),
+      nodeWith('out', { ports: [] }),
     ],
-    edges: [edge('start', 'decide'), edge('decide', 'judge'), edge('judge', 'out')],
+    edges: [link('start', 'decide'), link('decide', 'judge'), link('judge', 'out')],
   }
 
   it('says a readable graph is valid, with its counts', () => {
@@ -70,23 +59,23 @@ describe('graphSentence', () => {
   })
 
   it('words a single node, connection and model call in the singular', () => {
-    expect(graphSentence(true, { nodes: [node('a', { calls_model: true }), node('b', { ports: [] })], edges: [edge('a', 'b')] })).toBe(
+    expect(graphSentence(true, { nodes: [nodeWith('a', { calls_model: true }), nodeWith('b', { ports: [] })], edges: [link('a', 'b')] })).toBe(
       'The graph is valid: 2 nodes, 1 connection, 1 node calls a model.',
     )
-    expect(graphSentence(true, { nodes: [node('a', { ports: [] })], edges: [] })).toBe(
+    expect(graphSentence(true, { nodes: [nodeWith('a', { ports: [] })], edges: [] })).toBe(
       'The graph is valid: 1 node, 0 connections, no node calls a model.',
     )
   })
 
   it('counts the connections as drawn: one to a missing node and an exact repeat are not drawn', () => {
     expect(
-      graphSentence(true, { nodes: [node('a'), node('b', { ports: [] })], edges: [edge('a', 'b'), edge('a', 'b'), edge('a', 'gone')] }),
+      graphSentence(true, { nodes: [nodeWith('a'), nodeWith('b', { ports: [] })], edges: [link('a', 'b'), link('a', 'b'), link('a', 'gone')] }),
     ).toBe('The graph is valid: 2 nodes, 1 connection, no node calls a model.')
   })
 
   it('says a graph that is not readable is shown as stored, without the model calls', () => {
     expect(graphSentence(false, graph)).toBe('Shown as stored: 4 nodes, 3 connections.')
-    expect(graphSentence(false, { nodes: [node('a')], edges: [edge('a', 'a')] })).toBe('Shown as stored: 1 node, 1 connection.')
+    expect(graphSentence(false, { nodes: [nodeWith('a')], edges: [link('a', 'a')] })).toBe('Shown as stored: 1 node, 1 connection.')
   })
 })
 
@@ -108,11 +97,11 @@ describe('opensAsList', () => {
 
 describe('firstSelected', () => {
   it('is the trigger, the first by id of several', () => {
-    expect(firstSelected([node('b'), node('t2', { trigger: true }), node('a'), node('t1', { trigger: true })])).toBe('t1')
+    expect(firstSelected([nodeWith('b'), nodeWith('t2', { trigger: true }), nodeWith('a'), nodeWith('t1', { trigger: true })])).toBe('t1')
   })
 
   it('is the first node by id when none is a known trigger', () => {
-    expect(firstSelected([node('b'), node('a', { known: false, trigger: null }), node('c')])).toBe('a')
+    expect(firstSelected([nodeWith('b'), nodeWith('a', { known: false, trigger: null }), nodeWith('c')])).toBe('a')
   })
 
   it('is none for an empty graph', () => {
@@ -296,7 +285,7 @@ describe('settingRows', () => {
 })
 
 describe('checkSentence', () => {
-  const graph = { nodes: [node('a', { calls_model: true }), node('b', { ports: [] })], edges: [edge('a', 'b')] }
+  const graph = { nodes: [nodeWith('a', { calls_model: true }), nodeWith('b', { ports: [] })], edges: [link('a', 'b')] }
   const unedited = { edited: false, readable: true, state: 'idle' as const, problemCount: 0, valid: false, sentence: null }
 
   it('says what the stored graph says when the page is not edited', () => {
@@ -312,7 +301,7 @@ describe('checkSentence', () => {
     expect(checkSentence({ ...unedited, edited: true, state: 'checked', valid: true }, graph)).toBe(
       'The graph is valid: 2 nodes, 1 connection, 1 node calls a model.',
     )
-    expect(checkSentence({ ...unedited, edited: true, state: 'checked', valid: true }, { nodes: [node('a', { ports: [] })], edges: [] })).toBe(
+    expect(checkSentence({ ...unedited, edited: true, state: 'checked', valid: true }, { nodes: [nodeWith('a', { ports: [] })], edges: [] })).toBe(
       'The graph is valid: 1 node, 0 connections, no node calls a model.',
     )
   })
@@ -345,7 +334,7 @@ describe('checkProblems', () => {
   const graph = (nodes: GraphNode[], edges: GraphEdge[] = []) => ({ nodes, edges })
 
   it('lists a node problem for each, in the order of the graph, then the graph own; a line names its node', () => {
-    const nodes = [node('b'), node('a'), node('c')]
+    const nodes = [nodeWith('b'), nodeWith('a'), nodeWith('c')]
 
     expect(checkProblems(graph(nodes), new Map([['a', ['one', 'two']], ['b', ['three']], ['gone', ['x']]]), ['loose'])).toEqual([
       { node: 'b', text: 'b: three' },
@@ -356,15 +345,15 @@ describe('checkProblems', () => {
   })
 
   it.each(['__proto__', 'constructor', 'toString'])('lists the problems of a node named %s', (id) => {
-    expect(checkProblems(graph([node(id)]), new Map([[id, ['bad']]]), [])).toEqual([{ node: id, text: `${id}: bad` }])
+    expect(checkProblems(graph([nodeWith(id)]), new Map([[id, ['bad']]]), [])).toEqual([{ node: id, text: `${id}: bad` }])
   })
 
   it('is empty when nothing is wrong', () => {
-    expect(checkProblems(graph([node('a')]), new Map(), [])).toEqual([])
+    expect(checkProblems(graph([nodeWith('a')]), new Map(), [])).toEqual([])
   })
 
   it('keeps a line for each node that is not reached while they are three or fewer', () => {
-    const nodes = [node('a'), node('b'), node('c'), node('start')]
+    const nodes = [nodeWith('a'), nodeWith('b'), nodeWith('c'), nodeWith('start')]
 
     expect(checkProblems(graph(nodes), new Map([['a', [UNREACHED]], ['b', ['bad', UNREACHED]], ['c', [UNREACHED]]]), [])).toEqual([
       { node: 'a', text: `a: ${UNREACHED}` },
@@ -375,8 +364,8 @@ describe('checkProblems', () => {
   })
 
   it('says more than three in one line, first, with the node no connection leads to; the rest follow as they were', () => {
-    const nodes = [node('a'), node('b'), node('c'), node('d'), node('start')]
-    const edges = [edge('b', 'c'), edge('c', 'd'), edge('d', 'a'), edge('b', 'b')]
+    const nodes = [nodeWith('a'), nodeWith('b'), nodeWith('c'), nodeWith('d'), nodeWith('start')]
+    const edges = [link('b', 'c'), link('c', 'd'), link('d', 'a'), link('b', 'b')]
     const byNode = new Map([['a', [UNREACHED]], ['b', [UNREACHED, 'bad']], ['c', ['reads nodes.x, and the graph has no node x', UNREACHED]], ['d', [UNREACHED]]])
 
     expect(checkProblems(graph(nodes, edges), byNode, ['loose'])).toEqual([
@@ -388,31 +377,31 @@ describe('checkProblems', () => {
   })
 
   it('names two such nodes, and counts those past two', () => {
-    const four = [node('a'), node('b'), node('c'), node('d')]
+    const four = [nodeWith('a'), nodeWith('b'), nodeWith('c'), nodeWith('d')]
     const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
 
-    expect(checkProblems(graph(four, [edge('a', 'c'), edge('b', 'd')]), all, [])).toEqual([
+    expect(checkProblems(graph(four, [link('a', 'c'), link('b', 'd')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a or b.' },
     ])
-    expect(checkProblems(graph(four, [edge('d', 'd')]), all, [])).toEqual([
+    expect(checkProblems(graph(four, [link('d', 'd')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a, b or 2 more of them.' },
     ])
   })
 
   it('does not take a connection from a node the graph lacks as one that leads to a node', () => {
-    const four = [node('a'), node('b'), node('c'), node('d')]
+    const four = [nodeWith('a'), nodeWith('b'), nodeWith('c'), nodeWith('d')]
     const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
 
-    expect(checkProblems(graph(four, [edge('ghost', 'a'), edge('a', 'b'), edge('b', 'c'), edge('c', 'd')]), all, [])).toEqual([
+    expect(checkProblems(graph(four, [link('ghost', 'a'), link('a', 'b'), link('b', 'c'), link('c', 'd')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a.' },
     ])
   })
 
   it('names the first by id when a connection leads to each of them: they go round', () => {
-    const four = [node('d'), node('c'), node('b'), node('a')]
+    const four = [nodeWith('d'), nodeWith('c'), nodeWith('b'), nodeWith('a')]
     const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
 
-    expect(checkProblems(graph(four, [edge('a', 'b'), edge('b', 'c'), edge('c', 'd'), edge('d', 'a')]), all, [])).toEqual([
+    expect(checkProblems(graph(four, [link('a', 'b'), link('b', 'c'), link('c', 'd'), link('d', 'a')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: the first is a.' },
     ])
   })
@@ -602,7 +591,7 @@ describe('refusalShown', () => {
 
 describe('withProblems', () => {
   it("puts the refusal's problems on the nodes, and none on the nodes it does not name", () => {
-    const graph = { nodes: [node('a', { problems: ['old'] }), node('__proto__'), node('c', { problems: ['gone'] })], edges: [edge('a', 'c')] }
+    const graph = { nodes: [nodeWith('a', { problems: ['old'] }), nodeWith('__proto__'), nodeWith('c', { problems: ['gone'] })], edges: [link('a', 'c')] }
     const shown = withProblems(graph, new Map([['__proto__', ['bad']], ['a', ['worse']]]))
 
     expect(shown.nodes.map((one) => one.problems)).toEqual([['worse'], ['bad'], []])
@@ -677,11 +666,10 @@ describe('standing, of documents behind their source', () => {
 describe('standing, of the skills the version holds', () => {
   const BEHIND = 'The documents of "documents" have changed at their source since this version was made.'
   const flow = { active_version: { id: 4, number: 2, evaluation: { id: 9, status: 'failed' } } }
-  const held = (name: string, library: 'same' | 'changed' | 'unusable' | 'missing') => ({ name, tools: [], library })
 
   it('says what the library lists and cannot use after what has changed and before what it no longer has', () => {
     expect(
-      standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [held('a', 'missing'), held('b', 'unusable'), held('c', 'changed')] }),
+      standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [heldSkill('a', 'missing'), heldSkill('b', 'unusable'), heldSkill('c', 'changed')] }),
     ).toBe('This is the active version. Holds 3 skills: a, b and c. c has changed in the library since. b cannot be used from the library now. a is no longer in the library.')
   })
 
@@ -693,7 +681,7 @@ describe('standing, of the skills the version holds', () => {
           flow,
           evaluation: { status: 'passed', overruled: 1 },
           documents: { behind: ['documents'], unreadable: [] },
-          held_skills: [held('draft-message', 'changed'), held('old-pricing', 'missing')],
+          held_skills: [heldSkill('draft-message', 'changed'), heldSkill('old-pricing', 'missing')],
         },
         true,
       ),
@@ -704,7 +692,7 @@ describe('standing, of the skills the version holds', () => {
   })
 
   it('says only what it holds when every copy is the library\'s', () => {
-    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [held('draft-message', 'same')] })).toBe(
+    expect(standing({ id: 4, flow: { active_version: { id: 4, number: 2 } }, held_skills: [heldSkill('draft-message', 'same')] })).toBe(
       'This is the active version. Holds 1 skill: draft-message.',
     )
   })

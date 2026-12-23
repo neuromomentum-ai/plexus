@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { secondaryButton30Class, secondaryButtonClass } from '../style'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { secondaryButton30Class, secondaryButtonClass, wrapClass } from '../style'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import CrumbSlash from '../components/CrumbSlash.vue'
 import ActivateVersion from '../components/ActivateVersion.vue'
 import EvaluateVersion from '../components/EvaluateVersion.vue'
 import EvaluationMark from '../components/EvaluationMark.vue'
@@ -31,6 +32,7 @@ import { CASES } from '../cases/page'
 import { CONVERSATIONS } from '../conversations/page'
 import { FENCES, takeFencesSaved } from '../fences/page'
 import { date } from '../format'
+import { canvasPlace, evaluationPlace, useMedia } from '../navigation'
 import { graphButton } from '../graph/map'
 import { useListenerChanges } from '../listener/change'
 import { useResource } from '../resource'
@@ -135,7 +137,7 @@ const { drafting, draftSaid, draft } = useDraft({
     return read !== null && mayDraft(read)
   },
   // The page of the new version says what it is, as a save from the canvas is said there.
-  go: (number) => router.push({ name: 'canvas', params: { slug: props.slug, number: String(number) } }),
+  go: (number) => router.push(canvasPlace(props.slug, number)),
 })
 
 // "Run now" is for one who may run: the dialog is mounted for no one else.
@@ -338,7 +340,7 @@ function deleteToken(token: ListedToken): void {
 
 /** An evaluation started: its page is where it is watched. */
 function wasStarted(id: number): void {
-  void router.push({ name: 'evaluation', params: { id: String(id) } })
+  void router.push(evaluationPlace(id))
 }
 
 // A version's map opens when its button is pressed, and is read only then. A flow of one version has its map open on
@@ -354,17 +356,11 @@ function toggle(version: VersionSummary): void {
 }
 
 function openCanvas(version: VersionSummary): void {
-  void router.push({ name: 'canvas', params: { slug: props.slug, number: String(version.number) } })
+  void router.push(canvasPlace(props.slug, version.number))
 }
 
 /** From this width (Tailwind's `xl`) "What changed" stands beside the list, sticky, and scrolls on its own; followed as it changes. */
-const wideQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 80rem)') : null
-const wide = ref(wideQuery?.matches ?? false)
-const followWidth = (event: MediaQueryListEvent) => {
-  wide.value = event.matches
-}
-wideQuery?.addEventListener('change', followWidth)
-onBeforeUnmount(() => wideQuery?.removeEventListener('change', followWidth))
+const wide = useMedia('(min-width: 80rem)')
 
 const rows = computed(() =>
   (data.value?.versions ?? []).map((version) => ({
@@ -385,10 +381,10 @@ const rows = computed(() =>
   <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
     <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
       <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-      <span aria-hidden="true" class="text-line-strong">/</span>
+      <CrumbSlash />
       <span v-if="data">{{ data.flow.name }}</span>
       <span v-else>{{ slug }}</span>
-      <span aria-hidden="true" class="text-line-strong">/</span>
+      <CrumbSlash />
       <h1 class="m-0 text-base font-semibold leading-6 text-ink">Versions</h1>
     </nav>
     <button
@@ -500,7 +496,7 @@ const rows = computed(() =>
             </RouterLink>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <RouterLink :to="{ name: 'canvas', params: { slug, number: String(version.number) } }" class="primary-action h-[30px] px-2.5">
+            <RouterLink :to="canvasPlace(slug, version.number)" class="primary-action h-[30px] px-2.5">
               Open the canvas
             </RouterLink>
             <button
@@ -562,25 +558,25 @@ const rows = computed(() =>
             >
               {{ drafting === version.id ? 'Drafting…' : DRAFT_BUTTON }}
             </button>
-            <p role="status" class="m-0 min-w-0 text-[13px] text-muted [overflow-wrap:anywhere]">
+            <p role="status" class="m-0 text-[13px] text-muted" :class="wrapClass">
               <template v-if="draftSaid?.id === version.id && !draftSaid.failed">
                 {{ draftSaid.sentence }}
                 <RouterLink
                   v-if="draftSaid.number !== null"
-                  :to="{ name: 'canvas', params: { slug, number: String(draftSaid.number) } }"
+                  :to="canvasPlace(slug, draftSaid.number)"
                   class="font-medium text-ink underline"
                 >
                   Open version {{ draftSaid.number }}
                 </RouterLink>
               </template>
             </p>
-            <p v-if="draftSaid?.id === version.id && draftSaid.failed" role="alert" class="m-0 min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">
+            <p v-if="draftSaid?.id === version.id && draftSaid.failed" role="alert" class="m-0 text-[13px] text-fail-ink" :class="wrapClass">
               {{ draftSaid.sentence }}
             </p>
           </div>
           <!-- What was said of an activation, to the eye: in the card whose button was pressed, which is on screen. -->
           <!-- It may name who overruled the pass: a name of any length wraps inside the card. -->
-          <p v-if="saidOn === version.number && activated !== ''" class="m-0 min-w-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ activated }}</p>
+          <p v-if="saidOn === version.number && activated !== ''" class="m-0 max-w-[80ch] text-muted" :class="wrapClass">{{ activated }}</p>
           <div :id="`version-graph-${version.id}`">
             <GraphMap v-if="isOpen(version)" :version-id="version.id" :lit="null" :chosen="[]" @select="openCanvas(version)" />
           </div>

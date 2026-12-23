@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import type { Registry } from '../types'
 import CanvasMenu from './CanvasMenu.vue'
+import { mountsApps } from '../testing'
 
 const KEYS = {
   undo: 'Ctrl+Z',
@@ -16,24 +17,15 @@ const KEYS = {
 
 const REGISTRY = { nodes: ['judge', 'guard', 'acme.check'].map((type) => ({ type, trigger: false, calls_model: false, form: [] })) } as unknown as Registry
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 describe('CanvasMenu', () => {
   // Fails without: the types found ranked as one list, so Enter adds the best match across the groups.
   it('adds with Enter the best match of the whole list, though an earlier group holds a match in its line only', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const added: string[] = []
-    app = createApp({
+    mount({
       render: () => h(CanvasMenu, { at: { x: 10, y: 10 }, reader: 'edit', mayArrange: true, registry: REGISTRY, paste: null, keys: KEYS, onAdd: (type: string) => added.push(type) }),
     })
-    app.mount(root)
     await nextTick()
 
     const box = document.querySelector<HTMLInputElement>('[role="combobox"]')!

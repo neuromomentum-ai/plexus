@@ -1,34 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { h, nextTick, reactive } from 'vue'
 import { inputFrom, stateFrom, type FormState } from '../runInputForm'
 import type { InputField } from './fields/inputFields'
 import InputForm from './InputForm.vue'
-
-const field = (name: string, more: Partial<InputField> = {}): InputField => ({ name, type: 'string', list: false, required: false, values: [], fields: [], ...more })
-
-/** The fields of "Run tenders now". */
-const TENDERS = [
-  field('notice', { type: 'group', required: true, fields: [field('title', { required: true }), field('value', { type: 'number' }), field('above_threshold', { type: 'boolean' })] }),
-  field('documents', { list: true }),
-]
+import { button, control, type, mountsApps } from '../testing'
+import { TENDERS, inputField } from './fields/testing'
 
 /** A list of groups. */
-const NEWS = [field('items', { type: 'group', list: true, fields: [field('title', { required: true }), field('link')] })]
+const NEWS = [inputField('items', { type: 'group', list: true, fields: [inputField('title', { required: true }), inputField('link')] })]
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** The form as a dialog holds it: what it emits is given back to it. */
 async function shown(fields: InputField[], stored: Record<string, unknown>, problems: Record<string, string[]> = {}) {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ state: FormState }>({ state: stateFrom(fields, stored) })
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(InputForm, {
         id: 'run',
@@ -40,28 +26,14 @@ async function shown(fields: InputField[], stored: Record<string, unknown>, prob
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, held }
 }
 
 const labels = (root: Element): string[] => [...root.querySelectorAll('label, legend')].map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())
-const control = <T extends HTMLElement>(root: Element, label: string): T => {
-  const of = [...root.querySelectorAll('label')].find((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim() === label)!
-
-  return root.querySelector<T>(`[id="${of.getAttribute('for')}"]`)!
-}
-const button = (root: Element, name: string): HTMLButtonElement =>
-  [...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)!
 const described = (root: Element, element: Element): string[] =>
   (element.getAttribute('aria-describedby') ?? '').split(' ').map((id) => root.querySelector(`[id="${id}"]`)?.textContent?.trim() ?? '')
-
-async function type(box: HTMLInputElement | HTMLTextAreaElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
 
 describe('InputForm', () => {
   // Fails without: a control of the field's kind, under its name and its type in words, in the list's order.
@@ -98,7 +70,7 @@ describe('InputForm', () => {
 
   // Fails without: a required choice with no value drawn at its first value, or offered "Not given".
   it('draws a required choice with no value at "Choose", the server\'s sentence under it, and writes the one picked', async () => {
-    const { root, held } = await shown([field('urgent', { type: 'boolean', required: true })], {}, { urgent: ['urgent is required'] })
+    const { root, held } = await shown([inputField('urgent', { type: 'boolean', required: true })], {}, { urgent: ['urgent is required'] })
     const choice = control<HTMLSelectElement>(root, 'urgent Yes or no, required')
 
     expect([...choice.options].map((option) => [option.value, option.text])).toEqual([['', 'Choose'], ['true', 'Yes'], ['false', 'No']])
@@ -109,20 +81,20 @@ describe('InputForm', () => {
     choice.dispatchEvent(new Event('change'))
     await nextTick()
     expect(held.state.urgent).toEqual({ choice: 'true' })
-    expect(inputFrom([field('urgent', { type: 'boolean', required: true })], held.state)).toEqual({ urgent: true })
+    expect(inputFrom([inputField('urgent', { type: 'boolean', required: true })], held.state)).toEqual({ urgent: true })
     expect([...choice.options].map((option) => option.text)).toEqual(['Yes', 'No'])
   })
 
   // Fails without: a field of any type drawn with no word of how it is given.
   it('says how a field of any type is given', async () => {
-    const { root } = await shown([field('total', { type: 'any' })], { total: 7 })
+    const { root } = await shown([inputField('total', { type: 'any' })], { total: 7 })
 
     expect(described(root, control(root, 'total any value'))).toEqual(['Its type is not named, so it is given as a number where it reads as one, else as a text.'])
   })
 
   // Fails without: a tick written into the state other than as the list of the values ticked.
   it('draws a list of texts with values as a tick a value', async () => {
-    const { root, held } = await shown([field('changed', { list: true, values: ['status', 'total'] })], { changed: ['total'] })
+    const { root, held } = await shown([inputField('changed', { list: true, values: ['status', 'total'] })], { changed: ['total'] })
     const ticks = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
 
     expect(ticks.map((tick) => tick.checked)).toEqual([false, true])
@@ -133,7 +105,7 @@ describe('InputForm', () => {
 
   // Fails without: the ticks' values left out of their label, where the ticks show them; a choice keeps them.
   it('labels ticks by their type alone, and a choice of a text with its values', async () => {
-    const { root } = await shown([field('event', { values: ['created', 'updated'] }), field('changed', { list: true, values: ['id', 'status', 'total'] })], {})
+    const { root } = await shown([inputField('event', { values: ['created', 'updated'] }), inputField('changed', { list: true, values: ['id', 'status', 'total'] })], {})
     const words = [...root.querySelectorAll('label, span[id$="--label"]')].map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim()).filter((one) => /^(event|changed) /.test(one))
 
     expect(words).toEqual(['event Text, one of created, updated', 'changed List of texts'])
@@ -166,7 +138,7 @@ describe('InputForm: a list of groups', () => {
     expect(titles(root)).toEqual(['B', 'C'])
 
     const first = root.querySelectorAll('fieldset fieldset')[0]!
-    ;[...first.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Move down')!.click()
+    button(first, 'Move down').click()
     await nextTick()
     expect(titles(root)).toEqual(['C', 'B'])
   })
@@ -204,7 +176,7 @@ describe('InputForm: a text box', () => {
   // Fails without: a box one line high that grows to its text as it is drawn, typed in and filled from outside.
   it('is one line high and grows to hold its text', async () => {
     height = 20
-    const { root, held } = await shown([field('key')], { key: '1042' })
+    const { root, held } = await shown([inputField('key')], { key: '1042' })
     const box = root.querySelector('textarea')!
 
     expect(box.getAttribute('rows')).toBe('1')
@@ -215,7 +187,7 @@ describe('InputForm: a text box', () => {
     expect(box.style.height).toBe('60px')
 
     height = 100
-    held.state = stateFrom([field('key')], { key: 'A fill that holds more lines still' })
+    held.state = stateFrom([inputField('key')], { key: 'A fill that holds more lines still' })
     await nextTick()
     expect(box.style.height).toBe('100px')
   })
@@ -223,7 +195,7 @@ describe('InputForm: a text box', () => {
   // Fails without: a box drawn while its dialog is still hidden left at no height, measured as 0 before it is laid out.
   it('keeps the height of its row while it is not laid out', async () => {
     height = 0
-    const { root } = await shown([field('key')], { key: '1042' })
+    const { root } = await shown([inputField('key')], { key: '1042' })
 
     expect(root.querySelector('textarea')!.style.height).toBe('')
   })

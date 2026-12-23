@@ -7,7 +7,7 @@ import { date, runCost } from '../format'
 import { useResource } from '../resource'
 import { keepsFocus, ROW } from '../rows'
 import type { RunsPage } from '../types'
-import { monoClass, runLink, tableCellClass } from '../style'
+import { monoClass, runLink, tableCellClass, headingClass, wrapClass } from '../style'
 
 const props = defineProps<{ slug: string }>()
 
@@ -26,7 +26,7 @@ defineExpose({ reload: () => reload(true) })
 <template>
   <section v-bind="keepsFocus" :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-      <h2 :id="headingId" class="m-0 text-base font-semibold leading-6">Its latest runs</h2>
+      <h2 :id="headingId" :class="headingClass">Its latest runs</h2>
       <RouterLink :to="{ name: 'runs', query: { flow: slug } }" class="font-medium text-ink underline">All runs of this flow</RouterLink>
     </div>
     <p v-if="state === 'loading'" class="m-0 text-muted">Reading…</p>
@@ -59,7 +59,7 @@ defineExpose({ reload: () => reload(true) })
         </table>
       </div>
       <ul role="list" :aria-label="label" class="m-0 flex list-none flex-col p-0 md:hidden">
-        <li v-for="run in rows" :key="run.id" class="flex min-w-0 flex-col gap-0.5 border-t border-line py-2.5 [overflow-wrap:anywhere] last:pb-0">
+        <li v-for="run in rows" :key="run.id" class="flex flex-col gap-0.5 border-t border-line py-2.5 last:pb-0" :class="wrapClass">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <RouterLink :to="`/runs/${run.id}`" :class="runLink">Run {{ run.id }}</RouterLink>
             <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" class="ml-auto" />

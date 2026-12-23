@@ -1,5 +1,6 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { VIEWER } from './demo'
+import { changed, field, regionOf, type Row, recordsDialogs, scan, sideways } from './page'
 
 // A flow's fences: the box "Its fences" on the flow's page, the form behind
 // "Edit the fences", a save it refuses and the changes of the flow's settings. They read the demo's flow
@@ -13,7 +14,6 @@ import { expect, test, type Locator, type Page, type Request, type Route } from 
 // today and this month is read from the flow's answer, never written here: a run that crosses midnight (UTC) after
 // seeding reads 0.00 today.
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 const PAGE = '/plexus/flows/fenced/versions'
 const FORM = '/plexus/flows/fenced/fences'
 const HISTORY = '/plexus/flows/fenced/settings-changes'
@@ -25,30 +25,6 @@ const NO_FENCES = 'This flow has no fences: every run asked for is played, and n
 const STALE = 'The fences of this flow have been changed since the page read them: read them again.'
 const LEAVE = 'Leave without saving? Your changes to the fences are not stored.'
 const APPLICATION = 'Fenced needs a limit that counts runs tagged question, or it stops answering questions.'
-
-type Row = Record<string, unknown>
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
 
 /** The flow's answer with its fences changed as `change` says. */
 async function fencesSaid(page: Page, change: (fences: Row) => void): Promise<void> {
@@ -74,13 +50,12 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const box = (page: Page) => page.getByRole('region', { name: 'Its fences', exact: true })
+const fencesBox = (page: Page) => regionOf(page, 'Its fences')
 const editOf = (page: Page) => page.getByRole('link', { name: 'Edit the fences', exact: true })
 const limitOf = (page: Page, number: number) => page.getByRole('group', { name: `Limit ${number}`, exact: true })
-const fieldOf = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
-const saveOf = (page: Page) => page.getByRole('button', { name: 'Save the fences', exact: true })
+const saveFencesOf = (page: Page) => page.getByRole('button', { name: 'Save the fences', exact: true })
 const refusedOf = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('heading', { name: 'The fences were not saved' }) })
-const changesOf = (page: Page) => box(page).getByRole('list', { name: 'Its last changes' }).getByRole('listitem')
+const changesOf = (page: Page) => fencesBox(page).getByRole('list', { name: 'Its last changes' }).getByRole('listitem')
 
 /** What the flow has spent today and this month, as its answer says now, in its budget's currency, with two decimals. */
 async function spent(page: Page): Promise<{ day: string; month: string; dayShare: number; monthShare: number }> {
@@ -98,14 +73,14 @@ async function spent(page: Page): Promise<{ day: string; month: string; dayShare
 async function form(page: Page): Promise<void> {
   await page.goto(FORM)
   await expect(page.getByRole('heading', { name: 'The fences of Fenced', level: 1 })).toBeVisible()
-  await expect(fieldOf(page, 'A day')).toHaveValue('1')
+  await expect(field(page, 'A day')).toHaveValue('1')
 }
 
 test.describe('the box on the flow\'s page', () => {
   test('reads the fences as F1 draws them, for one who may change them, after how the flow is started', async ({ page }) => {
     const spend = await spent(page)
     await page.goto(PAGE)
-    const fences = box(page)
+    const fences = fencesBox(page)
     await expect(fences).toBeVisible()
 
     await expect(fences.getByText(/^What stands before each run of this flow/)).toHaveText(
@@ -156,7 +131,7 @@ test.describe('the box on the flow\'s page', () => {
   test('for one who may not change them: no button, and the lead names the console', async ({ page }) => {
     await page.setExtraHTTPHeaders(VIEWER)
     await page.goto(PAGE)
-    const fences = box(page)
+    const fences = fencesBox(page)
 
     await expect(fences.getByText(/^What stands before each run of this flow/)).toHaveText(/with no new version\. They are changed with php artisan plexus:settings\.$/)
     await expect(editOf(page)).toHaveCount(0)
@@ -172,9 +147,9 @@ test.describe('the box on the flow\'s page', () => {
     })
     await page.goto(PAGE)
 
-    const mark = box(page).getByText(/^Resting until .* UTC$/)
+    const mark = fencesBox(page).getByText(/^Resting until .* UTC$/)
     await expect(mark).toBeVisible()
-    await expect(box(page).getByText('Not resting')).toHaveCount(0)
+    await expect(fencesBox(page).getByText('Not resting')).toHaveCount(0)
     await expect(mark).toHaveCSS('color', 'rgb(146, 64, 14)')
     await scan(page)
   })
@@ -187,11 +162,11 @@ test.describe('the box on the flow\'s page', () => {
     })
     await page.goto(PAGE)
 
-    await expect(box(page).getByText(NO_FENCES, { exact: true })).toBeVisible()
-    await expect(box(page).getByRole('table')).toHaveCount(0)
-    await expect(box(page).getByRole('heading', { name: 'Budget' })).toHaveCount(0)
+    await expect(fencesBox(page).getByText(NO_FENCES, { exact: true })).toBeVisible()
+    await expect(fencesBox(page).getByRole('table')).toHaveCount(0)
+    await expect(fencesBox(page).getByRole('heading', { name: 'Budget' })).toHaveCount(0)
     await expect(editOf(page)).toBeVisible()
-    await expect(box(page).getByText('No change of its settings is recorded.', { exact: true })).toBeVisible()
+    await expect(fencesBox(page).getByText('No change of its settings is recorded.', { exact: true })).toBeVisible()
     await scan(page)
   })
 
@@ -202,7 +177,7 @@ test.describe('the box on the flow\'s page', () => {
     })
     await page.goto(PAGE)
 
-    const rows = box(page).getByRole('table', { name: 'Limits' }).getByRole('row')
+    const rows = fencesBox(page).getByRole('table', { name: 'Limits' }).getByRole('row')
     await expect(rows.nth(1).getByRole('cell')).toHaveText(['empty tag', 'caller', 'tagged ""', '2 in 1 h'])
     await expect(rows.nth(2).getByRole('cell')).toHaveText(['no tag', 'thread', 'every run', '3 in 1 h'])
   })
@@ -212,7 +187,7 @@ test.describe('the box on the flow\'s page', () => {
     await page.goto(PAGE)
 
     await expect(page.getByText('Its fences could not be read.', { exact: true })).toBeVisible()
-    await expect(box(page)).toHaveCount(0)
+    await expect(fencesBox(page)).toHaveCount(0)
     await scan(page)
   })
 
@@ -222,9 +197,9 @@ test.describe('the box on the flow\'s page', () => {
     })
     await page.goto(PAGE)
 
-    await expect(box(page).getByText('settings.limits.0.max must be an integer of at least 1', { exact: true })).toBeVisible()
-    await expect(box(page).getByText('settings.budget.currency must be a non-empty string', { exact: true })).toBeVisible()
-    await expect(box(page).getByText('Set them right in the form, or with php artisan plexus:settings.', { exact: true })).toBeVisible()
+    await expect(fencesBox(page).getByText('settings.limits.0.max must be an integer of at least 1', { exact: true })).toBeVisible()
+    await expect(fencesBox(page).getByText('settings.budget.currency must be a non-empty string', { exact: true })).toBeVisible()
+    await expect(fencesBox(page).getByText('Set them right in the form, or with php artisan plexus:settings.', { exact: true })).toBeVisible()
     await scan(page)
   })
 })
@@ -250,27 +225,27 @@ test.describe('the form', () => {
       await expect(page.getByRole('button', { name: 'Remove the limit drafts per conversation' })).toBeVisible()
 
       await expect(page.getByRole('checkbox', { name: /^This flow has a budget/ })).toBeChecked()
-      await expect(fieldOf(page, 'A day')).toHaveValue('1')
-      await expect(fieldOf(page, 'A month')).toHaveValue('10')
-      await expect(fieldOf(page, 'In the currency')).toHaveValue('EUR')
-      await expect(fieldOf(page, 'One dollar buys')).toHaveValue('0.92')
+      await expect(field(page, 'A day')).toHaveValue('1')
+      await expect(field(page, 'A month')).toHaveValue('10')
+      await expect(field(page, 'In the currency')).toHaveValue('EUR')
+      await expect(field(page, 'One dollar buys')).toHaveValue('0.92')
       await expect(page.getByText(`Spent so far: ${spend.day} EUR today, ${spend.month} EUR this month.`, { exact: false })).toBeVisible()
 
       await expect(page.getByRole('checkbox', { name: 'Rest the flow when its provider keeps failing' })).toBeChecked()
-      await expect(fieldOf(page, 'Failures')).toHaveValue('5')
-      await expect(fieldOf(page, 'Within minutes')).toHaveValue('5')
-      await expect(fieldOf(page, 'Rest for minutes')).toHaveValue('10')
-      await expect(fieldOf(page, 'A run may take, seconds')).toHaveValue('30')
+      await expect(field(page, 'Failures')).toHaveValue('5')
+      await expect(field(page, 'Within minutes')).toHaveValue('5')
+      await expect(field(page, 'Rest for minutes')).toHaveValue('10')
+      await expect(field(page, 'A run may take, seconds')).toHaveValue('30')
 
-      await expect(fieldOf(page, 'When a limit is reached')).toHaveValue('You have asked a lot today. Please try again tomorrow.')
-      await expect(fieldOf(page, 'When a model has no price')).toHaveValue('')
+      await expect(field(page, 'When a limit is reached')).toHaveValue('You have asked a lot today. Please try again tomorrow.')
+      await expect(field(page, 'When a model has no price')).toHaveValue('')
       await expect(page.getByText('Leaving with changes unsaved asks first.', { exact: true })).toBeVisible()
       await scan(page)
     })
 
     await test.step("is titled by the flow's name, as its heading, and its save is in the accent, as F2 draws it", async () => {
       await expect(page).toHaveTitle('The fences of Fenced · Plexus')
-      await expect(saveOf(page)).toHaveClass(/\bbg-accent\b/)
+      await expect(saveFencesOf(page)).toHaveClass(/\bbg-accent\b/)
     })
   })
 
@@ -290,7 +265,7 @@ test.describe('the form', () => {
     await added.getByRole('textbox', { name: 'At most' }).fill('4')
     await added.getByRole('textbox', { name: 'In hours' }).fill('1')
 
-    await saveOf(page).click()
+    await saveFencesOf(page).click()
     await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
     expect(sent).toHaveLength(1)
     const body = sent[0]!.postDataJSON() as { fences: Row; stamp: string }
@@ -306,7 +281,7 @@ test.describe('the form', () => {
     await form(page)
     const most = limitOf(page, 2).getByRole('textbox', { name: 'At most' })
     await most.fill('0')
-    await saveOf(page).click()
+    await saveFencesOf(page).click()
 
     const refused = refusedOf(page)
     await expect(refused).toBeVisible()
@@ -335,7 +310,7 @@ test.describe('the form', () => {
   test("a fault of a limit as a whole marks its name, which F3's link leads to", async ({ page }) => {
     await form(page)
     answered(page, { status: 422, body: { message: 'The fences have problems.', problems: { limits: { 1: { entry: ['settings.limits.1 must be an object'] } } } } })
-    await saveOf(page).click()
+    await saveFencesOf(page).click()
 
     const refused = refusedOf(page)
     await expect(refused.getByRole('listitem')).toHaveText(['Limit 2: must be an object.'])
@@ -352,7 +327,7 @@ test.describe('the form', () => {
     await form(page)
     answered(page, { status: 422, body: { message: 'The application refused these fences.', problems: { application: [APPLICATION] } } })
     await page.getByRole('button', { name: 'Remove the limit questions per caller' }).click()
-    await saveOf(page).click()
+    await saveFencesOf(page).click()
 
     const refused = refusedOf(page)
     await expect(refused).toBeFocused()
@@ -364,8 +339,8 @@ test.describe('the form', () => {
   test('a stale save says so with Read them again, which reads the fences anew and keeps nothing typed', async ({ page }) => {
     await form(page)
     answered(page, { status: 409, body: { message: STALE } })
-    await fieldOf(page, 'A day').fill('2')
-    await saveOf(page).click()
+    await field(page, 'A day').fill('2')
+    await saveFencesOf(page).click()
 
     const refused = refusedOf(page)
     await expect(refused.getByText(STALE, { exact: true })).toBeVisible()
@@ -374,7 +349,7 @@ test.describe('the form', () => {
     await scan(page)
 
     await again.click()
-    await expect(fieldOf(page, 'A day')).toHaveValue('1')
+    await expect(field(page, 'A day')).toHaveValue('1')
     await expect(refusedOf(page)).toHaveCount(0)
 
     // Nothing typed is left: leaving asks nothing.
@@ -396,8 +371,8 @@ test.describe('the form', () => {
       { status: 409, body: { message: STALE } },
       { status: 422, body: { message: 'The fences have problems.', problems: { time_limit: ['settings.time_limit must be an integer from 1 to 600'] } } },
     )
-    await fieldOf(page, 'A day').fill('2')
-    await saveOf(page).click()
+    await field(page, 'A day').fill('2')
+    await saveFencesOf(page).click()
     await expect(refusedOf(page).getByText(STALE, { exact: true })).toBeVisible()
     const first = (sent[0]!.postDataJSON() as { stamp: string }).stamp
     expect(first).not.toBe(anew)
@@ -406,8 +381,8 @@ test.describe('the form', () => {
       fences.stamp = anew
     })
     await refusedOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
-    await expect(fieldOf(page, 'A day')).toHaveValue('1')
-    await saveOf(page).click()
+    await expect(field(page, 'A day')).toHaveValue('1')
+    await saveFencesOf(page).click()
 
     await expect.poll(() => sent.length).toBe(2)
     expect((sent[1]!.postDataJSON() as { stamp: string }).stamp).toBe(anew)
@@ -416,8 +391,8 @@ test.describe('the form', () => {
   test('a read again that fails says so, and keeps the form and Read them again', async ({ page }) => {
     await form(page)
     const sent = answered(page, { status: 409, body: { message: STALE } })
-    await fieldOf(page, 'A day').fill('2')
-    await saveOf(page).click()
+    await field(page, 'A day').fill('2')
+    await saveFencesOf(page).click()
     await expect(refusedOf(page).getByText(STALE, { exact: true })).toBeVisible()
 
     await page.route(FLOW, (route) => route.fulfill({ status: 500, json: { message: 'Server Error' } }))
@@ -426,11 +401,11 @@ test.describe('the form', () => {
     const refused = refusedOf(page)
     await expect(refused.getByText('The fences could not be read again: try once more, or reload the page.', { exact: true })).toBeVisible()
     await expect(refused.getByRole('button', { name: 'Read them again', exact: true })).toBeVisible()
-    await expect(fieldOf(page, 'A day')).toHaveValue('2')
+    await expect(field(page, 'A day')).toHaveValue('2')
     await scan(page)
 
     // The save that follows is sent from the stamp the page read, which no failed read replaced.
-    await saveOf(page).click()
+    await saveFencesOf(page).click()
     await expect.poll(() => sent.length).toBe(2)
     expect((sent[1]!.postDataJSON() as { stamp: string }).stamp).toBe((sent[0]!.postDataJSON() as { stamp: string }).stamp)
   })
@@ -438,11 +413,11 @@ test.describe('the form', () => {
   test('a session that has ended says how to save', async ({ page }) => {
     await form(page)
     answered(page, { status: 419, body: { message: 'CSRF token mismatch.' } })
-    await fieldOf(page, 'A day').fill('2')
-    await saveOf(page).click()
+    await field(page, 'A day').fill('2')
+    await saveFencesOf(page).click()
 
     await expect(refusedOf(page).getByText('Your session has ended: reload the page to save the fences.', { exact: true })).toBeVisible()
-    await expect(fieldOf(page, 'A day')).toHaveValue('2')
+    await expect(field(page, 'A day')).toHaveValue('2')
   })
 
   test('one the gate refuses is not drawn the form: the address says why', async ({ page }) => {
@@ -450,27 +425,22 @@ test.describe('the form', () => {
     await page.goto(FORM)
 
     await expect(page.getByText('You may not change the fences of a flow.', { exact: true })).toBeVisible()
-    await expect(saveOf(page)).toHaveCount(0)
+    await expect(saveFencesOf(page)).toHaveCount(0)
     await expect(page.getByRole('group', { name: /^Limit \d$/ })).toHaveCount(0)
     await scan(page)
   })
 
   test('leaving with changes unsaved asks first, and dismissed keeps the form as typed', async ({ page }) => {
     await form(page)
-    const asked: string[] = []
-    let answer: 'accept' | 'dismiss' = 'dismiss'
-    page.on('dialog', (question) => {
-      asked.push(question.message())
-      void (answer === 'accept' ? question.accept() : question.dismiss())
-    })
+    const { asked, answerWith } = recordsDialogs(page)
 
-    await fieldOf(page, 'Failures').fill('7')
+    await field(page, 'Failures').fill('7')
     await page.getByRole('link', { name: 'Cancel', exact: true }).click()
     await expect.poll(() => asked).toEqual([LEAVE])
     await expect(page).toHaveURL(new RegExp(`${FORM}$`))
-    await expect(fieldOf(page, 'Failures')).toHaveValue('7')
+    await expect(field(page, 'Failures')).toHaveValue('7')
 
-    answer = 'accept'
+    answerWith('accept')
     await page.getByRole('link', { name: 'Cancel', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
     expect(asked).toEqual([LEAVE, LEAVE])
@@ -480,7 +450,7 @@ test.describe('the form', () => {
 test.describe('the changes of its settings', () => {
   test('are listed newest first, each by when, whom and through what, and what each setting was and became', async ({ page }) => {
     await page.goto(PAGE)
-    await box(page).getByRole('link', { name: 'All changes of its settings' }).click()
+    await fencesBox(page).getByRole('link', { name: 'All changes of its settings' }).click()
     await expect(page).toHaveURL(new RegExp(`${HISTORY}$`))
     await expect(page.getByRole('heading', { name: 'Changes of the settings of Fenced', level: 1 })).toBeVisible()
 
@@ -551,13 +521,13 @@ for (const width of [375, 768, 1280, 2560]) {
 
     test('the box, the form, a refused save and the changes do not scroll sideways', async ({ page }) => {
       await page.goto(PAGE)
-      await expect(box(page)).toBeVisible()
+      await expect(fencesBox(page)).toBeVisible()
       expect(await sideways(page), 'the box').toBeLessThanOrEqual(0)
 
       await form(page)
       expect(await sideways(page), 'the form').toBeLessThanOrEqual(0)
       await limitOf(page, 2).getByRole('textbox', { name: 'At most' }).fill('0')
-      await saveOf(page).click()
+      await saveFencesOf(page).click()
       await expect(refusedOf(page)).toBeVisible()
       expect(await sideways(page), 'a refused save').toBeLessThanOrEqual(0)
 
@@ -574,7 +544,7 @@ test.describe('at 375 px, as F4 draws it', () => {
 
   test('the box is one column, its button full width, and the limits a list', async ({ page }) => {
     await page.goto(PAGE)
-    const fences = box(page)
+    const fences = fencesBox(page)
     const parts = await Promise.all(
       ['Limits', 'Budget', 'Breaker and time', 'What a refused run answers', 'Its last changes'].map(async (name) => (await fences.getByRole('heading', { name, exact: true, level: 3 }).boundingBox())!),
     )
@@ -607,12 +577,12 @@ test("a save with a changed day's budget returns to the flow's page, which says 
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Name': 'e2e@example.com' })
   await form(page)
   const spend = await spent(page)
-  await fieldOf(page, 'A day').fill('1.5')
-  await saveOf(page).click()
+  await field(page, 'A day').fill('1.5')
+  await saveFencesOf(page).click()
 
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
   await expect(page.getByRole('status').filter({ hasText: 'The fences are saved.' })).toBeVisible()
-  const fences = box(page)
+  const fences = fencesBox(page)
   await expect(fences.getByText('1.50 EUR a day and 10.00 EUR a month, by the UTC calendar, at 0.92 EUR to the dollar.', { exact: true })).toBeVisible()
   await expect(fences.getByText(`${spend.day} of 1.50 EUR`, { exact: true })).toBeVisible()
   await expect(changesOf(page)).toHaveCount(3)

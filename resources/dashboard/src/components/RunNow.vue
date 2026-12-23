@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { secondaryButtonClass } from '../style'
+import { wrapClass } from '../style'
 import { inertBorderedClass, primaryOnClass } from './fields/style'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { failureOf, postKeyed } from '../api'
@@ -12,7 +12,12 @@ import type { RunNowRead } from '../types'
 import FillFromStart from './FillFromStart.vue'
 import InputForm from './InputForm.vue'
 import RunInput from './RunInput.vue'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { useModal } from './modal'
+import DialogAlert from './DialogAlert.vue'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import { useDialogFoot } from './cancelButton'
+import DialogForm from './DialogForm.vue'
 
 /**
  * The dialog that runs a flow's active version once on the queue; nothing closes it while a request is in flight. Each
@@ -32,8 +37,8 @@ const modal = useModal({
 })
 // The contents exist only while the dialog is open, so each opening starts from what the page read.
 const { dialog, shown, busy, dismiss } = modal
-const cancelButton = ref<HTMLButtonElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const { foot, cancelButton } = useDialogFoot()
+const alertBox = ref<InstanceType<typeof DialogAlert> | null>(null)
 const statusLine = ref<HTMLElement | null>(null)
 const input = ref<InstanceType<typeof RunInput> | null>(null)
 const read = ref<RunNowRead | null>(null)
@@ -94,7 +99,7 @@ async function open(what: RunNowRead, flowKind: string | null, who: string | nul
   held.value = false
   said.value = false
   key = newKey()
-  await modal.show(() => (what.refusal !== null || unknown.value ? cancelButton.value : fields.value !== null ? form.value : input.value))
+  await modal.show(() => (what.refusal !== null || unknown.value ? cancelButton() : fields.value !== null ? form.value : input.value))
 }
 
 function fill(input: Record<string, unknown>): void {
@@ -193,59 +198,44 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="run-now"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="`${ids}-intro`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    :described-by="`${ids}-intro`"
   >
-    <form v-if="shown && read" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ RUN_NOW.heading(slug) }}</h2>
-      <p :id="`${ids}-intro`" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ introWords(read, kind) }}</p>
+    <DialogForm v-if="read" :ids="ids" :heading="RUN_NOW.heading(slug)" wrap @submit="submit">
+      <p :id="`${ids}-intro`" class="m-0" :class="wrapClass">{{ introWords(read, kind) }}</p>
 
       <dl class="m-0 flex min-w-0 flex-col gap-2">
         <div class="flex min-w-0 flex-col gap-0.5">
           <dt class="text-[13px] font-medium text-muted">{{ RUN_NOW.spentTerm }}</dt>
-          <dd class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ spentWords(read.spent) }}</dd>
+          <dd class="m-0" :class="wrapClass">{{ spentWords(read.spent) }}</dd>
         </div>
         <div class="flex min-w-0 flex-col gap-0.5">
           <dt class="text-[13px] font-medium text-muted">{{ RUN_NOW.creditedTerm }}</dt>
-          <dd class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ creditedWords(actor) }}</dd>
+          <dd class="m-0" :class="wrapClass">{{ creditedWords(actor) }}</dd>
         </div>
       </dl>
 
       <FillFromStart v-if="source !== null && fields !== null" :id="`${ids}-fill`" :slug="slug" kind="firing" @fill="fill" />
-      <p v-if="unknown" class="m-0 min-w-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5 [overflow-wrap:anywhere]">
+      <p v-if="unknown" class="m-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5" :class="wrapClass">
         {{ unsaid.before }}<code class="font-mono text-[13px]">{{ source!.name }}</code>{{ unsaid.after }}
       </p>
       <InputForm v-else-if="fields !== null" :id="`${ids}-input`" ref="form" :model-value="state" :fields="fields" :problems="problems" @update:model-value="stateEdited" />
       <RunInput v-else :id="ids" ref="input" v-model="typed" :problem="null" />
 
-      <p v-if="earlier !== null" ref="statusLine" role="status" tabindex="-1" class="m-0 min-w-0 [overflow-wrap:anywhere]">
+      <p v-if="earlier !== null" ref="statusLine" role="status" tabindex="-1" class="m-0" :class="wrapClass">
         <template v-if="said">{{ RUN_NOW.alreadyBefore }}<RouterLink :to="`/runs/${earlier}`" class="font-medium text-ink underline">run {{ earlier }}</RouterLink>{{ alreadyAfter(held) }}</template>
       </p>
 
-      <div v-if="read.refusal !== null || alert !== null" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">
-        {{ read.refusal ?? alert }}
-      </div>
+      <DialogAlert v-if="read.refusal !== null || alert !== null" ref="alertBox">{{ read.refusal ?? alert }}</DialogAlert>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          ref="cancelButton"
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          {{ earlier === null ? RUN_NOW.cancel : RUN_NOW.close }}
-        </button>
+      <DialogFoot ref="foot" :cancel="earlier === null ? RUN_NOW.cancel : RUN_NOW.close" :disabled="busy" @cancel="dismiss">
         <button v-if="read.refusal === null && !refusedPress && earlier === null" type="submit" :aria-disabled="busy || unknown ? 'true' : undefined" :class="['h-8 rounded-lg border border-solid px-3 font-semibold', primaryOnClass, inertBorderedClass]">
           {{ busy ? RUN_NOW.asking : RUN_NOW.button }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import type { Graph } from '../../graph/edit'
-import type { Given, GraphNode, PieceState } from '../../types'
+import type { Given, PieceState } from '../../types'
 import ValueChoice from './ValueChoice.vue'
+import { nodeOfType } from '../../graph/testing'
+import { mountsApps } from '../../testing'
 
 const SORT: Given[] = [
   { path: 'text', type: 'string' },
@@ -10,36 +12,25 @@ const SORT: Given[] = [
   { path: 'structured.count', type: 'integer' },
 ]
 
-const node = (id: string, type: string, more: Partial<GraphNode> = {}): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports: ['out'], config: {}, ...more })
-
 /** A chat trigger, the agent `sort`, then the condition `route` whose "When" is drawn. */
 const graph = (states: Record<string, PieceState> = {}): Graph => ({
-  nodes: [node('start', 'trigger.chat', { trigger: true }), node('sort', 'agent', { gives: SORT }), node('route', 'condition', { gives: [], states })],
+  nodes: [nodeOfType('start', 'trigger.chat', { trigger: true }), nodeOfType('sort', 'agent', { gives: SORT }), nodeOfType('route', 'condition', { gives: [], states })],
   edges: [
     { from: 'start', port: 'out', to: 'sort' },
     { from: 'sort', port: 'out', to: 'route' },
   ],
 })
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 async function drawn(path: string, states: Record<string, PieceState> = {}): Promise<{ root: HTMLElement; sent: string[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const sent: string[] = []
-  app = createApp({
+  const { root } = mount({
     render: () => [
       h('span', { id: 'when-label' }, 'When'),
       h(ValueChoice, { id: 'when', path, graph: graph(states), node: 'route', describedBy: '', onUpdate: (chosen: string) => sent.push(chosen) }),
     ],
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
@@ -64,7 +55,7 @@ describe('ValueChoice', () => {
     expect(choice(root).textContent).toContain('Whole number')
 
     const { root: gone } = await (async () => {
-      app?.unmount()
+      unmount()
       document.body.innerHTML = ''
 
       return drawn('nodes.sort.zzz', { 'nodes.sort.zzz': 'gone' })
@@ -112,10 +103,8 @@ describe('ValueChoice', () => {
 
   // Fails without: the line under the choice where not every run passes the node its piece reads.
   it('says where the node it reads may not have run', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const branched: Graph = {
-      nodes: [node('start', 'trigger.chat', { trigger: true }), node('check', 'condition', { gives: [], ports: ['yes', 'else'] }), node('sort', 'agent', { gives: SORT }), node('route', 'condition', { gives: [] })],
+      nodes: [nodeOfType('start', 'trigger.chat', { trigger: true }), nodeOfType('check', 'condition', { gives: [], ports: ['yes', 'else'] }), nodeOfType('sort', 'agent', { gives: SORT }), nodeOfType('route', 'condition', { gives: [] })],
       edges: [
         { from: 'start', port: 'out', to: 'check' },
         { from: 'check', port: 'yes', to: 'sort' },
@@ -123,8 +112,7 @@ describe('ValueChoice', () => {
         { from: 'sort', port: 'out', to: 'route' },
       ],
     }
-    app = createApp({ render: () => h(ValueChoice, { id: 'when', path: 'nodes.sort.text', graph: branched, node: 'route', describedBy: '' }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(ValueChoice, { id: 'when', path: 'nodes.sort.text', graph: branched, node: 'route', describedBy: '' }) })
     await nextTick()
 
     expect(root.textContent).toContain('Not every run passes sort before this node; where it has not run, this is empty.')
@@ -143,16 +131,13 @@ describe('ValueChoice', () => {
 
   // Fails without: a refused choice said by its description alone, since a button takes no aria-invalid.
   it('says a refusal by its description, with no aria-invalid on the button', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
-    app = createApp({
+    const { root } = mount({
       render: () => [
         h('span', { id: 'when-label' }, 'When'),
         h('p', { id: 'gone' }, 'When reads sorted › text, and the graph has no node sorted'),
         h(ValueChoice, { id: 'when', path: 'nodes.sorted.text', graph: graph(), node: 'route', describedBy: 'gone', refused: true }),
       ],
     })
-    app.mount(root)
     await nextTick()
 
     expect(choice(root).hasAttribute('aria-invalid')).toBe(false)

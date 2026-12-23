@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp, h, nextTick, reactive } from 'vue'
 import SchedulerSign from './SchedulerSign.vue'
 import type { Sign } from '../schedules/page'
+import { TIMES_QUEUE, words } from '../testing'
 
 function draw(sign: Sign) {
   const state = reactive<{ sign: Sign }>({ sign })
@@ -11,9 +12,7 @@ function draw(sign: Sign) {
   return { root, state }
 }
 
-const QUEUE = 'The times cannot run on this host: its queue would play a run inside the scheduler.'
 const MARK = 'path[d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2"]'
-const words = (root: Element) => (root.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 const SIGNS: [Sign, string, string, string[]][] = [
   [{ kind: 'ran', ago: '40 seconds' }, 'The scheduler ran 40 seconds ago.', 'It runs every minute: it starts the times below and wakes the runs that wait.', []],
@@ -29,7 +28,7 @@ const SIGNS: [Sign, string, string, string[]][] = [
     "Add Schedule::command('plexus:schedule')->everyMinute(); to routes/console.php and keep the application's scheduler running.",
     ["Schedule::command('plexus:schedule')->everyMinute();", 'routes/console.php'],
   ],
-  [{ kind: 'queue', sentence: QUEUE, ago: '40 seconds' }, QUEUE, 'The scheduler ran 40 seconds ago and started nothing. Set a queue connection that a worker plays.', []],
+  [{ kind: 'queue', sentence: TIMES_QUEUE, ago: '40 seconds' }, TIMES_QUEUE, 'The scheduler ran 40 seconds ago and started nothing. Set a queue connection that a worker plays.', []],
   [
     { kind: 'unknown' },
     'This page cannot say when the scheduler last ran.',

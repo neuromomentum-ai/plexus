@@ -1,26 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, type App, type Component } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h } from 'vue'
 import { listenerOf } from '../listener/fixture'
 import { canvasLine, type CanvasLine, WATCHING_WORDS } from '../trigger'
 import type { FlowTrigger } from '../types'
 import StartedLine from './StartedLine.vue'
+import { mountsApps, AnchorStub } from '../testing'
 
 const line = (over: Partial<CanvasLine> = {}): CanvasLine => ({
   strong: 'orders', code: null, rest: ': created, updated', notes: [WATCHING_WORDS], word: 'Watching only.', warn: true, said: ': created, updated.', ...over,
 })
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-})
+const { mount } = mountsApps()
 
 function drawn(props: { line: CanvasLine; inDrawing?: boolean }): HTMLElement {
-  const root = document.createElement('div')
-  app = createApp({ render: () => h(StartedLine, { to: '/flows/order-follow-up', ...props }) })
-  app.component('RouterLink', { render() { return h('a', this.$slots.default?.()) } } as Component)
-  app.mount(root)
+  const { root } = mount({ render: () => h(StartedLine, { to: '/flows/order-follow-up', ...props }) }, { attach: false, before: (app) => app.component('RouterLink', AnchorStub) })
 
   return root
 }

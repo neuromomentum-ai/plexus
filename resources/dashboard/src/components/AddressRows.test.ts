@@ -1,39 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import AddressRows from './AddressRows.vue'
 import { firstInvalid } from '../navigation'
+import { boxes, button, type, mountsApps } from '../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(value: string, readOnly = false): Promise<{ root: HTMLElement; held: { value: string }; sent: string[]; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive({ value })
   const sent: string[] = []
   const invalid: boolean[] = []
 
-  app = createApp({
+  const { root } = mount({
     render: () => h(AddressRows, { id: 'a', label: 'The weekly digest goes to', value: held.value, readOnly, onUpdate: (next: string) => { sent.push(next); held.value = next }, onInvalid: (now: boolean) => invalid.push(now) }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, held, sent, invalid }
-}
-
-const boxes = (root: HTMLElement): HTMLInputElement[] => [...root.querySelectorAll<HTMLInputElement>('input')]
-const button = (root: HTMLElement, label: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === label || one.getAttribute('aria-label') === label)!
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
 }
 
 describe('AddressRows', () => {

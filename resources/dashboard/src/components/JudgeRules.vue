@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { lineIconClass } from '../style'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { dataNames, lacksNode, nodesOf } from '../cases/graph'
 import { newRule, sentOf, type Rule } from '../cases/form'
 import { CASES } from '../cases/page'
 import type { Graph } from '../graph/edit'
-import { controlOf, errorClass, noteClass, rowButtonClass } from './fields/style'
+import { controlOf, noteClass, rowButtonClass } from './fields/style'
 import ValueRows from './fields/ValueRows.vue'
 import NodeSelect from './NodeSelect.vue'
 import { removedAt } from '../plain'
 import { focusAfter } from '../navigation'
 import { reportInvalid } from './fields/faults'
 import { pathId } from './fields/ids'
+import ErrorLine from './ErrorLine.vue'
 
 /**
  * The outputs the judge is not asked about, a row a rule: "Outputs whose" a key of the output, "is one of" its values. A key is
@@ -90,10 +90,7 @@ reportInvalid(() => unfinished.value, (invalid) => emit('invalid', invalid))
         </div>
       </div>
       <ValueRows v-else :id="`${slot(rule)}-values`" :values="rule.values" label="is one of" :opened="rule.values.length === 0" mono fixed add="Add a value" :named="`rule ${place + 1}`" @update="change(rule, { values: $event })" />
-      <p v-if="bare(rule)" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">Add a value, or remove the rule.</span>
-      </p>
+      <ErrorLine v-if="bare(rule)">Add a value, or remove the rule.</ErrorLine>
       <div>
         <button type="button" :aria-label="`Remove rule ${place + 1}`" :class="rowButtonClass" @click="remove(rule)">Remove</button>
       </div>

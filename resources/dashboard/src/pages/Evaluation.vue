@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import CrumbSlash from '../components/CrumbSlash.vue'
 import AgainstEvaluation from '../components/AgainstEvaluation.vue'
 import EvaluateVersion from '../components/EvaluateVersion.vue'
 import EvaluationMark from '../components/EvaluationMark.vue'
@@ -25,9 +26,10 @@ import { focusHeading } from '../navigation'
 import { holds, playTurns, replyHeading, replyOf, type LoneRun } from '../output'
 import { casesWords, judgeHeading, judgeSentence, keepPlay, markAlt, markWords } from '../play'
 import { usePoll } from '../poll'
+import { sentence } from '../plain'
 import { useResource } from '../resource'
 import type { CaseSummary, EvaluationDetail, PlayDetail } from '../types'
-import { subheadClass } from '../style'
+import { subheadClass, headingClass, wrapClass } from '../style'
 
 const props = defineProps<{ id: string; result?: string }>()
 
@@ -505,8 +507,6 @@ const runWords = (run: PlayRun) =>
 
 const judged = computed(() => (play.value?.judge ? judgeHeading(play.value.judge.verdict, play.value.judge.model) : null))
 
-const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null)
-
 const noPlay = computed(() =>
   (evaluation.value?.cases.length ?? 0) === 0 ? 'No play has been stored yet.' : 'Nothing was missed: no play to read.',
 )
@@ -520,7 +520,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
 <template>
   <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-muted">
     <RouterLink to="/evaluations" class="text-muted no-underline">Evaluations</RouterLink>
-    <span aria-hidden="true" class="text-line-strong">/</span>
+    <CrumbSlash />
     <h1 class="m-0 text-base font-semibold leading-6 text-ink">Evaluation {{ id }}</h1>
   </nav>
 
@@ -572,7 +572,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
 
         <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-5 @min-[980px]/gate:max-w-[560px]">
           <section :class="section">
-            <h2 class="m-0 text-base font-semibold leading-6">Against the active version</h2>
+            <h2 :class="headingClass">Against the active version</h2>
             <p v-if="words.empty" class="m-0 text-muted">{{ words.empty }}</p>
             <template v-else-if="words.compared">
               <p v-if="words.compared.withId !== null" class="m-0 text-muted">
@@ -598,7 +598,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
           <AgainstEvaluation :evaluation="evaluation" />
 
           <section :class="section">
-            <h2 class="m-0 text-base font-semibold leading-6">What was played</h2>
+            <h2 :class="headingClass">What was played</h2>
             <dl class="m-0 flex flex-col gap-1.5">
               <div class="flex justify-between gap-3">
                 <dt class="text-muted">Version</dt>
@@ -704,12 +704,12 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
           <PageState v-else :state="playState" :message="playMessage">
             <template v-if="play">
               <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 ref="playHeading" tabindex="-1" class="m-0 text-base font-semibold leading-6">
+                <h2 ref="playHeading" tabindex="-1" :class="headingClass">
                   <span class="break-all font-mono text-[15px] font-medium">{{ play.case_id }}</span
                   >, play {{ play.run_index }}
                 </h2>
                 <!-- The mark alone: who overruled a play, when and why are said once, in the block under the heading. -->
-                <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-ink [overflow-wrap:anywhere]">
+                <span class="inline-flex items-center gap-1.5 font-semibold text-ink" :class="wrapClass">
                   <PlayMark :mark="play.mark" :result="play.result" decorative />
                   <span class="min-w-0">{{ markWords(play.mark, play.result) }}</span>
                 </span>
@@ -718,11 +718,11 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
               <p v-if="play.mark === PLAY_MARK.judge" class="m-0 text-muted">{{ judgeSentence(play.result, kind) }}</p>
 
               <div v-if="play.overruled" class="flex min-w-0 flex-col gap-1">
-                <p class="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">
+                <p class="m-0 font-semibold" :class="wrapClass">
                   Overruled<template v-if="play.overruled.by"> by {{ play.overruled.by }}</template
                   ><template v-if="date(play.overruled.at)"> at {{ date(play.overruled.at) }}</template>
                 </p>
-                <p v-if="text(play.overruled.note)" class="m-0 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ play.overruled.note }}</p>
+                <p v-if="sentence(play.overruled.note)" class="m-0 whitespace-pre-wrap" :class="wrapClass">{{ play.overruled.note }}</p>
               </div>
 
               <div class="flex flex-col gap-1">
@@ -757,20 +757,20 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
                 <OutputFields :fields="reply.fields" />
               </div>
 
-              <div v-if="play.mark === PLAY_MARK.check && text(play.why)" class="flex flex-col gap-1">
+              <div v-if="play.mark === PLAY_MARK.check && sentence(play.why)" class="flex flex-col gap-1">
                 <h3 :class="subheadClass">What a check found</h3>
                 <p class="m-0 whitespace-pre-wrap break-words">{{ play.why }}</p>
               </div>
 
-              <div v-if="play.mark === PLAY_MARK.error && text(play.why)" class="flex flex-col gap-1">
+              <div v-if="play.mark === PLAY_MARK.error && sentence(play.why)" class="flex flex-col gap-1">
                 <h3 :class="subheadClass">What went wrong</h3>
                 <p class="m-0 whitespace-pre-wrap break-words">{{ play.why }}</p>
               </div>
 
               <div v-if="play.judge && judged" class="flex flex-col gap-1 rounded-lg px-3 py-2.5" :class="judged.flagged ? 'bg-warn-tint' : 'bg-badge'">
                 <h3 class="m-0 text-[13px] font-semibold leading-[18px]" :class="judged.flagged ? 'text-warn-ink' : 'text-ink'">{{ judged.text }}</h3>
-                <p v-if="text(play.judge.why)" class="m-0 whitespace-pre-wrap break-words">{{ play.judge.why }}</p>
-                <p v-if="text(play.judge.quote)" class="m-0 break-words text-muted">It quoted: "{{ play.judge.quote }}"</p>
+                <p v-if="sentence(play.judge.why)" class="m-0 whitespace-pre-wrap break-words">{{ play.judge.why }}</p>
+                <p v-if="sentence(play.judge.quote)" class="m-0 break-words text-muted">It quoted: "{{ play.judge.quote }}"</p>
               </div>
 
               <!-- Keyed by the play: another play starts with nothing pressed and nothing said. -->

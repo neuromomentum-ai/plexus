@@ -1,19 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, type App } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
 import CaseChanges from './CaseChanges.vue'
+import { mountsApps } from '../testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'case-changes', query: { change: '7' }, fullPath: '/' }), RouterLink: defineComponent({ render() { return h('a', this.$slots.default?.()) } }) }))
+vi.mock('vue-router', async () => ({ useRoute: () => ({ name: 'case-changes', query: { change: '7' }, fullPath: '/' }), RouterLink: (await import('../testing')).AnchorStub }))
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 describe('CaseChanges: a case as it was', () => {
   // Fails without: a check's option read by the label its field has in the registry, as the case's own page reads it.
@@ -31,10 +26,7 @@ describe('CaseChanges: a case as it was', () => {
 
       return { flow: { slug: 'x', name: 'X', active_version: null, latest_version: null } }
     })
-    const root = document.createElement('div')
-    document.body.append(root)
-    app = createApp({ render: () => h(CaseChanges, { slug: 'x' }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(CaseChanges, { slug: 'x' }) })
 
     await vi.waitFor(() => expect(root.textContent).toContain('Phrases to find'))
   })

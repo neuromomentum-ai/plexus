@@ -1,23 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import NodeSelect from './NodeSelect.vue'
+import { choose, mountsApps } from '../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(props: { value: string; nodes: { outputs: string[]; others: string[] } | string[]; disabled?: boolean; bare?: boolean }): Promise<{ select: HTMLSelectElement; sent: string[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const sent: string[] = []
-  app = createApp({
+  const { root } = mount({
     render: () => h(NodeSelect, { id: 'node', none: 'Nobody', stored: 'Stored in this node', lacking: 'not a node of this graph', ...props, onUpdate: (id: string) => sent.push(id) }),
   })
-  app.mount(root)
   await nextTick()
 
   return { select: root.querySelector('select')!, sent }
@@ -26,12 +18,6 @@ async function drawn(props: { value: string; nodes: { outputs: string[]; others:
 /** Each option's words, under the heading it stands under, if any. */
 const options = (select: HTMLSelectElement): string[] =>
   [...select.options].map((option) => [option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : null, option.textContent?.trim()].filter((part) => part !== null).join(': '))
-
-async function choose(select: HTMLSelectElement, value: string): Promise<void> {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
-}
 
 describe('NodeSelect', () => {
   // Fails without: the words of choosing none first, then the nodes in the order given, each sent by its id.

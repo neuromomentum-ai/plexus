@@ -1,6 +1,6 @@
 import { fieldsFrom, type InputField } from './components/fields/inputFields'
 import { joinedCode, type NotePart } from './skills/words'
-import { has, isObject, list, removedAt, same, swapped } from './plain'
+import { has, isObject, list, removedAt, same, swapped, without } from './plain'
 
 /**
  * What a run is given, as the form of a list holds it: a box's text, a choice, a list's rows or ticks, a group's own
@@ -85,9 +85,7 @@ function textOf(value: unknown): string {
 
 /** The stored keys of `stored` that none of `fields` names. */
 function keptOf(fields: readonly InputField[], stored: Record<string, unknown>): Record<string, unknown> {
-  const names = new Set(fields.map((field) => field.name))
-
-  return Object.fromEntries(Object.entries(stored).filter(([key]) => !names.has(key)))
+  return without(stored, fields.map((field) => field.name))
 }
 
 function fieldStateFrom(field: InputField, stored: unknown): FieldState {
@@ -311,11 +309,6 @@ export function unshown(fields: readonly InputField[], stored: Record<string, un
 
     return Array.isArray(value) ? value.flatMap((item, at) => (isObject(item) ? unshown(field.fields, item, `${prefix}${key}.${at}.`) : [])) : []
   })
-}
-
-/** The entries under `prefix`, the prefix taken off. */
-export function under(problems: Record<string, string[]>, prefix: string): Record<string, string[]> {
-  return Object.fromEntries(Object.entries(problems).flatMap(([key, lines]) => (key.startsWith(prefix) ? [[key.slice(prefix.length), lines]] : [])))
 }
 
 /** The items with an empty one after them. */

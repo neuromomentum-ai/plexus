@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
+import { ariaDescribedBy } from './ids'
 import { computed, onMounted, ref, watch } from 'vue'
 import { sameConfig } from '../../graph/edit'
 import type { Field } from '../../types'
 import { useFaults } from './faults'
 import NumberField from './NumberField.vue'
-import { emptyOf, KINDS, nameFault, writes, type Kind, type OptionRow } from './options'
-import { borderOf, controlClass, errorClass, groupHeadingClass, labelClass, noteClass, wideButtonClass } from './style'
+import { emptyOf, KINDS, nameFault, writes, type OptionRow } from './options'
+import { borderOf, controlClass, groupHeadingClass, labelClass, noteClass, wideButtonClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
 import ValueRows from './ValueRows.vue'
 import { changedLine, EMPTY_LIST, textsFrom } from './values'
-import { has, keyMaker } from '../../plain'
+import { has, keyMaker, patched } from '../../plain'
 import { prettyJson } from '../../json'
-import { focusAfter } from '../../navigation'
+import { focusAfter, typedValue } from '../../navigation'
+import ErrorLine from '../ErrorLine.vue'
+import WarnLine from '../WarnLine.vue'
+import { wrapClass } from '../../style'
 
 /**
  * The options of a guard or a check that no field describes, a row each, asked as one of four kinds, drawn again only from
@@ -74,7 +77,7 @@ function change(next: OptionRow[]): void {
   }
 }
 
-const withRow = (row: OptionRow, made: Partial<OptionRow>): OptionRow[] => held.value.map((one) => (one.key === row.key ? { ...one, ...made } : one))
+const withRow = (row: OptionRow, made: Partial<OptionRow>): OptionRow[] => patched(held.value, row.key, made)
 
 function marked(row: OptionRow, bad: boolean): void {
   const next = new Set(badNumbers.value)
@@ -170,8 +173,7 @@ const valueField = (row: OptionRow, label: string): Field => ({ key: row.name, l
 /** The sentence given for a row's option; none for a row a person added. */
 const refusalOf = (row: OptionRow): string | null => (row.added || props.refusals === undefined || !has(props.refusals, row.name) ? null : props.refusals[row.name]!)
 /** The ids that describe a row's value: its refusal and its changed line where it says them. */
-const describedOf = (row: OptionRow): string => [refusalOf(row) === null ? '' : `${rowId(row)}-refusal`, lineOf(row) === null ? '' : `${rowId(row)}-changed`].filter((part) => part !== '').join(' ')
-const typed = (event: Event): string => (event.target as HTMLInputElement).value
+const describedOf = (row: OptionRow): string => ariaDescribedBy(refusalOf(row) === null ? '' : `${rowId(row)}-refusal`, lineOf(row) === null ? '' : `${rowId(row)}-changed`) ?? ''
 
 const unsaid = computed(
   () =>
@@ -205,16 +207,13 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
                   autocomplete="off"
                   spellcheck="false"
                   :class="[controlClass, borderOf(said.has(`${row.key}/name`)), 'font-mono']"
-                  @input="change(withRow(row, { name: typed($event) }))"
+                  @input="change(withRow(row, { name: typedValue($event) }))"
                 />
-                <p v-if="said.has(`${row.key}/name`)" :id="`${nameOf(row)}-error`" :class="errorClass">
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                  <span class="min-w-0 [overflow-wrap:anywhere]">{{ said.get(`${row.key}/name`) }}</span>
-                </p>
+                <ErrorLine v-if="said.has(`${row.key}/name`)" :id="`${nameOf(row)}-error`">{{ said.get(`${row.key}/name`) }}</ErrorLine>
               </template>
               <template v-else>
                 <span :id="`${rowId(row)}-option-label`" :class="labelClass">Option</span>
-                <code :id="nameOf(row)" :aria-describedby="`${rowId(row)}-option-label`" class="min-w-0 py-1.5 font-mono text-[13px] leading-5 text-ink [overflow-wrap:anywhere]">{{ row.name }}</code>
+                <code :id="nameOf(row)" :aria-describedby="`${rowId(row)}-option-label`" class="py-1.5 font-mono text-[13px] leading-5 text-ink" :class="wrapClass">{{ row.name }}</code>
               </template>
             </div>
             <div class="flex min-w-0 flex-col gap-1">
@@ -246,14 +245,8 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
             <p v-if="(textsFrom(row.value) ?? []).length === 0" :class="[noteClass, 'text-muted']">{{ EMPTY_LIST }}</p>
           </div>
           <TextField v-else :field="valueField(row, 'Value')" :value="row.value" :id="`${rowId(row)}-value`" :described-by="describedOf(row)" :refused="refusalOf(row) !== null" @update="change(withRow(row, { value: $event }))" />
-          <p v-if="refusalOf(row) !== null" :id="`${rowId(row)}-refusal`" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ refusalOf(row) }}</span>
-          </p>
-          <p v-if="lineOf(row) !== null" :id="`${rowId(row)}-changed`" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ lineOf(row) }}</span>
-          </p>
+          <ErrorLine v-if="refusalOf(row) !== null" :id="`${rowId(row)}-refusal`">{{ refusalOf(row) }}</ErrorLine>
+          <WarnLine v-if="lineOf(row) !== null" warn wrap :id="`${rowId(row)}-changed`">{{ lineOf(row) }}</WarnLine>
           <div v-if="!required(row)">
             <button type="button" :class="wideButtonClass" @click="remove(row)">Remove {{ row.name === '' ? 'this option' : row.name }}</button>
           </div>
@@ -268,9 +261,6 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
       </div>
     </template>
     <p v-if="!described && unsaidIn === null" :class="[noteClass, 'text-muted']">{{ unsaid }}</p>
-    <p v-for="removedLine in removedLines" :key="removedLine" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ removedLine }}</span>
-    </p>
+    <WarnLine v-for="removedLine in removedLines" :key="removedLine" warn wrap>{{ removedLine }}</WarnLine>
   </div>
 </template>

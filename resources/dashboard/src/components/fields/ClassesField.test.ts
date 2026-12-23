@@ -1,19 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import ClassesField from './ClassesField.vue'
+import { button, type, mountsApps } from '../../testing'
+import { classBox } from '../testing'
+import type { Step } from './testing'
 
 const CLASSES: Field = { key: 'classes', label: 'Classes', kind: 'classes', help: 'What the message is sorted by.' }
 
 type Moves = { from: string; to: string }[]
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 interface Drawn {
   root: HTMLElement
@@ -28,13 +25,11 @@ interface Drawn {
 
 /** The field as a form holds it: what it sends is given back to it. */
 async function drawn(value: unknown, more: { stops?: string[]; route?: string | null; edges?: Record<string, string>; help?: string | null } = {}): Promise<Drawn> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown; edges: Record<string, string> }>({ value, edges: { ...(more.edges ?? {}) } })
   const log: [string, unknown][] = []
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ClassesField, {
         field: CLASSES,
@@ -61,7 +56,6 @@ async function drawn(value: unknown, more: { stops?: string[]; route?: string | 
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   const give = async (next: unknown): Promise<void> => {
@@ -72,39 +66,28 @@ async function drawn(value: unknown, more: { stops?: string[]; route?: string | 
   return { root, log, sent, invalid, edges: held.edges, give }
 }
 
-const labelled = (root: HTMLElement, words: string): HTMLInputElement[] =>
+const inputsLabelled = (root: HTMLElement, words: string): HTMLInputElement[] =>
   [...root.querySelectorAll<HTMLInputElement>('input')].filter((input) => root.querySelector(`label[for="${input.id}"]`)?.textContent?.trim() === words)
-const classBox = (root: HTMLElement, at: number): HTMLElement => root.querySelectorAll<HTMLElement>('fieldset')[at]!
-const button = (root: HTMLElement, words: string): HTMLButtonElement | undefined =>
-  [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === words || one.getAttribute('aria-label') === words)
-
-const typedInto = async (input: HTMLInputElement, text: string): Promise<void> => {
-  input.value = text
-  input.dispatchEvent(new Event('input'))
-  await nextTick()
-}
-
-type Step = (root: HTMLElement) => Promise<void>
 
 /** Each text typed into the class's name in turn, a key at a time as given. */
 const className =
   (at: number, ...texts: string[]): Step =>
   async (root) => {
     for (const text of texts) {
-      await typedInto(labelled(classBox(root, at), 'Name')[0]!, text)
+      await type(inputsLabelled(classBox(root, at), 'Name')[0]!, text)
     }
   }
 const labelName =
   (at: number, label: number, ...texts: string[]): Step =>
   async (root) => {
     for (const text of texts) {
-      await typedInto(labelled(classBox(root, at), 'Label')[label]!, text)
+      await type(inputsLabelled(classBox(root, at), 'Label')[label]!, text)
     }
   }
 const meaning =
   (at: number, label: number, text: string): Step =>
   async (root) => {
-    await typedInto(labelled(classBox(root, at), 'It means')[label]!, text)
+    await type(inputsLabelled(classBox(root, at), 'It means')[label]!, text)
   }
 const press =
   (words: string): Step =>
@@ -412,8 +395,8 @@ describe('ClassesField', () => {
   // Fails without: a label's Remove on the row of its name, with what it means under them.
   it("draws a label's Remove beside its name and what it means under them", async () => {
     const { root } = await drawn(TOPIC)
-    const name = labelled(root, 'Label')[0]!
-    const meant = labelled(root, 'It means')[0]!
+    const name = inputsLabelled(root, 'Label')[0]!
+    const meant = inputsLabelled(root, 'It means')[0]!
     const remove = button(root, 'Remove label 1 of class 1')!
     let row: HTMLElement = name.parentElement!
     while (!row.contains(remove)) {
@@ -431,6 +414,6 @@ describe('ClassesField', () => {
     await labelName(0, 0, 'bill')(root)
     await give(TOPIC)
 
-    expect(labelled(root, 'Label').map((input) => input.value)).toEqual(['billing', 'refund'])
+    expect(inputsLabelled(root, 'Label').map((input) => input.value)).toEqual(['billing', 'refund'])
   })
 })

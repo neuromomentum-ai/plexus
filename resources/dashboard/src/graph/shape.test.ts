@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { GraphNode } from '../types'
 import { cardLine, cardSize, drawable, edgeKey, handleId, handleOf, portOf, typeWords } from './shape'
-
-function node(id: string, ports: string[] = ['out'], more: Partial<GraphNode> = {}): GraphNode {
-  return { id, type: 'agent', known: true, trigger: false, calls_model: false, ports, config: {}, ...more }
-}
+import { node } from './testing'
 
 describe('cardSize', () => {
   it('is 240 wide, 56 high and 24 a port', () => {

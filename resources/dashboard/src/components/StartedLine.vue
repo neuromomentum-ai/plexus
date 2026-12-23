@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { spoken } from '../format'
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { STARTED_HEIGHT } from '../graph/started'
 import { CARD_WIDTH } from '../graph/shape'
 import type { CanvasLine } from '../trigger'
+import { wrapClass } from '../style'
 
 /**
  * How the flow is started, beside a schedule, webhook, record or event trigger. In the drawing each part truncates, whole
@@ -17,7 +19,7 @@ const first = computed(() => parts.value[0] ?? '')
 const later = computed(() => parts.value.slice(1).join(' '))
 const notes = computed(() => props.line.notes.join(' '))
 /** What follows the word on the second line: the counted other times, then a second warning (the first is the word's own). */
-const afterWord = computed(() => [later.value, ...props.line.notes.slice(1)].filter((part) => part !== '').join(' '))
+const afterWord = computed(() => spoken([later.value, ...props.line.notes.slice(1)]))
 const whole = computed(() => `${props.line.strong ?? props.line.code ?? ''}${parts.value.join(' ')}${notes.value === '' ? '' : ` ${notes.value}`}`)
 /** The text beside the link on the second line, after the warning word when there is one. */
 const beside = computed(() => (props.line.word === null ? later.value : afterWord.value))
@@ -43,14 +45,14 @@ const link = computed(() => (props.may === true ? SET : SEE))
       >{{ first }}
     </p>
     <p class="m-0 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12px]">
-      <span v-if="line.word !== null" class="flex-none font-semibold" :title="[later, notes].filter((part) => part !== '').join(' ')">{{ line.word }}</span>
+      <span v-if="line.word !== null" class="flex-none font-semibold" :title="spoken([later, notes])">{{ line.word }}</span>
       <span v-if="beside !== ''" class="min-w-0 truncate" :class="line.warn ? '' : 'text-muted'" :title="beside">{{ beside }}</span>
       <RouterLink :to="to" tabindex="-1" class="nodrag nopan flex-none cursor-pointer font-medium text-inherit underline underline-offset-2">{{ link }}</RouterLink>
     </p>
   </div>
 
   <div v-else class="flex min-w-0 flex-col gap-1">
-    <p class="m-0 min-w-0 text-[13px] leading-[18px] [overflow-wrap:anywhere]" :class="line.warn ? 'text-warn-ink' : ''">
+    <p class="m-0 text-[13px] leading-[18px]" :class="[wrapClass, line.warn ? 'text-warn-ink' : '']">
       <strong v-if="line.strong !== null" class="font-semibold">{{ line.strong }}</strong
       ><code v-if="line.code !== null" class="font-mono text-[12px] font-semibold">{{ line.code }}</code
       >{{ sentences }}

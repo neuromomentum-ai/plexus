@@ -6,8 +6,10 @@ import { drawable, modelOf, typeWords } from '../graph/shape'
 import type { RouteLocationRaw } from 'vue-router'
 import type { CanvasLine } from '../trigger'
 import type { GraphEdge, GraphNode } from '../types'
+import PortLeads from './PortLeads.vue'
 import StartedLine from './StartedLine.vue'
 import { compare } from '../plain'
+import TriangleMark from './TriangleMark.vue'
 
 /**
  * `started`: how the flow is started, by node id, said under the entry of each node it names. `menus`: each row has a ⋯
@@ -89,10 +91,7 @@ const lines = computed(() => {
             {{ typeWords(node.type) }}<template v-if="!node.known">, not registered here</template><template v-if="node.calls_model === true">, calls a model<template v-if="modelOf(node) !== null">, {{ modelOf(node) }}</template></template>
           </span>
           <span v-if="(node.problems ?? []).length > 0" class="font-medium text-fail-ink">
-            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" class="mr-1 inline-block align-[-1px] fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
-              <path d="M7 1.5L13 12.5H1Z" />
-              <path d="M7 5.5v3.2M7 10.6v.1" />
-            </svg>{{ count((node.problems ?? []).length, 'problem') }}
+            <TriangleMark :size="12" :drawing="14" split class="mr-1 inline-block align-[-1px] fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]" />{{ count((node.problems ?? []).length, 'problem') }}
           </span>
         </button>
         <button
@@ -111,20 +110,7 @@ const lines = computed(() => {
         <StartedLine :line="started.get(node.id)!" :to="startedTo" :may="startedMay" />
       </div>
       <ul v-if="(lines.get(node.id) ?? []).length > 0" role="list" class="m-0 flex list-none flex-col gap-0.5 py-0 pl-[18px] pr-0 text-[13px]">
-        <li v-for="(line, i) in lines.get(node.id)" :key="i">
-          <span class="break-all font-mono">{{ line.port }}</span>
-          <template v-if="line.to !== null">
-            leads to
-            <button
-              type="button"
-              class="cursor-pointer break-all rounded border-0 bg-transparent p-0 font-mono text-ink underline underline-offset-2 hover:text-accent"
-              @click="line.to !== null && emit('select', line.to, false)"
-            >
-              {{ line.to }}
-            </button>
-          </template>
-          <template v-else> leads nowhere</template>
-        </li>
+        <PortLeads v-for="(line, i) in lines.get(node.id)" :key="i" :port="line.port" :to="line.to" @select="emit('select', $event, false)" />
       </ul>
     </li>
   </ol>

@@ -1,5 +1,5 @@
 import type { MadeFlow } from '../types'
-import { isSessionEnded, messageOf } from '../api'
+import { endedWords, isSessionEnded, messageOf } from '../api'
 import { sentence } from '../plain'
 
 /** What the dialog does with an answer: where to go, what to say under each field, and what to say in its status region. */
@@ -80,7 +80,7 @@ export function outcomeOf(status: number, body: unknown): Outcome {
   }
 
   if (isSessionEnded(status)) {
-    return { go: null, fields, status: 'Your session has ended: reload the page to make a flow.' }
+    return { go: null, fields, status: endedWords('make a flow') }
   }
 
   return { go: null, fields, status: messageOf(body) ?? FAILED }

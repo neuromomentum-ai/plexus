@@ -4,10 +4,10 @@ export const STORED_ONLY = 'Rows cannot draw this setting as it is stored.'
 </script>
 
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { computed } from 'vue'
-import { errorClass, labelClass, noteClass, wideButtonClass } from './style'
+import { labelClass, noteClass, wideButtonClass } from './style'
 import { prettyJson } from '../../json'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A stored setting that rows cannot draw: shown as it is stored, never typed over; `restart` asks for it emptied.
@@ -27,10 +27,7 @@ const noteId = `${props.id}-stored-note`
     <span :id="labelId" :class="labelClass">{{ label }}</span>
     <pre class="m-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5">{{ text }}</pre>
     <p :id="noteId" :class="[noteClass, 'text-muted']">{{ STORED_ONLY }}{{ why === undefined ? '' : ` ${why}` }}</p>
-    <p v-for="(problem, at) in problems" :key="at" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ problem }}</span>
-    </p>
+    <ErrorLine v-for="(problem, at) in problems" :key="at">{{ problem }}</ErrorLine>
     <div>
       <button :id="`${id}-restart`" type="button" :class="wideButtonClass" @click="emit('restart')">Start with rows</button>
     </div>

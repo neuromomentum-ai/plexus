@@ -1,7 +1,7 @@
 import { FROM_LIBRARY, GONE_FROM_LIBRARY, stringValues } from './knowledge/words'
 import { CANNOT_BE_USED, NOT_IN_LIBRARY } from './skills/words'
 import type { Field, GraphEdge, GraphNode, HeldBase, Registry } from './types'
-import { compare, isObject } from './plain'
+import { compare, isObject, isStrings } from './plain'
 
 export interface Option {
   value: string
@@ -106,8 +106,7 @@ export function namedByAnother(nodes: readonly GraphNode[], id: string, name: st
     return (
       node.id !== id &&
       node.type === 'agent' &&
-      Array.isArray(skills) &&
-      skills.every((skill) => typeof skill === 'string') &&
+      isStrings(skills) &&
       skills.includes(name)
     )
   })

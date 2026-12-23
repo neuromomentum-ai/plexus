@@ -1,38 +1,53 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import {
+  activeIs,
+  anyMenu,
+  barButton,
+  bareGround,
+  barOf,
+  cardOf,
+  cards,
+  checkAnswered,
+  chooseThree,
+  chosenOptions,
+  clickCard,
+  dotsOf,
+  drawn,
+  itemOf,
+  itemsOf,
+  listboxOf,
+  menuOf,
+  type Point,
+  pullCard,
+  rightClick,
+  rowOf,
+  saidOf,
+  scanNames,
+  severalOf,
+  stateOf,
+  toListButton,
+  typesUnread,
+  undoOf,
+  undoSays,
+} from './canvas'
+import { layoutsOf, PATH, type Positions, SEEDED } from './editable'
+import { ARRANGER, VIEWER } from './demo'
+import { panelOf, scan, settled, still } from './page'
 
 // Several nodes chosen at once, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php):
 // `start` leads to `answer`, which leads to `route`, whose `declined` port leads to `declined` and whose `else` port to
 // `answered`.
 //
 // Nothing here stores anything: no version is saved, and every `PUT …/layout` is fulfilled with a made answer and its
-// body kept (`layoutsOf`, copied from canvas-history.spec.ts), opened first in every test.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
-const PATH = '/plexus/flows/editable/versions/1'
-
+// body kept (`layoutsOf` of editable.ts), which a test sets up before it opens the page.
 test.use({ viewport: { width: 1920, height: 1080 } })
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const graphOf = (page: Page) => page.getByRole('region', { name: 'The graph' })
-const saidOf = (page: Page) => graphOf(page).getByRole('status', { name: 'Edits', exact: true })
-const panelOf = (page: Page) => page.getByRole('complementary')
-const cards = (page: Page) => page.locator('.vue-flow__node[role="option"]')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
-const listboxOf = (page: Page) => page.getByRole('listbox', { name: 'The drawing' })
-const menuOf = (page: Page, name: string) => page.getByRole('menu', { name, exact: true })
-const anyMenu = (page: Page) => page.getByRole('menu')
-/** The list's row of a node: by its `data-row`, since the panel for several has a line button of the same name. */
-const rowOf = (page: Page, id: string) => page.locator(`button[data-row="${id}"]`)
 /** The list's rows marked chosen: each a toggle button pressed. */
 const markedRows = (page: Page) => page.locator('[data-row][aria-pressed="true"]')
-/** The ⋯ of a row of the list, which opens its node's menu. */
-const dotsOf = (page: Page, id: string) => page.getByRole('button', { name: `Actions for ${id}`, exact: true })
-const toListButton = (page: Page) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Show as a list' })
-const stateOf = (page: Page) => graphOf(page).getByRole('status', { name: "The graph's state", exact: true })
 /** The box that Shift and a drag on bare ground draw (ChoiceBox.vue), hidden from assistive technology. */
 const choiceBoxOf = (page: Page) => page.locator('.plexus-choice-box')
 /** The cards that carry Vue Flow's `selected` class: fed from the page's choice, and raised by Vue Flow. */
@@ -40,45 +55,10 @@ const fedCards = (page: Page) => page.locator('.vue-flow__node.selected[role="op
 /** Where the view stands: Vue Flow's transform of the drawing, which a pan changes. */
 const transformOf = (page: Page) => page.locator('.vue-flow__transformationpane').getAttribute('style')
 
-/**
- * The check has answered the last edit, or none was made: its line says something, and not "Checking…". An edit and
- * "Checking…" are one step (graph/check.ts), so once the page has said the edit, this waits for the answer, which can
- * move the drawing.
- */
-async function checkAnswered(page: Page): Promise<void> {
-  await expect(stateOf(page)).toHaveText(/\S/)
-  await expect(stateOf(page)).not.toHaveText(/Checking/)
-}
-
-type Positions = Record<string, { x: number; y: number }>
-
-/** Every layout the page asks to save, answered at once by a made `200`, and what was sent. */
-async function layoutsOf(page: Page): Promise<Positions[]> {
-  const sent: Positions[] = []
-
-  await page.route('**/plexus/api/versions/*/layout', async (route) => {
-    if (route.request().method() !== 'PUT') {
-      await route.continue()
-
-      return
-    }
-
-    const { positions } = route.request().postDataJSON() as { positions: Positions }
-    sent.push(positions)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ positions }) })
-  })
-
-  return sent
-}
-
-/** The list of node types while it holds no type: one who may edit has it so until the registry has come. */
-const typesUnread = (page: Page) => page.locator('section[aria-label="Node types"]:not(:has(button))')
-
 /** The page opened and drawn: its first card (or row) and its status line, whether the registry has come or not. */
 async function shown(page: Page): Promise<void> {
   await page.goto(PATH)
-  await expect(cards(page).first().or(page.getByRole('button', { name: /^start /, exact: false }))).toBeVisible()
-  await expect(saidOf(page)).toBeVisible()
+  await drawn(page)
 }
 
 /**
@@ -89,32 +69,6 @@ async function shown(page: Page): Promise<void> {
 async function opened(page: Page): Promise<void> {
   await shown(page)
   await expect(typesUnread(page)).toHaveCount(0)
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** The listbox names the card as its active option: its `aria-activedescendant` is the id the card's wrapper has. */
-async function activeIs(page: Page, id: string): Promise<void> {
-  const want = await cardOf(page, id).getAttribute('id')
-
-  expect(want, `the card ${id} has an id`).toBeTruthy()
-  await expect(listboxOf(page)).toHaveAttribute('aria-activedescendant', want!)
-}
-
-/** A click on the card's id text, with the modifiers given. */
-async function clickCard(page: Page, id: string, modifiers: ('Shift' | 'Control')[] = []): Promise<void> {
-  await cardOf(page, id).getByText(id, { exact: true }).click({ modifiers })
-}
-
-async function rightClick(page: Page, id: string): Promise<void> {
-  await cardOf(page, id).getByText(id, { exact: true }).click({ button: 'right' })
 }
 
 /** Exactly these cards are options chosen (`aria-selected="true"`), and every other card is not. */
@@ -408,8 +362,6 @@ test("an editor's Delete where the node types could not be read says that nothin
   await expect(saidOf(page)).toHaveText('The node types could not be read, so nothing can be edited here.')
 })
 
-type Point = { x: number; y: number }
-
 /**
  * The corners of a box, in the window, around the cards `wholly` (with a margin of 12 px) and the top half of the card
  * `half`, if given. Measured once the check has answered and the status line has said the choice, so the view is still.
@@ -632,56 +584,6 @@ test.describe('a box', () => {
   })
 })
 
-/** Where the seeded cards of `editable` stand (DemoSeeder.php), as canvas-history.spec.ts has them. */
-const SEEDED: Positions = {
-  start: { x: 0, y: 80 },
-  answer: { x: 320, y: 40 },
-  route: { x: 640, y: 40 },
-  declined: { x: 960, y: 0 },
-  answered: { x: 960, y: 220 },
-}
-
-const barOf = (page: Page) => page.getByRole('toolbar', { name: 'Edit the drawing' })
-const undoOf = (page: Page) => barOf(page).getByRole('button', { name: 'Undo', exact: true })
-
-/** Waits until the element has stopped moving (copied from canvas-history.spec.ts). */
-async function still(element: Locator): Promise<void> {
-  let before = ''
-  await expect
-    .poll(
-      async () => {
-        const box = JSON.stringify(await element.boundingBox())
-        const same = box === before
-        before = box
-
-        return same
-      },
-      { intervals: [250] },
-    )
-    .toBe(true)
-}
-
-/**
- * What was sent, once it has stopped changing: two readings, a moment apart, that agree (copied from
- * canvas-history.spec.ts).
- */
-async function settled<T>(sent: T[]): Promise<T[]> {
-  let before = -1
-  await expect
-    .poll(
-      async () => {
-        const same = sent.length === before
-        before = sent.length
-
-        return same
-      },
-      { intervals: [300] },
-    )
-    .toBe(true)
-
-  return sent
-}
-
 /**
  * Takes a card by its head and drops it `by` further, in steps. The view is fitted first, so every card is drawn whole,
  * and the card is measured once the check has answered and it stands still. With `shift`, Shift is held from the press
@@ -693,16 +595,12 @@ async function dragCard(page: Page, id: string, by: Point, { shift = false, hold
   await expect(saidOf(page)).toHaveText(/chosen\.?$/)
   await still(cardOf(page, id))
   const box = (await cardOf(page, id).boundingBox())!
-  const from = { x: box.x + box.width / 2, y: box.y + 14 }
 
   if (shift) {
     await page.keyboard.down('Shift')
   }
 
-  await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
-  await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2, { steps: 5 })
-  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 5 })
+  await pullCard(page, box, by)
 
   if (hold) {
     return
@@ -736,54 +634,8 @@ async function shiftSlip(page: Page, id: string): Promise<void> {
   await page.keyboard.up('Shift')
 }
 
-/**
- * The move recorded, as Undo's tooltip says it: the drag is known by it, never by a card's box. The check's answer is
- * waited for first: one with problems adds a line above the drawing, which takes Undo from under the pointer and its
- * tooltip away. The caller makes sure that the edit has landed: "Checking…" comes in the same step.
- */
-async function undoSays(page: Page, words: string): Promise<void> {
-  await checkAnswered(page)
-  await undoOf(page).hover()
-  await expect(barOf(page).getByRole('tooltip')).toContainText(words)
-  await page.mouse.move(0, 0)
-}
-
-/**
- * A point of bare ground in the window: the pane, inside the drawing, away from every card, the toolbars and the small
- * map.
- */
-async function bareGround(page: Page): Promise<Point> {
-  const found = await page.evaluate(() => {
-    const frame = document.querySelector('.vue-flow')!.getBoundingClientRect()
-
-    for (let y = frame.top + 40; y < frame.bottom - 40; y += 20) {
-      for (let x = frame.left + 40; x < frame.right - 40; x += 20) {
-        const there = document.elementFromPoint(x, y)
-
-        if (there !== null && there.classList.contains('vue-flow__pane')) {
-          return { x, y }
-        }
-      }
-    }
-
-    return null
-  })
-
-  expect(found, 'a point of bare ground').not.toBeNull()
-
-  return found!
-}
-
 /** The shift of each card of a layout sent from where it was seeded. */
 const shifts = (sent: Positions, ids: string[]) => ids.map((id) => ({ x: sent[id]!.x - SEEDED[id]!.x, y: sent[id]!.y - SEEDED[id]!.y }))
-
-/** Chooses route, declined and answered by a click and two Shift-clicks. */
-async function chooseThree(page: Page): Promise<void> {
-  await clickCard(page, 'route')
-  await clickCard(page, 'declined', ['Shift'])
-  await clickCard(page, 'answered', ['Shift'])
-  await expect(saidOf(page)).toHaveText('3 nodes chosen')
-}
 
 test.describe('a group dragged', () => {
   // Fails without: `watch([fed, cardNodes], feedBack, …)` in GraphCanvas.vue, which feeds Vue Flow's `selected` (tried by hand: the
@@ -1180,26 +1032,6 @@ test.describe('as one who may only arrange', () => {
   })
 })
 
-const barButton = (page: Page, name: string) => barOf(page).getByRole('button', { name, exact: true })
-const itemsOf = (page: Page, name: string) =>
-  menuOf(page, name)
-    .locator('[role="menuitem"], [role="separator"]')
-    .evaluateAll((all) => all.map((one) => (one.getAttribute('role') === 'separator' ? '—' : (one.querySelector('[data-words]')?.textContent ?? '').trim())))
-const itemOf = (page: Page, menu: string, words: string) => menuOf(page, menu).getByRole('menuitem', { name: words, exact: true })
-/** The ids of the options chosen on the drawing, in the drawing's order. */
-const chosenOptions = (page: Page) => listboxOf(page).locator('[aria-selected="true"]').evaluateAll((all) => all.map((one) => one.getAttribute('data-id')!).sort())
-
-/**
- * Axe's check that each name starts with the words its control shows (WCAG 2.5.3), run on its own: it is experimental,
- * and off in `scan`.
- */
-async function scanNames(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withRules(['label-content-name-mismatch']).analyze()
-
-  expect(found.violations.map((violation) => violation.nodes.map((node) => node.target.join(' ')).join(', '))).toEqual([])
-  expect(found.passes.map((pass) => pass.id), 'the check ran on a control named by aria-label').toContain('label-content-name-mismatch')
-}
-
 /**
  * The first row of the list (or card of the drawing) that is left after the first of `lost`, else the last left before
  * it.
@@ -1484,8 +1316,6 @@ test.describe('with three chosen', () => {
   })
 })
 
-/** The panel for several: the aside the page draws while two or more nodes are chosen. */
-const severalOf = (page: Page) => page.getByRole('complementary', { name: 'Chosen nodes', exact: true })
 const severalLines = (page: Page) => severalOf(page).getByRole('list').getByRole('button')
 const HINT = 'Shift-click a node to add it or take it out.'
 const SETTINGS = 'Settings show when one node is chosen.'

@@ -1,33 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { articleNamed, changed, scan, sideways, type Row } from './page'
 
 // A run that waits on the queue and a stored refusal, on the pages that exist: the runs' list, a run's page and a flow's
 // card. The demo's seed (workbench/database/seeders/DemoSeeder.php) holds no row of either, so what it holds none for is
 // the real answer changed in the test, never the HTML. It writes nothing.
-
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-type Row = Record<string, unknown>
 
 /** The runs' list with its first row a waiting run and its second a refused one. */
 async function listed(page: Page): Promise<void> {
@@ -149,7 +125,6 @@ async function flowsUnwell(page: Page, counts: Record<string, number>): Promise<
   )
 }
 
-const cardOf = (page: Page, name: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true, level: 2 }) })
 const one = 'Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record or an event did not end well.'
 const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record or an event did not end well.'
 
@@ -547,12 +522,12 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     async (page) => {
       await flowsListed(page)
       await page.goto('/plexus/flows')
-      await expect(cardOf(page, 'Decide, then act').getByText('2 runs, none failed')).toBeVisible()
+      await expect(articleNamed(page, 'Decide, then act').getByText('2 runs, none failed')).toBeVisible()
     },
     {
       title: "a flow's card counts a waiting run and a refusal among its runs, none of them failed",
       says: async (page) => {
-        await expect(cardOf(page, 'Decide, then act').getByText('2 runs, none failed')).toBeVisible()
+        await expect(articleNamed(page, 'Decide, then act').getByText('2 runs, none failed')).toBeVisible()
       },
     },
   ],
@@ -589,9 +564,9 @@ test("a flow's card says how many runs a schedule, a webhook, a record or an eve
   await flowsUnwell(page, { decide: 3, cased: 1 })
   await page.goto('/plexus/flows')
 
-  await expect(cardOf(page, 'Decide, then act').getByText(three, { exact: true })).toBeVisible()
-  await expect(cardOf(page, 'Cased').getByText(one, { exact: true })).toBeVisible()
-  await expect(cardOf(page, 'Decide, then act').getByRole('link', { name: 'Show these runs of Decide, then act', exact: true })).toHaveText('Show these runs')
+  await expect(articleNamed(page, 'Decide, then act').getByText(three, { exact: true })).toBeVisible()
+  await expect(articleNamed(page, 'Cased').getByText(one, { exact: true })).toBeVisible()
+  await expect(articleNamed(page, 'Decide, then act').getByRole('link', { name: 'Show these runs of Decide, then act', exact: true })).toHaveText('Show these runs')
   await expect(page.getByText(/did not end well\.$/)).toHaveCount(2)
 })
 
@@ -631,7 +606,7 @@ for (const width of [375, 1280, 1920, 2560]) {
     await page.setViewportSize({ width, height: 900 })
     await flowsUnwell(page, { decide: 1000 })
     await page.goto('/plexus/flows')
-    const card = cardOf(page, 'Decide, then act')
+    const card = articleNamed(page, 'Decide, then act')
     const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record or an event did not end well.', { exact: true })
     await expect(sign).toBeVisible()
 

@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { computed, onMounted, ref, watch } from 'vue'
 import { sameConfig } from '../../graph/edit'
 import type { Field } from '../../types'
 import { faults, holdsKeyBesideLabels, listed, moved, soundClass, soundName, storedNames, written, type ClassRow } from './classes'
 import { useFaults } from './faults'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, errorClass, labelClass, noteClass, wideButtonClass } from './style'
-import { keyMaker } from '../../plain'
-import { focusAfter } from '../../navigation'
+import { borderOf, controlClass, labelClass, noteClass, wideButtonClass } from './style'
+import { keyMaker, patched } from '../../plain'
+import { focusAfter, typedValue } from '../../navigation'
 import { useStored } from './stored'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A classify node's classes, a box a class with its labels and what each means. A class nobody changed is written as
@@ -139,10 +139,9 @@ function change(next: ClassRow[], removed: ClassRow | null = null): void {
   }
 }
 
-const withRow = (row: ClassRow, made: Partial<ClassRow>): ClassRow[] => rows.value.map((one) => (one.key === row.key ? { ...one, ...made } : one))
-const withLabel = (row: ClassRow, label: Label, made: Partial<Label>): ClassRow[] => withRow(row, { labels: row.labels.map((one) => (one.key === label.key ? { ...one, ...made } : one)) })
+const withRow = (row: ClassRow, made: Partial<ClassRow>): ClassRow[] => patched(rows.value, row.key, made)
+const withLabel = (row: ClassRow, label: Label, made: Partial<Label>): ClassRow[] => withRow(row, { labels: patched(row.labels, label.key, made) })
 const blankLabel = (): Label => ({ key: `n${nextKey()}`, name: '', meaning: '' })
-const typed = (event: Event): string => (event.target as HTMLInputElement).value
 
 function addClass(): void {
   const row: ClassRow = { key: `n${nextKey()}`, name: '', labels: [blankLabel(), blankLabel()] }
@@ -203,12 +202,9 @@ const helpId = `${props.id}-help`
             autocomplete="off"
             spellcheck="false"
             :class="[controlClass, borderOf(faultOf(row.key) !== null), 'font-mono']"
-            @input="change(withRow(row, { name: typed($event) }))"
+            @input="change(withRow(row, { name: typedValue($event) }))"
           />
-          <p v-if="faultOf(row.key) !== null" :id="`${classId(row)}-name-error`" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(row.key) }}</span>
-          </p>
+          <ErrorLine v-if="faultOf(row.key) !== null" :id="`${classId(row)}-name-error`">{{ faultOf(row.key) }}</ErrorLine>
         </div>
         <div role="group" :aria-labelledby="`${classId(row)}-labels`" :aria-describedby="describedOf(`${row.key}/labels`, `${classId(row)}-labels`)" class="flex min-w-0 flex-col gap-1.5 border-0 border-l-2 border-solid border-line pl-2.5">
           <span :id="`${classId(row)}-labels`" :class="labelClass">Its labels</span>
@@ -226,17 +222,14 @@ const helpId = `${props.id}-help`
                   autocomplete="off"
                   spellcheck="false"
                   :class="[controlClass, borderOf(faultOf(label.key) !== null), 'font-mono']"
-                  @input="change(withLabel(row, label, { name: typed($event) }))"
+                  @input="change(withLabel(row, label, { name: typedValue($event) }))"
                 />
               </div>
               <div class="flex h-8 items-center">
                 <button type="button" :aria-label="`Remove label ${at + 1} of class ${index + 1}`" :class="wideButtonClass" @click="removeLabel(row, label)">Remove</button>
               </div>
             </div>
-            <p v-if="faultOf(label.key) !== null" :id="`${labelId(label)}-name-error`" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(label.key) }}</span>
-            </p>
+            <ErrorLine v-if="faultOf(label.key) !== null" :id="`${labelId(label)}-name-error`">{{ faultOf(label.key) }}</ErrorLine>
             <div class="flex min-w-0 flex-col gap-1">
               <label :for="`${labelId(label)}-meaning`" :class="labelClass">It means</label>
               <input
@@ -247,18 +240,12 @@ const helpId = `${props.id}-help`
                 :aria-describedby="describedOf(`${label.key}/meaning`, `${labelId(label)}-meaning`)"
                 autocomplete="off"
                 :class="[controlClass, borderOf(faultOf(`${label.key}/meaning`) !== null)]"
-                @input="change(withLabel(row, label, { meaning: typed($event) }))"
+                @input="change(withLabel(row, label, { meaning: typedValue($event) }))"
               />
-              <p v-if="faultOf(`${label.key}/meaning`) !== null" :id="`${labelId(label)}-meaning-error`" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(`${label.key}/meaning`) }}</span>
-              </p>
+              <ErrorLine v-if="faultOf(`${label.key}/meaning`) !== null" :id="`${labelId(label)}-meaning-error`">{{ faultOf(`${label.key}/meaning`) }}</ErrorLine>
             </div>
           </div>
-          <p v-if="faultOf(`${row.key}/labels`) !== null" :id="`${classId(row)}-labels-error`" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(`${row.key}/labels`) }}</span>
-          </p>
+          <ErrorLine v-if="faultOf(`${row.key}/labels`) !== null" :id="`${classId(row)}-labels-error`">{{ faultOf(`${row.key}/labels`) }}</ErrorLine>
           <div v-if="row.labels.length < MOST">
             <button :id="`${classId(row)}-add`" type="button" :class="wideButtonClass" @click="addLabel(row)">Add a label to {{ row.name === '' ? `class ${index + 1}` : row.name }}</button>
           </div>

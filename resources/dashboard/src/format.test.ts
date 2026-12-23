@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
+import { budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -431,4 +431,15 @@ it('writes whole cents as an amount with two decimals', () => {
   expect(centsText(1234)).toBe('12.34')
   expect(centsText(5)).toBe('0.05')
   expect(centsText(100)).toBe('1.00')
+})
+
+describe('pathWords', () => {
+  it('joins the keys down to a value', () => {
+    expect(pathWords(['options', 'effort'])).toBe('options › effort')
+    expect(pathWords(['instructions'])).toBe('instructions')
+  })
+
+  it('keeps a key that holds a dot as one segment', () => {
+    expect(pathWords(['a.b', 'c'])).toBe('a.b › c')
+  })
 })

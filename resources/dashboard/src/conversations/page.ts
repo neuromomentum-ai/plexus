@@ -18,6 +18,7 @@ import {
   userHead,
 } from './words'
 import { count } from '../format'
+import { given } from '../plain'
 
 /** What the pages of a flow's conversations say besides the words of their turns: the box, the list and a conversation. */
 export const CONVERSATIONS = {
@@ -66,14 +67,6 @@ export interface ListFilters {
 }
 
 const NAMES = ['key', 'refused', 'from', 'to', 'page'] as const
-
-/** The last value the address gives a name; empty when none. */
-function given(query: Record<string, unknown>, name: string): string {
-  const value = query[name]
-  const last = Array.isArray(value) ? value[value.length - 1] : value
-
-  return typeof last === 'string' ? last : ''
-}
 
 /** What the address holds of the list: these names and nothing else, so a reload or a shared link shows the same list. */
 export function listFilters(query: Record<string, unknown>): ListFilters {

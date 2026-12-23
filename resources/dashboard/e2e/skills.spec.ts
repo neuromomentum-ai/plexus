@@ -1,5 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Request } from '@playwright/test'
+import { chooseShownAndRead, problemsOf, stateOf } from './canvas'
+import { panelOf, scan, sideways } from './page'
+import { isSaveOfSkilled, SKILLED_VERSIONS, skillsOf, VALID } from './skills'
 
 // Ticking a skill on an agent and saving it, against the demo's seeded flow `skilled`
 // (workbench/database/seeders/DemoSeeder.php): one version, a chat trigger, the agent `answer` with one model turn and
@@ -15,8 +17,6 @@ import { expect, test, type Page, type Request } from '@playwright/test'
 // which the lists of flows and versions show beside every other.
 test.describe.configure({ mode: 'serial' })
 
-const CANVAS = '/plexus/flows/skilled/versions'
-const VALID = 'The graph is valid: 3 nodes, 2 connections, 1 node calls a model.'
 const ONE_TURN = 'an agent with skills needs max_steps of at least 2: loading a skill takes a turn of its own'
 const TWO_TURNS =
   'skill "draft-message" brings tools, so the agent needs max_steps of at least 3: a turn to load it, a turn to call a tool and a turn to answer.'
@@ -24,35 +24,14 @@ const GIVEN_HELP =
   'Of the skills ticked above, those whose instructions the agent is given with its own on every call. Nothing is loaded and no turn is spent on them.'
 const HELP = 'Skills of the library this agent may load when a task calls for one. Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in Max steps, unless the skill is given at once (below).'
 
-const panelOf = (page: Page) => page.getByRole('complementary')
-const skillsOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Skills', exact: true })
 const givenOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Given at once', exact: true })
 const draftMessage = (page: Page) => skillsOf(page).getByRole('checkbox', { name: 'draft-message', exact: true })
-const sentenceOf = (page: Page) => page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: "The graph's state", exact: true })
-const problemsOf = (page: Page) => page.getByRole('list', { name: 'Problems of the graph' })
-const isSave = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/flows\/skilled\/versions$/.test(request.url())
-
 /** Opens a version of `skilled` and chooses the agent, from the list a narrow window opens or from the drawing. */
 async function opened(page: Page, number = 1): Promise<void> {
-  await page.goto(`${CANVAS}/${number}`)
-  const list = page.getByRole('button', { name: 'answer Agent' })
-  const card = page.locator('.vue-flow__node[data-id="answer"]')
-  await expect(list.or(card)).toBeVisible()
-  await ((await list.isVisible()) ? list : card).click()
-  await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+  await page.goto(`${SKILLED_VERSIONS}/${number}`)
+  await chooseShownAndRead(page)
   await expect(skillsOf(page)).toBeVisible()
 }
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 test("the agent's form offers the library's skill, unticked, after its tools", async ({ page }) => {
   await opened(page)
@@ -64,7 +43,7 @@ test("the agent's form offers the library's skill, unticked, after its tools", a
   expect(legends.indexOf('Skills')).toBe(legends.indexOf('Tools') + 1)
   // The tool the skill brings is registered, so it is one of the tools to tick too.
   await expect(panelOf(page).getByRole('group', { name: 'Tools', exact: true }).getByRole('checkbox', { name: 'send_message', exact: true })).toBeVisible()
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
   await scan(page)
 })
 
@@ -73,7 +52,7 @@ test('a skill ticked with one model turn is a problem of the agent, and the save
 
   await draftMessage(page).check()
 
-  await expect(sentenceOf(page)).toHaveText('1 problem')
+  await expect(stateOf(page)).toHaveText('1 problem')
   await expect(problemsOf(page).getByRole('button', { name: `answer: ${ONE_TURN}`, exact: true })).toBeVisible()
   await expect(page.getByText("Mend the graph's problems to save.", { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save as version 2', exact: true })).toHaveAttribute('aria-disabled', 'true')
@@ -97,23 +76,23 @@ test('with two model turns a skill that brings a tool is a problem; with three t
   page,
 }) => {
   const saves: Request[] = []
-  page.on('request', (request) => isSave(request) && saves.push(request))
+  page.on('request', (request) => isSaveOfSkilled(request) && saves.push(request))
   await opened(page)
 
   await draftMessage(page).check()
   // draft-message brings send_message: with two turns the tool would be called on the last one and never run.
   await panelOf(page).getByLabel('Max steps', { exact: true }).fill('2')
-  await expect(sentenceOf(page)).toHaveText('1 problem')
+  await expect(stateOf(page)).toHaveText('1 problem')
   await expect(problemsOf(page).getByRole('button', { name: `answer: ${TWO_TURNS}`, exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save as version 2', exact: true })).toHaveAttribute('aria-disabled', 'true')
 
   await panelOf(page).getByLabel('Max steps', { exact: true }).fill('3')
-  await expect(sentenceOf(page)).toHaveText(VALID)
-  const made = page.waitForResponse((response) => isSave(response.request()))
+  await expect(stateOf(page)).toHaveText(VALID)
+  const made = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
   await page.getByRole('button', { name: 'Save as version 2', exact: true }).click()
   expect((await made).status()).toBe(201)
 
-  await expect(page).toHaveURL(new RegExp(`${CANVAS}/2$`))
+  await expect(page).toHaveURL(new RegExp(`${SKILLED_VERSIONS}/2$`))
   await expect(page.getByRole('heading', { name: 'Skilled, version 2', level: 1 })).toBeVisible()
   expect(saves).toHaveLength(1)
 
@@ -175,21 +154,21 @@ test('given at once: lists the skills ticked above and no others, and ticking on
   await expect(givenOf(page)).toHaveAccessibleDescription(GIVEN_HELP)
   await expect(skillsOf(page).getByText('Brings send_message.', { exact: true })).toBeVisible()
   await expect(skillsOf(page).getByText(AT_ONCE, { exact: true })).toHaveCount(0)
-  await expect(sentenceOf(page)).toHaveText('1 problem')
+  await expect(stateOf(page)).toHaveText('1 problem')
 
   await givenOf(page).getByRole('checkbox', { name: 'draft-message', exact: true }).check()
 
   await expect(skillsOf(page).getByText(AT_ONCE, { exact: true })).toBeVisible()
   await expect(panelOf(page).getByLabel('Max steps', { exact: true })).toHaveValue('')
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
   await expect(problemsOf(page)).toHaveCount(0)
   await scan(page)
 
   // Saved with Max steps at 1, it is held as it is read: a skill that is never loaded takes no turn.
   await panelOf(page).getByLabel('Max steps', { exact: true }).fill('1')
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
   const number = await nextNumber(page)
-  const made = page.waitForResponse((response) => isSave(response.request()))
+  const made = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
   await page.getByRole('button', { name: `Save as version ${number}`, exact: true }).click()
   expect((await made).status()).toBe(201)
   await expect(page.getByRole('heading', { name: `Skilled, version ${number}`, level: 1 })).toBeVisible()
@@ -204,7 +183,7 @@ test('unticking a skill under Skills takes it out of Given at once, and the conf
   await opened(page)
   await draftMessage(page).check()
   await givenOf(page).getByRole('checkbox', { name: 'draft-message', exact: true }).check()
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
 
   await draftMessage(page).uncheck()
 
@@ -213,13 +192,13 @@ test('unticking a skill under Skills takes it out of Given at once, and the conf
   await draftMessage(page).check()
   await expect(givenOf(page).getByRole('checkbox', { name: 'draft-message', exact: true })).not.toBeChecked()
   await draftMessage(page).uncheck()
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
 
   // With neither tick left the node is as the stored version has it, so a change of another setting makes a save; what
   // is saved holds the name in neither key, and no empty `preload`.
   await panelOf(page).getByLabel('Max steps', { exact: true }).fill('2')
   const number = await nextNumber(page)
-  const made = page.waitForResponse((response) => isSave(response.request()))
+  const made = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
   await page.getByRole('button', { name: `Save as version ${number}`, exact: true }).click()
   expect((await made).status()).toBe(201)
   await expect(page.getByRole('heading', { name: `Skilled, version ${number}`, level: 1 })).toBeVisible()
@@ -251,10 +230,10 @@ test('a skill given at once is saved as preload; the skill unticked, the next sa
   // Another skill, which the model loads and which brings a tool: three turns, as without the first.
   await skillsOf(page).getByRole('checkbox', { name: 'office-hours', exact: true }).check()
   await panelOf(page).getByLabel('Max steps', { exact: true }).fill('3')
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
 
   const first = await nextNumber(page)
-  const made = page.waitForResponse((response) => isSave(response.request()))
+  const made = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
   await page.getByRole('button', { name: `Save as version ${first}`, exact: true }).click()
   expect((await made).status()).toBe(201)
   await expect(page.getByRole('heading', { name: `Skilled, version ${first}`, level: 1 })).toBeVisible()
@@ -269,9 +248,9 @@ test('a skill given at once is saved as preload; the skill unticked, the next sa
   await expect(skillsOf(page).getByText(AT_ONCE, { exact: true })).toBeVisible()
 
   await draftMessage(page).uncheck()
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
   const second = await nextNumber(page)
-  const again = page.waitForResponse((response) => isSave(response.request()))
+  const again = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
   await page.getByRole('button', { name: `Save as version ${second}`, exact: true }).click()
   expect((await again).status()).toBe(201)
   await expect(page.getByRole('heading', { name: `Skilled, version ${second}`, level: 1 })).toBeVisible()
@@ -287,10 +266,10 @@ test('skills given at once are saved in the order of the skills, whatever the or
   await draftMessage(page).check()
   await givenOf(page).getByRole('checkbox', { name: 'draft-message', exact: true }).check()
   await givenOf(page).getByRole('checkbox', { name: 'office-hours', exact: true }).check()
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
 
   const number = await nextNumber(page)
-  const made = page.waitForResponse((response) => isSave(response.request()))
+  const made = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
   await page.getByRole('button', { name: `Save as version ${number}`, exact: true }).click()
   expect((await made).status()).toBe(201)
   await expect(page.getByRole('heading', { name: `Skilled, version ${number}`, level: 1 })).toBeVisible()

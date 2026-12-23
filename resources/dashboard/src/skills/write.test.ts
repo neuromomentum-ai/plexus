@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   announceSkill,
-  characters,
-  deletedSentence,
   deleteOutcome,
   deleteQuestion,
   heldByRow,
@@ -11,24 +9,20 @@ import {
   flattenLines,
   formPlace,
   keepsNameRule,
-  hasPage,
   hiddenDeleteLabel,
   isEdited,
   leaveSkillQuestion,
   lineBreaksNote,
   lineCount,
-  nameRefusal,
   REFUSED,
   refusedTools,
   saveBody,
   deleteBody,
   skillPageOf,
-  savedSentence,
   saveOutcome,
   isStale,
   takeSkillAnnouncement,
   toolChoices,
-  whoseName,
   WRITE,
 } from './write'
 
@@ -72,7 +66,6 @@ describe('lineCount', () => {
     expect(lineCount('')).toEqual({ text: '0 of 1024 characters.', over: false })
     expect(lineCount('x'.repeat(118))).toEqual({ text: '118 of 1024 characters.', over: false })
     expect(lineCount('😀ą')).toEqual({ text: '2 of 1024 characters.', over: false })
-    expect(characters('😀'.repeat(1024))).toBe(1024)
   })
 
   it('turns past 1024, not at it', () => {
@@ -116,17 +109,6 @@ describe('keepsNameRule', () => {
   })
 })
 
-describe('the name new', () => {
-  it('is refused by the form, being its address, and is no skill\'s page', () => {
-    expect(nameRefusal('new')).toBe('"new" is the address of this form: choose another name.')
-    expect(nameRefusal('news')).toBeNull()
-    expect(nameRefusal('New')).toBeNull()
-    expect(nameRefusal('')).toBeNull()
-    expect(hasPage('new')).toBe(false)
-    expect(hasPage('draft-message')).toBe(true)
-  })
-})
-
 describe('skillPageOf', () => {
   it('is the way to a skill\'s page, and none for new, which is the form\'s address', () => {
     expect(skillPageOf('draft-message')).toEqual({ name: 'skill', params: { name: 'draft-message' } })
@@ -166,21 +148,7 @@ describe('editNote', () => {
   })
 })
 
-describe('whoseName', () => {
-  it('names who acts, or says the skill is saved without a name', () => {
-    expect(whoseName('ada@example.com')).toBe('It is saved under your name, ada@example.com.')
-    expect(whoseName(null)).toBe('Your name could not be read: the skill is saved without one.')
-    expect(whoseName(undefined)).toBe('Your name could not be read: the skill is saved without one.')
-    expect(whoseName('')).toBe('Your name could not be read: the skill is saved without one.')
-  })
-})
-
 describe('after a save and a delete', () => {
-  it('the page says so', () => {
-    expect(savedSentence('draft-message')).toBe('draft-message is saved.')
-    expect(deletedSentence('draft-message')).toBe('draft-message is deleted.')
-  })
-
   it('is said once, by the page of the path it was announced for', () => {
     announceSkill('/skills/draft-message', 'draft-message is saved.')
     expect(takeSkillAnnouncement('/skills/draft-message')).toBe('draft-message is saved.')

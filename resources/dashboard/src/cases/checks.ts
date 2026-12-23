@@ -2,7 +2,7 @@ import type { Graph } from '../graph/edit'
 import type { CheckDetail } from '../types'
 import type { Rest } from './form'
 import { portsOf } from './graph'
-import { has, same } from '../plain'
+import { has, same, sentence } from '../plain'
 
 export type CheckSaid = CheckDetail
 
@@ -43,10 +43,10 @@ export function waitingPorts(check: CheckForm, registered: CheckSaid | null, gra
       return []
     }
 
-    const node = check.options[field.of]
-    const port = check.options[field.key]
+    const node = sentence(check.options[field.of])
+    const port = sentence(check.options[field.key])
 
-    return typeof node === 'string' && node !== '' && portsOf(graph, node).length > 0 && !(typeof port === 'string' && port !== '') ? [field.key] : []
+    return node !== null && portsOf(graph, node).length > 0 && port === null ? [field.key] : []
   })
 }
 

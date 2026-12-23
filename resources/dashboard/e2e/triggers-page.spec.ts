@@ -1,6 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
-import { fits as holds } from './tables'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { VIEWER } from './demo'
+import { changed as changedBody, scan } from './page'
+import { fits as holds, LIST_BUTTONS_FROM, LIST_TABLE_FROM, LIST_TWO_FROM, LIST_WIDTHS } from './tables'
 import type { FlowListener, ScheduleLast, TriggersFlow as Flow, TriggersRead as Read } from '../src/types'
 
 // The Triggers page as it is read: every flow that starts at a record or an event, what its trigger listens to, its mode
@@ -9,21 +10,6 @@ import type { FlowListener, ScheduleLast, TriggersFlow as Flow, TriggersRead as 
 // (a trigger that cannot be set, one that gathers and watches, long names, forty rows, a host without its tables) is the
 // real answer changed. It writes nothing: what the buttons write is listener-setting.spec.ts's, on another demo.
 
-/** Sent as one who may not set a trigger. */
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
-/** From a phone to a very wide screen. */
-const WIDTHS = [375, 640, 768, 1000, 1158, 1280, 1920, 2560]
-
-/** The narrowest window whose list is 640 px wide, where two cards stand beside each other. */
-const TWO_FROM = 674
-
-/** The narrowest window whose list is 900 px wide, where the table is drawn with one button for what a row can do. */
-const TABLE_FROM = 948
-
-/** The narrowest window whose list is 1100 px wide, where the table is drawn with every button. */
-const BUTTONS_FROM = 1158
-
 const CAPTION = "Triggers of every flow, by the flow's name"
 const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the request that raised the event.'
 
@@ -31,13 +17,8 @@ const QUEUE = 'No trigger can start a run on this host: its queue would play the
 type Listener = Partial<FlowListener>
 
 /** Answers the page's read with the real answer, changed. */
-async function changed(page: Page, change: (read: Read) => void): Promise<void> {
-  await page.route('**/plexus/api/triggers', async (route: Route) => {
-    const real = await route.fetch()
-    const read = (await real.json()) as Read
-    change(read)
-    await route.fulfill({ response: real, json: read })
-  })
+async function triggersChanged(page: Page, change: (read: Read) => void): Promise<void> {
+  await page.route('**/plexus/api/triggers', (route) => changedBody<Read>(route, change))
 }
 
 const run = (id: number, at: string, over: Partial<ScheduleLast> = {}): ScheduleLast => ({ id, status: 'done', failure: null, expired: false, at, cost_usd: null, called_model: false, ...over })
@@ -82,15 +63,6 @@ const others = (read: Read): void => {
   ]
 }
 
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
 const list = (page: Page) => page.getByRole('region', { name: 'The triggers', exact: true })
 const table = (page: Page) => list(page).getByRole('table', { name: CAPTION })
 const rows = (page: Page) => table(page).locator('tbody').getByRole('row')
@@ -111,8 +83,8 @@ async function open(page: Page, width: number): Promise<void> {
 
 /** The list is drawn as the table or as the cards, with that many rows, and nothing in it is cut, ends beyond its edge or scrolls sideways. */
 async function fits(page: Page, width: number, many: number): Promise<void> {
-  await expect(rows(page)).toHaveCount(width < TABLE_FROM ? 0 : many)
-  await expect(cards(page)).toHaveCount(width < TABLE_FROM ? many : 0)
+  await expect(rows(page)).toHaveCount(width < LIST_TABLE_FROM ? 0 : many)
+  await expect(cards(page)).toHaveCount(width < LIST_TABLE_FROM ? many : 0)
   await holds(page, list(page))
   // A card beside another one can spill into it inside the list's own edge.
   expect(await list(page).locator('li:visible, td:visible, a:visible, code:visible, button:visible').evaluateAll((all) => all.filter((one) => one.clientWidth > 0 && (one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1)).map((one) => one.textContent!.trim().slice(0, 40)))).toEqual([])
@@ -189,7 +161,7 @@ test('the list holds the trigger of every flow in the order of their names, with
 
 // Fails without: the widths of the list at which its drawing changes, as the windows of this file have them.
 test('the list is 640, 900 and 1100 px wide in the windows where its drawing changes, and narrower one pixel under', async ({ page }) => {
-  for (const [width, of] of [[TWO_FROM, 640], [TABLE_FROM, 900], [BUTTONS_FROM, 1100]] as const) {
+  for (const [width, of] of [[LIST_TWO_FROM, 640], [LIST_TABLE_FROM, 900], [LIST_BUTTONS_FROM, 1100]] as const) {
     await open(page, width)
     expect((await list(page).boundingBox())!.width).toBeGreaterThanOrEqual(of)
     await open(page, width - 1)
@@ -227,7 +199,7 @@ test('"Turn on" asks first, and Cancel sends nothing and gives the focus back', 
 const DOTS = 'Actions for the trigger of Paid order, thanks'
 
 // Fails without: the menu placed under its button with their right edges in one line and inside the window, and the focus given back to the button.
-for (const width of [TABLE_FROM, 1000]) {
+for (const width of [LIST_TABLE_FROM, 1000]) {
   test(`at ${width} px the menu of a row stands under its button, is walked by the keyboard, and gives the focus back`, async ({ page }) => {
     await open(page, width)
     const dots = button(page, DOTS)
@@ -257,7 +229,7 @@ for (const width of [TABLE_FROM, 1000]) {
 }
 
 // Fails without: the menu closed with its width, and the focus given to the list where its button is hidden.
-for (const width of [TABLE_FROM - 1, BUTTONS_FROM]) {
+for (const width of [LIST_TABLE_FROM - 1, LIST_BUTTONS_FROM]) {
   test(`a window that becomes ${width} px wide closes the menu of a row and leaves the focus in the list`, async ({ page }) => {
     await open(page, 1000)
     await button(page, DOTS).click()
@@ -289,13 +261,13 @@ for (const [from, to, name] of [
   })
 }
 
-for (const width of WIDTHS) {
-  test(`at ${width} px nothing scrolls sideways or is cut, and the triggers are ${width < TABLE_FROM ? 'cards' : 'a table'}`, async ({ page }) => {
+for (const width of LIST_WIDTHS) {
+  test(`at ${width} px nothing scrolls sideways or is cut, and the triggers are ${width < LIST_TABLE_FROM ? 'cards' : 'a table'}`, async ({ page }) => {
     await open(page, width)
     await fits(page, width, 5)
     await page.screenshot({ path: `test-results/triggers/page-${width}.png`, animations: 'disabled', fullPage: true })
 
-    await changed(page, drawing)
+    await triggersChanged(page, drawing)
     await open(page, width)
     await fits(page, width, 5)
     await page.screenshot({ path: `test-results/triggers/drawing-${width}.png`, animations: 'disabled', fullPage: true })
@@ -303,8 +275,8 @@ for (const width of WIDTHS) {
 }
 
 // Fails without: the two columns of cards from 640 px of the list, the cards of a row as high as each other with their buttons at the bottom, and the buttons of a single column 44 px high and as wide as the card.
-for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
-  const two = width >= TWO_FROM
+for (const width of [375, LIST_TWO_FROM - 1, LIST_TWO_FROM, 768]) {
+  const two = width >= LIST_TWO_FROM
   test(`at ${width} px the cards stand ${two ? 'two beside each other, as high as each other, with the buttons of the table' : 'one under another, with buttons across the card'}`, async ({ page }) => {
     await open(page, width)
     await expect(cards(page)).toHaveCount(5)
@@ -331,8 +303,8 @@ for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
 
 // Fails without: a line of its own for what stands beside the status of a last run, however wide its column is.
 test('in the table the time of a last run stands under its status at every width', async ({ page }) => {
-  await changed(page, drawing)
-  for (const width of [TABLE_FROM, 1000, 1100, BUTTONS_FROM - 1, BUTTONS_FROM, 1280, 1920, 2560]) {
+  await triggersChanged(page, drawing)
+  for (const width of [LIST_TABLE_FROM, 1000, 1100, LIST_BUTTONS_FROM - 1, LIST_BUTTONS_FROM, 1280, 1920, 2560]) {
     await open(page, width)
     for (const [name, status, at] of [['Invoice reminder', 'Done', '9 Dec, 08:30'], ['Paid order, thanks', 'Done', '13 Dec, 10:42'], ['Stock alert', 'Refused', '13 Dec, 08:03']] as const) {
       const last = rowOf(page, name).getByRole('cell').nth(3)
@@ -345,9 +317,9 @@ test('in the table the time of a last run stands under its status at every width
 
 // Fails without: the cost on a line of its own under the hour, in a row and in a card, at every width.
 test('the cost of a last run stands on a line of its own under its hour, each in one line, and a reason\'s dot stays with the hour, at every width', async ({ page }) => {
-  await changed(page, drawing)
-  const lastOf = (width: number, name: string) => (width < TABLE_FROM ? cards(page).filter({ has: page.getByRole('link', { name, exact: true }) }) : rowOf(page, name).getByRole('cell').nth(3))
-  for (const width of [375, TWO_FROM, 768, TABLE_FROM - 1, TABLE_FROM, 1000, 1100, BUTTONS_FROM - 1, BUTTONS_FROM, 1280, 1920, 2560]) {
+  await triggersChanged(page, drawing)
+  const lastOf = (width: number, name: string) => (width < LIST_TABLE_FROM ? cards(page).filter({ has: page.getByRole('link', { name, exact: true }) }) : rowOf(page, name).getByRole('cell').nth(3))
+  for (const width of [375, LIST_TWO_FROM, 768, LIST_TABLE_FROM - 1, LIST_TABLE_FROM, 1000, 1100, LIST_BUTTONS_FROM - 1, LIST_BUTTONS_FROM, 1280, 1920, 2560]) {
     await open(page, width)
     const refused = lastOf(width, 'Stock alert').getByText(/^13 Dec, 08:03\u00a0UTC\u00a0· its budget was spent$/)
     expect(Math.abs((await topOf(refused.getByText('·', { exact: true }))) - (await topOf(refused))), `the dot of Stock alert at ${width} px`).toBeLessThan(3)
@@ -363,9 +335,9 @@ test('the cost of a last run stands on a line of its own under its hour, each in
 })
 
 // Fails without: the hour of a last run and its cost each a line of its own at 1280 px; the drawing's lines whole.
-for (const [width, wide] of [[TABLE_FROM, false], [1280, true]] as const) {
+for (const [width, wide] of [[LIST_TABLE_FROM, false], [1280, true]] as const) {
   test(`at ${width} px what the approved drawing has in one line stands in one line`, async ({ page }) => {
-    await changed(page, drawing)
+    await triggersChanged(page, drawing)
     await open(page, width)
     const inOne: [string, number, string | RegExp][] = [
       ['Paid order, thanks', 0, 'Paid order, thanks'],
@@ -399,7 +371,7 @@ for (const [width, wide] of [[TABLE_FROM, false], [1280, true]] as const) {
 
 // Fails without: a line of its own for "Last run:" before a run, however short the run's words are.
 test('in a card "Last run:" has a line of its own before a run, and shares it with "No run yet"', async ({ page }) => {
-  for (const width of [375, 600, TWO_FROM, 768, TABLE_FROM - 1]) {
+  for (const width of [375, 600, LIST_TWO_FROM, 768, LIST_TABLE_FROM - 1]) {
     await open(page, width)
     for (const name of ['Paid order, thanks', 'Paid, thanks', 'Order archive']) {
       const card = cards(page).filter({ has: page.getByRole('link', { name, exact: true }) })
@@ -415,7 +387,7 @@ test('in a card "Last run:" has a line of its own before a run, and shares it wi
 
 // Fails without: the room at both sides of a dot, the same in each line; a space of this font alone leaves it against the words.
 test('every dot between two facts has the same room at both sides', async ({ page }) => {
-  await changed(page, drawing)
+  await triggersChanged(page, drawing)
   for (const width of [375, 1280]) {
     await open(page, width)
     const dots = list(page).getByText('·', { exact: true }).filter({ visible: true })
@@ -429,10 +401,10 @@ test('every dot between two facts has the same room at both sides', async ({ pag
 
 for (const width of [375, 1280]) {
   test(`at ${width} px a trigger says why it cannot be set, why it watches again, that a count is an upper bound and that it met nothing yet`, async ({ page }) => {
-    await changed(page, others)
+    await triggersChanged(page, others)
     await open(page, width)
     await fits(page, width, 6)
-    const of = (name: string) => (width < TABLE_FROM ? cards(page) : rows(page)).filter({ has: page.getByRole('link', { name, exact: true }) })
+    const of = (name: string) => (width < LIST_TABLE_FROM ? cards(page) : rows(page)).filter({ has: page.getByRole('link', { name, exact: true }) })
 
     await expect(of('Customer notice')).toContainText(MORE)
     await expect(of('Customer notice').getByRole('button')).toHaveText(['Turn on', 'Turn off'])
@@ -469,7 +441,7 @@ for (const width of [375, 1280]) {
   ] as const) {
     test(`at ${width} px the page as it stands: ${sentences[0]}${words === 'nothing-registered' ? ' Nothing is registered.' : ''}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1040 })
-      await changed(page, change)
+      await triggersChanged(page, change)
       await page.goto('/plexus/triggers')
 
       for (const sentence of sentences) {
@@ -484,9 +456,9 @@ for (const width of [375, 1280]) {
 }
 
 // Fails without: a long name broken inside its cell or its card; the list would be wider than its page.
-for (const width of [375, TWO_FROM, TABLE_FROM - 1, TABLE_FROM, BUTTONS_FROM - 1, BUTTONS_FROM]) {
+for (const width of [375, LIST_TWO_FROM, LIST_TABLE_FROM - 1, LIST_TABLE_FROM, LIST_BUTTONS_FROM - 1, LIST_BUTTONS_FROM]) {
   test(`at ${width} px a flow's name of 80 letters, a source of 64 and a run of nine figures wrap where they stand`, async ({ page }) => {
-    await changed(page, (read) => {
+    await triggersChanged(page, (read) => {
       read.flows.forEach((flow, at) => {
         flow.name = 'nameofaflow'.repeat(8).slice(0, 79) + at
         Object.assign(flow.listener, { source: 'sourceof'.repeat(8), watched: 123456789 })
@@ -502,7 +474,7 @@ for (const width of [375, TWO_FROM, TABLE_FROM - 1, TABLE_FROM, BUTTONS_FROM - 1
 
 for (const width of [375, 2560]) {
   test(`at ${width} px forty rows scroll down alone`, async ({ page }) => {
-    await changed(page, (read) => {
+    await triggersChanged(page, (read) => {
       const seeded = read.flows
       read.flows = Array.from({ length: 40 }, (_, at) => ({ ...seeded[at % seeded.length]!, slug: `flow-${at}`, name: `Flow ${String(at + 1).padStart(2, '0')}` }))
     })

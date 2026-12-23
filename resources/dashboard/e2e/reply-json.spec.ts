@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { changed, scan, sideways } from './page'
 
 // A reply whose text is JSON, on a run's page and in a play's panel: laid out, its first twenty lines first, with the
 // text as stored a click away. The demo's seed holds no such reply, so the real answer is changed in the test, never the
@@ -10,26 +10,6 @@ const ITEMS = Array.from({ length: 30 }, (_, i) => ({ n: i, title: i === 3 ? `Lo
 const STORED = JSON.stringify(ITEMS)
 const LINES = 2 + 30 * 4
 const PLAIN = 'Dear Ada,\nThe draft is ready.'
-
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })

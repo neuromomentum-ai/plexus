@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Graph } from '../graph/edit'
-import type { GraphNode } from '../types'
 import { exampleForm, exampleWaits, storedSteps, writeExample } from './examples'
+import { graph } from './testing'
 
 const stored: unknown[] = [
   'A plain string.',
@@ -15,9 +14,6 @@ const stored: unknown[] = [
   { text: 'None earlier', earlier: [] },
   { text: 'Not a list', earlier: 'x', route: 'y' },
 ]
-
-const node = (id: string, ports: string[]): GraphNode => ({ id, type: 'ask', known: true, trigger: null, calls_model: null, ports, config: {} }) as GraphNode
-const graph = { nodes: [node('ask', ['yes', 'no']), node('plain', [])], edges: [] } as unknown as Graph
 
 describe('writeExample', () => {
   // Fails without: an untouched example would be written as a rebuilt copy, not the thing read.

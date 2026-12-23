@@ -3,6 +3,7 @@ import PageState from '../components/PageState.vue'
 import { useResource } from '../resource'
 import { broughtByWords, toolDescription } from '../skills/words'
 import type { Registry } from '../types'
+import { monoClass } from '../style'
 
 const { data: registry, state } = useResource<Registry>(() => 'registry')
 
@@ -51,7 +52,7 @@ const cell = 'px-4 py-3 sm:px-6'
             </thead>
             <tbody>
               <tr v-for="node in registry.nodes" :key="node.type" class="border-b border-line last:border-b-0">
-                <td :class="cell" class="font-mono text-[13px]">{{ node.type }}</td>
+                <td :class="[cell, monoClass]">{{ node.type }}</td>
                 <td :class="cell">{{ yesNo(node.trigger) }}</td>
                 <td :class="cell">{{ yesNo(node.calls_model) }}</td>
               </tr>

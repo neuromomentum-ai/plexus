@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, ref, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive, ref } from 'vue'
 import { eventListenerOf, listenerOf } from '../listener/fixture'
 import type { FlowListener } from '../types'
 import StartedListener from './StartedListener.vue'
-
-const QUEUE = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
+import { SCHEDULE_NEVER_RAN, TRIGGER_QUEUE, mountsApps } from '../testing'
+import { groupOf } from './testing'
 
 interface Props {
   listener: FlowListener
@@ -13,22 +13,14 @@ interface Props {
   busy?: boolean
 }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** The listener's part in the page, with what it emits; `props` can be changed as a read of the box changes them. */
 function draw(over: Partial<Props> = {}) {
   const props = reactive<Props>({ listener: listenerOf(), may: true, queue: null, ...over })
   const emitted: (string | [string, string])[] = []
   const part = ref<InstanceType<typeof StartedListener> | null>(null)
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(StartedListener, {
         ...props,
@@ -40,27 +32,25 @@ function draw(over: Partial<Props> = {}) {
         onMore: () => emitted.push('more'),
       }),
   })
-  app.mount(root)
 
   return { root, props, emitted, part }
 }
 
-const words = (of: Element): string => (of.textContent ?? '').trim()
-const group = (root: HTMLElement): HTMLElement => root.querySelector('[role="group"]')!
-const buttonsOf = (root: HTMLElement): HTMLButtonElement[] => [...group(root).querySelectorAll('button')]
-const factsOf = (root: HTMLElement): string[][] => [...root.querySelectorAll('dl > div')].map((fact) => [...fact.children].map(words))
+const trimmedWords = (of: Element): string => (of.textContent ?? '').trim()
+const buttonsOf = (root: HTMLElement): HTMLButtonElement[] => [...groupOf(root).querySelectorAll('button')]
+const factsOf = (root: HTMLElement): string[][] => [...root.querySelectorAll('dl > div')].map((fact) => [...fact.children].map(trimmedWords))
 
 /** What the mode's part says from its pill to its buttons, the words in semibold between stars; then the rows of what was recorded. */
 function drawn(root: HTMLElement) {
-  const [head, ...said] = [...group(root).querySelectorAll('p')].filter((line) => line.querySelector('button') === null)
+  const [head, ...said] = [...groupOf(root).querySelectorAll('p')].filter((line) => line.querySelector('button') === null)
   const starred = (line: Element): string => {
     const copy = line.cloneNode(true) as Element
     copy.querySelectorAll('b').forEach((strong) => strong.replaceWith(`*${strong.textContent}*`))
 
-    return words(copy)
+    return trimmedWords(copy)
   }
 
-  return { pill: words(head!.lastElementChild!), said: said.map(starred), buttons: buttonsOf(root).map(words), rows: root.querySelectorAll('li').length }
+  return { pill: trimmedWords(head!.lastElementChild!), said: said.map(starred), buttons: buttonsOf(root).map(trimmedWords), rows: root.querySelectorAll('li').length }
 }
 
 describe('StartedListener', () => {
@@ -68,10 +58,10 @@ describe('StartedListener', () => {
   it('draws a watching record trigger: what it listens to, its mode with the count, its two buttons and what it recorded', () => {
     const { root } = draw()
 
-    expect(words(root.querySelector('p')!)).toBe("A run starts when a record of orders is created or updated, once the change is committed. Each run is queued and meets this flow's fences.")
+    expect(trimmedWords(root.querySelector('p')!)).toBe("A run starts when a record of orders is created or updated, once the change is committed. Each run is queued and meets this flow's fences.")
     expect(root.querySelector('p code')?.textContent).toBe('orders')
     expect(factsOf(root)).toEqual([['Record', 'orders'], ['Events', 'created, updated'], ['Fields that may go', 'id, status, total']])
-    expect([...root.querySelectorAll('dd:last-child code')].map(words)).toEqual(['orders', 'id', 'status', 'total'])
+    expect([...root.querySelectorAll('dd:last-child code')].map(trimmedWords)).toEqual(['orders', 'id', 'status', 'total'])
     expect(drawn(root)).toEqual({
       pill: 'Watching only',
       said: ['It starts nothing. It records what it would have started: *4,012 runs* since 9 Dec 2026, 14:20 UTC.'],
@@ -79,22 +69,22 @@ describe('StartedListener', () => {
       rows: 5,
     })
     expect(buttonsOf(root).map((button) => [button.getAttribute('aria-label'), button.classList.contains('primary-action')])).toEqual([['Turn on the trigger', true], ['Turn off the trigger', false]])
-    expect(document.getElementById(group(root).getAttribute('aria-labelledby')!)?.textContent).toBe('The trigger')
+    expect(document.getElementById(groupOf(root).getAttribute('aria-labelledby')!)?.textContent).toBe('The trigger')
   })
 
   // Fails without: the mode's part described by its pill, its warnings and the sentence of the mode, each only where it stands.
   it.each<[string, Partial<Props>, string[]]>([
     ['on', { listener: listenerOf({ mode: 'on' }) }, ['On', 'It starts a run for each event it listens to. Its runs are in the list of runs.']],
-    ['on, on a host whose queue cannot play its runs', { listener: listenerOf({ mode: 'on' }), queue: QUEUE }, ['On', QUEUE]],
+    ['on, on a host whose queue cannot play its runs', { listener: listenerOf({ mode: 'on' }), queue: TRIGGER_QUEUE }, ['On', TRIGGER_QUEUE]],
     [
       'watching again, on such a host',
-      { listener: listenerOf({ note: { words: 'Version 4 listens to more.', names: [] } }), queue: QUEUE },
-      ['Watching only', 'Version 4 listens to more.', QUEUE, 'It records what it would have started: 4,012 runs since 9 Dec 2026, 14:20 UTC.'],
+      { listener: listenerOf({ note: { words: 'Version 4 listens to more.', names: [] } }), queue: TRIGGER_QUEUE },
+      ['Watching only', 'Version 4 listens to more.', TRIGGER_QUEUE, 'It records what it would have started: 4,012 runs since 9 Dec 2026, 14:20 UTC.'],
     ],
   ])('tells one who comes to its part that it is %s', (_, props, expected) => {
-    const part = group(draw(props).root)
+    const part = groupOf(draw(props).root)
 
-    expect(part.getAttribute('aria-describedby')?.split(' ').map((id) => words(document.getElementById(id)!))).toEqual(expected)
+    expect(part.getAttribute('aria-describedby')?.split(' ').map((id) => trimmedWords(document.getElementById(id)!))).toEqual(expected)
   })
 
   // Fails without: an event's facts, which name no events.
@@ -141,35 +131,34 @@ describe('StartedListener', () => {
   it('says under an on trigger how many runs wait, and not where the box shows its warning alone', async () => {
     const waiting = { mode: 'on' as const, coalesce: { seconds: 30, subject: true }, pending: 2 }
     const { root, props } = draw({ listener: listenerOf(waiting) })
-    const described = () => group(root).getAttribute('aria-describedby')!.split(' ').map((id) => words(document.getElementById(id)!))
+    const described = () => groupOf(root).getAttribute('aria-describedby')!.split(' ').map((id) => trimmedWords(document.getElementById(id)!))
     const said = 'It starts one run for the events of one record within 30 seconds, within a minute after them. Its runs are in the list of runs.'
 
     expect(drawn(root).said).toEqual([said, '2 runs wait for their time.'])
     expect(described()).toEqual(['On', said, '2 runs wait for their time.'])
 
-    props.queue = QUEUE
+    props.queue = TRIGGER_QUEUE
     await nextTick()
-    expect(drawn(root).said).toEqual([QUEUE])
-    expect(described()).toEqual(['On', QUEUE])
+    expect(drawn(root).said).toEqual([TRIGGER_QUEUE])
+    expect(described()).toEqual(['On', TRIGGER_QUEUE])
   })
 
   // Fails without: the scheduler's sentence in the warning's ink between the mode's and what waits, among what describes the part, and only while the trigger is on.
   it('warns under the sentence of an on trigger that nothing asks for its runs, and says the queue alone where that stands', async () => {
     const never = { coalesce: { seconds: 30, subject: true }, pending: 2, scheduler: { known: true, ran_at: null, now: '2026-12-13T08:00:00+00:00' } }
     const { root, props } = draw({ listener: listenerOf({ ...never, mode: 'on' }) })
-    const described = () => group(root).getAttribute('aria-describedby')!.split(' ').map((id) => words(document.getElementById(id)!))
+    const described = () => groupOf(root).getAttribute('aria-describedby')!.split(' ').map((id) => trimmedWords(document.getElementById(id)!))
     const said = 'It starts one run for the events of one record within 30 seconds, within a minute after them. Its runs are in the list of runs.'
-    const warning = 'Nothing asks for these runs: php artisan plexus:schedule has not run on this host yet.'
 
-    expect(drawn(root).said).toEqual([said, warning, '2 runs wait for their time.'])
-    expect(described()).toEqual(['On', said, warning, '2 runs wait for their time.'])
-    const warned = () => [...group(root).querySelectorAll('p.text-warn-ink')].map((line) => [words(line), line.querySelector('svg') !== null])
-    expect(warned()).toEqual([[warning, true]])
+    expect(drawn(root).said).toEqual([said, SCHEDULE_NEVER_RAN, '2 runs wait for their time.'])
+    expect(described()).toEqual(['On', said, SCHEDULE_NEVER_RAN, '2 runs wait for their time.'])
+    const warned = () => [...groupOf(root).querySelectorAll('p.text-warn-ink')].map((line) => [trimmedWords(line), line.querySelector('svg') !== null])
+    expect(warned()).toEqual([[SCHEDULE_NEVER_RAN, true]])
 
-    props.queue = QUEUE
+    props.queue = TRIGGER_QUEUE
     await nextTick()
-    expect(warned()).toEqual([[QUEUE, true]])
-    expect(drawn(root).said).toEqual([QUEUE])
+    expect(warned()).toEqual([[TRIGGER_QUEUE, true]])
+    expect(drawn(root).said).toEqual([TRIGGER_QUEUE])
 
     props.queue = null
     for (const mode of ['trial', 'off'] as const) {
@@ -246,25 +235,25 @@ describe('StartedListener', () => {
         rows: 0,
       },
     ],
-    ['on, on a host whose queue cannot play its runs', { listener: listenerOf({ mode: 'on' }), queue: QUEUE }, { pill: 'On', said: [QUEUE], buttons: ['Watch only', 'Turn off'], rows: 0 }],
+    ['on, on a host whose queue cannot play its runs', { listener: listenerOf({ mode: 'on' }), queue: TRIGGER_QUEUE }, { pill: 'On', said: [TRIGGER_QUEUE], buttons: ['Watch only', 'Turn off'], rows: 0 }],
   ])('says it is %s', (_, props, expected) => {
     expect(drawn(draw(props).root)).toEqual(expected)
   })
 
   // Fails without: the queue's sentence given to buttons(); the one filled button would be a press that starts nothing.
   it('fills no button on a host whose queue cannot play its runs', () => {
-    const { root } = draw({ queue: QUEUE })
+    const { root } = draw({ queue: TRIGGER_QUEUE })
 
-    expect(buttonsOf(root).map((button) => [words(button), button.classList.contains('primary-action')])).toEqual([['Turn on', false], ['Turn off', false]])
+    expect(buttonsOf(root).map((button) => [trimmedWords(button), button.classList.contains('primary-action')])).toEqual([['Turn on', false], ['Turn off', false]])
   })
 
   // Fails without: the sentence for one who may not, under the mode's part, and left out while the fields differ, for the command is refused there too.
   it('tells one who may not set it who may and with which command, and still shows what was recorded', async () => {
     const { root, props } = draw({ may: false })
-    const told = (): Element | null => group(root).nextElementSibling
+    const told = (): Element | null => groupOf(root).nextElementSibling
 
     expect(drawn(root)).toMatchObject({ buttons: [], rows: 5 })
-    expect(words(told()!)).toBe("It is turned on by someone who may set this flow's times, or with php artisan plexus:settings order-follow-up --trigger=on.")
+    expect(trimmedWords(told()!)).toBe("It is turned on by someone who may set this flow's times, or with php artisan plexus:settings order-follow-up --trigger=on.")
     expect(told()!.querySelector('code')?.textContent).toBe('php artisan plexus:settings order-follow-up --trigger=on')
 
     props.listener = listenerOf({ mode: 'on' })
@@ -308,7 +297,7 @@ describe('StartedListener: the focus once the mode has changed', () => {
     props.listener = listenerOf({ mode: 'off' })
     await settled()
 
-    expect(document.activeElement).toBe(group(root))
+    expect(document.activeElement).toBe(groupOf(root))
   })
 
   // Fails without: the look at where the focus was over the whole component; the list of what was recorded goes with the mode.
@@ -319,7 +308,7 @@ describe('StartedListener: the focus once the mode has changed', () => {
     props.listener = listenerOf({ mode: 'off' })
     await settled()
 
-    expect(document.activeElement).toBe(group(root))
+    expect(document.activeElement).toBe(groupOf(root))
   })
 
   // Fails without: the buttons keyed by their mode.
@@ -332,7 +321,7 @@ describe('StartedListener: the focus once the mode has changed', () => {
     await settled()
 
     expect(document.activeElement).toBe(turnOn)
-    expect(words(turnOn)).toBe('Turn on')
+    expect(trimmedWords(turnOn)).toBe('Turn on')
   })
 
   // Fails without: the check of where the focus was; a read of the box by itself would take it.
@@ -350,6 +339,6 @@ describe('StartedListener: the focus once the mode has changed', () => {
     const { root, part } = draw()
     part.value!.focus()
 
-    expect(document.activeElement).toBe(group(root))
+    expect(document.activeElement).toBe(groupOf(root))
   })
 })

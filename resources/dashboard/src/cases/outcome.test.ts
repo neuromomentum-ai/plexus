@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CASE_WORDS, afterReadAgain, exampleLegend, refusalList, saveOutcome, tryOutcome, untried } from './outcome'
+import { CASE_WORDS, afterReadAgain, exampleLegend, forgetSaid, refusalList, saveOutcome, tryOutcome, untried, type TryOutcome } from './outcome'
+import { THREW } from './testing'
 
 describe('saveOutcome', () => {
   it('says a saved case, with the stamp the page reads from now on', () => {
@@ -108,9 +109,7 @@ describe('tryOutcome', () => {
   })
 
   it('says a check that threw by the server\'s sentence, and the refusals', () => {
-    const threw = "The check sent_nothing_earlier could not be asked: it failed on the application's side."
-
-    expect(tryOutcome(422, { message: threw })).toMatchObject({ ok: false, alert: threw, line: null, examples: {} })
+    expect(tryOutcome(422, { message: THREW })).toMatchObject({ ok: false, alert: THREW, line: null, examples: {} })
     expect(tryOutcome(403, {}).alert).toBe("Reading a flow's cases needs a permission you do not have.")
     expect(tryOutcome(419, {}).alert).toBe('Your session has ended: reload the page to try the checks.')
     expect(tryOutcome(500, {}).alert).toBe('The checks could not be tried.')
@@ -208,5 +207,42 @@ describe('afterReadAgain', () => {
     expect(afterReadAgain(refused, true)).toBeNull()
     expect(afterReadAgain(refused, false)).toMatchObject({ stale: true, alert: CASE_WORDS.rereadFailed })
     expect(CASE_WORDS.rereadFailed).toBe('The cases could not be read again: try once more, or reload the page.')
+  })
+})
+
+describe('forgetSaid', () => {
+  const said = () => ({ value: { kind: 'save', fields: { id: ['taken'], 'checks.0.port': ['unknown'], 'checks.1': ['empty'], checks: ['short'] } } as { kind: string; fields: Record<string, string[]> } | null })
+  const tried = (): { value: TryOutcome | null } => ({ value: tryOutcome(200, { ok: true, problems: { 'checks.0': ['x'], id: ['y'] }, examples: [{ kind: 'good', index: 0, does: true, why: null }] }) })
+  const of = (outcome: ReturnType<typeof said>, last: ReturnType<typeof tried>) =>
+    forgetSaid(outcome, last, (one) => one.fields, (one, fields) => ({ ...one, fields }))
+
+  // Fails without: what was said of a field typed in again stays in the outcome or the try.
+  it('forgets in the outcome and the try what keep does not keep, and keeps the rest of both', () => {
+    const outcome = said()
+    const last = tried()
+    of(outcome, last).forget((path) => path !== 'id')
+
+    expect(outcome.value).toEqual({ kind: 'save', fields: { 'checks.0.port': ['unknown'], 'checks.1': ['empty'], checks: ['short'] } })
+    expect(last.value?.fields).toEqual({ 'checks.0': ['x'] })
+    expect(last.value?.line).not.toBeNull()
+  })
+
+  // Fails without: a removed row keeps what was said of the rows after it, by their place, or the try's marks stay on the rows that moved.
+  it('forgets on a move all said of the rows under the prefix, and the marks of the try they were tried with', () => {
+    const outcome = said()
+    const last = tried()
+    of(outcome, last).moved('checks')
+
+    expect(outcome.value?.fields).toEqual({ id: ['taken'] })
+    expect(last.value).toMatchObject({ fields: { id: ['y'] }, line: null, examples: {} })
+  })
+
+  // Fails without: a form with nothing said throws on a field typed in.
+  it('leaves an outcome and a try that are none as none', () => {
+    const outcome = { value: null }
+    const last = { value: null }
+    of(outcome, last).moved('checks')
+
+    expect([outcome.value, last.value]).toEqual([null, null])
   })
 })

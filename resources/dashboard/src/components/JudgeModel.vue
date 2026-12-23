@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import { lineIconClass } from '../style'
-import { computed, ref } from 'vue'
-import { withSetting } from '../graph/edit'
+import { ariaDescribedBy } from './fields/ids'
+import { computed } from 'vue'
 import type { OptionContext } from '../registry'
-import type { Field, ModelDetail, Registry } from '../types'
+import type { Field, Registry } from '../types'
 import AddModelHere from './AddModelHere.vue'
 import ChoiceField from './fields/ChoiceField.vue'
 import { useFaults } from './fields/faults'
 import ModelSettings from './fields/ModelSettings.vue'
-import { followsModel, providerFor } from './fields/model'
+import { useAddedModels } from './fields/addedModels'
 import NumberField from './fields/NumberField.vue'
-import { errorClass, noteClass } from './fields/style'
+import { noteClass } from './fields/style'
 import { withField } from './fields/values'
 import FieldFaults from './FieldFaults.vue'
 import { has } from '../plain'
+import ErrorLine from './ErrorLine.vue'
 
 type Config = Record<string, unknown>
 
@@ -24,31 +24,20 @@ type Config = Record<string, unknown>
 const props = defineProps<{ model: Config; fields: Field[]; registry: Registry | null; id: string; faults: Record<string, string[]> }>()
 const emit = defineEmits<{ update: [model: Config]; added: [model: string]; invalid: [invalid: boolean] }>()
 
-/** Models added beside the choice, held as models of Settings until the registry read again holds them. */
-const added = ref<ModelDetail[]>([])
-const withAdded = computed<Registry | null>(() => {
-  const registry = props.registry
-  const held = added.value.filter((one) => !(registry?.models ?? []).includes(one.model))
-
-  if (registry === null || held.length === 0) {
-    return registry
-  }
-
-  return { ...registry, models: [...registry.models, ...held.map((one) => one.model)], model_details: [...(registry.model_details ?? []).filter((detail) => !held.some((one) => one.model === detail.model)), ...held] }
-})
+const following = { followed: false }
+const { withAdded, hold, withProvider, modelTakesTemperature } = useAddedModels(() => props.registry, following)
 const context = computed<OptionContext>(() => ({ registry: withAdded.value, knowledge: [], skills: [], graph: { nodes: [] } }))
 
-const following = { followed: false }
 const slotId = (field: Field): string => `${props.id}-${field.key}`
 const helpId = (field: Field): string => `${slotId(field)}-help`
 const errorId = (key: string): string => `${props.id}-${key}-error`
 const said = (key: string): string[] => props.faults[key] ?? []
 const valueOf = (field: Field): unknown => (has(props.model, field.key) ? props.model[field.key] : undefined)
 const lacksModel = computed(() => typeof props.model.model !== 'string' || props.model.model === '')
-const temperatureDrawn = computed(() => (withAdded.value?.model_details?.find((detail) => detail.model === props.model.model)?.temperature ?? null) !== null)
+const temperatureDrawn = computed(() => modelTakesTemperature(props.model.model))
 const waitingId = computed(() => `${props.id}-model-waits`)
 const waits = (field: Field): boolean => field.key === 'model' && lacksModel.value
-const describedOf = (field: Field): string => [waits(field) ? waitingId.value : '', field.help === undefined || field.help === '' ? '' : helpId(field), said(field.key).length > 0 ? errorId(field.key) : ''].filter((part) => part !== '').join(' ')
+const describedOf = (field: Field): string => ariaDescribedBy(waits(field) ? waitingId.value : '', field.help === undefined || field.help === '' ? '' : helpId(field), said(field.key).length > 0 ? errorId(field.key) : '') ?? ''
 
 const { mark } = useFaults((invalid) => emit('invalid', invalid))
 
@@ -59,12 +48,8 @@ function set(field: Field, value: unknown): void {
 /** The model chosen, with the provider that follows it, in one change. */
 function setModel(field: Field, value: unknown): void {
   const next = withField(props.model, field, value, { set: false, value: undefined })
-  const details = withAdded.value?.model_details ?? []
-  const held = { provider: props.model.provider, was: typeof props.model.model === 'string' ? props.model.model : null, followed: following.followed }
-  const provider = providerFor(value, details, withAdded.value?.providers ?? [], held)
 
-  following.followed = followsModel(details, held)
-  emit('update', provider === 'keep' ? next : withSetting(next, 'provider', provider))
+  emit('update', withProvider(props.model, next, value))
 }
 
 function setProvider(field: Field, value: unknown): void {
@@ -73,7 +58,7 @@ function setProvider(field: Field, value: unknown): void {
 }
 
 function modelAdded(field: Field, model: string, provider: string): void {
-  added.value = [...added.value.filter((one) => one.model !== model), { model, provider, temperature: null, by_sdk: false, off: false }]
+  hold(model, provider)
   setModel(field, model)
   emit('added', model)
 }
@@ -107,10 +92,7 @@ function modelAdded(field: Field, model: string, provider: string): void {
       />
       <AddModelHere v-if="field.key === 'model'" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
       <p v-if="field.help !== undefined && field.help !== ''" :id="helpId(field)" :class="[noteClass, 'text-muted']">{{ field.help }}</p>
-      <p v-if="waits(field)" :id="waitingId" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">Choose a model for the judge.</span>
-      </p>
+      <ErrorLine v-if="waits(field)" :id="waitingId">Choose a model for the judge.</ErrorLine>
       <FieldFaults :id="errorId(field.key)" :lines="said(field.key)" />
     </div>
     </div>

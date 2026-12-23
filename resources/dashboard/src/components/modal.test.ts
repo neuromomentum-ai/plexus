@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, ref, type App } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { h, ref } from 'vue'
 import { DIALOG_CLASS, DIALOG_WIDTH, useModal, type Modal, type ModalOptions } from './modal'
+import { mountsApps } from '../testing'
 import askFirst from './AskFirst.vue?raw'
 import deleteSkill from './DeleteSkill.vue?raw'
 import deleteKnowledge from './DeleteKnowledge.vue?raw'
@@ -37,34 +38,13 @@ const MIGRATED: [string, string, string][] = [
   ['PasteSchema', pasteSchema, 'paste-schema'],
 ]
 
-// jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a dialog that is open.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (!this.hasAttribute('open')) {
-    return
-  }
-
-  this.removeAttribute('open')
-  this.dispatchEvent(new Event('close'))
-}
-
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** Mounts a dialog that uses `useModal(options)` beside the button that opens it, and gives the focus to that button. */
 function mounted(options?: ModalOptions) {
-  const root = document.createElement('div')
-  document.body.append(root)
   const first = ref<HTMLButtonElement | null>(null)
   let modal: Modal | null = null
-  app = createApp({
+  const { root } = mount({
     setup() {
       const made = useModal(options)
       modal = made
@@ -75,7 +55,6 @@ function mounted(options?: ModalOptions) {
       ]
     },
   })
-  app.mount(root)
   const opener = root.querySelector<HTMLButtonElement>('button.opener')!
   opener.focus()
 
@@ -106,6 +85,26 @@ describe('useModal', () => {
 
     expect(dialog.open).toBe(false)
     expect(modal.shown.value).toBe(false)
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('asks the page to read again and closes, unless busy', async () => {
+    // Fails without: readAgain() of modal.ts, calling read while busy or leaving the dialog open.
+    const { modal, opener, first, dialog } = mounted()
+    const read = vi.fn()
+    await modal.show(() => first.value)
+    modal.busy.value = true
+
+    modal.readAgain(read)
+
+    expect(read).not.toHaveBeenCalled()
+    expect(dialog.open).toBe(true)
+
+    modal.busy.value = false
+    modal.readAgain(read)
+
+    expect(read).toHaveBeenCalledOnce()
+    expect(dialog.open).toBe(false)
     expect(document.activeElement).toBe(opener)
   })
 
@@ -253,26 +252,26 @@ describe('useModal', () => {
   it.each(MIGRATED)('has %s open and close by useModal() and keep its class word', (_, source, word) => {
     // Fails without: the dialog's lifecycle written once; the class word is what the browser specs and the styles may select on.
     expect(source).toContain('useModal(')
-    expect(source).toContain('DIALOG_CLASS')
+    expect(source).toContain('<ModalDialog')
     expect(source).not.toContain('second Escape through')
     expect(source).not.toContain('let opener')
-    expect(source).toMatch(new RegExp(`<dialog[^>]*\\sclass="${word}"`))
+    expect(source).toMatch(new RegExp(`<ModalDialog[^>]*\\sclass="${word}"`))
   })
 
   it('has AddModel open and close by useModal(), with its own width and the backdrop of the others', () => {
-    // Fails without: AddModel's lifecycle written once and DIALOG_CLASS in place of its own class, whose backdrop was 0.45.
+    // Fails without: AddModel's lifecycle written once and ModalDialog in place of its own class and backdrop.
     expect(addModel).toContain('useModal(')
-    expect(addModel).toContain('DIALOG_CLASS')
+    expect(addModel).toContain('<ModalDialog')
     expect(addModel).not.toContain('let opener')
     expect(addModel).toContain('w-[min(calc(100vw-2rem),512px)]')
     expect(addModel).not.toContain('0.45')
   })
 
   it('has OverrulePlay open and close its withdrawal dialog by useModal(), with no class word and the width of most', () => {
-    // Fails without: the withdrawal dialog's lifecycle written once and DIALOG_CLASS with DIALOG_WIDTH in place of its own class.
+    // Fails without: the withdrawal dialog's lifecycle written once and ModalDialog with its default width in place of its own class.
     expect(overrulePlay).toContain('useModal(')
-    expect(overrulePlay).toContain('DIALOG_CLASS')
-    expect(overrulePlay).toContain('DIALOG_WIDTH')
+    expect(overrulePlay).toContain('<ModalDialog')
+    expect(overrulePlay).not.toContain('width=')
     expect(overrulePlay).not.toContain('second Escape through')
     expect(overrulePlay).not.toContain('let opener')
   })

@@ -1,7 +1,8 @@
 import type { Change, Fences, FlowListener } from '../types'
 import { REASONS, type Reason } from './form'
-import { isObject, list } from '../plain'
+import { isObject, list, sentence, shown, without } from '../plain'
 import { plural } from '../format'
+import { lineJson } from '../json'
 
 /** What the dashboard says of a flow's fences and of the changes of its settings, in words. */
 
@@ -28,16 +29,19 @@ const money = (value: number): string => value.toFixed(2)
 export function limitTag(limit: unknown): string | null {
   const tag = isObject(limit) ? limit.tag : undefined
 
-  return tag === undefined || tag === null ? null : typeof tag === 'string' ? tag : (JSON.stringify(tag) ?? '')
+  return tag === undefined || tag === null ? null : shown(tag)
 }
 
 /** A tag as the pages say it: an empty one as two quotation marks, so that it is never read as no tag. */
 export const tagShown = (tag: string): string => (tag === '' ? '""' : tag)
 
+/** The currency a budget names, else the fallback. */
+export const currencyOf = (budget: { currency?: unknown } | null | undefined, fallback: string): string => (typeof budget?.currency === 'string' ? budget.currency : fallback)
+
 const limitSentence = (limit: Rest): string | null => (isNumber(limit.max) && isNumber(limit.per_hours) ? `${limit.max} in ${limit.per_hours} h` : null)
 
 function budgetSentence(budget: Rest, currency = ''): string | null {
-  const code = typeof budget.currency === 'string' ? budget.currency : currency
+  const code = currencyOf(budget, currency)
 
   if (!isNumber(budget.day) || !isNumber(budget.month) || !isNumber(budget.usd_rate) || code === '') {
     return null
@@ -67,21 +71,20 @@ export function fenceSentences(fences: Fences): {
   const breaker = isObject(fences.breaker) ? breakerSentence(fences.breaker) : null
   const time = isNumber(fences.time_limit) ? `A run on a thread may take ${plural(fences.time_limit, 'second')}.` : null
   const words = isObject(fences.refused) ? fences.refused : {}
-  const refused = Object.fromEntries(REASONS.map((reason) => [reason, typeof words[reason] === 'string' && words[reason] !== '' ? words[reason] : NO_WORDS])) as Record<Reason, string>
+  const refused = Object.fromEntries(REASONS.map((reason) => [reason, sentence(words[reason]) ?? NO_WORDS])) as Record<Reason, string>
   const none = limits.length === 0 && fences.budget === undefined && fences.breaker === undefined && fences.time_limit === undefined ? NO_FENCES : null
 
   return { limits, budget, breaker, time, refused, none }
 }
 
-const json = (value: unknown): string => JSON.stringify(value) ?? 'null'
 /** Whether two values are alike when one that is undefined counts as null. */
-const sameUndefinedAsNull = (a: unknown, b: unknown): boolean => json(a) === json(b)
+const sameUndefinedAsNull = (a: unknown, b: unknown): boolean => lineJson(a) === lineJson(b)
 /** A value with the keys of every object in order, so that the same value stored in another order is the same. */
 const sorted = (value: unknown): unknown =>
   Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])])) : value
 /** Whether two objects differ in a key the words do not say: such a change is shown as the JSON of the whole. */
 const unsaidDiffer = (was: Rest, became: Rest, said: readonly string[]): boolean => {
-  const unsaid = (one: Rest) => sorted(Object.fromEntries(Object.entries(one).filter(([key]) => !said.includes(key))))
+  const unsaid = (one: Rest) => sorted(without(one, said))
 
   return !sameUndefinedAsNull(unsaid(was), unsaid(became))
 }
@@ -165,7 +168,7 @@ function limitRows(was: unknown, became: unknown): Said[] | null {
 }
 
 const budgetWords = (budget: Rest, currency: string): string | null => {
-  const code = typeof budget.currency === 'string' ? budget.currency : currency
+  const code = currencyOf(budget, currency)
 
   return isNumber(budget.day) && isNumber(budget.month) && isNumber(budget.usd_rate) && code !== ''
     ? `${money(budget.day)} ${code} a day and ${money(budget.month)} ${code} a month, at ${budget.usd_rate} ${code} to the dollar`
@@ -192,8 +195,8 @@ function budgetRows(was: unknown, became: unknown, currency: string): Said[] | n
     return null
   }
 
-  const code = typeof became.currency === 'string' ? became.currency : currency
-  const wasCode = typeof was.currency === 'string' ? was.currency : currency
+  const code = currencyOf(became, currency)
+  const wasCode = currencyOf(was, currency)
   const rows: Said[] = []
   const amount = (key: 'day' | 'month', setting: string): void => {
     if (was[key] !== became[key]) {
@@ -258,7 +261,7 @@ function refusedRows(was: unknown, became: unknown): Said[] | null {
     return null
   }
 
-  const said = (value: unknown): string => (typeof value === 'string' && value !== '' ? value : NONE)
+  const said = (value: unknown): string => sentence(value) ?? NONE
   const rows = REASONS.filter((reason) => said(before[reason]) !== said(after[reason])).map((reason) => {
     const label = REASON_LABELS[reason].charAt(0).toLowerCase() + REASON_LABELS[reason].slice(1)
 
@@ -348,7 +351,7 @@ function rowsOf({ key, was, became }: Change['changes'][number], currency: strin
                   ? triggerRows(was, became)
                   : null
 
-  return said !== null && said.length > 0 ? said : [{ setting: key, was: json(was), became: json(became), short: `${key} changed` }]
+  return said !== null && said.length > 0 ? said : [{ setting: key, was: lineJson(was), became: lineJson(became), short: `${key} changed` }]
 }
 
 /**

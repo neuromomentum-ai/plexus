@@ -1,18 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { GraphEdge, GraphNode } from '../types'
 import type { Graph } from './edit'
-import { CLIP_KEY, clipFrom, clipOf, type Clip, type ClipSource } from './clipboard'
-
-function node(id: string, extra: Partial<GraphNode> = {}): GraphNode {
-  return { id, type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config: { model: 'm' }, ...extra }
-}
-
-const edge = (from: string, port: string, to: string): GraphEdge => ({ from, port, to })
-
-const source: ClipSource = { flow: { slug: 'editable', name: 'Editable' }, version: { id: 7, number: 2 } }
+import { CLIP_KEY, clipFrom, clipOf, type Clip } from './clipboard'
+import { edge, modelNode, source } from './testing'
 
 const graph = (): Graph => ({
-  nodes: [node('start', { trigger: true }), node('check', { reads: ['input.text'], problems: ['wrong'] }), node('decide', { ports: ['loop', 'out'] }), node('route'), node('outside')],
+  nodes: [modelNode('start', { trigger: true }), modelNode('check', { reads: ['input.text'], problems: ['wrong'] }), modelNode('decide', { ports: ['loop', 'out'] }), modelNode('route'), modelNode('outside')],
   edges: [edge('start', 'out', 'check'), edge('check', 'out', 'decide'), edge('decide', 'out', 'route'), edge('route', 'out', 'outside'), edge('decide', 'loop', 'decide')],
 })
 
@@ -81,7 +73,7 @@ describe('clipOf', () => {
 
   it('holds a node named __proto__ at its own place', () => {
     // Fails without: the own-property read of the place in clipOf().
-    const clip = clipOf({ nodes: [node('__proto__'), node('b')], edges: [] }, ['__proto__', 'b'], Object.fromEntries([['b', { x: 10, y: 10 }], ['__proto__', { x: 30, y: 50 }]]), source)!
+    const clip = clipOf({ nodes: [modelNode('__proto__'), modelNode('b')], edges: [] }, ['__proto__', 'b'], Object.fromEntries([['b', { x: 10, y: 10 }], ['__proto__', { x: 30, y: 50 }]]), source)!
 
     expect(clip.nodes.map((one) => one.at)).toEqual([{ x: 20, y: 40 }, { x: 0, y: 0 }])
   })

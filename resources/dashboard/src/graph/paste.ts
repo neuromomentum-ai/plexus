@@ -3,7 +3,7 @@ import type { Clip } from './clipboard'
 import { copiesOf } from './duplicate'
 import type { Graph } from './edit'
 import type { FormOf } from './readers'
-import { cardSize, type Positions } from './shape'
+import { cardSize, nodeIds, type Positions } from './shape'
 
 export interface Pasted {
   nodes: GraphNode[]
@@ -23,7 +23,7 @@ export interface Pasted {
  * `places` are re-based to the top-left of the pasted nodes, `size` is the box of their cards.
  */
 export function pastedInto(graph: Graph, clip: Clip, formOf: FormOf): Pasted {
-  const made = copiesOf(new Set(graph.nodes.map((node) => node.id)), clip.nodes.map(({ at: _at, ...node }) => node), clip.edges, formOf)
+  const made = copiesOf(nodeIds(graph.nodes), clip.nodes.map(({ at: _at, ...node }) => node), clip.edges, formOf)
   const at = new Map(clip.nodes.map((node) => [node.id, node.at]))
   const where = made.pairs.map(([was, now]) => [now, at.get(was)!] as const)
   const left = Math.min(...where.map(([, place]) => place.x))

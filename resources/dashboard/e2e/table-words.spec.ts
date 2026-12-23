@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { sideways } from './page'
 
 // A word in a table's cell (a node's id, the node a run ended at, a case's id) is never broken inside: at any width the
 // cell is as wide as its longest word, and a table wider than its box scrolls in it or is shown as rows, as the runs list is.
@@ -12,11 +13,6 @@ async function lines(cell: Locator): Promise<number> {
 
     return tops.size
   })
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 }
 
 /** The id of the first run listed that has steps. */

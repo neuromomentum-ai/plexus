@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import ContextMenu from './ContextMenu.vue'
+import RowMenu from './RowMenu.vue'
 import LastRun from './LastRun.vue'
-import { item as menuItem } from '../graph/menus'
 import { focusOne, useRowMenu } from '../rowMenu'
 import { keepsFocus } from '../rows'
 import { rowMissedWords, rowNextWords, type Row } from '../schedules/page'
 import { TIME } from '../schedules/write'
 import { switchWords } from '../triggerWrite'
-import { codeClass, lineIconLowClass, listCellClass } from '../style'
+import { codeClass, lineIconLowClass, listCellClass, captionClass, wrapClass } from '../style'
+import TriangleMark from './TriangleMark.vue'
 
 // `labels`: what each flow is called, by its slug. `plays`: whether the queue lets the times run, as rowsOf takes it.
 // `said`: whether the sign above says that it does not. `notes`: what the last save said of a time, by `{slug}/{name}`.
@@ -95,7 +95,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
     <!-- At a line's break in a timezone and its expression, the dot stays with the one and the other goes on whole. -->
     <div class="relative hidden rounded-xl border border-line bg-surface @min-[900px]/times:block">
       <table class="w-full border-collapse text-sm leading-5">
-        <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6">{{ CAPTION }}</caption>
+        <caption :class="captionClass">{{ CAPTION }}</caption>
         <thead>
           <tr class="text-left text-[13px] text-muted">
             <th scope="col" :class="head" class="pl-[18px]">Flow</th>
@@ -111,7 +111,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
             <td :class="listCellClass" class="min-w-32 @min-[1100px]/times:min-w-36 pl-[18px]"><RouterLink :to="page" class="font-semibold text-ink underline [overflow-wrap:anywhere]">{{ called }}</RouterLink></td>
             <td :class="listCellClass" class="w-[146px] min-w-32 @min-[1100px]/times:w-[200px]">
               <span class="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
-                <span :class="nameClass" class="min-w-0 [overflow-wrap:anywhere]">{{ entry.name }}</span>
+                <span :class="[wrapClass, nameClass]">{{ entry.name }}</span>
                 <span :class="[pillClass, state.pill]">{{ state.word }}</span>
               </span>
             </td>
@@ -119,8 +119,8 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
               <span class="font-semibold [overflow-wrap:anywhere]" :class="entry.words === null ? codeClass : ''">{{ entry.words ?? entry.cron }}</span>
               <span class="block text-muted [overflow-wrap:anywhere]">{{ entry.timezone }}<template v-if="entry.words !== null"><span class="whitespace-nowrap">{{ ' ' }}<span class="mx-1">·</span></span> <span :class="codeClass" class="inline-block max-w-full">{{ entry.cron }}</span></template></span>
               <span v-for="warning in warnings" :key="warning" class="mt-1 flex max-w-[60ch] items-start gap-[5px] text-[13px] text-warn-ink">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" :class="lineIconLowClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ warning }}</span>
+                <TriangleMark :size="14" :drawing="16" :class="lineIconLowClass" />
+                <span :class="wrapClass">{{ warning }}</span>
               </span>
               <span v-if="flow.asleep !== null" class="mt-1 block max-w-[60ch] text-[13px] text-muted">{{ flow.asleep }}</span>
             </td>
@@ -158,14 +158,14 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
     <ul role="list" :aria-label="CAPTION" class="m-0 grid list-none grid-cols-1 gap-3.5 p-0 @min-[640px]/times:grid-cols-2 @min-[900px]/times:hidden">
       <li v-for="{ id, key, flow, called, entry, page, state, warnings, next, last, actions } in items" :key="key" :data-time="id" class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3.5">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <RouterLink :to="page" class="min-w-0 font-semibold text-ink underline [overflow-wrap:anywhere]">{{ called }}</RouterLink>
-          <span :class="nameClass" class="min-w-0 [overflow-wrap:anywhere]">{{ entry.name }}</span>
+          <RouterLink :to="page" class="font-semibold text-ink underline" :class="wrapClass">{{ called }}</RouterLink>
+          <span :class="[wrapClass, nameClass]">{{ entry.name }}</span>
           <span :class="[pillClass, state.pill]">{{ state.word }}</span>
         </div>
         <div class="[overflow-wrap:anywhere]"><span class="font-semibold" :class="entry.words === null ? [codeClass, 'mr-1'] : ''">{{ entry.words ?? entry.cron }}</span>{{ ' ' }}<span class="text-muted">{{ entry.timezone }}<template v-if="entry.words !== null"><span class="whitespace-nowrap">{{ ' ' }}<span class="mx-1">·</span></span> <span :class="codeClass" class="inline-block max-w-full">{{ entry.cron }}</span></template></span></div>
         <span v-for="warning in warnings" :key="warning" class="flex items-start gap-[5px] text-[13px] text-warn-ink">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" :class="lineIconLowClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ warning }}</span>
+          <TriangleMark :size="14" :drawing="16" :class="lineIconLowClass" />
+          <span :class="wrapClass">{{ warning }}</span>
         </span>
         <span v-if="flow.asleep !== null" class="text-[13px] text-muted">{{ flow.asleep }}</span>
         <div><span class="text-muted">Next:</span>{{ ' ' }}<span :class="next.ink">{{ next.words }}</span></div>
@@ -183,16 +183,6 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
       </li>
     </ul>
 
-    <ContextMenu
-      v-if="menu !== null && menuRow !== null"
-      :key="`${menu.key}:${menu.at.x}:${menu.at.y}`"
-      :name="menuRow.menu"
-      :items="menuRow.actions.map(({ action, word }) => menuItem(action, word, 0))"
-      :at="menu.at"
-      to-left
-      :toggle="menu.opener"
-      @choose="choose"
-      @close="closeMenu"
-    />
+    <RowMenu v-if="menu !== null && menuRow !== null" :key="`${menu.key}:${menu.at.x}:${menu.at.y}`" :menu="menu" :row="menuRow" @choose="choose" @close="closeMenu" />
   </section>
 </template>

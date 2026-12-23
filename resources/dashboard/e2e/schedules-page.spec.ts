@@ -1,6 +1,8 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page, type Route } from '@playwright/test'
-import { fits as holds } from './tables'
+import { expect, test, type Page } from '@playwright/test'
+import { VIEWER } from './demo'
+import { changed as changedBody, scan, sideways } from './page'
+import { addOf } from './scheduler'
+import { fits as holds, LIST_BUTTONS_FROM, LIST_TABLE_FROM, LIST_TWO_FROM, LIST_WIDTHS } from './tables'
 
 // The Schedules page as it is read: the scheduler's sign, the times of every flow, the buttons and the form of one who
 // may set them. What the buttons write is schedules-setting.spec.ts's, on another demo. The demo's seed
@@ -10,32 +12,12 @@ import { fits as holds } from './tables'
 
 const SLEEPS = 'Version 1 of this flow does not start at a schedule trigger, so this time starts nothing.'
 
-/** Sent as one who may not set times. */
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
-/** From a phone to a very wide screen. */
-const WIDTHS = [375, 640, 768, 1000, 1158, 1280, 1920, 2560]
-
-/** The narrowest window whose list is 640 px wide, where two cards stand beside each other. */
-const TWO_FROM = 674
-
-/** The narrowest window whose list is 900 px wide, where the table fits with one button for what a row can do. */
-const TABLE_FROM = 948
-
-/** The narrowest window whose list is 1100 px wide, where the table fits with every button. */
-const BUTTONS_FROM = 1158
-
 type Time = { name: string; next: string | null; missed: string | null; last: unknown }
 type Read = { scheduler: { known: boolean; ran_at: string | null; now: string }; queue: string | null; can: { trigger: boolean }; flows: { slug: string; schedules: Time[] }[] }
 
 /** Answers the page's read with the real answer, changed. */
-async function changed(page: Page, change: (read: Read) => void): Promise<void> {
-  await page.route('**/plexus/api/schedules', async (route: Route) => {
-    const real = await route.fetch()
-    const read = (await real.json()) as Read
-    change(read)
-    await route.fulfill({ response: real, json: read })
-  })
+async function schedulesChanged(page: Page, change: (read: Read) => void): Promise<void> {
+  await page.route('**/plexus/api/schedules', (route) => changedBody<Read>(route, change))
 }
 
 /** A tick of forty seconds before the read. */
@@ -56,20 +38,7 @@ const withRun = (read: Read, id = 2061): void => {
   Object.assign(morning, { missed: null, last: { id, status: 'done', failure: null, expired: false, at: '2026-12-12T07:00:00+02:00', cost_usd: '0.06', called_model: true } })
 }
 
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
 const table = (page: Page) => page.getByRole('region', { name: 'The times' }).getByRole('table', { name: 'Times of every flow, the soonest first' })
-const addOf = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Add a time', exact: true })
 const cards = (page: Page) => page.getByRole('list', { name: 'Times of every flow, the soonest first' }).getByRole('listitem')
 
 test.use({ viewport: { width: 1440, height: 1040 } })
@@ -98,7 +67,7 @@ test('the sign warns of an old tick, as the demo holds one, and says ran of a ne
   await expect(page.getByText("Check that the application's scheduler is running and that it holds plexus:schedule.")).toBeVisible()
 
   await page.clock.install()
-  await changed(page, ran)
+  await schedulesChanged(page, ran)
   await page.reload()
   await expect(page.getByText('The scheduler ran 40 seconds ago.', { exact: true })).toBeVisible()
   await expect(page.getByText('It runs every minute: it starts the times below and wakes the runs that wait.', { exact: true })).toBeVisible()
@@ -111,7 +80,7 @@ test('the sign warns of an old tick, as the demo holds one, and says ran of a ne
 
 test('the list holds the times of every flow in order, and no button for one who may not set them', async ({ page }) => {
   await page.setExtraHTTPHeaders(VIEWER)
-  await changed(page, withRun)
+  await schedulesChanged(page, withRun)
   await page.goto('/plexus/schedules')
 
   const rows = table(page).locator('tbody').getByRole('row')
@@ -160,7 +129,7 @@ for (const [words, title, change] of [
   ['no-flow', 'No flow can be given a time yet.', (read: Read) => { ran(read); read.flows = [] }],
 ] as const) {
   test(`the page as it stands: ${title}`, async ({ page }) => {
-    await changed(page, change)
+    await schedulesChanged(page, change)
     await page.goto('/plexus/schedules')
 
     await expect(page.getByText(title, { exact: true })).toBeVisible()
@@ -191,7 +160,7 @@ async function pillBesideName(page: Page): Promise<void> {
 for (const width of [1280, 1440, 1920, 2560]) {
   test(`at ${width} px the state of a time stands beside its name, with the buttons of a row and without them`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
-    await changed(page, withRun)
+    await schedulesChanged(page, withRun)
     await page.goto('/plexus/schedules')
     await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
@@ -209,10 +178,10 @@ for (const width of [1280, 1440, 1920, 2560]) {
 }
 
 // Fails without: a long name broken inside its cell; the table would be wider than its list.
-for (const width of [375, TWO_FROM, TABLE_FROM - 1, TABLE_FROM, BUTTONS_FROM - 1, BUTTONS_FROM]) {
+for (const width of [375, LIST_TWO_FROM, LIST_TABLE_FROM - 1, LIST_TABLE_FROM, LIST_BUTTONS_FROM - 1, LIST_BUTTONS_FROM]) {
   test(`at ${width} px names of 64 letters, the longest timezone, a time of many days, a fault and a refused run wrap where they stand`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
-    await changed(page, (read) => {
+    await schedulesChanged(page, (read) => {
       withRun(read)
       for (const flow of read.flows) {
         Object.assign(flow, { name: flow.slug === 'fenced' ? 'Administration of the harbour office and its workshop' : 'b'.repeat(64) })
@@ -227,24 +196,24 @@ for (const width of [375, TWO_FROM, TABLE_FROM - 1, TABLE_FROM, BUTTONS_FROM - 1
     await page.goto('/plexus/schedules')
     await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
-    const menus = width >= TABLE_FROM && width < BUTTONS_FROM
+    const menus = width >= LIST_TABLE_FROM && width < LIST_BUTTONS_FROM
     await expect(page.getByRole('main').getByRole('button', { name: /^Switch off / })).toHaveCount(menus ? 0 : 2)
     await expect(page.getByRole('main').getByRole('button', { name: /^Actions for the time / })).toHaveCount(menus ? 3 : 0)
-    await fits(page, width >= TABLE_FROM)
+    await fits(page, width >= LIST_TABLE_FROM)
   })
 }
 
-for (const width of WIDTHS) {
-  test(`at ${width} px nothing scrolls sideways, and the times are ${width < TABLE_FROM ? 'cards' : 'a table'}`, async ({ page }) => {
+for (const width of LIST_WIDTHS) {
+  test(`at ${width} px nothing scrolls sideways, and the times are ${width < LIST_TABLE_FROM ? 'cards' : 'a table'}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
-    await changed(page, (read) => {
+    await schedulesChanged(page, (read) => {
       ran(read)
       withRun(read)
     })
     await page.goto('/plexus/schedules')
     await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
-    await fits(page, width >= TABLE_FROM)
+    await fits(page, width >= LIST_TABLE_FROM)
     // The head's brand keeps its height where the nine sections stand under it.
     expect((await page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
     // The button stands beside the heading, and under it at the width of a phone, where it is as wide as the page.
@@ -255,7 +224,7 @@ for (const width of WIDTHS) {
     if (width < 640) {
       expect(add.width).toBe((await cards(page).first().boundingBox())!.width)
     }
-    if (width < TABLE_FROM) {
+    if (width < LIST_TABLE_FROM) {
       expect((await cards(page).getByRole('link', { name: 'Open the flow Old report', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
       // Fails without: the link's target let into the room at the bottom of an asleep time's card; it would have 12 px more.
       const rooms = await cards(page).evaluateAll((all) => all.map((card) => {
@@ -271,11 +240,11 @@ for (const width of WIDTHS) {
 }
 
 // Fails without: the two columns of cards from 640 px of the list, the cards of a row as high as each other with their buttons at the bottom, and the buttons of a single column as wide as the card and 44 px high.
-for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
-  const two = width >= TWO_FROM
+for (const width of [375, LIST_TWO_FROM - 1, LIST_TWO_FROM, 768]) {
+  const two = width >= LIST_TWO_FROM
   test(`at ${width} px the cards stand ${two ? 'two beside each other, as high as each other, with the buttons of the table' : 'one under another, with buttons across the card'}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
-    await changed(page, withRun)
+    await schedulesChanged(page, withRun)
     await page.goto('/plexus/schedules')
     await expect(cards(page)).toHaveCount(6)
 
@@ -301,7 +270,7 @@ for (const width of [375, TWO_FROM - 1, TWO_FROM, 768]) {
 
 // Fails without: the dot held to the timezone, and the expression moved to the next line whole; and room between an expression with no words and its timezone.
 test('where the line breaks the dot stays with the timezone and the expression goes on whole in the next, and one with no words stands apart from its timezone', async ({ page }) => {
-  await changed(page, (read) => {
+  await schedulesChanged(page, (read) => {
     withRun(read)
     read.flows.forEach((flow) => flow.schedules.filter((time) => time.name === 'poll').forEach((time) => Object.assign(time, { words: null })))
   })
@@ -309,7 +278,7 @@ test('where the line breaks the dot stays with the timezone and the expression g
   await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
   let broken = 0
-  for (const width of [375, 420, TWO_FROM, 700, 730, 768, 800, 850, TABLE_FROM, 1000]) {
+  for (const width of [375, 420, LIST_TWO_FROM, 700, 730, 768, 800, 850, LIST_TABLE_FROM, 1000]) {
     await page.setViewportSize({ width, height: 1040 })
     const lines = await page.getByRole('region', { name: 'The times' }).getByText('Europe/Vilnius').filter({ visible: true }).evaluateAll((all) => all.map((one) => {
       const zone = document.createRange()
@@ -335,7 +304,7 @@ test('where the line breaks the dot stays with the timezone and the expression g
 })
 
 test('one who may set times has the buttons of each time that is awake, named by the time and its flow, and Add a time', async ({ page }) => {
-  await changed(page, withRun)
+  await schedulesChanged(page, withRun)
   await page.goto('/plexus/schedules')
 
   await expect(addOf(page)).toBeVisible()
@@ -348,7 +317,7 @@ test('one who may set times has the buttons of each time that is awake, named by
 
 test('the page with no time holds one Add a time, in its box, and the page of no flow that can be given one does not', async ({ page }) => {
   let flows: (read: Read) => Read['flows'] = (read) => read.flows.filter((flow) => flow.slug === 'stock-check')
-  await changed(page, (read) => { read.flows = flows(read) })
+  await schedulesChanged(page, (read) => { read.flows = flows(read) })
   await page.goto('/plexus/schedules')
   await expect(page.getByText('No flow has a time yet.', { exact: true })).toBeVisible()
   await expect(addOf(page)).toHaveCount(1)
@@ -363,7 +332,7 @@ test('the page with no time holds one Add a time, in its box, and the page of no
 test("the minute's read leaves the keyboard where it was when the row moves, and in the list when the row goes", async ({ page }) => {
   await page.clock.install()
   let change: (read: Read) => void = () => {}
-  await changed(page, (read) => {
+  await schedulesChanged(page, (read) => {
     withRun(read)
     change(read)
   })
@@ -394,7 +363,7 @@ const dots = (page: Page, name: string) => table(page).getByRole('button', { nam
 // Fails without: the menu placed under its button with their right edges in one line, one menu at a time, and the focus given back to the button.
 test('the menu of a row stands under its button, is walked by the keyboard, and gives the focus back', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 1040 })
-  await changed(page, withRun)
+  await schedulesChanged(page, withRun)
   await page.goto('/plexus/schedules')
   const button = dots(page, MORNING)
   const menu = page.getByRole('menu')
@@ -431,7 +400,7 @@ test('the menu of a row stands under its button, is walked by the keyboard, and 
 })
 
 // Fails without: the menu closed with its width, and the focus given to the list where its button is hidden.
-for (const width of [TABLE_FROM - 1, BUTTONS_FROM]) {
+for (const width of [LIST_TABLE_FROM - 1, LIST_BUTTONS_FROM]) {
   test(`a window that becomes ${width} px wide closes the menu of a row and leaves the focus in the list`, async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 1040 })
     await page.goto('/plexus/schedules')
@@ -450,7 +419,7 @@ test("the minute's read closes the menu of a row that it moves, with the focus o
   await page.clock.install()
   let run = 2061
   let change: (read: Read) => void = () => {}
-  await changed(page, (read) => {
+  await schedulesChanged(page, (read) => {
     withRun(read, run)
     change(read)
   })
@@ -488,7 +457,7 @@ test("the minute's read closes the menu of a row that it moves, with the focus o
 test('a sign that turns to a warning closes the menu of a row that it moves', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 1040 })
   await page.clock.install()
-  await changed(page, (read) => {
+  await schedulesChanged(page, (read) => {
     withRun(read)
     read.scheduler.ran_at = new Date(Date.parse(read.scheduler.now) - 170_000).toISOString()
   })

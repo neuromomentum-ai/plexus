@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { lineIconClass, secondaryButtonClass } from '../style'
+import { focusDrawn } from '../navigation'
+import { secondaryButtonClass, wrapClass } from '../style'
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
 import { copyText } from '../clipboard'
 import { useLeaving } from '../leaving'
 import { madeOutcome, TOKEN } from '../tokens'
-import { borderOf, controlClass, errorClass, labelClass, noteClass } from './fields/style'
-import { DIALOG_CLASS, useModal } from './modal'
+import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
+import { DIALOG_WIDTH_WIDE, useModal } from './modal'
+import DialogAlert from './DialogAlert.vue'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
 import { ariaInvalid, pathId } from './fields/ids'
+import ErrorLine from './ErrorLine.vue'
 
 /**
  * The dialog that makes a webhook token and shows it once, in one `<dialog>` of two steps. The token exists only in
@@ -33,11 +38,11 @@ const modal = useModal({
   closing: forget,
 })
 // The contents exist only while the dialog is open, so each opening starts empty.
-const { dialog, shown, busy, dismiss } = modal
+const { shown, busy, dismiss } = modal
 const nameInput = ref<HTMLInputElement | null>(null)
 const copyButton = ref<HTMLButtonElement | null>(null)
 const codeBlock = ref<HTMLElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const alertBox = ref<InstanceType<typeof DialogAlert> | null>(null)
 const name = ref('')
 const problems = ref<string[]>([])
 const alert = ref<string | null>(null)
@@ -87,8 +92,7 @@ async function submit(): Promise<void> {
   if (outcome.token !== null) {
     madeName.value = outcome.made?.name ?? asked
     token.value = outcome.token
-    await nextTick()
-    copyButton.value?.focus()
+    await focusDrawn(copyButton)
 
     return
   }
@@ -130,76 +134,59 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="make-token"
-    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),496px)]']"
-    :aria-labelledby="idOf('heading')"
-    :aria-describedby="shownToken ? idOf('text') : undefined"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="idOf('heading')"
+    :described-by="shownToken ? idOf('text') : undefined"
+    :width="DIALOG_WIDTH_WIDE"
   >
-    <template v-if="shown">
-      <form v-if="!shownToken && madeName === ''" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
-        <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ TOKEN.nameHeading(slug) }}</h2>
+    <form v-if="!shownToken && madeName === ''" class="flex min-w-0 flex-col gap-3.5 p-5" novalidate @submit.prevent="submit">
+      <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ TOKEN.nameHeading(slug) }}</h2>
 
-        <div class="flex min-w-0 flex-col gap-1">
-          <label :for="idOf('name')" :class="labelClass">{{ TOKEN.name }}</label>
-          <input
-            :id="idOf('name')"
-            ref="nameInput"
-            v-model="name"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            :aria-describedby="problems.length > 0 ? `${idOf('help')} ${idOf('error')}` : idOf('help')"
-            :aria-invalid="ariaInvalid(problems)"
-            :class="[controlClass, 'box-border', borderOf(problems.length > 0), 'font-mono text-[13px]']"
-          />
-          <p :id="idOf('help')" :class="[noteClass, 'text-muted']">{{ TOKEN.nameHelp }}</p>
-          <div v-if="problems.length > 0" :id="idOf('error')" class="flex flex-col gap-1">
-            <p v-for="line in problems" :key="line" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass">
-                <path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" />
-              </svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-            </p>
-          </div>
-        </div>
-
-        <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ alert }}</div>
-
-        <div class="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            :aria-disabled="busy ? 'true' : undefined"
-            :class="secondaryButtonClass"
-            @click="dismiss"
-          >
-            {{ TOKEN.cancel }}
-          </button>
-          <button type="submit" :aria-disabled="busy ? 'true' : undefined" class="primary-action h-8 px-3">{{ busy ? TOKEN.making : TOKEN.makeButton }}</button>
-        </div>
-      </form>
-
-      <div v-else class="flex min-w-0 flex-col gap-3.5 p-5">
-        <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ TOKEN.madeHeading(madeName) }}</h2>
-        <p :id="idOf('text')" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ TOKEN.madeText(slug) }}</p>
-        <code ref="codeBlock" class="block min-h-[2.25rem] max-w-full select-all whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]">{{ token }}</code>
-        <p role="status" class="m-0 min-h-[18px] min-w-0 text-[13px] [overflow-wrap:anywhere]">{{ said }}</p>
-        <div class="flex flex-wrap justify-end gap-2">
-          <button
-            ref="copyButton"
-            type="button"
-            :class="secondaryButtonClass"
-            @click="copy"
-          >
-            {{ TOKEN.copy }}
-          </button>
-          <button type="button" class="primary-action h-8 px-3" @click="finish">{{ TOKEN.close }}</button>
+      <div class="flex min-w-0 flex-col gap-1">
+        <label :for="idOf('name')" :class="labelClass">{{ TOKEN.name }}</label>
+        <input
+          :id="idOf('name')"
+          ref="nameInput"
+          v-model="name"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+          :aria-describedby="problems.length > 0 ? `${idOf('help')} ${idOf('error')}` : idOf('help')"
+          :aria-invalid="ariaInvalid(problems)"
+          :class="[controlClass, 'box-border', borderOf(problems.length > 0), 'font-mono text-[13px]']"
+        />
+        <p :id="idOf('help')" :class="[noteClass, 'text-muted']">{{ TOKEN.nameHelp }}</p>
+        <div v-if="problems.length > 0" :id="idOf('error')" class="flex flex-col gap-1">
+          <ErrorLine v-for="line in problems" :key="line">{{ line }}</ErrorLine>
         </div>
       </div>
-    </template>
-  </dialog>
+
+      <DialogAlert v-if="alert !== null" ref="alertBox">{{ alert }}</DialogAlert>
+
+      <DialogFoot :cancel="TOKEN.cancel" :disabled="busy" @cancel="dismiss">
+        <button type="submit" :aria-disabled="busy ? 'true' : undefined" class="primary-action h-8 px-3">{{ busy ? TOKEN.making : TOKEN.makeButton }}</button>
+      </DialogFoot>
+    </form>
+
+    <div v-else class="flex min-w-0 flex-col gap-3.5 p-5">
+      <h2 :id="idOf('heading')" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ TOKEN.madeHeading(madeName) }}</h2>
+      <p :id="idOf('text')" class="m-0" :class="wrapClass">{{ TOKEN.madeText(slug) }}</p>
+      <code ref="codeBlock" class="block min-h-[2.25rem] max-w-full select-all whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]">{{ token }}</code>
+      <p role="status" class="m-0 min-h-[18px] text-[13px]" :class="wrapClass">{{ said }}</p>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button
+          ref="copyButton"
+          type="button"
+          :class="secondaryButtonClass"
+          @click="copy"
+        >
+          {{ TOKEN.copy }}
+        </button>
+        <button type="button" class="primary-action h-8 px-3" @click="finish">{{ TOKEN.close }}</button>
+      </div>
+    </div>
+  </ModalDialog>
 </template>

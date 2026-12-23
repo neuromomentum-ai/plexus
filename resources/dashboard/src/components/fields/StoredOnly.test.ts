@@ -1,21 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import StoredOnly from './StoredOnly.vue'
+import { mountsApps } from '../../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function shown(value: unknown, problems: string[] = [], why?: string): Promise<{ root: HTMLElement; restarts: number[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const restarts: number[] = []
-  app = createApp({ render: () => h(StoredOnly, { id: 'input', label: 'Input', value, problems, why, onRestart: () => restarts.push(1) }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(StoredOnly, { id: 'input', label: 'Input', value, problems, why, onRestart: () => restarts.push(1) }) })
   await nextTick()
 
   return { root, restarts }

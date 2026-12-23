@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Sign } from '../schedules/page'
-import { codeClass, lineIconLowClass } from '../style'
+import { codeClass, lineIconLowClass, wrapClass } from '../style'
+import TriangleMark from './TriangleMark.vue'
 
 const props = defineProps<{ sign: Sign }>()
 
@@ -33,14 +34,14 @@ const second = computed(() => (props.sign.kind === 'ran' ? 'text-muted' : 'basis
     -->
     <span role="status" :class="sign.kind === 'ran' ? 'sr-only' : [firstClass, sign.kind === 'unknown' ? 'text-ink' : '']">
       <template v-if="sign.kind !== 'ran'">
-        <svg v-if="sign.kind !== 'unknown'" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" :class="lineIconLowClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
+        <TriangleMark v-if="sign.kind !== 'unknown'" :size="14" :drawing="16" :class="lineIconLowClass" />
         <span v-if="sign.kind === 'late'">The scheduler last ran <span aria-live="off">{{ sign.ago }} ago</span>, on {{ sign.at }}.</span>
         <span v-else-if="sign.kind === 'never'">The scheduler has not run on this host yet.</span>
         <span v-else-if="sign.kind === 'queue'">{{ sign.sentence }}</span>
         <span v-else>This page cannot say when the scheduler last ran.</span>
       </template>
     </span>
-    <span class="min-w-0 [overflow-wrap:anywhere]" :class="second">
+    <span :class="[wrapClass, second]">
       <template v-if="sign.kind === 'ran'">It runs every minute: it starts the times below and wakes the runs that wait.</template>
       <template v-else-if="sign.kind === 'late'">Until it runs again no time below starts a run and no waiting run goes on. Check that the application's scheduler is running and that it holds <code :class="codeClass">{{ COMMAND }}</code>.</template>
       <template v-else-if="sign.kind === 'never'">Add <code :class="codeClass">{{ LINE }}</code> to <code :class="codeClass">routes/console.php</code> and keep the application's scheduler running.</template>

@@ -2,6 +2,7 @@
 import { borderedOnClass, inertClass } from './fields/style'
 import { computed, onBeforeUnmount, ref, useId, watch, type CSSProperties } from 'vue'
 import { barName, type KeyWords } from '../graph/editWords'
+import { walkToolbar } from '../navigation'
 
 type Way = 'undo' | 'redo' | 'delete' | 'duplicate' | 'copy' | 'paste'
 type Tip = { what: string; reach: string | null }
@@ -265,18 +266,7 @@ function press(way: Way): void {
   }
 }
 
-function keydown(event: KeyboardEvent): void {
-  const buttons = [...(toolbar.value?.querySelectorAll('button') ?? [])]
-  const here = buttons.findIndex((button) => button === document.activeElement)
-  const to = { ArrowRight: here + 1, ArrowLeft: here - 1, Home: 0, End: buttons.length - 1 }[event.key]
-
-  if (here < 0 || to === undefined) {
-    return
-  }
-
-  event.preventDefault()
-  buttons[(to + buttons.length) % buttons.length]?.focus()
-}
+const keydown = (event: KeyboardEvent): void => walkToolbar(toolbar.value, event)
 
 /** A tooltip: under its button, as wide as its words up to 248 px and never wider than the window leaves; a bridge over the gap above it. */
 const tooltip =

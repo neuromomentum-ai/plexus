@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, triggerOffLine, triggerOnLine, timesMisfitLines, misfitParts, triggerOnParagraph, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
 import type { ActivatedVersion, GraphNode, Overrule, PassedBy } from '../types'
+import { TRIGGER_QUEUE, TRIGGER_WAS_ON } from '../testing'
 
 describe('overruleLines', () => {
   const ada: Overrule = { case_id: 'declining-2', run_index: 3, by: 'ada@example.com', at: '2026-12-01T14:02:00+00:00', note: 'The reply is the fixed text.' }
@@ -233,17 +234,14 @@ describe('documentsParagraph', () => {
 describe('triggerOnParagraph', () => {
   // Fails without: the sentence the dialog says of a trigger that comes on at once, as the owner saw it.
   it('says the trigger was turned on before, when the version would have it on at once', () => {
-    const sentence = "This version's trigger was turned on before: it starts runs as soon as the version is active."
-
-    expect([triggerOnParagraph({ trigger_on: true }), triggerOnParagraph({ trigger_on: true, trigger_queue: null })]).toEqual([sentence, sentence])
+    expect([triggerOnParagraph({ trigger_on: true }), triggerOnParagraph({ trigger_on: true, trigger_queue: null })]).toEqual([TRIGGER_WAS_ON, TRIGGER_WAS_ON])
   })
 
   // Fails without: the look at `trigger_queue`; runs would be promised where the host's queue starts none.
   it('says why no run starts in the place of the promise, when the version carries the sentence of the queue', () => {
-    const queue = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
 
-    expect(triggerOnParagraph({ trigger_on: true, trigger_queue: queue })).toBe(`This version's trigger was turned on before. ${queue}`)
-    expect(triggerOnParagraph({ trigger_on: false, trigger_queue: queue })).toBeNull()
+    expect(triggerOnParagraph({ trigger_on: true, trigger_queue: TRIGGER_QUEUE })).toBe(`This version's trigger was turned on before. ${TRIGGER_QUEUE}`)
+    expect(triggerOnParagraph({ trigger_on: false, trigger_queue: TRIGGER_QUEUE })).toBeNull()
   })
 
   // Fails without: null for false and for a server that does not send it; the dialog would warn of a trigger that is not on.

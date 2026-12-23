@@ -1,0 +1,39 @@
+import type { ScheduleEntry } from '../types'
+import { words } from '../testing'
+
+export function buttonNamed(root: ParentNode, name: string): HTMLButtonElement {
+  const found = [...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? words(one)) === name)
+
+  if (found === undefined) {
+    throw new Error(`no button ${name}`)
+  }
+
+  return found
+}
+
+/** Presses a button as a person does, with the focus on it, and lets the page settle. */
+export const pressing =
+  (buttonOf: (name: string) => HTMLButtonElement, settled: () => Promise<unknown>) =>
+  async (name: string): Promise<void> => {
+    const button = buttonOf(name)
+    button.focus()
+    button.click()
+    await settled()
+  }
+
+/** Submits the form of the open dialog and lets the page settle. */
+export const submitting =
+  (formOf: () => Element, settled: () => Promise<unknown>) =>
+  async (): Promise<void> => {
+    formOf().dispatchEvent(new Event('submit', { cancelable: true }))
+    await settled()
+  }
+
+/** The time as a page sends it, from the entry the page draws it with. */
+export const storedOf =
+  (entry: (name: string, change?: Partial<ScheduleEntry>) => ScheduleEntry) =>
+  (name: string, change: Partial<ScheduleEntry> = {}) => {
+    const { cron, timezone, input, on } = entry(name, change)
+
+    return { name, cron, timezone, input, on }
+  }

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
-import { computed, nextTick, ref, watch } from 'vue'
+import { ariaDescribedBy } from './ids'
+import { computed, ref } from 'vue'
 import type { Field } from '../../types'
 import { useGrowing } from './grow'
-import { areaClass, borderOf, errorClass, labelClass, wideButtonClass } from './style'
-import { jsonRereads, jsonText, parseJson } from './values'
+import { areaClass, borderOf, labelClass, wideButtonClass } from './style'
+import { useRereads } from './rereads'
+import { jsonText, parseJson } from './values'
 import { wideHeading } from './wide'
 import WideEditor from './WideEditor.vue'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * `refuse`: a sentence for a value that parses but may not be set here, or nothing. `nodeId`, `help` and `changed` are
@@ -26,37 +28,22 @@ const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean]
 
 const text = ref(jsonText(props.value))
 const error = ref<string | null>(null)
-/** What this field last put into the config: while the config still holds it, the text is the person's own and is left alone. */
-let last: { value: unknown } | null = null
-/** The value the field was last given: one that arrives again as it was (another field changed) is no reason to read the text again. */
-let seen: { value: unknown } = { value: props.value }
 
 const area = ref<HTMLTextAreaElement | null>(null)
 const wide = ref<InstanceType<typeof WideEditor> | null>(null)
-// While the wide view is open the text is not measured: the field behind it is not seen, and a long text is costly to measure on each keystroke.
-const measured = ref(true)
-const { fit } = useGrowing(area)
+const { fit, refit, opened, closed } = useGrowing(area)
 
-watch(
+const sent = useRereads(
   () => props.value,
   (now) => {
-    const reread = jsonRereads(now, last, seen)
+    text.value = jsonText(now)
 
-    seen = { value: now }
-
-    if (reread) {
-      text.value = jsonText(now)
-      last = null
-
-      if (error.value !== null) {
-        error.value = null
-        emit('invalid', false)
-      }
-
-      if (measured.value) {
-        void nextTick(fit)
-      }
+    if (error.value !== null) {
+      error.value = null
+      emit('invalid', false)
     }
+
+    refit()
   },
 )
 
@@ -75,7 +62,7 @@ function edit(typedText: string): void {
   }
 
   error.value = null
-  last = { value: parsed.value }
+  sent(parsed.value)
   emit('invalid', false)
   emit('update', parsed.value)
 }
@@ -85,13 +72,8 @@ function typed(event: Event): void {
   edit((event.target as HTMLTextAreaElement).value)
 }
 
-function closed(): void {
-  measured.value = true
-  void nextTick(fit)
-}
-
 const errorId = `${props.id}-error`
-const described = computed(() => [props.describedBy, error.value === null ? '' : errorId].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.describedBy, error.value === null ? '' : errorId))
 </script>
 
 <template>
@@ -117,10 +99,7 @@ const described = computed(() => [props.describedBy, error.value === null ? '' :
       :class="[areaClass, 'font-mono text-[13px]', borderOf(error !== null)]"
       @input="typed"
     ></textarea>
-    <p v-if="error !== null" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ error }}</span>
-    </p>
+    <ErrorLine v-if="error !== null" :id="errorId" role="alert">{{ error }}</ErrorLine>
     <WideEditor
       ref="wide"
       mono
@@ -130,7 +109,7 @@ const described = computed(() => [props.describedBy, error.value === null ? '' :
       :error="error"
       :text="text"
       @input="edit"
-      @opened="measured = false"
+      @opened="opened"
       @closed="closed"
     />
   </div>

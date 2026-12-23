@@ -9,7 +9,7 @@ import type { MenuRequest } from '../graph/menus'
 import { FIT_PADDING, opening } from '../graph/opening'
 import { BACK_GAP, BACK_LANE, backBelow, backPath, goesBack, lanes, liveBoxes, type Box } from '../graph/back'
 import { TYPE_DRAG } from '../graph/palette'
-import { alongRoute } from '../graph/order'
+import { alongRoute, idsAlongRoute } from '../graph/order'
 import { dropOn, leadsAlready } from '../graph/connectTarget'
 import { CARD_WIDTH, cardSize, drawable, edgeKey, handleOf, portOf, type Positions } from '../graph/shape'
 import { cardPlaces, edgeBoxes, startedPlace, STARTED_HEIGHT } from '../graph/started'
@@ -22,6 +22,7 @@ import NodeCard from './NodeCard.vue'
 import StartedLine from './StartedLine.vue'
 import WaitMark from './WaitMark.vue'
 import { has } from '../plain'
+import { walkToolbar } from '../navigation'
 
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }
@@ -151,7 +152,7 @@ function at(id: string): { x: number; y: number } {
 }
 
 /** The order the drawing is walked in: along the route, as the list of nodes has it. */
-const order = computed(() => alongRoute(drawn.value).map((node) => node.id))
+const order = computed(() => idsAlongRoute(drawn.value))
 /** A card's option id, by its place among the cards and not by its node's id. */
 const optionIds = computed(() => new Map(drawn.value.nodes.map((node, index) => [node.id, `${flowId}-option-${index}`])))
 
@@ -1245,19 +1246,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('click', clickPast, { capture: true })
 })
 
-/** The toolbar's arrows, Home and End move between its buttons. */
-function arrows(event: KeyboardEvent): void {
-  const buttons = [...(toolbar.value?.querySelectorAll('button') ?? [])]
-  const here = buttons.findIndex((button) => button === document.activeElement)
-  const to = { ArrowRight: here + 1, ArrowLeft: here - 1, Home: 0, End: buttons.length - 1 }[event.key]
-
-  if (here < 0 || to === undefined) {
-    return
-  }
-
-  event.preventDefault()
-  buttons[(to + buttons.length) % buttons.length]?.focus()
-}
+const arrows = (event: KeyboardEvent): void => walkToolbar(toolbar.value, event)
 </script>
 
 <template>

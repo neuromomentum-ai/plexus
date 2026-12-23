@@ -1,6 +1,6 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page, type Route } from '@playwright/test'
-import { closeSections, HEAD_FROM, menuOf, openSections, pressAndHold } from './head'
+import { expect, test, type Page } from '@playwright/test'
+import { closeSections, HEAD_FROM, menuOf, openSections, pressAndHold, sectionsOf } from './head'
+import { changed, routeMapOf, type Row, scan, sideways, WIDTHS } from './page'
 
 // A run that waits, for a person or a time, and one that was stopped, on a run's page, and what waits in the head, the runs
 // list and a flow's card. The demo's seed (workbench/database/seeders/DemoSeeder.php) holds the flow `reviewed` and no run of
@@ -13,30 +13,6 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-/** A phone, a tablet, a laptop, a wide screen and a very wide one. */
-const WIDTHS = [375, 768, 1280, 1920, 2560]
-
-type Row = Record<string, unknown>
 type Body = { run: Row & { waits: Row[]; steps: Row[] }; can: { approve: boolean } }
 
 const SHOWN =
@@ -97,7 +73,6 @@ async function asWaiting(page: Page, change: (body: Body) => void = () => undefi
 
 const region = (page: Page) => page.getByRole('region', { name: 'What was asked and what is waited for' })
 const rounds = (page: Page) => page.getByRole('region', { name: 'Earlier rounds' })
-const route = (page: Page) => page.getByRole('region', { name: 'The route on the graph' })
 const stepRow = (page: Page, sequence: number) =>
   page.getByRole('region', { name: 'Steps of this run' }).getByRole('row').filter({ has: page.getByRole('cell', { name: String(sequence), exact: true }) })
 
@@ -347,7 +322,7 @@ test('nothing of a press on one run is said on the page of another', async ({ pa
   const leave = async () => {
     await page.getByRole('link', { name: 'Run before' }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Run ${other}`)
-    await expect(route(page)).toBeVisible()
+    await expect(routeMapOf(page)).toBeVisible()
   }
 
   await press()
@@ -412,7 +387,7 @@ test('a read that moves the focus leaves one who reads the route where they are'
   let read: Read = 'second round'
   await asWaiting(page, (body) => later(body, read))
   await page.getByLabel('Note').focus()
-  const title = route(page).getByRole('heading', { name: 'The route on the graph' })
+  const title = routeMapOf(page).getByRole('heading', { name: 'The route on the graph' })
   // At the top of the window, which the page allows once the map and its line are drawn under it: with a row of the earlier
   // rounds above it in sight, the browser would hold that row in its place, and the next round would push the heading down.
   await expect(async () => {
@@ -455,8 +430,8 @@ test('the route says which node waits and for whom, and the table its open step 
   await page.setViewportSize({ width: 1440, height: 1000 })
   await asWaiting(page)
 
-  await expect(route(page).getByText('3 of 6 nodes were visited. Now waiting: step 5, review, for a person.', { exact: true })).toBeVisible()
-  const node = route(page).locator('.vue-flow__node[data-id="review"]')
+  await expect(routeMapOf(page).getByText('3 of 6 nodes were visited. Now waiting: step 5, review, for a person.', { exact: true })).toBeVisible()
+  const node = routeMapOf(page).locator('.vue-flow__node[data-id="review"]')
   await expect(node.getByText('waiting for a person', { exact: true })).toBeVisible()
   await expect(node).toContainText('2×')
   await expect(node.locator('span.bg-wait-tint')).toHaveCount(1)
@@ -476,8 +451,8 @@ test('at the width of a phone the line of what waits stands apart, first', async
   await page.setViewportSize({ width: 375, height: 812 })
   await asWaiting(page)
 
-  const line = route(page).getByText('Now waiting: step 5, review, for a person.', { exact: true })
-  const visited = route(page).getByText('3 of 6 nodes were visited.', { exact: true })
+  const line = routeMapOf(page).getByText('Now waiting: step 5, review, for a person.', { exact: true })
+  const visited = routeMapOf(page).getByText('3 of 6 nodes were visited.', { exact: true })
   await expect(line).toBeVisible()
   await expect(visited).toBeVisible()
   const above = (await line.boundingBox())!
@@ -503,9 +478,9 @@ test('at the width of a phone the time a step waited is seen without scrolling, 
   expect(waited.x + waited.width).toBeLessThanOrEqual(table.x + table.width)
   await expect(page.getByRole('region', { name: 'Step 5, review' }).getByText('approval', { exact: true })).toBeVisible()
 
-  const frame = (await route(page).locator('.vue-flow').boundingBox())!
+  const frame = (await routeMapOf(page).locator('.vue-flow').boundingBox())!
   expect(frame.height).toBeLessThan(130)
-  const chip = (await route(page).getByText('waiting for a person', { exact: true }).boundingBox())!
+  const chip = (await routeMapOf(page).getByText('waiting for a person', { exact: true }).boundingBox())!
   expect(chip.y + chip.height).toBeLessThanOrEqual(frame.y + frame.height)
 })
 
@@ -529,7 +504,7 @@ test('the panel goes on to the step that waits, and stays on a step the reader p
   await page.clock.runFor(2_000)
   await expect(page.getByRole('heading', { name: 'Step 5, review', level: 2 })).toBeVisible()
   await expect(page.getByText('Nothing yet: it waits until 13 Dec, 14:20.', { exact: true })).toBeVisible()
-  await expect(route(page).getByText('waiting for a time', { exact: true })).toBeVisible()
+  await expect(routeMapOf(page).getByText('waiting for a time', { exact: true })).toBeVisible()
 
   await stepRow(page, 2).getByRole('button').click()
   cost = '0.10'
@@ -546,8 +521,8 @@ test('once the wait is answered the route and the step no longer ask for an answ
 
   await expect(page.getByRole('heading', { name: 'Step 5, review', level: 2 })).toBeVisible()
   await expect(page.getByText('Nothing yet.', { exact: true })).toBeVisible()
-  await expect(route(page).getByText('3 of 6 nodes were visited.', { exact: true })).toBeVisible()
-  await expect(route(page).getByText(/for a person/)).toHaveCount(0)
+  await expect(routeMapOf(page).getByText('3 of 6 nodes were visited.', { exact: true })).toBeVisible()
+  await expect(routeMapOf(page).getByText(/for a person/)).toHaveCount(0)
   await expect(stepRow(page, 5).getByRole('cell')).toHaveText(['5', 'review', 'approval', 'Waiting', '', ''])
 })
 
@@ -564,7 +539,7 @@ test('a run that plays on after a wait says the time it has played, not how long
   await expect(page.getByText('41.20 s', { exact: true })).toHaveCount(0)
   await expect(page.getByText('not known yet', { exact: true })).toHaveCount(1)
   await expect(page.getByText(/ USD so far$/)).toHaveCount(0)
-  await expect(route(page).getByText('3 of 6 nodes were visited. Now running: step 5, review.', { exact: true })).toBeVisible()
+  await expect(routeMapOf(page).getByText('3 of 6 nodes were visited. Now running: step 5, review.', { exact: true })).toBeVisible()
 })
 
 for (const width of [375, 1280]) {
@@ -587,16 +562,16 @@ for (const width of [375, 1280]) {
         Object.assign(body.run.steps[3]!, { port: null, duration_ms: null, running_ms: 12_000 })
       }
     })
-    const chip = route(page).getByText('waiting for a person', { exact: true })
+    const chip = routeMapOf(page).getByText('waiting for a person', { exact: true })
     const inside = () =>
       expect(async () => {
-        const frame = (await route(page).locator('.vue-flow').boundingBox())!
+        const frame = (await routeMapOf(page).locator('.vue-flow').boundingBox())!
         const drawn = (await chip.boundingBox())!
         expect(drawn.x).toBeGreaterThanOrEqual(frame.x)
         expect(drawn.x + drawn.width).toBeLessThanOrEqual(frame.x + frame.width)
         expect(drawn.y + drawn.height).toBeLessThanOrEqual(frame.y + frame.height)
       }).toPass({ timeout: 5_000 })
-    await expect(route(page).getByText(/^running \d+ s$/)).toBeVisible()
+    await expect(routeMapOf(page).getByText(/^running \d+ s$/)).toBeVisible()
 
     playing = false
     await page.clock.runFor(2_000)
@@ -608,7 +583,7 @@ for (const width of [375, 1280]) {
 }
 
 /** A draft of 20,000 characters, with one word of 300 in its middle. */
-const LONG = `${'Runs can now wait. '.repeat(600).slice(0, 9850)}${'x'.repeat(300)}${' A no sends it back.'.repeat(600).slice(0, 9850)}`
+const LONG_TEXT = `${'Runs can now wait. '.repeat(600).slice(0, 9850)}${'x'.repeat(300)}${' A no sends it back.'.repeat(600).slice(0, 9850)}`
 
 for (const width of WIDTHS) {
   test.describe(`${width} px wide`, () => {
@@ -618,12 +593,12 @@ for (const width of WIDTHS) {
     test('a run that waits with a very long text scrolls it in its own region, and the page not sideways', async ({ page }) => {
       await asWaiting(page, (body) => {
         Object.assign(body.run.waits[0]!, { note: 'y'.repeat(300) })
-        Object.assign(body.run.waits[1]!, { shown: LONG })
+        Object.assign(body.run.waits[1]!, { shown: LONG_TEXT })
       })
       const box = region(page).getByRole('region', { name: 'Waiting for a person' })
       const shown = box.getByRole('region', { name: 'What the person reads' })
       await expect(shown).toContainText('x'.repeat(300))
-      await expect(route(page).getByText('waiting for a person', { exact: true })).toBeAttached()
+      await expect(routeMapOf(page).getByText('waiting for a person', { exact: true })).toBeAttached()
       expect(await sideways(page)).toBeLessThanOrEqual(0)
       const held = await shown.evaluate((one) => ({ sideways: one.scrollWidth - one.clientWidth, down: one.scrollHeight - one.clientHeight, height: one.clientHeight }))
       expect(held.sideways).toBeLessThanOrEqual(0)
@@ -668,8 +643,6 @@ async function counted(page: Page, total: () => number, waits: () => Row[] = () 
   )
 }
 
-const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-
 // Fails without: the head's count, its link to the list filtered by Waiting, and the list's line for a status with its Clear.
 test('the head counts the runs that wait for a person and leads to them', async ({ page }) => {
   let total = 2
@@ -691,8 +664,8 @@ test('the head counts the runs that wait for a person and leads to them', async 
   await expect(page).toHaveURL(/\/plexus\/runs$/)
   await expect(page.getByText(/^Status: /)).toHaveCount(0)
 
-  await sections(page).filter({ hasText: 'Flows' }).click()
-  await expect(sections(page)).toHaveCount(9)
+  await sectionsOf(page).filter({ hasText: 'Flows' }).click()
+  await expect(sectionsOf(page)).toHaveCount(9)
 })
 
 for (const width of [375, HEAD_FROM - 1]) {
@@ -703,7 +676,7 @@ for (const width of [375, HEAD_FROM - 1]) {
     await page.goto('/plexus/flows')
 
     const count = page.getByRole('banner').getByRole('link', { name: '2 runs wait for a person', exact: true })
-    const inList = sections(page).and(count)
+    const inList = sectionsOf(page).and(count)
     await expect(count).toHaveText('2')
     const at = (await count.boundingBox())!
     const button = (await menuOf(page).boundingBox())!
@@ -715,7 +688,7 @@ for (const width of [375, HEAD_FROM - 1]) {
     await openSections(page)
     await expect(count).toHaveCount(1)
     await expect(inList).toHaveCount(1)
-    expect((await inList.boundingBox())!.y).toBe((await sections(page).filter({ hasText: 'Runs' }).boundingBox())!.y)
+    expect((await inList.boundingBox())!.y).toBe((await sectionsOf(page).filter({ hasText: 'Runs' }).boundingBox())!.y)
 
     await page.setViewportSize({ width: 1280, height: 812 })
     await expect(count).toHaveCount(1)
@@ -748,8 +721,8 @@ for (const total of [3, 12]) {
     await page.goto('/plexus/flows')
     await expect(page.getByRole('link', { name: `${total} runs wait for a person`, exact: true })).toBeVisible()
 
-    await expect(sections(page)).toHaveCount(10)
-    const tops = await sections(page).evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)))
+    await expect(sectionsOf(page)).toHaveCount(10)
+    const tops = await sectionsOf(page).evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)))
     expect(new Set(tops).size, tops.join(', ')).toBe(1)
     const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!
     expect(tops[0]).toBeLessThan(brand.y + brand.height)
@@ -831,7 +804,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
     }
   })
   await expect(page.getByText('Running', { exact: true }).first()).toBeVisible()
-  await expect(sections(page)).toHaveCount(9)
+  await expect(sectionsOf(page)).toHaveCount(9)
 
   playing = false
   total = 1
@@ -840,7 +813,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
 
   await page.clock.runFor(1_000)
   await page.getByRole('button', { name: 'Yes', exact: true }).click()
-  await expect(sections(page)).toHaveCount(9)
+  await expect(sectionsOf(page)).toHaveCount(9)
 })
 
 const listed = (id: number, run: number, change: Row = {}): Row => wait(id, 1, { step: 3, waiting_since: null, run_id: run, flow: { slug: 'daily-news', name: 'Daily news' }, ...change })
@@ -872,7 +845,7 @@ for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 812 })
     const next = await withWaits(page, '/plexus/flows')
     await openSections(page)
-    const at = sections(page).filter({ hasText: 'Flows' })
+    const at = sectionsOf(page).filter({ hasText: 'Flows' })
     await at.focus()
     await expect(notice(page)).toHaveCount(0)
 
@@ -912,7 +885,7 @@ test('a run opened from its card, or from a list, is not told of again', async (
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
   await expect(notice(page)).toHaveCount(0)
 
-  await sections(page).filter({ hasText: 'Flows' }).click()
+  await sectionsOf(page).filter({ hasText: 'Flows' }).click()
   await expect(page.getByRole('heading', { name: 'Flows', level: 1 })).toBeVisible()
   await expect(notice(page)).toHaveCount(0)
 })
@@ -981,8 +954,8 @@ test('the Runs link takes the focus of the count when nothing waits any more', a
   const next = await withWaits(page, '/plexus/flows')
   await page.getByRole('link', { name: '1 run waits for a person', exact: true }).focus()
   await next([])
-  await expect(sections(page)).toHaveCount(9)
-  await expect(sections(page).filter({ hasText: 'Runs' })).toBeFocused()
+  await expect(sectionsOf(page)).toHaveCount(9)
+  await expect(sectionsOf(page).filter({ hasText: 'Runs' })).toBeFocused()
 })
 
 // Fails without: the button given the focus of the row's count when that goes, and one count shown in each state of the menu.
@@ -997,16 +970,16 @@ test('under the head\'s fold the button takes the focus of the count when nothin
 
   await next([listed(2, 2048)])
   await expect(count).toBeVisible()
-  await expect(sections(page)).toHaveCount(0)
+  await expect(sectionsOf(page)).toHaveCount(0)
 
   await openSections(page)
   await count.focus()
   await next([])
   await expect(count).toHaveCount(0)
-  await expect(sections(page).filter({ hasText: 'Runs' })).toBeFocused()
+  await expect(sectionsOf(page).filter({ hasText: 'Runs' })).toBeFocused()
 
   await next([listed(3, 2051)])
-  await expect(sections(page).and(count)).toBeVisible()
+  await expect(sectionsOf(page).and(count)).toBeVisible()
 })
 
 // Fails without: the row's count out of the keyboard's reach from the press that opens the menu, while its number still fades.

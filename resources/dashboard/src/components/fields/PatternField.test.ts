@@ -1,24 +1,17 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import PatternField from './PatternField.vue'
+import { type, mountsApps } from '../../testing'
 
 const PATTERN: Field = { key: 'pattern', label: 'Pattern', kind: 'pattern' }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(value: unknown): Promise<{ root: HTMLElement; sent: unknown[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(PatternField, {
         field: PATTERN,
@@ -31,16 +24,9 @@ async function drawn(value: unknown): Promise<{ root: HTMLElement; sent: unknown
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
-}
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
 }
 
 describe('PatternField', () => {

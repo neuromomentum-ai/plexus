@@ -1,19 +1,23 @@
 <script setup lang="ts">
-import { computed, h, nextTick, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { failureOf, put } from '../api'
+import FlowCrumbs from '../components/FlowCrumbs.vue'
+import FieldFaults from '../components/FieldFaults.vue'
+import FormSection from '../components/FormSection.vue'
 import PageState from '../components/PageState.vue'
-import { borderOf, errorClass } from '../components/fields/style'
+import RefusedSummary from '../components/RefusedSummary.vue'
+import { borderOf } from '../components/fields/style'
 import { afterReadAgain, FENCE_WORDS, fencesOutcome, newLimit, REASONS, toForm, toSettings, type FencesForm, type FencesOutcome, type LimitForm } from '../fences/form'
 import { announceFencesSaved, edited, FENCES, fieldSentence, problemPlace, refusalLine, summarySentence } from '../fences/page'
-import { REASON_LABELS } from '../fences/words'
+import { currencyOf, REASON_LABELS } from '../fences/words'
 import { useLeaving } from '../leaving'
-import { flowPageTitle, readAgainAfterStale } from '../navigation'
+import { flowPageTitle, focusDrawn, focusDrawnId, readAgainAfterStale, removeRowInPlace } from '../navigation'
 import { useResource } from '../resource'
-import { clone } from '../plain'
+import { clone, withoutSaidAt } from '../plain'
 import type { Fences, FlowShown } from '../types'
-import { faultAria, pathId } from '../components/fields/ids'
-import { accentButton38Class, formButtonClass, formLabelClass, headingClass, helpClass, inputClass, lineIconClass, secondaryButton36Class, sectionClass } from '../style'
+import { ariaDescribedBy, faultAria, pathId } from '../components/fields/ids'
+import { accentButton38Class, formButtonClass, formLabelClass, helpClass, inputClass } from '../style'
 
 /**
  * The form of a flow's fences, at `/flows/:slug/fences`: its limits as rows, its budget, its breaker and time, and its
@@ -66,11 +70,7 @@ watch(
 
 useLeaving(() => (!own && edited(opened.value, form.value) ? FENCES.leaveQuestion : null))
 
-const budgetCurrency = computed(() => {
-  const budget = data.value?.fences.settings.budget
-
-  return typeof budget?.currency === 'string' ? budget.currency : ''
-})
+const budgetCurrency = computed(() => currencyOf(data.value?.fences.settings.budget, ''))
 
 /** The id of a field, by the place the server names it: `limits.1.max` is `…-limits-1-max`. */
 const idOf = (path: string) => pathId(ids, path)
@@ -80,24 +80,6 @@ const { invalid, described } = faultAria(idOf, errorsOf)
 const LIMIT_FIELDS = ['name', 'by', 'tag', 'max', 'per_hours'] as const
 /** A field's sentences as they stand under it. */
 const said = (path: string): string[] => errorsOf(path).map((line) => fieldSentence(path, line))
-
-/** A list of sentences under the field they are of, with the mark that is not the ink alone, as the times' form draws it. */
-const Problems = (given: { lines: string[]; id: string }) =>
-  given.lines.length === 0
-    ? null
-    : h(
-        'div',
-        { id: given.id, class: 'flex flex-col gap-1' },
-        given.lines.map((line) =>
-          h('p', { class: errorClass }, [
-            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: lineIconClass }, [
-              h('path', { d: 'M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1' }),
-            ]),
-            h('span', { class: 'min-w-0 [overflow-wrap:anywhere]' }, line),
-          ]),
-        ),
-      )
-Problems.props = ['lines', 'id']
 
 /** A limit's sentences of no field the row shows (the limit as a whole): said under the row. */
 const rowErrors = (at: number): { path: string; line: string }[] =>
@@ -112,15 +94,11 @@ const rowErrors = (at: number): { path: string; line: string }[] =>
 const rowErrorId = (at: number) => `${idOf(`limits.${at}`)}-row-error`
 const nameInvalid = (at: number) => (errorsOf(`limits.${at}.name`).length > 0 || rowErrors(at).length > 0 ? 'true' : undefined)
 const nameDescribed = (at: number) =>
-  [described(`limits.${at}.name`) ?? '', rowErrors(at).length > 0 ? rowErrorId(at) : ''].filter((part) => part !== '').join(' ') || undefined
+  ariaDescribedBy(described(`limits.${at}.name`) ?? '', rowErrors(at).length > 0 ? rowErrorId(at) : '')
 
 /** A field typed in again loses what was said of it. */
 function typed(path: string): void {
-  if (outcome.value !== null && outcome.value.fields[path] !== undefined) {
-    const fields = { ...outcome.value.fields }
-    delete fields[path]
-    outcome.value = { ...outcome.value, fields }
-  }
+  outcome.value = withoutSaidAt(outcome.value, path)
 }
 
 /** A row added or removed moves the rows after it: what was said of a limit by its place is dropped. */
@@ -135,15 +113,11 @@ const addButton = ref<HTMLButtonElement | null>(null)
 async function addLimit(): Promise<void> {
   form.value.limits.push(newLimit())
   rowsMoved()
-  await nextTick()
-  document.getElementById(idOf(`limits.${form.value.limits.length - 1}.name`))?.focus()
+  await focusDrawnId(idOf(`limits.${form.value.limits.length - 1}.name`))
 }
 
 async function removeLimit(at: number): Promise<void> {
-  form.value.limits.splice(at, 1)
-  rowsMoved()
-  await nextTick()
-  addButton.value?.focus()
+  await removeRowInPlace(form.value.limits, at, rowsMoved, addButton)
 }
 
 const removeLabel = (limit: LimitForm, at: number) => (limit.name.trim() === '' ? FENCES.removeUnnamed(at + 1) : FENCES.removeLabel(limit.name))
@@ -175,7 +149,7 @@ const listedAtSave = ref(0)
 /** The refusal's own sentence, said above the list when it says more than that the fences have problems. */
 const alertLine = computed(() => refusalLine(outcome.value?.alert ?? null, listed.value.length, listedAtSave.value))
 
-const summary = ref<HTMLElement | null>(null)
+const summary = ref<InstanceType<typeof RefusedSummary> | null>(null)
 
 function toField(target: string): void {
   const field = document.getElementById(target)
@@ -210,8 +184,7 @@ async function submit(): Promise<void> {
 
   outcome.value = said
   listedAtSave.value = listed.value.length
-  await nextTick()
-  summary.value?.focus()
+  await focusDrawn(summary)
 }
 
 /**
@@ -228,13 +201,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
   <!-- The form keeps to the 960 px measure from the frame's left edge, as the skills' form keeps to its own. -->
   <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'versions', params: { slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span class="text-ink">{{ FENCES.breadcrumb }}</span>
-      </nav>
+      <FlowCrumbs :slug="slug" :name="name" :current="FENCES.breadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ FENCES.formHeading(name) }}</h1>
       <p class="m-0 max-w-[80ch] text-muted">{{ FENCES.formLead }}</p>
     </div>
@@ -242,41 +209,27 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
     <PageState :state="place" :forbidden="FENCE_WORDS.notAllowed" :missing="FENCE_WORDS.gone">
       <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit">
         <!-- What a refused save says, above the form; the focus is moved to it. -->
-        <div
+        <RefusedSummary
           v-if="outcome !== null"
           ref="summary"
-          role="alert"
-          tabindex="-1"
-          :aria-labelledby="`${ids}-refused`"
-          class="flex min-w-0 flex-col gap-2 rounded-xl border border-fail bg-surface px-5 py-4"
+          :heading-id="`${ids}-refused`"
+          :heading="FENCES.notSaved"
+          :alert="alertLine"
+          :intro="FENCES.setThese"
+          :listed="listed.length > 0"
+          :again="outcome.stale ? FENCES.readAgain : null"
+          @read-again="readAgain"
         >
-          <h2 :id="`${ids}-refused`" class="m-0 text-base font-semibold leading-6 text-fail">{{ FENCES.notSaved }}</h2>
-          <p v-if="alertLine !== null" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ alertLine }}</p>
-          <template v-if="listed.length > 0">
-            <p class="m-0">{{ FENCES.setThese }}</p>
-            <ul class="m-0 flex flex-col gap-1 pl-5">
-              <li v-for="(item, at) in listed" :key="at" class="[overflow-wrap:anywhere]">
-                <template v-if="item.kind === 'application'"><b class="font-semibold">{{ FENCES.applicationSays }}</b> {{ item.text }}</template>
-                <template v-else-if="item.kind === 'field'">
-                  <a :href="`#${item.target}`" class="text-ink underline" @click.prevent="toField(item.target)">{{ item.label }}</a>: {{ item.text }}
-                </template>
-                <template v-else>{{ item.text }}</template>
-              </li>
-            </ul>
-          </template>
-          <p v-if="outcome.stale" class="m-0">
-            <button type="button" :class="secondaryButton36Class" @click="readAgain">
-              {{ FENCES.readAgain }}
-            </button>
-          </p>
-        </div>
+          <li v-for="(item, at) in listed" :key="at" class="[overflow-wrap:anywhere]">
+            <template v-if="item.kind === 'application'"><b class="font-semibold">{{ FENCES.applicationSays }}</b> {{ item.text }}</template>
+            <template v-else-if="item.kind === 'field'">
+              <a :href="`#${item.target}`" class="text-ink underline" @click.prevent="toField(item.target)">{{ item.label }}</a>: {{ item.text }}
+            </template>
+            <template v-else>{{ item.text }}</template>
+          </li>
+        </RefusedSummary>
 
-        <section :aria-labelledby="`${ids}-limits`" :class="sectionClass">
-          <div class="flex flex-col gap-1">
-            <h2 :id="`${ids}-limits`" :class="headingClass">{{ FENCES.limits }}</h2>
-            <p class="m-0 max-w-[80ch] text-muted">{{ FENCES.limitsHelp }}</p>
-          </div>
-
+        <FormSection :id="`${ids}-limits`" :heading="FENCES.limits" :lead="FENCES.limitsHelp">
           <div v-for="(limit, at) in form.limits" :key="at" class="border-t border-line pt-3.5">
             <fieldset class="m-0 min-w-0 border-0 p-0">
               <legend class="mb-1.5 p-0 font-semibold">{{ FENCES.limit(at + 1) }}</legend>
@@ -293,7 +246,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                     :class="[inputClass, borderOf(nameInvalid(at) === 'true')]"
                     @input="typed(`limits.${at}.name`)"
                   />
-                  <Problems :id="`${idOf(`limits.${at}.name`)}-error`" :lines="said(`limits.${at}.name`)" />
+                  <FieldFaults :id="`${idOf(`limits.${at}.name`)}-error`" :lines="said(`limits.${at}.name`)" />
                 </div>
                 <div class="flex min-w-0 flex-col gap-1">
                   <label :for="idOf(`limits.${at}.by`)" :class="formLabelClass">{{ FENCES.by }}</label>
@@ -310,7 +263,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                     <!-- A value read that is neither is kept as read, so that a save does not change it unseen. -->
                     <option v-if="limit.by !== 'caller' && limit.by !== 'thread'" :value="limit.by">{{ limit.by }}</option>
                   </select>
-                  <Problems :id="`${idOf(`limits.${at}.by`)}-error`" :lines="said(`limits.${at}.by`)" />
+                  <FieldFaults :id="`${idOf(`limits.${at}.by`)}-error`" :lines="said(`limits.${at}.by`)" />
                 </div>
                 <div v-for="field in (['tag', 'max', 'per_hours'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
                   <label :for="idOf(`limits.${at}.${field}`)" :class="formLabelClass">{{ field === 'tag' ? FENCES.tag : field === 'max' ? FENCES.max : FENCES.perHours }}</label>
@@ -326,7 +279,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                     :class="[inputClass, borderOf(errorsOf(`limits.${at}.${field}`).length > 0), field === 'tag' ? 'font-mono text-[13px]' : '']"
                     @input="typed(`limits.${at}.${field}`)"
                   />
-                  <Problems :id="`${idOf(`limits.${at}.${field}`)}-error`" :lines="said(`limits.${at}.${field}`)" />
+                  <FieldFaults :id="`${idOf(`limits.${at}.${field}`)}-error`" :lines="said(`limits.${at}.${field}`)" />
                 </div>
                 <button
                   type="button"
@@ -337,7 +290,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                   {{ FENCES.remove }}
                 </button>
               </div>
-              <Problems :id="rowErrorId(at)" :lines="rowErrors(at).map((fault) => fieldSentence(fault.path, fault.line))" class="mt-1.5" />
+              <FieldFaults :id="rowErrorId(at)" :lines="rowErrors(at).map((fault) => fieldSentence(fault.path, fault.line))" class="mt-1.5" />
             </fieldset>
           </div>
 
@@ -351,10 +304,9 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
               {{ FENCES.add }}
             </button>
           </div>
-        </section>
+        </FormSection>
 
-        <section :aria-labelledby="`${ids}-budget`" :class="sectionClass">
-          <h2 :id="`${ids}-budget`" :class="headingClass">{{ FENCES.budget }}</h2>
+        <FormSection :id="`${ids}-budget`" :heading="FENCES.budget">
           <label class="flex min-h-7 cursor-pointer items-start gap-2">
             <input v-model="form.budget.on" type="checkbox" :class="[checkClass, 'mt-0.5']" />
             <span>{{ FENCES.budgetOn }}</span>
@@ -375,16 +327,15 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                 :class="[inputClass, borderOf(errorsOf(`budget.${field}`).length > 0)]"
                 @input="typed(`budget.${field}`)"
               />
-              <Problems :id="`${idOf(`budget.${field}`)}-error`" :lines="said(`budget.${field}`)" />
+              <FieldFaults :id="`${idOf(`budget.${field}`)}-error`" :lines="said(`budget.${field}`)" />
             </div>
           </div>
           <p v-if="form.budget.on" class="m-0 max-w-[80ch] text-muted">
             <template v-if="data?.fences.spend">{{ FENCES.spentSoFar(data.fences.spend.day, data.fences.spend.month, budgetCurrency, data.fences.spend.partial) }}{{ ' ' }}</template>{{ FENCES.unpriced }}
           </p>
-        </section>
+        </FormSection>
 
-        <section :aria-labelledby="`${ids}-breaker`" :class="sectionClass">
-          <h2 :id="`${ids}-breaker`" :class="headingClass">{{ FENCES.breakerAndTime }}</h2>
+        <FormSection :id="`${ids}-breaker`" :heading="FENCES.breakerAndTime">
           <label class="flex min-h-7 cursor-pointer items-center gap-2">
             <input v-model="form.breaker.on" type="checkbox" :class="checkClass" />
             <span>{{ FENCES.breakerOn }}</span>
@@ -406,7 +357,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                   :class="[inputClass, borderOf(errorsOf(`breaker.${field}`).length > 0)]"
                   @input="typed(`breaker.${field}`)"
                 />
-                <Problems :id="`${idOf(`breaker.${field}`)}-error`" :lines="said(`breaker.${field}`)" />
+                <FieldFaults :id="`${idOf(`breaker.${field}`)}-error`" :lines="said(`breaker.${field}`)" />
               </div>
             </template>
             <div class="flex min-w-0 flex-col gap-1">
@@ -422,17 +373,13 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
                 :class="[inputClass, borderOf(errorsOf('time_limit').length > 0)]"
                 @input="typed('time_limit')"
               />
-              <Problems :id="`${idOf('time_limit')}-error`" :lines="said('time_limit')" />
+              <FieldFaults :id="`${idOf('time_limit')}-error`" :lines="said('time_limit')" />
             </div>
           </div>
           <p :id="`${ids}-time-help`" :class="helpClass">{{ FENCES.timeHelp }}</p>
-        </section>
+        </FormSection>
 
-        <section :aria-labelledby="`${ids}-words`" :class="sectionClass">
-          <div class="flex flex-col gap-1">
-            <h2 :id="`${ids}-words`" :class="headingClass">{{ FENCES.refused }}</h2>
-            <p class="m-0 max-w-[80ch] text-muted">{{ FENCES.wordsHelp }}</p>
-          </div>
+        <FormSection :id="`${ids}-words`" :heading="FENCES.refused" :lead="FENCES.wordsHelp">
           <div v-for="reason in REASONS" :key="reason" class="flex min-w-0 flex-col gap-1">
             <label :for="idOf(`refused.${reason}`)" :class="formLabelClass">{{ REASON_LABELS[reason] }}</label>
             <textarea
@@ -444,9 +391,9 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
               :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-2.5 py-2 text-ink', borderOf(errorsOf(`refused.${reason}`).length > 0)]"
               @input="typed(`refused.${reason}`)"
             ></textarea>
-            <Problems :id="`${idOf(`refused.${reason}`)}-error`" :lines="said(`refused.${reason}`)" />
+            <FieldFaults :id="`${idOf(`refused.${reason}`)}-error`" :lines="said(`refused.${reason}`)" />
           </div>
-        </section>
+        </FormSection>
 
         <div class="flex min-w-0 flex-wrap items-center gap-3">
           <button

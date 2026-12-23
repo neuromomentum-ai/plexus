@@ -1,18 +1,18 @@
 import { EditorView } from '@codemirror/view'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Graph } from '../../graph/edit'
-import type { Field, GraphNode, Registry, ToolArgument } from '../../types'
+import type { Field, Registry, ToolArgument } from '../../types'
 import { stubLayout } from '../../values/fixture'
 import ArgumentsField from './ArgumentsField.vue'
+import { press, mountsApps } from '../../testing'
+import { nodeOfType } from '../../graph/testing'
 
 const ARGUMENTS: Field = { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.' }
 
-const node = (id: string, type: string, more: Partial<GraphNode> = {}): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports: ['out'], config: {}, ...more })
-
 /** A chat trigger, then the tool node `fetch` whose arguments are drawn. */
 const GRAPH: Graph = {
-  nodes: [node('start', 'trigger.chat', { trigger: true }), node('fetch', 'tool', { gives: null })],
+  nodes: [nodeOfType('start', 'trigger.chat', { trigger: true }), nodeOfType('fetch', 'tool', { gives: null })],
   edges: [{ from: 'start', port: 'out', to: 'fetch' }],
 }
 
@@ -30,24 +30,16 @@ const registry = (named: ToolArgument[] | null): Registry => ({
 
 const FEEDS: ToolArgument[] = [{ name: 'feeds', description: 'The names of the feeds to read, separated by commas.' }]
 
-let app: App | null = null
-
 beforeAll(() => {
   stubLayout()
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(value: unknown, more: { named?: ToolArgument[] | null; tool?: string | null; readOnly?: boolean; problems?: string[] } = {}): Promise<{ root: HTMLElement; sent: unknown[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ArgumentsField, {
         field: ARGUMENTS,
@@ -67,17 +59,12 @@ async function drawn(value: unknown, more: { named?: ToolArgument[] | null; tool
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
 }
 
 const labels = (root: HTMLElement): string[] => [...root.querySelectorAll('[role=textbox]')].map((box) => document.getElementById(box.getAttribute('aria-labelledby')!)!.textContent!.trim())
-const press = async (root: HTMLElement, name: string): Promise<void> => {
-  ;[...root.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? button.textContent!.trim()) === name)!.click()
-  await nextTick()
-}
 const viewOf = (root: HTMLElement, at: number): EditorView => EditorView.findFromDOM(root.querySelectorAll<HTMLElement>('.cm-editor')[at]!)!
 const typeAll = async (root: HTMLElement, at: number, text: string): Promise<void> => {
   const view = viewOf(root, at)

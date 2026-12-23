@@ -1,11 +1,10 @@
 import { effectScope, nextTick, ref, watch } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetConfig } from './config'
-import { useResource } from './resource'
+import { configuredAt } from './testing'
+import { readsPlace, useResource } from './resource'
 
 beforeEach(() => {
-  resetConfig()
-  document.body.innerHTML = `<script type="application/json" id="plexus-config">{"path":"/plexus"}</script>`
+  configuredAt()
 })
 
 afterEach(() => {
@@ -1243,5 +1242,15 @@ describe('useResource: a quiet read ends at its limit', () => {
 
     await vi.advanceTimersByTimeAsync(10_000)
     expect(r.quietFailedAt.value).toBeNull()
+  })
+})
+
+describe('readsPlace', () => {
+  // Fails without: a page showing its form, or the wrong place, while one of the things it reads is loading, failed or forbidden.
+  it('names loading first, then failed, then forbidden, and nothing when none of those', () => {
+    expect(readsPlace(['failed', 'loading', 'forbidden'])).toEqual({ state: 'loading', sentence: null })
+    expect(readsPlace(['forbidden', 'failed', 'ready'])).toEqual({ state: 'failed', sentence: null })
+    expect(readsPlace(['ready', 'forbidden'])).toEqual({ state: 'forbidden', sentence: null })
+    expect(readsPlace(['ready', 'missing'])).toBeNull()
   })
 })

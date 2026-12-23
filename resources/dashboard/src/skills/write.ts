@@ -1,9 +1,10 @@
 import { VERSION_STATE } from '../evaluations/names'
-import type { ResourceState } from '../resource'
+import { readsPlace, type ResourceState } from '../resource'
 import { toolDescription } from './words'
-import { isObject, sentence, sentences } from '../plain'
-import { isSessionEnded, messageOf, told } from '../api'
+import { oneShot, sentence } from '../plain'
+import { endedWords, isSessionEnded, messageOf, problemsIn, told } from '../api'
 import { figure } from '../format'
+import { countLine, hasPage, placeProblems } from '../writing'
 
 /**
  * What the dashboard says while one who may edit writes the library: the skill's form, the question before a delete, and what
@@ -39,7 +40,6 @@ export const WRITE = {
   deleteSkill: 'Delete the skill',
   deleting: 'Deleting…',
   deleteAfter: 'No agent can be given it afterwards. This cannot be undone.',
-  nameIsAddress: '"new" is the address of this form: choose another name.',
   readNow: 'Read it as it is now',
   newTab: '(opens in a new tab)',
   saveOver: 'Save my text over it',
@@ -67,23 +67,8 @@ const SAVE_FAILED = 'The skill could not be saved.'
 const STALE_DELETE = 'This skill was deleted and made again since you opened it, so it was not deleted: open it again to delete the new one.'
 const DELETE_FAILED = 'The skill could not be deleted.'
 
-/** How many characters a text has, by code point, as the server counts them (`mb_strlen`). */
-export function characters(text: string): number {
-  let length = 0
-
-  for (const _character of text) {
-    length++
-  }
-
-  return length
-}
-
 /** The count under the line, which follows the text; `over` past 1024, said in the failing ink. */
-export function lineCount(text: string): { text: string; over: boolean } {
-  const length = characters(text)
-
-  return { text: `${length} of ${LIMIT} characters.`, over: length > LIMIT }
-}
+export const lineCount = (text: string): { text: string; over: boolean } => countLine(text, LIMIT)
 
 /**
  * What an edit says under the line when the description it read holds a line break: the field is one line, so a save
@@ -109,16 +94,6 @@ export function keepsNameRule(name: string): boolean {
   return name.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) && !/^[0-9]+$/.test(name)
 }
 
-/** What the page refuses of a name before sending it: only `new`, the address of the form itself. */
-export function nameRefusal(name: string): string | null {
-  return name === 'new' ? WRITE.nameIsAddress : null
-}
-
-/** Whether the library's page may link a skill by its name: `new` is the form's address, and no skill's page. */
-export function hasPage(name: string): boolean {
-  return name !== 'new'
-}
-
 /** The way to a skill's page, wherever the dashboard links a name to it; none for `new`, the form's own address. */
 export function skillPageOf(name: string): { name: 'skill'; params: { name: string } } | null {
   return hasPage(name) ? { name: 'skill', params: { name } } : null
@@ -141,13 +116,6 @@ export function editNote(versions: readonly { number: number; state: string; flo
 
   return [held, ...active, WRITE.reaches]
 }
-
-export function whoseName(actor: string | null | undefined): string {
-  return typeof actor === 'string' && actor !== '' ? `It is saved under your name, ${actor}.` : 'Your name could not be read: the skill is saved without one.'
-}
-
-export const savedSentence = (name: string): string => `${name} is saved.`
-export const deletedSentence = (name: string): string => `${name} is deleted.`
 
 /**
  * The question before a delete: its heading, how many versions hold the skill, and what it does. `versions` is null for
@@ -265,7 +233,7 @@ export interface SaveOutcome {
   alert: string | null
 }
 
-const noProblems = (): Record<SkillField, string[]> => ({ name: [], description: [], instructions: [], tools: [] })
+export const noProblems = (): Record<SkillField, string[]> => ({ name: [], description: [], instructions: [], tools: [] })
 
 /**
  * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields,
@@ -282,18 +250,13 @@ export function saveOutcome(status: number, body: unknown, edit = false): SaveOu
   }
 
   if (status === 422) {
-    const problems = (body as { problems?: unknown } | null)?.problems
-    const others: string[] = []
-
-    if (isObject(problems)) {
-      for (const [key, value] of Object.entries(problems)) {
-        if ((FIELDS as readonly string[]).includes(key) && !(edit && key === 'name')) {
-          fields[key as SkillField] = sentences(value)
-        } else {
-          others.push(...sentences(value))
-        }
-      }
-    }
+    const others = placeProblems(
+      problemsIn(body),
+      (key) => (FIELDS as readonly string[]).includes(key) && !(edit && key === 'name'),
+      (key, lines) => {
+        fields[key as SkillField] = lines
+      },
+    )
 
     const named = FIELDS.some((field) => fields[field].length > 0)
 
@@ -305,7 +268,7 @@ export function saveOutcome(status: number, body: unknown, edit = false): SaveOu
   }
 
   if (isSessionEnded(status)) {
-    return { go: null, fields, alert: 'Your session has ended: reload the page to save the skill.' }
+    return { go: null, fields, alert: endedWords('save the skill') }
   }
 
   if (status === 404 && edit) {
@@ -342,7 +305,7 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
   }
 
   if (isSessionEnded(status)) {
-    return { deleted: false, alert: 'Your session has ended: reload the page to delete the skill.' }
+    return { deleted: false, alert: endedWords('delete the skill') }
   }
 
   return { deleted: false, alert: told(status, body) ?? DELETE_FAILED }
@@ -378,14 +341,10 @@ export function editRefusal(
 export function formPlace(input: { reads: readonly ResourceState[]; canEdit: boolean; refusal: string | null }): { state: ResourceState; sentence: string | null } {
   const { reads } = input
 
-  if (reads.includes('loading')) {
-    return { state: 'loading', sentence: null }
-  }
+  const read = readsPlace(reads)
 
-  for (const state of ['failed', 'forbidden'] as const) {
-    if (reads.includes(state)) {
-      return { state, sentence: null }
-    }
+  if (read !== null) {
+    return read
   }
 
   if (reads.includes('missing')) {
@@ -403,15 +362,12 @@ export function formPlace(input: { reads: readonly ResourceState[]; canEdit: boo
  * A save or a delete is said by the page it leads to (the skill's, or the library's): carried here once, keyed by the
  * page's path, and taken by the first page to ask, so it is heard once and never comes back on a reload or a return.
  */
-let announced: { path: string; text: string } | null = null
+const announcement = oneShot<{ path: string; text: string }>()
 
 export function announceSkill(path: string, text: string): void {
-  announced = { path, text }
+  announcement.announce({ path, text })
 }
 
 export function takeSkillAnnouncement(path: string): string | null {
-  const found = announced
-  announced = null
-
-  return found !== null && found.path === path ? found.text : null
+  return announcement.take((found) => found.path === path)?.text ?? null
 }

@@ -1,6 +1,6 @@
 /** The engine's sentence of a node no connection leads to from the trigger, and the page's. */
 const UNREACHED = 'no edge reaches this node from the trigger'
-const UNREACHED_HERE = 'no connection reaches this node from the trigger'
+export const UNREACHED_HERE = 'no connection reaches this node from the trigger'
 
 /** The engine's sentence of a port more than one connection leaves, after the port's name, and the page's. */
 const DOUBLED = ': more than one edge leaves this port'

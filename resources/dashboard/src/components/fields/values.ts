@@ -4,10 +4,11 @@ import { NOT_SET } from '../../graph/shape'
 import { listed } from './classes'
 import { parsed } from './duration'
 import { fieldsOf, type Option } from '../../registry'
-import { BUILT_IN_TYPES } from '../../graph/builtIn'
+import { isBuiltInType } from '../../graph/builtIn'
 import type { Field, GraphNode, GuardDetail, ModelEffort, Registry } from '../../types'
 import { MODEL_WORDS, notSentWords, settingsOf, unnamed } from './model'
-import { has, isObject } from '../../plain'
+import { has, isObject, isStrings, replacedAt, sentence } from '../../plain'
+import { pathWords } from '../../format'
 
 type Config = Record<string, unknown>
 
@@ -87,7 +88,7 @@ export function textsFrom(value: unknown): string[] | null {
     return []
   }
 
-  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : null
+  return isStrings(value) ? value : null
 }
 
 /** The words of a stored node a graph lacks, and the order of its nodes, where the place a field stands in names none. */
@@ -161,7 +162,7 @@ export function wordsOf(value: unknown): string | null {
     return String(value)
   }
 
-  return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string') ? value.join('\n') : null
+  return isStrings(value) && value.length > 0 ? value.join('\n') : null
 }
 
 /** What a stored list with nothing in it is said as. */
@@ -398,22 +399,25 @@ export function refuseOthers(value: unknown, form: Field[], held: readonly strin
     return 'This is not an object of settings.'
   }
 
-  const covered = new Set(form.map((field) => field.key))
+  const covered = formKeys(form)
   const key = Object.keys(value).find((name) => covered.has(name))
 
   if (key !== undefined) {
     return `${key} has a field of its own above.`
   }
 
-  return held !== null && valueAt(value, held) !== undefined ? `${held.join(' › ')} has a field of its own above.` : null
+  return held !== null && valueAt(value, held) !== undefined ? `${pathWords(held)} has a field of its own above.` : null
 }
+
+/** The keys the fields of the form hold. */
+export const formKeys = (form: readonly Field[]): Set<string> => new Set(form.map((field) => field.key))
 
 /**
  * The config with the keys no field covers replaced by what the JSON field holds; the covered keys stay as they are.
  * The string a choice holds at the `held` path stays too, written back where the others leave room for it.
  */
 export function withOthers(config: Config, form: Field[], others: unknown, held: readonly string[] | null = null): Config {
-  const covered = new Set(form.map((field) => field.key))
+  const covered = formKeys(form)
   const kept = Object.entries(config).filter(([key]) => covered.has(key))
   const result = Object.fromEntries([...kept, ...(isObject(others) ? Object.entries(others) : [])])
   const effort = held === null ? undefined : valueAt(config, held)
@@ -546,8 +550,10 @@ export function withValueAt(config: Config, path: readonly string[], value: unkn
 export function effortOptions(choice: ModelEffort, current: unknown): Option[] {
   const options = [{ value: '', label: MODEL_WORDS.notGiven }, ...choice.values.map((value) => ({ value, label: value }))]
 
-  return typeof current === 'string' && current !== '' && !choice.values.includes(current)
-    ? [...options, { value: current, label: `${current} (not in the catalog for this model)` }]
+  const held = sentence(current)
+
+  return held !== null && !choice.values.includes(held)
+    ? [...options, { value: held, label: `${held} (not in the catalog for this model)` }]
     : options
 }
 
@@ -643,7 +649,7 @@ function withStoredLineEndings(typed: string, was: { set: boolean; value: unknow
 /** The config with `key` holding `value` even when that is empty, in the place the key has, or last. */
 function withStored(config: Config, key: string, value: unknown): Config {
   return has(config, key)
-    ? Object.fromEntries(Object.entries(config).map(([name, held]) => [name, name === key ? value : held]))
+    ? replacedAt(config, key, value)
     : { ...config, [key]: value }
 }
 
@@ -700,11 +706,11 @@ type AlsoRegistry = Pick<Registry, 'model_efforts' | 'model_settings' | 'model_d
  * Null for an application's type.
  */
 export function alsoStored(config: Config, form: readonly Field[], registry: AlsoRegistry, type: string): { temperature: StoredEntry[]; node: StoredEntry[]; options: StoredEntry[] } | null {
-  if (!BUILT_IN_TYPES.some((one) => one.type === type)) {
+  if (!isBuiltInType(type)) {
     return null
   }
 
-  const covered = new Set(form.map((field) => field.key))
+  const covered = formKeys(form)
   const guard = type === 'guard' ? (registry?.guard_details?.find((detail) => detail.name === config.use) ?? null) : null
 
   if (guard !== null) {
@@ -720,7 +726,7 @@ export function alsoStored(config: Config, form: readonly Field[], registry: Als
     }
   }
 
-  const model = typeof config.model === 'string' && config.model !== '' ? config.model : null
+  const model = sentence(config.model)
   const options = config.options
   const temperature: StoredEntry[] = []
   let named: string[][] = []

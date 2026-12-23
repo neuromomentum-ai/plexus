@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode } from '../types'
+import { nodeIds } from './shape'
 import { clone } from '../plain'
 import type { Graph } from './edit'
 import { rereadNode, type FormOf } from './readers'
@@ -72,7 +73,7 @@ export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[]
 export function duplicatedGroup(graph: Graph, ids: readonly string[], formOf: FormOf): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
   const found = ids.flatMap((id) => graph.nodes.filter((node) => node.id === id).slice(0, 1))
 
-  return copiesOf(new Set(graph.nodes.map((node) => node.id)), found, graph.edges, formOf)
+  return copiesOf(nodeIds(graph.nodes), found, graph.edges, formOf)
 }
 
 /** The copy of one node: the one-id case of `duplicatedGroup`; null for a trigger and for a node the graph lacks. */

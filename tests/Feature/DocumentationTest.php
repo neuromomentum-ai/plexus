@@ -3430,16 +3430,17 @@ class DocumentationTest extends TestCase
         $this->assertSame('{"firings":[],"more":false}', $this->getJson($path.'firings?before=')->assertOk()->getContent());
         $this->assertStringContainsString('`{"firings": [], "more": false}`', $part);
 
-        $words = file_get_contents(__DIR__.'/../../resources/dashboard/src/listener.ts').file_get_contents(__DIR__.'/../../resources/dashboard/src/triggerWrite.ts');
+        $words = file_get_contents(__DIR__.'/../../resources/dashboard/src/listener.ts').file_get_contents(__DIR__.'/../../resources/dashboard/src/triggerWrite.ts').file_get_contents(__DIR__.'/../../resources/dashboard/src/api.ts');
         foreach ([
             'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.' => 'reads the box again and says in it `%s`',
             'You may not set this trigger.' => '- 403 when the gate says no (the page says `%s`)',
-            'Your session has ended: reload the page to save.' => '419 without the CSRF token (before the gate is asked: `%s`)',
             'The trigger could not be set.' => 'a 404, a 413, a 415, a fault of the server and no answer at all the page says `%s`',
         ] as $sentence => $said) {
             $this->assertStringContainsString("'{$sentence}'", $words);
             $this->assertStringContainsString(sprintf($said, $sentence), $part);
         }
+        $this->assertStringContainsString("endedWords('save')", $words);
+        $this->assertStringContainsString('419 without the CSRF token (before the gate is asked: `'.$this->endedSentence('save').'`)', $part);
         $this->assertStringContainsString('After no answer the mode may have been saved all the same', $part);
     }
 
@@ -3523,7 +3524,7 @@ class DocumentationTest extends TestCase
         // A delete's sentence is built from its parts: the canvas page gives one whole, and each part is the code's.
         $this->assertStringContainsString('Deleted ${id}${went}.', $words);
         $this->assertStringContainsString('Deleted answer and its 2 connections. The nodes answered and route read it. Ctrl+Z brings it back.', $canvas);
-        $this->assertStringContainsString('The nodes ${a} and ${b} read it.', file_get_contents($src.'graph/panelWords.ts'));
+        $this->assertStringContainsString('The nodes ${a} and ${b} read ${what}.', file_get_contents($src.'graph/panelWords.ts'));
         $this->assertStringContainsString('. Nothing chosen.', $words);
         $this->assertStringContainsString('Deleted answer. Nothing chosen.', $canvas);
         $this->assertStringContainsString("'Undone' : 'Redone'", $words);
@@ -5294,7 +5295,7 @@ class DocumentationTest extends TestCase
         }
         $values = file_get_contents(__DIR__.'/../../resources/dashboard/src/components/fields/values.ts');
         $this->assertStringContainsString('(not in the catalog for this model)', $values);
-        $this->assertStringContainsString("`\${held.join(' › ')} has a field of its own above.`", $values);
+        $this->assertStringContainsString('`${pathWords(held)} has a field of its own above.`', $values);
         foreach ([
             "Keys this node's type does not describe. Nothing of the package reads them; they are kept as they are. A key is set by a field above, in code or in a flow file, never typed here.",
             'Settings of the model that no field above describes. They are given to the model as they are. To set one here, your application names it in its config.',
@@ -5338,11 +5339,12 @@ class DocumentationTest extends TestCase
             'The answer could not be read: it may be renamed.',
             '"new" is the address of the form for a new knowledge base: choose another name.',
             'This knowledge base has been deleted since you opened it: nothing is renamed.',
-            'Your session has ended: reload the page to rename.',
         ] as $said) {
             $this->assertStringContainsString($said, $failures);
             $this->assertStringContainsString($said, $write);
         }
+        $this->assertStringContainsString($this->endedSentence('rename'), $failures);
+        $this->assertStringContainsString("endedWords('rename')", $write);
     }
 
     public function test_the_knowledge_page_says_what_an_unread_answer_says()
@@ -5454,6 +5456,15 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('"Pricing & FAQ is renamed pricing-faq."', $card);
         $this->assertStringContainsString('Lower-case letters, digits and single hyphens, at most 64 characters, not digits only. The new name is fixed once it is given: versions made after it hold their copies under it.', $card);
         $this->assertStringContainsString('This name breaks the rule, so the base has no page. Give it one that keeps the rule.', file_get_contents(__DIR__.'/../../resources/dashboard/src/knowledge/write.ts'));
+    }
+
+    /** The sentence `endedWords($does)` of the dashboard's api.ts gives, built from the template in the source. */
+    private function endedSentence(string $does): string
+    {
+        $api = (string) file_get_contents(__DIR__.'/../../resources/dashboard/src/api.ts');
+        $this->assertSame(1, preg_match('/export const endedWords = \(does: string\): string => `([^`]*)\$\{does\}([^`]*)`/', $api, $template), 'api.ts has no endedWords template.');
+
+        return $template[1].$does.$template[2];
     }
 
     private function between(string $from, string $to, string $page = 'README.md'): string

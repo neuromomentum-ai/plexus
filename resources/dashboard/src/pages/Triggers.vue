@@ -6,14 +6,15 @@ import StaleLine from '../components/StaleLine.vue'
 import TriggersOfFlows from '../components/TriggersOfFlows.vue'
 import { useSay } from '../knowledge/write'
 import { saveMode } from '../listener/change'
-import { focusHeading } from '../navigation'
+import { focusFell, focusHeading } from '../navigation'
 import { usePoll } from '../poll'
 import { useResource } from '../resource'
 import { useTimeChanges } from '../schedules/change'
 import { REREAD_MS } from '../schedules/page'
 import { askOf, countsWords, emptyWords, NOT_MIGRATED, NOTE, NOTHING, QUEUE_NEXT, readerWords, saidOf, toldApart } from '../triggers/page'
 import type { FlowListener, TriggersRead } from '../types'
-import { codeClass, lineIconLowClass } from '../style'
+import { codeClass, lineIconLowClass, wrapClass } from '../style'
+import TriangleMark from '../components/TriangleMark.vue'
 
 const { data, state, message, readAt, quietFailedAt, reload } = useResource<TriggersRead>(() => 'triggers')
 
@@ -138,9 +139,6 @@ async function set(slug: string, mode: FlowListener['mode']): Promise<void> {
   }
 }
 
-/** The focus has fallen out of the page with the element that held it. */
-const dropped = (): boolean => document.activeElement === null || document.activeElement === document.body
-
 /** The list has the focus since a width hid what was pressed, not since the reader pressed the list. */
 const handed = (): boolean => list.value?.holdsFocus() === true && pressed?.getClientRects().length === 0
 
@@ -172,12 +170,12 @@ async function land(): Promise<void> {
   const slug = written
   written = null
 
-  if (!dropped() && document.activeElement !== pressed && !handed()) {
+  if (!focusFell() && document.activeElement !== pressed && !handed()) {
     return
   }
 
   if (slug === null) {
-    if (dropped()) {
+    if (focusFell()) {
       focusFlow(changing.slug)
     }
   } else if (alertBox.value !== null) {
@@ -216,7 +214,7 @@ watch(data, async () => {
   const slug = on.closest<HTMLElement>('[data-trigger]')?.dataset.trigger
   await nextTick()
 
-  if (!dropped()) {
+  if (!focusFell()) {
     return
   }
 
@@ -247,14 +245,14 @@ watch(data, async () => {
     >
       <template v-if="sign === 'queue'">
         <span class="inline-flex min-w-0 items-start gap-2 font-semibold">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" :class="lineIconLowClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ queue }}</span>
+          <TriangleMark :size="14" :drawing="16" :class="lineIconLowClass" />
+          <span :class="wrapClass">{{ queue }}</span>
         </span>
         <span class="min-w-0 basis-full">{{ QUEUE_NEXT }}</span>
       </template>
       <template v-else-if="sign === 'tables'">
         <span class="min-w-0 font-semibold text-ink">{{ NOT_MIGRATED.strong }}</span>
-        <span class="min-w-0 basis-full [overflow-wrap:anywhere]">{{ NOT_MIGRATED.before }}<code :class="codeClass">{{ NOT_MIGRATED.code }}</code>{{ NOT_MIGRATED.after }}</span>
+        <span class="basis-full" :class="wrapClass">{{ NOT_MIGRATED.before }}<code :class="codeClass">{{ NOT_MIGRATED.code }}</code>{{ NOT_MIGRATED.after }}</span>
       </template>
     </div>
 

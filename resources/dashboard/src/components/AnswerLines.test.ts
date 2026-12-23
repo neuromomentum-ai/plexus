@@ -1,23 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
-import newsFile from '../../../../tests/fixtures/forms/news-answer.json?raw'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import AnswerLines from './AnswerLines.vue'
+import { news } from './testing'
+import { mountsApps } from '../testing'
 
-const news = JSON.parse(newsFile) as { schema: Record<string, unknown>; lines: { path: string; words: string }[] }
-
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function shown(value: unknown): Promise<HTMLElement> {
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({ render: () => h(AnswerLines, { value }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(AnswerLines, { value }) })
   await nextTick()
 
   return root

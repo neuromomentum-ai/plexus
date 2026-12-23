@@ -3,8 +3,8 @@ import { computed } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
 import NodeSelect from '../NodeSelect.vue'
+import FieldBox from './FieldBox.vue'
 import StoredOnly from './StoredOnly.vue'
-import { labelClass } from './style'
 import { drawsStored, GRAPH_PLACES } from './values'
 import { useStored } from './stored'
 
@@ -28,8 +28,7 @@ const nodes = computed(() => {
 
 <template>
   <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="[]" @restart="restart" />
-  <div v-else class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="labelClass">{{ field.label }}</label>
+  <FieldBox v-else :id="id" :label="field.label">
     <NodeSelect
       :id="id"
       :value="typeof value === 'string' ? value : ''"
@@ -41,5 +40,5 @@ const nodes = computed(() => {
       :refused="refused"
       @update="emit('update', $event === '' ? undefined : $event)"
     />
-  </div>
+  </FieldBox>
 </template>

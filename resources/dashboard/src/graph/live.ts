@@ -1,4 +1,4 @@
-import { edgeKey, type GraphEdge } from './shape'
+import { edgeKey, nodeIds, type GraphEdge } from './shape'
 import { RUN_STATUS } from '../runs/names'
 
 /** What a page needs of a step to tell the one at work. */
@@ -37,7 +37,7 @@ export function into(steps: readonly LiveStep[], edges: readonly GraphEdge[], no
     return null
   }
 
-  const known = new Set(nodes.map((node) => node.id))
+  const known = nodeIds(nodes)
   const key = edgeKey({ from: before.node_id, port: before.port, to: at.node_id })
 
   return known.has(before.node_id) && known.has(at.node_id) && edges.some((edge) => edgeKey(edge) === key) ? key : null
@@ -45,7 +45,7 @@ export function into(steps: readonly LiveStep[], edges: readonly GraphEdge[], no
 
 /** The nodes of the graph a run visited more than once, with how many times, in the order first visited. */
 export function visits(steps: readonly { node_id: string }[], nodes: readonly { id: string }[]): Map<string, number> {
-  const known = new Set(nodes.map((node) => node.id))
+  const known = nodeIds(nodes)
   const counts = new Map<string, number>()
 
   for (const step of steps) {

@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { accentButtonClass, secondaryButtonClass } from '../style'
-import { nextTick, ref, useId } from 'vue'
-import { ApiError, isSessionEnded, messageOf, post } from '../api'
-import { STOP_LIMIT_MS } from '../evaluation'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { focusDrawn } from '../navigation'
+import { accentButtonClass, wrapClass } from '../style'
+import { ref, useId } from 'vue'
+import { ApiError, endedWords, isSessionEnded, messageOf, post } from '../api'
+import { stopLimit } from '../evaluation'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import { useDialogFoot } from './cancelButton'
+import DialogForm from './DialogForm.vue'
 
 const NO_ANSWER = 'No answer came: the evaluation may have been stopped. This page reads it again.'
 
@@ -17,8 +22,8 @@ const emit = defineEmits<{ sending: [evaluation: number]; stopped: [reason: stri
 const ids = useId()
 const modal = useModal({ gone: () => emit('gone') })
 // The contents exist only while the dialog is open, so each opening starts without a refusal.
-const { dialog, shown, busy, dismiss } = modal
-const cancelButton = ref<HTMLButtonElement | null>(null)
+const { busy, dismiss } = modal
+const { foot, cancelButton } = useDialogFoot()
 const alertBox = ref<HTMLElement | null>(null)
 const refusal = ref<string | null>(null)
 const id = ref(0)
@@ -26,7 +31,7 @@ const id = ref(0)
 async function open(evaluation: number): Promise<void> {
   id.value = evaluation
   refusal.value = null
-  await modal.show(() => cancelButton.value)
+  await modal.show(cancelButton)
 }
 
 /** Why a stop was refused, in the page's words; a 409 says it in the server's own sentence. */
@@ -39,7 +44,7 @@ function refusalOf(error: unknown): string {
   }
 
   if (isSessionEnded(status)) {
-    return 'Your session has ended: reload the page to stop the evaluation.'
+    return endedWords('stop the evaluation')
   }
 
   if (status === 403) {
@@ -59,9 +64,7 @@ async function submit(): Promise<void> {
   // The page keeps quiet of the evaluation's end from here: the stop's reason, or what the page reads after a refusal, says it.
   emit('sending', id.value)
 
-  // A timer and a controller of its own, not `AbortSignal.timeout`: the timer is the page's, so a test's clock runs it.
-  const controller = new AbortController()
-  const limit = setTimeout(() => controller.abort(), STOP_LIMIT_MS)
+  const { controller, end } = stopLimit()
 
   try {
     const answer = await post<{ evaluation: { id: number; status: string; ended_because: string | null } }>(`evaluations/${id.value}/stop`, {}, controller.signal)
@@ -74,10 +77,9 @@ async function submit(): Promise<void> {
     busy.value = false
     refusal.value = controller.signal.aborted ? NO_ANSWER : refusalOf(error)
     emit('refused')
-    await nextTick()
-    alertBox.value?.focus()
+    await focusDrawn(alertBox)
   } finally {
-    clearTimeout(limit)
+    end()
   }
 }
 
@@ -85,32 +87,19 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="stop-evaluation"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">Stop evaluation {{ id }}?</h2>
+    <DialogForm :ids="ids" :heading="`Stop evaluation ${id}?`" @submit="submit">
       <p class="m-0 min-w-0">What it has played stays, and what is missing can be replayed.</p>
 
-      <p v-if="refusal !== null" ref="alertBox" role="alert" tabindex="-1" class="m-0 min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">
+      <p v-if="refusal !== null" ref="alertBox" role="alert" tabindex="-1" class="m-0 text-[13px] text-fail-ink" :class="wrapClass">
         {{ refusal }}
       </p>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          ref="cancelButton"
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          Cancel
-        </button>
+      <DialogFoot ref="foot" cancel="Cancel" :disabled="busy" @cancel="dismiss">
         <button
           type="submit"
           :aria-disabled="busy ? 'true' : undefined"
@@ -118,7 +107,7 @@ defineExpose({ open })
         >
           {{ busy ? 'Stopping…' : 'Stop the evaluation' }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

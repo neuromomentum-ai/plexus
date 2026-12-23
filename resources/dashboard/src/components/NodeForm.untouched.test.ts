@@ -1,24 +1,22 @@
 import { EditorView } from '@codemirror/view'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
-import registryFile from '../../../../tests/fixtures/forms/registry.json?raw'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, reactive } from 'vue'
 import classifyFile from '../../../../tests/fixtures/classify.json?raw'
 import decideFile from '../../../../tests/fixtures/decide.json?raw'
 import stopsFile from '../../../../tests/fixtures/stops.json?raw'
 import type { Graph } from '../graph/edit'
 import { fieldsOf } from '../registry'
-import type { Field, GraphNode, Registry } from '../types'
+import type { Field } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
+import { mountsApps, settleTimers, NoLinkStub } from '../testing'
+import { REGISTRY, graphNode } from './testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get }))
 
 type Config = Record<string, unknown>
-
-/** What api/registry answers for the package's types, guards and a small catalog (tests/Feature/Dashboard/FormsRegistryHeldTest.php). */
-const REGISTRY = JSON.parse(registryFile) as Registry
 
 /**
  * The trip a row makes there and back: a select set to another option and back, a box's text replaced and put back, or
@@ -243,8 +241,6 @@ const WRITTEN: Row[] = [
   { name: 'an output with no text stored', type: 'output', config: {}, trip: typedIn('Text') },
 ]
 
-let app: App | null = null
-
 beforeAll(() => {
   stubLayout()
 })
@@ -253,32 +249,7 @@ beforeEach(() => {
   get.mockReset().mockResolvedValue({ fields: [] })
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
-
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 4; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await nextTick()
-  }
-}
-
-function graphNode(id: string, type: string, config: Config, edges: Graph['edges']): GraphNode {
-  const known = REGISTRY.nodes.find((one) => one.type === type)
-
-  return {
-    id,
-    type,
-    known: known !== undefined,
-    trigger: known?.trigger ?? null,
-    calls_model: known?.calls_model ?? null,
-    ports: [...new Set(edges.filter((edge) => edge.from === id).map((edge) => edge.port))],
-    config,
-  }
-}
+const { mount } = mountsApps()
 
 /** Mounts the form of the row's node as the canvas does: each change replaces the node's config, and the form reads it again. */
 async function mounted(row: Row): Promise<{ root: HTMLElement; config: () => Config; changes: Config[]; others: string[] }> {
@@ -289,10 +260,8 @@ async function mounted(row: Row): Promise<{ root: HTMLElement; config: () => Con
   const held = reactive({ node: start })
   const changes: Config[] = []
   const emitted: string[] = []
-  const root = document.createElement('div')
-  document.body.append(root)
-
-  app = createApp({
+  // NamesField resolves RouterLink when it is drawn.
+  const { root } = mount({
     render: () =>
       h(NodeForm, {
         node: held.node,
@@ -317,11 +286,8 @@ async function mounted(row: Row): Promise<{ root: HTMLElement; config: () => Con
         onSeal: () => emitted.push('seal'),
         onModelAdded: () => emitted.push('modelAdded'),
       }),
-  })
-  // NamesField resolves RouterLink when it is drawn.
-  app.component('RouterLink', { render: () => null })
-  app.mount(root)
-  await settle()
+  }, { before: (app) => app.component('RouterLink', NoLinkStub) })
+  await settleTimers()
 
   return { root, config: () => held.node.config, changes, others: emitted }
 }
@@ -349,9 +315,9 @@ async function travel(root: HTMLElement, trip: Trip): Promise<boolean> {
     }
 
     view.dispatch({ changes: { from: 0, insert: trip.away } })
-    await settle()
+    await settleTimers()
     view.dispatch({ changes: { from: 0, to: trip.away.length } })
-    await settle()
+    await settleTimers()
 
     return true
   }
@@ -367,10 +333,10 @@ async function travel(root: HTMLElement, trip: Trip): Promise<boolean> {
 
   control.value = trip.away
   control.dispatchEvent(new Event(event))
-  await settle()
+  await settleTimers()
   control.value = own
   control.dispatchEvent(new Event(event))
-  await settle()
+  await settleTimers()
 
   return true
 }

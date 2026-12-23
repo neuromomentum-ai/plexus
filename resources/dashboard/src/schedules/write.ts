@@ -1,7 +1,7 @@
 import type { FlowTrigger } from '../types'
 import { put } from '../runInputForm'
 import { isObject, sentences } from '../plain'
-import { isSessionEnded, messageOf } from '../api'
+import { isSessionEnded, messageOf, problemsIn, SESSION_ENDED } from '../api'
 
 /**
  * What the dashboard says while one who may set a flow's times writes them: the words of the form of a time, the list the
@@ -62,9 +62,9 @@ export function scheduleBody(list: Entry[], stamp: string): { schedules: Entry[]
   return { schedules: list, stamp }
 }
 
-type Field = 'name' | 'cron' | 'timezone' | 'input' | 'on'
+export type Field = 'name' | 'cron' | 'timezone' | 'input' | 'on'
 
-const FIELDS: readonly Field[] = ['name', 'cron', 'timezone', 'input', 'on']
+export const FIELDS: readonly Field[] = ['name', 'cron', 'timezone', 'input', 'on']
 
 /** What the form says of a save. `stale` is the refusal of a save from a list another changed; the page reads the flow again. */
 export interface SaveOutcome {
@@ -81,7 +81,6 @@ export interface SaveOutcome {
   warnings: string[]
 }
 
-const SESSION_ENDED = 'Your session has ended: reload the page to save.'
 const FAILED = 'The time could not be saved.'
 /** What a refusal by the host's own check says before its sentences, when the server's answer names no message. */
 export const APPLICATION = 'The application refused these times.'
@@ -105,7 +104,7 @@ export function saveOutcome(status: number, body: unknown, place: number): SaveO
   }
 
   if (status === 422) {
-    const problems = isObject(body) && isObject(body.problems) ? body.problems : {}
+    const problems = problemsIn(body)
     // The host's check refused the times: its message is the alert, and its sentences stand apart, above the fields.
     const application = sentences(problems.application)
 
@@ -174,7 +173,7 @@ export function checkOutcome(status: number, body: unknown): ScheduleCheck | nul
     return null
   }
 
-  const problems = isObject(body.problems) ? body.problems : {}
+  const problems = problemsIn(body)
 
   return {
     words: typeof body.words === 'string' ? body.words : null,

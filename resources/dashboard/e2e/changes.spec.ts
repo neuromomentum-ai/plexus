@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Request, type Response } from '@playwright/test'
+import { VIEWER } from './demo'
+import { articleNamed } from './page'
 
 // "What changed" on the versions page, against the demo's seeded database (workbench/database/seeders/DemoSeeder.php):
 // the flow `revised` has three versions that call no model.
@@ -8,20 +10,19 @@ import { expect, test, type Page, type Request, type Response } from '@playwrigh
 //           changed, `data › pitch` set and `data › volume` unset. Its first sentence is SENTENCE below.
 // Nothing here writes: the one test that opens a canvas does so as a viewer, whose canvas saves no layout. So the
 // tests share the database without an order.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 const SENTENCE = 'One node added, 1 removed, 2 changed, 2 connections added and 2 removed.'
 const HOURS = 'The Harbour Office opens at'
 const PANEL = 'What changed'
 
-const panelOf = (page: Page) => page.getByRole('region', { name: PANEL })
-const from = (page: Page) => panelOf(page).getByRole('combobox', { name: 'From', exact: true })
-const to = (page: Page) => panelOf(page).getByRole('combobox', { name: 'To', exact: true })
-const compare = (page: Page) => panelOf(page).getByRole('button', { name: 'Compare' })
-const lit = (page: Page) => panelOf(page).locator('.vue-flow__node:has(.border-accent)')
+const changesPanelOf = (page: Page) => page.getByRole('region', { name: PANEL })
+const from = (page: Page) => changesPanelOf(page).getByRole('combobox', { name: 'From', exact: true })
+const to = (page: Page) => changesPanelOf(page).getByRole('combobox', { name: 'To', exact: true })
+const compare = (page: Page) => changesPanelOf(page).getByRole('button', { name: 'Compare' })
+const lit = (page: Page) => changesPanelOf(page).locator('.vue-flow__node:has(.border-accent)')
 /** A line of the panel's own text: the form's status line repeats the first sentence for a screen reader, and is not it. */
-const said = (page: Page, text: string) => panelOf(page).getByText(text, { exact: true }).and(page.locator(':not([role="status"])'))
+const changesLineOf = (page: Page, text: string) => changesPanelOf(page).getByText(text, { exact: true }).and(page.locator(':not([role="status"])'))
 
-/** The address of the request `applied` makes: a test that counts every request leaves it out. */
+/** The address of the request `appliedMarked` makes: a test that counts every request leaves it out. */
 const APPLIED = '/plexus/api/flows?applied'
 
 /**
@@ -29,7 +30,7 @@ const APPLIED = '/plexus/api/flows?applied'
  * a time, so when it is back any earlier request is answered and drawn. Proves an action sent nothing, in place of a
  * wait: no page of this file has a timer that sends.
  */
-async function applied(page: Page): Promise<void> {
+async function appliedMarked(page: Page): Promise<void> {
   await page.evaluate(async (address) => {
     await fetch(address)
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
@@ -69,17 +70,17 @@ test('the versions page of revised arrives comparing version 2 with version 3: w
 
   await test.step('arrives comparing version 2 with version 3, and says what differs', async () => {
     await expect(page.getByRole('heading', { name: 'Version 3', level: 2 })).toBeVisible()
-    await expect(said(page, SENTENCE)).toBeVisible()
-    await expect(said(page, 'The other 2 nodes, the other 2 connections and the documents are the same.')).toBeVisible()
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
+    await expect(changesLineOf(page, 'The other 2 nodes, the other 2 connections and the documents are the same.')).toBeVisible()
     await expect(from(page)).toHaveValue('2')
     await expect(to(page)).toHaveValue('3')
     await expect(page).toHaveURL(/\/versions$/)
   })
 
   await test.step('a setting gained and a setting lost say "not set" on the side that lacks it', async () => {
-    const settings = panelOf(page).getByRole('region', { name: 'Settings of loud' })
+    const settings = changesPanelOf(page).getByRole('region', { name: 'Settings of loud' })
     const row = (name: string) => settings.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) })
-    await expect(said(page, '3 settings changed')).toBeVisible()
+    await expect(changesLineOf(page, '3 settings changed')).toBeVisible()
     await expect(settings.getByRole('rowheader')).toHaveText(['data › pitch', 'data › volume', 'text'])
     await expect(row('data › pitch').getByRole('cell')).toHaveText(['not set', 'shrill'])
     await expect(row('data › volume').getByRole('cell')).toHaveText(['high', 'not set'])
@@ -91,7 +92,7 @@ test('the versions page of revised arrives comparing version 2 with version 3: w
   })
 
   await test.step('a long setting is folded on both sides, unfolds one side at a time, and folds again', async () => {
-    const settings = panelOf(page).getByRole('region', { name: 'Settings of loud' })
+    const settings = changesPanelOf(page).getByRole('region', { name: 'Settings of loud' })
     const showAll = settings.getByRole('button', { name: /^Show all [\d,]+ characters$/ })
     await expect(showAll).toHaveCount(2)
     await expect(showAll.first()).toHaveAttribute('aria-expanded', 'false')
@@ -118,11 +119,11 @@ test('the versions page of revised arrives comparing version 2 with version 3: w
   })
 
   await test.step('the summary\'s first sentence is shown once: the form\'s status line says it to a screen reader only', async () => {
-    await expect(said(page, SENTENCE)).toBeVisible()
-    const status = panelOf(page).locator('p[role="status"]').first()
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
+    const status = changesPanelOf(page).locator('p[role="status"]').first()
     await expect(status).toHaveText(SENTENCE)
     await expect(status).toHaveClass(/\bsr-only\b/)
-    const shown = await panelOf(page).getByText(SENTENCE, { exact: true }).evaluateAll((all) =>
+    const shown = await changesPanelOf(page).getByText(SENTENCE, { exact: true }).evaluateAll((all) =>
       all.filter((one) => one.getBoundingClientRect().width > 1 && one.getBoundingClientRect().height > 1).length,
     )
     expect(shown).toBe(1)
@@ -137,26 +138,26 @@ test('the versions page of revised arrives comparing version 2 with version 3: w
   })
 
   await test.step('the same version in both says "Choose two different versions." and leaves the address alone', async () => {
-    await expect(said(page, SENTENCE)).toBeVisible()
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
     // The step before left its refusal on the page, and no choice takes it away but a Compare, which would change the address
     // this step holds: the page is read again, so that the refusal below comes of this step's own press.
     await page.goto('/plexus/flows/revised/versions')
-    await expect(said(page, SENTENCE)).toBeVisible()
-    await expect(panelOf(page).getByRole('status').filter({ hasText: 'Choose two different versions.' })).toHaveCount(0)
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
+    await expect(changesPanelOf(page).getByRole('status').filter({ hasText: 'Choose two different versions.' })).toHaveCount(0)
     await from(page).selectOption('2')
     await to(page).selectOption('2')
     await compare(page).click()
-    await expect(panelOf(page).getByRole('status').filter({ hasText: 'Choose two different versions.' })).toBeVisible()
+    await expect(changesPanelOf(page).getByRole('status').filter({ hasText: 'Choose two different versions.' })).toBeVisible()
     await expect(page).toHaveURL(/\/versions$/)
-    await expect(said(page, SENTENCE)).toBeVisible()
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
   })
 
   await test.step('asked backwards, what the other way adds is removed, and the columns name the versions in the order asked', async () => {
-    const under = (heading: string) => panelOf(page).getByRole('heading', { name: heading }).locator('xpath=following-sibling::ul')
-    await expect(said(page, SENTENCE)).toBeVisible()
+    const under = (heading: string) => changesPanelOf(page).getByRole('heading', { name: heading }).locator('xpath=following-sibling::ul')
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
     await expect(under('Nodes added').getByText('thanks', { exact: true })).toBeVisible()
     await expect(under('Nodes removed').getByText('legacy', { exact: true })).toBeVisible()
-    await expect(panelOf(page).getByRole('region', { name: 'Settings of loud' }).getByRole('columnheader')).toHaveText(['Setting', `Version 2 hash ${(await shorts(page))[2]}`, `Version 3 hash ${(await shorts(page))[3]}`])
+    await expect(changesPanelOf(page).getByRole('region', { name: 'Settings of loud' }).getByRole('columnheader')).toHaveText(['Setting', `Version 2 hash ${(await shorts(page))[2]}`, `Version 3 hash ${(await shorts(page))[3]}`])
 
     await page.goto('/plexus/flows/revised/versions?from=3&to=2')
     await expect(from(page)).toHaveValue('3')
@@ -165,9 +166,9 @@ test('the versions page of revised arrives comparing version 2 with version 3: w
     await expect(under('Nodes removed').getByText('thanks', { exact: true })).toBeVisible()
     await expect(under('Nodes added').getByText('thanks', { exact: true })).toHaveCount(0)
     await expect(under('Nodes removed').getByText('legacy', { exact: true })).toHaveCount(0)
-    await expect(panelOf(page).getByRole('region', { name: 'Settings of loud' }).getByRole('columnheader')).toHaveText(['Setting', `Version 3 hash ${(await shorts(page))[3]}`, `Version 2 hash ${(await shorts(page))[2]}`])
+    await expect(changesPanelOf(page).getByRole('region', { name: 'Settings of loud' }).getByRole('columnheader')).toHaveText(['Setting', `Version 3 hash ${(await shorts(page))[3]}`, `Version 2 hash ${(await shorts(page))[2]}`])
     await expect(under('Connections added')).toContainText('check: whisper leads to legacy')
-    await expect(said(page, 'The map shows version 2.')).toBeVisible()
+    await expect(changesLineOf(page, 'The map shows version 2.')).toBeVisible()
   })
 })
 
@@ -177,63 +178,63 @@ test.describe('at the width of a phone', () => {
   test('a choice changes nothing until "Compare" is pressed; then the address, the page\'s place and the focus stay with the button', async ({ page }) => {
     const requests: string[] = []
     await page.goto('/plexus/flows/revised/versions')
-    await expect(said(page, SENTENCE)).toBeVisible()
-    await applied(page)
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
+    await appliedMarked(page)
 
     page.on('request', (request) => !request.url().endsWith(APPLIED) && !request.url().includes('/api/waits') && requests.push(request.url()))
     await from(page).selectOption('1')
     await to(page).selectOption('2')
-    await applied(page)
+    await appliedMarked(page)
     await expect(page).toHaveURL(/\/versions$/)
-    await expect(said(page, SENTENCE)).toBeVisible()
+    await expect(changesLineOf(page, SENTENCE)).toBeVisible()
     expect(requests).toEqual([])
 
     await compare(page).scrollIntoViewIfNeeded()
     const before = await page.evaluate(() => window.scrollY)
     await compare(page).click()
     await expect(page).toHaveURL(/\/versions\?from=1&to=2$/)
-    await expect(said(page, 'One node changed and 1 document changed.')).toBeVisible()
+    await expect(changesLineOf(page, 'One node changed and 1 document changed.')).toBeVisible()
     await expect(compare(page)).toBeFocused()
     expect(await page.evaluate(() => window.scrollY)).toBe(before)
 
     // The one changed setting, with its value in both versions, and the changed document by its name.
-    const settings = panelOf(page).getByRole('region', { name: 'Settings of quiet' })
+    const settings = changesPanelOf(page).getByRole('region', { name: 'Settings of quiet' })
     await expect(settings.getByRole('listitem')).toHaveText([`textVersion 1 hash ${(await shorts(page))[1]}Hello.Version 2 hash ${(await shorts(page))[2]}Hello there.`])
-    await expect(said(page, '1 setting changed')).toBeVisible()
-    await expect(said(page, 'Hours.txt in site: changed')).toBeVisible()
-    await expect(panelOf(page).getByRole('region', { name: /^Settings of / })).toHaveCount(1)
+    await expect(changesLineOf(page, '1 setting changed')).toBeVisible()
+    await expect(changesLineOf(page, 'Hours.txt in site: changed')).toBeVisible()
+    await expect(changesPanelOf(page).getByRole('region', { name: /^Settings of / })).toHaveCount(1)
   })
 })
 
 test('no document\'s text is on the page in any state of the panel, or in any answer to it', async ({ page }) => {
   const { sent, bodies } = watch(page)
   await page.goto('/plexus/flows/revised/versions')
-  await expect(said(page, SENTENCE)).toBeVisible()
-  await expect(panelOf(page).locator('.vue-flow__node')).toHaveCount(5)
+  await expect(changesLineOf(page, SENTENCE)).toBeVisible()
+  await expect(changesPanelOf(page).locator('.vue-flow__node')).toHaveCount(5)
 
   const states: (() => Promise<void>)[] = [
     async () => undefined,
     async () => {
-      await panelOf(page).getByRole('button', { name: /^Show all/ }).first().click()
+      await changesPanelOf(page).getByRole('button', { name: /^Show all/ }).first().click()
     },
     async () => {
       await from(page).selectOption('1')
       await to(page).selectOption('2')
       await compare(page).click()
-      await expect(said(page, 'Hours.txt in site: changed')).toBeVisible()
+      await expect(changesLineOf(page, 'Hours.txt in site: changed')).toBeVisible()
     },
     async () => {
       await from(page).selectOption('3')
       await to(page).selectOption('1')
       await compare(page).click()
       await expect(page).toHaveURL(/\?from=3&to=1$/)
-      await expect(said(page, 'Hours.txt in site: changed')).toBeVisible()
+      await expect(changesLineOf(page, 'Hours.txt in site: changed')).toBeVisible()
     },
   ]
 
   for (const reach of states) {
     await reach()
-    await applied(page)
+    await appliedMarked(page)
     expect(await page.locator('body').innerText()).not.toContain(HOURS)
     expect(await page.content()).not.toContain(HOURS)
   }
@@ -246,7 +247,7 @@ test('no document\'s text is on the page in any state of the panel, or in any an
 
 test('an address naming a version the flow lacks shows the default pair and leaves the address alone', async ({ page }) => {
   await page.goto('/plexus/flows/revised/versions?from=1&to=9')
-  await expect(said(page, SENTENCE)).toBeVisible()
+  await expect(changesLineOf(page, SENTENCE)).toBeVisible()
   await expect(from(page)).toHaveValue('2')
   await expect(to(page)).toHaveValue('3')
   await expect(page).toHaveURL(/\/versions\?from=1&to=9$/)
@@ -264,14 +265,14 @@ test.describe('the map', () => {
     const { changed, added, removed } = answer.comparison.nodes
 
     await page.goto('/plexus/flows/revised/versions')
-    await expect(panelOf(page).getByRole('heading', { name: 'Where it sits in the flow' })).toBeVisible()
-    await expect(panelOf(page).locator('.vue-flow__node')).toHaveCount(5)
+    await expect(changesPanelOf(page).getByRole('heading', { name: 'Where it sits in the flow' })).toBeVisible()
+    await expect(changesPanelOf(page).locator('.vue-flow__node')).toHaveCount(5)
     await expect(lit(page)).toHaveCount(changed.length + added.length)
     await expect(lit(page)).toHaveCount(3)
-    await expect(said(page, 'The map shows version 3.')).toBeVisible()
-    await expect(said(page, '1 removed node is not on it.')).toBeVisible()
+    await expect(changesLineOf(page, 'The map shows version 3.')).toBeVisible()
+    await expect(changesLineOf(page, '1 removed node is not on it.')).toBeVisible()
     expect(removed).toHaveLength(1)
-    await expect(panelOf(page).locator('.vue-flow__node[data-id="legacy"]')).toHaveCount(0)
+    await expect(changesPanelOf(page).locator('.vue-flow__node[data-id="legacy"]')).toHaveCount(0)
 
     await lit(page).first().click()
     await expect(page).toHaveURL(/\/plexus\/flows\/revised\/versions\/3$/)
@@ -293,32 +294,32 @@ test.describe('the map', () => {
     })
 
     await page.goto('/plexus/flows/revised/versions?from=1&to=2')
-    await expect(said(page, 'Hours.txt in site: changed')).toBeVisible()
-    await expect(said(page, 'One document changed.')).toBeVisible()
-    await applied(page)
-    await expect(panelOf(page).getByRole('heading', { name: 'Where it sits in the flow' })).toHaveCount(0)
-    await expect(panelOf(page).locator('.vue-flow__node')).toHaveCount(0)
+    await expect(changesLineOf(page, 'Hours.txt in site: changed')).toBeVisible()
+    await expect(changesLineOf(page, 'One document changed.')).toBeVisible()
+    await appliedMarked(page)
+    await expect(changesPanelOf(page).getByRole('heading', { name: 'Where it sits in the flow' })).toHaveCount(0)
+    await expect(changesPanelOf(page).locator('.vue-flow__node')).toHaveCount(0)
   })
 })
 
 test('a flow of one version says there is nothing to compare, and shows no form', async ({ page }) => {
   await page.goto('/plexus/flows/decide/versions')
-  await expect(said(page, 'This flow has one version: there is nothing to compare it with.')).toBeVisible()
-  await expect(panelOf(page).getByRole('combobox')).toHaveCount(0)
+  await expect(changesLineOf(page, 'This flow has one version: there is nothing to compare it with.')).toBeVisible()
+  await expect(changesPanelOf(page).getByRole('combobox')).toHaveCount(0)
   await expect(compare(page)).toHaveCount(0)
 })
 
 test('the flow this application cannot run has one version: nothing to compare, nothing to export', async ({ page }) => {
   await page.goto('/plexus/flows/stored/versions')
   await expect(page.getByText('This application cannot run this version: it is shown as stored.')).toBeVisible()
-  await expect(said(page, 'This flow has one version: there is nothing to compare it with.')).toBeVisible()
+  await expect(changesLineOf(page, 'This flow has one version: there is nothing to compare it with.')).toBeVisible()
   await expect(compare(page)).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Export to a file' })).toHaveCount(0)
 })
 
 test('"Export to a file" downloads the version as a flow file, documents included', async ({ page }) => {
   await page.goto('/plexus/flows/revised/versions')
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 2', level: 2 }) })
+  const card = articleNamed(page, 'Version 2')
   await expect(card.getByRole('link', { name: 'Export to a file' })).toBeVisible()
 
   const download = page.waitForEvent('download')
@@ -369,26 +370,26 @@ for (const [who, headers] of [
     test('sends nothing but GETs while arriving, comparing twice, unfolding and opening a card\'s map', async ({ page }) => {
       const { sent } = watch(page)
       await page.goto('/plexus/flows/revised/versions')
-      await expect(said(page, SENTENCE)).toBeVisible()
-      await expect(panelOf(page).locator('.vue-flow__node')).toHaveCount(5)
+      await expect(changesLineOf(page, SENTENCE)).toBeVisible()
+      await expect(changesPanelOf(page).locator('.vue-flow__node')).toHaveCount(5)
 
       await from(page).selectOption('1')
       await to(page).selectOption('2')
       await compare(page).click()
       await expect(page).toHaveURL(/\?from=1&to=2$/)
-      await expect(said(page, 'Hours.txt in site: changed')).toBeVisible()
+      await expect(changesLineOf(page, 'Hours.txt in site: changed')).toBeVisible()
 
       await from(page).selectOption('3')
       await to(page).selectOption('2')
       await compare(page).click()
       await expect(page).toHaveURL(/\?from=3&to=2$/)
-      await panelOf(page).getByRole('button', { name: /^Show all/ }).first().click()
-      await expect(panelOf(page).getByRole('button', { name: 'Show less' })).toBeVisible()
+      await changesPanelOf(page).getByRole('button', { name: /^Show all/ }).first().click()
+      await expect(changesPanelOf(page).getByRole('button', { name: 'Show less' })).toBeVisible()
 
-      const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+      const card = articleNamed(page, 'Version 1')
       await card.getByRole('button', { name: 'Show its graph' }).click()
       await expect(card.locator('.vue-flow__node')).toHaveCount(5)
-      await applied(page)
+      await appliedMarked(page)
 
       expect(sent).toEqual([])
     })

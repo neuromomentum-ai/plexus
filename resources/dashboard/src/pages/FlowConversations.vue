@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FlowCrumbs from '../components/FlowCrumbs.vue'
 import PageState from '../components/PageState.vue'
 import { CONVERSATIONS, emptyListSentence, filterQuery, flowOfUnreadList, listFilters, listQuery, threadsPath } from '../conversations/page'
 import { keyShown, listBegan, listLast, OLDER_CONVERSATIONS, quoted, rowMeta } from '../conversations/words'
@@ -9,7 +10,7 @@ import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import type { FlowShown, ThreadsAnswer } from '../types'
 import { figure } from '../format'
-import { looseCellClass } from '../style'
+import { looseCellClass, formLabelClass, headingClass, sectionClass, wrapClass } from '../style'
 
 /**
  * A flow's conversations, at `/flows/:slug/conversations`: each thread of the flow, newest first by its last turn,
@@ -82,21 +83,15 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
 <template>
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'versions', params: { slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span class="text-ink">{{ CONVERSATIONS.breadcrumb }}</span>
-      </nav>
+      <FlowCrumbs :slug="slug" :name="name" :current="CONVERSATIONS.breadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CONVERSATIONS.pageHeading(name) }}</h1>
       <p class="m-0 max-w-[80ch] text-muted">{{ CONVERSATIONS.lead }}</p>
     </div>
 
-    <section :aria-labelledby="`${ids}-list`" class="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
+    <section :aria-labelledby="`${ids}-list`" :class="sectionClass">
       <form class="flex flex-wrap items-end gap-3" @submit.prevent="show">
         <div class="flex min-w-0 flex-col gap-1 max-sm:w-full">
-          <label :for="`${ids}-key`" class="font-semibold">{{ CONVERSATIONS.thread }}</label>
+          <label :for="`${ids}-key`" :class="formLabelClass">{{ CONVERSATIONS.thread }}</label>
           <input :id="`${ids}-key`" v-model="key" type="text" :placeholder="CONVERSATIONS.keyHint" :class="[control, 'w-[220px] max-w-full font-mono text-[13px] max-sm:w-full']" />
         </div>
         <label class="flex min-h-9 items-center gap-2">
@@ -104,11 +99,11 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
           {{ CONVERSATIONS.refusedOnly }}
         </label>
         <div class="flex min-w-0 flex-col gap-1">
-          <label :for="`${ids}-from`" class="font-semibold">{{ CONVERSATIONS.from }}</label>
+          <label :for="`${ids}-from`" :class="formLabelClass">{{ CONVERSATIONS.from }}</label>
           <input :id="`${ids}-from`" v-model="from" type="date" :class="control" />
         </div>
         <div class="flex min-w-0 flex-col gap-1">
-          <label :for="`${ids}-to`" class="font-semibold">{{ CONVERSATIONS.to }}</label>
+          <label :for="`${ids}-to`" :class="formLabelClass">{{ CONVERSATIONS.to }}</label>
           <input :id="`${ids}-to`" v-model="to" type="date" :class="control" />
         </div>
         <div class="flex gap-2">
@@ -124,7 +119,7 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
       </form>
 
       <!-- The list's heading stands while it is read, so the section is always named. -->
-      <h2 :id="`${ids}-list`" class="m-0 text-base font-semibold leading-6">{{ data && state === 'ready' ? CONVERSATIONS.counted(data.total) : CONVERSATIONS.listHeading }}</h2>
+      <h2 :id="`${ids}-list`" :class="headingClass">{{ data && state === 'ready' ? CONVERSATIONS.counted(data.total) : CONVERSATIONS.listHeading }}</h2>
       <PageState :state="state" :message="message">
         <template v-if="data">
           <p v-if="data.threads.length === 0" class="m-0 text-muted">{{ emptyListSentence(filters, data.total) }}</p>
@@ -156,7 +151,7 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
               </table>
             </div>
             <ul :aria-labelledby="`${ids}-list`" role="list" class="m-0 flex list-none flex-col p-0 sm:hidden">
-              <li v-for="row in data.threads" :key="row.id" class="flex min-w-0 flex-col gap-0.5 py-3 [overflow-wrap:anywhere] not-first:border-t not-first:border-line">
+              <li v-for="row in data.threads" :key="row.id" class="flex flex-col gap-0.5 py-3 not-first:border-t not-first:border-line" :class="wrapClass">
                 <RouterLink :to="{ name: 'conversation', params: { id: row.id } }" :class="[keyClass, 'self-start']">{{ keyShown(row.key, row.id) }}</RouterLink>
                 <span class="text-muted">{{ rowMeta(row) }}</span>
                 <span v-if="row.last_said">{{ quoted(row.last_said) }}</span>

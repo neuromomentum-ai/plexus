@@ -1,3 +1,5 @@
+import { nodeIds } from './shape'
+
 /** The sequence of the first step that visited a node (the lowest), or null when no step did. */
 export function firstStepOf(steps: readonly { sequence: number; node_id: string }[], nodeId: string): number | null {
   let first: number | null = null
@@ -13,7 +15,7 @@ export function firstStepOf(steps: readonly { sequence: number; node_id: string 
 
 /** How much of the graph a run visited; a step naming a node the graph lacks is not counted. */
 export function visitedSentence(steps: readonly { node_id: string }[], nodes: readonly { id: string }[]): string {
-  const known = new Set(nodes.map((node) => node.id))
+  const known = nodeIds(nodes)
   const seen = new Set(steps.map((step) => step.node_id).filter((id) => known.has(id)))
 
   return `${seen.size} of ${known.size} ${known.size === 1 ? 'node was' : 'nodes were'} visited.`

@@ -7,9 +7,9 @@ import { leadsAlready } from './connectTarget'
 import { connectionsOf } from './panelWords'
 import type { Pasted } from './paste'
 import type { FormOf } from './readers'
-import type { Positions } from './shape'
+import { nodeIds, type Positions } from './shape'
 import { layoutToSave } from './shapeEdit'
-import { has } from '../plain'
+import { has, without } from '../plain'
 
 type Config = Record<string, unknown>
 
@@ -226,7 +226,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
 
   /** The ids of those given that the graph has, each once, in the order given. */
   function inGraph(graph: Graph, ids: readonly string[]): string[] {
-    const have = new Set(graph.nodes.map((node) => node.id))
+    const have = nodeIds(graph.nodes)
 
     return [...new Set(ids)].filter((id) => have.has(id))
   }
@@ -268,8 +268,8 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
         }
 
         edit.removeMany(found)
-        places.value = Object.fromEntries(Object.entries(places.value).filter(([key]) => !found.includes(key)))
-        goneHeld.value = Object.fromEntries([...Object.entries(goneHeld.value).filter(([key]) => !gone.has(key)), ...gone])
+        places.value = without(places.value, found)
+        goneHeld.value = Object.fromEntries([...Object.entries(without(goneHeld.value, gone.keys())), ...gone])
         held.value = []
         tell(found.length === 1 ? deletedWords(found[0]!, connections, readers, keys.undo) : deletedManyWords(found.length, connections, readers, keys.undo))
       },
@@ -406,7 +406,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
       return null
     }
 
-    const taken = new Set(edit.graph.value.nodes.map((node) => node.id))
+    const taken = nodeIds(edit.graph.value.nodes)
 
     if (made.nodes.some((node) => taken.has(node.id))) {
       return null

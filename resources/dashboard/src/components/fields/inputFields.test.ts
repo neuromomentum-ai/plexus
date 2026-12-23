@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fieldProblems, fieldsFrom, fieldsToStore, newField, takenOf, typeChoices, typeInSentence, typeName, typeWords, type InputField } from './inputFields'
-
-const field = (name: string, more: Partial<InputField> = {}): InputField => ({ name, type: 'string', list: false, required: false, values: [], fields: [], ...more })
+import { fieldProblems, fieldsFrom, fieldsToStore, newField, takenOf, typeChoices, typeInSentence, typeName, typeWords } from './inputFields'
+import { inputField } from './testing'
 
 /** A list as a trigger stores it: a whole number, a text with values, a list of texts, a group and a list of groups. */
 const STORED = [
@@ -26,8 +25,8 @@ describe('fieldsFrom and fieldsToStore', () => {
   // Fails without: the keys written in the order they happen to be set, so two lists that say the same are other bytes.
   it('writes name, type, list, required, one_of and fields in that order, and no key that is false or empty', () => {
     const stored = fieldsToStore([
-      { name: 'items', type: 'group', list: true, required: true, values: [], fields: [field('a', { values: ['x'], required: true })] },
-      field('b'),
+      { name: 'items', type: 'group', list: true, required: true, values: [], fields: [inputField('a', { values: ['x'], required: true })] },
+      inputField('b'),
     ])!
 
     expect(JSON.stringify(stored)).toBe(
@@ -42,7 +41,7 @@ describe('fieldsFrom and fieldsToStore', () => {
 
   // Fails without: what the editor writes while a row is half typed coming back as a setting rows cannot draw.
   it('reads back what the editor writes while it has problems', () => {
-    const typed = [field(''), field('tone'), field('tone'), field('1st'), { ...field('notice'), type: 'group' as const }]
+    const typed = [inputField(''), inputField('tone'), inputField('tone'), inputField('1st'), { ...inputField('notice'), type: 'group' as const }]
 
     expect(fieldsFrom(fieldsToStore(typed))).toEqual(typed)
   })
@@ -117,34 +116,34 @@ describe('the types', () => {
 
   // Fails without: a field of any type said in the form as "Any value", where the panel says it in lower case.
   it('says a field of any type as any value, as the panel says it', () => {
-    expect(typeWords(field('total', { type: 'any' }))).toBe('any value')
+    expect(typeWords(inputField('total', { type: 'any' }))).toBe('any value')
   })
 
   // Fails without: the type in words leaving out that a field is required or the values a text may be.
   it('says a field in words as the forms head it', () => {
     expect([
-      typeWords(field('order', { type: 'integer', required: true })),
-      typeWords(field('tone', { values: ['warm', 'plain'] })),
-      typeWords(field('tags', { list: true })),
-      typeWords(field('notice', { type: 'group', required: true })),
+      typeWords(inputField('order', { type: 'integer', required: true })),
+      typeWords(inputField('tone', { values: ['warm', 'plain'] })),
+      typeWords(inputField('tags', { list: true })),
+      typeWords(inputField('notice', { type: 'group', required: true })),
     ]).toEqual(['Whole number, required', 'Text, one of warm, plain', 'List of texts', 'Group of fields, required'])
   })
 
   // Fails without: a new field added as a required text, which the board draws as a text not required.
   it('adds a new field as an unnamed text that is not required', () => {
-    expect(newField()).toEqual(field(''))
+    expect(newField()).toEqual(inputField(''))
   })
 })
 
 describe('fieldProblems', () => {
   // Fails without: a field with no name or a name twice let through to the save, which the server then refuses.
   it('says a name twice and a field with no name, in the form\'s manner', () => {
-    expect(fieldProblems([field('tone'), field('tone', { type: 'integer' }), field('')], false)).toEqual(['Two fields are named tone.', 'A field needs a name.'])
+    expect(fieldProblems([inputField('tone'), inputField('tone', { type: 'integer' }), inputField('')], false)).toEqual(['Two fields are named tone.', 'A field needs a name.'])
   })
 
   // Fails without: a name a template cannot read let through.
   it('says a name that is not of the grammar', () => {
-    expect(fieldProblems([field('1st'), field('a-b')], false)).toEqual([
+    expect(fieldProblems([inputField('1st'), inputField('a-b')], false)).toEqual([
       '1st is not a letter or _ and then letters, digits or _.',
       'a-b is not a letter or _ and then letters, digits or _.',
     ])
@@ -152,7 +151,7 @@ describe('fieldProblems', () => {
 
   // Fails without: a group or a list of groups with no field of its own let through.
   it('says a group that holds no field, and reads the fields inside a group', () => {
-    expect(fieldProblems([field('notice', { type: 'group' }), field('items', { type: 'group', list: true, fields: [field('a'), field('a')] })], false)).toEqual([
+    expect(fieldProblems([inputField('notice', { type: 'group' }), inputField('items', { type: 'group', list: true, fields: [inputField('a'), inputField('a')] })], false)).toEqual([
       'Two fields are named a.',
       'notice is a group and needs a field.',
     ])
@@ -160,9 +159,9 @@ describe('fieldProblems', () => {
 
   // Fails without: a chat trigger's list naming text beside the text it always has.
   it('says text on a chat trigger only, and only at the top', () => {
-    expect(fieldProblems([field('text')], true)).toEqual(['A chat trigger always has text.'])
-    expect(fieldProblems([field('text')], false)).toEqual([])
-    expect(fieldProblems([field('notice', { type: 'group', fields: [field('text')] })], true)).toEqual([])
+    expect(fieldProblems([inputField('text')], true)).toEqual(['A chat trigger always has text.'])
+    expect(fieldProblems([inputField('text')], false)).toEqual([])
+    expect(fieldProblems([inputField('notice', { type: 'group', fields: [inputField('text')] })], true)).toEqual([])
   })
 })
 
@@ -171,8 +170,8 @@ describe('takenOf', () => {
 
   // Fails without: a stored version's input drawn as JSON, or another node's `input` setting read as a trigger's list.
   it("reads the input of the four triggers only, a chat trigger's text first", () => {
-    expect(takenOf('trigger.manual', { input: LIST })).toEqual([field('order', { type: 'integer' })])
-    expect(takenOf('trigger.chat', { input: LIST })).toEqual([field('text', { required: true }), field('order', { type: 'integer' })])
+    expect(takenOf('trigger.manual', { input: LIST })).toEqual([inputField('order', { type: 'integer' })])
+    expect(takenOf('trigger.chat', { input: LIST })).toEqual([inputField('text', { required: true }), inputField('order', { type: 'integer' })])
     expect(takenOf('acme.watch', { input: LIST })).toBeNull()
   })
 

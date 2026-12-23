@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { CaseChange } from '../types'
-import { alertShown, announceCases, CASES, fieldFor, hasCasePage, idRefusal, placed, recentParts, takeCasesSaid, usedBy } from './page'
+import { CASE_WORDS, type TryOutcome } from './outcome'
+import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, hasCasePage, idRefusal, mayChange, placed, readableSet, recentParts, takeCasesSaid, triedSummary, usedBy } from './page'
+import { NO_READ } from './words'
 
 const change = (over: Partial<CaseChange> = {}): CaseChange => ({
   id: 2,
@@ -104,6 +106,18 @@ describe('fieldFor', () => {
   })
 })
 
+describe('triedSummary', () => {
+  // Fails without: the one box a try's problem is drawn in, with the heading that says whether anything was played.
+  it('names a try that played nothing and one that played, and says nothing without an alert', () => {
+    const tried = (line: string | null, alert: string | null): TryOutcome => ({ ok: false, alert, line, fields: {}, examples: {} })
+
+    expect(triedSummary(tried(null, 'The case has problems.'), 0)).toEqual({ heading: CASES.notTried, intro: null, alert: 'The case has problems.', stale: false })
+    expect(triedSummary(tried('1 of 2 examples do what they should.', 'The case has problems.'), 2)).toEqual({ heading: CASES.hasProblems, intro: null, alert: null, stale: false })
+    expect(triedSummary(tried(null, null), 0)).toBeNull()
+    expect(triedSummary(null, 0)).toBeNull()
+  })
+})
+
 describe('alertShown', () => {
   it('leaves out that the case or the set has problems while the list says which', () => {
     expect(alertShown('The case has problems.', 2)).toBeNull()
@@ -186,5 +200,23 @@ describe('placed', () => {
 
   it('keeps a sentence that ends already as it ends', () => {
     expect(placed({ id: [CASES.newIsAddress] }, requires).items).toEqual([{ label: 'Its id', text: CASES.newIsAddress, target: 'id' }])
+  })
+})
+
+describe('what the cases as read allow', () => {
+  const answer = (over: { problems?: string[]; can_change?: boolean } = {}) => ({ problems: [], can_change: true, ...over })
+
+  // Fails without: a set with a problem is offered for a change, or one who may not change it is.
+  it('is readable while the set has no problem, and changeable only by one who may change a readable set', () => {
+    expect([readableSet(answer()), mayChange(answer())]).toEqual([true, true])
+    expect([readableSet(answer({ problems: ['groups.x is not an object'] })), mayChange(answer({ problems: ['groups.x is not an object'] }))]).toEqual([false, false])
+    expect(mayChange(answer({ can_change: false }))).toBe(false)
+    expect([readableSet(null), mayChange(null)]).toEqual([true, false])
+  })
+
+  // Fails without: one who may read the cases but not change them is told he may not read them.
+  it('says why the form is not shown: no reading without an answer, no change with one', () => {
+    expect(forbiddenWords(null)).toBe(NO_READ)
+    expect(forbiddenWords(answer({ can_change: false }))).toBe(CASE_WORDS.notAllowed)
   })
 })

@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { accentButtonClass, lineIconClass, secondaryButtonClass } from '../style'
+import { ariaDescribedBy } from './fields/ids'
+import { accentButtonClass, wrapClass } from '../style'
+import { canvasPlace, focusDrawn } from '../navigation'
 import { computed, nextTick, ref, useId } from 'vue'
 import { postRaw, UnreadAnswer } from '../api'
 import { importedWords, importRefusal, isImportedFlow } from '../flows/importFlow'
 import type { ImportedFlow } from '../types'
-import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { controlClass, labelClass, noteClass } from './fields/style'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import ErrorLine from './ErrorLine.vue'
 
 /**
  * The dialog that imports a flow file. The file goes to the server as it is, so a number written `1.0` stays so. While
@@ -17,7 +22,7 @@ const emit = defineEmits<{ imported: [answer: ImportedFlow]; unread: [] }>()
 const ids = useId()
 const modal = useModal()
 // The contents exist only while the dialog is open, so each opening starts with an empty form.
-const { dialog, shown, busy, dismiss } = modal
+const { busy, dismiss } = modal
 const fileInput = ref<HTMLInputElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
 const openLink = ref<{ $el: HTMLElement } | null>(null)
@@ -26,7 +31,7 @@ const refusal = ref<{ message: string; problems: string[] } | null>(null)
 const done = ref<ImportedFlow | null>(null)
 
 const words = computed(() => (done.value === null ? [] : importedWords(done.value)))
-const described = computed(() => [`${ids}-help`, missing.value ? `${ids}-missing` : ''].filter((part) => part !== '').join(' '))
+const described = computed(() => ariaDescribedBy(`${ids}-help`, missing.value ? `${ids}-missing` : '') ?? '')
 
 async function open(): Promise<void> {
   missing.value = false
@@ -56,8 +61,7 @@ async function submit(): Promise<void> {
   if (file === null) {
     missing.value = true
     refusal.value = null
-    await nextTick()
-    fileInput.value?.focus()
+    await focusDrawn(fileInput)
 
     return
   }
@@ -86,8 +90,7 @@ async function submit(): Promise<void> {
       emit('unread')
     }
 
-    await nextTick()
-    alertBox.value?.focus()
+    await focusDrawn(alertBox)
   }
 }
 
@@ -95,39 +98,29 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="import-flow"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
   >
-    <div v-if="shown" class="flex min-w-0 flex-col gap-4 p-5">
+    <div class="flex min-w-0 flex-col gap-4 p-5">
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">Import a flow file</h2>
 
       <!-- There from the opening and filled once a file was imported, so that a screen reader hears the words. -->
       <div role="status" :class="words.length === 0 ? 'sr-only' : 'flex min-w-0 flex-col gap-1'">
-        <p v-for="(line, index) in words" :key="index" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ line }}</p>
+        <p v-for="(line, index) in words" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>
       </div>
 
-      <div v-if="done !== null" class="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          Close
-        </button>
+      <DialogFoot v-if="done !== null" cancel="Close" @cancel="dismiss">
         <RouterLink
           ref="openLink"
-          :to="{ name: 'canvas', params: { slug: done.flow.slug, number: String(done.version.number) } }"
+          :to="canvasPlace(done.flow.slug, done.version.number)"
           class="primary-action h-8 px-3"
           @click="followed"
         >
           Open version {{ done.version.number }}
         </RouterLink>
-      </div>
+      </DialogFoot>
 
       <form v-else class="flex min-w-0 flex-col gap-4" novalidate @submit.prevent="submit">
         <div class="flex min-w-0 flex-col gap-1">
@@ -145,14 +138,11 @@ defineExpose({ open })
           <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">
             A file exported from a version, or written by hand. It comes in as a draft: a version the flow already holds is not made again, and a file's evaluation is not taken here.
           </p>
-          <p v-if="missing" :id="`${ids}-missing`" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">Choose a flow file.</span>
-          </p>
+          <ErrorLine v-if="missing" :id="`${ids}-missing`">Choose a flow file.</ErrorLine>
         </div>
 
         <div v-if="refusal !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">
-          <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ refusal.message }}</p>
+          <p class="m-0" :class="wrapClass">{{ refusal.message }}</p>
           <!-- A long list scrolls on its own, about ten lines high, and is reached by keyboard. -->
           <ul
             v-if="refusal.problems.length > 0"
@@ -160,19 +150,11 @@ defineExpose({ open })
             :aria-label="`Problems in the file (${refusal.problems.length})`"
             class="m-0 max-h-[12.5rem] min-w-0 list-disc overflow-y-auto pl-5"
           >
-            <li v-for="(problem, index) in refusal.problems" :key="index" class="min-w-0 [overflow-wrap:anywhere]">{{ problem }}</li>
+            <li v-for="(problem, index) in refusal.problems" :key="index" :class="wrapClass">{{ problem }}</li>
           </ul>
         </div>
 
-        <div class="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            :aria-disabled="busy ? 'true' : undefined"
-            :class="secondaryButtonClass"
-            @click="dismiss"
-          >
-            Cancel
-          </button>
+        <DialogFoot cancel="Cancel" :disabled="busy" @cancel="dismiss">
           <button
             type="submit"
             :aria-disabled="busy ? 'true' : undefined"
@@ -180,8 +162,8 @@ defineExpose({ open })
           >
             {{ busy ? 'Importing…' : 'Import the file' }}
           </button>
-        </div>
+        </DialogFoot>
       </form>
     </div>
-  </dialog>
+  </ModalDialog>
 </template>

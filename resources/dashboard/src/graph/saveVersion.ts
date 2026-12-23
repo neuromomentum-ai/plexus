@@ -1,6 +1,7 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { ApiError, isSessionEnded, messageOf, post } from '../api'
+import { ApiError, endedWords, isSessionEnded, messageOf, post } from '../api'
 import type { SavedVersion } from '../types'
+import { isStrings, oneShot } from '../plain'
 import { graphToSend, type Graph } from './edit'
 import type { Positions } from './shape'
 import { pageWordsOf } from './words'
@@ -33,7 +34,7 @@ export function saveWords(state: SaveState, answer: SavedVersion | null, sentenc
     case 'refused':
       return 'You may not save a version.'
     case 'ended':
-      return 'Your session has ended: reload the page to save. Your edits are still here.'
+      return `${endedWords('save')} Your edits are still here.`
     case 'again':
       return sentence ?? AGAIN
     case 'failed':
@@ -57,27 +58,22 @@ export function savedWords(number: number, calls: boolean): string {
  * The save of version N is said by the page the save leads to, the same component with other parameters. It is carried here,
  * not in the history's state, which comes back on a reload: the sentence must be heard once. Only the number is carried.
  */
-let announced: { slug: string; number: number } | null = null
+const announcement = oneShot<{ slug: string; number: number }>()
 
 export function announce(slug: string, number: number): void {
-  announced = { slug, number }
+  announcement.announce({ slug, number })
 }
 
 /** The number of the version this page was made by a save of, when one was announced for this flow and number; null otherwise. Asking ends the announcement. */
 export function takeAnnouncement(slug: string, number: string): number | null {
-  const found = announced
-  announced = null
-
-  return found !== null && found.slug === slug && String(found.number) === number ? found.number : null
+  return announcement.take((found) => found.slug === slug && String(found.number) === number)?.number ?? null
 }
-
-const isList =(value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string')
 
 /** The problems a 422 named, in the page's words, or null when it named none (the body has no list of problems). */
 function problemsOf(body: unknown): { problems: string[]; nodes: Map<string, string[]> } | null {
   const found = body as { problems?: unknown; nodes?: unknown } | null
 
-  if (found === null || typeof found !== 'object' || !isList(found.problems)) {
+  if (found === null || typeof found !== 'object' || !isStrings(found.problems)) {
     return null
   }
 
@@ -85,7 +81,7 @@ function problemsOf(body: unknown): { problems: string[]; nodes: Map<string, str
 
   if (typeof found.nodes === 'object' && found.nodes !== null) {
     for (const [id, list] of Object.entries(found.nodes)) {
-      if (isList(list) && list.length > 0) {
+      if (isStrings(list) && list.length > 0) {
         nodes.set(id, pageWordsOf(list))
       }
     }

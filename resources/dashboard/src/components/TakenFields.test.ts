@@ -1,15 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import { fieldsFrom, takenLines } from './fields/inputFields'
 import TakenFields from './TakenFields.vue'
+import { mountsApps } from '../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 describe('TakenFields', () => {
   // Fails without: a stored version's list shown as JSON, or a group's fields not told from the top's.
@@ -20,10 +15,7 @@ describe('TakenFields', () => {
       { name: 'notice', type: 'group', required: true, fields: [{ name: 'title', type: 'string', required: true }] },
       { name: 'items', type: 'group', list: true, fields: [{ name: 'link', type: 'string' }] },
     ])!
-    const root = document.createElement('div')
-    document.body.append(root)
-    app = createApp({ render: () => h(TakenFields, { heading: 'Input', lines: takenLines(fields) }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(TakenFields, { heading: 'Input', lines: takenLines(fields) }) })
     await nextTick()
 
     const lines = [...root.querySelectorAll('li')].map((line) => line.textContent!.replace(/\s+/g, ' ').trim())

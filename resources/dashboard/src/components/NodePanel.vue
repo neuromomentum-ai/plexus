@@ -3,10 +3,10 @@ import { computed, ref, useId, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { inModelCard, modelCard, settingRows } from '../canvas'
 import { CONNECTING } from '../graph/editWords'
-import { alongRoute } from '../graph/order'
+import { idsAlongRoute } from '../graph/order'
 import { CODED, CODED_HELP, goToWords, noNodeWords, originLine, portRows, portTargets, READS_UNCHECKED } from '../graph/panelWords'
 import { readings } from '../graph/reads'
-import { drawable, typeWords } from '../graph/shape'
+import { drawable, nodeIds, typeWords } from '../graph/shape'
 import { basePageOf } from '../knowledge/library'
 import { READ_THE_BASE, storedKnowledgeLines } from '../knowledge/words'
 import { READ_THE_SKILL, storedSkillLines } from '../skills/words'
@@ -28,10 +28,13 @@ import { conditionsFrom } from '../values/conditions'
 import JsonBlock from './JsonBlock.vue'
 import NodeId from './NodeId.vue'
 import PortChoice from './PortChoice.vue'
+import PortLeads from './PortLeads.vue'
 import StartedLine from './StartedLine.vue'
 import TakenFields from './TakenFields.vue'
 import { compare } from '../plain'
-import { subheadClass } from '../style'
+import { subheadClass, wrapClass } from '../style'
+import WarnLine from './WarnLine.vue'
+import { groupHeadingClass } from './fields/style'
 
 /**
  * `scrolls`: the panel scrolls on its own (a tab stop). `editing`: the settings are the default slot's form, the id
@@ -108,7 +111,7 @@ const lines = computed(() =>
 const origin = computed(() => (props.editing === true ? originLine(props.node.id, props.was ?? null, props.versionNumber ?? 0, props.storedHas === true) : null))
 
 /** Every node's id in the list's order (along the route), and a row for each port of the node, with where it leads. */
-const order = computed(() => alongRoute(drawn.value).map((node) => node.id))
+const order = computed(() => idsAlongRoute(drawn.value))
 const rows = computed(() => portRows(shown.value, props.graph.edges))
 /** The nodes that start the flow and take no input: a port's choice does not offer them. */
 const triggers = computed(() => new Set(props.graph.nodes.filter((node) => node.trigger === true).map((node) => node.id)))
@@ -125,7 +128,7 @@ function chosen(port: string, to: string): void {
  * What the node reads from the run, a row each: for a reading of a node, the way to that node or that the graph has none,
  * and whether the reading is in the type's code (no setting of this node holds it).
  */
-const read = computed(() => readings(props.node, new Set(props.graph.nodes.map((node) => node.id))))
+const read = computed(() => readings(props.node, nodeIds(props.graph.nodes)))
 
 /** The fields a trigger's stored input names, drawn as lines in the place of its JSON; null where it is shown as stored. */
 const taken = computed(() => takenOf(shown.value.type, shown.value.config))
@@ -219,7 +222,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
 
     <div class="flex flex-col gap-4 px-4 pb-4 pt-3.5">
       <template v-if="editing && rename">
-        <p v-if="origin !== null" class="m-0 min-w-0 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">{{ origin }}</p>
+        <p v-if="origin !== null" class="m-0 text-[13px] leading-[18px] text-muted" :class="wrapClass">{{ origin }}</p>
         <NodeId :key="`${node.id}-${epoch ?? 0}`" ref="identity" :id="node.id" :rename="rename" />
       </template>
 
@@ -250,23 +253,10 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
           </li>
         </ul>
         <ul v-else role="list" class="m-0 flex list-none flex-col gap-0.5 p-0 text-[13px]">
-          <li v-for="(line, i) in lines" :key="i">
-            <span class="break-all font-mono">{{ line.port }}</span>
-            <template v-if="line.to !== null">
-              leads to
-              <button
-                type="button"
-                class="cursor-pointer break-all rounded border-0 bg-transparent p-0 font-mono text-ink underline underline-offset-2 hover:text-accent"
-                @click="line.to !== null && emit('select', line.to)"
-              >
-                {{ line.to }}
-              </button>
-            </template>
-            <template v-else> leads nowhere</template>
-          </li>
+          <PortLeads v-for="(line, i) in lines" :key="i" :port="line.port" :to="line.to" @select="emit('select', $event)" />
         </ul>
         <!-- It describes each choice above it, which is drawn only with it (`editing`). -->
-        <p v-if="editing" :id="`${ids}-choosing`" class="m-0 min-w-0 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">{{ CONNECTING.choosing }}</p>
+        <p v-if="editing" :id="`${ids}-choosing`" class="m-0 text-[13px] leading-[18px] text-muted" :class="wrapClass">{{ CONNECTING.choosing }}</p>
       </div>
 
       <div v-if="read.length > 0" role="group" :aria-labelledby="`${ids}-reads`" class="flex flex-col gap-1">
@@ -305,12 +295,12 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
         <dl v-else-if="settings.length > 0" class="m-0 flex flex-col gap-2.5">
           <template v-for="(setting, i) in settings" :key="setting.key">
             <div v-if="card !== null && i === cardAt" class="flex min-w-0 flex-col gap-2">
-              <dt class="text-[13px] font-medium leading-[18px] text-ink">Model</dt>
+              <dt :class="groupHeadingClass">Model</dt>
               <dd class="m-0 min-w-0">
                 <dl class="m-0 flex flex-col gap-0.5 rounded-lg border border-solid border-line bg-ground px-3 py-2">
                   <div v-for="line in card" :key="line.key" class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <dt class="min-w-0 font-mono text-[13px] leading-5 text-ink [overflow-wrap:anywhere]">{{ line.key }}</dt>
-                    <dd :class="['m-0 min-w-0 whitespace-pre-wrap text-muted [overflow-wrap:anywhere]', line.json ? 'font-mono text-[12px] leading-5' : 'text-[13px] leading-5']">{{ line.text }}</dd>
+                    <dt class="font-mono text-[13px] leading-5 text-ink" :class="wrapClass">{{ line.key }}</dt>
+                    <dd :class="[wrapClass, 'm-0 whitespace-pre-wrap text-muted', line.json ? 'font-mono text-[12px] leading-5' : 'text-[13px] leading-5']">{{ line.text }}</dd>
                     <dd v-if="line.note !== undefined" class="m-0 basis-full text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">{{ line.note }}</dd>
                   </div>
                 </dl>
@@ -428,18 +418,11 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                   class="m-0 flex list-none flex-col gap-2 p-0"
                 >
                   <li v-for="held in storedUnder(setting.key)!.rows" :key="held.name" class="flex min-w-0 flex-col gap-0.5">
-                    <span class="min-w-0 [overflow-wrap:anywhere]">
+                    <span :class="wrapClass">
                       <span class="font-mono text-[13px]">{{ held.name }}</span>
                       <template v-if="held.aside !== null">{{ ' ' }}<span class="text-muted">{{ held.aside }}</span></template>
                     </span>
-                    <p
-                      v-for="(line, l) in held.lines"
-                      :key="l"
-                      class="m-0 flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px]"
-                      :class="line.warn ? 'text-warn-ink' : 'text-muted'"
-                    >
-                      <svg v-if="line.warn" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-                      <span class="min-w-0 [overflow-wrap:anywhere]">
+                    <WarnLine v-for="(line, l) in held.lines" :key="l" :warn="line.warn">
                         <template v-for="(part, p) in line.parts" :key="p"
                           ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
                           ><template v-else>{{ part.text }}</template></template
@@ -447,8 +430,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                         <template v-if="line.link && storedUnder(setting.key)!.page(held.name) !== null">
                           {{ ' ' }}<RouterLink :to="storedUnder(setting.key)!.page(held.name)!" class="font-medium text-warn-ink underline">{{ storedUnder(setting.key)!.read }}</RouterLink>
                         </template>
-                      </span>
-                    </p>
+                    </WarnLine>
                   </li>
                 </ul>
               </dd>

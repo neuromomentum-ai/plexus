@@ -1,4 +1,4 @@
-import { plural, wallClock } from '../format'
+import { andList, MONTHS, plural, wallClock } from '../format'
 import { failureWords } from '../runs/failures'
 import { RUN_STATUS } from '../runs/names'
 import { NEVER_WORDS } from '../trigger'
@@ -18,8 +18,6 @@ export type Sign =
   | { kind: 'late'; ago: string; at: string }
   | { kind: 'queue'; sentence: string; ago: string }
   | { kind: 'ran'; ago: string }
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** A span in whole units rounded down: `40 seconds`, `1 minute`, `3 hours`, `2 days`. A span below zero is none. */
 export function agoWords(ms: number): string {
@@ -206,7 +204,7 @@ const NAMED = 5
 export function notOfferedWords(flows: SchedulesFlow[]): string {
   const first = 'The flows whose active version starts at a schedule trigger.'
   const labels = labelsOf(flows)
-  const left = flows.filter((flow) => flow.kind !== SCHEDULE_TRIGGER && wasRead(flow)).map((flow) => labels.get(flow.slug))
+  const left = flows.filter((flow) => flow.kind !== SCHEDULE_TRIGGER && wasRead(flow)).map((flow) => labels.get(flow.slug) ?? flow.slug)
 
   if (left.length === 0) {
     return first
@@ -214,7 +212,7 @@ export function notOfferedWords(flows: SchedulesFlow[]): string {
 
   const named = left.slice(0, NAMED)
   const more = left.length - named.length
-  const tail = more > 0 ? `${named.join(', ')} and ${more} more` : named.length === 1 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`
+  const tail = more > 0 ? `${named.join(', ')} and ${more} more` : andList(named)
 
   return `${first} ${left.length === 1 ? 'One flow is' : `${left.length} flows are`} not listed: ${tail}.`
 }

@@ -1,5 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { tokenOfPage } from './api'
+import { VIEWER } from './demo'
+import { articleNamed, dayOf, playPanelOf, sideways, srStatusOf, versionCardOf, violationsOf } from './page'
 
 // Overruling the judge on a play, and withdrawing the overrule, against the demo's seeded flow `overrulable`
 // (workbench/database/seeders/DemoSeeder.php), which no other file names. Its case set asks three plays of four cases:
@@ -14,12 +16,10 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 // starts one. The second block writes nothing: what it sends is answered by the test, or refused.
 
 const NAMED = 'X-Plexus-Demo-Name'
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 // An address with no place to break, as long as a real one can be: nothing may scroll sideways for it.
-const NAME = 'grace.brewster.murray.hopper.of.the.harbour.office.and.its.workshop@a-very-long-department-name.example-university.co.uk'
+const LONG_NAME = 'grace.brewster.murray.hopper.of.the.harbour.office.and.its.workshop@a-very-long-department-name.example-university.co.uk'
 // A note of three lines, one of markup that must be shown as text, one a word too long for any line.
 const NOTE = `The reply is the fixed text, and it is the right one.\n<b>bold</b> is shown as written, never read.\n${'Unbroken'.repeat(24)}`
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MISSED_CHECKS = 'That result failed the case\'s own checks, and only a miss by the judge\'s flag alone may be overruled.'
 const NAMELESS = 'Your name could not be read, so the overrule cannot be recorded.'
 const CHANGED = 'This would now change something else. Nothing is recorded: read it above and press again.'
@@ -39,27 +39,17 @@ type Version = {
   passed_by: { id: number; overruled: number; overrules: { at: string }[] } | null
 }
 
-const panelOf = (page: Page) => page.getByRole('region', { name: 'The selected play' })
-const sectionOf = (page: Page) => panelOf(page).getByRole('region', { name: 'Overrule the judge' })
-const fieldOf = (page: Page) => panelOf(page).getByLabel('Why the flag is set aside')
-const overruleOf = (page: Page) => panelOf(page).getByRole('button', { name: 'Overrule this play' })
-const withdrawOf = (page: Page) => panelOf(page).getByRole('button', { name: 'Withdraw the overrule' })
+const sectionOf = (page: Page) => playPanelOf(page).getByRole('region', { name: 'Overrule the judge' })
+const whyFieldOf = (page: Page) => playPanelOf(page).getByLabel('Why the flag is set aside')
+const overruleOf = (page: Page) => playPanelOf(page).getByRole('button', { name: 'Overrule this play' })
+const withdrawOf = (page: Page) => playPanelOf(page).getByRole('button', { name: 'Withdraw the overrule' })
 // The play's earlier overrules: the list under their heading, an entry each.
-const historyOf = (page: Page) => panelOf(page).getByRole('heading', { name: 'Earlier overrules' }).locator('xpath=following-sibling::ul[1]').getByRole('listitem')
+const historyOf = (page: Page) => playPanelOf(page).getByRole('heading', { name: 'Earlier overrules' }).locator('xpath=following-sibling::ul[1]').getByRole('listitem')
 const askingOf = (page: Page) => page.getByRole('dialog', { name: 'Withdraw the overrule of declining-2, play 3?' })
 /** The flows page's card of `overrulable`, and its "Active version" place. */
-const flowCardOf = (page: Page) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Overrulable', level: 2, exact: true }) })
+const flowCardOf = (page: Page) => articleNamed(page, 'Overrulable')
 const activePlaceOf = (page: Page) => flowCardOf(page).locator('section').filter({ has: page.getByRole('heading', { name: 'Active version', exact: true }) })
-const cardOf = (page: Page, number: number) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${number}`, level: 2, exact: true }) })
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 const isWrite = (request: Request) => /\/plexus\/api\/evaluations\/\d+\/results\/\d+\/overrule$/.test(request.url())
-
-/** The day as the dashboard writes days, in UTC. */
-function dayOf(iso: string): string {
-  const at = new Date(iso)
-
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`
-}
 
 /** The evaluation of `overrulable`'s version, as its page reads it. */
 async function evaluationOf(page: Page, number: number): Promise<Evaluation> {
@@ -109,7 +99,7 @@ async function canvasLineOf(page: Page, number: number): Promise<Locator> {
 const PASSED_WITH_ONE = "This version's evaluation passed, with 1 play overruled."
 
 /** Every request to the three addresses of an overrule the page sends from now on, by method. */
-function sentOf(page: Page): Request[] {
+function writeRequestsOf(page: Page): Request[] {
   const sent: Request[] = []
   page.on('request', (request) => isWrite(request) && sent.push(request))
 
@@ -149,17 +139,14 @@ async function scanAt(page: Page, ready: Locator): Promise<void> {
     await expect(ready).toBeVisible()
     expect(await sideways(page), `at ${width} px, past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
 
-    const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-    const lines = found.violations.map(
-      (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-    )
+    const lines = await violationsOf(page)
     expect(lines, `at ${width} px:\n${lines.join('\n')}`).toEqual([])
   }
 }
 
 test.describe('overrulable: a play overruled, its version activated on that pass, then the overrule withdrawn', () => {
   test.describe.configure({ mode: 'serial' })
-  test.use({ extraHTTPHeaders: { [NAMED]: NAME }, viewport: { width: 1280, height: 900 } })
+  test.use({ extraHTTPHeaders: { [NAMED]: LONG_NAME }, viewport: { width: 1280, height: 900 } })
 
   test('the play that decides the gate says what overruling it would change and who would be named, with its earlier overrule', async ({ page }) => {
     const first = await evaluationOf(page, 1)
@@ -171,15 +158,15 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await expect(section.getByText('declining 6 of 6 (100%, needs 90%)', { exact: true })).toBeVisible()
     await expect(section.getByText('The evaluation would pass.', { exact: true })).toBeVisible()
     await expect(section.getByText('Version 1 would be marked passed.', { exact: true })).toBeVisible()
-    await expect(section.getByText(`It is recorded with your name, ${NAME}. Everyone who may view this dashboard can read it.`, { exact: true })).toBeVisible()
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(section.getByText(`It is recorded with your name, ${LONG_NAME}. Everyone who may view this dashboard can read it.`, { exact: true })).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
 
-    const panel = panelOf(page)
+    const panel = playPanelOf(page)
     await expect(panel.getByRole('heading', { name: 'Earlier overrules' })).toBeVisible()
     await expect(panel.getByText(EARLIER, { exact: true })).toBeVisible()
     await expect(panel.getByText('A decline is what this case asks for.', { exact: true })).toBeVisible()
 
-    await scanAt(page, fieldOf(page))
+    await scanAt(page, whyFieldOf(page))
   })
 
   test('before the overrule, version 1\'s canvas says no pass, and version 2\'s says its own pass with its overrule', async ({ page }) => {
@@ -199,27 +186,27 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await expect(section.getByText('answering 5 of 6 (83%, needs 60%)', { exact: true })).toBeVisible()
     await expect(section.getByText('The evaluation would still not pass.', { exact: true })).toBeVisible()
     await expect(section.getByText(/^Version 1 /)).toHaveCount(0)
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
   })
 
   test('an empty note, or one of blanks, is refused as an alert made anew, the field is focused, and nothing is sent', async ({ page }) => {
     await page.goto(playAt(await evaluationOf(page, 1), 'declining-2', 3))
-    await expect(fieldOf(page)).toBeVisible()
-    const sent = sentOf(page)
+    await expect(whyFieldOf(page)).toBeVisible()
+    const sent = writeRequestsOf(page)
 
     await overruleOf(page).click()
     const problem = sectionOf(page).getByRole('alert')
     await expect(problem).toHaveText('Say why the judge\'s flag is set aside.')
-    await expect(fieldOf(page)).toBeFocused()
-    await expect(fieldOf(page)).toHaveAttribute('aria-invalid', 'true')
+    await expect(whyFieldOf(page)).toBeFocused()
+    await expect(whyFieldOf(page)).toHaveAttribute('aria-invalid', 'true')
 
-    await fieldOf(page).fill('   \n\t  ')
+    await whyFieldOf(page).fill('   \n\t  ')
     const before = await problem.elementHandle()
     await overruleOf(page).click()
     await expect(problem).toHaveText('Say why the judge\'s flag is set aside.')
     // Made anew at the press, so that it is heard again: not the element that was there.
     expect(await (await problem.elementHandle())!.evaluate((node, old) => node === old, before)).toBe(false)
-    await expect(fieldOf(page)).toBeFocused()
+    await expect(whyFieldOf(page)).toBeFocused()
 
     expect(sent.filter((request) => request.method() !== 'GET')).toHaveLength(0)
   })
@@ -231,17 +218,17 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await expect(sectionOf(page).getByText('The evaluation would pass.', { exact: true })).toBeVisible()
     await expect(sectionOf(page).getByText('Version 1 would be marked passed.', { exact: true })).toBeVisible()
 
-    await fieldOf(page).fill(NOTE)
+    await whyFieldOf(page).fill(NOTE)
     await overruleOf(page).click()
 
-    const panel = panelOf(page)
+    const panel = playPanelOf(page)
     // What the press came to, whole: the console's sentence, from the engine.
     await expect(panel.getByText('Overruled. The evaluation now passes, and its version is marked passed.', { exact: true })).toBeFocused()
     await expect(page.getByRole('status').filter({ hasText: 'Overruled. The evaluation now passes, and its version is marked passed.' })).toHaveCount(1)
     // The head says the mark alone; who, when and why are in the block under it, once.
     await expect(panel.getByText('Overruled', { exact: true })).toBeVisible()
-    await expect(panel.getByText(`Overruled by ${NAME}`, { exact: true })).toHaveCount(0)
-    await expect(panel.locator('p').filter({ hasText: `Overruled by ${NAME} at ` })).toBeVisible()
+    await expect(panel.getByText(`Overruled by ${LONG_NAME}`, { exact: true })).toHaveCount(0)
+    await expect(panel.locator('p').filter({ hasText: `Overruled by ${LONG_NAME} at ` })).toBeVisible()
     // The note, whole and as text: its line breaks kept, its markup not read.
     const note = panel.locator('p').filter({ hasText: '<b>bold</b>' })
     await expect(note).toHaveCount(1)
@@ -271,7 +258,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await expect(row.getByText('Passed, with 1 overruled', { exact: true })).toBeVisible()
 
     await page.goto('/plexus/flows/overrulable/versions')
-    const card = cardOf(page, 1)
+    const card = versionCardOf(page, 1)
     await expect(card.getByText(`Evaluation ${first.id} of version 1 passed, with 1 play overruled`, { exact: true })).toBeVisible()
     await expect(card.getByText('Passed', { exact: true })).toBeVisible()
 
@@ -308,7 +295,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     const plays = dialog.getByRole('list', { name: 'Plays overruled (1)' }).getByRole('listitem')
     await expect(plays).toHaveCount(1)
     // The line, then the note under it as written: no quotation marks around it.
-    expect(await shown(plays.first())).toBe(`declining-2, play 3: ${NAME}, ${dayOf(at)}\n${NOTE}`)
+    expect(await shown(plays.first())).toBe(`declining-2, play 3: ${LONG_NAME}, ${dayOf(at)}\n${NOTE}`)
     await expect(dialog.locator('b')).toHaveCount(0)
     await expect(dialog.getByText('Without it, it would not have passed.', { exact: true })).toBeVisible()
 
@@ -320,7 +307,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
 
     await dialog.getByRole('button', { name: 'Activate version 1', exact: true }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(cardOf(page, 1).getByText(`Version 1 is active. Its evaluation passed with 1 play overruled, by ${NAME}.`, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 1).getByText(`Version 1 is active. Its evaluation passed with 1 play overruled, by ${LONG_NAME}.`, { exact: true })).toBeVisible()
     await page.unrouteAll({ behavior: 'ignoreErrors' })
 
     const versions = await versionsOf(page)
@@ -374,7 +361,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     const first = await evaluationOf(page, 1)
     const at = await overruledAt(page)
     await page.goto(playAt(first, 'declining-2', 3))
-    const sent = sentOf(page)
+    const sent = writeRequestsOf(page)
 
     await withdrawOf(page).click()
     const dialog = askingOf(page)
@@ -392,7 +379,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
 
     await dialog.getByRole('button', { name: 'Withdraw it' }).click()
     await expect(dialog).toHaveCount(0)
-    const panel = panelOf(page)
+    const panel = playPanelOf(page)
     await expect(
       panel.getByText(
         'The overrule is withdrawn. The evaluation no longer passes. The active version\'s latest evaluation failed; it stays active, and once retired it needs a new pass.',
@@ -407,10 +394,10 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await expect(entries.nth(0)).toContainText(EARLIER)
     // The day of the withdrawal is the server's, as it stamped it, not this machine's.
     const withdrawn = await withdrawnAt(page, first, 'declining-2', 3)
-    await expect(entries.nth(1).getByText(`Overruled by ${NAME} on ${dayOf(at)}, and withdrawn by ${NAME} on ${dayOf(withdrawn)}.`, { exact: true })).toBeVisible()
+    await expect(entries.nth(1).getByText(`Overruled by ${LONG_NAME} on ${dayOf(at)}, and withdrawn by ${LONG_NAME} on ${dayOf(withdrawn)}.`, { exact: true })).toBeVisible()
     expect(await shown(entries.nth(1).locator('p').nth(1))).toBe(NOTE)
     await expect(panel.locator('b')).toHaveCount(0)
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
     await expect(withdrawOf(page)).toHaveCount(0)
     await expect(page.getByText(/^1 play overruled\./)).toHaveCount(0)
 
@@ -422,7 +409,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     expect(versions[2].state).toBe('retired')
 
     await page.goto('/plexus/flows/overrulable/versions')
-    const card = cardOf(page, 1)
+    const card = versionCardOf(page, 1)
     await expect(card.getByText('Active', { exact: true })).toBeVisible()
     await expect(card.getByText(STAYS_ACTIVE, { exact: true })).toBeVisible()
     await expect(card.getByText(/passed, with/)).toHaveCount(0)
@@ -458,16 +445,16 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await page.goto(playAt(first, 'answering-2', 1))
 
     // The page offers nothing on a play that is not the judge's alone: no section, no field, no button.
-    await expect(panelOf(page).getByText('Missed a check', { exact: true })).toBeVisible()
-    await expect(panelOf(page).getByText('ends_at: the run ended at declined, not answered', { exact: true })).toBeVisible()
+    await expect(playPanelOf(page).getByText('Missed a check', { exact: true })).toBeVisible()
+    await expect(playPanelOf(page).getByText('ends_at: the run ended at declined, not answered', { exact: true })).toBeVisible()
     await expect(sectionOf(page)).toHaveCount(0)
-    await expect(fieldOf(page)).toHaveCount(0)
+    await expect(whyFieldOf(page)).toHaveCount(0)
     await expect(overruleOf(page)).toHaveCount(0)
 
     // Asked all the same, what an overrule would change is refused with the rule's sentence, and nothing more.
     const play = first.cases.find((one) => one.case_id === 'answering-2')!.plays.find((one) => one.run_index === 1)!
     const foresight = await (await page.request.get(`/plexus/api/evaluations/${first.id}/results/${play.result_id}/overrule`)).json()
-    expect(foresight).toEqual({ does: 'overrule', refusal: MISSED_CHECKS, by: NAME, gate: null, evaluation: null, version: null })
+    expect(foresight).toEqual({ does: 'overrule', refusal: MISSED_CHECKS, by: LONG_NAME, gate: null, evaluation: null, version: null })
   })
 
   // The activation is answered here (nothing is activated): what it said names who overruled, a long name.
@@ -488,7 +475,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
             },
           },
           retired: { id: versions[1].id, number: 1 },
-          notes: [`Its evaluation passed with 1 play overruled, by ${NAME}.`],
+          notes: [`Its evaluation passed with 1 play overruled, by ${LONG_NAME}.`],
         },
       }),
     )
@@ -500,7 +487,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await page.goto('/plexus/flows/overrulable/versions')
     await page.getByRole('button', { name: 'Activate version 2', exact: true }).click()
     await page.getByRole('dialog', { name: 'Activate version 2?' }).getByRole('button', { name: 'Activate version 2' }).click()
-    await expect(page.getByRole('article').getByText(`Version 2 is active. Its evaluation passed with 1 play overruled, by ${NAME}.`, { exact: true })).toBeVisible()
+    await expect(page.getByRole('article').getByText(`Version 2 is active. Its evaluation passed with 1 play overruled, by ${LONG_NAME}.`, { exact: true })).toBeVisible()
 
     expect(await sideways(page), `past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
   })
@@ -510,7 +497,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await page.goto('/plexus/flows/overrulable/versions/2')
     await page.getByRole('button', { name: 'Activate', exact: true }).click()
     await page.getByRole('dialog', { name: 'Activate version 2?' }).getByRole('button', { name: 'Activate version 2' }).click()
-    await expect(page.getByRole('status').getByText(`Version 2 is active. Its evaluation passed with 1 play overruled, by ${NAME}.`)).toBeVisible()
+    await expect(page.getByRole('status').getByText(`Version 2 is active. Its evaluation passed with 1 play overruled, by ${LONG_NAME}.`)).toBeVisible()
 
     expect(await sideways(page), `past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
   })
@@ -529,7 +516,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
     const refusal = sectionOf(page).getByText(NAMELESS, { exact: true })
     await expect(refusal).toBeVisible()
-    await expect(fieldOf(page)).toHaveCount(0)
+    await expect(whyFieldOf(page)).toHaveCount(0)
     await expect(overruleOf(page)).toHaveCount(0)
 
     // The panel with a refusal in place of the form: the third of its states.
@@ -538,33 +525,33 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
   for (const [who, headers] of [
     ['a viewer', VIEWER],
-    ['a viewer with a name', { ...VIEWER, [NAMED]: NAME }],
+    ['a viewer with a name', { ...VIEWER, [NAMED]: LONG_NAME }],
   ] as const) {
     test(`${who} sees no overrule and no withdrawal, and the three addresses answer 403`, async ({ page }) => {
       await page.setExtraHTTPHeaders(headers)
-      const sent = sentOf(page)
+      const sent = writeRequestsOf(page)
       const second = await evaluationOf(page, 2)
 
       // A play overruled and never withdrawn: who and why are read by everyone, and nothing is offered.
       await page.goto(playAt(second, 'declining-2', 3))
-      await expect(panelOf(page).locator('p').filter({ hasText: 'Overruled by ada@example.com at ' })).toBeVisible()
-      await expect(panelOf(page).getByText('The reply is the fixed text, and it is the right one.', { exact: true })).toBeVisible()
+      await expect(playPanelOf(page).locator('p').filter({ hasText: 'Overruled by ada@example.com at ' })).toBeVisible()
+      await expect(playPanelOf(page).getByText('The reply is the fixed text, and it is the right one.', { exact: true })).toBeVisible()
       await expect(withdrawOf(page)).toHaveCount(0)
 
       // A play the judge alone flagged, with its earlier overrules: read, and nothing offered.
       await page.goto(playAt(second, 'answering-1', 2))
-      await expect(panelOf(page).getByText('Flagged by the judge alone', { exact: true })).toBeVisible()
+      await expect(playPanelOf(page).getByText('Flagged by the judge alone', { exact: true })).toBeVisible()
       await expect(sectionOf(page)).toHaveCount(0)
       await expect(page.getByText('Overrule the judge')).toHaveCount(0)
       const first = await evaluationOf(page, 1)
       await page.goto(playAt(first, 'declining-2', 3))
-      await expect(panelOf(page).getByText(EARLIER, { exact: true })).toBeVisible()
+      await expect(playPanelOf(page).getByText(EARLIER, { exact: true })).toBeVisible()
       await expect(sectionOf(page)).toHaveCount(0)
       expect(sent).toHaveLength(0)
 
       const address = `/plexus/api/evaluations/${second.id}/results/${second.cases.find((one) => one.case_id === 'answering-1')!.plays[1]!.result_id}/overrule`
       // With the session's token, so that what refuses is the gate and not the token's check.
-      const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+      const token = await tokenOfPage(page)
       const sending = { ...headers, Accept: 'application/json', 'X-XSRF-TOKEN': token }
       expect((await page.request.get(address, { headers: sending })).status()).toBe(403)
       expect((await page.request.post(address, { headers: sending, data: { note: 'Not mine to set aside.' } })).status()).toBe(403)
@@ -585,13 +572,13 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       body.evaluation.can = { evaluate: true, overrule: false }
       await route.fulfill({ response, json: body })
     })
-    const sent = sentOf(page)
+    const sent = writeRequestsOf(page)
 
     await page.goto(playAt(second, 'declining-2', 3))
-    await expect(panelOf(page).locator('p').filter({ hasText: 'Overruled by ada@example.com at ' })).toBeVisible()
+    await expect(playPanelOf(page).locator('p').filter({ hasText: 'Overruled by ada@example.com at ' })).toBeVisible()
     await expect(withdrawOf(page)).toHaveCount(0)
     await page.goto(playAt(second, 'answering-1', 2))
-    await expect(panelOf(page).getByText('Flagged by the judge alone', { exact: true })).toBeVisible()
+    await expect(playPanelOf(page).getByText('Flagged by the judge alone', { exact: true })).toBeVisible()
     await expect(sectionOf(page)).toHaveCount(0)
     expect(sent).toHaveLength(0)
   })
@@ -671,7 +658,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     const said = page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })
@@ -680,7 +667,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(sectionOf(page).getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
     const button = await box(overruleOf(page))
     expect((await box(said)).y).toBeGreaterThanOrEqual(button.y + button.height - 0.5)
-    await expect(fieldOf(page)).toHaveValue('Because.')
+    await expect(whyFieldOf(page)).toHaveValue('Because.')
     expect(await sideways(page), `past the edge: ${(await pastTheEdge(page)).join('; ')}`).toBeLessThanOrEqual(0)
     expect(world.posts).toBe(1)
   })
@@ -694,7 +681,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       return { status: 409, message: 'That result is already overruled.' }
     })
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     const other = sectionOf(page).getByText(running, { exact: true })
@@ -704,7 +691,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(said).toBeFocused()
     const above = await box(other)
     expect((await box(said)).y).toBeGreaterThanOrEqual(above.y + above.height - 0.5)
-    await expect(fieldOf(page)).toHaveCount(0)
+    await expect(whyFieldOf(page)).toHaveCount(0)
     expect(world.posts).toBe(1)
   })
 
@@ -713,7 +700,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     const long = `${'The rule that refuses this is long and says so at length. '.repeat(4)}${'Unbroken'.repeat(10)}`
     await routed(page, world, () => ({ status: 409, message: long }))
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     const said = sectionOf(page).getByRole('alert').filter({ hasText: 'Unbroken' })
@@ -732,7 +719,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(sectionOf(page).getByText('The evaluation would pass.', { exact: true })).toBeVisible()
     world.evaluation = 'The evaluation would still not pass.'
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     const said = sectionOf(page).getByRole('alert').filter({ hasText: CHANGED })
@@ -742,7 +729,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     expect((await box(said)).y).toBeGreaterThanOrEqual(button.y + button.height - 0.5)
     await expect(sectionOf(page).getByText('The evaluation would still not pass.', { exact: true })).toBeVisible()
     await expect(sectionOf(page).getByText('The evaluation would pass.', { exact: true })).toHaveCount(0)
-    await expect(fieldOf(page)).toHaveValue('Because.')
+    await expect(whyFieldOf(page)).toHaveValue('Because.')
     expect(world.posts).toBe(0)
 
     await overruleOf(page).click()
@@ -755,26 +742,26 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     const running = 'The evaluation is still running; wait until it has finished.'
     await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
     world.refusal = running
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     const said = sectionOf(page).getByRole('alert').filter({ hasText: running })
     await expect(said).toBeVisible()
     await expect(said).toBeFocused()
-    await expect(fieldOf(page)).toHaveCount(0)
+    await expect(whyFieldOf(page)).toHaveCount(0)
     expect(world.posts).toBe(0)
   })
 
   test('a foresight that cannot be read again before the press sends nothing, and Try again brings the form back with the note', async ({ page }) => {
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
     world.failGets = 1
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     await expect(sectionOf(page).getByRole('alert').filter({ hasText: 'What this would change could not be read.' })).toBeVisible()
@@ -784,16 +771,16 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     expect(world.posts).toBe(0)
 
     await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(fieldOf(page)).toBeVisible()
-    await expect(fieldOf(page)).toHaveValue('Because.')
+    await expect(whyFieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toHaveValue('Because.')
     expect(world.posts).toBe(0)
   })
 
   test('an overrule pressed on a play another has overruled meanwhile sends nothing, says it is already overruled, and offers the withdrawal', async ({ page }) => {
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
-    await expect(fieldOf(page)).toBeVisible()
-    await fieldOf(page).fill('Because.')
+    await expect(whyFieldOf(page)).toBeVisible()
+    await whyFieldOf(page).fill('Because.')
     world.overruled = true
 
     await overruleOf(page).click()
@@ -802,7 +789,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     const said = page.getByText('That result is already overruled.', { exact: true })
     await expect(said).toBeVisible()
     await expect(said).toBeFocused()
-    await expect(fieldOf(page)).toHaveCount(0)
+    await expect(whyFieldOf(page)).toHaveCount(0)
     await expect(withdrawOf(page)).toBeVisible()
     await expect(said).toBeFocused()
     expect(world.posts).toBe(0)
@@ -811,8 +798,8 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   test('an overrule pressed after the ability was taken away sends nothing and says so', async ({ page }) => {
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
-    await expect(fieldOf(page)).toBeVisible()
-    await fieldOf(page).fill('Because.')
+    await expect(whyFieldOf(page)).toBeVisible()
+    await whyFieldOf(page).fill('Because.')
     world.may = false
 
     await overruleOf(page).click()
@@ -828,8 +815,8 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   test('an overrule pressed after the session ended sends nothing and says so', async ({ page }) => {
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
-    await expect(fieldOf(page)).toBeVisible()
-    await fieldOf(page).fill('Because.')
+    await expect(whyFieldOf(page)).toBeVisible()
+    await whyFieldOf(page).fill('Because.')
     // The press's read, and the one the refusal has the page make after it.
     world.failGets = 2
     world.failStatus = 401
@@ -852,15 +839,15 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
       return { status: 500, message: 'Server Error' }
     })
-    await expect(fieldOf(page)).toBeVisible()
-    await fieldOf(page).fill('Because.')
+    await expect(whyFieldOf(page)).toBeVisible()
+    await whyFieldOf(page).fill('Because.')
 
     await overruleOf(page).click()
 
     // The POST was refused; the read that follows it is held.
     await expect(sectionOf(page).getByText('Reading what this would change…', { exact: true })).toBeVisible()
     await expect(overruleOf(page)).toHaveAttribute('aria-disabled', 'true')
-    await expect(fieldOf(page)).toHaveValue('Because.')
+    await expect(whyFieldOf(page)).toHaveValue('Because.')
     expect(world.posts).toBe(1)
 
     release()
@@ -883,7 +870,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(sectionOf(page).getByText('answering', { exact: false })).toHaveCount(0)
     world.gate = gateOf(0.7)
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     await expect(page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
@@ -899,10 +886,10 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
       return { status: 500, message: 'Server Error' }
     })
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
     const before = world.gets ?? 0
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     await expect(page.getByRole('alert').filter({ hasText: 'The overrule could not be recorded.' })).toBeVisible()
@@ -913,19 +900,19 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   test('the form stays while it is read again', async ({ page }) => {
     const world: World = { may: true, overruled: false, deletes: 0, posts: 0 }
     await routed(page, world, () => ({ status: 500, message: 'Server Error' }))
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
     let release: () => void = () => undefined
     world.hold = new Promise<void>((resolve) => {
       release = resolve
     })
 
-    const field = await fieldOf(page).elementHandle()
-    await fieldOf(page).fill('Because.')
+    const field = await whyFieldOf(page).elementHandle()
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     await expect(sectionOf(page).getByText('Reading what this would change…', { exact: true })).toBeVisible()
-    await expect(fieldOf(page)).toBeVisible()
-    await expect(fieldOf(page)).toHaveValue('Because.')
+    await expect(whyFieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toHaveValue('Because.')
     expect(await field!.evaluate((element) => element.isConnected)).toBe(true)
     await expect(overruleOf(page)).toHaveAttribute('aria-disabled', 'true')
     expect(world.posts).toBe(0)
@@ -953,7 +940,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await expect(page.getByRole('button', { name: 'Withdraw it' })).toHaveCount(0)
     await expect(page.getByText('With the judge\'s flag counted again:')).toHaveCount(0)
     // The play is read as not overruled now: its form is offered, and no second withdrawal can be sent.
-    await expect(fieldOf(page)).toBeVisible()
+    await expect(whyFieldOf(page)).toBeVisible()
     await expect(withdrawOf(page)).toHaveCount(0)
     expect(world.deletes).toBe(1)
     // It was not pressed in the overrule's form: it stays where the section was, above the section, and keeps the focus.
@@ -1002,7 +989,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       await route.fallback()
     })
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     const said = page.getByRole('alert').filter({ hasText: 'That result is already overruled.' })
@@ -1038,7 +1025,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       return { status: 403, message: 'Forbidden.' }
     })
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
 
     // By its words and not by its role: the page reads the play again, which moves the sentence, and a sentence that moved is no alert.
@@ -1104,13 +1091,13 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     })
     await page.goto('/plexus/evaluations/1')
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
-    await expect(panelOf(page).getByText('Overruled.', { exact: true })).toBeFocused()
+    await expect(playPanelOf(page).getByText('Overruled.', { exact: true })).toBeFocused()
     await Promise.all(failed)
     // The failed read answered, the page still holds what the press said, and the play's head as it was read.
-    await expect(panelOf(page).getByText('Overruled.', { exact: true })).toBeFocused()
-    await expect(panelOf(page).getByRole('heading', { name: /, play \d+$/ })).toBeVisible()
+    await expect(playPanelOf(page).getByText('Overruled.', { exact: true })).toBeFocused()
+    await expect(playPanelOf(page).getByRole('heading', { name: /, play \d+$/ })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Overrule the judge' })).toHaveCount(0)
     await expect(withdrawOf(page)).toHaveCount(0)
   })
@@ -1118,7 +1105,6 @@ test.describe('who may not overrule, and a press refused or not read again', () 
   // A press left behind: the play is chosen away from while the overrule is on its way. Its component is out of the page
   // when the answer comes, and the page, not the panel, says what it came to.
   const SUCCESS = { result: {}, evaluation: { id: 1, status: 'passed', overruled: 1 }, changed: true, notes: [] }
-  const statusOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()
 
   /**
    * Presses "Overrule this play" on the open play with its answer held (the `POST`, or with `held` 'read' the read the
@@ -1157,10 +1143,10 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       }
     })
 
-    const heading = panelOf(page).getByRole('heading', { name: /, play \d+$/ })
+    const heading = playPanelOf(page).getByRole('heading', { name: /, play \d+$/ })
     const name = ((await heading.textContent()) ?? '').replace(/\s+/g, ' ').trim()
-    await fieldOf(page).fill('Because.')
-    await expect(fieldOf(page)).toBeVisible()
+    await whyFieldOf(page).fill('Because.')
+    await expect(whyFieldOf(page)).toBeVisible()
 
     if (held === 'read') {
       const gets = world.gets ?? 0
@@ -1177,8 +1163,8 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await page.getByRole('region', { name: 'Cases with a miss' }).getByRole('link').and(page.locator(':not([aria-current])')).first().click()
     await expect(heading).not.toHaveText(name)
     await expect(heading).toBeFocused()
-    await fieldOf(page).fill('Typed for the other play.')
-    await expect(fieldOf(page)).toBeFocused()
+    await whyFieldOf(page).fill('Typed for the other play.')
+    await expect(whyFieldOf(page)).toBeFocused()
     const before = { ...reads }
 
     return {
@@ -1199,14 +1185,14 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     const press = await pressedAndLeft(page, world, () => ({ status: 200, message: '', body: SUCCESS }))
 
     press.release()
-    await expect(statusOf(page)).toHaveText(`${press.name}: Overruled.`)
+    await expect(srStatusOf(page)).toHaveText(`${press.name}: Overruled.`)
     await expect(page.getByText('1 play overruled', { exact: false })).toBeVisible()
     // The play now open is not read again, keeps what was typed in its form and the focus it had.
     expect(press.reads.play).toBe(press.before.play)
     expect(press.reads.evaluation).toBeGreaterThan(press.before.evaluation)
-    await expect(fieldOf(page)).toHaveValue('Typed for the other play.')
-    await expect(fieldOf(page)).toBeFocused()
-    await expect(panelOf(page).getByText('Overruled.', { exact: true })).toHaveCount(0)
+    await expect(whyFieldOf(page)).toHaveValue('Typed for the other play.')
+    await expect(whyFieldOf(page)).toBeFocused()
+    await expect(playPanelOf(page).getByText('Overruled.', { exact: true })).toHaveCount(0)
     expect(world.posts).toBe(1)
   })
 
@@ -1216,12 +1202,12 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     const press = await pressedAndLeft(page, world, () => ({ status: 409, message: 'The evaluation is still running; wait until it has finished.' }))
 
     press.release()
-    await expect(statusOf(page)).toHaveText(`${press.name}: The evaluation is still running; wait until it has finished.`)
+    await expect(srStatusOf(page)).toHaveText(`${press.name}: The evaluation is still running; wait until it has finished.`)
     expect(press.reads.play).toBe(press.before.play)
     await expect.poll(() => press.reads.evaluation).toBeGreaterThan(press.before.evaluation)
-    await expect(fieldOf(page)).toHaveValue('Typed for the other play.')
-    await expect(fieldOf(page)).toBeFocused()
-    await expect(panelOf(page).getByRole('alert')).toHaveCount(0)
+    await expect(whyFieldOf(page)).toHaveValue('Typed for the other play.')
+    await expect(whyFieldOf(page)).toBeFocused()
+    await expect(playPanelOf(page).getByRole('alert')).toHaveCount(0)
     expect(world.posts).toBe(1)
   })
 
@@ -1238,11 +1224,11 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
       change(world)
       press.release()
-      await expect(statusOf(page)).toHaveText(`${press.name}: ${says}`)
+      await expect(srStatusOf(page)).toHaveText(`${press.name}: ${says}`)
       await expect.poll(() => press.reads.evaluation).toBeGreaterThan(press.before.evaluation)
       expect(press.reads.play).toBe(press.before.play)
-      await expect(fieldOf(page)).toHaveValue('Typed for the other play.')
-      await expect(fieldOf(page)).toBeFocused()
+      await expect(whyFieldOf(page)).toHaveValue('Typed for the other play.')
+      await expect(whyFieldOf(page)).toBeFocused()
       expect(world.posts).toBe(0)
     })
   }
@@ -1261,7 +1247,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
       // The first play opened, then another chosen (a step in the history), its withdrawal asked and sent.
       await page.getByRole('region', { name: 'Cases with a miss' }).getByRole('link').and(page.locator(':not([aria-current])')).first().click()
-      const heading = panelOf(page).getByRole('heading', { name: /, play \d+$/ })
+      const heading = playPanelOf(page).getByRole('heading', { name: /, play \d+$/ })
       await expect(withdrawOf(page)).toBeVisible()
       const name = ((await heading.textContent()) ?? '').replace(/\s+/g, ' ').trim()
       await withdrawOf(page).click()
@@ -1272,7 +1258,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       await expect(heading).not.toHaveText(name)
       await expect(page.getByRole('dialog')).toHaveCount(0)
       release()
-      await expect(statusOf(page)).toHaveText(`${name}: ${says}`)
+      await expect(srStatusOf(page)).toHaveText(`${name}: ${says}`)
       expect(world.deletes).toBe(1)
     })
   }
@@ -1315,7 +1301,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       }
     })
 
-    await fieldOf(page).fill('Because.')
+    await whyFieldOf(page).fill('Because.')
     await overruleOf(page).click()
     await expect.poll(() => world.posts).toBe(1)
 
@@ -1325,9 +1311,9 @@ test.describe('who may not overrule, and a press refused or not read again', () 
       window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
     }, '/plexus/evaluations/3')
     await expect(page.getByRole('heading', { name: 'Evaluation 3', level: 1, exact: true })).toBeVisible()
-    await fieldOf(page).fill('Because, here.')
+    await whyFieldOf(page).fill('Because, here.')
     await overruleOf(page).click()
-    await expect(statusOf(page)).toHaveText('Overruled.')
+    await expect(srStatusOf(page)).toHaveText('Overruled.')
 
     const readsBefore = reads.length
     // The held press's answer is waited for, not a round trip that may come first: the page has been given it when this is back.
@@ -1339,7 +1325,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await page.evaluate(async () => {
       await fetch('/plexus/api/flows')
     })
-    await expect(statusOf(page)).toHaveText('Overruled.')
+    await expect(srStatusOf(page)).toHaveText('Overruled.')
     expect(reads.length).toBe(readsBefore)
   })
 
@@ -1356,7 +1342,7 @@ test.describe('who may not overrule, and a press refused or not read again', () 
     await page.locator(`a[href="${press.ownHref}"]`).first().click()
     await expect(overruleOf(page)).toBeVisible()
     press.release()
-    await expect(statusOf(page)).toHaveText(`${press.name}: Overruled.`)
+    await expect(srStatusOf(page)).toHaveText(`${press.name}: Overruled.`)
     await expect(withdrawOf(page)).toBeVisible()
     await expect(overruleOf(page)).toHaveCount(0)
   })

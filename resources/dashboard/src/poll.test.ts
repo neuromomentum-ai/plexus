@@ -1,11 +1,7 @@
 import { effectScope, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePoll, useTicker } from './poll'
-
-function setVisible(state: 'visible' | 'hidden'): void {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
-  document.dispatchEvent(new Event('visibilitychange'))
-}
+import { setVisible } from './testing'
 
 beforeEach(() => {
   vi.useFakeTimers()

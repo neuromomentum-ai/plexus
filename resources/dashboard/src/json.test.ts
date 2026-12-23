@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cut, prettyJson } from './json'
+import { cut, lineJson, prettyJson } from './json'
 
 describe('cut', () => {
   it('leaves a value whose strings are short as it is, and says nothing was cut', () => {
@@ -48,4 +48,10 @@ describe('cut', () => {
 it('writes a value as JSON indented by two, and undefined as null', () => {
   expect(prettyJson({ a: [1] })).toBe('{\n  "a": [\n    1\n  ]\n}')
   expect(prettyJson(undefined)).toBe('null')
+})
+
+// Fails without: lineJson writing nothing for a value JSON cannot hold (undefined), or breaking the line.
+it('writes a value as JSON on one line, and undefined as null', () => {
+  expect(lineJson({ a: [1] })).toBe('{"a":[1]}')
+  expect(lineJson(undefined)).toBe('null')
 })

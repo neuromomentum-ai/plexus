@@ -1,5 +1,6 @@
 import type { DocumentsAgainst } from '../types'
-import { isSessionEnded, messageOf } from '../api'
+import { oneShot } from '../plain'
+import { endedWords, isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dashboard says of a version's documents against what their source gives now, and of the press that drafts
@@ -132,7 +133,7 @@ export function draftedWords(number: number, from: number, sources: number, libr
 /** What a refused press says where it was pressed: an ended session in the page's own words, else the server's sentence. */
 export function draftRefusal(status: number, body: unknown): string {
   if (isSessionEnded(status)) {
-    return 'Your session has ended: reload the page to draft with the current documents.'
+    return endedWords('draft with the current documents')
   }
 
   if (status === 403) {
@@ -148,16 +149,15 @@ export function draftRefusal(status: number, body: unknown): string {
  * The press of the version a page shows or lists is said by the page it leads to, which may be the same component with
  * other parameters: carried here once, as a save's announcement is, and taken by the first page to ask.
  */
-let drafted: { slug: string; number: number; from: number; sources: number; library: boolean } | null = null
+const announcement = oneShot<{ slug: string; number: number; from: number; sources: number; library: boolean }>()
 
 export function announceDrafted(slug: string, number: number, from: number, sources: number, library = false): void {
-  drafted = { slug, number, from, sources, library }
+  announcement.announce({ slug, number, from, sources, library })
 }
 
 /** The words of the press that made this page's version, when one was announced for this flow and number; null otherwise. Asking ends the announcement. */
 export function takeDrafted(slug: string, number: string): string | null {
-  const found = drafted
-  drafted = null
+  const found = announcement.take((held) => held.slug === slug && String(held.number) === number)
 
-  return found !== null && found.slug === slug && String(found.number) === number ? draftedWords(found.number, found.from, found.sources, found.library) : null
+  return found === null ? null : draftedWords(found.number, found.from, found.sources, found.library)
 }

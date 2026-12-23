@@ -1,32 +1,34 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import {
+  barOf,
+  cardOf,
+  checkAnswered,
+  drawnAndKnown,
+  graphOf,
+  handleOfPort,
+  leadsTo,
+  middleOf,
+  noteOf,
+  saidOf,
+  toListButton,
+  undoOf,
+  undoSays,
+  wordsOf,
+} from './canvas'
+import { layoutsOf, PATH } from './editable'
+import { panelOf, scan, still } from './page'
 
 // Connecting a port, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php): `start` (a
 // chat trigger) leads to `answer`, which leads to `route`, whose `declined` port leads to `declined` and whose `else` port
 // to `answered`.
 //
 // Nothing here stores anything: no version is saved, and every `PUT …/layout` is fulfilled with a made answer and its
-// body kept (`layoutsOf`, copied from canvas-several.spec.ts), opened first in every test.
-const PATH = '/plexus/flows/editable/versions/1'
-
+// body kept (`layoutsOf` of editable.ts), which a test sets up before it opens the page.
 test.use({ viewport: { width: 1280, height: 900 } })
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
-
-const graphOf = (page: Page) => page.getByRole('region', { name: 'The graph' })
-const saidOf = (page: Page) => graphOf(page).getByRole('status', { name: 'Edits', exact: true })
-const stateOf = (page: Page) => graphOf(page).getByRole('status', { name: "The graph's state", exact: true })
-const panelOf = (page: Page) => page.getByRole('complementary')
-const cards = (page: Page) => page.locator('.vue-flow__node[role="option"]')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
-const leadsTo = (page: Page, port: string) => panelOf(page).getByLabel(`${port} leads to`, { exact: true })
-const barOf = (page: Page) => page.getByRole('toolbar', { name: 'Edit the drawing' })
-const undoOf = (page: Page) => barOf(page).getByRole('button', { name: 'Undo', exact: true })
-
-/** The list of node types while it holds no type: one who may edit has it so until the registry has come. */
-const typesUnread = (page: Page) => page.locator('section[aria-label="Node types"]:not(:has(button))')
 
 /**
  * The page opened, and it knows who reads it. Until the registry has come, one who may edit is read as one who may only
@@ -34,13 +36,11 @@ const typesUnread = (page: Page) => page.locator('section[aria-label="Node types
  */
 async function opened(page: Page): Promise<void> {
   await page.goto(PATH)
-  await expect(cards(page).first().or(page.getByRole('button', { name: /^start /, exact: false }))).toBeVisible()
-  await expect(saidOf(page)).toBeVisible()
-  await expect(typesUnread(page)).toHaveCount(0)
+  await drawnAndKnown(page)
 }
 
 /** A node chosen by its card, the view fitted first when the drawing does not show the card whole. */
-async function choose(page: Page, id: string): Promise<void> {
+async function chooseFittingIfCut(page: Page, id: string): Promise<void> {
   const card = cardOf(page, id)
   const drawing = (await page.locator('.vue-flow').boundingBox())!
   const at = (await card.boundingBox())!
@@ -53,58 +53,10 @@ async function choose(page: Page, id: string): Promise<void> {
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
 }
 
-/**
- * The check has answered the last edit, or none was made: its line says something, and not "Checking…". An edit and
- * "Checking…" are one step, so once the page has said the edit, this waits for the answer, which can move the drawing.
- */
-async function checkAnswered(page: Page): Promise<void> {
-  await expect(stateOf(page)).toHaveText(/\S/)
-  await expect(stateOf(page)).not.toHaveText(/Checking/)
-}
-
-type Positions = Record<string, { x: number; y: number }>
-
-/** Every layout the page asks to save, answered at once by a made `200`, and what was sent. */
-async function layoutsOf(page: Page): Promise<Positions[]> {
-  const sent: Positions[] = []
-
-  await page.route('**/plexus/api/versions/*/layout', async (route) => {
-    if (route.request().method() !== 'PUT') {
-      await route.continue()
-
-      return
-    }
-
-    const { positions } = route.request().postDataJSON() as { positions: Positions }
-    sent.push(positions)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ positions }) })
-  })
-
-  return sent
-}
-
-/** What an axe scan finds against WCAG 2.1 A and AA; as the suite's other scans do. */
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** The edit recorded, as Undo's tooltip says it. The check's answer is waited for first: a line of problems moves the bar. */
-async function undoSays(page: Page, words: string): Promise<void> {
-  await checkAnswered(page)
-  await undoOf(page).hover()
-  await expect(barOf(page).getByRole('tooltip')).toContainText(words)
-  await page.mouse.move(0, 0)
-}
-
 test('a port set to another node says where it now leads and where it led, and Undo gives it back', async ({ page }) => {
   await layoutsOf(page)
   await opened(page)
-  await choose(page, 'route')
+  await chooseFittingIfCut(page, 'route')
 
   await leadsTo(page, 'else').selectOption({ label: 'declined' })
 
@@ -133,7 +85,7 @@ test('a stored connection to a trigger is drawn, listed and chosen, until anothe
   })
   await opened(page)
   await expect(page.locator('.vue-flow__edge')).toHaveCount(4)
-  await choose(page, 'route')
+  await chooseFittingIfCut(page, 'route')
 
   await expect(leadsTo(page, 'else')).toHaveValue('start')
   expect(await optionsOf(page, 'else')).toEqual(['nowhere', 'start', 'answer', 'route', 'declined', 'answered'])
@@ -162,7 +114,7 @@ const CHOOSING = 'Choosing here connects a port without dragging.'
 test('the panel says under the choices that choosing connects a port without dragging, once, and each port\'s choice is described by that sentence', async ({ page }) => {
   await layoutsOf(page)
   await opened(page)
-  await choose(page, 'route')
+  await chooseFittingIfCut(page, 'route')
 
   // Fails without: `:described-by` on PortChoice in NodePanel.vue (watched failing before it was written: a screen reader
   // tabbing from choice to choice never hears the sentence).
@@ -182,7 +134,7 @@ test('the panel says under the choices that choosing connects a port without dra
     expect((await hint.boundingBox())!.y).toBeGreaterThan(last.y + last.height - 1)
     await scan(page)
 
-    await choose(page, 'declined')
+    await chooseFittingIfCut(page, 'declined')
     await expect(panelOf(page).getByText(CHOOSING, { exact: true })).toHaveCount(0)
   })
 })
@@ -197,7 +149,7 @@ for (const [who, headers] of [
     // A pin: such a reader has no choices, so the panel has no sentence about them (the hint shares the choices' condition).
     test('the panel has no choices and no sentence about them', async ({ page }) => {
       await opened(page)
-      await choose(page, 'route')
+      await chooseFittingIfCut(page, 'route')
 
       await expect(panelOf(page).getByLabel('else leads to', { exact: true })).toHaveCount(0)
       await expect(panelOf(page).getByText(CHOOSING, { exact: true })).toHaveCount(0)
@@ -210,7 +162,7 @@ for (const [who, headers] of [
 test('a port set to nowhere says what it said before: the node is chosen', async ({ page }) => {
   await layoutsOf(page)
   await opened(page)
-  await choose(page, 'route')
+  await chooseFittingIfCut(page, 'route')
 
   await leadsTo(page, 'else').selectOption({ label: 'nowhere' })
 
@@ -222,37 +174,10 @@ test('a port set to nowhere says what it said before: the node is chosen', async
 const HINT = 'Drop on an input port to connect. Escape stops.'
 const NONE = 'Nothing was connected.'
 
-/** A port's handle, by its row: `route`'s `declined` is p0 and its `else` p1. */
-const handleOfPort = (page: Page, id: string, row = 'p0') => cardOf(page, id).locator(`.vue-flow__handle.source[data-handleid="${row}"]`)
 const connectionLine = (page: Page) => page.locator('.vue-flow__connection-path')
 const chosenCards = (page: Page) => page.locator('[role="option"][aria-selected="true"]')
-const listButton = (page: Page) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Show as a list' })
 /** What the list of nodes says of a port: the port, "leads to", and where. */
 const listSays = (page: Page, port: string, to: string) => graphOf(page).getByText(new RegExp(`${port}\\s+leads to\\s+${to}$`))
-
-/** The middle of an element's box. */
-async function middleOf(target: Locator): Promise<{ x: number; y: number }> {
-  const box = (await target.boundingBox())!
-
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-}
-
-/** An element whose box has stopped moving: two readings, a moment apart, that agree (as canvas-several.spec.ts has it). */
-async function still(element: Locator): Promise<void> {
-  let before = ''
-  await expect
-    .poll(
-      async () => {
-        const box = JSON.stringify(await element.boundingBox())
-        const same = box === before
-        before = box
-
-        return same
-      },
-      { intervals: [250] },
-    )
-    .toBe(true)
-}
 
 /** Every card shown whole, the view fitted and at rest, so that a drag's boxes are measured where they stay. */
 async function shownWhole(page: Page): Promise<void> {
@@ -279,7 +204,7 @@ async function letGo(page: Page): Promise<void> {
 }
 
 /** A point of the drawing's bare ground with nothing but the ground for 60 px around it, so that no handle is near. */
-async function bareGround(page: Page): Promise<{ x: number; y: number }> {
+async function bareGroundBetweenCards(page: Page): Promise<{ x: number; y: number }> {
   const ground = (await page.locator('.vue-flow__pane').boundingBox())!
   const points: { x: number; y: number }[] = []
 
@@ -319,7 +244,7 @@ test('@drag a port dragged onto another card says the hint while held, then wher
   await expect(saidOf(page)).toHaveText('else now leads to declined, not answered.')
   await scan(page)
   await undoSays(page, 'Undo: connect else to declined')
-  await listButton(page).click()
+  await toListButton(page).click()
   await expect(listSays(page, 'else', 'declined')).toBeVisible()
 })
 
@@ -344,7 +269,7 @@ test('@drag a port let go on a trigger connects nothing and says so', async ({ p
   await checkAnswered(page)
   await expect(undoOf(page)).toHaveAttribute('aria-disabled', 'true')
   await scan(page)
-  await listButton(page).click()
+  await toListButton(page).click()
   await expect(listSays(page, 'else', 'answered')).toBeVisible()
   await expect(listSays(page, 'else', 'start')).toHaveCount(0)
 })
@@ -377,7 +302,7 @@ test('@drag a port let go on bare ground connects nothing and says so', async ({
   await layoutsOf(page)
   await opened(page)
   await shownWhole(page)
-  const bare = await bareGround(page)
+  const bare = await bareGroundBetweenCards(page)
 
   await press(page, handleOfPort(page, 'route', 'p1'))
   await moveTo(page, bare)
@@ -396,7 +321,7 @@ test('@drag after a port\'s drag a click that no press came before chooses its c
   await layoutsOf(page)
   await opened(page)
   await shownWhole(page)
-  const bare = await bareGround(page)
+  const bare = await bareGroundBetweenCards(page)
 
   // A click with no press chooses, as a card's click does: assistive technology may send one.
   await cardOf(page, 'declined').dispatchEvent('click')
@@ -435,10 +360,6 @@ test('@drag a press on a port\'s handle let go in place says that nothing was co
   await scan(page)
 })
 
-/** The words at the line's end while a port is held over a card that takes it: drawn for the eye alone. */
-const wordsOf = (page: Page) => page.locator('.plexus-connect-words')
-/** A card's note, while a port is held over a card that cannot take it, and the mark of a card refused: for the eye alone. */
-const noteOf = (page: Page) => page.locator('.plexus-connect-note')
 const refusedOf = (page: Page, id: string) => cardOf(page, id).locator('.plexus-refused')
 
 /**
@@ -546,7 +467,7 @@ test('@drag a port held over a card and then over bare ground says nothing at th
   await layoutsOf(page)
   await opened(page)
   await shownWhole(page)
-  const bare = await bareGround(page)
+  const bare = await bareGroundBetweenCards(page)
 
   await press(page, handleOfPort(page, 'route', 'p1'))
   await moveTo(page, await middleOf(cardOf(page, 'declined')))
@@ -829,7 +750,7 @@ test('@drag over the port\'s own card the dragged line is not drawn, and off it 
   await layoutsOf(page)
   await opened(page)
   await shownWhole(page)
-  const bare = await bareGround(page)
+  const bare = await bareGroundBetweenCards(page)
 
   await press(page, handleOfPort(page, 'route', 'p1'))
   const own = await middleOf(cardOf(page, 'route'))
@@ -936,7 +857,7 @@ test('@drag Escape while a port is held over a card ends the drag, and the relea
 test('@drag a port pressed while the focus is in a field of the panel takes the focus to the drawing, where Escape ends the drag; the field keeps its text', async ({ page }) => {
   await layoutsOf(page)
   await opened(page)
-  await choose(page, 'route')
+  await chooseFittingIfCut(page, 'route')
   await shownWhole(page)
   const field = panelOf(page).getByLabel('Id', { exact: true })
   await field.focus()

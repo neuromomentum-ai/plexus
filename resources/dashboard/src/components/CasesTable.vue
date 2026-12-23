@@ -3,7 +3,7 @@ import { CASES, hasCasePage } from '../cases/page'
 import { caseChecks, caseCounts, casePhone, caseSaid } from '../cases/words'
 import { keepsFocus } from '../rows'
 import type { CaseData } from '../types'
-import { looseCellClass, monoNameClass } from '../style'
+import { looseCellClass, monoNameClass, wrapClass } from '../style'
 
 /**
  * A set's cases: a table of id, group, what is said, checks and examples, and under 640 px a list. `labelledby` names
@@ -40,7 +40,7 @@ defineProps<{ cases: CaseData[]; labelledby: string; slug?: string }>()
       </tbody>
     </table>
     <ul :aria-labelledby="labelledby" role="list" class="m-0 flex list-none flex-col p-0 sm:hidden">
-      <li v-for="(one, at) in cases" :key="at" class="flex min-w-0 flex-col py-3 [overflow-wrap:anywhere] not-first:border-t not-first:border-line">
+      <li v-for="(one, at) in cases" :key="at" class="flex flex-col py-3 not-first:border-t not-first:border-line" :class="wrapClass">
         <RouterLink v-if="slug !== undefined && hasCasePage(one.id)" :to="{ name: 'case', params: { slug, id: one.id } }" :class="[monoNameClass, 'self-start text-ink']">{{ one.id }}</RouterLink>
         <span v-else :class="monoNameClass">{{ one.id }}</span>
         <span class="text-muted">{{ casePhone(one) }}</span>

@@ -1,18 +1,19 @@
 <script setup lang="ts">
+import { ariaDescribedBy } from './fields/ids'
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { fieldWas, otherSettings, withoutAt, withSetting, type Graph } from '../graph/edit'
-import { count } from '../format'
+import { count, pathWords } from '../format'
 import { fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, type OptionContext } from '../registry'
 import { basePageOf } from '../knowledge/library'
 import { knowledgeOptionLines, READ_THE_BASE } from '../knowledge/words'
 import { READ_THE_SKILL, skillOptionLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
 import { givenLines, GIVEN, keptFields, type KeptRead } from '../startFields'
-import type { Field, GraphNode, HeldBase, HeldSkill, ModelDetail, Registry } from '../types'
+import type { Field, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
 import ChoiceField from './fields/ChoiceField.vue'
 import ModelSettings from './fields/ModelSettings.vue'
 import AddModelHere from './AddModelHere.vue'
-import { followsModel, providerFor } from './fields/model'
+import { useAddedModels } from './fields/addedModels'
 import ArgumentsField from './fields/ArgumentsField.vue'
 import CasesField from './fields/CasesField.vue'
 import ClassesField from './fields/ClassesField.vue'
@@ -34,6 +35,7 @@ import SchemaField from './fields/SchemaField.vue'
 import TextField from './fields/TextField.vue'
 import ValueText from './fields/ValueText.vue'
 import ToggleField from './fields/ToggleField.vue'
+import TriangleMark from './TriangleMark.vue'
 import TakenFields from './TakenFields.vue'
 import GuardOptions from './GuardOptions.vue'
 import AlsoStored from './fields/AlsoStored.vue'
@@ -66,6 +68,8 @@ import {
   withOthers,
 } from './fields/values'
 import { has, isObject } from '../plain'
+import WarnLine from './WarnLine.vue'
+import { wrapClass } from '../style'
 
 /**
  * A node's settings as a form: the node's problems, one field for each of its type's settings (a guard's options under
@@ -110,20 +114,9 @@ const emit = defineEmits<{
 
 const ids = useId()
 
-/** Models added beside the model's choice, held as models of Settings until the registry read again holds them. */
-const added = ref<ModelDetail[]>([])
-const withAdded = computed<Registry | null>(() => {
-  const registry = props.registry
-  const held = added.value.filter((one) => !(registry?.models ?? []).includes(one.model))
-
-  if (registry === null || held.length === 0) {
-    return registry
-  }
-
-  const details = (registry.model_details ?? []).filter((detail) => !held.some((one) => one.model === detail.model))
-
-  return { ...registry, models: [...registry.models, ...held.map((one) => one.model)], model_details: [...details, ...held] }
-})
+/** Whether the form set the provider by following a model; a provider chosen by hand ends it. */
+const following = props.following ?? { followed: false }
+const { heldModels, withAdded, hold, withProvider, modelTakesTemperature } = useAddedModels(() => props.registry, following)
 
 const context = computed<OptionContext>(() => ({ registry: withAdded.value, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph, config: props.node.config }))
 const rows = computed(() => fieldRows(props.form))
@@ -179,7 +172,7 @@ function slot(field: Field, index: number): { id: string; help: string | null; c
     help: helped ? `${id}-help` : null,
     changed: line === null ? null : `${id}-changed`,
     line,
-    described: [helped ? `${id}-help` : '', line === null ? '' : `${id}-changed`].filter((part) => part !== '').join(' '),
+    described: ariaDescribedBy(helped ? `${id}-help` : '', line === null ? '' : `${id}-changed`) ?? '',
     none,
   }
 }
@@ -244,23 +237,16 @@ const MODEL_KEYS = ['model', 'provider', 'max_tokens', 'timeout']
 const MODEL_SETTINGS_KEY = '\u0000model'
 const blockAfter = computed(() => rows.value.reduce((last, row, at) => (row.some((field) => MODEL_KEYS.includes(field.key)) ? at : last), -1))
 
-/** Whether the form set the provider by following a model; a provider chosen by hand ends it. */
-const following = props.following ?? { followed: false }
-
 /** The model chosen, with the provider that follows it (`providerFor`), in one change. */
 function setModel(field: Field, value: unknown): void {
   const next = withField(config.value, field, value, emptiedTo(field))
-  const details = withAdded.value?.model_details ?? []
-  const held = { provider: config.value.provider, was: typeof config.value.model === 'string' ? config.value.model : null, followed: following.followed }
-  const provider = providerFor(value, details, withAdded.value?.providers ?? [], held)
 
-  following.followed = followsModel(details, held)
-  send(provider === 'keep' ? next : withSetting(next, 'provider', provider))
+  send(withProvider(config.value, next, value))
 }
 
 /** A model added beside the choice is chosen, held with the provider it was added under until the registry holds it. */
 function modelAdded(field: Field, model: string, provider: string): void {
-  added.value = [...added.value.filter((one) => one.model !== model), { model, provider, temperature: null, by_sdk: false, off: false }]
+  hold(model, provider)
   setModel(field, model)
   emit('modelAdded', model)
 }
@@ -273,7 +259,7 @@ const guardAfter = computed(() => (guard.value === null ? -1 : rows.value.length
 const GUARD_OPTIONS_KEY = '\u0000guard'
 
 /** A model added beside the choice that the registry does not list yet: what it takes of a temperature is not known. */
-const heldModel = computed(() => added.value.some((one) => one.model === config.value.model && !(props.registry?.models ?? []).includes(one.model)))
+const heldModel = computed(() => heldModels.value.some((one) => one.model === config.value.model))
 /** What the node stores that no field draws, on a type of the package; null on an application's, which keeps its JSON field. */
 const also = computed(() => {
   const listed = alsoStored(config.value, props.form, withAdded.value, props.node.type)
@@ -292,7 +278,7 @@ const alsoGroups = computed(() =>
 const blockSaysTemperature = computed(() => {
   const model = config.value.model
 
-  return readsTemperature.value && typeof model === 'string' && (withAdded.value?.model_details?.find((one) => one.model === model)?.temperature ?? null) !== null
+  return readsTemperature.value && typeof model === 'string' && modelTakesTemperature(model)
 })
 
 /**
@@ -309,7 +295,7 @@ const alsoRemoved = computed(() => {
     ? []
     : [...(blockSaysTemperature.value ? [] : was.temperature), ...was.node, ...was.options]
         .filter((entry) => valueAt(config.value, entry.path) === undefined)
-        .map((entry) => changedLine(entry.path.join(' › '), props.versionNumber, { set: true, value: entry.value }, undefined, true))
+        .map((entry) => changedLine(pathWords(entry.path), props.versionNumber, { set: true, value: entry.value }, undefined, true))
         .filter((line): line is string => line !== null)
 })
 
@@ -470,14 +456,11 @@ const note = 'm-0 text-[13px] leading-[18px]'
   <div class="@container flex min-w-0 flex-col gap-4">
     <section v-if="problems.length > 0" :aria-labelledby="`${ids}-problems`" class="flex flex-col gap-1.5 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5">
       <h3 :id="`${ids}-problems`" class="m-0 flex items-center gap-1.5 text-[13px] font-semibold leading-[18px] text-fail-ink">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="flex-none fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
-          <path d="M7 1.5l6 10.5H1z" />
-          <path d="M7 5.5v3M7 10.2v.1" />
-        </svg>
+        <TriangleMark :size="14" :drawing="14" split class="flex-none fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" />
         {{ count(problems.length, 'problem') }}
       </h3>
       <ul role="list" class="m-0 flex list-none flex-col gap-1 p-0 text-[13px] leading-[18px] text-fail-ink">
-        <li v-for="(problem, i) in problems" :key="i" class="min-w-0 [overflow-wrap:anywhere]">{{ problem }}</li>
+        <li v-for="(problem, i) in problems" :key="i" :class="wrapClass">{{ problem }}</li>
       </ul>
     </section>
 
@@ -524,7 +507,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
           />
           <div v-else-if="field.kind === 'choice' && field.options === 'classes' && onlyClass(field) !== null" class="flex min-w-0 flex-col gap-1">
             <span :class="labelClass">{{ field.label }}</span>
-            <p :id="slots.get(field)!.id" :class="[note, 'min-w-0 text-ink [overflow-wrap:anywhere]']"><code class="font-mono text-[13px]">{{ onlyClass(field) }}</code>, its only class.</p>
+            <p :id="slots.get(field)!.id" :class="[wrapClass, note, 'text-ink']"><code class="font-mono text-[13px]">{{ onlyClass(field) }}</code>, its only class.</p>
           </div>
           <ChoiceField v-else-if="field === modelField" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" :context="context" @update="setModel(field, $event)" />
           <ChoiceField
@@ -741,14 +724,11 @@ const note = 'm-0 text-[13px] leading-[18px]'
           />
           <AddModelHere v-if="field === modelField" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
           <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label, as the boards draw it; the arguments and a text with values, their own. -->
-          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[note, 'min-w-0 [overflow-wrap:anywhere] text-muted']">
+          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[wrapClass, note, 'text-muted']">
             <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code class="font-mono text-[12px] text-ink">{{ slots.get(field)!.none!.code }}</code>.</template>
             <template v-else>{{ field.help }}</template>
           </p>
-          <p v-if="slots.get(field)!.line !== null" :id="slots.get(field)!.changed!" :class="[note, 'flex items-start gap-1.5 text-warn-ink']">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ slots.get(field)!.line }}</span>
-          </p>
+          <WarnLine v-if="slots.get(field)!.line !== null" warn :id="slots.get(field)!.changed!">{{ slots.get(field)!.line }}</WarnLine>
         </div>
       </div>
       <ModelSettings
@@ -787,10 +767,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
     <template v-else-if="also !== null">
       <div v-if="also.temperature.length + also.node.length + also.options.length + alsoRemoved.length > 0" ref="alsoBox" class="flex min-w-0 flex-col gap-1">
         <AlsoStored :id="`${ids}-also`" :label="ALSO_STORED.label" :help="null" :entries="also.temperature" :more="alsoGroups" @remove="removeStored" />
-        <p v-for="line in alsoRemoved" :key="line" tabindex="-1" :class="[note, 'flex items-start gap-1.5 text-warn-ink']">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-        </p>
+        <WarnLine v-for="line in alsoRemoved" :key="line" tabindex="-1" warn>{{ line }}</WarnLine>
       </div>
     </template>
     <div v-else class="flex min-w-0 flex-col gap-1">
@@ -807,10 +784,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
         @update="setOthers"
         @invalid="flag(OTHER_KEY, $event)"
       />
-      <p v-if="othersSlot.line !== null" :id="othersSlot.changed!" :class="[note, 'flex items-start gap-1.5 text-warn-ink']">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ othersSlot.line }}</span>
-      </p>
+      <WarnLine v-if="othersSlot.line !== null" warn :id="othersSlot.changed!">{{ othersSlot.line }}</WarnLine>
     </div>
   </div>
 </template>

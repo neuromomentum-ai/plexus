@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { ariaDescribedBy } from './ids'
+import { computed, ref, watch } from 'vue'
 import type { Field } from '../../types'
 import { useGrowing } from './grow'
 import Note from './Note.vue'
@@ -17,23 +18,19 @@ const emit = defineEmits<{ update: [value: unknown] }>()
 
 const area = ref<HTMLTextAreaElement | null>(null)
 const wide = ref<InstanceType<typeof WideEditor> | null>(null)
-// While the wide view is open the text is not measured: the field behind it is not seen, and a long text is costly to measure on each keystroke.
-const measured = ref(true)
-const { fit } = useGrowing(area)
+const { fit, refit, opened, closed } = useGrowing(area)
 
 // Another value than the one typed (another node's, or an undone edit) is a text of another height.
 watch(
   () => props.value,
   () => {
-    if (measured.value) {
-      void nextTick(fit)
-    }
+    refit()
   },
 )
 
 const note = computed(() => textNote(props.value))
 const noteId = `${props.id}-note`
-const described = computed(() => [props.describedBy, note.value === null ? '' : noteId].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.describedBy, note.value === null ? '' : noteId))
 
 /** What typing the text does, here or in the wide view: the field's value is the text, or nothing when it is emptied. */
 function edit(text: string): void {
@@ -43,11 +40,6 @@ function edit(text: string): void {
 function typed(event: Event): void {
   edit((event.target as HTMLTextAreaElement).value)
   fit()
-}
-
-function closed(): void {
-  measured.value = true
-  void nextTick(fit)
 }
 </script>
 
@@ -77,7 +69,7 @@ function closed(): void {
       :error="null"
       :text="areaText(value)"
       @input="edit"
-      @opened="measured = false"
+      @opened="opened"
       @closed="closed"
     />
   </div>

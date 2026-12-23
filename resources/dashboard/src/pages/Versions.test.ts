@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, ref, type App } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, nextTick, ref } from 'vue'
 import { ApiError } from '../api'
 import Versions from './Versions.vue'
 import { listenerOf } from '../listener/fixture'
 import type { FlowListener, FlowShown, ScheduleEntry } from '../types'
+import { mountsApps, AnchorStub } from '../testing'
+import { buttonNamed, pressing, storedOf, submitting } from './testing'
 
 const { get, post, put, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), remove: vi.fn() }))
 
@@ -11,26 +13,10 @@ vi.mock('../api', async (original) => ({ ...(await original<typeof import('../ap
 vi.mock('../leaving', () => ({ useLeaving: () => undefined }))
 vi.mock('vue-router', async (original) => ({ ...(await original<typeof import('vue-router')>()), useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ name: 'versions', query: {} }) }))
 
-// jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a
-// dialog that is open.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (this.hasAttribute('open')) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-}
-
 const entry = (name: string, change: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   name, cron: '0 7 * * *', words: 'Every day at 07:00', timezone: 'UTC', on: true, last: null, next: null, fault: null, input: {}, missed: null, ...change,
 })
-const stored = (name: string, change: Partial<ScheduleEntry> = {}) => {
-  const { cron, timezone, input, on } = entry(name, change)
-
-  return { name, cron, timezone, input, on }
-}
+const stored = storedOf(entry)
 /** The flow with these times, as its page reads it for one who may set them. */
 const shown = (stamp: string, schedules: ScheduleEntry[]): FlowShown => ({
   flow: { slug: 'daily-news', name: 'Daily news', active_version: null, latest_version: null },
@@ -50,7 +36,6 @@ const listening = (over: Partial<FlowListener> = {}): FlowShown => {
   return { ...flow, trigger: { ...flow.trigger, kind: 'trigger.record', listener: listenerOf(over) } }
 }
 
-let app: App | null = null
 let root: HTMLElement
 /** The flow of the address: the route gives the same page another one. */
 const slug = ref('daily-news')
@@ -67,7 +52,7 @@ beforeEach(async () => {
 
 /** Mounts the flow's page, whose first read of the flow gives `body`. */
 async function open(body: FlowShown, versions: unknown[] = [], mayActivate = false): Promise<void> {
-  app?.unmount()
+  unmount()
   slug.value = 'daily-news'
   let first = true
   get.mockReset().mockImplementation(async (path: string) => {
@@ -88,47 +73,22 @@ async function open(body: FlowShown, versions: unknown[] = [], mayActivate = fal
     return new Promise((answer, fail) => reads.push({ answer, fail }))
   })
 
-  root = document.createElement('main')
-  document.body.replaceChildren(root)
-  app = createApp({ render: () => h(Versions, { slug: slug.value }) })
-  app.component('RouterLink', defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }))
-  app.mount(root)
+  ;({ root } = mount({ render: () => h(Versions, { slug: slug.value }) }, { tag: 'main', attach: 'replace', before: (app) => app.component('RouterLink', AnchorStub) }))
   await settled()
 }
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 async function settled(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve))
   await nextTick()
 }
 
-function buttonOf(name: string): HTMLButtonElement {
-  const found = [...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent ?? '').trim() === name)
+const buttonOf = (name: string): HTMLButtonElement => buttonNamed(root, name)
 
-  if (found === undefined) {
-    throw new Error(`no button ${name}`)
-  }
+const press = pressing(buttonOf, settled)
 
-  return found
-}
-
-/** Presses a button as a person does, with the focus on it. */
-async function press(name: string): Promise<void> {
-  const button = buttonOf(name)
-  button.focus()
-  button.click()
-  await settled()
-}
-
-async function save(): Promise<void> {
-  root.querySelector('dialog[open] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  await settled()
-}
+const save = submitting(() => root.querySelector('dialog[open] form')!, settled)
 
 /** Answers every read of the flow that is on its way with the times as another person has them now. */
 async function came(body: FlowShown): Promise<void> {

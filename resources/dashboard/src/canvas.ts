@@ -1,18 +1,21 @@
 /** The canvas page's words and first choices, apart from the page so each is tested alone. */
+import { endedWords } from './api'
 import { MODEL_WORDS, settingsOf, temperatureSent, unnamed } from './components/fields/model'
 import { drawsModelBlock, EMPTY_LIST, effortOf, takesTemperature, valueAt, wordsOf } from './components/fields/values'
 import { overruledWords, STILL_ACTIVE } from './evaluation'
 import { EVALUATION_STATUS } from './evaluations/names'
-import { count, shortHash, stateWord } from './format'
+import { count, pathWords, shortHash, stateWord } from './format'
+import { lineJson } from './json'
 import type { CheckState } from './graph/check'
 import { BUILT_IN_TYPES } from './graph/builtIn'
-import { drawable, NOT_SET } from './graph/shape'
+import { drawable, NOT_SET, nodeIds } from './graph/shape'
+import { UNREACHED_HERE } from './graph/words'
 import type { ResourceState } from './resource'
 import { WAIT } from './runs/waits'
 import { heldSkillsLines } from './skills/words'
 import type { DocumentsAgainst, Field, GraphEdge, GraphNode, HeldSkill, Registry } from './types'
 import { documentsLines } from './versions/documents'
-import { compare, isObject } from './plain'
+import { compare, isObject, isStrings } from './plain'
 
 /** Below this width the page opens as the list, which reads better than a drawing on a phone. */
 export const NARROW = '(max-width: 767.98px)'
@@ -216,7 +219,7 @@ export function checkSentence(line: CheckLine, graph: { nodes: GraphNode[]; edge
     case 'checking':
       return 'Checking…'
     case 'ended':
-      return 'Your session has ended: reload the page to go on editing.'
+      return endedWords('go on editing')
     case 'refused':
       return 'You may not check a graph.'
     case 'failed':
@@ -237,9 +240,6 @@ export interface CheckProblem {
   text: string
 }
 
-/** The sentence for a node no connection leads to from the trigger, as the check holds it: in the page's words (graph/words.ts). */
-const UNREACHED = 'no connection reaches this node from the trigger'
-
 /** More nodes than this that are not reached are said in one line: cutting one connection leaves every node after it unreached. */
 const UNREACHED_APART = 3
 
@@ -248,13 +248,13 @@ const UNREACHED_APART = 3
  * more than three nodes are not reached from the trigger they are one line, the first, which leads to the node to mend.
  */
 export function checkProblems(graph: { nodes: readonly GraphNode[]; edges: readonly GraphEdge[] }, byNode: ReadonlyMap<string, string[]>, own: readonly string[]): CheckProblem[] {
-  const unreached = graph.nodes.filter((node) => (byNode.get(node.id) ?? []).includes(UNREACHED)).map((node) => node.id)
+  const unreached = graph.nodes.filter((node) => (byNode.get(node.id) ?? []).includes(UNREACHED_HERE)).map((node) => node.id)
   const together = unreached.length > UNREACHED_APART
   const about = graph.nodes.flatMap((node) =>
-    (byNode.get(node.id) ?? []).filter((text) => !(together && text === UNREACHED)).map((text) => ({ node: node.id, text: `${node.id}: ${text}` })),
+    (byNode.get(node.id) ?? []).filter((text) => !(together && text === UNREACHED_HERE)).map((text) => ({ node: node.id, text: `${node.id}: ${text}` })),
   )
 
-  return [...(together ? [unreachedLine(unreached, new Set(graph.nodes.map((node) => node.id)), graph.edges)] : []), ...about, ...own.map((text) => ({ node: null, text }))]
+  return [...(together ? [unreachedLine(unreached, nodeIds(graph.nodes), graph.edges)] : []), ...about, ...own.map((text) => ({ node: null, text }))]
 }
 
 /**
@@ -366,7 +366,7 @@ function itemOf(fields: readonly Field[], value: unknown): SettingItem {
 
 /** A setting a field of the form draws in lines or words: a list of texts, a group that is an object, rows that are a list. */
 function drawnRow(key: string, value: unknown, field: Field | undefined): SettingRow | null {
-  if (field?.kind === 'list' && Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+  if (field?.kind === 'list' && isStrings(value)) {
     return { key, as: 'lines', text: '', value, lines: value }
   }
 
@@ -401,7 +401,7 @@ function modelRow(config: Record<string, unknown>, fields: readonly Field[], mod
   const effort = effortOf(config, models?.model_efforts ?? [])
   const named = [...(effort === null ? [] : [{ label: 'Effort', path: effort.path }]), ...settingsOf(config.model, models).map((setting) => ({ label: setting.label, path: setting.path }))]
   const stored = named.filter((one) => valueAt(options, one.path) !== undefined).map((one) => wordOf(one.label, true, valueAt(options, one.path)))
-  const others = unnamed(options, named.map((one) => one.path)).map((entry) => wordOf(entry.path.join(' › '), false, entry.value))
+  const others = unnamed(options, named.map((one) => one.path)).map((entry) => wordOf(pathWords(entry.path), false, entry.value))
 
   return { key: 'options', as: 'words', text: '', value: options, items: [{ words: [...stored, ...others], value: options }] }
 }
@@ -487,17 +487,17 @@ export function modelCard(rows: readonly SettingRow[], fields: readonly Field[])
     .flatMap((row): CardLine[] => {
       const words = row.as === 'words' ? (row.items?.[0]?.words ?? []) : []
       if (row.as === 'words' && words.length === 0) {
-        return [{ key: row.key, text: JSON.stringify(row.value) ?? 'null', json: true }]
+        return [{ key: row.key, text: lineJson(row.value), json: true }]
       }
       if (row.as === 'words') {
         return words.map((word) => ({
           key: word.named ? word.label : `${row.key} › ${word.label}`,
-          text: word.as === 'text' ? word.text : (JSON.stringify(word.value) ?? 'null'),
+          text: word.as === 'text' ? word.text : lineJson(word.value),
           json: word.as !== 'text',
         }))
       }
 
-      const line: CardLine = { key: row.key, text: row.as === 'json' ? (JSON.stringify(row.value) ?? 'null') : row.text, json: row.as === 'json' || row.as === 'empty' }
+      const line: CardLine = { key: row.key, text: row.as === 'json' ? lineJson(row.value) : row.text, json: row.as === 'json' || row.as === 'empty' }
 
       return [row.note === undefined ? line : { ...line, note: row.note }]
     })

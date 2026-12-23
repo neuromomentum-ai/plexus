@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, watch } from 'vue'
-import { put, stateOf } from '../api'
+import { endedWords, put, stateOf } from '../api'
 import type { Positions } from './shape'
 
 export type LayoutState = 'idle' | 'saving' | 'saved' | 'refused' | 'ended' | 'failed'
@@ -10,7 +10,7 @@ export const layoutWords: Record<LayoutState, string> = {
   saving: 'Saving the layout…',
   saved: 'Layout saved.',
   refused: 'You may not save a layout: it is shown as you arranged it, and not stored.',
-  ended: 'Your session has ended: reload the page to save a layout.',
+  ended: endedWords('save a layout'),
   failed: 'The layout could not be saved.',
 }
 

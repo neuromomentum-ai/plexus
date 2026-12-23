@@ -21,6 +21,7 @@ import {
   verdict,
 } from './evaluation'
 import type { EvaluationSummary, Gate, VersionSummary } from './types'
+import { gate } from './testing'
 
 const group = (name: string, ok: boolean, rate: number) => ({
   name,
@@ -31,8 +32,6 @@ const group = (name: string, ok: boolean, rate: number) => ({
   threshold: 0.9,
   ok,
 })
-
-const gate = (over: Partial<Gate> = {}): Gate => ({ passed: false, errors: 0, failed: 0, groups: [], ...over })
 
 const evaluation = (status: string, g: Gate | null, id = 7, overruled = 0): EvaluationSummary => ({
   id,
@@ -65,7 +64,7 @@ const version = (shown: EvaluationSummary | null, checked = true, latest: Evalua
 })
 
 // The words of the evaluation a version's line follows, without the link: most cases below are about the words.
-const words = (shown: EvaluationSummary | null, checked = true) => {
+const evaluationWords = (shown: EvaluationSummary | null, checked = true) => {
   const { link: _link, ...rest } = verdict(version(shown, checked))
 
   return rest
@@ -165,7 +164,7 @@ describe('verdict', () => {
   })
 
   it('is passed when it passed', () => {
-    expect(words(evaluation('passed', gate({ passed: true })), true)).toEqual({
+    expect(evaluationWords(evaluation('passed', gate({ passed: true })), true)).toEqual({
       tone: 'passed',
       heading: 'Evaluation 7 of version 2 passed',
       detail: 'Every group is at or above its threshold.',
@@ -178,7 +177,7 @@ describe('verdict', () => {
     const g = gate({
       groups: [group('contact', false, 0.84), group('in_book', false, 0.8), group('other', true, 0.95)],
     })
-    expect(words(evaluation('failed', g), true)).toEqual({
+    expect(evaluationWords(evaluation('failed', g), true)).toEqual({
       tone: 'failed',
       heading: 'Evaluation 7 of version 2 did not pass',
       detail: '2 of 3 groups are under their threshold: contact 84%, in_book 80%.',
@@ -189,16 +188,16 @@ describe('verdict', () => {
 
   it('says one sentence only, the first that applies', () => {
     const g = gate({ groups: [group('contact', false, 0.84)], failed: 2, errors: 1 })
-    expect(words(evaluation('failed', g), true).detail).toBe('1 play ended in an error, so this evaluation says nothing about the version.')
-    expect(words(evaluation('failed', gate({ failed: 3 })), true).detail).toBe('3 plays failed outright: one such play fails an evaluation, whatever the rates.')
+    expect(evaluationWords(evaluation('failed', g), true).detail).toBe('1 play ended in an error, so this evaluation says nothing about the version.')
+    expect(evaluationWords(evaluation('failed', gate({ failed: 3 })), true).detail).toBe('3 plays failed outright: one such play fails an evaluation, whatever the rates.')
   })
 
   it('has the detail of a passed gate', () => {
-    expect(words(evaluation('passed', gate({ passed: true })), true).detail).toBe('Every group is at or above its threshold.')
+    expect(evaluationWords(evaluation('passed', gate({ passed: true })), true).detail).toBe('Every group is at or above its threshold.')
   })
 
   it('is the error tone, with its own heading, for an evaluation that ended in an error', () => {
-    expect(words(evaluation('error', gate({ errors: 4 })), true)).toEqual({
+    expect(evaluationWords(evaluation('error', gate({ errors: 4 })), true)).toEqual({
       tone: 'error',
       heading: 'Evaluation 7 of version 2 ended in an error',
       detail: '4 plays ended in an error, so this evaluation says nothing about the version.',
@@ -208,15 +207,15 @@ describe('verdict', () => {
   })
 
   it('gives the heading alone when the gate is null, says nothing, or the status is unknown', () => {
-    expect(words(evaluation('failed', null), true)).toEqual({
+    expect(evaluationWords(evaluation('failed', null), true)).toEqual({
       tone: 'failed',
       heading: 'Evaluation 7 of version 2 did not pass',
       detail: '',
       caveat: null,
       warning: null,
     })
-    expect(words(evaluation('failed', gate()), true).detail).toBe('')
-    expect(words(evaluation('whatever', null), true)).toEqual({
+    expect(evaluationWords(evaluation('failed', gate()), true).detail).toBe('')
+    expect(evaluationWords(evaluation('whatever', null), true)).toEqual({
       tone: 'failed',
       heading: 'Evaluation 7 of version 2 did not pass',
       detail: '',
@@ -259,16 +258,16 @@ describe('verdict caveat', () => {
   const sentence = '(not checked against the cases, which cannot be read here)'
 
   it('is null when the evaluation was checked against the cases', () => {
-    expect(words(evaluation('passed', gate({ passed: true })), true).caveat).toBeNull()
+    expect(evaluationWords(evaluation('passed', gate({ passed: true })), true).caveat).toBeNull()
   })
 
   it.each(['passed', 'failed', 'running'])('is the sentence for an unchecked %s evaluation', (status) => {
-    expect(words(evaluation(status, null), false).caveat).toBe(sentence)
+    expect(evaluationWords(evaluation(status, null), false).caveat).toBe(sentence)
   })
 
   it('is null when there is no evaluation, checked or not', () => {
-    expect(words(null, false).caveat).toBeNull()
-    expect(words(null, true).caveat).toBeNull()
+    expect(evaluationWords(null, false).caveat).toBeNull()
+    expect(evaluationWords(null, true).caveat).toBeNull()
   })
 })
 

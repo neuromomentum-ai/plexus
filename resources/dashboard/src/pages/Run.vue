@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import CrumbSlash from '../components/CrumbSlash.vue'
 import GraphMap from '../components/GraphMap.vue'
+import { canvasPlace } from '../navigation'
 import JsonBlock from '../components/JsonBlock.vue'
 import OutputFields from '../components/OutputFields.vue'
 import ReplyText from '../components/ReplyText.vue'
@@ -28,7 +30,8 @@ import { abandonedWords, atWorkWords, expiredWords, playingWords, pollMs, readsA
 import { keptWords, loadedWords } from '../skills/words'
 import { turnsWords } from '../turns'
 import type { RunAnswer, RunStep, RunWait, VersionDetail } from '../types'
-import { lineIconLowClass, subheadClass } from '../style'
+import { lineIconLowClass, subheadClass, headingClass, wrapClass } from '../style'
+import TriangleMark from '../components/TriangleMark.vue'
 
 const props = defineProps<{ id: string }>()
 
@@ -352,7 +355,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
 <template>
   <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
     <RouterLink to="/runs" class="text-muted no-underline">Runs</RouterLink>
-    <span aria-hidden="true" class="text-line-strong">/</span>
+    <CrumbSlash />
     <h1 ref="pageHeading" tabindex="-1" class="m-0 text-base font-semibold leading-6 text-ink">Run {{ id }}</h1>
   </nav>
   <p role="status" aria-label="The run's status" class="sr-only">{{ told }}</p>
@@ -404,8 +407,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
 
         <div v-if="refused !== null" ref="refusedAlert" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5 text-fail-ink">
           <p class="m-0 flex items-start gap-1.5 font-semibold">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconLowClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ refused.sentence }}</span>
+            <TriangleMark :size="14" :drawing="14" :class="lineIconLowClass" />
+            <span :class="wrapClass">{{ refused.sentence }}</span>
           </p>
           <p v-if="refused.readAgain" class="m-0 ml-5">{{ WAIT.readAgain }}</p>
         </div>
@@ -449,7 +452,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           <div v-if="stopped !== null" class="flex min-w-0 flex-col gap-1">
             <p class="m-0 flex items-center gap-2 font-semibold">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="flex-none fill-none stroke-ink stroke-[1.6]"><rect x="2.5" y="2.5" width="9" height="9" rx="1.5" /></svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ stopped.said }}</span>
+              <span :class="wrapClass">{{ stopped.said }}</span>
             </p>
             <p v-if="stopped.note !== null" class="m-0 max-w-[80ch] whitespace-pre-wrap [overflow-wrap:anywhere]">"{{ stopped.note }}"</p>
           </div>
@@ -480,7 +483,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         <section v-if="rounds.length > 0" aria-labelledby="rounds-heading" class="flex min-w-0 flex-col gap-1.5">
           <h2 id="rounds-heading" :class="subheadClass">{{ WAIT.earlier }}</h2>
           <ol class="m-0 flex list-none flex-col gap-2 p-0">
-            <li v-for="(round, at) in rounds" :key="at" class="flex min-w-0 flex-col gap-0.5 border-t border-line pt-2 [overflow-wrap:anywhere]">
+            <li v-for="(round, at) in rounds" :key="at" class="flex flex-col gap-0.5 border-t border-line pt-2" :class="wrapClass">
               <span>{{ round.said }}</span>
               <span v-if="round.note !== null" class="max-w-[80ch] whitespace-pre-wrap text-muted">"{{ round.note }}"</span>
             </li>
@@ -493,7 +496,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         class="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5"
         :class="(run.waits ?? []).length > 0 ? 'max-sm:px-3.5 max-sm:pb-3.5 max-sm:pt-3' : ''"
       >
-        <h2 id="route-heading" class="m-0 text-base font-semibold leading-6">The route on the graph</h2>
+        <h2 id="route-heading" :class="headingClass">The route on the graph</h2>
         <GraphMap
           :key="run.version.id"
           :version-id="run.version.id"
@@ -514,7 +517,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
             {{ ' ' }}
             <span class="max-sm:flex max-sm:items-center max-sm:gap-2.5 max-sm:rounded-lg max-sm:bg-wait-tint max-sm:px-3 max-sm:py-2.5 max-sm:text-warn-ink">
               <WaitMark :size="14" class="sm:hidden" />
-              <span class="min-w-0 [overflow-wrap:anywhere]"
+              <span :class="wrapClass"
                 >{{ nowWaiting.before }}<span class="font-mono text-[13px] max-sm:font-medium sm:text-ink">{{ nowWaiting.id }}</span
                 >{{ nowWaiting.after }}</span
               >
@@ -522,7 +525,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           </p>
           <p v-else-if="routeWords !== ''" class="m-0 text-muted">{{ routeWords }}</p>
           <RouterLink
-            :to="{ name: 'canvas', params: { slug: run.flow.slug, number: String(run.version.number) } }"
+            :to="canvasPlace(run.flow.slug, run.version.number)"
             class="font-medium text-ink underline"
             :class="nowWaiting !== null ? 'max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:self-start' : ''"
           >
@@ -605,7 +608,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           :class="selected === waitingStep ? 'border-warn-ink' : 'border-accent'"
         >
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 id="step-heading" ref="stepHeading" tabindex="-1" class="m-0 text-base font-semibold leading-6">
+            <h2 id="step-heading" ref="stepHeading" tabindex="-1" :class="headingClass">
               Step {{ selected.sequence }}, <span class="font-mono text-[15px] font-medium">{{ selected.node_id }}</span>
             </h2>
             <span class="text-muted">{{ kind(selected) }}</span>
@@ -638,8 +641,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           <p v-if="turnsWords(selected.turns) !== null" class="m-0 min-w-0" :class="turnsWords(selected.turns)?.warn ? 'text-warn-ink' : ''">
             {{ turnsWords(selected.turns)?.text }}
           </p>
-          <p v-if="keptWords(selected.kept_skills) !== null" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ keptWords(selected.kept_skills) }}</p>
-          <p v-if="loadedWords(selected.loaded_skills) !== null" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ loadedWords(selected.loaded_skills) }}</p>
+          <p v-if="keptWords(selected.kept_skills) !== null" class="m-0" :class="wrapClass">{{ keptWords(selected.kept_skills) }}</p>
+          <p v-if="loadedWords(selected.loaded_skills) !== null" class="m-0" :class="wrapClass">{{ loadedWords(selected.loaded_skills) }}</p>
 
           <div class="flex flex-col gap-1">
             <h3 :class="subheadClass">What the node was given</h3>

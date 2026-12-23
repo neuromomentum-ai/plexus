@@ -1,25 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, type App } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import VersionActions from './VersionActions.vue'
 import { editsReason } from '../evaluations/evaluate'
 import type { VersionDetail } from '../types'
+import { mountsApps } from '../testing'
 
-// jsdom may lack the dialog's methods.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  this.removeAttribute('open')
-}
-
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** A version of flow "support", as much of a detail as the actions read. */
 function versionOf(over: Partial<VersionDetail> = {}): VersionDetail {
@@ -38,8 +25,6 @@ function versionOf(over: Partial<VersionDetail> = {}): VersionDetail {
 
 /** Mounts the actions with a router, the save's one button as the default slot. */
 async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayEdit?: boolean; said?: string } = {}): Promise<HTMLElement> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -48,7 +33,7 @@ async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayE
     ],
   })
   await router.push('/flows/support/versions/3')
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(
         VersionActions,
@@ -67,9 +52,7 @@ async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayE
         },
         { default: () => h('button', { type: 'button', class: 'save' }, 'Save as version 4') },
       ),
-  })
-  app.use(router)
-  app.mount(root)
+  }, { before: (app) => app.use(router) })
 
   return root
 }

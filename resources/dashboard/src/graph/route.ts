@@ -1,4 +1,4 @@
-import { edgeKey, type GraphEdge } from './shape'
+import { edgeKey, edgeKeys, nodeIds, type GraphEdge } from './shape'
 
 /**
  * What a run took on its graph: the nodes its steps visited and the edges between consecutive steps (a step's node
@@ -9,8 +9,8 @@ export function route(
   edges: readonly GraphEdge[],
   nodes: readonly { id: string }[],
 ): { nodes: Set<string>; edges: Set<string> } {
-  const known = new Set(nodes.map((node) => node.id))
-  const keys = new Set(edges.map(edgeKey))
+  const known = nodeIds(nodes)
+  const keys = edgeKeys(edges)
   const lit = { nodes: new Set<string>(), edges: new Set<string>() }
 
   steps.forEach((step, i) => {

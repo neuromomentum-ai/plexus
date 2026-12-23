@@ -7,12 +7,12 @@ import { useTimeChanges } from '../schedules/change'
 import type { FlowListener, KeptFiring } from '../types'
 import { useListenerChanges } from './change'
 import { listenerOf } from './fixture'
+import { STALE_TRIGGER } from '../testing'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put }))
 
-const STALE = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
 const UNREAD = 'The earlier ones could not be read.'
 const STAMP = listenerOf().stamp
 
@@ -110,8 +110,8 @@ describe('useListenerChanges: turning on', () => {
     expect([alert.value, done]).toEqual([null, ['reread']])
 
     put.mockRejectedValueOnce(new ApiError(409, null, { message: 'x' }))
-    expect(await asked[0]!.send()).toEqual({ done: true, alert: STALE })
-    expect([alert.value, done]).toEqual([STALE, ['reread', 'reread']])
+    expect(await asked[0]!.send()).toEqual({ done: true, alert: STALE_TRIGGER })
+    expect([alert.value, done]).toEqual([STALE_TRIGGER, ['reread', 'reread']])
   })
 
   // Fails without: the question answered before the read after a refusal has ended, its next write sent over that read, and the box held until the last read has.
@@ -173,9 +173,9 @@ describe('useListenerChanges: the read before the question', () => {
     await setMode('on')
     expect([asked.length, alert.value]).toEqual([1, null])
 
-    alert.value = STALE
+    alert.value = STALE_TRIGGER
     await setMode('on')
-    expect([asked.length, alert.value]).toEqual([2, STALE])
+    expect([asked.length, alert.value]).toEqual([2, STALE_TRIGGER])
   })
 
   // Fails without: the look at what the read gave: whether the trigger can still be turned on, and by this person.
@@ -228,7 +228,7 @@ describe('useListenerChanges: turning off and watching', () => {
   it.each([
     [422, 'The fields differ.', ['reread']],
     [403, 'You may not set this trigger.', ['reread']],
-    [409, STALE, ['reread']],
+    [409, STALE_TRIGGER, ['reread']],
     [0, 'The trigger could not be set.', ['reread']],
     [401, 'Your session has ended: reload the page to save.', []],
     [419, 'Your session has ended: reload the page to save.', []],
@@ -324,9 +324,9 @@ describe('useListenerChanges: what was recorded', () => {
     expect([firings.value.length, alert.value]).toEqual([25, null])
     expect(get.mock.calls[1]).toEqual(get.mock.calls[0])
 
-    alert.value = STALE
+    alert.value = STALE_TRIGGER
     await showMore()
-    expect(alert.value).toBe(STALE)
+    expect(alert.value).toBe(STALE_TRIGGER)
   })
 
   // Fails without: this alert taken back with the rows it was said of when the flow is read again, and no other alert.
@@ -335,7 +335,7 @@ describe('useListenerChanges: what was recorded', () => {
     get.mockRejectedValueOnce(new ApiError(500))
     await showMore()
 
-    for (const [stands, after] of [[UNREAD, null], [STALE, STALE]] as const) {
+    for (const [stands, after] of [[UNREAD, null], [STALE_TRIGGER, STALE_TRIGGER]] as const) {
       alert.value = stands
       holds.value = listenerOf()
       await nextTick()

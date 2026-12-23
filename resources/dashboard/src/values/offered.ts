@@ -1,7 +1,10 @@
 /** What can be chosen at a node: the run's input, each node that can have run before it and the step before, by the graph alone. */
 import type { Graph } from '../graph/edit'
-import { typeWords } from '../graph/shape'
-import type { Given, GraphNode, TypedName } from '../types'
+import { nodeIds, typeWords } from '../graph/shape'
+import type { Given, GraphNode, PieceState, TypedName } from '../types'
+
+/** What the server says of a path a node reads, else that it is known when the choices offer it, else nothing. */
+export const pieceState = (node: Pick<GraphNode, 'states'> | null | undefined, path: string, offered: boolean): PieceState | null => node?.states?.[path] ?? (offered ? 'known' : null)
 
 /** One value that can be chosen: its whole path, its key in words, its type as the node gives it, and whether it is a list. */
 export interface Offered {
@@ -80,7 +83,7 @@ function reached(next: Map<string, string[]>, start: string, without: string | n
 export function ranBefore(graph: Graph, id: string): string[] {
   const before = reached(neighbours(graph, true), id)
 
-  return [...new Set(graph.nodes.map((node) => node.id))].filter((node) => before.has(node))
+  return [...nodeIds(graph.nodes)].filter((node) => before.has(node))
 }
 
 /** Whether `id` cannot be reached from the trigger once `node` is taken out; true where no trigger stands. */

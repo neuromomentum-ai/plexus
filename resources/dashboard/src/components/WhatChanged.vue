@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { shortHash } from '../format'
+import { pathWords, shortHash } from '../format'
+import { canvasPlace } from '../navigation'
 import { typeWords } from '../graph/shape'
 import { useResource } from '../resource'
 import type { Comparison, DocumentEntry, NodeChange, SettingChange, VersionSummary } from '../types'
-import { componentLine, documentLine, formStatus, mapLine, marked, pair, removedLine, settingCount, settingName, settingNote, skillLine, summary } from '../versions/changes'
+import { componentLine, documentLine, formStatus, mapLine, marked, pair, removedLine, settingCount, settingNote, skillLine, summary } from '../versions/changes'
 import ChangedValues from './ChangedValues.vue'
 import GraphMap from './GraphMap.vue'
 import PageState from './PageState.vue'
@@ -119,10 +120,10 @@ const skillChanges = computed(() => (comparison.value === null ? [] : comparison
 /** Two values the API told apart that look alike here (1 and 1.0 once parsed, the text "1" and the number 1): the row says why, under both. */
 const note = (setting: SettingChange) => (comparison.value === null ? null : settingNote(setting, comparison.value.from.number, comparison.value.to.number))
 const settingsOf = (node: NodeChange) =>
-  node.settings.map((setting) => ({ ...setting, name: settingName(setting.path), of: `${settingName(setting.path)} of ${node.id}`, note: note(setting) }))
+  node.settings.map((setting) => ({ ...setting, name: pathWords(setting.path), of: `${pathWords(setting.path)} of ${node.id}`, note: note(setting) }))
 
 function openCanvas(number: number): void {
-  void router.push({ name: 'canvas', params: { slug: props.slug, number: String(number) } })
+  void router.push(canvasPlace(props.slug, number))
 }
 
 const ids = useId()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { secondaryButton30Class, secondaryButtonClass } from '../style'
+import { secondaryButton30Class, secondaryButtonClass, headingClass, wrapClass } from '../style'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { copyText } from '../clipboard'
 import StartedListener from './StartedListener.vue'
@@ -59,7 +59,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
   <!-- Told in words, never by colour or a mark alone. "Run now" is the one button, for one who may run: its refusal stands in its place. -->
   <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <h2 :id="headingId" class="m-0 text-base font-semibold leading-6">{{ heading.text }} <code v-if="heading.code" class="font-mono text-[13px] font-normal">{{ heading.code }}</code></h2>
+      <h2 :id="headingId" :class="headingClass">{{ heading.text }} <code v-if="heading.code" class="font-mono text-[13px] font-normal">{{ heading.code }}</code></h2>
       <template v-if="can.run && runNow !== null">
         <button v-if="runNow.refusal === null" type="button" class="primary-action h-8 px-3" @click="$emit('run')">{{ RUN_NOW.button }}</button>
         <p v-else class="m-0 max-w-[60ch] text-[13px] text-warn-ink">{{ runNow.refusal }}</p>
@@ -104,7 +104,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
         <code class="block max-w-full whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]">POST <span ref="addressBlock">{{ trigger.hooks.address }}</span></code>
         <p class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
           <button type="button" :class="secondaryButton30Class" @click="copyAddress">{{ TOKEN.copyAddress }}</button>
-          <span role="status" class="min-w-0 text-[13px] [overflow-wrap:anywhere]">{{ addressSaid }}</span>
+          <span role="status" class="text-[13px]" :class="wrapClass">{{ addressSaid }}</span>
         </p>
         <p class="m-0 max-w-[80ch] text-muted">{{ ADDRESS_WORDS }}</p>
       </div>

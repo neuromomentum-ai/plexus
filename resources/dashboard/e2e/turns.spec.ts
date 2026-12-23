@@ -1,21 +1,11 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { MARKUP } from './demo'
+import { changed, playPanelOf } from './page'
 
 // A reply's other fields and a case's turns each with its run, against the demo's
 // seeded database (workbench/database/seeders/DemoSeeder.php): evaluation 1 of `decide` played declining-2, a case of
 // two turns, on a thread of two runs. What the seed holds no row for (a reply with fields beside its text, a thread of
 // three, a play with fewer or more runs than turns) is the real answer changed in the test.
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
-
-const panelOf = (page: Page) => page.getByRole('region', { name: 'The selected play' })
-
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
-
 /** The id of the run of the manual run whose text is markup. */
 async function manualRun(page: Page): Promise<number> {
   await page.goto('/plexus/runs')
@@ -28,7 +18,7 @@ async function manualRun(page: Page): Promise<number> {
 test('a play a check missed is read with what the check found, a case of two turns lists each turn with its run, and each run says where it is in its thread', async ({ page }) => {
   await page.goto('/plexus/evaluations/1')
   await page.getByRole('link', { name: 'play 2, missed a check, failed outright' }).click()
-  const panel = panelOf(page)
+  const panel = playPanelOf(page)
 
   await test.step('a play a check missed is read with what the check found', async () => {
     await expect(panel.getByRole('heading', { name: /declining-2, play 2/ })).toBeVisible()
@@ -165,7 +155,7 @@ test('a play that ended in an error pairs its first turns with the runs it kept,
   )
   await page.goto('/plexus/evaluations/1')
 
-  const panel = panelOf(page)
+  const panel = playPanelOf(page)
   const turns = panel.getByRole('list').first().getByRole('listitem')
   await expect(turns).toHaveCount(3)
   await expect(turns.nth(0).getByRole('link', { name: 'Run 9001, ended at declined' })).toHaveAttribute('href', '/plexus/runs/9001')
@@ -218,21 +208,21 @@ test('a play that played every turn gives the runs it kept to its last turns: th
     9003,
   )
 
-  const turns = panelOf(page).getByRole('list').first().getByRole('listitem')
+  const turns = playPanelOf(page).getByRole('list').first().getByRole('listitem')
   await expect(turns).toHaveCount(3)
   await expect(turns.nth(0).getByText('No run is kept for this turn.')).toBeVisible()
   await expect(turns.nth(0).getByRole('link')).toHaveCount(0)
   await expect(turns.nth(1).getByRole('link', { name: 'Run 9002, ended at declined' })).toHaveAttribute('href', '/plexus/runs/9002')
   await expect(turns.nth(2).getByRole('link', { name: 'Run 9003, ended at answered' })).toHaveAttribute('href', '/plexus/runs/9003')
-  await expect(panelOf(page).getByText('No run is kept for this turn.')).toHaveCount(1)
-  await expect(panelOf(page).getByText("Some of this was filled in during the run: it is not all the flow's own words.", { exact: true })).toBeVisible()
-  await expect(panelOf(page).getByText(/the model's own words/)).toHaveCount(0)
+  await expect(playPanelOf(page).getByText('No run is kept for this turn.')).toHaveCount(1)
+  await expect(playPanelOf(page).getByText("Some of this was filled in during the run: it is not all the flow's own words.", { exact: true })).toBeVisible()
+  await expect(playPanelOf(page).getByText(/the model's own words/)).toHaveCount(0)
 })
 
 test("a play whose thread's runs are not known gives its own run to its last turn, or to none when it ended in an error", async ({ page }) => {
   await passedPlay(page, [], 9009)
 
-  const panel = panelOf(page)
+  const panel = playPanelOf(page)
   const turns = panel.getByRole('list').first().getByRole('listitem')
   // The play's run is on no thread: nothing is known of the other turns' runs, so none is said to be pruned.
   const unlinked = "No run is linked to this turn: the play's run is on no thread."

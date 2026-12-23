@@ -2,14 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { GraphEdge, GraphNode } from '../types'
 import { missing, place, placeAdded, tidy } from './place'
 import { cardSize, drawable, type Positions } from './shape'
-
-function node(id: string, ports: string[] = ['out'], more: Partial<GraphNode> = {}): GraphNode {
-  return { id, type: 'agent', known: true, trigger: false, calls_model: false, ports, config: {}, ...more }
-}
-
-function edge(from: string, to: string, port = 'out'): GraphEdge {
-  return { from, port, to }
-}
+import { link, node } from './testing'
 
 /** decide.json's graph as `GET versions/{id}` answers it. */
 const decide: { nodes: GraphNode[]; edges: GraphEdge[] } = {
@@ -20,7 +13,7 @@ const decide: { nodes: GraphNode[]; edges: GraphEdge[] } = {
     node('route', ['declined', 'else'], { type: 'condition' }),
     node('start', ['out'], { type: 'trigger.chat', trigger: true }),
   ],
-  edges: [edge('decide', 'route'), edge('route', 'declined', 'declined'), edge('route', 'answered', 'else'), edge('start', 'decide')],
+  edges: [link('decide', 'route'), link('route', 'declined', 'declined'), link('route', 'answered', 'else'), link('start', 'decide')],
 }
 
 /** No two cards intersect, and at least 16 px lie between any two. */
@@ -61,12 +54,12 @@ function sixty(): { nodes: GraphNode[]; edges: GraphEdge[] } {
       nodes.push(node(id, i % 7 === 3 ? ['yes', 'no', 'else'] : ['out'], { trigger: id === 'a00' }))
 
       if (i > 0) {
-        edges.push(edge(`${chain}${String(i - 1).padStart(2, '0')}`, id, i % 7 === 4 ? 'no' : 'out'))
+        edges.push(link(`${chain}${String(i - 1).padStart(2, '0')}`, id, i % 7 === 4 ? 'no' : 'out'))
       }
     }
   }
 
-  edges.push(edge('a19', 'b00'), edge('b19', 'c00'), edge('c19', 'a00'))
+  edges.push(link('a19', 'b00'), link('b19', 'c00'), link('c19', 'a00'))
 
   return { nodes, edges }
 }
@@ -101,7 +94,7 @@ describe('place, with nothing placed', () => {
 
   it('puts the trigger leftmost even when the ranks alone would not', () => {
     const nodes = [node('a'), node('b'), node('c'), node('d'), node('t', ['out'], { trigger: true })]
-    const edges = [edge('b', 'c'), edge('c', 'd'), edge('d', 'a'), edge('t', 'a')]
+    const edges = [link('b', 'c'), link('c', 'd'), link('d', 'a'), link('t', 'a')]
     const placed = place(nodes, edges, {})
     const others = ['a', 'b', 'c', 'd'].map((id) => placed[id]!.x)
 
@@ -123,7 +116,7 @@ describe('place, with nothing placed', () => {
 
   it('places a node with an edge to itself', () => {
     const nodes = [node('a'), node('b')]
-    const placed = place(nodes, [edge('a', 'a'), edge('a', 'b')], {})
+    const placed = place(nodes, [link('a', 'a'), link('a', 'b')], {})
 
     expect(Object.keys(placed).sort()).toEqual(['a', 'b'])
     expect(placed.b!.x).toBeGreaterThan(placed.a!.x)
@@ -155,7 +148,7 @@ describe('place, with some placed', () => {
   it('returns a placed node exactly as given, and puts a new node between two placed ones right of its predecessor', () => {
     const nodes = [node('a'), node('b'), node('c')]
     const given = { a: { x: 40.5, y: 120.25 }, c: { x: 320, y: 120 } }
-    const placed = place(nodes, [edge('a', 'b'), edge('b', 'c')], given)
+    const placed = place(nodes, [link('a', 'b'), link('b', 'c')], given)
 
     expect(placed.a).toEqual({ x: 40.5, y: 120.25 })
     expect(placed.c).toEqual({ x: 320, y: 120 })
@@ -165,7 +158,7 @@ describe('place, with some placed', () => {
 
   it('puts a new node whose only neighbour is its successor to the left of it', () => {
     const nodes = [node('a'), node('b')]
-    const placed = place(nodes, [edge('a', 'b')], { b: { x: 600, y: 200 } })
+    const placed = place(nodes, [link('a', 'b')], { b: { x: 600, y: 200 } })
 
     expect(placed.b).toEqual({ x: 600, y: 200 })
     expect(placed.a!.x + 240).toBeLessThan(600)
@@ -175,7 +168,7 @@ describe('place, with some placed', () => {
   it('never moves two nodes the reader put on top of each other', () => {
     const nodes = [node('a'), node('b'), node('c')]
     const given = { a: { x: 100, y: 100 }, b: { x: 110, y: 105 } }
-    const placed = place(nodes, [edge('a', 'c'), edge('b', 'c')], given)
+    const placed = place(nodes, [link('a', 'c'), link('b', 'c')], given)
 
     expect(placed.a).toEqual({ x: 100, y: 100 })
     expect(placed.b).toEqual({ x: 110, y: 105 })
@@ -185,7 +178,7 @@ describe('place, with some placed', () => {
 
   it('counts NaN, a string or a missing y as not placed, and missing names them', () => {
     const nodes = [node('a'), node('b'), node('c'), node('d')]
-    const edges = [edge('a', 'b'), edge('b', 'c'), edge('c', 'd')]
+    const edges = [link('a', 'b'), link('b', 'c'), link('c', 'd')]
     const given = { a: { x: 0, y: 0 }, b: { x: Number.NaN, y: 10 }, c: { x: '400', y: 10 }, d: { x: 900 } }
 
     expect(missing(nodes, given)).toEqual(['b', 'c', 'd'])
@@ -209,7 +202,7 @@ describe('place, with some placed', () => {
 
   it('lays out nodes with no placed neighbour under the rest', () => {
     const nodes = [node('a'), node('b'), node('x'), node('y'), node('z')]
-    const placed = place(nodes, [edge('a', 'b'), edge('x', 'y')], { a: { x: 0, y: 0 }, b: { x: 400, y: 300 } })
+    const placed = place(nodes, [link('a', 'b'), link('x', 'y')], { a: { x: 0, y: 0 }, b: { x: 400, y: 300 } })
     const bottom = 300 + cardSize(node('b')).height
 
     for (const id of ['x', 'y', 'z']) {
@@ -229,7 +222,7 @@ describe('place, with some placed', () => {
 
   it('places a cycle around a placed node without looping', () => {
     const nodes = [node('a'), node('b'), node('c')]
-    const placed = place(nodes, [edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('b', 'b')], { a: { x: 0, y: 0 } })
+    const placed = place(nodes, [link('a', 'b'), link('b', 'c'), link('c', 'a'), link('b', 'b')], { a: { x: 0, y: 0 } })
 
     expect(Object.keys(placed).sort()).toEqual(['a', 'b', 'c'])
     expect(overlaps(nodes, placed)).toEqual([])
@@ -247,7 +240,7 @@ describe('place, with some placed', () => {
 describe('place, by the cards as they are drawn', () => {
   /** p and q list one port, but their edges leave by three: each is drawn with three port rows. */
   const nodes = [node('r'), node('p'), node('q'), node('x', [])]
-  const edges = [edge('r', 'p'), edge('r', 'q'), ...['p', 'q'].flatMap((id) => [edge(id, 'x'), edge(id, 'x', 'late'), edge(id, 'x', 'stale')])]
+  const edges = [link('r', 'p'), link('r', 'q'), ...['p', 'q'].flatMap((id) => [link(id, 'x'), link(id, 'x', 'late'), link(id, 'x', 'stale')])]
   const drawn = drawable({ nodes, edges }).nodes
 
   it('measures a node by the ports its edges leave by', () => {

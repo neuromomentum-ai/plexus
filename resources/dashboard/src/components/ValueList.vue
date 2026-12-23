@@ -5,7 +5,8 @@ import { SEARCH_FIELD } from '../graph/palette'
 import { wrappedStep } from '../plain'
 import type { Offered, Source } from '../values/offered'
 import { typeName } from './fields/inputFields'
-import { borderOf, buttonOffClass, buttonOnClass, controlClass, noteClass } from './fields/style'
+import { borderOf, buttonOffClass, buttonOnClass, controlClass, noteClass, groupHeadingClass } from './fields/style'
+import { wrapClass } from '../style'
 
 /**
  * The list a value is chosen from: a box that finds, then a group of rows for each source. `at` places it in its
@@ -217,13 +218,13 @@ const button = 'h-8 flex-none rounded-md border border-solid border-line-strong 
             @mousedown.prevent
             @click="choose(one.row.path)"
           >
-            <span class="min-w-0 font-mono text-ink [overflow-wrap:anywhere]">{{ one.row.words }}</span><span class="sr-only">, </span>
+            <span class="font-mono text-ink" :class="wrapClass">{{ one.row.words }}</span><span class="sr-only">, </span>
             <span class="text-muted">{{ typeName(one.row.type, one.row.list) }}</span>
           </div>
         </div>
         <div v-if="part.source.byHand !== null" class="flex min-w-0 flex-col gap-1.5 px-2 pb-1 pt-1">
           <p :class="[noteClass, 'text-muted']">{{ part.source.byHand.sentence }}</p>
-          <label :for="keyId(part.place)" class="text-[13px] font-medium leading-[18px] text-ink">Key</label>
+          <label :for="keyId(part.place)" :class="groupHeadingClass">Key</label>
           <div class="flex min-w-0 items-center gap-2">
             <input
               :id="keyId(part.place)"

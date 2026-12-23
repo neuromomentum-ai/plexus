@@ -1,36 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import AlsoStored from './AlsoStored.vue'
 import type { StoredEntry } from './values'
+import { button, buttons, describing, mountsApps } from '../../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 type Group = { help: string; entries: StoredEntry[] }
 
 async function shown(entries: StoredEntry[], help: string | null, more: Group[] = [], readOnly = false): Promise<{ root: HTMLElement; removed: string[][] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const removed: string[][] = []
-  app = createApp({ render: () => h(AlsoStored, { id: 'also', label: 'Also stored in this node', help, entries, more, onRemove: (path: string[]) => removed.push(path), readOnly }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(AlsoStored, { id: 'also', label: 'Also stored in this node', help, entries, more, onRemove: (path: string[]) => removed.push(path), readOnly }) })
   await nextTick()
 
   return { root, removed }
 }
-
-const buttons = (root: HTMLElement, words: string): HTMLButtonElement[] => [...root.querySelectorAll('button')].filter((one) => one.textContent?.trim() === words)
-const button = (root: HTMLElement, words: string): HTMLButtonElement => buttons(root, words)[0]!
-const describing = (root: HTMLElement, control: Element): string =>
-  (control.getAttribute('aria-describedby') ?? '')
-    .split(' ')
-    .map((id) => root.querySelector(`[id="${id}"]`)?.textContent ?? '')
-    .join(' ')
 
 describe('AlsoStored', () => {
   // Fails without: the list left undrawn where nothing is to be shown, heading and all.
@@ -84,11 +68,8 @@ describe('AlsoStored', () => {
 
   // Fails without: focus moved on to the button that takes the place of the one removed, so a keyboard is not left nowhere.
   it('moves focus to the next button once an entry is removed', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const held = reactive({ entries: [{ path: ['a'], value: 1 }, { path: ['b'], value: 2 }] as StoredEntry[] })
-    app = createApp({ render: () => h(AlsoStored, { id: 'also', label: 'Also stored in this node', help: 'Keys.', entries: held.entries, onRemove: (path: string[]) => (held.entries = held.entries.filter((entry) => entry.path[0] !== path[0])) }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(AlsoStored, { id: 'also', label: 'Also stored in this node', help: 'Keys.', entries: held.entries, onRemove: (path: string[]) => (held.entries = held.entries.filter((entry) => entry.path[0] !== path[0])) }) })
     await nextTick()
 
     button(root, 'Remove a').focus()
@@ -112,13 +93,11 @@ describe('AlsoStored', () => {
 
   // Fails without: the entry emitted with its path, so Remove tells apart two entries of one path.
   it('emits the entry removed of two of one path', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const first: StoredEntry = { path: ['tags', 'each item', 'format'], value: 'date' }
     const second: StoredEntry = { path: ['tags', 'each item', 'format'], value: 'email' }
     const held = reactive({ entries: [first, second] })
     const removed: StoredEntry[] = []
-    app = createApp({
+    const { root } = mount({
       render: () =>
         h(AlsoStored, {
           id: 'also',
@@ -131,7 +110,6 @@ describe('AlsoStored', () => {
           },
         }),
     })
-    app.mount(root)
     await nextTick()
 
     buttons(root, 'Remove tags › each item › format')[1]!.click()

@@ -4,8 +4,8 @@ import { REASONS } from '../fences/form'
 import { barLabel, FENCES, restingWords, spentOf, whenWho } from '../fences/page'
 import { fenceSentences, limitTag, recentLine, tagShown } from '../fences/words'
 import type { FlowFences } from '../types'
-import { isObject, list } from '../plain'
-import { smallHeadingClass } from '../style'
+import { isObject, jsonOf, list } from '../plain'
+import { smallHeadingClass, headingClass, wrapClass } from '../style'
 
 /**
  * "Its fences" on a flow's page: the limits, the budget with the day's and the
@@ -20,8 +20,6 @@ const lastId = useId()
 
 type Rest = Record<string, unknown>
 const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
-/** A value the words cannot say (a fence of another shape than the form writes), as its JSON. */
-const asStored = (value: unknown): string => JSON.stringify(value) ?? ''
 
 const settings = computed(() => props.fences.settings)
 const said = computed(() => fenceSentences(settings.value))
@@ -38,7 +36,7 @@ const limits = computed(() =>
     const one: Rest = isObject(limit) ? limit : {}
 
     // A tag stored empty is a tag: such a limit counts only the runs tagged so, never every run.
-    return { name: text(one.name) || asStored(limit), by: text(one.by), tag: limitTag(limit), most: said.value.limits[at] ?? '' }
+    return { name: text(one.name) || jsonOf(limit), by: text(one.by), tag: limitTag(limit), most: said.value.limits[at] ?? '' }
   }),
 )
 
@@ -66,7 +64,7 @@ const bars = computed(() => {
   <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface px-[18px] py-4">
     <div class="flex flex-wrap items-center gap-3">
       <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
-        <h2 :id="headingId" class="m-0 text-base font-semibold leading-6">{{ FENCES.heading }}</h2>
+        <h2 :id="headingId" :class="headingClass">{{ FENCES.heading }}</h2>
         <p class="m-0 max-w-[80ch] text-muted">{{ lead }}</p>
       </div>
       <!-- The way into the form, a filled button; under 640 px a row of its own, as wide as the box. -->
@@ -114,7 +112,7 @@ const bars = computed(() => {
               </table>
             </div>
             <ul :aria-labelledby="limitsId" role="list" class="m-0 flex list-none flex-col gap-2 p-0 sm:hidden">
-              <li v-for="(limit, at) in limits" :key="at" class="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+              <li v-for="(limit, at) in limits" :key="at" class="flex flex-col" :class="wrapClass">
                 <span class="font-semibold">{{ limit.name }}</span>
                 <span class="text-muted">by {{ limit.by }}, {{ limit.tag !== null ? `tagged ${tagShown(limit.tag)}` : 'every run' }}: {{ limit.most }}</span>
               </li>
@@ -127,7 +125,7 @@ const bars = computed(() => {
           <p v-if="budget === null && settings.budget === undefined" class="m-0 text-muted">{{ FENCES.noBudget }}</p>
           <template v-else>
             <p v-if="said.budget !== null" class="m-0">{{ said.budget }}</p>
-            <p v-else class="m-0 font-mono text-[13px] [overflow-wrap:anywhere]">{{ asStored(settings.budget) }}</p>
+            <p v-else class="m-0 font-mono text-[13px] [overflow-wrap:anywhere]">{{ jsonOf(settings.budget) }}</p>
             <div v-for="bar in bars" :key="bar.label" class="flex flex-col gap-1">
               <div class="flex justify-between gap-3">
                 <span>{{ bar.label }}</span>
@@ -145,14 +143,14 @@ const bars = computed(() => {
           <h3 :class="smallHeadingClass">{{ FENCES.breakerAndTime }}</h3>
           <p class="m-0 [overflow-wrap:anywhere]">
             <span v-if="said.breaker !== null">{{ said.breaker }}</span>
-            <span v-else-if="breaker" class="font-mono text-[13px]">{{ asStored(settings.breaker) }}</span>
+            <span v-else-if="breaker" class="font-mono text-[13px]">{{ jsonOf(settings.breaker) }}</span>
             <span v-else class="text-muted">{{ FENCES.noBreaker }}</span>
             <template v-if="breaker">
               {{ ' ' }}<span class="rounded-full border px-2 text-[13px] whitespace-nowrap" :class="resting.resting ? 'border-warn text-warn-ink' : 'border-pass text-pass-ink'">{{ resting.text }}</span>
             </template>
           </p>
           <p v-if="said.time !== null" class="m-0">{{ said.time }}</p>
-          <p v-else-if="settings.time_limit !== undefined" class="m-0 font-mono text-[13px]">{{ asStored(settings.time_limit) }}</p>
+          <p v-else-if="settings.time_limit !== undefined" class="m-0 font-mono text-[13px]">{{ jsonOf(settings.time_limit) }}</p>
           <p v-else class="m-0 text-muted">{{ FENCES.noTime }}</p>
         </div>
       </template>
@@ -175,7 +173,7 @@ const bars = computed(() => {
       </div>
       <p v-if="fences.changes.length === 0" class="m-0 text-muted">{{ FENCES.noChange }}</p>
       <ul v-else :aria-labelledby="lastId" role="list" class="m-0 flex list-none flex-col gap-1.5 p-0">
-        <li v-for="change in fences.changes" :key="change.id" class="min-w-0 [overflow-wrap:anywhere]">
+        <li v-for="change in fences.changes" :key="change.id" :class="wrapClass">
           <span class="text-muted">{{ whenWho(change) }}</span> {{ recentLine(change, currency) }}
         </li>
       </ul>

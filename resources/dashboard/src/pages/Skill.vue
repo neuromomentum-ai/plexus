@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import CrumbSlash from '../components/CrumbSlash.vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
+import { canvasPlace } from '../navigation'
 import PageState from '../components/PageState.vue'
+import WarningNote from '../components/WarningNote.vue'
 import StateBadge from '../components/StateBadge.vue'
 import VersionHash from '../components/VersionHash.vue'
 import { useResource } from '../resource'
 import { holderName, holdsWords, originWord, problemWords, savedLine, SKILL_PAGE, toolLine, UNKNOWN_SKILL } from '../skills/words'
-import { announceSkill, deletedSentence, keepsNameRule, takeSkillAnnouncement, WRITE } from '../skills/write'
-import type { SkillAnswer, SkillHolder } from '../types'
-import { lineIconClass, panelClass, panelHeadClass } from '../style'
+import { announceSkill, keepsNameRule, takeSkillAnnouncement, WRITE } from '../skills/write'
+import { deletedSentence } from '../writing'
+import type { SkillAnswer } from '../types'
+import { panelClass, panelHeadClass, wrapClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -41,8 +45,6 @@ async function deleted(name: string): Promise<void> {
   await router.push({ name: 'skills' })
 }
 const saved = computed(() => (skill.value === null || skill.value.origin === 'files' ? null : savedLine(skill.value.saved_at, skill.value.author)))
-const canvasOf = (version: SkillHolder) => ({ name: 'canvas', params: { slug: version.flow.slug, number: String(version.number) } })
-
 </script>
 
 <template>
@@ -51,20 +53,15 @@ const canvasOf = (version: SkillHolder) => ({ name: 'canvas', params: { slug: ve
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
         <RouterLink to="/skills" class="text-muted no-underline">Skills</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
+        <CrumbSlash />
       </nav>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 class="m-0 min-w-0 font-mono text-2xl font-medium leading-8 [overflow-wrap:anywhere]">{{ name }}</h1>
+        <h1 class="m-0 font-mono text-2xl font-medium leading-8" :class="wrapClass">{{ name }}</h1>
         <span v-if="skill" class="rounded-md bg-badge px-2 py-px text-xs font-medium leading-4">{{ originWord(skill.origin) }}</span>
       </div>
       <template v-if="skill">
         <!-- What keeps it from being used comes first, under its name, as the library's row puts it. -->
-        <p v-if="skill.problem !== null" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
-            <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-          </svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemWords(skill.problem) }}</span>
-        </p>
+        <WarningNote v-if="skill.problem !== null" max="70ch">{{ problemWords(skill.problem) }}</WarningNote>
         <p v-if="skill.description !== ''" class="m-0 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{{ skill.description }}</p>
         <p v-if="saved" class="m-0 text-muted [overflow-wrap:anywhere]">{{ saved }}</p>
         <p v-if="skill.origin === 'files' && skill.path" class="m-0 text-muted">Read from <span class="font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{{ skill.path }}</span>.</p>
@@ -127,7 +124,7 @@ const canvasOf = (version: SkillHolder) => ({ name: 'canvas', params: { slug: ve
               :key="version.id"
               class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-6 py-3 last:border-b-0"
             >
-              <RouterLink :to="canvasOf(version)" class="min-w-0 font-semibold text-ink no-underline hover:text-accent [overflow-wrap:anywhere]">
+              <RouterLink :to="canvasPlace(version.flow.slug, version.number)" class="font-semibold text-ink no-underline hover:text-accent" :class="wrapClass">
                 {{ holderName(version) }}
               </RouterLink>
               <VersionHash :hash="version.hash ?? null" />

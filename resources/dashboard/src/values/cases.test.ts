@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { casesFrom, casesToStore, comparesFor, kindFor, kindOf, neverEqual, read } from './cases'
-
-const URGENT = { port: 'urgent', path: 'nodes.sort.structured.urgent', equals: true }
-const REFUND = { port: 'refund', path: 'nodes.sort.structured.kind', in: ['refund', 'return'] }
+import { REFUND, URGENT } from './testing'
 
 describe('casesFrom', () => {
   // Fails without: casesFrom() reading a list of cases and a keyed map alike, the map in its stored order.

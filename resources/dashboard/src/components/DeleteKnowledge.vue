@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { secondaryButtonClass } from '../style'
-import { nextTick, ref, useId } from 'vue'
+import { wrapClass } from '../style'
+import { ref, useId } from 'vue'
 import { remove } from '../api'
 import { deleteBody, deleteFailure, deleteOutcome, deletePath, deleteQuestion, WRITE, type DeleteTarget } from '../knowledge/write'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { useModal } from './modal'
+import { useDialogRun } from './dialogRun'
+import DialogAlert from './DialogAlert.vue'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import { useDialogFoot } from './cancelButton'
+import DialogForm from './DialogForm.vue'
 
 /**
  * The question before a base of the library, or one of its documents, is deleted. `open()` takes what is deleted and
@@ -15,10 +21,9 @@ const emit = defineEmits<{ deleted: [target: DeleteTarget]; reread: [] }>()
 const ids = useId()
 const modal = useModal()
 // The contents exist only while the dialog is open, so each opening starts without a refusal.
-const { dialog, shown, busy, dismiss } = modal
-const cancelButton = ref<HTMLButtonElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
-const alert = ref<string | null>(null)
+const { busy, dismiss } = modal
+const { foot, cancelButton } = useDialogFoot()
+const { alert, alertBox, run } = useDialogRun(modal)
 const stale = ref(false)
 const target = ref<DeleteTarget>({ kind: 'base', name: '', documents: 0, versions: 0, stamp: null })
 const words = ref(deleteQuestion(target.value))
@@ -28,84 +33,57 @@ async function open(what: DeleteTarget): Promise<void> {
   words.value = deleteQuestion(what)
   alert.value = null
   stale.value = false
-  await modal.show(() => cancelButton.value)
+  await modal.show(cancelButton)
 }
 
 /** After a stale refusal: the dialog closes, giving the focus back, and the page reads what it shows again. */
 function readAgain(): void {
-  if (!busy.value) {
-    emit('reread')
-    modal.dismiss()
-  }
+  modal.readAgain(() => emit('reread'))
 }
 
 async function submit(): Promise<void> {
-  if (busy.value) {
-    return
-  }
+  await run(
+    async () => {
+      stale.value = false
+      let outcome: ReturnType<typeof deleteOutcome>
 
-  busy.value = true
-  alert.value = null
-  stale.value = false
-  let outcome: ReturnType<typeof deleteOutcome>
+      try {
+        const at = target.value
 
-  try {
-    const at = target.value
+        outcome = deleteOutcome(200, await remove<unknown>(deletePath(at), deleteBody(at)))
+      } catch (error) {
+        outcome = deleteFailure(error)
+      }
 
-    outcome = deleteOutcome(200, await remove<unknown>(deletePath(at), deleteBody(at)))
-  } catch (error) {
-    outcome = deleteFailure(error)
-  }
+      stale.value = outcome.stale
 
-  busy.value = false
-
-  if (outcome.deleted) {
-    modal.leave()
-    emit('deleted', target.value)
-
-    return
-  }
-
-  alert.value = outcome.alert
-  stale.value = outcome.stale
-  await nextTick()
-  alertBox.value?.focus()
+      return { done: outcome.deleted, alert: outcome.alert }
+    },
+    () => emit('deleted', target.value),
+  )
 }
 
 defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="delete-knowledge"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="`${ids}-text`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    :described-by="`${ids}-text`"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ words.heading }}</h2>
-      <p :id="`${ids}-text`" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ words.text }}</p>
+    <DialogForm :ids="ids" :heading="words.heading" wrap @submit="submit">
+      <p :id="`${ids}-text`" class="m-0" :class="wrapClass">{{ words.text }}</p>
 
-      <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ alert }}</div>
+      <DialogAlert v-if="alert !== null" ref="alertBox">{{ alert }}</DialogAlert>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          ref="cancelButton"
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          {{ WRITE.cancel }}
-        </button>
+      <DialogFoot ref="foot" :cancel="WRITE.cancel" :disabled="busy" @cancel="dismiss">
         <button v-if="stale" type="button" class="primary-action h-8 px-3 font-semibold" @click="readAgain">{{ WRITE.readAgain }}</button>
         <button v-else type="submit" :aria-disabled="busy ? 'true' : undefined" class="h-8 cursor-pointer rounded-lg border border-solid border-fail bg-fail px-3 font-semibold text-surface">
           {{ busy ? WRITE.deleting : words.button }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

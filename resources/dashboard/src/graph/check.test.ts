@@ -4,21 +4,11 @@ import { ApiError } from '../api'
 import type { GraphCheck, GraphNode } from '../types'
 import { useGraphCheck, withChecked } from './check'
 import type { Graph } from './edit'
+import { nodeWith } from './testing'
 
 const post = vi.hoisted(() => vi.fn())
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), post }))
-
-const node = (id: string, more: Partial<GraphNode> = {}): GraphNode => ({
-  id,
-  type: 'agent',
-  known: true,
-  trigger: false,
-  calls_model: false,
-  ports: ['out'],
-  config: {},
-  ...more,
-})
 
 const graphOf = (...nodes: GraphNode[]): Graph => ({ nodes, edges: [] })
 
@@ -32,22 +22,22 @@ const answerOf = (nodes: (GraphNode & { problems: string[] })[], problems: strin
 
 describe('withChecked', () => {
   it('takes problems, ports, known, trigger and calls_model from the answer, never the config', () => {
-    const typed = graphOf(node('a', { config: { prompt: 'typed since' } }))
+    const typed = graphOf(nodeWith('a', { config: { prompt: 'typed since' } }))
     const answer = answerOf([
-      { ...node('a', { ports: ['x', 'y'], known: false, trigger: true, calls_model: true, config: { prompt: 'older' } }), problems: ['No prompt.'] },
+      { ...nodeWith('a', { ports: ['x', 'y'], known: false, trigger: true, calls_model: true, config: { prompt: 'older' } }), problems: ['No prompt.'] },
     ])
 
     const merged = withChecked(typed, answer)
 
     expect(merged.nodes[0]).toEqual({
-      ...node('a', { ports: ['x', 'y'], known: false, trigger: true, calls_model: true, config: { prompt: 'typed since' } }),
+      ...nodeWith('a', { ports: ['x', 'y'], known: false, trigger: true, calls_model: true, config: { prompt: 'typed since' } }),
       problems: ['No prompt.'],
     })
   })
 
   it('takes what the node reads from the answer: a setting typed since may read another node', () => {
-    const typed = graphOf(node('a', { reads: ['input.text'], config: { prompt: '{{ nodes.b.text }}' } }))
-    const merged = withChecked(typed, answerOf([{ ...node('a', { reads: ['nodes.b.text'] }), problems: [] }]))
+    const typed = graphOf(nodeWith('a', { reads: ['input.text'], config: { prompt: '{{ nodes.b.text }}' } }))
+    const merged = withChecked(typed, answerOf([{ ...nodeWith('a', { reads: ['nodes.b.text'] }), problems: [] }]))
 
     expect(merged.nodes[0]!.reads).toEqual(['nodes.b.text'])
     expect(merged.nodes[0]!.config).toEqual({ prompt: '{{ nodes.b.text }}' })
@@ -55,9 +45,9 @@ describe('withChecked', () => {
 
   it('takes what the node gives and the state of each path it reads from the answer, never the config', () => {
     // Fails without: `gives: found.gives, states: found.states` in withChecked().
-    const typed = graphOf(node('a', { gives: null, states: {}, config: { prompt: '{{ nodes.b.text }}' } }))
+    const typed = graphOf(nodeWith('a', { gives: null, states: {}, config: { prompt: '{{ nodes.b.text }}' } }))
     const gives = [{ path: 'text', type: 'string' as const }]
-    const answer = answerOf([{ ...node('a', { gives, states: { 'nodes.b.text': 'gone' }, config: { prompt: 'older' } }), problems: [] }])
+    const answer = answerOf([{ ...nodeWith('a', { gives, states: { 'nodes.b.text': 'gone' }, config: { prompt: 'older' } }), problems: [] }])
 
     const merged = withChecked(typed, answer)
 
@@ -67,8 +57,8 @@ describe('withChecked', () => {
   })
 
   it('keeps a node the answer does not hold as it was, and the edges as they were', () => {
-    const stored: Graph = { nodes: [node('a', { problems: ['old'] }), node('b')], edges: [{ from: 'a', port: 'out', to: 'b' }] }
-    const merged = withChecked(stored, answerOf([{ ...node('b', { ports: [] }), problems: [] }]))
+    const stored: Graph = { nodes: [nodeWith('a', { problems: ['old'] }), nodeWith('b')], edges: [{ from: 'a', port: 'out', to: 'b' }] }
+    const merged = withChecked(stored, answerOf([{ ...nodeWith('b', { ports: [] }), problems: [] }]))
 
     expect(merged.nodes[0]).toBe(stored.nodes[0])
     expect(merged.nodes[1]!.ports).toEqual([])
@@ -76,14 +66,14 @@ describe('withChecked', () => {
   })
 
   it.each(['__proto__', 'constructor', 'toString', '12'])('matches a node whose id is %s', (id) => {
-    const merged = withChecked(graphOf(node(id)), answerOf([{ ...node(id, { ports: ['q'] }), problems: ['bad'] }]))
+    const merged = withChecked(graphOf(nodeWith(id)), answerOf([{ ...nodeWith(id, { ports: ['q'] }), problems: ['bad'] }]))
 
     expect(merged.nodes[0]!.ports).toEqual(['q'])
     expect(merged.nodes[0]!.problems).toEqual(['bad'])
   })
 
   it('ignores a node of the answer that the graph lacks', () => {
-    expect(withChecked(graphOf(node('a')), answerOf([{ ...node('zz'), problems: ['x'] }])).nodes.map((one) => one.id)).toEqual(['a'])
+    expect(withChecked(graphOf(nodeWith('a')), answerOf([{ ...nodeWith('zz'), problems: ['x'] }])).nodes.map((one) => one.id)).toEqual(['a'])
   })
 })
 
@@ -127,7 +117,7 @@ afterEach(() => {
 })
 
 function checker() {
-  const graph = ref<Graph | null>(graphOf(node('a', { config: { n: 0 } })))
+  const graph = ref<Graph | null>(graphOf(nodeWith('a', { config: { n: 0 } })))
   const from = ref<number | null>(7)
   const edited = ref(false)
   scope = effectScope()
@@ -136,24 +126,24 @@ function checker() {
   /** An edit: the copy changes to a new graph whose node `a` holds `n`. */
   const edit = (n: number) => {
     edited.value = true
-    graph.value = graphOf(node('a', { config: { n } }))
+    graph.value = graphOf(nodeWith('a', { config: { n } }))
   }
 
   /** Back to the stored graph. */
   const undo = () => {
     edited.value = false
-    graph.value = graphOf(node('a', { config: { n: 0 } }))
+    graph.value = graphOf(nodeWith('a', { config: { n: 0 } }))
   }
 
   return { ...check, graph, from, edited, edit, undo }
 }
 
-const good = (id = 'a') => answerOf([{ ...node(id), problems: [] }])
+const good = (id = 'a') => answerOf([{ ...nodeWith(id), problems: [] }])
 
 describe('useGraphCheck', () => {
   it('asks nothing of a page that is not edited', async () => {
     const check = checker()
-    check.graph.value = graphOf(node('a'))
+    check.graph.value = graphOf(nodeWith('a'))
     await vi.advanceTimersByTimeAsync(2000)
 
     expect(requests).toHaveLength(0)
@@ -187,7 +177,7 @@ describe('useGraphCheck', () => {
     await vi.advanceTimersByTimeAsync(400)
     await requests[0]!.answer(
       200,
-      answerOf([{ ...node('a'), problems: ['no edge reaches this node from the trigger', 'Too bad.'] }], ['a.out: more than one edge leaves this port', 'edge a.out -> b: no node b'], false),
+      answerOf([{ ...nodeWith('a'), problems: ['no edge reaches this node from the trigger', 'Too bad.'] }], ['a.out: more than one edge leaves this port', 'edge a.out -> b: no node b'], false),
     )
 
     expect(check.nodes.value.get('a')).toEqual(['no connection reaches this node from the trigger', 'Too bad.'])
@@ -199,7 +189,7 @@ describe('useGraphCheck', () => {
     const check = checker()
     check.edit(1)
     await vi.advanceTimersByTimeAsync(400)
-    await requests[0]!.answer(200, answerOf([{ ...node('a', { ports: ['p'] }), problems: ['Too bad.'] }], ['No trigger.'], false))
+    await requests[0]!.answer(200, answerOf([{ ...nodeWith('a', { ports: ['p'] }), problems: ['Too bad.'] }], ['No trigger.'], false))
 
     expect(check.state.value).toBe('checked')
     expect(check.nodes.value).toEqual(new Map([['a', ['Too bad.']]]))
@@ -212,7 +202,7 @@ describe('useGraphCheck', () => {
     const check = checker()
     check.edit(1)
     await vi.advanceTimersByTimeAsync(400)
-    await requests[0]!.answer(200, answerOf([{ ...node(id), problems: ['bad'] }], [], false))
+    await requests[0]!.answer(200, answerOf([{ ...nodeWith(id), problems: ['bad'] }], [], false))
 
     expect(check.nodes.value.get(id)).toEqual(['bad'])
     expect(check.nodes.value.size).toBe(1)
@@ -226,7 +216,7 @@ describe('useGraphCheck', () => {
     await vi.advanceTimersByTimeAsync(400)
     expect(requests).toHaveLength(2)
 
-    await requests[0]!.answer(200, answerOf([{ ...node('a'), problems: ['for one'] }], [], false))
+    await requests[0]!.answer(200, answerOf([{ ...nodeWith('a'), problems: ['for one'] }], [], false))
     expect(check.state.value).toBe('checking')
     expect(check.nodes.value).toEqual(new Map())
 
@@ -253,7 +243,7 @@ describe('useGraphCheck', () => {
     check.undo()
     expect(check.state.value).toBe('idle')
 
-    await requests[0]!.answer(200, answerOf([{ ...node('a'), problems: ['x'] }], [], false))
+    await requests[0]!.answer(200, answerOf([{ ...nodeWith('a'), problems: ['x'] }], [], false))
     expect(check.state.value).toBe('idle')
     expect(check.nodes.value).toEqual(new Map())
   })
@@ -344,7 +334,7 @@ describe('useGraphCheck', () => {
     check.from.value = 8
     expect(check.state.value).toBe('idle')
 
-    await requests[0]!.answer(200, answerOf([{ ...node('a'), problems: ['x'] }], [], false))
+    await requests[0]!.answer(200, answerOf([{ ...nodeWith('a'), problems: ['x'] }], [], false))
     expect(check.state.value).toBe('idle')
     expect(check.nodes.value).toEqual(new Map())
   })

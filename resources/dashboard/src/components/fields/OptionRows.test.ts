@@ -1,17 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import OptionRows from './OptionRows.vue'
 import { rowsOf, written } from './options'
+import { invalidSentences, labelled, settle, type, mountsApps } from '../../testing'
 
 const OWN = ['use', 'text']
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 interface Drawn {
   root: HTMLElement
@@ -21,12 +16,10 @@ interface Drawn {
 
 /** The rows as a guard's block holds them: what they send is written into the config, and the rows are read again from it. */
 async function drawn(config: Record<string, unknown>, requires: string[], validates: boolean, whose: 'guard' | 'check' = 'guard', refusals: Record<string, string> = {}, stored: Record<string, unknown> | null = null): Promise<Drawn> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ config: Record<string, unknown> }>({ config })
   const sent: Record<string, unknown>[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(OptionRows, {
         rows: rowsOf(held.config, OWN, requires),
@@ -49,16 +42,13 @@ async function drawn(config: Record<string, unknown>, requires: string[], valida
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
 }
 
-const labelled = (root: HTMLElement, label: string): HTMLElement[] =>
-  [...root.querySelectorAll('label')].filter((one) => one.textContent?.trim() === label).map((one) => document.getElementById(one.htmlFor)!)
 /** Each row's "Asked as" choice, in the order the rows stand. */
-const kinds = (root: HTMLElement): HTMLSelectElement[] => labelled(root, 'Asked as') as HTMLSelectElement[]
+const kinds = (root: HTMLElement): HTMLSelectElement[] => labelled<HTMLSelectElement>(root, 'Asked as')
 /** Each row as its name, the kind it is asked as and its value's words. */
 function shown(root: HTMLElement): [string, string, string][] {
   return kinds(root).map((select) => {
@@ -70,19 +60,10 @@ function shown(root: HTMLElement): [string, string, string][] {
   })
 }
 
-const settle = async (): Promise<void> => {
-  await nextTick()
-  await nextTick()
-}
-const typeInto = async (element: HTMLInputElement, text: string): Promise<void> => {
-  element.value = text
-  element.dispatchEvent(new Event('input'))
-  await settle()
-}
 const value =
   (at: number, text: string) =>
   async (root: HTMLElement): Promise<void> =>
-    typeInto(labelled(kinds(root)[at]!.closest<HTMLElement>('[role="group"]')!, 'Value')[0] as HTMLInputElement, text)
+    type(labelled(kinds(root)[at]!.closest<HTMLElement>('[role="group"]')!, 'Value')[0] as HTMLInputElement, text)
 /** A browser's answer for text a number box cannot read: no value, and `badInput`. */
 const unreadable =
   (at: number) =>
@@ -90,12 +71,12 @@ const unreadable =
     const box = labelled(kinds(root)[at]!.closest<HTMLElement>('[role="group"]')!, 'Value')[0] as HTMLInputElement
 
     Object.defineProperty(box, 'validity', { value: { badInput: true }, configurable: true })
-    await typeInto(box, '')
+    await type(box, '')
   }
 const named =
   (at: number, text: string) =>
   async (root: HTMLElement): Promise<void> =>
-    typeInto(labelled(root, 'Option')[at] as HTMLInputElement, text)
+    type(labelled(root, 'Option')[at] as HTMLInputElement, text)
 const kind =
   (at: number, chosen: string) =>
   async (root: HTMLElement): Promise<void> => {
@@ -190,7 +171,7 @@ describe('OptionRows: every route to an option', () => {
 
     expect(sent).toEqual(route.sent === 'nothing' ? [] : route.sent)
     expect(SENTENCES.filter((sentence) => root.textContent!.includes(sentence))).toEqual(route.sentences)
-    const marked = [...root.querySelectorAll('[aria-invalid="true"]')].map((control) => document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent?.trim())
+    const marked = invalidSentences(root)
     expect(marked).toEqual(route.sentences.filter((sentence) => sentence !== 'An empty list.'))
     expect(invalid).toEqual(route.invalid)
     if (route.rows !== undefined) {
@@ -220,8 +201,7 @@ describe('OptionRows', () => {
 
     expect(buttons(without.root)).toEqual(['Remove lang'])
     expect(without.root.textContent).not.toContain('added by its name')
-    app!.unmount()
-    app = null
+    unmount()
 
     const { root } = await drawn({ use: 'money', lang: 'lt' }, [], true)
 
@@ -273,11 +253,8 @@ describe('OptionRows', () => {
 
   // Fails without: the rows drawn again from a config given from outside, as an Undo gives it back.
   it('draws again a value given from outside', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const held = reactive<{ config: Record<string, unknown> }>({ config: { use: 'money', lang: 'lt' } })
-    app = createApp({ render: () => h(OptionRows, { rows: rowsOf(held.config, OWN, []), requires: [], validates: false, whose: 'guard', id: 'options', taken: OWN }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(OptionRows, { rows: rowsOf(held.config, OWN, []), requires: [], validates: false, whose: 'guard', id: 'options', taken: OWN }) })
     await nextTick()
 
     held.config = { use: 'money', lang: 'en', most: 3 }

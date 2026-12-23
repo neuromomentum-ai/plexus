@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import ChangePager from '../components/ChangePager.vue'
+import FlowCrumbs from '../components/FlowCrumbs.vue'
 import PageState from '../components/PageState.vue'
 import { byWords, FENCES, footerWords, noChangeWords } from '../fences/page'
-import { changeRows } from '../fences/words'
+import { changeRows, currencyOf } from '../fences/words'
 import { date } from '../format'
-import { flowPageTitle, pageTo } from '../navigation'
+import { flowPageTitle } from '../navigation'
+import { queryPage } from '../plain'
 import { useResource } from '../resource'
 import type { FlowShown, SettingsChanges } from '../types'
-import { cellClass } from '../style'
+import { cellClass, wrapClass } from '../style'
 
 /**
  * The changes of a flow's settings, at `/flows/:slug/settings-changes`: every save, newest first, fifty to a page, each
@@ -19,11 +22,7 @@ const props = defineProps<{ slug: string }>()
 
 const route = useRoute()
 const ids = useId()
-const page = computed(() => {
-  const given = Number(Array.isArray(route.query.page) ? route.query.page[0] : route.query.page)
-
-  return Number.isInteger(given) && given > 1 ? given : 1
-})
+const page = computed(() => queryPage(route.query))
 
 const { data, state } = useResource<SettingsChanges>(() => `flows/${encodeURIComponent(props.slug)}/settings-changes${page.value > 1 ? `?page=${page.value}` : ''}`)
 // The flow is read for its name and for the currency a change of a budget without its own is said in.
@@ -38,11 +37,7 @@ watch([name, () => route.fullPath], () => {
     document.title = flowPageTitle('settings-changes', name.value)
   }
 })
-const currency = computed(() => {
-  const budget = flow.value?.fences.settings.budget
-
-  return typeof budget?.currency === 'string' ? budget.currency : ''
-})
+const currency = computed(() => currencyOf(flow.value?.fences.settings.budget, ''))
 const changes = computed(() => (data.value?.data ?? []).map((change) => ({ change, rows: changeRows(change, currency.value) })))
 
 </script>
@@ -50,13 +45,7 @@ const changes = computed(() => (data.value?.data ?? []).map((change) => ({ chang
 <template>
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'versions', params: { slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span class="text-ink">{{ FENCES.historyBreadcrumb }}</span>
-      </nav>
+      <FlowCrumbs :slug="slug" :name="name" :current="FENCES.historyBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ FENCES.historyHeading(name) }}</h1>
       <p class="m-0 max-w-[80ch] text-muted">{{ FENCES.historyLead }}</p>
     </div>
@@ -68,7 +57,7 @@ const changes = computed(() => (data.value?.data ?? []).map((change) => ({ chang
           <!-- The line of when and by whom names the change's table. -->
           <p :id="`${ids}-change-${change.id}`" class="m-0 flex flex-wrap gap-x-2">
             <b class="font-semibold">{{ date(change.at) }}</b>
-            <span class="min-w-0 text-muted [overflow-wrap:anywhere]">{{ byWords(change) }}</span>
+            <span class="text-muted" :class="wrapClass">{{ byWords(change) }}</span>
           </p>
           <table :aria-labelledby="`${ids}-change-${change.id}`" class="w-full border-collapse text-left">
             <thead>
@@ -89,10 +78,7 @@ const changes = computed(() => (data.value?.data ?? []).map((change) => ({ chang
         </li>
       </ol>
 
-      <nav v-if="data && (page > 1 || data.next_page !== null)" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RouterLink v-if="page > 1" :to="pageTo('settings-changes', { slug }, page - 1)" class="text-ink underline">{{ FENCES.newer }}</RouterLink>
-        <RouterLink v-if="data.next_page !== null" :to="pageTo('settings-changes', { slug }, data.next_page)" class="text-ink underline">{{ FENCES.older }}</RouterLink>
-      </nav>
+      <ChangePager v-if="data" route="settings-changes" :params="{ slug }" :page="page" :next="data.next_page" :newer="FENCES.newer" :older="FENCES.older" />
       <p class="m-0 text-muted">{{ footerWords(data !== null && data.next_page !== null) }}</p>
     </PageState>
   </div>

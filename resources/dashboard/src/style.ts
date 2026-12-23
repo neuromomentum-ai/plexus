@@ -15,8 +15,10 @@ export const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border borde
 export const panelClass = 'flex min-w-0 flex-col rounded-xl border border-line bg-surface'
 export const panelHeadClass = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 
+/** A box that may shrink in a row and breaks a long word. */
+export const wrapClass = 'min-w-0 [overflow-wrap:anywhere]'
 /** A line of help under a heading or a control. */
-export const helpClass = 'm-0 min-w-0 text-muted [overflow-wrap:anywhere]'
+export const helpClass = `m-0 ${wrapClass} text-muted`
 /** A label of a form page's field. */
 export const formLabelClass = 'font-semibold'
 /** Code in the page's own size, with no ligatures. */
@@ -31,6 +33,8 @@ export const runLink = 'whitespace-nowrap font-medium text-ink underline'
 /** A one-line box of a form page, 36 px high, and the same 40 px high. */
 export const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'
 export const tallInputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-solid bg-surface px-3 text-ink'
+/** The tall box of a name, set in the monospace face. */
+export const tallNameInputClass = `${tallInputClass} font-mono text-[13px]`
 /** A text box of a form page, as wide as its column. */
 export const boxedAreaClass = 'box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-2.5 py-2 text-ink'
 
@@ -73,3 +77,6 @@ export const listCellClass = 'px-2 py-2.5'
 export const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
 export const looseCellClass = 'px-3 py-[9px] align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
 
+
+/** A control of a list's filter. */
+export const filterControlClass = 'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'

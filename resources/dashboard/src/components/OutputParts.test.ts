@@ -1,56 +1,34 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, reactive } from 'vue'
 import { exampleForm, type OutputForm } from '../cases/examples'
 import type { Graph } from '../graph/edit'
-import type { GraphNode } from '../types'
 import OutputParts from './OutputParts.vue'
+import { button, choose, control, settle, mountsApps } from '../testing'
+import { portedNode } from '../graph/testing'
 
-const node = (id: string, type: string, ports: string[], config: Record<string, unknown> = {}): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports, config })
 const GRAPH = {
-  nodes: [node('ask', 'agent', ['yes', 'no']), node('done', 'output', [], { data: { topic: '{{ x }}' } }), node('declined', 'output', [], { data: { reason: '{{ y }}' } })],
+  nodes: [portedNode('ask', 'agent', ['yes', 'no']), portedNode('done', 'output', [], { data: { topic: '{{ x }}' } }), portedNode('declined', 'output', [], { data: { reason: '{{ y }}' } })],
   edges: [],
 } as Graph
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
-
-const settle = async (): Promise<void> => {
-  await nextTick()
-  await nextTick()
-}
+const { mount } = mountsApps()
 
 async function drawn(read: unknown, graph: Graph | null = GRAPH, form: OutputForm = exampleForm(read)) {
-  const root = document.createElement('div')
-  document.body.append(root)
   const state = reactive<{ output: OutputForm }>({ output: form })
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () => h(OutputParts, { id: 'out', output: state.output, graph, number: 3, onUpdate: (next: OutputForm) => (state.output = next), onInvalid: (is: boolean) => invalid.push(is) }),
   })
-  app.mount(root)
   await settle()
 
   return { root, state, invalid }
-}
-
-const labelled = (root: HTMLElement, label: string): HTMLSelectElement => document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLSelectElement
-const button = (root: HTMLElement, text: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === text || one.getAttribute('aria-label') === text)!
-const choose = async (element: HTMLSelectElement, value: string): Promise<void> => {
-  element.value = value
-  element.dispatchEvent(new Event('change'))
-  await settle()
 }
 
 describe('OutputParts', () => {
   // Fails without: where a run ended drawn as a typed name, or without the output nodes first.
   it('chooses where it ended among the nodes, and says "Not said" first', async () => {
     const { root, state } = await drawn({ text: 'a', ended_at: 'done' })
-    const ended = labelled(root, 'Ended at')
+    const ended = control(root, 'Ended at')
 
     expect([...ended.options].map((option) => option.textContent?.trim())).toEqual(['Not said', 'declined', 'done', 'ask'])
     expect(ended.value).toBe('done')
@@ -65,7 +43,7 @@ describe('OutputParts', () => {
     button(root, 'Add a value').click()
     await settle()
     expect([...(root.querySelector('select[aria-label="Name of value 1"]') as HTMLSelectElement).options].map((option) => option.textContent?.trim())).toEqual(['Choose a name', 'topic'])
-    await choose(labelled(root, 'Ended at'), '')
+    await choose(control(root, 'Ended at'), '')
     expect(state.output.ended_at).toBe('')
     expect([...(root.querySelector('select[aria-label="Name of value 1"]') as HTMLSelectElement).options].map((option) => option.textContent?.trim())).toEqual(['Choose a name', 'reason', 'topic'])
   })
@@ -120,7 +98,7 @@ describe('OutputParts', () => {
 })
 
 describe('OutputParts: a name of the application', () => {
-  const own = { nodes: [node('done', 'output', [], { data: { earlier: '{{ x }}', topic: '{{ y }}' } })], edges: [] } as Graph
+  const own = { nodes: [portedNode('done', 'output', [], { data: { earlier: '{{ x }}', topic: '{{ y }}' } })], edges: [] } as Graph
   const names = (root: HTMLElement): string[] => [...(root.querySelector('select[aria-label="Name of value 1"]') as HTMLSelectElement).options].map((option) => option.textContent?.trim() ?? '')
 
   // Fails without: an example could hold a value under "earlier", which is written over by its earlier outputs and lost on save.

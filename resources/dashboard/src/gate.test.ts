@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { gateSentence } from './gate'
-import type { Gate, GateGroup } from './types'
+import type { GateGroup } from './types'
+import { gate } from './testing'
 
 const group = (name: string, ok: boolean, rate: number): GateGroup => ({ name, kind: 'quality', passed: 0, total: 10, rate, threshold: 0.9, ok })
-const gate = (over: Partial<Gate> = {}): Gate => ({ passed: false, errors: 0, failed: 0, groups: [], ...over })
 
 describe('gateSentence', () => {
   it('is empty without a gate, and while the evaluation runs', () => {

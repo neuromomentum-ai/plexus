@@ -1,46 +1,32 @@
 import { EditorView } from '@codemirror/view'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import type { Graph } from '../../graph/edit'
-import type { Field, Given, GraphNode, PieceState } from '../../types'
+import type { Field, Given, PieceState } from '../../types'
 import { askedFrom } from '../../values/refocus'
 import { stubLayout } from '../../values/fixture'
 import ValueText from './ValueText.vue'
-
-// jsdom may lack the dialog's methods.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  this.removeAttribute('open')
-}
+import { press, mountsApps } from '../../testing'
+import { nodeOfType } from '../../graph/testing'
 
 const PROMPT: Field = { key: 'prompt', label: 'Prompt', kind: 'long_text', help: 'The message the model is asked.', template: true, default: '{{ input.text }}' }
 
 const AGENT: Given[] = [{ path: 'text', type: 'string' }]
 
-const node = (id: string, type: string, more: Partial<GraphNode> = {}): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports: ['out'], config: {}, ...more })
-
 /** A chat trigger, then the agent `sort`, then the agent `draft` whose Prompt is drawn. */
 const graph = (states: Record<string, PieceState> = {}): Graph => ({
-  nodes: [node('start', 'trigger.chat', { trigger: true }), node('sort', 'agent', { gives: AGENT }), node('draft', 'agent', { gives: AGENT, states })],
+  nodes: [nodeOfType('start', 'trigger.chat', { trigger: true }), nodeOfType('sort', 'agent', { gives: AGENT }), nodeOfType('draft', 'agent', { gives: AGENT, states })],
   edges: [
     { from: 'start', port: 'out', to: 'sort' },
     { from: 'sort', port: 'out', to: 'draft' },
   ],
 })
 
-let app: App | null = null
-
 beforeAll(() => {
   stubLayout()
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 interface Sent {
   updates: unknown[]
@@ -49,10 +35,8 @@ interface Sent {
 }
 
 async function drawn(value: unknown, more: { graph?: Graph; problems?: string[] } = {}): Promise<{ root: HTMLElement; sent: Sent }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const sent: Sent = { updates: [], seals: 0, steps: [] }
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ValueText, {
         field: PROMPT,
@@ -69,17 +53,12 @@ async function drawn(value: unknown, more: { graph?: Graph; problems?: string[] 
         onHistory: (step: string) => sent.steps.push(step),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
 }
 
 const pieces = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.cm-piece')]
-const press = async (root: HTMLElement, name: string): Promise<void> => {
-  ;[...root.querySelectorAll('button')].find((button) => button.textContent?.trim() === name)!.click()
-  await nextTick()
-}
 
 describe('ValueText', () => {
   // Fails without: the field's editor, whose stored placeholder is drawn as one piece in words.
@@ -156,7 +135,7 @@ describe('ValueText', () => {
   // Fails without: the line of a node not every run passes, said once for that node.
   it('says once of a node a piece reads that not every run passes before this one', async () => {
     const branched: Graph = {
-      nodes: [...graph().nodes, node('other', 'agent', { gives: AGENT })],
+      nodes: [...graph().nodes, nodeOfType('other', 'agent', { gives: AGENT })],
       edges: [...graph().edges, { from: 'start', port: 'out', to: 'other' }, { from: 'other', port: 'out', to: 'draft' }],
     }
     const { root } = await drawn('{{ nodes.sort.text }} and {{ nodes.sort.text }}', { graph: branched })

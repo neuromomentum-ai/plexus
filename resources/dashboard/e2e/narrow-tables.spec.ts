@@ -1,23 +1,14 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { changed, type Row } from './page'
 import { fits, oneDrawing } from './tables'
 
 // A table that does not fit its window is shown as a list of rows that says all the table says. What the demo's seed holds
 // nothing of (a run that waits, an evaluation at its limit) is the real answer changed in the test, never the HTML. It writes nothing.
 
-type Row = Record<string, unknown>
-
 // A read the page sends through a route may still be on its way when a test ends: it is let go of, so that it throws into no other test.
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
-
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
 
 /** Has the list of runs or of evaluations answered with its first rows changed as given. */
 async function answered(page: Page, list: 'runs' | 'evaluations', changes: Row[]): Promise<void> {

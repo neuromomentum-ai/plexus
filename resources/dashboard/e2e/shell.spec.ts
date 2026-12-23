@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { atRest, HEAD_FROM, menuOf, openSections, sectionsOf } from './head'
+import { sideways } from './page'
+import { DRAFT_MESSAGE, SKILLS_PAGE } from './skills'
 
 // The demo is seeded (workbench/database/seeders/DemoSeeder.php): its flow `decide` is listed on Flows.
 test('the dashboard opens on Flows, which lists the seeded flow', async ({ page }) => {
@@ -35,8 +37,6 @@ test('an address the dashboard does not know says so', async ({ page }) => {
 async function withBack(page: Page, back: { label: string; url: string }): Promise<void> {
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Back': `${back.label}|${back.url}` })
 }
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 test('a host that names no way back gets none: the head holds the brand and the nine sections', async ({ page }) => {
   await page.goto('/plexus/flows')
@@ -108,7 +108,7 @@ test('at 640 px every link of the head is inside the window and reached by the k
     route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 2, can: { approve: true } } }),
   )
   await page.setViewportSize({ width: 640, height: 800 })
-  await page.goto('/plexus/skills')
+  await page.goto(SKILLS_PAGE)
   await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
   await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', '2'])
   expect(await sideways(page)).toBeLessThanOrEqual(0)
@@ -154,7 +154,7 @@ test(`at ${HEAD_FROM} px every link of the head is inside the window and reached
     route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 12, can: { approve: true } } }),
   )
   await page.setViewportSize({ width: HEAD_FROM, height: 800 })
-  await page.goto('/plexus/skills')
+  await page.goto(SKILLS_PAGE)
   await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
   await expect(menuOf(page)).toBeHidden()
 
@@ -202,8 +202,8 @@ test('the section a page is under is marked: as the page on its own page, as the
     ['/plexus/evaluations', 'Evaluations', 'page'],
     ['/plexus/evaluations/1', 'Evaluations', 'true'],
     [`/plexus/evaluations/1/plays/${play}`, 'Evaluations', 'true'],
-    ['/plexus/skills', 'Skills', 'page'],
-    ['/plexus/skills/draft-message', 'Skills', 'true'],
+    [SKILLS_PAGE, 'Skills', 'page'],
+    [DRAFT_MESSAGE, 'Skills', 'true'],
     ['/plexus/components', 'Components', 'page'],
     ['/plexus/settings', 'Settings', 'page'],
     ['/plexus/settings/changes', 'Settings', 'true'],

@@ -1,28 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import type { Field, GraphEdge, GraphNode } from '../types'
+import type { GraphNode } from '../types'
 import type { Graph } from './edit'
 import { connected, disconnected, idProblem, isId, layoutToSave, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withPortsMoved, withoutConnections, withoutNode, withoutNodes } from './shapeEdit'
+import { edge, judgeForm, noForm, routeToForm } from './testing'
 
 function node(id: string, type = 'agent', config: Record<string, unknown> = {}): GraphNode {
   return { id, type, known: true, trigger: false, calls_model: true, ports: ['out'], config }
 }
 
-const edge = (from: string, port: string, to: string): GraphEdge => ({ from, port, to })
-
-const noForm = (): Field[] => []
-
 // The judge's form names `feedback_for` as a node; no other type has a form here.
-const judgeForm = (type: string): Field[] => (type === 'judge' ? [{ key: 'feedback_for', label: 'Feedback for', kind: 'node' }] : [])
 
-// A guard node that uses `route_to` holds a node by the guard's fields: at the top, in a group and in each row.
-const routeToForm = (type: string, config?: Record<string, unknown>): Field[] =>
-  type === 'guard' && config?.use === 'route_to'
-    ? [
-        { key: 'to', label: 'To', kind: 'node' },
-        { key: 'settings', label: 'Settings', kind: 'group', fields: [{ key: 'reviewer', label: 'Reviewer', kind: 'node' }] },
-        { key: 'rules', label: 'Rules', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'node' }] },
-      ]
-    : []
 
 function frozen<T>(value: T): T {
   if (typeof value === 'object' && value !== null) {

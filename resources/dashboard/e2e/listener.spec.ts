@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
-import { changed as answered, ranAgo } from './scheduler'
+import { cardOf } from './canvas'
+import { regionOf, type Row } from './page'
+import { flowReadWithScheduler, OTHER_FIELDS_NOTE, ranAgo } from './scheduler'
 import { fits } from './tables'
 
 // The trigger of a flow that starts at a record or at a Laravel event, as it is read: the box on the flow's page, the
@@ -16,32 +18,28 @@ const EVENT = 'How this flow is started: by an event'
 const FLOW = /\/plexus\/api\/flows\/(order-follow-up|paid-order-thanks)$/
 
 /** From a phone to a very wide screen. */
-const WIDTHS = [375, 768, 1024, 1280, 1920, 2560]
+const LISTENER_WIDTHS = [375, 768, 1024, 1280, 1920, 2560]
 
 /** From this window on, what was recorded stands beside the trigger. */
 const TWO_FROM = 1024
 
-type Row = Record<string, unknown>
-
 /** Answers the flow's read with the real answer beside a scheduler that runs, its trigger and the number of its active version changed. */
-const changed = (page: Page, change?: Parameters<typeof answered>[2]): Promise<void> => answered(page, FLOW, change)
+const flowChanged = (page: Page, change?: Parameters<typeof flowReadWithScheduler>[2]): Promise<void> => flowReadWithScheduler(page, FLOW, change)
 
-const boxOf = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const partOf = (box: Locator) => box.getByRole('group', { name: 'The trigger', exact: true })
 const recordedOf = (box: Locator) => box.getByRole('list', { name: 'What it would have started, newest first', exact: true })
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
 /** The dashed box under a trigger's card: the one link of the drawing is its way to the flow's page. */
 const dashedOf = (page: Page) => page.locator('.vue-flow').locator('.border-dashed').filter({ hasText: "Set on the flow's page" })
 
 async function shown(page: Page, slug: string, name: string): Promise<Locator> {
   await page.goto(`/plexus/flows/${slug}/versions`)
-  const box = boxOf(page, name)
+  const box = regionOf(page, name)
   await expect(partOf(box)).toBeVisible()
 
   return box
 }
 
-test.beforeEach(({ page }) => changed(page))
+test.beforeEach(({ page }) => flowChanged(page))
 
 // A read the page sends through a route may still be on its way when a test ends: it is let go of.
 test.afterEach(async ({ page }) => {
@@ -128,7 +126,7 @@ test.describe('on a window of 1280 px', () => {
     ['is late', 240, /^Nothing asks for these runs now: php artisan plexus:schedule last ran on \d+ [A-Z][a-z]{2} \d{4}, \d\d:\d\d UTC\.$/],
   ] as const) {
     test(`a trigger with a window says that nothing asks for its runs where the scheduler ${name}`, async ({ page }) => {
-      await changed(page, (listener) => ranAgo(listener, seconds))
+      await flowChanged(page, (listener) => ranAgo(listener, seconds))
       const box = await shown(page, 'paid-order-thanks', RECORD)
       const part = partOf(box)
       const warning = part.locator('p').filter({ hasText: sentence })
@@ -146,7 +144,7 @@ test.describe('on a window of 1280 px', () => {
         await box.screenshot({ path: `test-results/listener/scheduler-${seconds === null ? 'never' : 'late'}-${width}.png`, animations: 'disabled' })
       }
 
-      await changed(page, (listener) => {
+      await flowChanged(page, (listener) => {
         listener.mode = 'off'
         ranAgo(listener, seconds)
       })
@@ -171,7 +169,7 @@ test.describe('the canvas', () => {
 
   /** The flow listens with another trigger, its version 2's; version 1, the one drawn, says `said` of its own. */
   async function listensElsewhere(page: Page, said: Row): Promise<void> {
-    await changed(page, (listener, flow) => {
+    await flowChanged(page, (listener, flow) => {
       Object.assign(listener, { events: ['deleted'], config: { record: 'orders', on: ['deleted'] } })
       flow.active_version.number = 2
     })
@@ -242,10 +240,9 @@ test.describe('the canvas', () => {
 
   // Fails without: the canvas saying which version is drawn: version 1 would read as the trigger the flow listens with, and say that it watches now.
   test('of a version that is not the active one says that it watches first, while the application gives other fields', async ({ page }) => {
-    const note = { words: 'The application now gives other fields of orders than this version was made with: email was added. The trigger watches until a new version is made, evaluated and turned on.', names: ['orders', 'email'] }
     let active = 2
-    await changed(page, (listener, flow) => {
-      Object.assign(listener, { fixed: true, note, watched: null, watched_since: null, firings: [], more: false, kept: 0 })
+    await flowChanged(page, (listener, flow) => {
+      Object.assign(listener, { fixed: true, note: OTHER_FIELDS_NOTE, watched: null, watched_since: null, firings: [], more: false, kept: 0 })
       flow.active_version.number = active
     })
     await canvas(page)
@@ -260,7 +257,7 @@ test.describe('the canvas', () => {
     await canvas(page)
     await expect(dashedOf(page)).toHaveText(/^orders: created, updated\s*Watching only\.\s*Set on the flow's page$/)
     await cardOf(page, 'trigger').click()
-    await expect(panel.getByText(`orders: created, updated. ${note.words}`, { exact: true })).toBeVisible()
+    await expect(panel.getByText(`orders: created, updated. ${OTHER_FIELDS_NOTE.words}`, { exact: true })).toBeVisible()
   })
 
   // Fails without: the version's `trigger_on` handed to the line, and taken from it once the trigger is edited.
@@ -354,7 +351,7 @@ async function holds(page: Page, box: Locator): Promise<void> {
   expect(cut).toEqual([])
 }
 
-for (const width of WIDTHS) {
+for (const width of LISTENER_WIDTHS) {
   // Fails without: the width of the box from which the two columns stand beside each other, and facts and fields that wrap below it.
   test(`at ${width} px nothing is cut or scrolls sideways, and what was recorded stands ${width < TWO_FROM ? 'under' : 'beside'} the trigger`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
@@ -376,7 +373,7 @@ for (const width of WIDTHS) {
   })
 }
 
-for (const width of WIDTHS) {
+for (const width of LISTENER_WIDTHS) {
   // Fails without: what the box says wrapped within it, and the rows of the conditions within the panel.
   test(`at ${width} px the conditions and the window are not cut, on the flow's page and on the canvas`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
@@ -404,7 +401,7 @@ for (const width of WIDTHS) {
 for (const width of [375, 1280]) {
   test(`at ${width} px a key of 191 letters and a value cut at 255 wrap where they stand`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
-    await changed(page, (listener) => {
+    await flowChanged(page, (listener) => {
       const [first, second] = listener.firings as Row[]
       Object.assign(first!, { subject: 'k'.repeat(191), changed: ['f'.repeat(64), 'g'.repeat(64)] })
       // As the API gives a firing whose values were longer than 255 characters: cut, with a list as the text of its JSON.
@@ -424,7 +421,7 @@ for (const width of [375, 1280]) {
 for (const width of [375, 1280]) {
   test(`at ${width} px ten conditions, a field of 64 letters and a value of 5,000 among them, wrap where they stand`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
-    await changed(page, (listener) => {
+    await flowChanged(page, (listener) => {
       listener.when = [
         { field: 'f'.repeat(64), is: 'in', value: ['w'.repeat(300), 'two  spaces', null, 129.5] },
         { field: 'note', is: 'not_equals', value: 'v'.repeat(5000) },

@@ -1,5 +1,8 @@
 import { expect, test, type Dialog, type Page, type Request } from '@playwright/test'
+import { nodesOf, typesUnread } from './canvas'
+import { panelOf } from './page'
 import { typeInto } from './values'
+import { isSaveOfShapable } from './editable'
 
 // A panel opened and left changes nothing, on the `values` project's own demo (workbench/database/seeders/DemoSeeder.php),
 // as one who may change. Every node's panel of the newest version of every seeded flow is opened and left: the page says
@@ -11,21 +14,18 @@ const DECLINED = 'I cannot help with that.'
 // The flows whose newest version this application cannot run, so that its panels show the settings as stored.
 const STORED = ['stored']
 
-const panelOf = (page: Page) => page.getByRole('complementary')
-const cards = (page: Page) => page.locator('.vue-flow__node')
 const isDraft = (request: Request): boolean => request.method() === 'POST' && /\/plexus\/api\/(graphs\/check|flows\/[^/]+\/versions)$/.test(request.url())
-const isSave = (request: Request): boolean => request.method() === 'POST' && /\/plexus\/api\/flows\/shapable\/versions$/.test(request.url())
 
 test.use({ viewport: { width: 1600, height: 1000 } })
 
 /** Opens a version's canvas once the page knows who reads it, and answers the ids of its cards. */
 async function opened(page: Page, path: string): Promise<string[]> {
   await page.goto(path)
-  await expect(cards(page).first()).toBeVisible()
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
+  await expect(nodesOf(page).first()).toBeVisible()
+  await expect(typesUnread(page)).toHaveCount(0)
 
   // The drawing's own cards (a start's, a room's) have a colon in their id, which no node's id has.
-  return (await cards(page).evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.id!))).filter((id) => !id.includes(':'))
+  return (await nodesOf(page).evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.id!))).filter((id) => !id.includes(':'))
 }
 
 /**
@@ -89,7 +89,7 @@ test('a version whose every panel was opened, with its one edit typed back, is t
   const first = list.versions[0]!
 
   const saved = async (): Promise<{ created: boolean; version: { id: number; number: number; hash: string } }> => {
-    const answer = page.waitForResponse((response) => isSave(response.request()))
+    const answer = page.waitForResponse((response) => isSaveOfShapable(response.request()))
     await page.getByRole('button', { name: /^Save as version \d+$/ }).click()
 
     return (await (await answer).json()) as { created: boolean; version: { id: number; number: number; hash: string } }

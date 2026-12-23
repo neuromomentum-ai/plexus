@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CODED, CODED_HELP, connectionsOf, goToWords, noNodeWords, originLine, portRows, portTargets, readersWords, renamedWords } from './panelWords'
-
-const edge = (from: string, to: string, port = 'out') => ({ from, port, to })
+import { link } from './testing'
 
 describe('originLine', () => {
   it('says a node the stored version lacks is new', () => {
@@ -68,21 +67,21 @@ describe('what the panel says of a reading', () => {
 
 describe('connectionsOf', () => {
   it('counts the connections that leave the node and those that reach it', () => {
-    expect(connectionsOf([edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('c', 'd')], 'a')).toBe(2)
+    expect(connectionsOf([link('a', 'b'), link('b', 'c'), link('c', 'a'), link('c', 'd')], 'a')).toBe(2)
   })
 
   it('counts a connection from the node to itself once', () => {
-    expect(connectionsOf([edge('a', 'a'), edge('a', 'b')], 'a')).toBe(2)
+    expect(connectionsOf([link('a', 'a'), link('a', 'b')], 'a')).toBe(2)
   })
 
   it('counts none for a node nothing touches', () => {
-    expect(connectionsOf([edge('b', 'c')], 'a')).toBe(0)
+    expect(connectionsOf([link('b', 'c')], 'a')).toBe(0)
   })
 })
 
 describe('portRows', () => {
   it('has a row for each port in its order, with where it leads or nothing', () => {
-    expect(portRows({ id: 'route', ports: ['declined', 'else'] }, [edge('route', 'x', 'else')])).toEqual([
+    expect(portRows({ id: 'route', ports: ['declined', 'else'] }, [link('route', 'x', 'else')])).toEqual([
       { port: 'declined', to: '' },
       { port: 'else', to: 'x' },
     ])
@@ -94,7 +93,7 @@ describe('portRows', () => {
   })
 
   it('adds, after them, a port a connection leaves by that the node does not list', () => {
-    expect(portRows({ id: 'n', ports: ['out'] }, [edge('n', 'a', 'gone'), edge('n', 'b', 'also'), edge('n', 'c', 'out')])).toEqual([
+    expect(portRows({ id: 'n', ports: ['out'] }, [link('n', 'a', 'gone'), link('n', 'b', 'also'), link('n', 'c', 'out')])).toEqual([
       { port: 'out', to: 'c' },
       { port: 'also', to: 'b' },
       { port: 'gone', to: 'a' },
@@ -102,15 +101,15 @@ describe('portRows', () => {
   })
 
   it('reads the first connection of a port that has several', () => {
-    expect(portRows({ id: 'n', ports: ['out'] }, [edge('n', 'b'), edge('n', 'a')])).toEqual([{ port: 'out', to: 'b' }])
+    expect(portRows({ id: 'n', ports: ['out'] }, [link('n', 'b'), link('n', 'a')])).toEqual([{ port: 'out', to: 'b' }])
   })
 
   it('ignores the connections of other nodes and has no row for a node with no port and no connection', () => {
-    expect(portRows({ id: 'n', ports: [] }, [edge('m', 'n')])).toEqual([])
+    expect(portRows({ id: 'n', ports: [] }, [link('m', 'n')])).toEqual([])
   })
 
   it('keeps a connection to a node that is not there', () => {
-    expect(portRows({ id: 'n', ports: ['out'] }, [edge('n', 'ghost')])).toEqual([{ port: 'out', to: 'ghost' }])
+    expect(portRows({ id: 'n', ports: ['out'] }, [link('n', 'ghost')])).toEqual([{ port: 'out', to: 'ghost' }])
   })
 })
 

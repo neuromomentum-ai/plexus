@@ -13,8 +13,6 @@ import { smallHeadingClass } from '../style'
  */
 const props = defineProps<{ set: CaseSetData; stamp: string | null; active?: { version: number; on_this_set: boolean | null } | null; efforts?: ModelEffort[] }>()
 
-type Rest = Record<string, unknown>
-
 const groups = computed(() =>
   Object.entries(isObject(props.set.groups) ? props.set.groups : {}).map(([name, group]) => {
     const line = isObject(group) && typeof group.kind === 'string' && typeof group.threshold === 'number' ? groupLine(name, { kind: group.kind, threshold: group.threshold }) : `${name}, ${JSON.stringify(group)}`

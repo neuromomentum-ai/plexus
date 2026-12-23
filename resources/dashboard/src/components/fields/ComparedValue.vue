@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { computed, onMounted, ref } from 'vue'
 import { kindOf, read, type Compared, type Kind } from '../../values/cases'
-import { borderOf, errorClass } from './style'
+import { borderOf } from './style'
 import { invalidOnce } from './faults'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * One value a case or a condition compares with, in its kind: a text box, a box that takes a number, a choice of "Yes"
@@ -138,9 +138,6 @@ const boxClass = 'h-8 min-w-0 rounded-lg border bg-surface px-2 text-ink'
         @input="typed"
       />
     </div>
-    <p v-if="sentence !== null" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ sentence }}</span>
-    </p>
+    <ErrorLine v-if="sentence !== null" :id="errorId" role="alert">{{ sentence }}</ErrorLine>
   </div>
 </template>

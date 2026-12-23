@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { h, nextTick, reactive } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import WaitNotice from './WaitNotice.vue'
 import type { WaitListed } from '../types'
+import { mountsApps } from '../testing'
 
 const wait = (id: number, change: Partial<WaitListed> = {}): WaitListed => ({
   id, node_id: 'review', kind: 'person', round: 1, rounds: 3, question: 'Publish this?', shown: null, due_at: '2026-12-13T14:20:00Z', answer: null, note: null,
   answered_by: null, answered_at: null, resumed_at: null, step: 3, waiting_since: '2026-12-10T07:00:41Z', run_id: 2040 + id, flow: { slug: 'daily-news', name: 'Daily news' }, ...change,
 })
 
-let app: App | null = null
 let router: Router
 
 beforeEach(() => {
@@ -17,17 +17,14 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
   vi.useRealTimers()
 })
+
+const { mount } = mountsApps()
 
 /** The notice after a page with a heading and a button; `state.waits` is what is new, taken away by `seen`, which `seen` counts. */
 async function draw(waits: WaitListed[] = []) {
   const state = reactive<{ waits: WaitListed[]; seen: number }>({ waits, seen: 0 })
-  const root = document.createElement('div')
-  document.body.append(root)
   const page = { render: () => h('main', [h('h1', 'Flows'), h('button', { id: 'before' }, 'Before')]) }
   router = createRouter({
     history: createMemoryHistory(),
@@ -38,7 +35,7 @@ async function draw(waits: WaitListed[] = []) {
     ],
   })
   await router.push('/')
-  app = createApp({
+  const { root } = mount({
     render: () => [
       h(page),
       h(WaitNotice, {
@@ -50,9 +47,7 @@ async function draw(waits: WaitListed[] = []) {
         },
       }),
     ],
-  })
-  app.use(router)
-  app.mount(root)
+  }, { before: (app) => app.use(router) })
   await spoken()
 
   return { state, region: () => root.querySelector('[role="status"]'), link: () => root.querySelector('a')!, close: () => root.querySelector<HTMLButtonElement>('[role="status"] button')! }

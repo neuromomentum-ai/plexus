@@ -1,21 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
+import { MARKUP } from './demo'
 import { menuOf, openSections, sectionsOf } from './head'
+import { articleNamed, noScrollOfThePage } from './page'
 
 // Against the demo's seeded database (workbench/database/seeders/DemoSeeder.php): the flow `decide`, with two
 // evaluations of its version played to their end that did not pass (evaluation 1, and evaluation 3 after it), and one manual run whose text is markup that must be shown as text;
 // and the flow `stored`, written as another application would leave it, which this one cannot run.
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
-
-async function noScrollOfThePage(page: Page): Promise<void> {
-  const [scrolls, shown] = await page.evaluate(() => [
-    document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    document.documentElement.clientWidth,
-  ])
-
-  expect(shown).toBe(375)
-  expect(scrolls).toBeLessThanOrEqual(0)
-}
-
 // A read the page sends through a route may still be on its way when a test ends: it is let go of, or its `route.fetch` throws into whichever test runs next in the worker.
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
@@ -23,7 +13,7 @@ test.afterEach(async ({ page }) => {
 
 test('Flows leads to the flow\'s versions', async ({ page }) => {
   await page.goto('/plexus')
-  const flow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Decide, then act', level: 2 }) })
+  const flow = articleNamed(page, 'Decide, then act')
   await expect(flow.getByText('decide', { exact: true })).toBeVisible()
   await expect(flow.getByText('None yet')).toBeVisible()
 
@@ -44,7 +34,7 @@ test('an unknown flow says there is no such thing', async ({ page }) => {
 
 test('the flow\'s band leads to its evaluation, whose first miss opens with the judge\'s words and leads to a run', async ({ page }) => {
   await page.goto('/plexus/flows')
-  const flow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Decide, then act', level: 2 }) })
+  const flow = articleNamed(page, 'Decide, then act')
   await expect(flow.getByText('Evaluation 3 of version 1 did not pass')).toBeVisible()
   await flow.getByRole('link', { name: 'Read the evaluation' }).click()
   await expect(page).toHaveURL(/\/plexus\/evaluations\/3$/)
@@ -117,7 +107,7 @@ test('a problem of a stored graph says "connection" where the engine says "edge"
     await route.fulfill({ response: answer, json: body })
   })
   await page.goto('/plexus/flows/stored/versions')
-  const version = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+  const version = articleNamed(page, 'Version 1')
   await version.getByText('4 problems', { exact: true }).click()
 
   await expect(version.getByRole('listitem')).toHaveText([
@@ -130,7 +120,7 @@ test('a problem of a stored graph says "connection" where the engine says "edge"
 
 test('a flow this application cannot run is shown as stored, and so is its evaluation', async ({ page }) => {
   await page.goto('/plexus/flows')
-  const flow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Kept as stored', level: 2 }) })
+  const flow = articleNamed(page, 'Kept as stored')
   await expect(flow.getByText('This application cannot run this version: it is shown as stored.')).toBeVisible()
   await flow.getByText(/^\d+ problems?$/).click()
   await expect(flow.getByText('reply: unknown type "host.reply"')).toBeVisible()
@@ -139,7 +129,7 @@ test('a flow this application cannot run is shown as stored, and so is its evalu
 
   await flow.getByRole('link', { name: 'Versions' }).click()
   await expect(page).toHaveURL(/\/plexus\/flows\/stored\/versions$/)
-  const version = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+  const version = articleNamed(page, 'Version 1')
   await expect(version.getByText('This application cannot run this version: it is shown as stored.')).toBeVisible()
   await expect(version.getByText('Evaluation 2 of version 1 did not pass')).toBeVisible()
   await expect(version.getByText('(not checked against the cases, which cannot be read here)')).toBeVisible()

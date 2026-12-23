@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { ariaDescribedBy } from './ids'
 import { computed, watch } from 'vue'
 import { withSetting } from '../../graph/edit'
+import { sentence } from '../../plain'
 import type { OptionContext } from '../../registry'
 import type { Field, ModelSetting, Registry } from '../../types'
 import FieldFaults from '../FieldFaults.vue'
@@ -13,6 +15,7 @@ import { labelClass, noteClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
 import { changedLine, effortHelp, effortOf, heldPath, nestedId, reaches, valueAt, withValueAt } from './values'
+import WarnLine from '../WarnLine.vue'
 
 type Config = Record<string, unknown>
 
@@ -36,7 +39,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ update: [config: Config]; invalid: [invalid: boolean] }>()
 
-const model = computed(() => (typeof props.model === 'string' && props.model !== '' ? props.model : null))
+const model = computed(() => sentence(props.model))
 const effort = computed(() => (model.value === null ? null : effortOf({ ...props.config, model: props.model, provider: props.provider }, props.registry?.model_efforts ?? [])))
 const detail = computed(() => (model.value === null ? null : (props.registry?.model_details?.find((one) => one.model === model.value) ?? null)))
 
@@ -76,7 +79,7 @@ function slot(at: number, label: string, path: readonly string[], help: string |
   const was = props.stored === null ? null : valueAt(props.stored, path)
   const line = props.stored === null ? null : changedLine(label, props.versionNumber, { set: was !== undefined, value: was }, valueAt(props.config, path))
 
-  return { id, help: help === null ? null : `${id}-help`, line, changed: `${id}-changed`, described: [help === null ? '' : `${id}-help`, line === null ? '' : `${id}-changed`].filter((part) => part !== '').join(' ') }
+  return { id, help: help === null ? null : `${id}-help`, line, changed: `${id}-changed`, described: ariaDescribedBy(help === null ? '' : `${id}-help`, line === null ? '' : `${id}-changed`) ?? '' }
 }
 
 const effortSlot = computed(() => (effort.value === null ? null : slot(0, 'Effort', heldPath(effort.value), effortHelp(effort.value))))
@@ -120,10 +123,7 @@ function setNamed(path: string[], value: unknown): void {
       <div v-if="effort !== null && effortSlot !== null" class="flex min-w-0 flex-col gap-1">
         <EffortField :choice="effort" :value="valueAt(config, heldPath(effort))" :id="effortSlot.id" :described-by="effortSlot.described" @update="setEffort" />
         <p :id="effortSlot.help!" :class="[noteClass, 'text-muted']">{{ effortHelp(effort) }}</p>
-        <p v-if="effortSlot.line !== null" :id="effortSlot.changed" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ effortSlot.line }}</span>
-        </p>
+        <WarnLine v-if="effortSlot.line !== null" warn wrap :id="effortSlot.changed">{{ effortSlot.line }}</WarnLine>
       </div>
 
       <div v-if="temperatureField !== null && temperatureSlot !== null" class="flex min-w-0 flex-col gap-1">
@@ -132,7 +132,7 @@ function setNamed(path: string[], value: unknown): void {
           :field="{ key: 'temperature', label: 'Temperature', kind: 'number' }"
           :value="temperatureField.shown"
           :id="temperatureSlot.id"
-          :described-by="[temperatureSlot.described, temperatureFaults.length > 0 ? `${temperatureSlot.id}-error` : ''].filter((part) => part !== '').join(' ')"
+          :described-by="ariaDescribedBy(temperatureSlot.described, temperatureFaults.length > 0 ? `${temperatureSlot.id}-error` : '') ?? ''"
           :refused="temperatureFaults.length > 0"
           :min="0"
           :max="temperatureField.highest"
@@ -143,10 +143,7 @@ function setNamed(path: string[], value: unknown): void {
         />
         <p :id="temperatureSlot.help!" :class="[noteClass, 'text-muted']">{{ temperatureHelp }}</p>
         <FieldFaults :id="`${temperatureSlot.id}-error`" :lines="temperatureFaults" />
-        <p v-if="temperatureSlot.line !== null" :id="temperatureSlot.changed" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ temperatureSlot.line }}</span>
-        </p>
+        <WarnLine v-if="temperatureSlot.line !== null" warn wrap :id="temperatureSlot.changed">{{ temperatureSlot.line }}</WarnLine>
       </div>
 
       <div v-for="(one, at) in named" :key="one.setting.key" class="flex min-w-0 flex-col gap-1">
@@ -174,10 +171,7 @@ function setNamed(path: string[], value: unknown): void {
         <ToggleField v-else-if="one.setting.kind === 'toggle'" :field="one.field" :value="valueAt(config, one.path)" :id="namedSlots[at]!.id" :described-by="namedSlots[at]!.described" @update="setNamed(one.path, $event)" />
         <TextField v-else :field="one.field" :value="valueAt(config, one.path)" :id="namedSlots[at]!.id" :described-by="namedSlots[at]!.described" @update="setNamed(one.path, $event)" />
         <p v-if="namedSlots[at]!.help !== null" :id="namedSlots[at]!.help!" :class="[noteClass, 'text-muted']">{{ one.setting.help }}</p>
-        <p v-if="namedSlots[at]!.line !== null" :id="namedSlots[at]!.changed" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ namedSlots[at]!.line }}</span>
-        </p>
+        <WarnLine v-if="namedSlots[at]!.line !== null" warn wrap :id="namedSlots[at]!.changed">{{ namedSlots[at]!.line }}</WarnLine>
       </div>
     </div>
   </div>

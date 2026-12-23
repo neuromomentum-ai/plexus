@@ -1,4 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { token } from './api'
+import { said } from './page'
+import { addOf, STALE_BOX, STALE_FORM } from './scheduler'
 
 // What one who may set times does on the Schedules page: a time of any flow is added, edited, switched and deleted for
 // real, through the save of the flow's own page. It writes the times of the flows `stock-check` and `daily-news`, and
@@ -9,9 +12,6 @@ type Time = { name: string; cron: string; timezone: string; input: Record<string
 type Flow = { slug: string; stamp: string; schedules: Time[] }
 
 const WRITTEN = ['stock-check', 'daily-news']
-const STALE = 'The times of this flow had been changed since the page read them. They are read again as they are now: nothing was changed.'
-const STALE_FORM = 'The times of this flow have been changed since the page read them. They have been read again: save again to put this time among them as they are now.'
-
 async function flowsOf(api: APIRequestContext): Promise<Flow[]> {
   const answer = (await (await api.get('/plexus/api/schedules')).json()) as { flows: Flow[] }
 
@@ -32,10 +32,9 @@ test.afterEach(async ({ page, request }) => {
 
   for (const { slug, stamp } of await flowsOf(request)) {
     const before = seeded.find((flow) => flow.slug === slug)!
-    const token = (await request.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')?.value ?? ''
     const answer = await request.put(`/plexus/api/flows/${slug}/schedules`, {
       data: { schedules: before.schedules, stamp },
-      headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token) },
+      headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) },
     })
     expect(answer.status(), await answer.text()).toBe(200)
   }
@@ -44,10 +43,8 @@ test.afterEach(async ({ page, request }) => {
 test.use({ viewport: { width: 1440, height: 1040 } })
 
 const times = (page: Page) => page.getByRole('region', { name: 'The times' })
-const rowOf = (page: Page, name: string) => times(page).getByRole('row').filter({ has: page.getByText(name, { exact: true }) })
+const timeRowOf = (page: Page, name: string) => times(page).getByRole('row').filter({ has: page.getByText(name, { exact: true }) })
 const button = (page: Page, name: string) => times(page).getByRole('button', { name, exact: true })
-const addOf = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Add a time', exact: true })
-const said = (page: Page, sentence: string) => page.getByRole('status').filter({ hasText: sentence })
 /** The names of the times, in the order of the page. */
 const names = (page: Page) => times(page).getByRole('row').locator('td:nth-child(2) > span > span:first-child')
 
@@ -68,18 +65,18 @@ test('a time is added to a flow, seen on its own page, edited, switched off and 
 
     await expect(form).toBeHidden()
     await expect(said(page, 'evening of Stock check is saved.')).toBeVisible()
-    await expect(rowOf(page, 'evening').getByRole('cell').nth(0)).toHaveText('Stock check')
-    await expect(rowOf(page, 'evening').getByRole('cell').nth(2)).toContainText('Every day at 18:00')
+    await expect(timeRowOf(page, 'evening').getByRole('cell').nth(0)).toHaveText('Stock check')
+    await expect(timeRowOf(page, 'evening').getByRole('cell').nth(2)).toContainText('Every day at 18:00')
     await expect(button(page, 'Edit the time evening of Stock check')).toBeFocused()
   })
 
   await test.step("seen on the flow's own page", async () => {
-    await rowOf(page, 'evening').getByRole('link', { name: 'Stock check', exact: true }).click()
+    await timeRowOf(page, 'evening').getByRole('link', { name: 'Stock check', exact: true }).click()
     const box = page.getByRole('region', { name: 'How this flow is started: by a schedule' })
     await expect(box.getByRole('heading', { name: 'evening', exact: true })).toBeVisible()
     await expect(box.getByText('Every day at 18:00', { exact: true })).toBeVisible()
     await page.goBack()
-    await expect(rowOf(page, 'evening')).toBeVisible()
+    await expect(timeRowOf(page, 'evening')).toBeVisible()
   })
 
   await test.step('edited', async () => {
@@ -90,7 +87,7 @@ test('a time is added to a flow, seen on its own page, edited, switched off and 
     await form.getByLabel('At', { exact: true }).fill('19:30')
     await form.getByRole('button', { name: 'Save the time' }).click()
 
-    await expect(rowOf(page, 'evening').getByRole('cell').nth(2)).toContainText('Every day at 19:30')
+    await expect(timeRowOf(page, 'evening').getByRole('cell').nth(2)).toContainText('Every day at 19:30')
     await expect(button(page, 'Edit the time evening of Stock check')).toBeFocused()
   })
 
@@ -99,7 +96,7 @@ test('a time is added to a flow, seen on its own page, edited, switched off and 
 
     await expect(said(page, 'evening of Stock check is off.')).toBeVisible()
     await expect(names(page)).toHaveText([...running, 'month-end', 'evening', 'monday-morning', 'nightly', 'morning'])
-    await expect(rowOf(page, 'evening').getByText('Off', { exact: true })).toBeVisible()
+    await expect(timeRowOf(page, 'evening').getByText('Off', { exact: true })).toBeVisible()
     await expect(button(page, 'Edit the time evening of Stock check')).toBeFocused()
   })
 
@@ -128,11 +125,11 @@ test("what another tab changed is not written over: a switch and a save made fro
   await flip('Switch on', 'on')
   await button(page, 'Switch off the time morning of Daily news').click()
   const alert = page.getByRole('main').getByRole('alert')
-  await expect(alert).toHaveText(`Daily news: ${STALE}`)
+  await expect(alert).toHaveText(`Daily news: ${STALE_BOX}`)
   await expect(alert).toBeFocused()
   // Read again: the other tab's change is there, and the time that was not changed is as it was.
-  await expect(rowOf(page, 'month-end').getByText('On', { exact: true })).toBeVisible()
-  await expect(rowOf(page, 'morning').getByText('On', { exact: true })).toBeVisible()
+  await expect(timeRowOf(page, 'month-end').getByText('On', { exact: true })).toBeVisible()
+  await expect(timeRowOf(page, 'morning').getByText('On', { exact: true })).toBeVisible()
 
   await button(page, 'Edit the time morning of Daily news').click()
   const form = page.getByRole('dialog', { name: 'A time of daily-news', exact: true })
@@ -145,8 +142,8 @@ test("what another tab changed is not written over: a switch and a save made fro
   // Saved again it stands among the times as they are now: the other tab's switch is kept.
   await form.getByRole('button', { name: 'Save the time' }).click()
   await expect(said(page, 'morning of Daily news is saved.')).toBeVisible()
-  await expect(rowOf(page, 'morning').getByRole('cell').nth(2)).toContainText('Every day at 06:15')
-  await expect(rowOf(page, 'month-end').getByText('Off', { exact: true })).toBeVisible()
+  await expect(timeRowOf(page, 'morning').getByRole('cell').nth(2)).toContainText('Every day at 06:15')
+  await expect(timeRowOf(page, 'month-end').getByText('Off', { exact: true })).toBeVisible()
 })
 
 // Fails without: the focus on "⋯" as an act of its menu begins, and "⋯" among the buttons a row gives the focus to: it would go to "Add a time".
@@ -156,7 +153,7 @@ test('in a narrower table a time is switched, edited and deleted from the menu o
   const dots = button(page, 'Actions for the time month-end of Daily news')
 
   /** Opens the menu by the keyboard and chooses the item that begins with the letter. */
-  const choose = async (letter: string): Promise<void> => {
+  const chooseByLetter = async (letter: string): Promise<void> => {
     await dots.focus()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('menu', { name: 'Actions for the time month-end of Daily news', exact: true })).toBeVisible()
@@ -165,8 +162,8 @@ test('in a narrower table a time is switched, edited and deleted from the menu o
   }
 
   for (const [was, word] of [['Off', 'on'], ['On', 'off']] as const) {
-    await expect(rowOf(page, 'month-end').getByText(was, { exact: true })).toBeVisible()
-    await choose('s')
+    await expect(timeRowOf(page, 'month-end').getByText(was, { exact: true })).toBeVisible()
+    await chooseByLetter('s')
     await expect(said(page, `month-end of Daily news is ${word}.`)).toBeVisible()
     await expect(dots).toBeFocused()
   }
@@ -181,14 +178,14 @@ test('in a narrower table a time is switched, edited and deleted from the menu o
   await form.getByLabel('At', { exact: true }).fill('05:30')
   await form.getByRole('button', { name: 'Save the time' }).click()
   await expect(said(page, 'month-end of Daily news is saved.')).toBeVisible()
-  await expect(rowOf(page, 'month-end').getByRole('cell').nth(2)).toContainText('On day 1 of every month at 05:30')
+  await expect(timeRowOf(page, 'month-end').getByRole('cell').nth(2)).toContainText('On day 1 of every month at 05:30')
   await expect(dots).toBeFocused()
 
   const question = page.getByRole('dialog', { name: 'Delete the time month-end of Daily news?', exact: true })
-  await choose('d')
+  await chooseByLetter('d')
   await question.getByRole('button', { name: 'Keep it' }).click()
   await expect(dots).toBeFocused()
-  await choose('d')
+  await chooseByLetter('d')
   await question.getByRole('button', { name: 'Delete the time', exact: true }).click()
   await expect(said(page, 'month-end of Daily news is deleted.')).toBeVisible()
   await expect(dots).toHaveCount(0)

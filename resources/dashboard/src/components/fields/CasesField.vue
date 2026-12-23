@@ -1,23 +1,24 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { Field, TypedName } from '../../types'
-import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, neverEqual, type CaseRow, type Compare, type Compared, type Kind } from '../../values/cases'
+import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, type CaseRow, type Compare, type Compared, type Kind } from '../../values/cases'
 import { said } from '../../values/editor'
-import { sourcesFor, type Offered } from '../../values/offered'
+import { pieceState, sourcesFor, type Offered } from '../../values/offered'
 import { inWords, pathWords } from '../../values/path'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
-import { typeInSentence } from './inputFields'
+import { neverEqualLines, rowLines } from './compared'
+import { typeName } from './inputFields'
+import { useKeyedRows, type KeyedRow } from './keyedRows'
+import FieldGroup from './FieldGroup.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, errorClass, fieldSubheadClass, labelClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
+import { borderOf, controlClass, fieldSubheadClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueChoice from './ValueChoice.vue'
-import { keyMaker, removedAt, swapped } from '../../plain'
+import { swapped } from '../../plain'
 import { focusAfter } from '../../navigation'
-import { invalidOnce } from './faults'
-import { rowControlId } from './ids'
-import { useStored } from './stored'
+import ErrorLine from '../ErrorLine.vue'
+import { wrapClass } from '../../style'
 
 /**
  * A condition's cases, a row a case in the order they are tried. Nothing is sent until a row is changed, and then the
@@ -44,33 +45,10 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: 'number', label: 'Number' },
   { value: 'boolean', label: 'Yes or no' },
 ]
-const KIND_WORDS: Record<Kind, string> = { string: 'Text', number: 'Number', boolean: 'Yes or no' }
-/** A value the type can never equal, in words: its kind, or the value itself, a fraction where the type is whole. */
-const neverWords = (given: { type: string }, value: Compared): string => (kindOf(value) === kindFor(given) ? String(value) : typeInSentence(kindOf(value)!))
-
-/**
- * A case as the page holds it. `drawn` is the value its compared controls were drawn with, made again when `epoch`
- * changes, undefined for a case of no value; `bad` holds that one of them holds no value; `fresh` that its compared
- * value was never touched.
- */
-interface Row {
-  key: number
-  row: CaseRow
-  drawn: Compared | undefined
-  epoch: number
-  bad: boolean
-  fresh: boolean
-}
-
-const nextKey = keyMaker()
-const rowOf = (row: CaseRow, fresh = false): Row => ({ key: nextKey(), row, drawn: row.none === true ? undefined : row.value, epoch: 0, bad: false, fresh: fresh || row.none === true })
+type Row = KeyedRow<CaseRow>
 
 const first = props.value === undefined ? [] : casesFrom(props.value)
-const rows = ref<Row[]>((first ?? []).map((row) => rowOf(row)))
-const { stored, restart } = useStored(first === null, () => {
-  edit([])
-  focusAfter(`${props.id}-add`)
-})
+const { rows, stored, restart, rowOf, edit, mark, change: changeCase, noValue, remove, controlId } = useKeyedRows(props.id, first, casesToStore, (value) => emit('update', value), (invalid) => emit('invalid', invalid))
 /** The cases read only, read again from `value` whenever it changes, as nothing here edits them. */
 const read = computed((): Row[] => (casesFrom(props.value) ?? []).map((row, at) => ({ key: at, row, drawn: row.value, epoch: 0, bad: false, fresh: false })))
 
@@ -78,35 +56,7 @@ const sources = computed(() => sourcesFor(props.graph, props.nodeId, props.kept 
 const offered = computed(() => new Map(sources.value.flatMap((source) => source.rows).map((row): [string, Offered] => [row.path, row])))
 const givenOf = (path: string): Offered | null => offered.value.get(path) ?? null
 const node = computed(() => props.graph.nodes.find((one) => one.id === props.nodeId) ?? null)
-const stateOf = (path: string) => node.value?.states?.[path] ?? (offered.value.has(path) ? 'known' : null)
-
-const say = invalidOnce((invalid) => emit('invalid', invalid))
-
-function report(): void {
-  say(rows.value.some((one) => one.bad))
-}
-
-function edit(next: Row[]): void {
-  rows.value = next
-  report()
-  emit('update', casesToStore(next.map((one) => one.row)))
-}
-
-/** A compared control that holds no value, or holds one again: said here, and written by `noValue` or an update. */
-function mark(key: number, bad: boolean): void {
-  rows.value = rows.value.map((one) => (one.key === key ? { ...one, bad } : one))
-  report()
-}
-
-const changeCase = (key: number, part: Partial<CaseRow>, more: Partial<Row> = {}): void =>
-  edit(rows.value.map((one) => (one.key === key ? { ...one, ...more, row: { ...one.row, ...part } } : one)))
-
-/** The compared control holds no value: the case is written with no way of comparing. */
-function noValue(one: Row): void {
-  if (one.row.none !== true) {
-    changeCase(one.key, { none: true })
-  }
-}
+const stateOf = (path: string) => pieceState(node.value, path, offered.value.has(path))
 
 /** Another value chosen: a compared value nobody touched is drawn again for its type, and a way it cannot take goes. */
 function chosen(one: Row, path: string): void {
@@ -148,11 +98,6 @@ function move(index: number, by: -1 | 1): void {
   focusAfter(controlId(row, by === -1 ? 'up' : 'down'))
 }
 
-function remove(index: number): void {
-  edit(removedAt(rows.value, index))
-  focusAfter(`${props.id}-add`)
-}
-
 function add(): void {
   const row = rowOf({ port: '', path: '', compare: 'equals', value: '', values: [], pattern: '', more: {}, none: true }, true)
 
@@ -160,7 +105,6 @@ function add(): void {
   focusAfter(controlId(row, 'port'))
 }
 
-const controlId = (one: Row, part: string): string => rowControlId(props.id, one.key, part)
 const named = (one: Row): string => (one.row.port === '' ? 'this case' : one.row.port)
 
 /** The ways the choice offers: those of the value's type, and the one a stored case has. */
@@ -170,8 +114,7 @@ const comparesOf = (one: Row): Compare[] => {
   return COMPARES.filter((compare) => offer.includes(compare) || compare === one.row.compare)
 }
 
-/** The server's sentences of case n, matched by its number followed by a space or a colon. */
-const caseLines = (index: number): string[] => props.problems.filter((problem) => /^case (\d+)(?=[ :])/.exec(problem)?.[1] === String(index + 1))
+const caseLines = (index: number): string[] => rowLines(props.problems, 'case', index)
 /** The sentences of a gone path the case reads, said of its "When" with the path in words. */
 const whenLines = (one: Row): string[] =>
   props.problems.filter((problem) => one.row.path !== '' && /^reads (\S+), and /.exec(problem)?.[1] === one.row.path).map((problem) => `When ${inWords(problem)}`)
@@ -188,24 +131,17 @@ function neverLines(one: Row): string[] {
     return []
   }
 
-  const held = one.row.compare === 'equals' ? (one.row.none === true ? [] : [one.row.value]) : one.row.compare === 'in' ? one.row.values : []
-  const lines = held
-    .filter((value) => neverEqual(given, value))
-    .map((value) => `${pathWords(one.row.path)} is ${typeInSentence(given.type, given.list)}, and is never equal to ${neverWords(given, value)}.`)
-
-  return [...new Set(lines)]
+  return neverEqualLines(pathWords(one.row.path), given, one.row.compare === 'equals' ? (one.row.none === true ? [] : [one.row.value]) : one.row.compare === 'in' ? one.row.values : [])
 }
 
 /** What a stored case is compared with, in words: each value with its kind (an empty text as ""), or the pattern. */
 function comparedWords(one: Row): { value: string; kind: string | null }[] {
-  const words = (value: Compared): { value: string; kind: string } => ({ value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value === '' ? '""' : String(value), kind: KIND_WORDS[kindOf(value)!] })
+  const words = (value: Compared): { value: string; kind: string } => ({ value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value === '' ? '""' : String(value), kind: typeName(kindOf(value)!) })
   const { row } = one
 
   return row.compare === 'equals' ? (row.none === true ? [] : [words(row.value)]) : row.compare === 'in' ? row.values.map(words) : row.compare === 'matches' ? [{ value: row.pattern, kind: null }] : []
 }
 
-const labelId = `${props.id}-label`
-const helpId = `${props.id}-help`
 
 </script>
 
@@ -214,10 +150,10 @@ const helpId = `${props.id}-help`
 
   <ol v-else-if="readOnly" role="list" :aria-label="field.label" class="m-0 flex list-none flex-col gap-2 p-0 text-[13px] leading-[18px]">
     <li v-for="one in read" :key="one.key" class="flex min-w-0 flex-col gap-0.5 rounded-lg border border-solid border-line px-3 py-2">
-      <span class="min-w-0 [overflow-wrap:anywhere]"><span class="text-muted">Leaves by</span> <span class="font-mono">{{ one.row.port }}</span></span>
+      <span :class="wrapClass"><span class="text-muted">Leaves by</span> <span class="font-mono">{{ one.row.port }}</span></span>
       <!-- A space between the lines, which their layout does not draw, so the case reads as words as one text. -->
       {{ ' ' }}
-      <span class="min-w-0 [overflow-wrap:anywhere]"
+      <span :class="wrapClass"
         ><span class="text-muted">When</span>{{ ' ' }}<span :class="stateOf(one.row.path) === null ? 'cm-piece' : `cm-piece cm-piece-${stateOf(one.row.path)}`" :data-path="one.row.path"
           ><span aria-hidden="true">{{ pathWords(one.row.path) }}</span><span class="sr-only">{{ said({ words: pathWords(one.row.path), state: stateOf(one.row.path) }) }}</span></span
         >{{ ' ' }}{{ COMPARE_WORDS[one.row.compare] }}<template v-for="(part, p) in comparedWords(one)" :key="p"
@@ -228,19 +164,14 @@ const helpId = `${props.id}-help`
     </li>
   </ol>
 
-  <div v-else :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-2">
-    <span :id="labelId" :class="labelClass">{{ field.label }}</span>
-    <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+  <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
 
     <fieldset v-for="(one, index) in rows" :key="one.key" class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
       <legend class="max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">
         <template v-if="one.row.port !== ''">{{ one.row.port }}</template><span v-else class="font-sans">New case</span>
       </legend>
       <div class="flex min-w-0 flex-col gap-2">
-        <p v-for="line in caseLines(index)" :key="line" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-        </p>
+        <ErrorLine v-for="line in caseLines(index)" :key="line" role="alert">{{ line }}</ErrorLine>
 
         <div class="flex min-w-0 flex-col gap-1">
           <label :for="controlId(one, 'port')" :class="fieldSubheadClass">Leaves by</label>
@@ -269,10 +200,7 @@ const helpId = `${props.id}-help`
             @update="chosen(one, $event)"
           />
           <div v-if="whenLines(one).length > 0" :id="controlId(one, 'gone')" class="flex min-w-0 flex-col gap-1">
-            <p v-for="line in whenLines(one)" :key="line" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-            </p>
+            <ErrorLine v-for="line in whenLines(one)" :key="line">{{ line }}</ErrorLine>
           </div>
         </div>
 
@@ -355,5 +283,5 @@ const helpId = `${props.id}-help`
       <button :id="`${id}-add`" type="button" :class="rowButtonClass" @click="add">Add a case</button>
     </div>
     <p :class="[noteClass, 'text-muted']">When none holds, the run leaves by <code class="font-mono text-[12px] text-ink">else</code>.</p>
-  </div>
+  </FieldGroup>
 </template>

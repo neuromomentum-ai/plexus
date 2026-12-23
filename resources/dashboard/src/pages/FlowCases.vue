@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FlowCrumbs from '../components/FlowCrumbs.vue'
 import CaseSetSummary from '../components/CaseSetSummary.vue'
 import CasesTable from '../components/CasesTable.vue'
+import CaseUnreadable from '../components/CaseUnreadable.vue'
+import FormSection from '../components/FormSection.vue'
 import PageState from '../components/PageState.vue'
-import { CASES, recentParts, takeCasesSaid } from '../cases/page'
+import { CASES, mayChange, readableSet, recentParts, takeCasesSaid } from '../cases/page'
 import { casesIn, lead, NO_CASES, NO_READ } from '../cases/words'
 import { flowPageTitle } from '../navigation'
 import { useResource } from '../resource'
 import type { CasesAnswer, FlowShown, Registry } from '../types'
 import { plural } from '../format'
-import { headingClass, sectionClass } from '../style'
+import { headingClass, sectionClass, wrapClass } from '../style'
 
 /**
  * The cases of a flow, at `/flows/:slug/cases`, for one who may read them: the lead, which warns that a change makes
@@ -40,8 +43,8 @@ watch([name, () => route.fullPath], () => {
 const said = takeCasesSaid(props.slug)
 
 const set = computed(() => data.value?.set ?? null)
-const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
-const changing = computed(() => data.value !== null && data.value.can_change && readable.value)
+const readable = computed(() => readableSet(data.value))
+const changing = computed(() => mayChange(data.value))
 const groupNames = computed(() => Object.keys(set.value?.groups ?? {}))
 const group = computed(() => {
   const given = Array.isArray(route.query.group) ? route.query.group[0] : route.query.group
@@ -63,13 +66,7 @@ function filter(event: Event): void {
 <template>
   <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'versions', params: { slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span class="text-ink">{{ CASES.breadcrumb }}</span>
-      </nav>
+      <FlowCrumbs :slug="slug" :name="name" :current="CASES.breadcrumb" />
       <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div class="flex min-w-0 flex-[1_1_480px] flex-col gap-1.5">
           <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CASES.pageHeading(name) }}</h1>
@@ -90,17 +87,13 @@ function filter(event: Event): void {
     <PageState :state="state" :forbidden="NO_READ" :done="said">
       <template v-if="data">
         <!-- A set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
-        <div v-if="!readable" class="flex min-w-0 flex-col gap-1 rounded-xl border border-warn-line bg-warn-tint px-5 py-4 text-warn-ink">
-          <p v-for="(problem, at) in data.problems" :key="at" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ problem }}</p>
-          <p class="m-0 max-w-[80ch] font-medium">{{ CASES.unreadable }}</p>
-        </div>
+        <CaseUnreadable v-if="!readable" :problems="data.problems" />
 
         <p v-if="set === null" class="m-0">{{ NO_CASES }}</p>
         <template v-else>
-          <section :aria-labelledby="`${ids}-set`" :class="sectionClass">
-            <h2 :id="`${ids}-set`" :class="headingClass">{{ CASES.theSet }}</h2>
+          <FormSection :id="`${ids}-set`" :heading="CASES.theSet">
             <CaseSetSummary :set="set" :stamp="data.stamp" :active="data.active" :efforts="registry?.model_efforts" />
-          </section>
+          </FormSection>
 
           <section :aria-labelledby="`${ids}-cases`" :class="sectionClass">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -126,7 +119,7 @@ function filter(event: Event): void {
           </div>
           <p v-if="data.changes.length === 0" class="m-0 text-muted">{{ CASES.noChange }}</p>
           <ul v-else :aria-labelledby="`${ids}-last`" role="list" class="m-0 flex list-none flex-col gap-1.5 p-0">
-            <li v-for="change in data.changes" :key="change.id" class="min-w-0 [overflow-wrap:anywhere]">
+            <li v-for="change in data.changes" :key="change.id" :class="wrapClass">
               <span class="text-muted">{{ recentParts(change).who }}</span> {{ recentParts(change).said }}
             </li>
           </ul>

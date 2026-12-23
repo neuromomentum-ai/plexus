@@ -1,27 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { OptionContext } from '../../registry'
-import type { Field, GraphNode } from '../../types'
+import type { Field } from '../../types'
 import FieldOf from './FieldOf.vue'
+import { NO_FALLBACK, control, mountsApps } from '../../testing'
+import { portedNode } from '../../graph/testing'
 
-const node = (id: string, type: string, ports: string[] = ['out']): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports, config: {} })
-const CONTEXT: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: [node('draft', 'agent', ['yes', 'no']), node('reply', 'output')] } }
+const CONTEXT: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: [portedNode('draft', 'agent', ['yes', 'no']), portedNode('reply', 'output')] } }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(field: Field, value: unknown, more: { siblings?: Record<string, unknown>; readOnly?: boolean; refusal?: string } = {}): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(FieldOf, {
         field,
@@ -38,15 +31,10 @@ async function drawn(field: Field, value: unknown, more: { siblings?: Record<str
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
 }
-
-/** The control a label names, by the label's words. */
-const control = (root: HTMLElement, label: string): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
-  document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLInputElement
 
 async function set(element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string): Promise<void> {
   element.value = value
@@ -148,7 +136,6 @@ describe('FieldOf', () => {
 })
 
 describe('FieldOf: a refusal said under the field', () => {
-  const REFUSAL = 'the withhold guard needs the option fallback'
 
   // Fails without: a sentence given from outside said under the control, the control in its fault state and tied to it.
   it.each<[Field, string]>([
@@ -160,11 +147,11 @@ describe('FieldOf: a refusal said under the field', () => {
     [{ key: 'after', label: 'After', kind: 'duration' }, 'After'],
     [{ key: 'answer', label: 'Answer', kind: 'node' }, 'Answer'],
   ])('says it under a field of the kind $kind', async (field, label) => {
-    const { root, invalid } = await drawn(field, undefined, { refusal: REFUSAL })
+    const { root, invalid } = await drawn(field, undefined, { refusal: NO_FALLBACK })
     const box = control(root, label)
 
     expect(box.getAttribute('aria-invalid')).toBe('true')
-    expect((box.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim())).toContain(REFUSAL)
+    expect((box.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim())).toContain(NO_FALLBACK)
     expect(invalid).toEqual([])
   })
 

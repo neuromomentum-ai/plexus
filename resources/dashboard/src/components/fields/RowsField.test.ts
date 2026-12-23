@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
 import RowsField from './RowsField.vue'
+import { duplicateIds, press, type, mountsApps } from '../../testing'
 
 const CONTEXT: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: [] } }
 
@@ -18,21 +19,13 @@ const ADDRESSES: Field = {
 }
 const PLAIN: Field = { key: 'steps', label: 'Steps', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'text' }] }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(value: unknown, field: Field = ADDRESSES, readOnly = false): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(RowsField, {
         field,
@@ -48,7 +41,6 @@ async function drawn(value: unknown, field: Field = ADDRESSES, readOnly = false)
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
@@ -57,17 +49,6 @@ async function drawn(value: unknown, field: Field = ADDRESSES, readOnly = false)
 /** The controls a label names, a row each. */
 const controls = (root: HTMLElement, label: string): HTMLInputElement[] =>
   [...root.querySelectorAll('label')].filter((one) => one.textContent?.trim() === label).map((one) => document.getElementById(one.htmlFor) as HTMLInputElement)
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
-
-const press = async (root: HTMLElement, name: string): Promise<void> => {
-  ;[...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)!.click()
-  await nextTick()
-}
 
 const A = { to: 'a@example.com', for: '1 hours' }
 const B = { to: 'b@example.com', for: '2 days' }
@@ -175,10 +156,8 @@ describe('RowsField', () => {
 describe('RowsField, given back a copy', () => {
   // Fails without: what the rows sent known by its content, so a copy given back does not draw the rows anew under the person typing.
   it('keeps the box typed in when the form gives back a copy of what it sent', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const held = reactive<{ value: unknown }>({ value: [{ to: 'a' }] })
-    app = createApp({
+    const { root } = mount({
       render: () =>
         h(RowsField, {
           field: PLAIN,
@@ -191,7 +170,6 @@ describe('RowsField, given back a copy', () => {
           },
         }),
     })
-    app.mount(root)
     await nextTick()
 
     const box = controls(root, 'To')[0]!
@@ -210,22 +188,18 @@ describe('RowsField, with a field keyed as its own parts', () => {
 
     expect(controls(root, 'Its label').map((box) => box.value)).toEqual(['a'])
     expect(controls(root, 'Its unit').map((box) => box.value)).toEqual(['b'])
-    const ids = [...root.querySelectorAll('[id]')].map((element) => element.id)
-    expect(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([])
+    expect(duplicateIds(root)).toEqual([])
   })
 })
 
 describe('RowsField, drawn anew from outside', () => {
   // Fails without: the faults of rows that are gone taken out of the set when the rows are drawn anew, so a stale one does not hold a save.
   it('ends a fault whose row is gone when its rows are given from outside', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const held = reactive<{ value: unknown }>({ value: [A, { to: 'b@example.com' }] })
     const invalid: boolean[] = []
-    app = createApp({
+    mount({
       render: () => h(RowsField, { field: ADDRESSES, value: held.value, id: 'addresses', describedBy: '', context: CONTEXT, onInvalid: (is: boolean) => invalid.push(is) }),
     })
-    app.mount(root)
     await nextTick()
     expect(invalid).toEqual([true])
 

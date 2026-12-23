@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ApiError } from '../api'
 import type { CatalogEntry, PlexusSettingChange, SettingKey, SettingShown } from '../types'
 import {
   addBody,
@@ -20,6 +21,7 @@ import {
   offersBack,
   offInConfig,
   outcomeOf,
+  outcomeOfCall,
   priceText,
   problemLines,
   problemsOf,
@@ -479,5 +481,14 @@ describe('addressesOf and addressText', () => {
   // Fails without: commas parting the text, each address trimmed, no empty one kept.
   it('parts a typed text at commas, trims each address and drops the empty ones', () => {
     expect(addressesOf(' a@x.io ,, b@x.io ,')).toEqual(['a@x.io', 'b@x.io'])
+  })
+})
+
+describe('outcomeOfCall', () => {
+  // Fails without: a call that resolved or was refused reaching the page as a thrown error instead of an outcome.
+  it('is saved when the call resolves and is the outcome of its status and body when it is refused', async () => {
+    await expect(outcomeOfCall(Promise.resolve({ stamp: 'a' }))).resolves.toEqual(outcomeOf(200, null))
+    await expect(outcomeOfCall(Promise.reject(new ApiError(409, null, { message: 'Read them again.' })))).resolves.toEqual(outcomeOf(409, { message: 'Read them again.' }))
+    await expect(outcomeOfCall(Promise.reject(new Error('offline')))).resolves.toEqual(outcomeOf(0, null))
   })
 })

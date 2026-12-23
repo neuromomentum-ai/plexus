@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { askWords } from '../listener'
 import { schedulerOf, triggerEventListenerOf, triggerListenerOf, triggersFlowOf } from './fixture'
 import { actionsOf, askOf, countsWords, dayWords, emptyWords, listensWords, menuName, NOT_MIGRATED, NOTE, NOTHING, openLabel, QUEUE_NEXT, readerWords, saidOf, TRIGGERS, underWords } from './page'
+import { paid } from './testing'
 
 const gathering = { coalesce: { seconds: 30, subject: true } }
-const paid = { field: 'status', is: 'equals' as const, value: 'paid' }
 
 describe('the fixed words', () => {
   // Fails without: the caption, the columns' names, the empty last run and the empty day.

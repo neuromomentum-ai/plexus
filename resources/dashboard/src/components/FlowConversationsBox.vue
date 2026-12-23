@@ -3,6 +3,7 @@ import { computed, useId } from 'vue'
 import { CONVERSATIONS } from '../conversations/page'
 import { boxLine, keyShown, NO_CONVERSATION, quoted, rowMeta } from '../conversations/words'
 import type { ThreadsBox } from '../types'
+import { headingClass, wrapClass } from '../style'
 
 /**
  * "Its conversations" on a flow's page, after its cases: how many threads, how many had a turn refused,
@@ -19,7 +20,7 @@ const none = computed(() => props.box.count === 0)
   <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
     <div class="flex flex-wrap items-center gap-3">
       <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
-        <h2 :id="headingId" class="m-0 text-base font-semibold leading-6">{{ CONVERSATIONS.heading }}</h2>
+        <h2 :id="headingId" :class="headingClass">{{ CONVERSATIONS.heading }}</h2>
         <p class="m-0 max-w-[80ch]">{{ none ? NO_CONVERSATION : boxLine(box) }}</p>
       </div>
       <!-- The way in, a filled button; under 640 px a row of its own, as wide as the box. -->
@@ -28,7 +29,7 @@ const none = computed(() => props.box.count === 0)
       </RouterLink>
     </div>
     <ul v-if="!none && box.latest.length > 0" :aria-labelledby="headingId" role="list" class="m-0 flex list-none flex-col p-0">
-      <li v-for="row in box.latest" :key="row.id" class="flex min-w-0 flex-wrap gap-x-4 gap-y-1 border-t border-line py-2.5 [overflow-wrap:anywhere]">
+      <li v-for="row in box.latest" :key="row.id" class="flex flex-wrap gap-x-4 gap-y-1 border-t border-line py-2.5" :class="wrapClass">
         <RouterLink :to="{ name: 'conversation', params: { id: row.id } }" class="min-w-0 font-mono text-[13px] font-medium text-ink">{{ keyShown(row.key, row.id) }}</RouterLink>
         <span class="text-muted">{{ rowMeta(row) }}</span>
         <span v-if="row.last_said" class="min-w-0 flex-[1_1_260px]">{{ quoted(row.last_said) }}</span>

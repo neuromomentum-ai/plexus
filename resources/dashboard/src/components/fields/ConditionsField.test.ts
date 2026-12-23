@@ -1,28 +1,17 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { StartSource } from '../../startFields'
-import type { Field, TypedName } from '../../types'
+import type { TypedName } from '../../types'
 import ConditionsField from './ConditionsField.vue'
+import { choose, invalidSentences, press, type, mountsApps } from '../../testing'
+import { COMPARE_SENTENCES, ORDER, type Step, WHEN, compareOf, fieldsetAt, fieldsets, valueAdded, valueRowOf } from './testing'
 
-const WHEN: Field = { key: 'when', label: 'Conditions', kind: 'conditions', help: 'At most ten, all of which must hold. With none, every event counts.' }
-
-const ORDER: TypedName[] = [
-  { name: 'id', type: 'integer', list: false },
-  { name: 'status', type: 'string', list: false },
-  { name: 'total', type: 'any', list: false },
-]
 const RECORD: StartSource = { kind: 'record', name: 'order', named: ORDER, on: ['created', 'updated'] }
 
 const PAID = { field: 'status', equals: 'paid' }
 const CHANGED = { field: 'total', changed: true }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 interface Drawn {
   root: HTMLElement
@@ -34,12 +23,10 @@ async function drawn(
   value: unknown,
   more: { trigger?: string; on?: string[]; source?: StartSource | null; kept?: TypedName[]; problems?: string[]; readOnly?: boolean } = {},
 ): Promise<Drawn> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ConditionsField, {
         field: WHEN,
@@ -60,51 +47,29 @@ async function drawn(
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
 }
 
-const rows = (root: HTMLElement): HTMLFieldSetElement[] => [...root.querySelectorAll('fieldset')]
 const fieldOf = (within: ParentNode): HTMLSelectElement | HTMLInputElement => {
   const label = [...within.querySelectorAll('label')].find((one) => one.textContent?.trim() === 'Field')!
 
   return document.getElementById(label.htmlFor) as HTMLSelectElement | HTMLInputElement
 }
-const compareOf = (within: ParentNode): HTMLSelectElement => within.querySelector<HTMLSelectElement>('select[aria-label="How it is compared"]')!
 const valueOf = (within: ParentNode): HTMLInputElement | null => within.querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')
 const kindOf = (within: ParentNode): HTMLSelectElement | null => within.querySelector<HTMLSelectElement>('select[aria-label="Kind of the compared value"]')
-
-async function press(within: ParentNode, name: string): Promise<void> {
-  ;[...within.querySelectorAll('button')].find((button) => button.textContent?.trim() === name)!.click()
-  await nextTick()
-  await nextTick()
-}
-
-async function pick(select: HTMLSelectElement, value: string): Promise<void> {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
-  await nextTick()
-}
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
 
 describe('ConditionsField', () => {
   // Fails without: the stored conditions drawn as rows, each named by its field, with nothing sent while it is only opened.
   it('draws the stored conditions as rows and sends nothing when it is opened', async () => {
     const { root, sent, invalid } = await drawn([PAID, CHANGED])
 
-    expect(rows(root).map((row) => row.querySelector('legend')!.textContent!.trim())).toEqual(['status', 'total'])
-    expect(fieldOf(rows(root)[0]!).value).toBe('status')
-    expect(valueOf(rows(root)[0]!)!.value).toBe('paid')
-    expect(compareOf(rows(root)[1]!).value).toBe('changed')
-    expect(valueOf(rows(root)[1]!)).toBeNull()
+    expect(fieldsets(root).map((row) => row.querySelector('legend')!.textContent!.trim())).toEqual(['status', 'total'])
+    expect(fieldOf(fieldsets(root)[0]!).value).toBe('status')
+    expect(valueOf(fieldsets(root)[0]!)!.value).toBe('paid')
+    expect(compareOf(fieldsets(root)[1]!).value).toBe('changed')
+    expect(valueOf(fieldsets(root)[1]!)).toBeNull()
     expect(sent).toEqual([])
     expect(invalid).toEqual([])
   })
@@ -123,7 +88,7 @@ describe('ConditionsField', () => {
     const { root, sent } = await drawn(undefined)
 
     await press(root, 'Add a condition')
-    await pick(fieldOf(root) as HTMLSelectElement, 'id')
+    await choose(fieldOf(root) as HTMLSelectElement, 'id')
     expect(kindOf(root)).toBeNull()
     await type(valueOf(root)!, '7')
 
@@ -135,8 +100,8 @@ describe('ConditionsField', () => {
     const { root, sent } = await drawn(undefined)
 
     await press(root, 'Add a condition')
-    await pick(compareOf(root), 'not_equals')
-    await pick(fieldOf(root) as HTMLSelectElement, 'id')
+    await choose(compareOf(root), 'not_equals')
+    await choose(fieldOf(root) as HTMLSelectElement, 'id')
     expect(kindOf(root)).toBeNull()
     await type(valueOf(root)!, '7')
 
@@ -148,9 +113,9 @@ describe('ConditionsField', () => {
     const { root, sent } = await drawn(undefined)
 
     await press(root, 'Add a condition')
-    await pick(fieldOf(root) as HTMLSelectElement, 'total')
+    await choose(fieldOf(root) as HTMLSelectElement, 'total')
     expect([...kindOf(root)!.options].map((option) => option.text)).toEqual(['Text', 'Number', 'Yes or no', 'Nothing'])
-    await pick(kindOf(root)!, 'null')
+    await choose(kindOf(root)!, 'null')
 
     expect(sent.at(-1)).toEqual([{ field: 'total', equals: null }])
   })
@@ -159,14 +124,14 @@ describe('ConditionsField', () => {
   it('opens a switched yes or no at Choose, said and invalid until picked', async () => {
     const { root, invalid } = await drawn([{ field: 'total', equals: 'x' }])
 
-    await pick(kindOf(root)!, 'boolean')
+    await choose(kindOf(root)!, 'boolean')
     const choice = root.querySelector<HTMLSelectElement>('select[aria-label="What it is compared with"]')!
     expect(choice.value).toBe('')
     expect(root.textContent).toContain('Choose yes or no.')
     expect(document.getElementById(choice.getAttribute('aria-describedby')!)!.getAttribute('role')).toBe('alert')
     expect(invalid).toEqual([true])
 
-    await pick(choice, 'Yes')
+    await choose(choice, 'Yes')
 
     expect(invalid).toEqual([true, false])
   })
@@ -175,11 +140,11 @@ describe('ConditionsField', () => {
   it('says where a stored value can never equal its field, and sends nothing', async () => {
     const { root, sent } = await drawn([{ field: 'id', equals: '7' }, { field: 'status', in: ['paid', 5, null] }, { field: 'total', equals: 'x' }, PAID])
 
-    expect(rows(root)[0]!.textContent).toContain('id is a whole number, and is never equal to a text.')
-    expect(rows(root)[1]!.textContent).toContain('status is a text, and is never equal to a number.')
-    expect(rows(root)[1]!.textContent).not.toContain('never equal to a text')
-    expect(rows(root)[2]!.textContent).not.toContain('never equal')
-    expect(rows(root)[3]!.textContent).not.toContain('never equal')
+    expect(fieldsets(root)[0]!.textContent).toContain('id is a whole number, and is never equal to a text.')
+    expect(fieldsets(root)[1]!.textContent).toContain('status is a text, and is never equal to a number.')
+    expect(fieldsets(root)[1]!.textContent).not.toContain('never equal to a text')
+    expect(fieldsets(root)[2]!.textContent).not.toContain('never equal')
+    expect(fieldsets(root)[3]!.textContent).not.toContain('never equal')
     expect(sent).toEqual([])
   })
 
@@ -194,7 +159,7 @@ describe('ConditionsField', () => {
   it('draws is one of as a row a value', async () => {
     const { root, sent } = await drawn([PAID])
 
-    await pick(compareOf(root), 'in')
+    await choose(compareOf(root), 'in')
 
     expect([...root.querySelectorAll<HTMLInputElement>('[data-row] input')].map((box) => box.value)).toEqual(['paid'])
     expect(sent.at(-1)).toEqual([{ field: 'status', in: ['paid'] }])
@@ -207,7 +172,7 @@ describe('ConditionsField', () => {
 
     expect(add.getAttribute('aria-disabled')).toBe('true')
     await press(root, 'Add a condition')
-    expect(rows(root)).toHaveLength(10)
+    expect(fieldsets(root)).toHaveLength(10)
     expect(sent).toEqual([])
   })
 
@@ -219,11 +184,11 @@ describe('ConditionsField', () => {
 
     let { root } = await drawn([{ field: 'amount', equals: 5 }], { trigger: 'trigger.event', on: [], source: holds })
     expect(options(root)).toEqual(['amount'])
-    app!.unmount()
+    unmount()
 
     ;({ root } = await drawn([{ field: 'who', equals: 'x' }], { trigger: 'trigger.event', on: [], source: bare, kept: [{ name: 'who', type: 'string', list: false }] }))
     expect(options(root)).toEqual(['who'])
-    app!.unmount()
+    unmount()
 
     const typed = await drawn([{ field: 'who', equals: 'x' }], { trigger: 'trigger.event', on: [], source: bare })
     const box = fieldOf(typed.root) as HTMLInputElement
@@ -244,8 +209,8 @@ describe('ConditionsField', () => {
   it('says each problem under the condition it names', async () => {
     const { root } = await drawn([{ field: 'x', equals: 'a' }, PAID], { problems: ['condition 1: "x" is not among the record\'s registered fields', 'condition 10 needs a field'] })
 
-    expect(rows(root)[0]!.textContent).toContain('condition 1: "x" is not among the record\'s registered fields')
-    expect(fieldOf(rows(root)[0]!).value).toBe('x')
+    expect(fieldsets(root)[0]!.textContent).toContain('condition 1: "x" is not among the record\'s registered fields')
+    expect(fieldOf(fieldsets(root)[0]!).value).toBe('x')
     expect(root.textContent).not.toContain('condition 10')
   })
 
@@ -254,11 +219,11 @@ describe('ConditionsField', () => {
     const { root, sent } = await drawn([PAID])
 
     await press(root, 'Add a condition')
-    const added = rows(root)[1]!
-    await pick(fieldOf(added) as HTMLSelectElement, 'status')
+    const added = fieldsets(root)[1]!
+    await choose(fieldOf(added) as HTMLSelectElement, 'status')
     expect(sent.at(-1)).toEqual([PAID, { field: 'status' }])
 
-    await pick(fieldOf(added) as HTMLSelectElement, 'id')
+    await choose(fieldOf(added) as HTMLSelectElement, 'id')
     expect(sent).not.toContainEqual([PAID, { field: 'id', equals: '' }])
     expect(sent.at(-1)).toEqual([PAID, { field: 'id' }])
   })
@@ -267,13 +232,13 @@ describe('ConditionsField', () => {
   it('draws a stored condition with no way of comparing as a row, sends nothing, and writes it whole once a value is typed', async () => {
     const { root, sent } = await drawn([{ field: 'id' }, PAID], { problems: ['condition 1 needs exactly one of changed, equals, not_equals and in'] })
 
-    expect(fieldOf(rows(root)[0]!).value).toBe('id')
-    expect(valueOf(rows(root)[0]!)!.value).toBe('')
-    expect(rows(root)[0]!.textContent).toContain('condition 1 needs exactly one')
-    expect(rows(root)[0]!.textContent).not.toContain('never equal')
+    expect(fieldOf(fieldsets(root)[0]!).value).toBe('id')
+    expect(valueOf(fieldsets(root)[0]!)!.value).toBe('')
+    expect(fieldsets(root)[0]!.textContent).toContain('condition 1 needs exactly one')
+    expect(fieldsets(root)[0]!.textContent).not.toContain('never equal')
     expect(sent).toEqual([])
 
-    await type(valueOf(rows(root)[0]!)!, '7')
+    await type(valueOf(fieldsets(root)[0]!)!, '7')
 
     expect(sent.at(-1)).toEqual([{ field: 'id', equals: 7 }, PAID])
   })
@@ -282,7 +247,7 @@ describe('ConditionsField', () => {
   it('sends nothing for no condition once the last is removed', async () => {
     const { root, sent } = await drawn([PAID])
 
-    await press(rows(root)[0]!, 'Remove')
+    await press(fieldsets(root)[0]!, 'Remove')
 
     expect(sent).toEqual([undefined])
   })
@@ -315,51 +280,45 @@ describe('ConditionsField', () => {
 })
 
 /** A step of a route: what a person does to the row at `at`, the last by default. */
-type Step = (root: HTMLElement) => Promise<void>
-
-const SENTENCES = ['Type the text to compare with.', 'This is not a number.', 'Choose yes or no.']
-const rowAt = (root: HTMLElement, at: number): HTMLFieldSetElement => rows(root).at(at)!
-const valueRowOf = (within: ParentNode, at = -1): HTMLElement => [...within.querySelectorAll<HTMLElement>('[data-row]')].at(at)!
 
 const added =
   (field: string): Step =>
   async (root) => {
     await press(root, 'Add a condition')
-    await pick(fieldOf(rowAt(root, -1)) as HTMLSelectElement, field)
+    await choose(fieldOf(fieldsetAt(root, -1)) as HTMLSelectElement, field)
   }
 const field =
   (name: string, at = -1): Step =>
   (root) =>
-    pick(fieldOf(rowAt(root, at)) as HTMLSelectElement, name)
+    choose(fieldOf(fieldsetAt(root, at)) as HTMLSelectElement, name)
 const kind =
   (value: string, at = -1): Step =>
   (root) =>
-    pick(kindOf(rowAt(root, at))!, value)
+    choose(kindOf(fieldsetAt(root, at))!, value)
 const typed =
   (text: string, at = -1): Step =>
   (root) =>
-    type(valueOf(rowAt(root, at))!, text)
+    type(valueOf(fieldsetAt(root, at))!, text)
 const chosen =
   (value: string, at = -1): Step =>
   (root) =>
-    pick(rowAt(root, at).querySelector<HTMLSelectElement>('select[aria-label="What it is compared with"]')!, value)
+    choose(fieldsetAt(root, at).querySelector<HTMLSelectElement>('select[aria-label="What it is compared with"]')!, value)
 const is =
   (value: string, at = -1): Step =>
   (root) =>
-    pick(compareOf(rowAt(root, at)), value)
+    choose(compareOf(fieldsetAt(root, at)), value)
 const removed =
   (at: number): Step =>
   (root) =>
-    press(rowAt(root, at), 'Remove')
-const valueAdded: Step = (root) => press(rowAt(root, -1), 'Add a value')
+    press(fieldsetAt(root, at), 'Remove')
 const valueKind =
   (value: string): Step =>
   (root) =>
-    pick(valueRowOf(rowAt(root, -1)).querySelector<HTMLSelectElement>('select[id$="-kind"]')!, value)
+    choose(valueRowOf(fieldsetAt(root, -1)).querySelector<HTMLSelectElement>('select[id$="-kind"]')!, value)
 const valueTyped =
   (text: string, at = -1): Step =>
   (root) =>
-    type(valueRowOf(rowAt(root, -1), at).querySelector<HTMLInputElement>('input')!, text)
+    type(valueRowOf(fieldsetAt(root, -1), at).querySelector<HTMLInputElement>('input')!, text)
 
 /** Fields of two text fields, so a field chosen again may keep its kind. */
 const MORE: StartSource = { ...RECORD, named: [...ORDER, { name: 'state', type: 'string', list: false }] }
@@ -384,9 +343,9 @@ interface Route {
   clean?: true
 }
 
-const TEXT = SENTENCES[0]!
-const NUMBER = SENTENCES[1]!
-const CHOOSE = SENTENCES[2]!
+const TEXT = COMPARE_SENTENCES[0]!
+const NUMBER = COMPARE_SENTENCES[1]!
+const CHOOSE = COMPARE_SENTENCES[2]!
 
 const ROUTES: Route[] = [
   { name: '1 a new row, nothing more', steps: [added('status')], sent: [{ field: 'status' }], sentence: TEXT, invalid: true },
@@ -531,8 +490,8 @@ describe('ConditionsField: every route to a compared value', () => {
     }
 
     expect(route.sent === 'nothing' ? sent : sent.at(-1)).toEqual(route.sent === 'nothing' ? [] : route.sent)
-    expect(SENTENCES.filter((sentence) => root.textContent!.includes(sentence))).toEqual(route.sentence === null ? [] : [route.sentence])
-    const marked = [...root.querySelectorAll('[aria-invalid="true"]')].map((control) => document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent?.trim())
+    expect(COMPARE_SENTENCES.filter((sentence) => root.textContent!.includes(sentence))).toEqual(route.sentence === null ? [] : [route.sentence])
+    const marked = invalidSentences(root)
     expect(marked).toEqual(route.sentence === null ? [] : [route.sentence])
     expect(Array.isArray(route.invalid) ? invalid : (invalid.at(-1) ?? false)).toEqual(route.invalid)
     if (route.sends !== undefined) {

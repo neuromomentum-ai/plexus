@@ -1,22 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import ValueRows from './ValueRows.vue'
+import { boxes, button, type, mountsApps } from '../../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** The rows as a form holds them: what they emit is given back to them. */
 async function shown(values: string[], most?: number, add?: string, fault?: (text: string) => string | null): Promise<{ root: HTMLElement; sent: string[][] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive({ values })
   const sent: string[][] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ValueRows, {
         id: 'tone',
@@ -31,20 +24,9 @@ async function shown(values: string[], most?: number, add?: string, fault?: (tex
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
-}
-
-const button = (root: HTMLElement, name: string): HTMLButtonElement =>
-  [...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)!
-const boxes = (root: HTMLElement): HTMLInputElement[] => [...root.querySelectorAll('input')]
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
 }
 
 describe('ValueRows', () => {
@@ -119,10 +101,7 @@ describe('ValueRows', () => {
 
   // Fails without: the buttons named by whose the values are, so two lists of values hold no two buttons of one name.
   it('names its buttons by whose the values are', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
-    app = createApp({ render: () => h(ValueRows, { id: 'tone', values: ['warm', ''], label: 'One of', named: 'en › title' }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(ValueRows, { id: 'tone', values: ['warm', ''], label: 'One of', named: 'en › title' }) })
     await nextTick()
 
     expect([...root.querySelectorAll('button')].map((one) => one.getAttribute('aria-label') ?? one.textContent!.trim())).toEqual(['Remove warm from en › title', 'Remove this value from en › title', 'Add a value to en › title'])

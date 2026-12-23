@@ -1,7 +1,11 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { MARKUP, VIEWER } from './demo'
 import { openSections } from './head'
-import { changed } from './scheduler'
+import { articleNamed, scan } from './page'
+import { flowReadWithScheduler } from './scheduler'
+import { PATH } from './editable'
+import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
+import { DRAFT_MESSAGE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, SKILLS_PAGE } from './skills'
 
 // The suite's TypeScript has no Node types (see import.spec.ts): the one thing taken of Buffer, to give a file its bytes, is
 // declared here, and Playwright runs this file in Node, where it is.
@@ -9,17 +13,6 @@ declare const Buffer: { from(data: string, encoding: 'utf8'): Uint8Array }
 
 // Every page of the dashboard, with the demo's seeded rows (workbench/database/seeders/DemoSeeder.php), against
 // WCAG 2.1 A and AA. A violation fails the test, and names the rule and the elements it found.
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
 // A read the page sends through a route may still be on its way when a test ends: it is let go of, or its `route.fetch` throws into whichever test runs next in the worker.
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
@@ -49,7 +42,7 @@ test('the Versions of a flow whose trigger watches a record, and the question be
 
 // Fails without: several values under one name of a fact, and the sentence of what waits, marked up so that the rules hold.
 test('the Versions of a flow whose trigger has conditions and a window', async ({ page }) => {
-  await changed(page, /\/plexus\/api\/flows\/paid-order-thanks$/)
+  await flowReadWithScheduler(page, /\/plexus\/api\/flows\/paid-order-thanks$/)
   await page.goto('/plexus/flows/paid-order-thanks/versions')
   await expect(page.getByText('2 runs wait for their time.', { exact: true })).toBeVisible()
   await scan(page)
@@ -209,25 +202,25 @@ test('Components', async ({ page }) => {
 })
 
 test('Skills', async ({ page }) => {
-  await page.goto('/plexus/skills')
+  await page.goto(SKILLS_PAGE)
   await expect(page.getByRole('heading', { name: 'price-list', level: 2 })).toBeVisible()
   await scan(page)
 })
 
 test('a skill, with the versions that hold it', async ({ page }) => {
-  await page.goto('/plexus/skills/draft-message')
+  await page.goto(DRAFT_MESSAGE)
   await expect(page.getByRole('link', { name: 'Held skills, version 1' })).toBeVisible()
   await scan(page)
 })
 
 test('Knowledge', async ({ page }) => {
-  await page.goto('/plexus/knowledge')
+  await page.goto(KNOWLEDGE_PAGE)
   await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
   await scan(page)
 })
 
 test('a knowledge base, with the text of a document open', async ({ page }) => {
-  await page.goto('/plexus/knowledge/harbour-office')
+  await page.goto(HARBOUR_OFFICE)
   await expect(page.getByRole('heading', { name: 'Services.md', level: 3 })).toBeVisible()
   await page.locator('summary', { hasText: 'Services.md' }).click()
   await expect(page.getByText('Is this shown as text?')).toBeVisible()
@@ -251,13 +244,13 @@ test.describe('at the width of a phone', () => {
   })
 
   test('Knowledge', async ({ page }) => {
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
     await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
     await scan(page)
   })
 
   test('a knowledge base, with the text of a document open', async ({ page }) => {
-    await page.goto('/plexus/knowledge/harbour-office')
+    await page.goto(HARBOUR_OFFICE)
     await expect(page.getByRole('heading', { name: 'Services.md', level: 3 })).toBeVisible()
     await page.locator('summary', { hasText: 'Services.md' }).click()
     await expect(page.getByText('Is this shown as text?')).toBeVisible()
@@ -267,7 +260,7 @@ test.describe('at the width of a phone', () => {
 
 // Writing the library, as one who may: the form and the question before a delete are opened, and nothing is sent.
 test('a skill written here, with Edit and Delete, and the question before it is deleted', async ({ page }) => {
-  await page.goto('/plexus/skills/office-hours')
+  await page.goto(OFFICE_HOURS)
 
   await test.step('a skill written here, with Edit and Delete', async () => {
     await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible()
@@ -283,13 +276,13 @@ test('a skill written here, with Edit and Delete, and the question before it is 
 })
 
 test('the form of a new skill', async ({ page }) => {
-  await page.goto('/plexus/skills/new')
+  await page.goto(NEW_SKILL)
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
   await scan(page)
 })
 
 test('the form of an edit, with the note under it', async ({ page }) => {
-  await page.goto('/plexus/skills/office-hours/edit')
+  await page.goto(OFFICE_HOURS_EDIT)
   await expect(page.getByRole('note')).toBeVisible()
   await scan(page)
 })
@@ -298,13 +291,13 @@ test('the form of an edit, with the note under it', async ({ page }) => {
 // Knowledge above (these pages are read as one who may edit); the forms and the question before a delete are opened, and
 // nothing is sent.
 test('the form of a new knowledge base', async ({ page }) => {
-  await page.goto('/plexus/knowledge/new')
+  await page.goto(NEW_KNOWLEDGE)
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
   await scan(page)
 })
 
 test("the form of a base's description, with its note", async ({ page }) => {
-  await page.goto('/plexus/knowledge/harbour-office/edit')
+  await page.goto(HARBOUR_OFFICE_EDIT)
   await expect(page.getByRole('note')).toBeVisible()
   await scan(page)
 })
@@ -320,7 +313,7 @@ test("the form of a new document, with what a node is sent", async ({ page }) =>
 })
 
 test('the form of a document being edited, and its text opened wide', async ({ page }) => {
-  await page.goto('/plexus/knowledge/harbour-office')
+  await page.goto(HARBOUR_OFFICE)
   await page.getByRole('link', { name: 'Edit Opening hours.md', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue(/Opening hours/)
   await scan(page)
@@ -333,7 +326,7 @@ test('the form of a document being edited, and its text opened wide', async ({ p
 // The upload's dialog, empty and with files two of which are refused, and the question before a document's delete. The
 // base's page with its four controls on each row is scanned by the tests of Knowledge above.
 test("the upload's dialog, empty and with four files two of which are refused", async ({ page }) => {
-  await page.goto('/plexus/knowledge/harbour-office')
+  await page.goto(HARBOUR_OFFICE)
   await page.getByRole('button', { name: 'Upload files', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Upload files to harbour-office', exact: true })
   await expect(dialog).toBeVisible()
@@ -352,7 +345,7 @@ test("the upload's dialog, empty and with four files two of which are refused", 
 })
 
 test("the question before a document's delete", async ({ page }) => {
-  await page.goto('/plexus/knowledge/harbour-office')
+  await page.goto(HARBOUR_OFFICE)
   await page.getByRole('button', { name: 'Delete Opening hours.md', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Delete Opening hours.md?', exact: true })).toBeVisible()
   await scan(page)
@@ -361,8 +354,6 @@ test("the question before a document's delete", async ({ page }) => {
 
 // The canvas. One who may only view opens `decide`'s version (graph.spec.ts owns what one who may change stores of
 // it); the one who may change is scanned on `sketch`, with "Tidy up" in the toolbar.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
 test.describe('the canvas', () => {
   test.use({ extraHTTPHeaders: VIEWER })
 
@@ -432,7 +423,7 @@ test('the case of a flow that waits', async ({ page }) => {
 // The form of the agent of `editable`, as one who may change sees it (editing.spec.ts owns what is saved: nothing here
 // is). Its words are those of the seed.
 async function formOpen(page: Page): Promise<void> {
-  await page.goto('/plexus/flows/editable/versions/1')
+  await page.goto(PATH)
   await expect(page.locator('.vue-flow__node')).toHaveCount(5)
   await page.locator('.vue-flow__node[data-id="answer"]').click()
   await expect(page.getByRole('complementary', { name: 'answer' }).getByLabel('Instructions', { exact: true })).toBeVisible()
@@ -504,8 +495,8 @@ test('a run with the route on its graph', async ({ page }) => {
 
 test('the versions of a flow, with graphs open', async ({ page }) => {
   await page.goto('/plexus/flows/sketch/versions')
-  const one = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
-  const two = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 2', level: 2 }) })
+  const one = articleNamed(page, 'Version 1')
+  const two = articleNamed(page, 'Version 2')
   await one.getByRole('button', { name: 'Show its graph' }).click()
   await two.getByRole('button', { name: 'Show its graph' }).click()
   await expect(page.getByRole('region', { name: 'Versions of Sketch' }).locator('.vue-flow__node')).toHaveCount(6)
@@ -590,10 +581,10 @@ test.describe('at the width of a phone', () => {
   })
 
   test('Skills and a skill', async ({ page }) => {
-    await page.goto('/plexus/skills')
+    await page.goto(SKILLS_PAGE)
     await expect(page.getByRole('heading', { name: 'price-list', level: 2 })).toBeVisible()
     await scan(page)
-    await page.goto('/plexus/skills/draft-message')
+    await page.goto(DRAFT_MESSAGE)
     await expect(page.getByRole('link', { name: 'Held skills, version 1' })).toBeVisible()
     await scan(page)
   })
@@ -626,7 +617,7 @@ for (const width of [375, 1280, 1920]) {
     test.use({ viewport: { width, height: 900 } })
 
     test('the panel with the choice of each port, and a node added that nothing leads to', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
+      await page.goto(PATH)
       const line = page.getByRole('button', { name: /^route / })
       const card = page.locator('.vue-flow__node[data-id="route"]')
       await expect(line.or(card)).toBeVisible()

@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { BUTTON, buttonOf } from './knowledge'
+import { articleNamed, sideways, versionCardOf } from './page'
 import { typeInto } from './values'
 
 // A version's documents behind their source, against the demo's seeded flow `documented`
@@ -21,25 +23,20 @@ const BEHIND = 'The documents of "documents" have changed at their source since 
 const UNREADABLE = 'The source of "documents" cannot be read here, so it cannot be told whether its documents have changed.'
 const ACTIVE_BEHIND = 'Version 1 answers with the documents it was made with; those of "documents" have changed at their source since.'
 const WOULD = 'Version 2 would answer with the documents it was made with.'
-const BUTTON = 'Draft with the current documents'
 const DRAFTED = 'Version 3 is version 2 with the documents as their source gives them now.'
 const NOTHING_NEW = 'The sources give nothing new: no version was made.'
 const AXE = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
 test.use({ viewport: { width: 1280, height: 900 } })
 
-const flowCardOf = (page: Page) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Documented', level: 2, exact: true }) })
-const cardOf = (page: Page, number: number) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${number}`, level: 2, exact: true }) })
-const buttonOf = (page: Page) => page.getByRole('button', { name: BUTTON, exact: true })
+const flowCardOf = (page: Page) => articleNamed(page, 'Documented')
 /** A Versions card's button, named with its version to assistive technology, as "Activate version N" is. */
 const rowButtonOf = (page: Page, number: number) => page.getByRole('button', { name: `${BUTTON}, version ${number}`, exact: true })
 /** Any button of the press, on either page, whatever its version. */
 const anyButtonOf = (page: Page) => page.getByRole('button', { name: /^Draft with the current documents/ })
 
 async function noSidewaysScroll(page: Page): Promise<void> {
-  const scrolls = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-  expect(scrolls).toBeLessThanOrEqual(0)
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
 }
 
 async function axeFinds(page: Page, include: string): Promise<void> {
@@ -60,7 +57,7 @@ test.describe('while the source gives what the versions hold', () => {
     await expect(flowCardOf(page).getByText(/documents it was made with/)).toHaveCount(0)
 
     await page.goto(VERSIONS)
-    await expect(cardOf(page, 2)).toBeVisible()
+    await expect(versionCardOf(page, 2)).toBeVisible()
     await expect(page.getByText(/have changed at their source/)).toHaveCount(0)
     await expect(page.getByText(/cannot be read here/)).toHaveCount(0)
     await expect(anyButtonOf(page)).toHaveCount(0)
@@ -86,8 +83,8 @@ test.describe('when the source gives another text', () => {
   test('each card says so and offers the press; the canvas says so and offers it beside Activate', async ({ page }) => {
     await page.goto(VERSIONS)
     for (const number of [1, 2]) {
-      await expect(cardOf(page, number).getByText(BEHIND, { exact: true })).toBeVisible()
-      await expect(cardOf(page, number).getByRole('button', { name: `${BUTTON}, version ${number}`, exact: true })).toBeVisible()
+      await expect(versionCardOf(page, number).getByText(BEHIND, { exact: true })).toBeVisible()
+      await expect(versionCardOf(page, number).getByRole('button', { name: `${BUTTON}, version ${number}`, exact: true })).toBeVisible()
       await expect(rowButtonOf(page, number)).toHaveText(BUTTON)
     }
     await expect(buttonOf(page)).toHaveCount(0)
@@ -102,7 +99,7 @@ test.describe('when the source gives another text', () => {
 
   test('the dialog before activating says what the version would answer with', async ({ page }) => {
     await page.goto(VERSIONS)
-    await cardOf(page, 2).getByRole('button', { name: 'Activate version 2', exact: true }).click()
+    await versionCardOf(page, 2).getByRole('button', { name: 'Activate version 2', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Activate version 2?', exact: true })
     await expect(dialog.getByText(`${BEHIND} ${WOULD}`, { exact: true })).toBeVisible()
     await axeFinds(page, 'dialog')
@@ -128,7 +125,7 @@ test.describe('when the source gives another text', () => {
     await expect(flowCardOf(page).getByText(ACTIVE_BEHIND, { exact: true })).toBeVisible()
     await noSidewaysScroll(page)
     await page.goto(VERSIONS)
-    await expect(cardOf(page, 2).getByText(BEHIND, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 2).getByText(BEHIND, { exact: true })).toBeVisible()
     await noSidewaysScroll(page)
     await page.goto(`${VERSIONS}/2`)
     await expect(buttonOf(page)).toBeVisible()
@@ -141,7 +138,7 @@ test.describe('when the source gives the same documents in another order', () =>
 
   test('they are other documents', async ({ page }) => {
     await page.goto(VERSIONS)
-    await expect(cardOf(page, 2).getByText(BEHIND, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 2).getByText(BEHIND, { exact: true })).toBeVisible()
     await expect(rowButtonOf(page, 2)).toBeVisible()
   })
 })
@@ -151,7 +148,7 @@ test.describe('when the source cannot be read', () => {
 
   test('the card and the canvas say so, and offer no press', async ({ page }) => {
     await page.goto(VERSIONS)
-    await expect(cardOf(page, 2).getByText(UNREADABLE, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 2).getByText(UNREADABLE, { exact: true })).toBeVisible()
     await expect(page.getByText(BEHIND, { exact: true })).toHaveCount(0)
     await expect(anyButtonOf(page)).toHaveCount(0)
 
@@ -173,7 +170,7 @@ test.describe('a viewer', () => {
     await expect(flowCardOf(page).getByText(ACTIVE_BEHIND, { exact: true })).toBeVisible()
 
     await page.goto(VERSIONS)
-    await expect(cardOf(page, 2).getByText(BEHIND, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 2).getByText(BEHIND, { exact: true })).toBeVisible()
     await expect(anyButtonOf(page)).toHaveCount(0)
 
     await page.goto(`${VERSIONS}/2`)
@@ -191,7 +188,7 @@ test.describe('the press', () => {
     )
     await page.goto(VERSIONS)
     await rowButtonOf(page, 2).click()
-    await expect(cardOf(page, 2).getByRole('alert')).toHaveText('The source of "documents" cannot be read here, so no draft was made.')
+    await expect(versionCardOf(page, 2).getByRole('alert')).toHaveText('The source of "documents" cannot be read here, so no draft was made.')
 
     await page.route('**/plexus/api/versions/*/documents', (route) => route.fulfill({ status: 419, json: { message: 'CSRF token mismatch.' } }))
     await page.goto(`${VERSIONS}/2`)
@@ -207,8 +204,8 @@ test.describe('the press', () => {
     await page.setExtraHTTPHeaders({ [HEADER]: 'unreadable' })
     await rowButtonOf(page, 2).click()
 
-    await expect(cardOf(page, 2).getByRole('alert')).toHaveText(REFUSED)
-    await expect(cardOf(page, 2).getByText(UNREADABLE, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 2).getByRole('alert')).toHaveText(REFUSED)
+    await expect(versionCardOf(page, 2).getByText(UNREADABLE, { exact: true })).toBeVisible()
     await expect(page.getByText(BEHIND, { exact: true })).toHaveCount(0)
     await expect(anyButtonOf(page)).toHaveCount(0)
     // The button that held the focus is gone: the focus is on the page's heading, as after an activation that took it away.
@@ -277,12 +274,12 @@ test.describe('the press', () => {
     await page.goto(VERSIONS)
     await rowButtonOf(page, 2).click()
     await expect.poll(() => sent.length).toBe(1)
-    await cardOf(page, 2).getByRole('button', { name: /^(Draft with the current documents|Drafting…)/ }).click({ force: true })
+    await versionCardOf(page, 2).getByRole('button', { name: /^(Draft with the current documents|Drafting…)/ }).click({ force: true })
     await page.waitForTimeout(300)
     expect(sent).toHaveLength(1)
 
     release()
-    await expect(cardOf(page, 2).getByRole('alert')).toHaveText(REFUSED)
+    await expect(versionCardOf(page, 2).getByRole('alert')).toHaveText(REFUSED)
     expect(sent).toHaveLength(1)
   })
 
@@ -297,7 +294,7 @@ test.describe('the press', () => {
     await expect(buttonOf(page)).toHaveCount(0)
 
     await page.goto(VERSIONS)
-    await expect(cardOf(page, 3).getByText('Version 2 with the documents of "documents" as their source gives them now.', { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 3).getByText('Version 2 with the documents of "documents" as their source gives them now.', { exact: true })).toBeVisible()
     const panel = page.getByRole('region', { name: 'What changed' })
     await expect(panel.getByText('Contact.md in documents: changed', { exact: true })).toBeVisible()
   })
@@ -341,11 +338,11 @@ test.describe('the press', () => {
       await route.fulfill({ response, json: body })
     })
     await page.goto(VERSIONS)
-    await expect(cardOf(page, 3).getByText(BEHIND, { exact: true })).toBeVisible()
+    await expect(versionCardOf(page, 3).getByText(BEHIND, { exact: true })).toBeVisible()
     await rowButtonOf(page, 3).click()
 
-    await expect(cardOf(page, 3).getByRole('status').filter({ hasText: NOTHING_NEW })).toHaveText(NOTHING_NEW)
-    await expect(cardOf(page, 3).getByText(BEHIND, { exact: true })).toHaveCount(0)
+    await expect(versionCardOf(page, 3).getByRole('status').filter({ hasText: NOTHING_NEW })).toHaveText(NOTHING_NEW)
+    await expect(versionCardOf(page, 3).getByText(BEHIND, { exact: true })).toHaveCount(0)
     await expect(rowButtonOf(page, 3)).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Versions', level: 1 })).toBeFocused()
     const versions = (await (await page.request.get('/plexus/api/flows/documented/versions')).json()) as { versions: unknown[] }

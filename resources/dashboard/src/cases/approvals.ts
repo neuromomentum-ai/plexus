@@ -1,4 +1,4 @@
-import { isObject } from '../plain'
+import { isObject, jsonOf } from '../plain'
 /** What a case says the person answers at each approval node: the part's words, its form, and what the form writes back. */
 
 const OPTIONS = [
@@ -112,8 +112,6 @@ export interface AnswersRead {
 
 /** What a case says the person answers, node by node as the case holds them; one line without a node when it is no object. */
 export function answersRead(read: unknown): AnswersRead[] {
-  const json = (value: unknown): string => JSON.stringify(value) ?? ''
-
   if (read === undefined) {
     return []
   }
@@ -122,7 +120,7 @@ export function answersRead(read: unknown): AnswersRead[] {
     ? Object.entries(read).map(([node, answers]) => {
         const rows = rowsOf(answers)
 
-        return { node, answers: rows.map((row, at) => ({ legend: APPROVALS.legend(at + 1, row.answer), note: row.note })), other: rows.length > 0 ? '' : json(answers) }
+        return { node, answers: rows.map((row, at) => ({ legend: APPROVALS.legend(at + 1, row.answer), note: row.note })), other: rows.length > 0 ? '' : jsonOf(answers) }
       })
-    : [{ node: '', answers: [], other: json(read) }]
+    : [{ node: '', answers: [], other: jsonOf(read) }]
 }

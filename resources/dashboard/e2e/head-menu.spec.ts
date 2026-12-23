@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { atRest, HEAD_FROM, menuOf, openSections, pressAndHold, sectionsOf } from './head'
+import { PATH } from './editable'
+import { SKILLS_PAGE } from './skills'
 
 // Under `HEAD_FROM` the head is one row, whose "Menu" button unfolds the sections under it; from there the sections stand in
 // the head and there is no button. Nothing here is saved.
@@ -120,7 +122,7 @@ test('at 1280 px the sections stand wider apart than at 1100 px', async ({ page 
 // Fails without: the head folded at 800 px; of the canvas's own narrow width, 768 px, apart from the head's, a guard.
 test('at 800 px the canvas has the head folded over its list of types, its drawing and its panel', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 })
-  await page.goto('/plexus/flows/editable/versions/1')
+  await page.goto(PATH)
   await expect(page.locator('.vue-flow__node')).toHaveCount(5)
   await oneRow(page)
 
@@ -306,7 +308,7 @@ test.describe('at 375 px', () => {
       route.fulfill({ json: { waits: [], newest: null, page: 1, pages: 1, total: 2, can: { approve: true } } }),
     )
 
-    for (const [address, name] of [['/plexus/skills', 'Skills'], ['/plexus/runs?status=waiting', '2 runs wait for a person']] as const) {
+    for (const [address, name] of [[SKILLS_PAGE, 'Skills'], ['/plexus/runs?status=waiting', '2 runs wait for a person']] as const) {
       await page.goto(address)
       await openSections(page)
       await sectionsOf(page).and(page.getByRole('link', { name, exact: true })).evaluate((link: HTMLElement) => {
@@ -350,7 +352,7 @@ test.describe('at 375 px', () => {
 
   // Fails without: the menu closed by the press itself, not by the change of page, which the reader refuses here.
   test('a section chosen over edits not saved, and the leaving refused, leaves the page, its edits and the focus on the button', async ({ page }) => {
-    const address = '/plexus/flows/editable/versions/1'
+    const address = PATH
     await page.goto(address)
     await page.locator('button[data-row="answer"]').click()
     const instructions = page.getByRole('complementary').getByLabel('Instructions', { exact: true })

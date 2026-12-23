@@ -1,9 +1,9 @@
 import { effectScope, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetWaitCount, useWaitCount, useWaitPace, WAIT_POLL_MS } from './waitCount'
-import { resetConfig } from '../config'
 import { READ_LIMIT_MS } from '../poll'
 import type { WaitListed, WaitsPage } from '../types'
+import { configuredAt, setVisible } from '../testing'
 
 const NOW = new Date('2026-12-11T10:00:00Z')
 
@@ -52,11 +52,6 @@ function served(...answers: (WaitsPage | number | string | typeof CUT | Error)[]
   return asked
 }
 
-function setVisible(state: 'visible' | 'hidden'): void {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
-  document.dispatchEvent(new Event('visibilitychange'))
-}
-
 let scope: EffectScope
 
 beforeEach(() => {
@@ -64,9 +59,8 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   setVisible('visible')
   scope = effectScope()
-  resetConfig()
+  configuredAt()
   resetWaitCount()
-  document.body.innerHTML = '<script type="application/json" id="plexus-config">{"path":"/plexus"}</script>'
 })
 
 afterEach(() => {

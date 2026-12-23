@@ -1,5 +1,10 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { barOf, chooseShown, chooseShownAndRead, checkAnswered, foldOf, graphOf, nodesOf, noteOf, saidOf, typesOf, typesUnread, wordsOf, zoomShown } from './canvas'
+import { MODEL, PATH, sentOf, withEfforts } from './editable'
+import { ARRANGER, MARKUP, VIEWER } from './demo'
+import { articleNamed, box, panelOf, scan } from './page'
+import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
+import { DRAFT_MESSAGE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, SKILLS_PAGE } from './skills'
 
 // The suite's TypeScript has no Node types (see import.spec.ts): the one thing taken of Buffer, to give a file its bytes, is
 // declared here, and Playwright runs this file in Node, where it is.
@@ -11,15 +16,10 @@ declare const Buffer: { from(data: string, encoding: 'utf8'): Uint8Array }
 // change nothing that is stored, since its nodes are all placed and nothing is saved, or a Versions page, which stores
 // nothing by being opened. So no test here stores an arrangement of a graph or a version: graph.spec.ts and
 // editing.spec.ts own what one who may change stores.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
-
 test.use({ extraHTTPHeaders: VIEWER })
 
-const cards = (page: Page) => page.locator('.vue-flow__node')
 /** The drawing of the canvas: Vue Flow's own box, inside the region that holds it. */
 const drawingOf = (page: Page) => page.getByRole('region', { name: 'The graph' }).locator('.vue-flow')
-const panelOf = (page: Page) => page.getByRole('complementary')
 /** The grid that holds the flows' cards, and the first card in it. */
 const firstCard = (page: Page) => page.getByRole('article').first()
 const cardGrid = (page: Page) => firstCard(page).locator('xpath=..')
@@ -33,13 +33,6 @@ async function answeredRun(request: APIRequestContext): Promise<number> {
   return listed.runs.find((run) => run.flow.slug === 'decide' && run.triggered_by === 'manual')!.id
 }
 
-async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
-  const found = await locator.boundingBox()
-  expect(found, 'the element is drawn').not.toBeNull()
-
-  return found!
-}
-
 /** How far the document scrolls each way: zero or less when it does not. */
 async function overflow(page: Page): Promise<{ sideways: number; down: number }> {
   return page.evaluate(() => ({
@@ -51,11 +44,7 @@ async function overflow(page: Page): Promise<{ sideways: number; down: number }>
 /** Opens version 2 of `held-skills` and chooses its agent, from the list a narrow window opens or from the drawing. */
 async function openAgent(page: Page): Promise<void> {
   await page.goto('/plexus/flows/held-skills/versions/2')
-  const list = page.getByRole('button', { name: 'answer Agent' })
-  const card = page.locator('.vue-flow__node[data-id="answer"]')
-  await expect(list.or(card)).toBeVisible()
-  await ((await list.isVisible()) ? list : card).click()
-  await expect(page.getByRole('complementary').getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+  await chooseShownAndRead(page)
 }
 
 /** Opens the canvas of `reviewed` and chooses its approval, as openAgent() chooses an agent. */
@@ -95,7 +84,7 @@ const PAGES: Shown[] = [
     open: async (page) => {
       await page.goto('/plexus/flows/decide/versions')
       await expect(page.getByRole('heading', { name: 'Version 1', level: 2 })).toBeVisible()
-      await expect(cards(page)).toHaveCount(5)
+      await expect(nodesOf(page)).toHaveCount(5)
     },
   },
   {
@@ -170,7 +159,7 @@ const PAGES: Shown[] = [
     open: async (page) => {
       await page.goto(`/plexus/runs/${await answeredRun(page.request)}`)
       await expect(page.getByRole('region', { name: 'Steps of this run' })).toBeVisible()
-      await expect(cards(page)).toHaveCount(5)
+      await expect(nodesOf(page)).toHaveCount(5)
     },
   },
   {
@@ -262,7 +251,7 @@ const PAGES: Shown[] = [
     name: 'Skills',
     plain: true,
     open: async (page) => {
-      await page.goto('/plexus/skills')
+      await page.goto(SKILLS_PAGE)
       await expect(page.getByRole('heading', { name: 'price-list', level: 2 })).toBeVisible()
     },
   },
@@ -270,7 +259,7 @@ const PAGES: Shown[] = [
     name: 'a skill',
     plain: true,
     open: async (page) => {
-      await page.goto('/plexus/skills/draft-message')
+      await page.goto(DRAFT_MESSAGE)
       await expect(page.getByRole('link', { name: 'Held skills, version 1' })).toBeVisible()
     },
   },
@@ -278,7 +267,7 @@ const PAGES: Shown[] = [
     name: 'Knowledge',
     plain: true,
     open: async (page) => {
-      await page.goto('/plexus/knowledge')
+      await page.goto(KNOWLEDGE_PAGE)
       await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
     },
   },
@@ -286,7 +275,7 @@ const PAGES: Shown[] = [
     name: 'a knowledge base',
     plain: true,
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await expect(page.getByRole('link', { name: 'Harbour assistant, version 3' })).toBeVisible()
     },
   },
@@ -299,35 +288,35 @@ const WRITING: Shown[] = [
   {
     name: 'the library with "New skill" and the hidden row\'s Delete',
     open: async (page) => {
-      await page.goto('/plexus/skills')
+      await page.goto(SKILLS_PAGE)
       await expect(page.getByRole('button', { name: 'Delete draft-message, the one written here' })).toBeVisible()
     },
   },
   {
     name: 'a skill written here with Edit and Delete',
     open: async (page) => {
-      await page.goto('/plexus/skills/office-hours')
+      await page.goto(OFFICE_HOURS)
       await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible()
     },
   },
   {
     name: 'the form of a new skill',
     open: async (page) => {
-      await page.goto('/plexus/skills/new')
+      await page.goto(NEW_SKILL)
       await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
     },
   },
   {
     name: 'the form of an edit, with its note',
     open: async (page) => {
-      await page.goto('/plexus/skills/office-hours/edit')
+      await page.goto(OFFICE_HOURS_EDIT)
       await expect(page.getByRole('note')).toBeVisible()
     },
   },
   {
     name: 'the question before a delete',
     open: async (page) => {
-      await page.goto('/plexus/skills/office-hours')
+      await page.goto(OFFICE_HOURS)
       await page.getByRole('button', { name: 'Delete', exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Delete office-hours?' })).toBeVisible()
     },
@@ -335,14 +324,14 @@ const WRITING: Shown[] = [
   {
     name: 'the library of knowledge with "New knowledge base"',
     open: async (page) => {
-      await page.goto('/plexus/knowledge')
+      await page.goto(KNOWLEDGE_PAGE)
       await expect(page.getByRole('link', { name: 'New knowledge base', exact: true })).toBeVisible()
     },
   },
   {
     name: 'a knowledge base with Edit the description and Delete',
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await expect(page.getByRole('link', { name: 'Edit the description', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible()
     },
@@ -350,21 +339,21 @@ const WRITING: Shown[] = [
   {
     name: 'the form of a new knowledge base',
     open: async (page) => {
-      await page.goto('/plexus/knowledge/new')
+      await page.goto(NEW_KNOWLEDGE)
       await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
     },
   },
   {
     name: "the form of a base's description, with its note",
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office/edit')
+      await page.goto(HARBOUR_OFFICE_EDIT)
       await expect(page.getByRole('note')).toBeVisible()
     },
   },
   {
     name: 'the question before a delete of a knowledge base',
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await page.getByRole('button', { name: 'Delete', exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Delete harbour-office?' })).toBeVisible()
     },
@@ -372,7 +361,7 @@ const WRITING: Shown[] = [
   {
     name: 'a knowledge base with Add a document, Upload files and the four controls of each row',
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await expect(page.getByRole('link', { name: 'Add a document', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Upload files', exact: true })).toBeVisible()
       for (const control of ['Move up', 'Move down', 'Edit', 'Delete']) {
@@ -383,7 +372,7 @@ const WRITING: Shown[] = [
   {
     name: "the upload's dialog before a choice",
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await page.getByRole('button', { name: 'Upload files', exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Upload files to harbour-office', exact: true })).toBeVisible()
     },
@@ -391,7 +380,7 @@ const WRITING: Shown[] = [
   {
     name: "the upload's dialog with four files, two of them refused",
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await page.getByRole('button', { name: 'Upload files', exact: true }).click()
       const text = (content: string) => Buffer.from(content, 'utf8')
       await page.locator('input[type="file"]').setInputFiles([
@@ -406,7 +395,7 @@ const WRITING: Shown[] = [
   {
     name: "the question before a document's delete",
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await page.getByRole('button', { name: 'Delete Opening hours.md', exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Delete Opening hours.md?', exact: true })).toBeVisible()
     },
@@ -423,7 +412,7 @@ const WRITING: Shown[] = [
   {
     name: 'the form of a document being edited',
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await page.getByRole('link', { name: 'Edit Opening hours.md', exact: true }).click()
       await expect(page.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue(/Opening hours/)
     },
@@ -431,7 +420,7 @@ const WRITING: Shown[] = [
   {
     name: "a document's text opened wide",
     open: async (page) => {
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       await page.getByRole('link', { name: 'Edit Opening hours.md', exact: true }).click()
       await page.getByRole('button', { name: 'Open wide, Text', exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Text', exact: true })).toBeVisible()
@@ -612,7 +601,7 @@ for (const width of [2560]) {
       test.use({ extraHTTPHeaders: {} })
 
       test("the form keeps to S3's measure, at most 880 px, from its heading's left edge", async ({ page }) => {
-        for (const address of ['/plexus/skills/new', '/plexus/skills/office-hours/edit']) {
+        for (const address of [NEW_SKILL, OFFICE_HOURS_EDIT]) {
           await page.goto(address)
           await expect(page.getByRole('note')).toBeVisible()
           const heading = await box(page.getByRole('heading', { level: 1 }))
@@ -628,14 +617,14 @@ for (const width of [2560]) {
       })
 
       test('"New skill" and a skill\'s Delete stand at the head\'s right, within the 1120 px measure', async ({ page }) => {
-        await page.goto('/plexus/skills')
+        await page.goto(SKILLS_PAGE)
         const heading = await box(page.getByRole('heading', { name: 'Skills', level: 1 }))
         const way = await box(page.getByRole('link', { name: 'New skill', exact: true }))
         expect(way.x + way.width - heading.x).toBeLessThanOrEqual(1120)
         expect(way.x + way.width - heading.x).toBeGreaterThan(1100)
         expect(way.y).toBeLessThan(heading.y + heading.height)
 
-        await page.goto('/plexus/skills/office-hours')
+        await page.goto(OFFICE_HOURS)
         const name = await box(page.getByRole('heading', { name: 'office-hours', level: 1 }))
         const remove = await box(page.getByRole('button', { name: 'Delete', exact: true }))
         expect(remove.x + remove.width - name.x).toBeLessThanOrEqual(1120)
@@ -689,7 +678,7 @@ for (const width of [2560]) {
       test.use({ extraHTTPHeaders: {} })
 
       test("the form keeps to 880 px from its heading's left edge", async ({ page }) => {
-        for (const address of ['/plexus/knowledge/new', '/plexus/knowledge/harbour-office/edit']) {
+        for (const address of [NEW_KNOWLEDGE, HARBOUR_OFFICE_EDIT]) {
           await page.goto(address)
           await expect(page.getByRole('note')).toBeVisible()
           const heading = await box(page.getByRole('heading', { level: 1 }))
@@ -713,7 +702,7 @@ for (const width of [2560]) {
         }
         expect(parts[0]!.width).toBeGreaterThan(860)
 
-        await page.goto('/plexus/knowledge/harbour-office')
+        await page.goto(HARBOUR_OFFICE)
         const name = await box(page.getByRole('heading', { name: 'harbour-office', level: 1 }))
         for (const control of [
           page.getByRole('link', { name: 'Add a document', exact: true }),
@@ -730,14 +719,14 @@ for (const width of [2560]) {
       })
 
       test('"New knowledge base" and a base\'s two controls stand at the head\'s right, within the 1120 px measure', async ({ page }) => {
-        await page.goto('/plexus/knowledge')
+        await page.goto(KNOWLEDGE_PAGE)
         const heading = await box(page.getByRole('heading', { name: 'Knowledge', level: 1 }))
         const way = await box(page.getByRole('link', { name: 'New knowledge base', exact: true }))
         expect(way.x + way.width - heading.x).toBeLessThanOrEqual(1120)
         expect(way.x + way.width - heading.x).toBeGreaterThan(1100)
         expect(way.y).toBeLessThan(heading.y + heading.height)
 
-        await page.goto('/plexus/knowledge/harbour-office')
+        await page.goto(HARBOUR_OFFICE)
         const name = await box(page.getByRole('heading', { name: 'harbour-office', level: 1 }))
         const remove = await box(page.getByRole('button', { name: 'Delete', exact: true }))
         expect(remove.x + remove.width - name.x).toBeLessThanOrEqual(1120)
@@ -797,12 +786,12 @@ test.describe('the way into the canvas', () => {
     await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
 
     for (const flow of flows) {
-      const own = page.getByRole('article').filter({ has: page.getByRole('heading', { name: flow.name, level: 2, exact: true }) })
+      const own = articleNamed(page, flow.name)
       await expect(own).toHaveCount(1)
       await expect(own.getByRole('link', { name: 'Open the canvas' })).toHaveCount(flow.latest_version === null ? 0 : 1)
     }
 
-    const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Decide, then act', level: 2 }) })
+    const card = articleNamed(page, 'Decide, then act')
     const link = card.getByRole('link', { name: 'Open the canvas' })
     await expect(link).toHaveCount(1)
     expect(await link.evaluate((element) => [...element.parentElement!.children].map((child) => child.textContent!.trim()))).toEqual([
@@ -822,7 +811,7 @@ test.describe('the way into the canvas', () => {
     const primary = await primaryBackground(page)
 
     await page.goto('/plexus/flows/sketch/versions')
-    const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+    const card = articleNamed(page, 'Version 1')
     const link = card.getByRole('link', { name: 'Open the canvas' })
     await expect(link).toHaveCount(1)
     expect(await link.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(primary)
@@ -915,7 +904,7 @@ test.describe('in a short window, 1024 by 560', () => {
 
   test('so does a version this application cannot run, with its problems opened', async ({ page }) => {
     await page.goto('/plexus/flows/stored/versions/1')
-    await expect(cards(page)).toHaveCount(2)
+    await expect(nodesOf(page)).toHaveCount(2)
     await page.getByText(/^\d+ problems?$/).click()
     await expect(page.getByText('reply: unknown type "host.reply"')).toBeVisible()
     await controlsReachable(page)
@@ -927,7 +916,7 @@ test.describe('on a laptop\'s browser, 1366 by 650', () => {
 
   test('a version this application cannot run, its problems opened, still reaches the toolbar and the status line', async ({ page }) => {
     await page.goto('/plexus/flows/stored/versions/1')
-    await expect(cards(page)).toHaveCount(2)
+    await expect(nodesOf(page)).toHaveCount(2)
     await page.getByText(/^\d+ problems?$/).click()
     await expect(page.getByText('reply: unknown type "host.reply"')).toBeVisible()
     await controlsReachable(page)
@@ -1011,12 +1000,9 @@ for (const width of [375, 768, 1280, 2560]) {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
     test('does not scroll sideways, and every control lies inside the panel', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
+      await page.goto(PATH)
       // A narrow window opens the graph as a list, a wide one as a drawing.
-      const list = page.getByRole('button', { name: 'answer Agent' })
-      const card = page.locator('.vue-flow__node[data-id="answer"]')
-      await expect(list.or(card)).toBeVisible()
-      await ((await list.isVisible()) ? list : card).click()
+      await chooseShown(page)
       const field = panelOf(page).getByLabel('Instructions', { exact: true })
       await expect(field).toBeVisible()
 
@@ -1050,29 +1036,6 @@ for (const width of [375, 768, 1280, 2560]) {
   })
 }
 
-const MODEL = 'claude-opus-5-5'
-const OPUS = { model: MODEL, provider: 'anthropic', path: ['output_config', 'effort'], values: ['low', 'medium', 'high'] }
-
-/** The registry with one effort entry, and its model among those a node may choose, whatever the brought file holds. */
-async function withEfforts(page: Page): Promise<void> {
-  await page.route('**/plexus/api/registry', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as { models: string[]; model_efforts: unknown[] }
-    body.models = body.models.includes(MODEL) ? body.models : [...body.models, MODEL]
-    body.model_efforts = [OPUS]
-    await route.fulfill({ response, json: body })
-  })
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
 // The note's row and the node form's new lines, for one who may edit; nothing is saved.
 // 1920 px is not run: it is 2560 px (the panel is 440 px from 1692 px; the editor's drawing and bar are 1248 and 1888 px wide, over `@5xl` of 1024 px and over 640 px). 1280 px is run: the editor's drawing sits beside the types column (232 px) and the panel (340 px), 452 px wide at 1024 and 708 px at 1280, and the minimap and the view toolbar change at 640 px of drawing (styles.css:247, GraphCanvas.vue:1287).
 for (const width of [375, 768, 1024, 1280, 2560]) {
@@ -1082,7 +1045,7 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
     test('M3 and M4: "Add a note", then its row, inside the window, under axe, nothing scrolling sideways', async ({ page }) => {
       // Fails without: `basis-full` and `min-w-0` on the note's row in Canvas.vue, taken out together (seen red at 2560 px, where the row would stand beside the buttons; a pin at the other widths, where it wraps under them by itself).
       await withEfforts(page)
-      await page.goto('/plexus/flows/editable/versions/1')
+      await page.goto(PATH)
       const list = page.getByRole('button', { name: 'answer Agent' })
       const card = page.locator('.vue-flow__node[data-id="answer"]')
       await expect(list.or(card)).toBeVisible()
@@ -1110,7 +1073,7 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
     test('M5: Effort under Model, a trigger\'s sentence and the Rename reason shown, under axe', async ({ page }) => {
       // Fails without: the EffortField under Model in NodeForm.vue (seen red at every width). A pin: `[overflow-wrap:anywhere]` on Effort's help, taken out, left it green at every width (the paths break at their separators).
       await withEfforts(page)
-      await page.goto('/plexus/flows/editable/versions/1')
+      await page.goto(PATH)
       const list = page.getByRole('button', { name: 'answer Agent' })
       const card = page.locator('.vue-flow__node[data-id="answer"]')
       await expect(list.or(card)).toBeVisible()
@@ -1187,7 +1150,7 @@ for (const width of [375, 768, 2560]) {
     test('M6 (a): the card with its line, Rename and Delete, inside the window, under axe', async ({ page }) => {
       // Fails without: the Rename and Delete buttons of a card whose base is not openable, in Knowledge.vue. Its "Saved" term is held by the fixture's `saved_at` (with it null the term reads only the author: seen red at 375 px).
       await withBroken(page)
-      await page.goto('/plexus/knowledge')
+      await page.goto(KNOWLEDGE_PAGE)
       const card = brokenCard(page)
       await expect(card.getByText('This name breaks the rule, so the base has no page.', { exact: true })).toBeVisible()
       // Its "Saved" term, drawn: the base has a saved time and an author.
@@ -1205,7 +1168,7 @@ for (const width of [375, 768, 2560]) {
     test('M6 (b): the rename dialog with a name typed, inside the window, under axe', async ({ page }) => {
       // A pin: taking `w-[min(calc(100vw-2rem),480px)]` out of RenameKnowledge's dialog leaves it green at every width (a dialog with `m-auto` and `max-w-none` is as wide as its words, and no wider than the window). Tried by hand: `w-[600px]` in its place is seen red at 375 px only, where the box ends outside the window.
       await withBroken(page)
-      await page.goto('/plexus/knowledge')
+      await page.goto(KNOWLEDGE_PAGE)
       await brokenCard(page).getByRole('button', { name: 'Rename Pricing & FAQ', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Rename Pricing & FAQ', exact: true })
       await expect(dialog).toBeVisible()
@@ -1225,7 +1188,7 @@ for (const width of [375, 768, 2560]) {
           ? route.fulfill({ status: 422, json: { message: 'The knowledge has problems.', problems: { name: ['name must be at most 64 characters'] } } })
           : route.fulfill({ status: 409, json: { message: 'A name that keeps the rule is fixed once the base is made: versions hold their copies under it.' } })
       })
-      await page.goto('/plexus/knowledge')
+      await page.goto(KNOWLEDGE_PAGE)
       await brokenCard(page).getByRole('button', { name: 'Rename Pricing & FAQ', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Rename Pricing & FAQ', exact: true })
       const name = dialog.getByRole('textbox', { name: 'Name', exact: true })
@@ -1248,7 +1211,7 @@ for (const width of [375, 768, 2560]) {
     test("M6 (c): the delete's question by the row's id, under axe", async ({ page }) => {
       // Fails without: `deleting?.open({ …, byId: true })` on the broken card's Delete in Knowledge.vue.
       await withBroken(page)
-      await page.goto('/plexus/knowledge')
+      await page.goto(KNOWLEDGE_PAGE)
       const methods: string[] = []
       await page.route('**/plexus/api/knowledge-rows/990001', (route) => {
         methods.push(route.request().method())
@@ -1268,7 +1231,7 @@ for (const width of [375, 768, 2560]) {
 
     test("the four controls of a document's row stand in one line, under axe", async ({ page }) => {
       // Fails without: `max-sm:px-2` on the four controls in KnowledgeBase.vue (seen red at 375 px only; green at the other widths, where `max-sm` does not apply), and `max-sm:px-4` on the row's `li` (taken out alone, seen red at 375 px only). `max-sm:basis-full` on the controls' wrapper is held by no test: taken out alone, this test stays green at every width.
-      await page.goto('/plexus/knowledge/harbour-office')
+      await page.goto(HARBOUR_OFFICE)
       const row = page.getByRole('region', { name: 'Documents', exact: true }).getByRole('listitem').first()
       const ys = await Promise.all(
         ['Move up', 'Move down', 'Edit', 'Delete'].map(async (word) => (await box(row.getByRole(word === 'Edit' ? 'link' : 'button', { name: new RegExp(`^${word} `) }))).y),
@@ -1287,7 +1250,7 @@ for (const width of [375, 2560]) {
 
     // Fails without: the hint under the rows of choices in NodePanel.vue (tried by hand).
     test('the sentence under them is seen whole and nothing scrolls sideways', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
+      await page.goto(PATH)
       const list = page.getByRole('button', { name: /^route / })
       const card = page.locator('.vue-flow__node[data-id="route"]')
       await expect(list.or(card)).toBeVisible()
@@ -1320,7 +1283,7 @@ test.describe('how a canvas opens in a window its graph does not fit, 1100 by 50
 
   test('at 100%, from the flow\'s start, with the cards as large as they are drawn', async ({ page }) => {
     await page.goto('/plexus/flows/decide/versions/1')
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
     await expect(hundred(page)).toBeVisible()
     expect(await inDrawing(page, 'start')).toBe(true)
     expect((await box(page.locator('.vue-flow__node[data-id="start"]'))).width).toBeCloseTo(240, 0)
@@ -1339,7 +1302,7 @@ test.describe('how a canvas opens in a window its graph fits, 2560 by 1300', () 
 
   test('whole, at 100%', async ({ page }) => {
     await page.goto('/plexus/flows/decide/versions/1')
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
     await expect(hundred(page)).toBeVisible()
     for (const id of DECIDE) {
       expect(await inDrawing(page, id), id).toBe(true)
@@ -1352,7 +1315,7 @@ test.describe('a flow\'s name', () => {
 
   test('leads to the canvas of its latest version, as "Open the canvas" does', async ({ page }) => {
     await page.goto('/plexus')
-    const flow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Sketch', level: 2 }) })
+    const flow = articleNamed(page, 'Sketch')
     await flow.getByRole('heading', { level: 2 }).getByRole('link').click()
     await expect(page).toHaveURL(/\/plexus\/flows\/sketch\/versions\/2$/)
     await expect(page.getByRole('heading', { name: 'Sketch, version 2', level: 1 })).toBeVisible()
@@ -1367,11 +1330,8 @@ for (const width of [375, 768, 2560]) {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
     test('lies inside the window, and its textarea has most of its height', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
-      const list = page.getByRole('button', { name: 'answer Agent' })
-      const card = page.locator('.vue-flow__node[data-id="answer"]')
-      await expect(list.or(card)).toBeVisible()
-      await ((await list.isVisible()) ? list : card).click()
+      await page.goto(PATH)
+      await chooseShown(page)
       await panelOf(page).getByRole('button', { name: 'Open Instructions wide', exact: true }).click()
 
       const wide = page.getByRole('dialog', { name: 'answer: Instructions', exact: true })
@@ -1402,16 +1362,11 @@ for (const width of [375, 768, 2560]) {
 // one who may edit), the drawing with the graph's line under it, and the node's panel. Narrower, they stack, the list
 // of types folded under "Add a node". One who may edit opens `editable` (nothing is edited or saved here); a viewer
 // `decide`; one who may only arrange `editable`, whose nodes are all placed, so nothing is stored for it either.
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
 const PEOPLE = [
-  { who: 'one who may edit', headers: {}, path: '/plexus/flows/editable/versions/1', edits: true },
+  { who: 'one who may edit', headers: {}, path: PATH, edits: true },
   { who: 'a viewer', headers: VIEWER, path: '/plexus/flows/decide/versions/1', edits: false },
-  { who: 'an arranger', headers: ARRANGER, path: '/plexus/flows/editable/versions/1', edits: false },
+  { who: 'an arranger', headers: ARRANGER, path: PATH, edits: false },
 ] as const
-
-const typesOf = (page: Page) => page.getByRole('region', { name: 'Node types' })
-const foldOf = (page: Page) => page.getByRole('button', { name: 'Add a node', exact: true })
-const graphColumn = (page: Page) => page.getByRole('region', { name: 'The graph' })
 
 /** The canvas opened and drawn: a phone opens the list, and is switched to the drawing so that it can be measured. */
 async function canvasOpened(page: Page, path: string): Promise<void> {
@@ -1439,7 +1394,7 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
         expect(scrolls.sideways).toBeLessThanOrEqual(0)
 
         const drawing = await box(drawingOf(page))
-        const graph = await box(graphColumn(page))
+        const graph = await box(graphOf(page))
         const panel = await box(panelOf(page))
         expect(drawing.height, 'the drawing is at least 320 px tall').toBeGreaterThanOrEqual(320)
 
@@ -1489,7 +1444,7 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
             await expect(typesOf(page)).toBeVisible()
             expect(await typesOf(page).getAttribute('id')).toBe(controls)
             const types = await box(typesOf(page))
-            expect(types.y + types.height).toBeLessThanOrEqual((await box(graphColumn(page))).y + 1)
+            expect(types.y + types.height).toBeLessThanOrEqual((await box(graphOf(page))).y + 1)
             expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
           }
         }
@@ -1503,15 +1458,11 @@ for (const width of [375, 1024, 1920]) {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
     test('passes the axe check', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
+      await page.goto(PATH)
       await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
       await expect(page.getByRole('button', { name: /^Save as version \d+$/ })).toBeVisible()
       await expect(typesOf(page).or(foldOf(page)).first()).toBeVisible()
-      const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-      const lines = found.violations.map(
-        (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-      )
-      expect(lines, lines.join('\n')).toEqual([])
+      await scan(page)
     })
   })
 }
@@ -1519,8 +1470,6 @@ for (const width of [375, 1024, 1920]) {
 // The drawing's view when its box changes size: the point of the graph in the middle of the drawing stays in its
 // middle, at the same zoom; and a box that only moves (a fold opened above it) leaves the view as it is. A viewer opens
 // `decide` and one who may edit `editable`, whose nodes are all placed: nothing is saved, and no layout is sent.
-const zoomShown = (page: Page) => page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: /%, zoom to 100%$/ })
-
 type Seen = Record<string, { fromMiddle: { x: number; y: number }; fromCorner: { x: number; y: number }; onPage: { x: number; y: number } }>
 
 /** Where each card's middle is from the middle of the drawing, from its top-left corner, and on the page, in pixels. */
@@ -1540,18 +1489,6 @@ async function cardsSeen(page: Page): Promise<Seen> {
   })
 }
 
-/** Every request that is not a read or a check: a save of a version or of a layout. */
-function writesOf(page: Page): string[] {
-  const sent: string[] = []
-  page.on('request', (request) => {
-    if (request.method() !== 'GET' && !/\/api\/graphs\/check$/.test(request.url())) {
-      sent.push(`${request.method()} ${new URL(request.url()).pathname}`)
-    }
-  })
-
-  return sent
-}
-
 /** The two readings agree within two pixels, card by card, in the part named. */
 function near(before: Seen, after: Seen, part: 'fromMiddle' | 'fromCorner' | 'onPage'): void {
   expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort())
@@ -1563,7 +1500,7 @@ function near(before: Seen, after: Seen, part: 'fromMiddle' | 'fromCorner' | 'on
 }
 
 /** The cards once they have stopped moving: two readings, two frames apart, agree. */
-async function settled(page: Page): Promise<Seen> {
+async function settledCards(page: Page): Promise<Seen> {
   let last = await cardsSeen(page)
 
   await expect
@@ -1584,44 +1521,44 @@ test.describe('the drawing\'s view, in a window of 1920 by 1080 that changes siz
   test.use({ viewport: { width: 1920, height: 1080 }, extraHTTPHeaders: VIEWER })
 
   test('keeps what was in its middle in its middle, at the same zoom, and is where it was once the window is as it was', async ({ page }) => {
-    const sent = writesOf(page)
+    const sent = sentOf(page)
     await page.goto('/plexus/flows/decide/versions/1')
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
     await expect(zoomShown(page)).toBeVisible()
     const zoom = await zoomShown(page).textContent()
-    const first = await settled(page)
+    const first = await settledCards(page)
 
     for (const size of [
       { width: 1280, height: 1080 },
       { width: 1280, height: 760 },
       { width: 1600, height: 900 },
     ]) {
-      const before = await settled(page)
+      const before = await settledCards(page)
       await page.setViewportSize(size)
-      const after = await settled(page)
+      const after = await settledCards(page)
       await expect(zoomShown(page)).toHaveText(zoom!)
       near(before, after, 'fromMiddle')
     }
 
     await page.setViewportSize({ width: 1920, height: 1080 })
-    const back = await settled(page)
+    const back = await settledCards(page)
     await expect(zoomShown(page)).toHaveText(zoom!)
     near(first, back, 'onPage')
     expect(sent).toEqual([])
   })
 
   test('leaves a card it shows whole alone when its node is chosen, which changes what the panel holds and no box\'s size', async ({ page }) => {
-    const sent = writesOf(page)
+    const sent = sentOf(page)
     await page.goto('/plexus/flows/decide/versions/1')
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
     await expect(zoomShown(page)).toBeVisible()
-    const before = await settled(page)
+    const before = await settledCards(page)
 
     for (const id of ['decide', 'route']) {
       await page.locator(`.vue-flow__node[data-id="${id}"]`).click()
       await expect(page.getByRole('listbox', { name: 'The drawing' })).toBeFocused()
       await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
-      near(before, await settled(page), 'onPage')
+      near(before, await settledCards(page), 'onPage')
     }
 
     expect(sent).toEqual([])
@@ -1632,23 +1569,23 @@ test.describe('the drawing\'s view when the fold of the list of types opens, at 
   test.use({ viewport: { width: 768, height: 900 }, extraHTTPHeaders: {} })
 
   test('holds the view in the drawing\'s own box when the box only moves down the page, its size unchanged', async ({ page }) => {
-    const sent = writesOf(page)
-    await page.goto('/plexus/flows/editable/versions/1')
-    await expect(cards(page)).toHaveCount(5)
+    const sent = sentOf(page)
+    await page.goto(PATH)
+    await expect(nodesOf(page)).toHaveCount(5)
     await expect(zoomShown(page)).toBeVisible()
     const box0 = await box(drawingOf(page))
-    const before = await settled(page)
+    const before = await settledCards(page)
 
     await foldOf(page).click()
     await expect(typesOf(page)).toBeVisible()
     const box1 = await box(drawingOf(page))
     expect(box1.y).toBeGreaterThan(box0.y)
     expect(Math.abs(box1.width - box0.width)).toBeLessThanOrEqual(0.5)
-    near(before, await settled(page), 'fromCorner')
+    near(before, await settledCards(page), 'fromCorner')
 
     await foldOf(page).click()
     await expect(typesOf(page)).toBeHidden()
-    near(before, await settled(page), 'fromCorner')
+    near(before, await settledCards(page), 'fromCorner')
     expect(sent).toEqual([])
   })
 })
@@ -1659,9 +1596,9 @@ test.describe('the drawing\'s view when its own box changes size, at 1280 by 900
   test.use({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: {} })
 
   test('keeps what was in its middle in its middle, at the same zoom, as the problems list appears and goes', async ({ page }) => {
-    const sent = writesOf(page)
-    await page.goto('/plexus/flows/editable/versions/1')
-    await expect(cards(page)).toHaveCount(5)
+    const sent = sentOf(page)
+    await page.goto(PATH)
+    await expect(nodesOf(page)).toHaveCount(5)
     await expect(zoomShown(page)).toBeVisible()
     const zoom = await zoomShown(page).textContent()
     const stored = ['start', 'answer', 'route', 'declined', 'answered']
@@ -1671,14 +1608,14 @@ test.describe('the drawing\'s view when its own box changes size, at 1280 by 900
     await typesOf(page).getByRole('button', { name: 'Output', exact: true }).click()
     await expect(panelOf(page).getByRole('heading', { name: 'output', level: 2 })).toBeFocused()
     await expect(page.getByRole('list', { name: 'Problems of the graph' })).toBeVisible()
-    const withList = ofStored(await settled(page))
+    const withList = ofStored(await settledCards(page))
     const short = await box(drawingOf(page))
 
     await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
     await expect(page.getByRole('list', { name: 'Problems of the graph' })).toHaveCount(0)
     const tall = await box(drawingOf(page))
     expect(tall.height, 'the drawing grew while the window did not').toBeGreaterThan(short.height + 10)
-    const without = ofStored(await settled(page))
+    const without = ofStored(await settledCards(page))
     await expect(zoomShown(page)).toHaveText(zoom!)
     near(withList, without, 'fromMiddle')
 
@@ -1686,7 +1623,7 @@ test.describe('the drawing\'s view when its own box changes size, at 1280 by 900
     await typesOf(page).getByRole('button', { name: 'Output', exact: true }).click()
     await expect(page.getByRole('list', { name: 'Problems of the graph' })).toBeVisible()
     expect((await box(drawingOf(page))).height).toBeLessThan(tall.height - 10)
-    const again = ofStored(await settled(page))
+    const again = ofStored(await settledCards(page))
     await expect(zoomShown(page)).toHaveText(zoom!)
     near(without, again, 'fromMiddle')
     expect(sent).toEqual([])
@@ -1697,47 +1634,37 @@ test.describe('the drawing\'s view when its own box changes size, at 1280 by 900
 // sentence is longer than its row: then the line wraps and the bar grows. Where the bar is narrower than 64rem the line has
 // a row of its own under the buttons; from 64rem it stands at the right of their row. One who may edit opens `editable`;
 // nothing is saved.
-const barStatusOf = (page: Page) => graphColumn(page).getByRole('status', { name: 'Edits', exact: true })
-const editToolbarOf = (page: Page) => page.getByRole('toolbar', { name: 'Edit the drawing' })
 /** The bar: the status line's own box, which holds the toolbar and the line. */
-const editBarOf = (page: Page) => barStatusOf(page).locator('xpath=..')
-const graphStateOf = (page: Page) => graphColumn(page).getByRole('status', { name: "The graph's state", exact: true })
-
-/** The check has answered the last edit (copied from canvas-several.spec.ts): its line says something, and not "Checking…". */
-async function checkAnswered(page: Page): Promise<void> {
-  await expect(graphStateOf(page)).toHaveText(/\S/)
-  await expect(graphStateOf(page)).not.toHaveText(/Checking/)
-}
-
+const editBarOf = (page: Page) => saidOf(page).locator('xpath=..')
 test.describe('the edit bar at 1280 by 900, narrower than 64rem', () => {
   test.use({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: {} })
 
   // Fails without: the status line's own row in EditBar.vue whatever it says, `basis-full` with no `sm:basis-auto` beside the
   // buttons (tried: with the classes of d7532e0 the line stands beside the buttons, 26 px above their bottom).
   test('keeps its height whatever the status line says, the line on a row of its own under the buttons', async ({ page }) => {
-    const sent = writesOf(page)
-    await page.goto('/plexus/flows/editable/versions/1')
+    const sent = sentOf(page)
+    await page.goto(PATH)
     await expect(typesOf(page).getByRole('button', { name: 'Output', exact: true })).toBeVisible()
-    await expect(barStatusOf(page)).toHaveText('start chosen')
+    await expect(saidOf(page)).toHaveText('start chosen')
     const heights: number[] = []
 
     const measured = async () => {
       const bar = await box(editBarOf(page))
-      const tools = await box(editToolbarOf(page))
-      const line = await box(barStatusOf(page))
+      const tools = await box(barOf(page))
+      const line = await box(saidOf(page))
       expect(line.y, 'the status line lies below the buttons').toBeGreaterThanOrEqual(tools.y + tools.height)
       heights.push(bar.height)
     }
 
     await measured()
     await typesOf(page).getByRole('button', { name: 'Output', exact: true }).click()
-    await expect(barStatusOf(page)).toHaveText('output chosen')
+    await expect(saidOf(page)).toHaveText('output chosen')
     await expect(page.getByRole('list', { name: 'Problems of the graph' })).toBeVisible()
     await checkAnswered(page)
     await measured()
 
     await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
-    await expect(barStatusOf(page)).toHaveText('Deleted output. Nothing chosen.')
+    await expect(saidOf(page)).toHaveText('Deleted output. Nothing chosen.')
     await checkAnswered(page)
     await measured()
 
@@ -1754,16 +1681,16 @@ test.describe('the edit bar at 1920 by 1080, 64rem or wider', () => {
   // taken out: the line has a row of its own, its middle 18 px below the toolbar). On d7532e0's code this test passed: there
   // the line stood beside the buttons wherever it fitted, and at 1920 px these sentences fit.
   test('has the status line at the right of the buttons\' row, and keeps its height for a short and a long sentence', async ({ page }) => {
-    const sent = writesOf(page)
-    await page.goto('/plexus/flows/editable/versions/1')
+    const sent = sentOf(page)
+    await page.goto(PATH)
     await expect(page.locator('section[aria-label="Node types"] button').first()).toBeAttached()
-    await expect(barStatusOf(page)).toHaveText('start chosen')
+    await expect(saidOf(page)).toHaveText('start chosen')
     const heights: number[] = []
 
     const measured = async () => {
       const bar = await box(editBarOf(page))
-      const tools = await box(editToolbarOf(page))
-      const line = await box(barStatusOf(page))
+      const tools = await box(barOf(page))
+      const line = await box(saidOf(page))
       const middle = line.y + line.height / 2
       expect(middle, 'the status line on the buttons\' row').toBeGreaterThanOrEqual(tools.y)
       expect(middle, 'the status line on the buttons\' row').toBeLessThanOrEqual(tools.y + tools.height)
@@ -1776,9 +1703,9 @@ test.describe('the edit bar at 1920 by 1080, 64rem or wider', () => {
     await card('route').click()
     await card('declined').click({ modifiers: ['Shift'] })
     await card('answered').click({ modifiers: ['Shift'] })
-    await expect(barStatusOf(page)).toHaveText('3 nodes chosen')
-    await editToolbarOf(page).getByRole('button', { name: 'Duplicate 3 nodes', exact: true }).click()
-    await expect(barStatusOf(page)).toHaveText('Duplicated 3 nodes as route-2, declined-2 and answered-2.')
+    await expect(saidOf(page)).toHaveText('3 nodes chosen')
+    await barOf(page).getByRole('button', { name: 'Duplicate 3 nodes', exact: true }).click()
+    await expect(saidOf(page)).toHaveText('Duplicated 3 nodes as route-2, declined-2 and answered-2.')
     await checkAnswered(page)
     await measured()
 
@@ -1792,9 +1719,9 @@ test.describe('the edit bar at 1920 by 1080, 64rem or wider', () => {
 // nodes are all placed; a click that chooses moves nothing, and nothing is stored.
 async function arrangerCopied(page: Page): Promise<number[]> {
   const heights: number[] = []
-  await page.goto('/plexus/flows/editable/versions/1')
-  await expect(editToolbarOf(page).getByRole('button')).toHaveText(['Undo', 'Redo', 'Copy'])
-  await expect(barStatusOf(page)).toHaveText('start chosen')
+  await page.goto(PATH)
+  await expect(barOf(page).getByRole('button')).toHaveText(['Undo', 'Redo', 'Copy'])
+  await expect(saidOf(page)).toHaveText('start chosen')
   await checkAnswered(page)
   heights.push((await box(editBarOf(page))).height)
 
@@ -1803,9 +1730,9 @@ async function arrangerCopied(page: Page): Promise<number[]> {
   await card('route').click()
   await card('declined').click({ modifiers: ['Shift'] })
   await card('answered').click({ modifiers: ['Shift'] })
-  await expect(barStatusOf(page)).toHaveText('3 nodes chosen')
-  await editToolbarOf(page).getByRole('button', { name: 'Copy 3 nodes', exact: true }).click()
-  await expect(barStatusOf(page)).toHaveText('3 nodes copied from version 1.')
+  await expect(saidOf(page)).toHaveText('3 nodes chosen')
+  await barOf(page).getByRole('button', { name: 'Copy 3 nodes', exact: true }).click()
+  await expect(saidOf(page)).toHaveText('3 nodes copied from version 1.')
   await checkAnswered(page)
   heights.push((await box(editBarOf(page))).height)
 
@@ -1818,11 +1745,11 @@ test.describe('the edit bar of one who may arrange, at 1280 by 900, 48rem or wid
   // Fails without: the `@3xl:` classes given where no Delete, Duplicate or Paste stands in EditBar.vue (tried on the code found,
   // which has `@5xl:` alone: the line has a row of its own under the toolbar, and the bar is 77 px high).
   test('has the status line at the right of the buttons\' row, and keeps its height after a Copy\'s sentence', async ({ page }) => {
-    const sent = writesOf(page)
+    const sent = sentOf(page)
     const heights = await arrangerCopied(page)
     const bar = await box(editBarOf(page))
-    const tools = await box(editToolbarOf(page))
-    const line = await box(barStatusOf(page))
+    const tools = await box(barOf(page))
+    const line = await box(saidOf(page))
     const middle = line.y + line.height / 2
 
     expect(middle, 'the status line on the buttons\' row').toBeGreaterThanOrEqual(tools.y)
@@ -1839,11 +1766,11 @@ test.describe('the edit bar of one who may arrange, at 1024 by 900, narrower tha
 
   // A pin: the bar is 684 px wide here, narrower than 48rem, and the line has a row of its own under the buttons.
   test('has the status line on a row of its own under the buttons, and keeps its height after a Copy\'s sentence', async ({ page }) => {
-    const sent = writesOf(page)
+    const sent = sentOf(page)
     const heights = await arrangerCopied(page)
     const bar = await box(editBarOf(page))
-    const tools = await box(editToolbarOf(page))
-    const line = await box(barStatusOf(page))
+    const tools = await box(barOf(page))
+    const line = await box(saidOf(page))
 
     expect(bar.width, 'the bar is narrower than 48rem').toBeLessThan(768)
     expect(line.y, 'the status line lies below the buttons').toBeGreaterThanOrEqual(tools.y + tools.height)
@@ -1866,10 +1793,10 @@ for (const viewport of [
     // Fails without: the cap of the new ids, bounded() in duplicatedWords() of editWords.ts (tried by hand with listed(): the
     // line says `… declined-2 and answered-2.`, and the sentence asserted is not said; at 416 px of 676 it still fits its row).
     test('keeps its height after a duplicate of four, which names three new ids and counts the fourth', async ({ page }) => {
-      const sent = writesOf(page)
-      await page.goto('/plexus/flows/editable/versions/1')
+      const sent = sentOf(page)
+      await page.goto(PATH)
       await expect(page.locator('section[aria-label="Node types"] button').first()).toBeAttached()
-      await expect(barStatusOf(page)).toHaveText('start chosen')
+      await expect(saidOf(page)).toHaveText('start chosen')
       await checkAnswered(page)
       const before = (await box(editBarOf(page))).height
 
@@ -1880,9 +1807,9 @@ for (const viewport of [
       for (const id of ['route', 'declined', 'answered']) {
         await card(id).click({ modifiers: ['Shift'] })
       }
-      await expect(barStatusOf(page)).toHaveText('4 nodes chosen')
+      await expect(saidOf(page)).toHaveText('4 nodes chosen')
       await page.keyboard.press('Control+d')
-      await expect(barStatusOf(page)).toHaveText('Duplicated 4 nodes as answer-2, route-2, declined-2 and 1 more.')
+      await expect(saidOf(page)).toHaveText('Duplicated 4 nodes as answer-2, route-2, declined-2 and 1 more.')
       await checkAnswered(page)
 
       expect((await box(editBarOf(page))).height, 'after the duplicate').toBe(before)
@@ -1900,7 +1827,7 @@ for (const width of [375, 1024, 1280]) {
     test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
 
     /** Chooses the node: its row where the canvas opens as a list, else its card, the whole graph shown first. */
-    async function choose(page: Page, id: string, modifiers: 'Shift'[] = []): Promise<void> {
+    async function chooseCard(page: Page, id: string, modifiers: 'Shift'[] = []): Promise<void> {
       const row = page.locator(`button[data-row="${id}"]`)
 
       if (await row.isVisible()) {
@@ -1915,8 +1842,8 @@ for (const width of [375, 1024, 1280]) {
     /** The page opened, and it knows who reads it: the list of types holds its types (attached, folded below 1024 px). */
     async function opened(page: Page, path: string): Promise<void> {
       await page.goto(path)
-      await expect(barStatusOf(page)).toHaveText('start chosen')
-      await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
+      await expect(saidOf(page)).toHaveText('start chosen')
+      await expect(typesUnread(page)).toHaveCount(0)
 
       if (await page.locator('button[data-row="start"]').count() === 0) {
         await page.getByRole('button', { name: 'Fit to view', exact: true }).click()
@@ -1940,24 +1867,24 @@ for (const width of [375, 1024, 1280]) {
         const { positions } = route.request().postDataJSON() as { positions: Record<string, { x: number; y: number }> }
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ positions }) })
       })
-      const sent = writesOf(page)
+      const sent = sentOf(page)
       await opened(page, '/plexus/flows/sketch/versions/2')
-      await choose(page, 'check')
-      await choose(page, 'shout', ['Shift'])
-      await expect(barStatusOf(page)).toHaveText('2 nodes chosen')
-      await editToolbarOf(page).getByRole('button', { name: 'Copy 2 nodes', exact: true }).click()
-      await expect(barStatusOf(page)).toHaveText('2 nodes copied from version 2.')
+      await chooseCard(page, 'check')
+      await chooseCard(page, 'shout', ['Shift'])
+      await expect(saidOf(page)).toHaveText('2 nodes chosen')
+      await barOf(page).getByRole('button', { name: 'Copy 2 nodes', exact: true }).click()
+      await expect(saidOf(page)).toHaveText('2 nodes copied from version 2.')
 
       // Three chosen: Delete 3, Duplicate 3 and Copy 3 are at their widest, and Paste stands furthest right.
-      await opened(page, '/plexus/flows/editable/versions/1')
-      await choose(page, 'answer')
-      await choose(page, 'route', ['Shift'])
-      await choose(page, 'declined', ['Shift'])
-      await expect(barStatusOf(page)).toHaveText('3 nodes chosen')
+      await opened(page, PATH)
+      await chooseCard(page, 'answer')
+      await chooseCard(page, 'route', ['Shift'])
+      await chooseCard(page, 'declined', ['Shift'])
+      await expect(saidOf(page)).toHaveText('3 nodes chosen')
       await checkAnswered(page)
-      const paste = editToolbarOf(page).getByRole('button', { name: 'Paste', exact: true })
+      const paste = barOf(page).getByRole('button', { name: 'Paste', exact: true })
       await paste.hover()
-      const tip = editToolbarOf(page).getByRole('tooltip')
+      const tip = barOf(page).getByRole('tooltip')
       await expect(tip).toBeVisible()
       await expect(tip).toHaveText(/^Paste 2 nodes check and shout, from Sketch, version 2/)
 
@@ -2016,8 +1943,8 @@ test.describe('the columns at 1280 px, each scrolling on its own', () => {
     test.use({ viewport: { width: 1280, height: 600 } })
 
     test('the list of types and the panel of the agent scroll alone, and the document does not', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
-      await expect(cards(page)).toHaveCount(5)
+      await page.goto(PATH)
+      await expect(nodesOf(page)).toHaveCount(5)
       await page.locator('.vue-flow__node[data-id="answer"]').click()
       await expect(panelOf(page).getByLabel('Instructions', { exact: true })).toBeVisible()
       await expect(typesOf(page).getByRole('button', { name: 'Agent', exact: true })).toBeVisible()
@@ -2042,17 +1969,17 @@ test.describe('the columns at 1280 px, each scrolling on its own', () => {
     test.use({ viewport: { width: 1280, height: 420 } })
 
     test('the column of the drawing scrolls alone, and the document does not', async ({ page }) => {
-      await page.goto('/plexus/flows/editable/versions/1')
-      await expect(cards(page)).toHaveCount(5)
+      await page.goto(PATH)
+      await expect(nodesOf(page)).toHaveCount(5)
       await expect(zoomShown(page)).toBeVisible()
       expect((await overflow(page)).down).toBeLessThanOrEqual(0)
-      expect(await overflows(graphColumn(page)), 'the drawing and its line are taller than their column').toBeGreaterThan(20)
+      expect(await overflows(graphOf(page)), 'the drawing and its line are taller than their column').toBeGreaterThan(20)
       expect(await scrolled(page)).toEqual({ types: 0, graph: 0, panel: 0, document: 0 })
 
       // Set by the script: in a column this short the drawing fills what shows of it, and a wheel over the drawing zooms it.
       // A script can scroll a box that is `overflow: hidden`, so the column is also asked what a person's wheel may do.
-      expect(await graphColumn(page).evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
-      await graphColumn(page).evaluate((element) => void (element.scrollTop = 40))
+      expect(await graphOf(page).evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
+      await graphOf(page).evaluate((element) => void (element.scrollTop = 40))
       await expect.poll(async () => (await scrolled(page)).graph).toBeGreaterThan(0)
       expect(await scrolled(page)).toMatchObject({ types: 0, panel: 0, document: 0 })
       expect((await overflow(page)).down).toBeLessThanOrEqual(0)
@@ -2064,8 +1991,8 @@ test.describe('the frame with the bar at its fullest, at 1024 by 900', () => {
   test.use({ viewport: { width: 1024, height: 900 }, extraHTTPHeaders: {} })
 
   test('a node added: the save\'s words and both buttons show, the page does not scroll, the columns end at the bottom', async ({ page }) => {
-    const sent = writesOf(page)
-    await page.goto('/plexus/flows/editable/versions/1')
+    const sent = sentOf(page)
+    await page.goto(PATH)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     await typesOf(page).getByRole('button', { name: 'Agent', exact: true }).click()
     await expect(panelOf(page).getByRole('heading', { name: 'agent', level: 2 })).toBeFocused()
@@ -2078,7 +2005,7 @@ test.describe('the frame with the bar at its fullest, at 1024 by 900', () => {
     const scrolls = await overflow(page)
     expect(scrolls.sideways).toBeLessThanOrEqual(0)
     expect(scrolls.down).toBeLessThanOrEqual(0)
-    for (const column of [typesOf(page), graphColumn(page), panelOf(page)]) {
+    for (const column of [typesOf(page), graphOf(page), panelOf(page)]) {
       const at = await box(column)
       expect(Math.abs(at.y + at.height - 900)).toBeLessThanOrEqual(1)
     }
@@ -2091,16 +2018,13 @@ test.describe('the frame with the bar at its fullest, at 1024 by 900', () => {
 // for one who may edit: it is drawn inside the drawing's own box, which clips what overflows it, moved in from an edge it
 // would cross. The view is fitted, so the cards at the drawing's edges stand as near them as they ever do once fitted.
 // Each drag ends where letting go connects nothing, the port's own card or the trigger: nothing is edited and nothing is sent.
-const connectWords = (page: Page) => page.locator('.plexus-connect-words')
-const connectNote = (page: Page) => page.locator('.plexus-connect-note')
-
 /** The canvas of `editable` opened as a drawing, its view fitted and at rest, with the types read so that ports can be dragged. */
 async function fittedForDrag(page: Page): Promise<void> {
-  await canvasOpened(page, '/plexus/flows/editable/versions/1')
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
+  await canvasOpened(page, PATH)
+  await expect(typesUnread(page)).toHaveCount(0)
   await drawingOf(page).scrollIntoViewIfNeeded()
   await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view' }).click()
-  await settled(page)
+  await settledCards(page)
 }
 
 /** `route`'s `else` pressed on the outer half of its handle and held over a card's middle, in steps as a hand moves. */
@@ -2153,7 +2077,7 @@ for (const width of [768, 1024, 1280, 1920, 2560]) {
     // Fails without: the moving in from the drawing's edges in `place` of ConnectNote.vue (`inside()`; watched failing at
     // 768, 1024 and 1280 px, where the words are wider than the card and the room right of it).
     test('@drag over the card nearest the drawing\'s right edge, the words lie whole inside the drawing', async ({ page }) => {
-      const sent = writesOf(page)
+      const sent = sentOf(page)
       await fittedForDrag(page)
       // The cards `else` may lead to, the trigger and its own card aside; the one whose right edge is furthest right.
       const rights = await Promise.all(
@@ -2166,28 +2090,28 @@ for (const width of [768, 1024, 1280, 1920, 2560]) {
       const nearest = rights.sort((a, b) => b.right - a.right)[0]!.id
 
       const pointer = await heldOver(page, nearest)
-      await expect(connectWords(page)).toHaveText(`Connect else to ${nearest}`)
-      await wholeInDrawing(page, connectWords(page), pointer)
+      await expect(wordsOf(page)).toHaveText(`Connect else to ${nearest}`)
+      await wholeInDrawing(page, wordsOf(page), pointer)
 
       const own = await box(page.locator('.vue-flow__node[data-id="route"]'))
       await page.mouse.move(own.x + own.width / 2, own.y + own.height / 2, { steps: 10 })
       await page.mouse.up()
-      await expect(connectWords(page)).toHaveCount(0)
+      await expect(wordsOf(page)).toHaveCount(0)
       expect(sent).toEqual([])
     })
 
     // Fails without: the moving in from the drawing's edges in `place` of ConnectNote.vue (`inside()`; watched failing at
     // 768, 1024 and 1280 px, where the note, under the card's middle, is wider than the card and the room left of it).
     test('@drag over the trigger at the drawing\'s left edge, its note lies whole inside the drawing', async ({ page }) => {
-      const sent = writesOf(page)
+      const sent = sentOf(page)
       await fittedForDrag(page)
 
       const pointer = await heldOver(page, 'start')
-      await expect(connectNote(page)).toHaveText('start is a trigger and takes no input. Letting go here connects nothing.')
-      await wholeInDrawing(page, connectNote(page), pointer)
+      await expect(noteOf(page)).toHaveText('start is a trigger and takes no input. Letting go here connects nothing.')
+      await wholeInDrawing(page, noteOf(page), pointer)
 
       await page.mouse.up()
-      await expect(connectNote(page)).toHaveCount(0)
+      await expect(noteOf(page)).toHaveCount(0)
       expect(sent).toEqual([])
     })
   })

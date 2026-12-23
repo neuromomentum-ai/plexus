@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { Field, TypedName } from '../../types'
 import type { PieceLook } from '../../values/editor'
-import { sourcesFor } from '../../values/offered'
+import { pieceState, sourcesFor } from '../../values/offered'
 import { drawable, inWords, pathWords, piecesOf, sourceOf } from '../../values/path'
 import { askedFrom, changedAt, takenBack, type Place } from '../../values/refocus'
 import Note from './Note.vue'
-import { errorClass, labelClass, noteClass, wideButtonClass } from './style'
+import { labelClass, noteClass, wideButtonClass } from './style'
 import { textFrom, textNote, textShown } from './values'
 import ValueTextBox from './ValueTextBox.vue'
 import { wideHeading } from './wide'
 import WideEditor from './WideEditor.vue'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A text with values: words typed, and each value of the run put in as one piece. `kept` is what the newest kept
@@ -68,7 +68,7 @@ const sources = computed(() => sourcesFor(props.graph, props.nodeId, props.kept 
 const offered = computed(() => new Set(sources.value.flatMap((source) => source.rows.map((row) => row.path))))
 
 function look(path: string): PieceLook {
-  const state = node.value?.states?.[path] ?? (offered.value.has(path) ? 'known' : null)
+  const state = pieceState(node.value, path, offered.value.has(path))
 
   return { words: pathWords(path), state }
 }
@@ -190,10 +190,7 @@ onBeforeUnmount(() => clearTimeout(pause))
     </p>
     <!-- Always there, so the editor is described by it whether or not it holds a line. -->
     <div :id="underId" class="flex min-w-0 flex-col gap-1">
-      <p v-for="fault in faults" :key="fault" role="alert" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ fault }}</span>
-      </p>
+      <ErrorLine v-for="fault in faults" :key="fault" role="alert">{{ fault }}</ErrorLine>
       <p v-for="line in notes" :key="line" :class="[noteClass, 'text-muted']">{{ line }}</p>
     </div>
     <WideEditor ref="wideView" :heading="wideHeading(nodeId, field.label)" :help="help === null ? HELP : `${help} ${HELP}`" :changed="changed" :error="null" :text="text">

@@ -50,3 +50,5 @@ export function alongRoute(graph: { nodes: GraphNode[]; edges: GraphEdge[] }): G
 
   return [...order, ...rest].map((index) => graph.nodes[index]!)
 }
+
+export const idsAlongRoute = (graph: { nodes: GraphNode[]; edges: GraphEdge[] }): string[] => alongRoute(graph).map((node) => node.id)

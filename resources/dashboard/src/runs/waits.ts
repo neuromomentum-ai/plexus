@@ -1,8 +1,9 @@
 import { duration, figure, plural, shortDate } from '../format'
-import { ApiError } from '../api'
+import { ApiError, endedWords } from '../api'
 import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import { RUN_STATUS } from './names'
 import type { RunListWait, RunWait, WaitListed } from '../types'
+import { isObject, sentence } from '../plain'
 
 /** What the server says to a no without a note (`Wait::NO_NOTE`). */
 export const NO_NOTE = 'A no needs a note that says what should change.'
@@ -58,7 +59,7 @@ export const WAIT = {
   gone: 'This wait is no longer here.',
   notSent: 'The answer could not be sent. Try again.',
   stopNotSent: 'The stop could not be sent. Try again.',
-  sessionEnded: (does: Does) => `Your session has ended: reload the page to ${does === 'answer' ? 'answer' : 'stop the run'}.`,
+  sessionEnded: (does: Does) => endedWords(does === 'answer' ? 'answer' : 'stop the run'),
   noteNotKept: (first: string) => `${first} Your note was not kept.`,
   stopNoteNotKept: (first: string) => `${first} The run was stopped all the same. Your note was not kept.`,
   noAnswer: (does: Does) =>
@@ -269,9 +270,7 @@ export function noticeWords(waits: readonly [WaitListed, ...WaitListed[]]): { he
 }
 
 const bodyKey = (body: unknown, key: string): string | null => {
-  const value = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)[key] : undefined
-
-  return typeof value === 'string' && value !== '' ? value : null
+  return sentence(isObject(body) ? body[key] : undefined)
 }
 
 /**

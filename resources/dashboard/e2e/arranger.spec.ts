@@ -1,4 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
+import { cardOf, layoutLine, nodesOf } from './canvas'
+import { ARRANGER } from './demo'
+import { panelOf } from './page'
 
 // One who may arrange a version and not edit it: the page of the one real host's user on the day it installs the
 // dashboard, when `changePlexus` is defined and `editPlexus` is not. The demo refuses `editPlexus` and nothing else to a
@@ -6,15 +9,9 @@ import { expect, test, type Page, type Request } from '@playwright/test'
 //
 // It arranges the flow `revised`, version 2, which no other spec opens as a canvas: `decide` version 1 belongs to
 // graph.spec.ts, `editable` to editing.spec.ts, `sketch` to the specs that scan or tidy it. Only a layout is saved here.
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
-const PATH = '/plexus/flows/revised/versions/2'
+const REVISED_PATH = '/plexus/flows/revised/versions/2'
 
 test.use({ extraHTTPHeaders: ARRANGER })
-
-const cards = (page: Page) => page.locator('.vue-flow__node')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
-const panelOf = (page: Page) => page.getByRole('complementary')
-const layoutLine = (page: Page) => page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: 'Layout', exact: true })
 
 async function positionsOf(page: Page): Promise<{ id: number; positions: Record<string, { x: number; y: number }> }> {
   const list = (await (await page.request.get('/plexus/api/flows/revised/versions')).json()) as { versions: { id: number; number: number }[] }
@@ -31,8 +28,8 @@ test('one who may arrange and not edit sees the settings as stored, nothing to s
     requests.push(`${request.method()} ${new URL(request.url()).pathname}`)
     request.method() !== 'GET' && sent.push(request)
   })
-  await page.goto(PATH)
-  await expect(cards(page)).toHaveCount(5)
+  await page.goto(REVISED_PATH)
+  await expect(nodesOf(page)).toHaveCount(5)
   await cardOf(page, 'loud').click()
   const panel = panelOf(page)
 

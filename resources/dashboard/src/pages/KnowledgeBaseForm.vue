@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, failureOf, get, post, put } from '../api'
+import { get, post, put } from '../api'
+import CrumbSlash from '../components/CrumbSlash.vue'
+import AlertLine from '../components/AlertLine.vue'
 import PageState from '../components/PageState.vue'
-import { borderOf, errorClass } from '../components/fields/style'
+import StaleRow from '../components/StaleRow.vue'
+import SaveFoot from '../components/SaveFoot.vue'
 import { useLeaving } from '../leaving'
+import { useSaveState } from '../saveState'
+import { focusFirstProblem } from '../navigation'
 import { useResource } from '../resource'
 import { announceSkill, flattenLines } from '../skills/write'
 import { basePageRoute } from '../knowledge/library'
@@ -13,20 +18,21 @@ import {
   brokenFields,
   descriptionCount,
   formPlace,
-  hasPage,
   isEdited,
   leaveQuestion,
-  nameRefusal,
   NOT_HERE,
-  savedSentence,
   saveFailure,
   saveOutcome,
-  whoseName,
   WRITE,
 } from '../knowledge/write'
+import { sentence, withoutSaid } from '../plain'
+import { hasPage, nameRefusal, savedSentence, whoseName } from '../writing'
 import type { BaseAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
-import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
-import { accentButton40Class, formLabelClass, helpClass, lineIconClass, secondaryButton40Class, tallInputClass } from '../style'
+import { wrapClass } from '../style'
+import InfoNote from '../components/InfoNote.vue'
+import NameInput from '../components/NameInput.vue'
+import LibraryBack from '../components/LibraryBack.vue'
+import DescriptionField from '../components/DescriptionField.vue'
 
 /**
  * The form of a base of the library: a new one at `/knowledge/new`, an edit of its description at
@@ -57,11 +63,7 @@ const blocked = computed(() => place.value.sentence !== null)
 
 const none = (): Record<Field, string[]> => ({ name: [], description: [] })
 const problems = ref<Record<Field, string[]>>(none())
-const alert = ref<string | null>(null)
-const busy = ref(false)
-// After a save refused because another saved meanwhile: the way to read the base now, and to save over it.
-const stale = ref(false)
-const overwriting = ref(false)
+const { alert, busy, stale, overwriting, readRefused, settled } = useSaveState()
 // The form goes on to the base it saved: leaving then asks nothing.
 let own = false
 
@@ -95,28 +97,19 @@ watch(
 const count = computed(() => descriptionCount(draft.value.description))
 /** The base's page, as the stale refusal links it, in a new tab. */
 const pageHref = computed(() => (props.name === undefined || !hasPage(props.name) ? null : router.resolve(basePageRoute(props.name)).href))
-const whose = computed(() => whoseName(answer.value?.actor))
+const whose = computed(() => whoseName(answer.value?.actor, 'it'))
 
-const idOf = (field: Field, part: 'help' | 'error') => pathId(ids, `${field}-${part}`)
-const described = (field: Field) => ariaDescribedBy(idOf(field, 'help'), problems.value[field].length > 0 ? idOf(field, 'error') : null)
-const invalid = (field: Field) => ariaInvalid(problems.value[field])
-
-const nameInput = ref<HTMLInputElement | null>(null)
-const lineInput = ref<HTMLInputElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const nameInput = ref<InstanceType<typeof NameInput> | null>(null)
+const lineInput = ref<InstanceType<typeof DescriptionField> | null>(null)
+const alertBox = ref<InstanceType<typeof AlertLine> | null>(null)
 
 /** A field typed in again loses what was said of it. */
 function typed(field: Field): void {
-  if (problems.value[field].length > 0) {
-    problems.value = { ...problems.value, [field]: [] }
-  }
+  problems.value = withoutSaid(problems.value, field)
 }
 
 function focusFirst(): void {
-  const first = FIELDS.find((field) => problems.value[field].length > 0)
-  const targets: Record<Field, () => HTMLElement | null> = { name: () => nameInput.value, description: () => lineInput.value }
-
-  ;(first === undefined ? alertBox.value : targets[first]())?.focus()
+  focusFirstProblem(FIELDS, problems.value, { name: () => nameInput.value, description: () => lineInput.value }, alertBox.value?.$el ?? null)
 }
 
 /** What a refused save says: under the fields and in the alert, the focus on the first. */
@@ -142,12 +135,7 @@ async function overwrite(): Promise<void> {
     stamp.value = now.stamp
     baseId.value = now.id
   } catch (error) {
-    busy.value = false
-    overwriting.value = false
-    if (error instanceof ApiError && error.status === 404) {
-      stale.value = false
-    }
-    const fault = failureOf(error)
+    const fault = readRefused(error)
     await said(saveOutcome(fault.status, fault.body, 'description'))
 
     return
@@ -206,12 +194,10 @@ async function submit(over = false): Promise<void> {
   }
 
   // The link and the button stand after the stale refusal and only it: any other answer takes them away.
-  stale.value = outcome.stale
-  busy.value = false
-  overwriting.value = false
+  settled(outcome.stale)
 
   if (outcome.saved) {
-    const name = typeof saved?.written?.name === 'string' && saved.written.name !== '' ? saved.written.name : editing.value ? (props.name ?? '') : draft.value.name
+    const name = sentence(saved?.written?.name) ?? (editing.value ? (props.name ?? '') : draft.value.name)
 
     own = true
     stale.value = false
@@ -238,12 +224,12 @@ useLeaving(() => leaveQuestion('base', { edited: isEdited(opened.value, draft.va
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
         <RouterLink to="/knowledge" class="text-muted no-underline">Knowledge</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
+        <CrumbSlash />
         <template v-if="name !== undefined">
           <!-- A base named `new` has no page (its address is the form's): its name stands as text. -->
-          <RouterLink v-if="hasPage(name)" :to="basePageRoute(name)" class="min-w-0 font-mono text-[13px] text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-          <span v-else class="min-w-0 font-mono text-[13px] text-muted [overflow-wrap:anywhere]">{{ name }}</span>
-          <span aria-hidden="true" class="text-line-strong">/</span>
+          <RouterLink v-if="hasPage(name)" :to="basePageRoute(name)" class="font-mono text-[13px] text-muted no-underline" :class="wrapClass">{{ name }}</RouterLink>
+          <span v-else class="font-mono text-[13px] text-muted" :class="wrapClass">{{ name }}</span>
+          <CrumbSlash />
         </template>
       </nav>
       <h1 class="m-0 text-2xl font-bold leading-8">{{ editing ? WRITE.editHeading : WRITE.newBase }}</h1>
@@ -252,110 +238,24 @@ useLeaving(() => leaveQuestion('base', { edited: isEdited(opened.value, draft.va
     <PageState :state="place.state" :missing="place.sentence" :forbidden="place.sentence">
       <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit()">
         <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
-          <div v-if="editing" class="flex min-w-0 flex-col gap-1">
-            <span :class="formLabelClass">{{ WRITE.nameLabel }}</span>
-            <span class="min-w-0 font-mono [overflow-wrap:anywhere]">{{ name }}</span>
-            <p :class="helpClass">{{ WRITE.nameFixed }}</p>
-          </div>
-          <div v-else class="flex min-w-0 flex-col gap-1.5">
-            <label :for="`${ids}-name`" :class="formLabelClass">{{ WRITE.nameLabel }}</label>
-            <input
-              :id="`${ids}-name`"
-              ref="nameInput"
-              v-model="draft.name"
-              type="text"
-              aria-required="true"
-              spellcheck="false"
-              autocomplete="off"
-              autocapitalize="off"
-              :aria-describedby="described('name')"
-              :aria-invalid="invalid('name')"
-              :class="[tallInputClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
-              @input="typed('name')"
-            />
-            <p :id="idOf('name', 'help')" :class="helpClass">{{ WRITE.nameHelp }}</p>
-            <div v-if="problems.name.length > 0" :id="idOf('name', 'error')" class="flex flex-col gap-1">
-              <p v-for="(line, at) in problems.name" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-              </p>
-            </div>
-          </div>
+          <NameInput ref="nameInput" v-model="draft.name" :ids="ids" :editing="editing" :name="name" :faults="problems.name" :words="WRITE" @typed="typed('name')" />
 
-          <div class="flex min-w-0 flex-col gap-1.5">
-            <label :for="`${ids}-description`" :class="formLabelClass">{{ WRITE.descriptionLabel }}</label>
-            <input
-              :id="`${ids}-description`"
-              ref="lineInput"
-              v-model="draft.description"
-              type="text"
-              autocomplete="off"
-              :aria-describedby="described('description')"
-              :aria-invalid="invalid('description')"
-              :class="[tallInputClass, borderOf(problems.description.length > 0)]"
-              @input="typed('description')"
-            />
-            <!-- The count follows the text; past 255 it is said in the failing ink, its number saying it too. -->
-            <p :id="idOf('description', 'help')" :class="helpClass">
-              {{ WRITE.descriptionHelp }}{{ ' ' }}<span :class="count.over ? 'font-medium text-fail-ink' : ''">{{ count.text }}</span>
-            </p>
-            <div v-if="problems.description.length > 0" :id="idOf('description', 'error')" class="flex flex-col gap-1">
-              <p v-for="(line, at) in problems.description" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-              </p>
-            </div>
-          </div>
+          <DescriptionField ref="lineInput" v-model="draft.description" :ids="ids" :words="WRITE" :count="count" :faults="problems.description" @typed="typed('description')" />
         </div>
 
         <!-- What a save changes, and what it does not: no version, whatever holds the base. -->
-        <div role="note" class="flex min-w-0 items-start gap-2.5 rounded-xl border border-warn-line bg-warn-tint px-[18px] py-3.5">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="mt-0.5 flex-none fill-none stroke-warn-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
-            <circle cx="8" cy="8" r="6" />
-            <path d="M8 7.3v3.4M8 5v.2" />
-          </svg>
-          <p class="m-0 min-w-0 max-w-[72ch] [overflow-wrap:anywhere]">{{ editing ? WRITE.editNote : WRITE.newNote }}</p>
-        </div>
+        <InfoNote>{{ editing ? WRITE.editNote : WRITE.newNote }}</InfoNote>
 
-        <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 items-start gap-1.5 text-fail-ink">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ alert }}</span>
-        </div>
+        <AlertLine v-if="alert !== null" ref="alertBox">{{ alert }}</AlertLine>
 
         <!-- After a save refused because another saved meanwhile: the base as it is now, in a new tab, and the way to save
              this description over it. Beside the alert, not in it: the alert is said once, these stay to be used. -->
-        <div v-if="stale" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-          <a v-if="pageHref" :href="pageHref" target="_blank" rel="noopener" class="min-w-0 text-ink underline [overflow-wrap:anywhere]">
-            {{ WRITE.readNow }}{{ ' ' }}<span class="text-muted">{{ WRITE.newTab }}</span>
-          </a>
-          <button
-            type="button"
-            :aria-disabled="busy ? 'true' : undefined"
-            :class="secondaryButton40Class"
-            @click="overwrite"
-          >
-            {{ overwriting ? WRITE.saving : WRITE.saveOver }}
-          </button>
-        </div>
+        <StaleRow v-if="stale" :href="pageHref" :busy="busy" :overwriting="overwriting" :words="WRITE" @overwrite="overwrite" />
 
-        <div class="flex min-w-0 flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            :aria-disabled="busy ? 'true' : undefined"
-            :class="accentButton40Class"
-          >
-            {{ busy && !overwriting ? WRITE.saving : WRITE.save }}
-          </button>
-          <button type="button" :class="secondaryButton40Class" @click="cancel">
-            {{ WRITE.cancel }}
-          </button>
-          <p class="m-0 min-w-0 flex-[1_1_240px] text-muted [overflow-wrap:anywhere]">{{ whose }}</p>
-        </div>
+        <SaveFoot :busy="busy" :overwriting="overwriting" :whose="whose" :words="WRITE" @cancel="cancel" />
       </form>
     </PageState>
 
-    <p v-if="blocked" class="m-0">
-      <RouterLink to="/knowledge" class="text-ink underline">{{ WRITE.backToLibrary }}</RouterLink>
-    </p>
+    <LibraryBack v-if="blocked" to="/knowledge" :text="WRITE.backToLibrary" />
   </div>
 </template>

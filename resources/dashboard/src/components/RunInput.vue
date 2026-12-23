@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { RUN_INPUT } from '../runInput'
 import { alsoGivenParts } from '../runInputForm'
+import { ariaDescribedBy } from './fields/ids'
 import { areaClass, borderOf, errorClass, labelClass, noteClass, roomyAreaClass, roomyLabelClass, roomyNoteClass } from './fields/style'
+import { codeClass } from '../style'
 
 /** What a run is given, typed as a text (read as `{"text": …}`), and under it the stored keys the box does not show. */
 const props = defineProps<{
@@ -17,9 +19,7 @@ const model = defineModel<string>({ required: true })
 
 const field = ref<HTMLTextAreaElement | null>(null)
 const more = computed(() => alsoGivenParts(props.also ?? [], 'box'))
-const describedBy = computed(() =>
-  [`${props.id}-help`, more.value !== null ? `${props.id}-more` : '', props.problem !== null ? `${props.id}-problem` : ''].filter((id) => id !== '').join(' '),
-)
+const describedBy = computed(() => ariaDescribedBy(`${props.id}-help`, more.value !== null ? `${props.id}-more` : '', props.problem !== null ? `${props.id}-problem` : ''))
 
 defineExpose({ focus: () => field.value?.focus() })
 </script>
@@ -39,7 +39,7 @@ defineExpose({ focus: () => field.value?.focus() })
     ></textarea>
     <p :id="`${props.id}-help`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted']">{{ RUN_INPUT.asText }}</p>
     <p v-if="more !== null" :id="`${props.id}-more`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted [overflow-wrap:anywhere]']">
-      <template v-for="(part, at) in more" :key="at"><code v-if="part.code" class="font-mono text-[13px] [font-variant-ligatures:none]">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+      <template v-for="(part, at) in more" :key="at"><code v-if="part.code" :class="codeClass">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
     </p>
     <p v-if="problem !== null" :id="`${props.id}-problem`" :class="errorClass">{{ problem }}</p>
   </div>

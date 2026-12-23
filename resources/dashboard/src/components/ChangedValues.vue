@@ -4,7 +4,7 @@ import { keepsFocus } from '../rows'
 import type { Comparison, SettingChange } from '../types'
 import SettingValue from './SettingValue.vue'
 import VersionHash from './VersionHash.vue'
-import { monoNameClass } from '../style'
+import { monoNameClass, wrapClass } from '../style'
 
 /** Both sides of a changed value. `of` names it in full, for the block a long one scrolls in; `note` is said under the two sides. */
 interface ChangedValue extends Omit<SettingChange, 'path'> {
@@ -60,7 +60,7 @@ const cell = 'px-3.5 py-2 align-top'
       </table>
     </div>
     <ul role="list" :aria-label="title" class="m-0 flex list-none flex-col p-0 md:hidden">
-      <li v-for="value in values" :key="value.of" class="flex min-w-0 flex-col gap-1.5 px-3.5 py-2.5 [overflow-wrap:anywhere] not-first:border-t not-first:border-line">
+      <li v-for="value in values" :key="value.of" class="flex flex-col gap-1.5 px-3.5 py-2.5 not-first:border-t not-first:border-line" :class="wrapClass">
         <span v-if="value.name !== null" :class="monoNameClass">{{ value.name }}</span>
         <div v-for="{ side, version } in sides" :key="side" class="flex min-w-0 flex-col gap-0.5">
           <span class="text-[13px] leading-[18px] text-muted">Version {{ version.number }} <VersionHash :hash="version.hash" /></span>

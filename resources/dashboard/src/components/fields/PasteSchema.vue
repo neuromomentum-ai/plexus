@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
-import { computed, nextTick, ref, useId } from 'vue'
-import { DIALOG_CLASS, useModal } from '../modal'
+import { focusDrawn } from '../../navigation'
+import { computed, ref, useId } from 'vue'
+import { useModal } from '../modal'
+import ModalDialog from '../ModalDialog.vue'
 import { ANSWER, listed, type Answer } from './answer'
-import { borderedOnClass, borderOf, errorClass, inertClass, noteClass } from './style'
+import { borderedOnClass, borderOf, inertClass, noteClass } from './style'
 import { parseJson } from './values'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * The dialog that reads a pasted JSON Schema into an answer's rows. The text is read, never run. One that is no JSON, or
@@ -15,7 +17,7 @@ const emit = defineEmits<{ read: [answer: Answer] }>()
 const ids = useId()
 const modal = useModal()
 // The contents exist only while the dialog is open; open() empties the box and the refusal.
-const { dialog, shown, dismiss } = modal
+const { dismiss } = modal
 const area = ref<HTMLTextAreaElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
 const text = ref('')
@@ -43,8 +45,7 @@ async function read(): Promise<void> {
 
   if (answer === null || 'reason' in answer) {
     refusal.value = answer === null ? ANSWER.notJson : ANSWER.cannotHold(answer.reason)
-    await nextTick()
-    alertBox.value?.focus()
+    await focusDrawn(alertBox)
 
     return
   }
@@ -57,16 +58,14 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="paste-schema"
-    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),520px)]']"
-    :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="refusal === null ? `${ids}-help` : undefined"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    :described-by="refusal === null ? `${ids}-help` : undefined"
+    width="w-[min(calc(100vw-2rem),520px)]"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 px-[18px] py-4" novalidate @submit.prevent="read">
+    <form class="flex min-w-0 flex-col gap-3.5 px-[18px] py-4" novalidate @submit.prevent="read">
       <h2 :id="`${ids}-heading`" class="m-0 text-lg font-bold leading-[26px]">{{ ANSWER.paste }}</h2>
       <p v-if="refusal === null" :id="`${ids}-help`" :class="[noteClass, 'text-muted']">{{ ANSWER.pasteHelp }}</p>
       <textarea
@@ -85,15 +84,12 @@ defineExpose({ open })
         ]"
       ></textarea>
       <div v-if="refusal !== null" :id="`${ids}-refusal`" ref="alertBox" role="alert" tabindex="-1" class="min-w-0">
-        <p :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ refusal }}</span>
-        </p>
+        <ErrorLine>{{ refusal }}</ErrorLine>
       </div>
       <div class="flex flex-wrap justify-end gap-2">
         <button type="button" :class="buttonClass" @click="dismiss">{{ ANSWER.cancel }}</button>
         <button type="submit" :aria-disabled="empty ? 'true' : undefined" :class="buttonClass">{{ ANSWER.readIn }}</button>
       </div>
     </form>
-  </dialog>
+  </ModalDialog>
 </template>

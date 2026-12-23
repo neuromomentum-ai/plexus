@@ -2,6 +2,7 @@
 import { iconClass } from '../style'
 import { lateListWords, listLine } from '../runs/waits'
 import type { RunListWait } from '../types'
+import TriangleMark from './TriangleMark.vue'
 
 defineProps<{ wait: RunListWait }>()
 </script>
@@ -11,9 +12,7 @@ defineProps<{ wait: RunListWait }>()
   <div class="text-[13px]">
     <span class="block text-muted">{{ listLine(wait) }}</span>
     <span v-if="wait.late_minutes !== null" class="flex items-center gap-[5px] text-warn-ink">
-      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" :class="iconClass">
-        <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-      </svg>
+      <TriangleMark :size="13" :drawing="16" :class="iconClass" />
       {{ lateListWords(wait.late_minutes) }}
     </span>
   </div>

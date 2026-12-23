@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import type { Field } from '../../types'
 import InputFieldRow, { type Row } from './InputFieldRow.vue'
 import { fieldProblems, fieldsFrom, fieldsToStore, newField, typeChoices, withTypeChoice, type InputField } from './inputFields'
+import FieldGroup from './FieldGroup.vue'
 import StoredOnly from './StoredOnly.vue'
-import { errorClass, labelClass, noteClass, rowButtonClass } from './style'
-import { jsonRereads } from './values'
-import { keyMaker, removedAt, swapped } from '../../plain'
+import { noteClass, rowButtonClass } from './style'
+import { useRereads } from './rereads'
+import { keyMaker, patched, removedAt, swapped } from '../../plain'
 import { focusAfter } from '../../navigation'
 import { invalidOnce } from './faults'
-import { rowControlId } from './ids'
+import { ariaDescribedBy, rowControlId } from './ids'
 import { useStored } from './stored'
+import { keyedFields } from './keyedRows'
+import ErrorLine from '../ErrorLine.vue'
+import { wrapClass } from '../../style'
 
 /**
  * The fields a trigger's input holds, a row each, a group's own rows inside it. Every edit is sent, with `invalid` while
@@ -33,7 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
 const nextKey = keyMaker()
-const rowsOf = (fields: readonly InputField[]): Row[] => fields.map((field) => ({ ...field, key: nextKey(), fields: rowsOf(field.fields) }))
+const rowsOf = (fields: readonly InputField[]): Row[] => keyedFields(fields, nextKey)
 
 const first = fieldsFrom(props.value)
 const rows = ref<Row[]>(rowsOf(first ?? []))
@@ -42,29 +45,18 @@ const { stored, restart } = useStored(first === null, () => {
   focusAfter(`${props.id}-add`)
 })
 
-/** What this field last sent, and the value it was last given: neither is read into the rows again. */
-let last: { value: unknown } | null = null
-let seen: { value: unknown } = { value: props.value }
-
 const problems = computed(() => fieldProblems(rows.value, props.chat))
 const report = invalidOnce((invalid) => emit('invalid', invalid))
 
 /** Another value than the one this field sent (an undone edit) is drawn again, as rows or as stored. */
-watch(
+const sent = useRereads(
   () => props.value,
   (now) => {
-    const reread = jsonRereads(now, last, seen)
+    const read = fieldsFrom(now)
 
-    seen = { value: now }
-
-    if (reread) {
-      const read = fieldsFrom(now)
-
-      report(read !== null && fieldProblems(read, props.chat).length > 0)
-      last = null
-      stored.value = read === null
-      rows.value = rowsOf(read ?? [])
-    }
+    report(read !== null && fieldProblems(read, props.chat).length > 0)
+    stored.value = read === null
+    rows.value = rowsOf(read ?? [])
   },
 )
 
@@ -74,7 +66,7 @@ function edit(next: Row[]): void {
 
   const value = fieldsToStore(next)
 
-  last = { value }
+  sent(value)
   emit('update', value)
 }
 
@@ -83,7 +75,7 @@ function atLevel(parent: Row | null, change: (level: Row[]) => Row[]): Row[] {
   return parent === null ? change(rows.value) : rows.value.map((row) => (row.key === parent.key ? { ...row, fields: change(row.fields) } : row))
 }
 
-const setRow = (parent: Row | null, row: Row, part: Partial<Row>): void => edit(atLevel(parent, (level) => level.map((one) => (one.key === row.key ? { ...one, ...part } : one))))
+const setRow = (parent: Row | null, row: Row, part: Partial<Row>): void => edit(atLevel(parent, (level) => patched(level, row.key, part)))
 
 function setType(parent: Row | null, row: Row, choice: string): void {
   const next = withTypeChoice({ ...row, fields: [] }, choice)
@@ -124,12 +116,9 @@ const named = (row: Row): string => (row.name === '' ? 'this field' : row.name)
 const nameOf = (parent: Row | null, row: Row): string => (parent === null ? named(row) : `${named(parent)}.${named(row)}`)
 const nameRefused = (level: Row[], row: Row): boolean => row.name === '' || level.filter((other) => other.name === row.name).length > 1
 
-const labelId = `${props.id}-label`
-const helpId = `${props.id}-help`
 const errorId = `${props.id}-error`
 const orderId = `${props.id}-order`
-const join = (...parts: (string | null | false | undefined)[]): string | undefined => parts.filter((part): part is string => typeof part === 'string' && part !== '').join(' ') || undefined
-const inputDescribed = computed(() => join(problems.value.length > 0 && errorId))
+const inputDescribed = computed(() => ariaDescribedBy(problems.value.length > 0 ? errorId : null))
 const top = typeChoices(false)
 const inner = typeChoices(true)
 
@@ -138,11 +127,9 @@ const inner = typeChoices(true)
 <template>
   <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="sentences ?? []" @restart="restart" />
 
-  <div v-else :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-2">
-    <span :id="labelId" :class="labelClass">{{ field.label }}</span>
-    <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+  <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
 
-    <p v-if="chat" class="m-0 min-w-0 rounded-lg border border-solid border-line bg-ground px-3 py-2 text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">
+    <p v-if="chat" class="m-0 rounded-lg border border-solid border-line bg-ground px-3 py-2 text-[13px] leading-[18px] text-muted" :class="wrapClass">
       <code class="font-mono text-[13px] text-ink">text</code>
       {{ ' ' }}Text, required. It is always the first field here and cannot be changed or removed: a turn with no text is not run.
     </p>
@@ -196,9 +183,6 @@ const inner = typeChoices(true)
       <button :id="`${id}-add`" type="button" :class="rowButtonClass" @click="add(null)">Add a field</button>
     </div>
     <p v-if="rows.length > 0" :id="orderId" :class="[noteClass, 'text-muted']">The forms ask for the fields in this order.</p>
-    <p v-if="problems.length > 0" :id="errorId" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ problems.join(' ') }}</span>
-    </p>
-  </div>
+    <ErrorLine v-if="problems.length > 0" :id="errorId" role="alert">{{ problems.join(' ') }}</ErrorLine>
+  </FieldGroup>
 </template>

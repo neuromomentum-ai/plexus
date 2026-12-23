@@ -1,21 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, reactive } from 'vue'
 import type { OptionContext } from '../registry'
 import type { GuardDetail, Registry } from '../types'
 import GuardOptions from './GuardOptions.vue'
+import { NO_FALLBACK, control, describing, settle, type, mountsApps } from '../testing'
+import { GUARD_LIMIT, WITHHOLD } from './testing'
 
-const WITHHOLD: GuardDetail = {
-  name: 'withhold',
-  requires: ['pattern', 'fallback'],
-  fields: [
-    { key: 'pattern', label: 'Pattern', kind: 'pattern' },
-    { key: 'fallback', label: 'Fallback', kind: 'long_text' },
-  ],
-  validates: true,
-}
 const MONEY: GuardDetail = { name: 'money', requires: ['currency', 'strict'], fields: [], validates: false }
 const TENDER: GuardDetail = { name: 'tender', requires: ['lang', 'pattern'], fields: [{ key: 'pattern', label: 'Pattern', kind: 'pattern' }], validates: true }
-const LIMIT: GuardDetail = { name: 'limit', requires: [], fields: [{ key: 'most', label: 'Most', kind: 'number' }], validates: false }
 const CEILING: GuardDetail = { name: 'ceiling', requires: [], fields: [{ key: 'most', label: 'Most', kind: 'number' }], validates: false }
 const TWINS: GuardDetail = {
   name: 'twins',
@@ -27,16 +19,10 @@ const TWINS: GuardDetail = {
   validates: false,
 }
 
-const REGISTRY = { guards: ['withhold', 'money', 'tender', 'limit', 'ceiling', 'twins'], guard_details: [WITHHOLD, MONEY, TENDER, LIMIT, CEILING, TWINS] } as unknown as Registry
+const REGISTRY = { guards: ['withhold', 'money', 'tender', 'limit', 'ceiling', 'twins'], guard_details: [WITHHOLD, MONEY, TENDER, GUARD_LIMIT, CEILING, TWINS] } as unknown as Registry
 const CONTEXT: OptionContext = { registry: REGISTRY, knowledge: [], skills: [], graph: { nodes: [] } }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 interface Drawn {
   root: HTMLElement
@@ -49,12 +35,10 @@ interface Drawn {
 
 /** The block as a node's form holds it: what it sends becomes the node's config. */
 async function drawn(config: Record<string, unknown>, stored: Record<string, unknown> | null = config, problems: string[] = []): Promise<Drawn> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ config: Record<string, unknown>; problems: string[] }>({ config, problems })
   const sent: Record<string, unknown>[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(GuardOptions, {
         config: held.config,
@@ -73,7 +57,6 @@ async function drawn(config: Record<string, unknown>, stored: Record<string, unk
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await settle()
 
   /** A config the block did not make, as the guard's choice beside it gives one. */
@@ -90,12 +73,6 @@ async function drawn(config: Record<string, unknown>, stored: Record<string, unk
   return { root, sent, invalid, give, say }
 }
 
-const settle = async (): Promise<void> => {
-  await nextTick()
-  await nextTick()
-}
-const control = (root: HTMLElement, label: string): HTMLInputElement =>
-  document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLInputElement
 /** Each option row as its name and the kind it is asked as, in the order the rows stand. */
 const rows = (root: HTMLElement): [string, string][] =>
   [...root.querySelectorAll('label')]
@@ -106,11 +83,6 @@ const rows = (root: HTMLElement): [string, string][] =>
 
       return [document.getElementById(row.getAttribute('aria-labelledby')!)!.textContent!.trim(), select.selectedOptions[0]!.textContent!.trim()]
     })
-const typeInto = async (element: HTMLInputElement, text: string): Promise<void> => {
-  element.value = text
-  element.dispatchEvent(new Event('input'))
-  await settle()
-}
 const UNSAID = "Your application has not said what this guard's options are."
 
 describe('GuardOptions', () => {
@@ -130,7 +102,7 @@ describe('GuardOptions', () => {
   it("writes a field's value into the node's config", async () => {
     const { root, sent } = await drawn({ use: 'withhold', text: 'Hi', pattern: '/a/', fallback: 'No.' })
 
-    await typeInto(control(root, 'Pattern'), '/b/')
+    await type(control(root, 'Pattern'), '/b/')
 
     expect(sent.map((config) => Object.entries(config))).toEqual([
       [
@@ -173,7 +145,7 @@ describe('GuardOptions', () => {
     kind.value = 'Number'
     kind.dispatchEvent(new Event('change'))
     await settle()
-    await typeInto(control(root, 'Pattern'), '/b/')
+    await type(control(root, 'Pattern'), '/b/')
 
     expect(rows(root)).toEqual([['lang', 'Number']])
   })
@@ -183,7 +155,7 @@ describe('GuardOptions', () => {
     const { root, sent } = await drawn({ use: 'withhold', pattern: '/a/', fallback: 'No.', extra: 1 })
 
     expect(rows(root)).toEqual([])
-    await typeInto(control(root, 'Fallback'), 'Withheld.')
+    await type(control(root, 'Fallback'), 'Withheld.')
 
     expect(sent).toEqual([{ use: 'withhold', pattern: '/a/', fallback: 'Withheld.', extra: 1 }])
   })
@@ -217,7 +189,7 @@ describe('GuardOptions', () => {
     const box = control(root, 'Most')
 
     Object.defineProperty(box, 'validity', { value: { badInput: true }, configurable: true })
-    await typeInto(box, '')
+    await type(box, '')
     await give({ use: 'money', most: 3 })
 
     expect(invalid).toEqual([true, false])
@@ -229,36 +201,29 @@ describe('GuardOptions', () => {
     const box = control(root, 'Most')
 
     Object.defineProperty(box, 'validity', { value: { badInput: true }, configurable: true })
-    await typeInto(box, '')
+    await type(box, '')
     await give({ use: 'ceiling', most: 3 })
 
     expect(invalid).toEqual([true, false])
   })
-
-  /** The words of the elements that describe a control. */
-  const describing = (control: Element): string =>
-    (control.getAttribute('aria-describedby') ?? '')
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
-      .join(' ')
 
   // Fails without: a guard's field saying its value differs from the version shown, tied to its control, and nothing untouched.
   it('says a field changed since the version shown', async () => {
     const { root } = await drawn({ use: 'withhold', pattern: '/a/', fallback: 'No.' })
 
     expect(root.textContent).not.toContain('in version 1')
-    await typeInto(control(root, 'Pattern'), '/b/')
+    await type(control(root, 'Pattern'), '/b/')
 
-    expect(describing(control(root, 'Pattern'))).toContain('Pattern is “/a/” in version 1.')
+    expect(describing(root, control(root, 'Pattern'))).toContain('Pattern is “/a/” in version 1.')
   })
 
   // Fails without: an option row saying its value differs from the version shown, tied to its value.
   it('says an option row changed since the version shown', async () => {
     const { root } = await drawn({ use: 'money', currency: 'EUR', strict: true })
 
-    await typeInto(control(root, 'Value'), 'USD')
+    await type(control(root, 'Value'), 'USD')
 
-    expect(describing(control(root, 'Value'))).toContain('currency is “EUR” in version 1.')
+    expect(describing(root, control(root, 'Value'))).toContain('currency is “EUR” in version 1.')
   })
 
   // Fails without: an option removed said as it stands in the version shown.
@@ -272,18 +237,16 @@ describe('GuardOptions', () => {
     expect(root.textContent).toContain('note is 1 in version 1.')
   })
 
-  const NO_FALLBACK = 'the withhold guard needs the option fallback'
-
   // Fails without: the guard's refusal of a missing option said under that option's box, in its fault state, judged by none of the form's own.
   it('says the refusal of an emptied option under its box', async () => {
     const { root, sent, invalid, say } = await drawn({ use: 'withhold', pattern: '/a/', fallback: 'No.' })
 
-    await typeInto(control(root, 'Fallback') as unknown as HTMLInputElement, '')
+    await type(control(root, 'Fallback') as unknown as HTMLInputElement, '')
     await say([NO_FALLBACK])
 
     expect(sent.at(-1)).toEqual({ use: 'withhold', pattern: '/a/' })
     expect(control(root, 'Fallback').getAttribute('aria-invalid')).toBe('true')
-    expect(describing(control(root, 'Fallback'))).toContain(NO_FALLBACK)
+    expect(describing(root, control(root, 'Fallback'))).toContain(NO_FALLBACK)
     expect(control(root, 'Pattern').getAttribute('aria-invalid')).toBeNull()
     expect(invalid).toEqual([])
   })
@@ -295,7 +258,7 @@ describe('GuardOptions', () => {
 
     expect(rows(root)[0]).toEqual(['currency', 'Text'])
     expect(boxes[0]!.getAttribute('aria-invalid')).toBe('true')
-    expect(describing(boxes[0]!)).toContain('the money guard needs the option currency')
+    expect(describing(root, boxes[0]!)).toContain('the money guard needs the option currency')
     expect(invalid).toEqual([])
   })
 

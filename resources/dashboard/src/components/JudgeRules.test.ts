@@ -1,32 +1,24 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import { newRule, type Rule } from '../cases/form'
 import type { Graph } from '../graph/edit'
 import type { GraphNode } from '../types'
 import JudgeRules from './JudgeRules.vue'
+import { button, mountsApps } from '../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 const node = (id: string, type: string, data?: Record<string, unknown>): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports: [], config: data === undefined ? {} : { data } })
 
 const graph: Graph = { nodes: [node('reply', 'output', { verdict: 'x', tone: 'y' }), node('decline', 'output'), node('draft', 'agent')], edges: [] }
 
 async function drawn(rules: Rule[], given: Graph | null = graph): Promise<{ root: HTMLElement; held: { rules: Rule[] }; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive({ rules })
   const invalid: boolean[] = []
 
-  app = createApp({
+  const { root } = mount({
     render: () => h(JudgeRules, { id: 'j', rules: held.rules, graph: given, number: 3, onUpdate: (next: Rule[]) => (held.rules = next), onInvalid: (now: boolean) => invalid.push(now) }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, held, invalid }
@@ -34,15 +26,14 @@ async function drawn(rules: Rule[], given: Graph | null = graph): Promise<{ root
 
 const rule = (of: string, values: string[]): Rule => ({ ...newRule(of), values })
 const selects = (root: HTMLElement): HTMLSelectElement[] => [...root.querySelectorAll<HTMLSelectElement>('select[id$="-of"]')]
-const words = (select: HTMLSelectElement): string[] => [...select.options].map((option) => option.textContent!.trim())
-const button = (root: HTMLElement, text: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === text)!
+const optionWords = (select: HTMLSelectElement): string[] => [...select.options].map((option) => option.textContent!.trim())
 
 describe('JudgeRules', () => {
   // Fails without: the key of a rule is not chosen from where it ended, its text and the names the output nodes hold.
   it('offers where it ended, its text and the names of the output nodes', async () => {
     const { root } = await drawn([rule('ended_at', ['decline'])])
 
-    expect(words(selects(root)[0]!)).toEqual(['where it ended', 'its text', 'tone', 'verdict'])
+    expect(optionWords(selects(root)[0]!)).toEqual(['where it ended', 'its text', 'tone', 'verdict'])
   })
 
   // Fails without: a key already used by one rule is offered to another, so the map would lose a rule.
@@ -50,8 +41,8 @@ describe('JudgeRules', () => {
     const { root } = await drawn([rule('ended_at', ['decline']), rule('text', ['no'])])
     const [first, second] = selects(root)
 
-    expect(words(first!)).toEqual(['where it ended', 'tone', 'verdict'])
-    expect(words(second!)).toEqual(['its text', 'tone', 'verdict'])
+    expect(optionWords(first!)).toEqual(['where it ended', 'tone', 'verdict'])
+    expect(optionWords(second!)).toEqual(['its text', 'tone', 'verdict'])
   })
 
   // Fails without: the node of a rule of where it ended is typed, or offers no output nodes first.
@@ -71,7 +62,7 @@ describe('JudgeRules', () => {
     const select = selects(root)[0]!
 
     expect(select.value).toBe('gone')
-    expect(words(select).at(-1)).toBe('gone (not named by version 3)')
+    expect(optionWords(select).at(-1)).toBe('gone (not named by version 3)')
   })
 
   // Fails without: a stored node's words left inside its option, or its sentence not tied to the select.
@@ -79,7 +70,7 @@ describe('JudgeRules', () => {
     const { root } = await drawn([rule('ended_at', ['ghost'])])
     const select = root.querySelector<HTMLSelectElement>('select[id$="-node-0"]')!
 
-    expect(words(select).at(-1)).toBe('ghost')
+    expect(optionWords(select).at(-1)).toBe('ghost')
     expect(root.querySelector(`#${select.getAttribute('aria-describedby')}`)!.textContent).toBe('ghost is gone from version 3.')
   })
 
@@ -151,7 +142,7 @@ describe('JudgeRules', () => {
   it('offers only where it ended and its text when the flow has no version', async () => {
     const { root } = await drawn([rule('ended_at', [])], null)
 
-    expect(words(selects(root)[0]!)).toEqual(['where it ended', 'its text'])
+    expect(optionWords(selects(root)[0]!)).toEqual(['where it ended', 'its text'])
   })
 
   // Fails without: the node choice of a rule for where the output ended having no accessible name.
@@ -169,7 +160,7 @@ describe('JudgeRules', () => {
     const { root, held } = await drawn([rule('verdict', ['no']), rule('ended_at', ['reply', 'decline'])])
 
     expect([...root.querySelectorAll('fieldset > legend')].map((legend) => legend.textContent?.trim())).toEqual(['Rule 1', 'Rule 2'])
-    expect(words(selects(root)[1]!)).toContain('where it ended')
+    expect(optionWords(selects(root)[1]!)).toContain('where it ended')
     expect(root.querySelector('select[aria-label="Node 2 of rule 2"]')).not.toBeNull()
     expect(root.querySelector('button[aria-label="Remove decline from rule 2"]')).not.toBeNull()
     root.querySelector<HTMLButtonElement>('button[aria-label="Remove rule 1"]')!.click()

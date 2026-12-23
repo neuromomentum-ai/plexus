@@ -1,37 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, ref, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, ref } from 'vue'
 import type { Answer } from './answer'
 import PasteSchema from './PasteSchema.vue'
+import { button, mountsApps } from '../../testing'
 
-// jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a dialog that is open.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (!this.hasAttribute('open')) {
-    return
-  }
-
-  this.removeAttribute('open')
-  this.dispatchEvent(new Event('close'))
-}
-
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 /** The dialog opened from a button that has the focus; what it reads is kept in `read`. */
 async function opened(): Promise<{ dialog: HTMLDialogElement; opener: HTMLButtonElement; read: Answer[]; paste: { open(): Promise<void> } }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const paste = ref<InstanceType<typeof PasteSchema> | null>(null)
   const read: Answer[] = []
-  app = createApp({ render: () => [h('button', { type: 'button', class: 'opener' }, 'Paste a schema'), h(PasteSchema, { ref: paste, onRead: (answer: Answer) => read.push(answer) })] })
-  app.mount(root)
+  const { root } = mount({ render: () => [h('button', { type: 'button', class: 'opener' }, 'Paste a schema'), h(PasteSchema, { ref: paste, onRead: (answer: Answer) => read.push(answer) })] })
   const opener = root.querySelector<HTMLButtonElement>('button.opener')!
   opener.focus()
   await paste.value!.open()
@@ -41,7 +20,6 @@ async function opened(): Promise<{ dialog: HTMLDialogElement; opener: HTMLButton
 }
 
 const box = (dialog: HTMLDialogElement): HTMLTextAreaElement => dialog.querySelector('textarea')!
-const button = (dialog: HTMLDialogElement, name: string): HTMLButtonElement => [...dialog.querySelectorAll('button')].find((one) => one.textContent?.trim() === name)!
 
 async function pasted(dialog: HTMLDialogElement, text: string): Promise<void> {
   box(dialog).value = text

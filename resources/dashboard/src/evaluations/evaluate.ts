@@ -1,7 +1,7 @@
 import { centsText, count, day, figure } from '../format'
 import type { EvaluationEstimate, EvaluationMonth } from '../types'
 import { isObject } from '../plain'
-import { isSessionEnded, messageOf } from '../api'
+import { endedWords, isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dialog evaluates: a version (its id and number), or an evaluation that ended in an error, to be replayed
@@ -16,7 +16,7 @@ export type EvaluateTarget =
 export const NO_WORKER = 'This application has no queue worker to play an evaluation. Run it from the console:'
 
 const FORMAT = 'Write the limit as a number of USD with a point, such as 2.50.'
-const SESSION = 'Your session has ended: reload the page to evaluate.'
+const SESSION = endedWords('evaluate')
 const FORBIDDEN = 'You may not evaluate.'
 const UNREAD = 'The estimate could not be read.'
 const FAILED = 'The evaluation could not be started.'

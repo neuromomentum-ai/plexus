@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive, ref, type App } from 'vue'
+import { h, nextTick, reactive, ref } from 'vue'
 import WaitBox from './WaitBox.vue'
-import { resetConfig } from '../config'
 import { NO_NOTE, NOTE_TOO_LONG, WAIT, type Refusal } from '../runs/waits'
 import type { RunWait } from '../types'
+import { configuredAt, type, words, mountsApps } from '../testing'
 
 const SHOWN =
   'Runs can now wait for a person. Plexus 0.4.0 adds an approval node: a flow stops, shows what it drafted, and goes on when someone answers yes or no. A no sends the draft back with a note that says what should change.'
@@ -23,21 +23,17 @@ interface Drawn {
   gone: boolean
 }
 
-let app: App | null = null
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  resetConfig()
-  document.body.innerHTML = '<script type="application/json" id="plexus-config">{"path":"/plexus"}</script>'
+  configuredAt()
 })
 
 afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
+
+const { mount, unmount } = mountsApps()
 
 /**
  * The box in the page, keyed by its wait; `state` is what the page gives it, changed as a read changes it, and `heard`
@@ -46,9 +42,7 @@ afterEach(() => {
 function draw(given: Partial<Drawn> = {}) {
   const state = reactive<Drawn>({ wait: wait(), approve: true, late: null, gone: false, ...given })
   const heard: [string, unknown?][] = []
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({
+  const { root } = mount({
     render: () =>
       state.gone
         ? null
@@ -64,15 +58,14 @@ function draw(given: Partial<Drawn> = {}) {
             onGone: () => heard.push(['gone']),
           }),
   })
-  app.mount(root)
 
   return { root, state, heard }
 }
 
-const words = (el: Element | null): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const buttons = (root: HTMLElement): string[] => [...root.querySelectorAll('button')].map(words)
 const button = (root: HTMLElement, word: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => words(one) === word)!
 const field = (root: HTMLElement): HTMLTextAreaElement => root.querySelector('textarea')!
+const typeInBox = (root: HTMLElement, text: string): Promise<void> => type(field(root), text)
 
 /** Each of `parts` stands in the box, after the one before it. */
 function inOrder(root: HTMLElement, parts: string[]): void {
@@ -83,12 +76,6 @@ function inOrder(root: HTMLElement, parts: string[]): void {
     expect(at, part).toBeGreaterThanOrEqual(from)
     from = at + part.length
   }
-}
-
-async function type(root: HTMLElement, text: string): Promise<void> {
-  field(root).value = text
-  field(root).dispatchEvent(new Event('input'))
-  await nextTick()
 }
 
 /** A click at once, the button holding the focus. */
@@ -242,7 +229,7 @@ describe('WaitBox: an answer', () => {
   it('sends a yes with its note and tells the page', async () => {
     const fetchMock = answers(200, TAKEN)
     const { root, heard } = draw()
-    await type(root, 'Fine.')
+    await typeInBox(root, 'Fine.')
     await press(root, 'Yes')
 
     const [url, init] = fetchMock.mock.calls[0]!
@@ -261,7 +248,7 @@ describe('WaitBox: an answer', () => {
   ])('tells the page of a yes whose note %s', async (_, typed, stored, sentence) => {
     answers(200, { run: { waits: [wait({ id: 5, round: 1, answer: 'no', note: 'Shorter.', answered_by: 'ada' }), wait(stored)] }, can: { approve: true } })
     const { root, heard } = draw()
-    await type(root, typed)
+    await typeInBox(root, typed)
     await press(root, 'Yes')
 
     expect(heard).toEqual([['pressed'], ['settled', [2048, sentence === null ? null : { sentence, readAgain: true, kept: false }]]])
@@ -278,7 +265,7 @@ describe('WaitBox: an answer', () => {
     expect(field(root).getAttribute('aria-describedby')!.split(' ').map((id) => words(document.getElementById(id)))).toEqual([NO_NOTE, WAIT.noteHelp])
     expect(document.activeElement).toBe(field(root))
 
-    await type(root, 'a'.repeat(2001))
+    await typeInBox(root, 'a'.repeat(2001))
     await press(root, 'Yes')
     expect(words(root.querySelector('[role="alert"]'))).toBe(NOTE_TOO_LONG)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -289,7 +276,7 @@ describe('WaitBox: an answer', () => {
   it('sends nothing more while a press is on its way, nor until the page has read the run again', async () => {
     const { fetchMock, answer } = held()
     const { root, state } = draw()
-    await type(root, 'Shorter.')
+    await typeInBox(root, 'Shorter.')
     await press(root, 'Yes')
 
     expect(off(root)).toEqual([['Yes', 'true'], ['No', 'true'], ['Stop this run', 'true']])
@@ -325,7 +312,7 @@ describe('WaitBox: an answer', () => {
   it('says the sentence of a 422 under the field', async () => {
     answers(422, { message: NOTE_TOO_LONG })
     const { root, heard } = draw()
-    await type(root, 'Fine.')
+    await typeInBox(root, 'Fine.')
     await press(root, 'Yes')
 
     expect(words(root.querySelector('[role="alert"]'))).toBe(NOTE_TOO_LONG)
@@ -391,7 +378,7 @@ describe('WaitBox: a click meant for what stood there', () => {
   it('lets go a press that comes with the buttons that the stop question moves', async () => {
     const fetchMock = answers(200, TAKEN)
     const { root } = draw()
-    await type(root, 'Shorter.')
+    await typeInBox(root, 'Shorter.')
     await press(root, 'Stop this run')
     await click(root, 'Stop the run')
     expect(fetchMock).not.toHaveBeenCalled()
@@ -469,7 +456,7 @@ describe('WaitBox: a stop', () => {
   it('asks once before it stops, with a note of its own', async () => {
     const fetchMock = answers(200, TAKEN)
     const { root, heard } = draw()
-    await type(root, 'Lead with what changed.')
+    await typeInBox(root, 'Lead with what changed.')
     await press(root, 'Stop this run')
 
     const group = root.querySelector('[role="group"]')!
@@ -486,7 +473,7 @@ describe('WaitBox: a stop', () => {
     expect(document.activeElement).toBe(button(root, 'Stop this run'))
 
     await press(root, 'Stop this run')
-    await type(root, 'Not this week.')
+    await typeInBox(root, 'Not this week.')
     await press(root, 'Stop the run')
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toMatch(/\/api\/runs\/2048\/stop$/)
@@ -513,13 +500,13 @@ describe('WaitBox: a stop', () => {
     const fetchMock = answers(200, TAKEN)
     const { root } = draw()
     await press(root, 'Stop this run')
-    await type(root, 'a'.repeat(2001))
+    await typeInBox(root, 'a'.repeat(2001))
     await press(root, 'Stop the run')
     expect(words(root.querySelector('[role="group"] [role="alert"]'))).toBe(NOTE_TOO_LONG)
     expect(document.activeElement).toBe(field(root))
     expect(fetchMock).not.toHaveBeenCalled()
 
-    await type(root, ' ')
+    await typeInBox(root, ' ')
     await press(root, 'Stop the run')
     expect(fetchMock.mock.calls[0]![1].body).toBe('{"wait":7}')
   })
@@ -541,7 +528,7 @@ describe('WaitBox: a stop', () => {
     answers(200, { run: { waits: [wait(ANSWERED)] }, can: { approve: true } })
     const { root, state, heard } = draw()
     await press(root, 'Stop this run')
-    await type(root, 'Not this week.')
+    await typeInBox(root, 'Not this week.')
     await press(root, 'Stop the run')
     const sentence = 'The wait was already answered yes by gediminas. The run was stopped all the same. Your note was not kept.'
     expect(heard).toEqual([['pressed'], ['settled', [2048, { sentence, readAgain: true, kept: false }]]])
@@ -566,7 +553,7 @@ describe('WaitBox: a stop', () => {
   it('keeps its question open over a read that changes nothing', async () => {
     const { root, state } = draw()
     await press(root, 'Stop this run')
-    await type(root, 'Not this week.')
+    await typeInBox(root, 'Not this week.')
     await passed(1000)
     state.wait = wait()
     await nextTick()
@@ -579,7 +566,7 @@ describe('WaitBox: a stop', () => {
   it('closes its question when the wait is answered meanwhile, and keeps the focus in the box', async () => {
     const { root, state } = draw()
     await press(root, 'Stop this run')
-    await type(root, 'Not this week.')
+    await typeInBox(root, 'Not this week.')
     field(root).focus()
     state.wait = wait(ANSWERED)
     await nextTick()
@@ -634,9 +621,9 @@ describe('WaitBox: the next read', () => {
   it('starts anew with the next wait', async () => {
     const { root, state } = draw()
     await press(root, 'No')
-    await type(root, 'Shorter.')
+    await typeInBox(root, 'Shorter.')
     await press(root, 'Stop this run')
-    await type(root, 'Not this week.')
+    await typeInBox(root, 'Not this week.')
     state.wait = wait({ id: 9, round: 3 })
     await nextTick()
 
@@ -666,11 +653,8 @@ describe('WaitBox: the next read', () => {
 
   // Fails without: a way for the page to put the focus on the box of the next round.
   it('takes the focus on its heading when the page gives it', () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const box = ref<InstanceType<typeof WaitBox> | null>(null)
-    app = createApp({ render: () => h(WaitBox, { ref: box, runId: 2048, wait: wait(), approve: true, late: null, now: 0, settled: () => undefined }) })
-    app.mount(root)
+    mount({ render: () => h(WaitBox, { ref: box, runId: 2048, wait: wait(), approve: true, late: null, now: 0, settled: () => undefined }) })
     box.value!.focus()
 
     expect(words(document.activeElement)).toBe('Waiting for a person')
@@ -683,7 +667,7 @@ describe('WaitBox: the next read', () => {
     one.state.gone = true
     await nextTick()
     expect(one.heard).toEqual([['gone']])
-    app!.unmount()
+    unmount()
 
     const other = draw()
     other.state.gone = true

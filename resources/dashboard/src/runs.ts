@@ -1,4 +1,4 @@
-import { date, elapsed } from './format'
+import { date, elapsed, spoken } from './format'
 import { RUN_STATUS, STARTED_BY, unended } from './runs/names'
 
 /** How often a page of a run that waits or runs reads it again, quietly: as an evaluation's page does. */
@@ -68,12 +68,12 @@ function askedLine(run: Asked): string {
 export function waitingWords(run: Asked & { expires_at: string | null }): string {
   const until = run.expires_at === null || date(run.expires_at) === '' ? '' : `If no worker takes it by ${date(run.expires_at)}, it is not played.`
 
-  return [askedLine(run), until, `This page reads itself again every ${POLL_MS / 1000} seconds.`].filter((part) => part !== '').join(' ')
+  return spoken([askedLine(run), until, `This page reads itself again every ${POLL_MS / 1000} seconds.`])
 }
 
 /** What a run that waited past its minutes says, under the sentence of why it was not played. */
 export function expiredWords(run: Asked): string {
-  return [askedLine(run), 'No worker took it in time, so no model was called.'].filter((part) => part !== '').join(' ')
+  return spoken([askedLine(run), 'No worker took it in time, so no model was called.'])
 }
 
 /** What a refused run says of its asking, under the words of its refusal; nothing when it was not given a time. */

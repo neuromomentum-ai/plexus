@@ -1,7 +1,7 @@
 import type { CaseTried } from '../types'
 import { APPROVALS } from './approvals'
-import { isObject, list } from '../plain'
-import { isSessionEnded, messageOf } from '../api'
+import { isObject, list, sentence } from '../plain'
+import { endedWords, faultsOf, isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dashboard says of a flow's cases while one who may change them saves, deletes or tries a case or the set's
@@ -17,40 +17,10 @@ export const CASE_WORDS = {
   setProblems: 'The set has problems.',
   rereadFailed: 'The cases could not be read again: try once more, or reload the page.',
   tryFailed: 'The checks could not be tried.',
-  tryEnded: 'Your session has ended: reload the page to try the checks.',
+  tryEnded: endedWords('try the checks'),
 }
 
-type Rest = Record<string, unknown>
 type Kind = 'case' | 'set'
-
-/**
- * Every list of sentences in a 422's problems by its path: a list of faults arrives as an object keyed by index (as the
- * server writes them) or as an array, and both are walked the same.
- */
-function collect(value: unknown, path: string, into: Record<string, string[]>): void {
-  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
-    const lines = value.filter((item): item is string => item !== '')
-
-    if (lines.length > 0) {
-      into[path] = [...(into[path] ?? []), ...lines]
-    }
-
-    return
-  }
-
-  const entries: [string, unknown][] = Array.isArray(value) ? value.map((item, index) => [String(index), item]) : isObject(value) ? Object.entries(value) : []
-
-  for (const [key, item] of entries) {
-    collect(item, path === '' ? key : `${path}.${key}`, into)
-  }
-}
-
-const faultsOf = (body: unknown): Record<string, string[]> => {
-  const fields: Record<string, string[]> = {}
-  collect(isObject(body) ? body.problems : null, '', fields)
-
-  return fields
-}
 
 export interface SaveOutcome {
   saved: boolean
@@ -83,7 +53,7 @@ export function saveOutcome(kind: Kind, status: number, body: unknown): SaveOutc
   }
 
   if (isSessionEnded(status)) {
-    return refused(`Your session has ended: reload the page to save the ${noun}.`)
+    return refused(endedWords(`save the ${noun}`))
   }
 
   if (status === 404) {
@@ -162,7 +132,7 @@ export function tryOutcome(status: number, body: unknown): TryOutcome {
     line: triedLine(played),
     fields,
     examples: Object.fromEntries(
-      played.map((one) => [`${one.kind}.${one.index}`, { does: one.does, legend: exampleLegend(one.kind, one.does), why: typeof one.why === 'string' && one.why !== '' ? one.why : null }]),
+      played.map((one) => [`${one.kind}.${one.index}`, { does: one.does, legend: exampleLegend(one.kind, one.does), why: sentence(one.why) }]),
     ),
   }
 }
@@ -177,6 +147,36 @@ export function untried(tried: TryOutcome | null, path: string): TryOutcome | nu
   }
 
   return { ...tried, ok: false, line: null, examples: {} }
+}
+
+/**
+ * What a case's form and the set's form have said by field, forgotten: `forget` drops, from the last save's outcome and the last
+ * try, each field `keep` does not keep; `moved` drops a row's and those after it, which a removal moves, and the try's marks.
+ */
+export function forgetSaid<Outcome>(
+  outcome: { value: Outcome | null },
+  tried: { value: TryOutcome | null },
+  fieldsOf: (outcome: Outcome) => Record<string, string[]>,
+  withFields: (outcome: Outcome, fields: Record<string, string[]>) => Outcome,
+): { forget: (keep: (path: string) => boolean) => void; moved: (prefix: string) => void } {
+  function forget(keep: (path: string) => boolean): void {
+    const kept = (given: Record<string, string[]>) => Object.fromEntries(Object.entries(given).filter(([path]) => keep(path)))
+
+    if (outcome.value !== null) {
+      outcome.value = withFields(outcome.value, kept(fieldsOf(outcome.value)))
+    }
+
+    if (tried.value !== null) {
+      tried.value = { ...tried.value, fields: kept(tried.value.fields) }
+    }
+  }
+
+  function moved(prefix: string): void {
+    forget((server) => server !== prefix && !server.startsWith(`${prefix}.`))
+    tried.value = untried(tried.value, prefix)
+  }
+
+  return { forget, moved }
 }
 
 /**

@@ -1,32 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import type { InputField } from './components/fields/inputFields'
-import { alsoGivenParts, changedPaths, formFieldsOf, inputFrom, itemAdded, itemMoved, itemRemoved, stateFrom, under, unshown, untouchedAsRead, type FormState, type ItemsState } from './runInputForm'
-
-const field = (name: string, more: Partial<InputField> = {}): InputField => ({ name, type: 'string', list: false, required: false, values: [], fields: [], ...more })
+import { alsoGivenParts, changedPaths, formFieldsOf, inputFrom, itemAdded, itemMoved, itemRemoved, stateFrom, unshown, untouchedAsRead, type FormState, type ItemsState } from './runInputForm'
+import { TENDERS, inputField } from './components/fields/testing'
 
 /** The fields of "Run order-note now". */
-const ORDER_NOTE = [field('order', { type: 'integer', required: true }), field('tone', { values: ['warm', 'plain'] }), field('tags', { list: true })]
-
-/** The fields of "Run tenders now". */
-const TENDERS = [
-  field('notice', { type: 'group', required: true, fields: [field('title', { required: true }), field('value', { type: 'number' }), field('above_threshold', { type: 'boolean' })] }),
-  field('documents', { list: true }),
-]
+const ORDER_NOTE = [inputField('order', { type: 'integer', required: true }), inputField('tone', { values: ['warm', 'plain'] }), inputField('tags', { list: true })]
 
 /** The news example: a list of groups. */
 const listOf = (state: FormState): ItemsState => state.items as ItemsState
-const items = (required: boolean): InputField[] => [field('items', { type: 'group', list: true, required, fields: [field('title', { required: true }), field('link')] })]
+const items = (required: boolean): InputField[] => [inputField('items', { type: 'group', list: true, required, fields: [inputField('title', { required: true }), inputField('link')] })]
 
 describe('inputFrom', () => {
   // Fails without: a box's text written by the field's type, so a whole number would go as the text "1042".
   it('writes each type as the run takes it', () => {
     const fields = [
       ...ORDER_NOTE,
-      field('ready', { type: 'boolean' }),
-      field('late', { type: 'boolean' }),
-      field('counts', { type: 'integer', list: true }),
-      field('marks', { type: 'boolean', list: true }),
-      field('price', { type: 'number' }),
+      inputField('ready', { type: 'boolean' }),
+      inputField('late', { type: 'boolean' }),
+      inputField('counts', { type: 'integer', list: true }),
+      inputField('marks', { type: 'boolean', list: true }),
+      inputField('price', { type: 'number' }),
     ]
     const state: FormState = {
       order: { text: '1042' },
@@ -44,7 +37,7 @@ describe('inputFrom', () => {
 
   // Fails without: the comma read as a decimal mark, or a box that reads as no number dropped instead of sent for the server to name.
   it('reads a point or a comma as the decimal mark and sends what reads as no number as typed', () => {
-    const fields = [field('value', { type: 'number' })]
+    const fields = [inputField('value', { type: 'number' })]
 
     expect(inputFrom(fields, { value: { text: '184000,50' } })).toEqual({ value: 184000.5 })
     expect(inputFrom(fields, { value: { text: '184000.50' } })).toEqual({ value: 184000.5 })
@@ -53,7 +46,7 @@ describe('inputFrom', () => {
 
   // Fails without: a number with an exponent, as a start may hold it, read as a number and not sent as its text.
   it('reads a number written with an exponent as that number, and a comma still as the decimal mark', () => {
-    const fields = [field('value', { type: 'number' })]
+    const fields = [inputField('value', { type: 'number' })]
 
     expect(inputFrom(fields, { value: { text: '1e-7' } })).toEqual({ value: 1e-7 })
     expect(inputFrom(fields, { value: { text: '2,5E+3' } })).toEqual({ value: 2500 })
@@ -62,7 +55,7 @@ describe('inputFrom', () => {
 
   // Fails without: a whole-number box read with a decimal mark, so `1,000` goes as 1 and the server takes it.
   it('reads a whole-number box as a number only where it is digits alone, with a minus', () => {
-    const fields = [field('order', { type: 'integer' }), field('counts', { type: 'integer', list: true })]
+    const fields = [inputField('order', { type: 'integer' }), inputField('counts', { type: 'integer', list: true })]
     const given = (text: string): unknown => inputFrom(fields, { order: { text }, counts: { values: [text] } })
 
     for (const text of ['1,000', '3.5', '3.0']) {
@@ -74,7 +67,7 @@ describe('inputFrom', () => {
 
   // Fails without: an empty optional box sent as '' or a group sent with nothing in it, which the run would then hold.
   it('gives nothing for an optional field left empty and an optional group whose fields are all empty', () => {
-    const fields = [field('note'), field('value', { type: 'number' }), field('tone', { values: ['warm'] }), field('tags', { list: true }), field('notice', { type: 'group', fields: [field('title', { required: true }), field('ready', { type: 'boolean' })] })]
+    const fields = [inputField('note'), inputField('value', { type: 'number' }), inputField('tone', { values: ['warm'] }), inputField('tags', { list: true }), inputField('notice', { type: 'group', fields: [inputField('title', { required: true }), inputField('ready', { type: 'boolean' })] })]
     const state: FormState = { note: { text: '' }, value: { text: '' }, tone: { choice: '' }, tags: { values: [] }, notice: { group: { title: { text: '' }, ready: { choice: '' } } } }
 
     expect(inputFrom(fields, state)).toEqual({})
@@ -94,7 +87,7 @@ describe('inputFrom', () => {
 
   // Fails without: a field whose type nobody named written as a text always, so the number of a record's total goes as "7".
   it('gives a field of any type as a number where it reads as one, else as a text', () => {
-    const fields = [field('total', { type: 'any' })]
+    const fields = [inputField('total', { type: 'any' })]
 
     expect(inputFrom(fields, { total: { text: '7' } })).toEqual({ total: 7 })
     expect(inputFrom(fields, { total: { text: 'seven' } })).toEqual({ total: 'seven' })
@@ -102,7 +95,7 @@ describe('inputFrom', () => {
 
   // Fails without: the ticks written as the values that are not ticked, or as nothing where none is.
   it('gives the values ticked as a list, an empty one for none', () => {
-    const fields = [field('changed', { list: true, values: ['status', 'total'] })]
+    const fields = [inputField('changed', { list: true, values: ['status', 'total'] })]
 
     expect(inputFrom(fields, { changed: { ticked: ['total'] } })).toEqual({ changed: ['total'] })
     expect(inputFrom(fields, { changed: { ticked: [] } })).toEqual({ changed: [] })
@@ -145,7 +138,7 @@ describe('inputFrom: a list of groups', () => {
 describe('stateFrom', () => {
   // Fails without: a stored input read into boxes that write another input back, so opening and saving a time changes it.
   it('gives back the state that wrote an input', () => {
-    const fields = [...ORDER_NOTE, ...TENDERS, field('ready', { type: 'boolean' }), field('total', { type: 'any' }), field('changed', { list: true, values: ['a', 'b'] }), ...items(false)]
+    const fields = [...ORDER_NOTE, ...TENDERS, inputField('ready', { type: 'boolean' }), inputField('total', { type: 'any' }), inputField('changed', { list: true, values: ['a', 'b'] }), ...items(false)]
     const state: FormState = {
       order: { text: '1042' },
       tone: { choice: 'plain' },
@@ -163,14 +156,14 @@ describe('stateFrom', () => {
 
   // Fails without: a required choice with no stored value started at its first value, which nobody chose.
   it('gives a required choice the input does not hold no choice', () => {
-    const fields = [field('tone', { values: ['warm', 'plain'], required: true }), field('urgent', { type: 'boolean', required: true }), field('count', { type: 'integer' })]
+    const fields = [inputField('tone', { values: ['warm', 'plain'], required: true }), inputField('urgent', { type: 'boolean', required: true }), inputField('count', { type: 'integer' })]
 
     expect(stateFrom(fields, { count: 3 })).toEqual({ tone: { choice: '' }, urgent: { choice: '' }, count: { text: '3' } })
   })
 
   // Fails without: an untouched required choice written at a value, or an optional group holding one written at all.
   it('writes nothing for a required choice left unchosen, nor for an optional group it leaves empty', () => {
-    const fields = [field('urgent', { type: 'boolean', required: true }), field('meta', { type: 'group', fields: [field('mood', { values: ['a', 'b'], required: true })] })]
+    const fields = [inputField('urgent', { type: 'boolean', required: true }), inputField('meta', { type: 'group', fields: [inputField('mood', { values: ['a', 'b'], required: true })] })]
 
     expect(inputFrom(fields, stateFrom(fields, {}))).toEqual({})
   })
@@ -193,7 +186,7 @@ describe('items', () => {
 describe('untouchedAsRead', () => {
   // Fails without: a stored empty text the person did not touch dropped by the save, where it is written back as stored.
   it('writes back a stored empty text the person did not touch', () => {
-    const fields = [field('note', { required: true })]
+    const fields = [inputField('note', { required: true })]
     const written = inputFrom(fields, stateFrom(fields, { note: '' }))
 
     untouchedAsRead(fields, written, { note: '' }, [])
@@ -214,7 +207,7 @@ describe('untouchedAsRead', () => {
 })
 
 describe('a field named like a member of every object', () => {
-  const fields = ['toString', 'constructor', 'valueOf', '__proto__'].map((name) => field(name))
+  const fields = ['toString', 'constructor', 'valueOf', '__proto__'].map((name) => inputField(name))
 
   // Fails without: a field's stored value read as the stored object's own key, not one its prototype holds.
   it('opens a new form with each such field empty, and gives the run nothing for them', () => {
@@ -238,17 +231,12 @@ describe('a field named like a member of every object', () => {
   })
 })
 
-describe('unshown and under', () => {
+describe('unshown', () => {
   // Fails without: the keys the form does not draw going unnamed, so a person saves what they cannot see without knowing.
   it('names every stored key that no field names, inside a group and an item by its path', () => {
     const stored = { order: 1, locale: 'lt', notice: { title: 'x', source: 'feed' }, items: [{ title: 'A' }, { title: 'B', seen: true }], customer: 5 }
 
     expect(unshown([...ORDER_NOTE, ...TENDERS, ...items(false)], stored)).toEqual(['locale', 'notice.source', 'items.1.seen', 'customer'])
-  })
-
-  // Fails without: the problems of the input not read out of the server's answer, or read with their prefix still on.
-  it('gives the entries under a prefix with the prefix taken off', () => {
-    expect(under({ 'input.order': ['x'], input: ['y'], 'name': ['z'] }, 'input.')).toEqual({ order: ['x'] })
   })
 })
 
@@ -270,7 +258,7 @@ describe('alsoGivenParts', () => {
 describe('formFieldsOf', () => {
   // Fails without: the stored list read into fields, so a form would be drawn of `one_of` it cannot read, or none at all.
   it('reads the stored list of what a version takes, and none where it names no field', () => {
-    expect(formFieldsOf({ fields: [{ name: 'tone', type: 'string', one_of: ['warm', 'plain'] }] })).toEqual([field('tone', { values: ['warm', 'plain'] })])
+    expect(formFieldsOf({ fields: [{ name: 'tone', type: 'string', one_of: ['warm', 'plain'] }] })).toEqual([inputField('tone', { values: ['warm', 'plain'] })])
     expect(formFieldsOf({ fields: null })).toBeNull()
     expect(formFieldsOf({ fields: [] })).toBeNull()
     expect(formFieldsOf(null)).toBeNull()

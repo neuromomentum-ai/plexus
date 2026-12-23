@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FlowFilter from '../components/FlowFilter.vue'
 import FlowVersion from '../components/FlowVersion.vue'
 import PageState from '../components/PageState.vue'
 import RowFacts from '../components/RowFacts.vue'
@@ -10,12 +11,13 @@ import WaitLines from '../components/WaitLines.vue'
 import { count, date, duration, runCost, runsSentence } from '../format'
 import { focusHeading, pagesAround, pageTo } from '../navigation'
 import { useResource } from '../resource'
-import { keepsFocus, ROW } from '../rows'
+import { given } from '../plain'
+import { flowChoices, keepsFocus, ROW } from '../rows'
 import { RUN_STATUS, STARTED_BY, STATUS_FILTERS } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
 import { WAIT } from '../runs/waits'
 import type { FlowSummary, RunsPage } from '../types'
-import { captionClass, monoClass, runLink, tableCellClass } from '../style'
+import { captionClass, filterControlClass, monoClass, runLink, tableCellClass, wrapClass } from '../style'
 
 /** What the address may carry. The page reads these and nothing else, so a reload or a shared link shows the same list. */
 const NAMES = ['flow', 'version', 'status', 'triggered_by', 'from', 'to', 'thread', 'evaluation', 'page'] as const
@@ -23,20 +25,13 @@ const NAMES = ['flow', 'version', 'status', 'triggered_by', 'from', 'to', 'threa
 const route = useRoute()
 const router = useRouter()
 
-function given(name: string): string {
-  const value = route.query[name]
-  const last = Array.isArray(value) ? value[value.length - 1] : value
-
-  return typeof last === 'string' ? last : ''
-}
-
 /** The address's filters, the page apart; empty ones are left out, as the API takes them. */
 function filters(): Record<string, string> {
   const query: Record<string, string> = {}
 
   for (const name of NAMES) {
-    if (name !== 'page' && given(name) !== '') {
-      query[name] = given(name)
+    if (name !== 'page' && given(route.query, name) !== '') {
+      query[name] = given(route.query, name)
     }
   }
 
@@ -53,8 +48,8 @@ const path = computed(() => {
   const query = new URLSearchParams()
 
   for (const name of NAMES) {
-    if (given(name) !== '') {
-      query.set(name, given(name))
+    if (given(route.query, name) !== '') {
+      query.set(name, given(route.query, name))
     }
   }
 
@@ -69,7 +64,7 @@ const { data: flowsData } = useResource<{ flows: FlowSummary[] }>(() => 'flows')
 // The list of what waits is read again when a read of the head's finds other waits: as many may wait, and not the same.
 const { count: waitCount, newest } = useWaitCount()
 watch([waitCount, newest], ([now], [was]) => {
-  if (now !== null && was !== null && given('status') === RUN_STATUS.waiting) {
+  if (now !== null && was !== null && given(route.query, 'status') === RUN_STATUS.waiting) {
     void reload(true)
   }
 })
@@ -110,23 +105,16 @@ const to = ref('')
 watch(
   () => route.query,
   () => {
-    flow.value = given('flow')
-    status.value = given('status')
-    triggeredBy.value = given('triggered_by')
-    from.value = given('from')
-    to.value = given('to')
+    flow.value = given(route.query, 'flow')
+    status.value = given(route.query, 'status')
+    triggeredBy.value = given(route.query, 'triggered_by')
+    from.value = given(route.query, 'from')
+    to.value = given(route.query, 'to')
   },
   { immediate: true },
 )
 
-/** The flows to choose from; a slug that the address names and the list lacks stays selectable, so the form never lies. */
-const flowOptions = computed(() => {
-  const options = (flowsData.value?.flows ?? []).map((one) => ({ slug: one.slug, name: one.name }))
-
-  return flow.value !== '' && !options.some((one) => one.slug === flow.value)
-    ? [...options, { slug: flow.value, name: flow.value }]
-    : options
-})
+const flowOptions = computed(() => flowChoices(flowsData.value?.flows ?? [], flow.value))
 
 function show(): void {
   const query: Record<string, string> = {}
@@ -140,8 +128,8 @@ function show(): void {
 
   // What the form does not show is kept: a version, a thread or an evaluation the reader came by.
   for (const name of ['version', 'thread', 'evaluation']) {
-    if (given(name) !== '') {
-      chosen.push([name, given(name)])
+    if (given(route.query, name) !== '') {
+      chosen.push([name, given(route.query, name)])
     }
   }
 
@@ -163,12 +151,12 @@ const narrowed = computed(() =>
     { name: 'thread', words: (id: string) => `Runs of thread ${id}.`, clear: "Clear the thread's filter" },
     { name: 'evaluation', words: (id: string) => `Runs played by evaluation ${id}.`, clear: "Clear the evaluation's filter" },
   ]
-    .filter((one) => given(one.name) !== '')
+    .filter((one) => given(route.query, one.name) !== '')
     .map((one) => {
       const query = filters()
       delete query[one.name]
 
-      return { name: one.name, words: one.words(given(one.name)), clear: one.clear, to: { name: 'runs', query } }
+      return { name: one.name, words: one.words(given(route.query, one.name)), clear: one.clear, to: { name: 'runs', query } }
     }),
 )
 
@@ -179,9 +167,6 @@ const empty = computed(() => (data.value ? runsSentence(data.value.total, data.v
 const ids = useId()
 const caption = 'Runs, newest first'
 const noneAsked = 'No text was asked.'
-
-const control =
-  'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'
 </script>
 
 <template>
@@ -191,23 +176,17 @@ const control =
     class="flex flex-wrap items-end gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-[18px] py-4"
     @submit.prevent="show"
   >
-    <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
-      Flow
-      <select v-model="flow" :class="control" class="min-w-[160px] text-sm font-normal">
-        <option value="">Any flow</option>
-        <option v-for="one in flowOptions" :key="one.slug" :value="one.slug">{{ one.name }}</option>
-      </select>
-    </label>
+    <FlowFilter v-model="flow" :options="flowOptions" />
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
       Status
-      <select v-model="status" :class="control" class="text-sm font-normal">
+      <select v-model="status" :class="filterControlClass" class="text-sm font-normal">
         <option value="">Any status</option>
         <option v-for="one in STATUS_FILTERS" :key="one.value" :value="one.value">{{ one.words }}</option>
       </select>
     </label>
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
       Triggered by
-      <select v-model="triggeredBy" :class="control" class="text-sm font-normal">
+      <select v-model="triggeredBy" :class="filterControlClass" class="text-sm font-normal">
         <option value="">Any</option>
         <option :value="STARTED_BY.manual">manual</option>
         <option :value="STARTED_BY.chat">chat</option>
@@ -221,11 +200,11 @@ const control =
     </label>
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
       From (UTC)
-      <input v-model="from" type="date" :class="control" class="text-sm font-normal" />
+      <input v-model="from" type="date" :class="filterControlClass" class="text-sm font-normal" />
     </label>
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
       To (UTC)
-      <input v-model="to" type="date" :class="control" class="text-sm font-normal" />
+      <input v-model="to" type="date" :class="filterControlClass" class="text-sm font-normal" />
     </label>
     <div class="flex gap-2">
       <button type="submit" class="primary-action h-9 px-4">Show</button>
@@ -290,7 +269,7 @@ const control =
       <div class="xl:hidden">
         <h2 :id="`${ids}-rows`" :class="captionClass" class="m-0">{{ caption }}</h2>
         <ul role="list" :aria-labelledby="`${ids}-rows`" class="m-0 flex list-none flex-col p-0">
-          <li v-for="run in data.runs" :key="run.id" class="flex min-w-0 flex-col gap-0.5 border-t border-line px-[18px] py-3 [overflow-wrap:anywhere]">
+          <li v-for="run in data.runs" :key="run.id" class="flex flex-col gap-0.5 border-t border-line px-[18px] py-3" :class="wrapClass">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 md:gap-x-3.5">
               <RouterLink :to="`/runs/${run.id}`" :class="runLink">Run {{ run.id }}</RouterLink>
               <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" class="ml-auto self-center md:order-last" />

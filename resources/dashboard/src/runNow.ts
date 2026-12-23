@@ -1,7 +1,7 @@
-import { under } from './runInputForm'
 import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
-import { isSessionEnded, messageOf } from './api'
+import { endedWords, isSessionEnded, messageOf, under } from './api'
+import { sentencesByKey } from './plain'
 
 /** The words of "Run now": pure functions of what the flow's answer and the route's answers hold. */
 export const RUN_NOW = {
@@ -12,7 +12,7 @@ export const RUN_NOW = {
   spentTerm: 'Spent today (UTC)',
   creditedTerm: 'Credited to',
   notAllowed: 'You may not run this flow from here.',
-  sessionEnded: 'Your session has ended: reload the page to run it.',
+  sessionEnded: endedWords('run it'),
   failed: 'The run could not be asked for.',
   noAnswer: 'No answer came. Pressing again asks for no second run: it is told of the first one, if it was asked for.',
   /** The answer to a press whose key already holds a run: it was asked for before, and is not asked for again. */
@@ -82,21 +82,6 @@ export interface RunOutcome {
   refused: boolean
   again: boolean
   fields?: Record<string, string[]>
-}
-
-/** The lists of sentences of a problems object, by key; what is no list of texts is left out. */
-function sentencesByKey(problems: unknown): Record<string, string[]> {
-  if (typeof problems !== 'object' || problems === null || Array.isArray(problems)) {
-    return {}
-  }
-
-  return Object.fromEntries(
-    Object.entries(problems).flatMap(([key, lines]) => {
-      const kept = Array.isArray(lines) ? lines.filter((line): line is string => typeof line === 'string' && line !== '') : []
-
-      return kept.length > 0 ? [[key, kept]] : []
-    }),
-  )
 }
 
 /** What the route's answer means: the run's number, and whether a 200 says it was asked for by an earlier press; or a sentence, and whether the refusal takes the button away. */

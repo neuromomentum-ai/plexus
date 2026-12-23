@@ -1,14 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, defineComponent, h, nextTick, ref, shallowReactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, ref, shallowReactive } from 'vue'
 import { lastOf, triggerEventListenerOf, triggerListenerOf, triggersFlowOf } from '../triggers/fixture'
 import type { TriggersFlow } from '../types'
 import TriggersOfFlows from './TriggersOfFlows.vue'
+import { NO_TRIGGER_QUEUE, words, mountsApps, LinkStub } from '../testing'
+import { paid } from '../triggers/testing'
+import { entries, focusedLabel, menus } from './testing'
 
-const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the request that raised the event.'
 const FIELDS = 'The application now gives other fields of invoices than this version was made with: email was added. The trigger watches until a new version is made, evaluated and turned on.'
 const MORE = 'Version 4 listens to more than version 3 did: deleted was added. The trigger watches again until you turn it on.'
 
-const paid = { field: 'status', is: 'equals' as const, value: 'paid' }
 const gathers = { coalesce: { seconds: 30, subject: true } }
 const none = { started: 0, refused: 0 }
 const cost = { called_model: true }
@@ -52,13 +53,7 @@ interface Props {
   busy?: boolean
 }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 /**
  * The list as a table and as cards, both drawn and one hidden by the width, with what it emits; `props` can be changed
@@ -68,16 +63,11 @@ function draw(over: Partial<Props> = {}) {
   const props = shallowReactive<Props>({ flows: FLOWS, may: true, queue: null, ...over })
   const sent: string[][] = []
   const list = ref<InstanceType<typeof TriggersOfFlows> | null>(null)
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({ render: () => h(TriggersOfFlows, { ...props, ref: list, onSet: (...of: string[]) => sent.push(of) }) })
-  app.component('RouterLink', defineComponent({ props: { to: { type: String, required: true } }, setup: (link, { slots }) => () => h('a', { href: link.to }, slots.default?.()) }))
-  app.mount(root)
+  const { root } = mount({ render: () => h(TriggersOfFlows, { ...props, ref: list, onSet: (...of: string[]) => sent.push(of) }) }, { before: (app) => app.component('RouterLink', LinkStub) })
 
   return { root, props, sent, list: () => list.value!, rows: [...root.querySelectorAll('tbody tr')], cards: [...root.querySelectorAll('ul > li')] }
 }
 
-const words = (of: Element | null | undefined): string => (of?.textContent ?? '').replace(/\s+/g, ' ').trim()
 /** The words as they are read: each piece of text apart from the next, whatever box holds it. */
 function pieces(of: Element): string {
   const texts = (node: Node): string[] => (node instanceof Text ? [node.data] : [...node.childNodes].flatMap(texts))
@@ -88,8 +78,6 @@ const cells = (row: Element) => [...row.querySelectorAll('td')].map(pieces)
 const strongOf = (of: Element) => [...of.querySelectorAll('b')].map(words)
 const buttonsOf = (of: Element) => [...of.querySelectorAll<HTMLElement>('button:not([aria-haspopup])')]
 const dots = (of: Element) => [...of.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]')]
-const menus = () => [...document.querySelectorAll('[role="menu"]')]
-const entries = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
 
 describe("TriggersOfFlows: the board's five rows", () => {
   // Fails without: the table with its caption, its columns and a cell for each.
@@ -250,7 +238,7 @@ describe('TriggersOfFlows: what may be done', () => {
 
   // Fails without: the queue's sentence handed on to the buttons; the one filled would be a press that starts nothing.
   it('fills no button while the queue cannot play a run', () => {
-    const { root } = draw({ queue: QUEUE })
+    const { root } = draw({ queue: NO_TRIGGER_QUEUE })
 
     expect(buttonsOf(root)).toHaveLength(16)
     expect(root.querySelectorAll('.primary-action')).toHaveLength(0)
@@ -392,14 +380,13 @@ describe('TriggersOfFlows: the menu of a row', () => {
 })
 
 describe('TriggersOfFlows: the focus', () => {
-  const focused = () => document.activeElement?.getAttribute('aria-label')
 
   // Fails without: the first button of the row, the link of a row with none, and false for a flow that is not listed.
   it("goes to the first button of a trigger's row, to its link where it has none, and nowhere for a flow that is not there", () => {
     const { list } = draw()
 
     expect(list().focusTrigger('stock-alert')).toBe(true)
-    expect(focused()).toBe('Have the trigger of Stock alert watch only')
+    expect(focusedLabel()).toBe('Have the trigger of Stock alert watch only')
     expect(list().focusTrigger('invoice-reminder')).toBe(true)
     expect(words(document.activeElement)).toBe('Invoice reminder')
     expect(list().focusTrigger('gone')).toBe(false)
@@ -412,7 +399,7 @@ describe('TriggersOfFlows: the focus', () => {
 
     rows.forEach((row) => shut(buttonsOf(row)))
     expect(list().focusTrigger('stock-alert')).toBe(true)
-    expect(focused()).toBe('Actions for the trigger of Stock alert')
+    expect(focusedLabel()).toBe('Actions for the trigger of Stock alert')
 
     const held = document.activeElement as HTMLElement
     held.blur()
@@ -443,11 +430,11 @@ describe('TriggersOfFlows: the focus', () => {
 
     for (const drawn of [rows, cards]) {
       buttonsOf(drawn[4]!)[1]!.focus()
-      expect(focused()).toBe('Turn on the trigger of Stock alert')
+      expect(focusedLabel()).toBe('Turn on the trigger of Stock alert')
       props.flows = modes('trial')
       await nextTick()
       expect(buttonsOf(drawn[4]!).map(words)).toEqual(['Turn on', 'Turn off'])
-      expect(focused()).toBe('Turn on the trigger of Stock alert')
+      expect(focusedLabel()).toBe('Turn on the trigger of Stock alert')
       props.flows = modes('off')
       await nextTick()
     }
@@ -456,13 +443,13 @@ describe('TriggersOfFlows: the focus', () => {
   // Fails without: a row and a card kept by their flow; by their place, the focus would be on another flow's button.
   it('stays with its flow when a read brings another that stands before it', async () => {
     for (const at of ['tbody tr', 'ul > li']) {
-      app?.unmount()
+      unmount()
       const { root, props } = draw()
       buttonsOf(root.querySelectorAll(at)[1]!)[0]!.focus()
       props.flows = [triggersFlowOf({ slug: 'archive', name: 'Archive' }), ...FLOWS]
       await nextTick()
 
-      expect(focused()).toBe('Turn on the trigger of Order follow-up')
+      expect(focusedLabel()).toBe('Turn on the trigger of Order follow-up')
       expect(document.activeElement).toBe(buttonsOf(root.querySelectorAll(at)[2]!)[0])
     }
   })

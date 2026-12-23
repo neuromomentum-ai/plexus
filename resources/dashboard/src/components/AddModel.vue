@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
-import { failureOf, patch, post } from '../api'
+import { patch, post } from '../api'
 import {
   addBody,
   changeBody,
@@ -8,7 +8,7 @@ import {
   highestText,
   modelForm,
   modelPath,
-  outcomeOf,
+  outcomeOfCall,
   PRICE_KEYS,
   problemLines,
   sdkWords,
@@ -19,10 +19,13 @@ import {
   type Outcome,
 } from '../settings/page'
 import type { CatalogEntry, ProviderStatus } from '../types'
-import { borderOf, errorClass, shortClass } from './fields/style'
-import { DIALOG_CLASS, useModal } from './modal'
+import { borderOf, shortClass } from './fields/style'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
 import { ariaInvalid } from './fields/ids'
-import { accentButton38Class, formLabelClass, lineIconClass } from '../style'
+import { withoutSaidAt } from '../plain'
+import { accentButton38Class, formLabelClass } from '../style'
+import ErrorLine from './ErrorLine.vue'
 
 /**
  * The dialog of a model of the catalog: "Add a model", or a model's fields to change, whether it is turned off and its
@@ -36,7 +39,7 @@ const emit = defineEmits<{ saved: [words: string, model: string, provider: strin
 const ids = useId()
 const modal = useModal()
 // The dialog's contents exist only while it is open, so each opening starts from the model's fields and no sentences.
-const { dialog, shown, busy, dismiss } = modal
+const { busy, dismiss } = modal
 const alertBox = ref<HTMLElement | null>(null)
 const editing = ref<CatalogEntry | null>(null)
 const form = ref<ModelForm>(modelForm(null))
@@ -83,11 +86,7 @@ async function open(model: CatalogEntry | null = null): Promise<void> {
 }
 
 function typed(field: string): void {
-  if (outcome.value !== null && outcome.value.fields[field] !== undefined) {
-    const fields = { ...outcome.value.fields }
-    delete fields[field]
-    outcome.value = { ...outcome.value, fields }
-  }
+  outcome.value = withoutSaidAt(outcome.value, field)
 }
 
 async function submit(): Promise<void> {
@@ -103,17 +102,11 @@ async function submit(): Promise<void> {
 
   busy.value = true
   const model = editing.value
-  let result: Outcome
-
-  try {
-    await (model === null
+  const result = await outcomeOfCall(
+    model === null
       ? post('settings/models', { ...addBody(form.value), stamp: props.stamp })
-      : patch(modelPath(model.model), { ...changeBody(model, form.value), stamp: props.stamp }))
-    result = outcomeOf(200, null)
-  } catch (error) {
-    const fault = failureOf(error)
-    result = outcomeOf(fault.status, fault.body)
-  }
+      : patch(modelPath(model.model), { ...changeBody(model, form.value), stamp: props.stamp }),
+  )
 
   busy.value = false
 
@@ -151,14 +144,12 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),512px)]']"
-    :aria-labelledby="`${ids}-heading`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+  <ModalDialog
+    :modal="modal"
+    :labelled-by="`${ids}-heading`"
+    width="w-[min(calc(100vw-2rem),512px)]"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-6 max-sm:p-4" novalidate @submit.prevent="submit">
+    <form class="flex min-w-0 flex-col gap-4 p-6 max-sm:p-4" novalidate @submit.prevent="submit">
       <div class="flex flex-col gap-1">
         <h2 :id="`${ids}-heading`" class="m-0 text-lg font-bold leading-[26px] [overflow-wrap:anywhere]">{{ editing === null ? SETTINGS.addModel : SETTINGS.editHeading(editing.model) }}</h2>
         <p class="m-0 text-muted">{{ editing === null ? SETTINGS.addLead : SETTINGS.editLead }}</p>
@@ -241,10 +232,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
         <p v-if="temperatureFaults.length === 0" :id="`${ids}-temperature-help`" class="m-0 text-muted">{{ SETTINGS.temperatureHelp }}</p>
         <!-- The help said as the fault of a text that is no number from 0 to 2, or the server's refusal in its place. -->
         <div v-else :id="`${ids}-temperature-help`" class="flex min-w-0 flex-col gap-1">
-          <p v-for="(line, at) in temperatureFaults" :key="at" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-          </p>
+          <ErrorLine v-for="(line, at) in temperatureFaults" :key="at">{{ line }}</ErrorLine>
         </div>
       </div>
       <div v-else class="flex min-w-0 flex-col gap-1">
@@ -280,5 +268,5 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
         </button>
       </div>
     </form>
-  </dialog>
+  </ModalDialog>
 </template>

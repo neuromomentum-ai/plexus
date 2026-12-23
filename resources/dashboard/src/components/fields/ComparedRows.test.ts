@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import type { Compared, Kind } from '../../values/cases'
 import ComparedRows from './ComparedRows.vue'
+import { press, type, mountsApps } from '../../testing'
 
 const KINDS: { value: Kind | 'null'; label: string }[] = [
   { value: 'string', label: 'Text' },
@@ -10,20 +11,12 @@ const KINDS: { value: Kind | 'null'; label: string }[] = [
   { value: 'null', label: 'Nothing' },
 ]
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(values: (Compared | null)[], fixed: Kind | null = null): Promise<{ root: HTMLElement; sent: (Compared | null)[][]; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const sent: (Compared | null)[][] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(ComparedRows, {
         id: 'in',
@@ -35,7 +28,6 @@ async function drawn(values: (Compared | null)[], fixed: Kind | null = null): Pr
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
@@ -47,17 +39,6 @@ const rows = (root: HTMLElement): [string, string][] =>
     row.querySelector<HTMLSelectElement>('select[id$="-kind"]')?.value ?? '',
     row.querySelector<HTMLInputElement | HTMLSelectElement>('[id$="-value"]')?.value ?? '',
   ])
-
-async function press(root: HTMLElement, name: string): Promise<void> {
-  ;[...root.querySelectorAll('button')].find((button) => button.textContent?.trim() === name)!.click()
-  await nextTick()
-}
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
 
 describe('ComparedRows', () => {
   // Fails without: each stored value drawn in the kind it has, and sent back in it when a row is added and typed in.
@@ -178,10 +159,7 @@ describe('ComparedRows', () => {
 
   // Fails without: Add a value being off at `most`.
   it('adds no row past the most it takes', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
-    app = createApp({ render: () => h(ComparedRows, { id: 'in', label: 'is one of', values: ['a', 'b'], kinds: KINDS, fixed: null, most: 2 }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(ComparedRows, { id: 'in', label: 'is one of', values: ['a', 'b'], kinds: KINDS, fixed: null, most: 2 }) })
     await nextTick()
 
     await press(root, 'Add a value')

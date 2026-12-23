@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Graph } from '../graph/edit'
-import type { CheckDetail, GraphNode } from '../types'
+import type { CheckDetail } from '../types'
 import { checkForm, checkPlaces, checkWaits, drawnBy, newCheck, setCheck, writeCheck } from './checks'
+import { graph } from './testing'
 
 const checks: Record<string, unknown>[] = [
   { use: 'contains_any', phrases: ['documents', 'knowledge base'], mode: { strict: true }, ratio: 0.5, flag: false, nothing: null, empty: '' },
@@ -9,8 +9,6 @@ const checks: Record<string, unknown>[] = [
   { use: 'host_check', anything: 'else', count: 5, as_text: '5' },
 ]
 
-const node = (id: string, ports: string[]): GraphNode => ({ id, type: 'ask', known: true, trigger: null, calls_model: null, ports, config: {} }) as GraphNode
-const graph = { nodes: [node('ask', ['yes', 'no']), node('plain', [])], edges: [] } as unknown as Graph
 const registered: CheckDetail = {
   name: 'left_by',
   requires: ['node', 'port'],

@@ -1,30 +1,23 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { OptionContext } from '../../registry'
-import type { Field, GraphNode } from '../../types'
+import type { Field } from '../../types'
 import NodeField from './NodeField.vue'
+import { choose, mountsApps } from '../../testing'
+import { portedNode } from '../../graph/testing'
 
-const node = (id: string, type: string): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports: ['out'], config: {} })
-const NODES = [node('start', 'trigger.manual'), node('draft', 'agent'), node('ask', 'approval'), node('review', 'agent'), node('reply', 'output')]
+const NODES = [portedNode('start', 'trigger.manual'), portedNode('draft', 'agent'), portedNode('ask', 'approval'), portedNode('review', 'agent'), portedNode('reply', 'output')]
 
 const FEEDBACK: Field = { key: 'feedback_for', label: 'Feedback for', kind: 'node', types: ['agent'], none: 'Nobody' }
 const ANY: Field = { key: 'then', label: 'Then', kind: 'node' }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(field: Field, value: unknown, more: Partial<OptionContext> = {}): Promise<{ root: HTMLElement; sent: unknown[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const context: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: NODES }, ...more }
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(NodeField, {
         field,
@@ -38,7 +31,6 @@ async function drawn(field: Field, value: unknown, more: Partial<OptionContext> 
         },
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent }
@@ -46,12 +38,6 @@ async function drawn(field: Field, value: unknown, more: Partial<OptionContext> 
 
 const options = (select: HTMLSelectElement): string[] =>
   [...select.options].map((option) => [option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : null, option.textContent?.trim()].filter((part) => part !== null).join(': '))
-
-async function choose(select: HTMLSelectElement, value: string): Promise<void> {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
-}
 
 describe('NodeField', () => {
   // Fails without: the graph's nodes narrowed to the field's types, its label and help tied to the choice, and none writing no key.

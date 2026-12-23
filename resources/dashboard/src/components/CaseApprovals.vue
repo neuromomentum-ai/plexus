@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { APPROVALS, type ApprovalsForm } from '../cases/approvals'
 import FieldFaults from './FieldFaults.vue'
+import FormSection from './FormSection.vue'
 import { borderOf } from './fields/style'
 import { focusAfter } from '../navigation'
 import { ariaInvalid, faultAria } from './fields/ids'
-import { boxedAreaClass, formButtonClass, formLabelClass, inputClass, linkButtonClass } from '../style'
+import { boxedAreaClass, formButtonClass, formLabelClass, inputClass, linkButtonClass, wrapClass } from '../style'
 
 /**
  * What the person answers at each approval node, in a case's form: the node's answers in turn, each a choice and a note.
@@ -40,15 +41,13 @@ function remove(node: ApprovalsForm['nodes'][number], at: number): void {
 </script>
 
 <template>
-  <section :aria-labelledby="idOf('approvals')" class="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
-    <div class="flex flex-col gap-1">
-      <h2 :id="idOf('approvals')" tabindex="-1" :aria-describedby="described('approvals')" class="m-0 text-base font-semibold leading-6">{{ APPROVALS.heading }}</h2>
-      <p class="m-0 max-w-[80ch] text-muted">{{ APPROVALS.intro }}</p>
+  <FormSection :id="idOf('approvals')" :heading="APPROVALS.heading" focusable :described-by="described('approvals')" :lead="APPROVALS.intro">
+    <template #lead>
       <FieldFaults :id="errorId('approvals')" :lines="errorsOf('approvals')" />
-    </div>
+    </template>
     <div v-for="node in form.nodes" :key="node.id" role="group" :aria-labelledby="partId(node.id, 'node')" class="flex min-w-0 flex-col gap-3">
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-line pt-3">
-        <h3 :id="partId(node.id, 'node')" class="m-0 min-w-0 font-mono text-sm font-medium leading-5 [overflow-wrap:anywhere]">{{ node.id }}</h3>
+        <h3 :id="partId(node.id, 'node')" class="m-0 font-mono text-sm font-medium leading-5" :class="wrapClass">{{ node.id }}</h3>
         <span class="text-muted">{{ APPROVALS.type }}</span>
       </div>
       <fieldset
@@ -86,5 +85,5 @@ function remove(node: ApprovalsForm['nodes'][number], at: number): void {
         <button :id="partId(node.id, 'add')" type="button" :class="formButtonClass" @click="add(node)">{{ APPROVALS.add }}</button>
       </div>
     </div>
-  </section>
+  </FormSection>
 </template>

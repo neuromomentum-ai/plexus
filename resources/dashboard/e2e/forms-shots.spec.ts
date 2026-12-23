@@ -1,21 +1,14 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { added, choose, fieldOf, typesUnread } from './canvas'
+import { VIEWER } from './demo'
+import { dialogOf, fileText, panelGroupOf, panelOf, type Row, violationsOf, WIDTHS } from './page'
+import { PATH } from './editable'
 
 // The pictures of the forms' states, from the seeded demo into test-results/forms/<state>-<width>.png at five widths.
 // Not part of `make ui-e2e`: its project `forms-shots` exists only when FORMS_SHOTS is set (playwright.config.ts).
 // It saves nothing: edits stay unsaved, a made answer gives what cannot be typed, and there are no animations or caret.
 const DIR = 'test-results/forms'
-const WIDTHS = [375, 768, 1280, 1920, 2560]
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
 test.use({ viewport: { width: 1920, height: 1080 } })
-
-type Config = Record<string, unknown>
-
-const panelOf = (page: Page) => page.getByRole('complementary')
-const typesOf = (page: Page) => page.getByRole('region', { name: 'Node types' })
-const fieldOf = (page: Page, label: string) => panelOf(page).getByLabel(label, { exact: true })
-const dialogOf = (page: Page) => page.getByRole('dialog')
 
 /** The width from which the panel stands beside the canvas: from it, a picture is of the panel or the dialog alone. */
 const WIDE = 1280
@@ -44,43 +37,21 @@ async function shoot(page: Page, state: string, part?: Locator, shown?: Locator)
   await page.setViewportSize({ width: 1920, height: 1080 })
 }
 
-/** A group of the panel by its name. */
-const groupOf = (page: Page, name: string) => panelOf(page).getByRole('group', { name, exact: true })
-
 async function opened(page: Page, slug: string): Promise<void> {
   await page.goto(`/plexus/flows/${slug}/versions/1`)
   await expect(page.locator('.vue-flow__node').first()).toBeVisible()
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
-}
-
-async function choose(page: Page, id: string): Promise<void> {
-  await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view', exact: true }).click()
-  await page.locator(`.vue-flow__node[data-id="${id}"]`).click()
-  await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
-}
-
-async function added(page: Page, words: string, id: string): Promise<void> {
-  await typesOf(page).getByRole('button', { name: words, exact: true }).click()
-  await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
+  await expect(typesUnread(page)).toHaveCount(0)
 }
 
 /** Every read of a version gives the node `id` this config beside its own. */
-async function storedWith(page: Page, id: string, more: Config): Promise<void> {
+async function storedWith(page: Page, id: string, more: Row): Promise<void> {
   await page.route(/\/plexus\/api\/versions\/\d+$/, async (route: Route) => {
     const response = await route.fetch()
-    const body = (await response.json()) as { version: { graph: { nodes: { id: string; config: Config }[] } } }
+    const body = (await response.json()) as { version: { graph: { nodes: { id: string; config: Row }[] } } }
     const node = body.version.graph.nodes.find((one) => one.id === id)!
     node.config = { ...node.config, ...more }
     await route.fulfill({ response, json: body })
   })
-}
-
-/** The text of a file of the package, read through a file input: the specs have no node types, and so no node:fs. */
-async function fileText(page: Page, path: string): Promise<string> {
-  await page.setContent('<input type="file">')
-  await page.locator('input').setInputFiles(path)
-
-  return page.locator('input').evaluate((input) => (input as HTMLInputElement).files![0]!.text())
 }
 
 const THINKING = { model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7, options: { thinking: { type: 'enabled', budget_tokens: 2000 } } }
@@ -97,8 +68,7 @@ async function shootChecked(page: Page, state: string, part: Locator, bounds: Lo
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     expect(await bounds.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
     if (width === 375 || width === WIDE) {
-      const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-      const lines = found.violations.map((violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`)
+      const lines = await violationsOf(page)
       expect.soft(lines, `${state} at ${width} px:\n${lines.join('\n')}`).toEqual([])
     }
     await part.scrollIntoViewIfNeeded()
@@ -118,7 +88,7 @@ test('classes', async ({ page }) => {
   await panelOf(page).getByLabel('Label', { exact: true }).nth(1).fill('billing')
   await panelOf(page).getByLabel('It means', { exact: true }).nth(1).fill('Asks about a bill.')
   await expect(panelOf(page).getByText('topic, its only class.', { exact: true })).toBeVisible()
-  await shoot(page, 'classes', panelOf(page), groupOf(page, 'Classes'))
+  await shoot(page, 'classes', panelOf(page), panelGroupOf(page, 'Classes'))
 })
 
 test('model-chosen', async ({ page }) => {
@@ -134,7 +104,7 @@ test('model-thinking-on', async ({ page }) => {
   await opened(page, 'editable')
   await choose(page, 'answer')
   await expect(panelOf(page).getByText('With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.', { exact: true })).toBeVisible()
-  await shoot(page, 'model-thinking-on', panelOf(page), groupOf(page, 'Settings of claude-haiku-4-5'))
+  await shoot(page, 'model-thinking-on', panelOf(page), panelGroupOf(page, 'Settings of claude-haiku-4-5'))
 })
 
 // The three sorts: a temperature the model takes none of, keys of the node, and a key of options no field names.
@@ -195,8 +165,8 @@ test('approval-limit', async ({ page }) => {
 })
 
 test.describe("an agent's structured answer", () => {
-  const answerOf = (page: Page) => groupOf(page, 'Structured answer')
-  const rowOf = (page: Page, name: string) => answerOf(page).getByRole('group', { name, exact: true })
+  const answerOf = (page: Page) => panelGroupOf(page, 'Structured answer')
+  const answerRowOf = (page: Page, name: string) => answerOf(page).getByRole('group', { name, exact: true })
 
   /** The answer alone, or `part`, as `shootChecked` draws it. */
   const shootAnswer = (page: Page, state: string, part: Locator = answerOf(page)): Promise<void> => shootChecked(page, state, part, answerOf(page))
@@ -212,7 +182,7 @@ test.describe("an agent's structured answer", () => {
     const { schema } = JSON.parse(await fileText(page, '../../tests/fixtures/forms/news-answer.json')) as { schema: unknown }
 
     await answered(page, schema)
-    await expect(rowOf(page, 'items')).toBeVisible()
+    await expect(answerRowOf(page, 'items')).toBeVisible()
   }
 
   test('answer-news', async ({ page }) => {
@@ -224,7 +194,7 @@ test.describe("an agent's structured answer", () => {
   // A field on the third level: its type offers no group.
   test('answer-third-level', async ({ page }) => {
     await news(page)
-    const title = rowOf(page, 'en').getByRole('group', { name: 'title', exact: true })
+    const title = answerRowOf(page, 'en').getByRole('group', { name: 'title', exact: true })
     const type = title.getByLabel('Type', { exact: true })
     await expect(type.locator('option')).toHaveText(['Text', 'Number', 'Whole number', 'Yes or no', 'List of texts', 'List of numbers', 'List of whole numbers', 'List of yes or no'])
     await type.focus()
@@ -235,7 +205,7 @@ test.describe("an agent's structured answer", () => {
     await opened(page, 'editable')
     await choose(page, 'answer')
     await answerOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
-    await expect(rowOf(page, 'New field')).toBeVisible()
+    await expect(answerRowOf(page, 'New field')).toBeVisible()
     await shootAnswer(page, 'answer-new-field')
   })
 
@@ -255,11 +225,11 @@ test.describe("an agent's structured answer", () => {
       ['fit', 'abc'],
       ['score', '1.5'],
     ] as const) {
-      await rowOf(page, name).getByRole('button', { name: `Add a value to ${name}`, exact: true }).click()
-      await rowOf(page, name).getByLabel('One of, value 2', { exact: true }).fill(text)
+      await answerRowOf(page, name).getByRole('button', { name: `Add a value to ${name}`, exact: true }).click()
+      await answerRowOf(page, name).getByLabel('One of, value 2', { exact: true }).fill(text)
     }
-    await expect(rowOf(page, 'fit').getByText('This is not a number.', { exact: true })).toBeVisible()
-    await expect(rowOf(page, 'score').getByText('This is not a whole number.', { exact: true })).toBeVisible()
+    await expect(answerRowOf(page, 'fit').getByText('This is not a number.', { exact: true })).toBeVisible()
+    await expect(answerRowOf(page, 'score').getByText('This is not a whole number.', { exact: true })).toBeVisible()
     await shootAnswer(page, 'answer-numbers')
   })
 
@@ -320,8 +290,8 @@ test.describe("a flow's input", () => {
   async function noted(page: Page): Promise<Locator> {
     await trigger(page)
     await panelOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
-    await groupOf(page, 'New field').getByLabel('Name', { exact: true }).fill('note')
-    const note = groupOf(page, 'note')
+    await panelGroupOf(page, 'New field').getByLabel('Name', { exact: true }).fill('note')
+    const note = panelGroupOf(page, 'note')
     await expect(note.getByRole('button', { name: 'Add values note', exact: true })).toBeVisible()
     await expect(note.getByText('One of', { exact: true })).toHaveCount(0)
     return note
@@ -345,7 +315,7 @@ test.describe("a flow's input", () => {
   // The tone field as stored, holding warm and plain.
   test('input-values-held', async ({ page }) => {
     await trigger(page)
-    const tone = groupOf(page, 'tone')
+    const tone = panelGroupOf(page, 'tone')
     await expect(tone.getByText('One of', { exact: true })).toBeVisible()
     await expect(tone.locator('input[value="warm"]')).toHaveCount(1)
     await expect(tone.locator('input[value="plain"]')).toHaveCount(1)
@@ -358,7 +328,7 @@ test.describe('as one who may only read', () => {
 
   test('stored-agent-panel', async ({ page }) => {
     await storedWith(page, 'answer', THINKING)
-    await page.goto('/plexus/flows/editable/versions/1')
+    await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
     await expect(panelOf(page).getByText('With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.', { exact: true })).toBeVisible()
     await shoot(page, 'stored-agent-panel', panelOf(page), panelOf(page).getByRole('heading', { name: 'Settings, as stored', level: 3 }))
@@ -368,9 +338,9 @@ test.describe('as one who may only read', () => {
   test('stored-answer-lines', async ({ page }) => {
     const { schema } = JSON.parse(await fileText(page, '../../tests/fixtures/forms/news-answer.json')) as { schema: unknown }
     await storedWith(page, 'answer', { output: schema })
-    await page.goto('/plexus/flows/editable/versions/1')
+    await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
-    const answer = groupOf(page, 'output')
+    const answer = panelGroupOf(page, 'output')
     await expect(answer).toBeVisible()
     await expect(answer.getByRole('button')).toHaveCount(0)
     await shootChecked(page, 'stored-answer-lines', answer, answer)
@@ -379,16 +349,16 @@ test.describe('as one who may only read', () => {
   // The agent's answer stored as a field of one of two types: rows cannot draw it, so the words say why, then the JSON read only.
   test('stored-answer-unreadable', async ({ page }) => {
     await storedWith(page, 'answer', { output: { type: 'object', properties: { when: { anyOf: [{ type: 'string' }, { type: 'null' }] } } } })
-    await page.goto('/plexus/flows/editable/versions/1')
+    await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
-    const answer = groupOf(page, 'output')
+    const answer = panelGroupOf(page, 'output')
     await expect(answer.getByText('Rows cannot draw this setting as it is stored.')).toBeVisible()
     await shootChecked(page, 'stored-answer-unreadable', answer, answer)
   })
 })
 
 test.describe('Settings', () => {
-  const MODEL = 'shots-model'
+  const SHOTS_MODEL = 'shots-model'
 
   async function settings(page: Page): Promise<void> {
     await page.goto('/plexus/settings')
@@ -415,7 +385,7 @@ test.describe('Settings', () => {
   test('settings-dialog-field', async ({ page }) => {
     await settings(page)
     await page.getByRole('button', { name: 'Add a model', exact: true }).click()
-    await dialogOf(page).getByRole('textbox', { name: 'Model id', exact: true }).fill(MODEL)
+    await dialogOf(page).getByRole('textbox', { name: 'Model id', exact: true }).fill(SHOTS_MODEL)
     await dialogOf(page).getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openai')
     await dialogOf(page).getByLabel('Highest temperature', { exact: true }).fill('1.5')
     await shoot(page, 'settings-dialog-field', dialogOf(page))
@@ -424,7 +394,7 @@ test.describe('Settings', () => {
   test('settings-dialog-sdk', async ({ page }) => {
     await settings(page)
     await page.getByRole('button', { name: 'Add a model', exact: true }).click()
-    await dialogOf(page).getByRole('textbox', { name: 'Model id', exact: true }).fill(MODEL)
+    await dialogOf(page).getByRole('textbox', { name: 'Model id', exact: true }).fill(SHOTS_MODEL)
     await dialogOf(page).getByRole('combobox', { name: 'Provider', exact: true }).selectOption('anthropic')
     await expect(dialogOf(page).getByLabel('Highest temperature', { exact: true })).toHaveCount(0)
     await shoot(page, 'settings-dialog-sdk', dialogOf(page))
@@ -439,11 +409,11 @@ test.describe('Settings', () => {
       const response = await route.fetch()
       const body = (await response.json()) as { models: Record<string, unknown>[] }
       const like = body.models.find((one) => one.model === 'demo-model')!
-      body.models.push({ ...like, model: MODEL, provider: 'openai', added: true, default: false, used_by: 0, temperature: 1.5, temperature_here: 1.5 })
+      body.models.push({ ...like, model: SHOTS_MODEL, provider: 'openai', added: true, default: false, used_by: 0, temperature: 1.5, temperature_here: 1.5 })
       await route.fulfill({ response, json: body })
     })
     await settings(page)
-    await page.getByRole('button', { name: `Edit ${MODEL}`, exact: true }).first().click()
+    await page.getByRole('button', { name: `Edit ${SHOTS_MODEL}`, exact: true }).first().click()
     await dialogOf(page).getByRole('combobox', { name: 'Provider', exact: true }).selectOption('anthropic')
     await expect(dialogOf(page).getByText('The highest temperature set here, 1.5, is taken away when this is saved.', { exact: true })).toBeVisible()
     await shoot(page, 'settings-dialog-taken-away', dialogOf(page))

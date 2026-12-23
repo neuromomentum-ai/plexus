@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { iconClass } from './style'
+import { iconClass, wrapClass } from './style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WaitMark from './components/WaitMark.vue'
@@ -210,7 +210,7 @@ const pillClass =
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="iconClass">
                 <path d="M6.5 3.5 2 8l4.5 4.5M2 8h12" />
               </svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ back.label }}</span>
+              <span :class="wrapClass">{{ back.label }}</span>
             </a>
           </div>
         </div>

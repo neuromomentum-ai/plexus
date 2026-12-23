@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, nextTick } from 'vue'
 import { ApiError } from '../api'
 import type { FlowStart } from '../types'
 import FillFromStart from './FillFromStart.vue'
+import { mountsApps } from '../testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -10,17 +11,11 @@ vi.mock('../api', async (original) => ({ ...(await original<typeof import('../ap
 
 const START: FlowStart = { at: '2026-12-16T09:12:00Z', by: 'manual', version: 5, source: null, event: null, subject: null, input: { order: 1042, tone: 'warm' } }
 
-let app: App | null = null
-
 beforeEach(() => {
   get.mockReset()
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 /** The choice drawn once the read has answered, with each fill it emitted. */
 async function drawn(starts: FlowStart[] | Error, kind: 'firing' | 'run' = 'run'): Promise<{ root: HTMLElement; filled: Record<string, unknown>[] }> {
@@ -31,10 +26,7 @@ async function drawn(starts: FlowStart[] | Error, kind: 'firing' | 'run' = 'run'
   }
 
   const filled: Record<string, unknown>[] = []
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({ render: () => h(FillFromStart, { id: 'fill', slug: 'order-note', kind, onFill: (input: Record<string, unknown>) => filled.push(input) }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(FillFromStart, { id: 'fill', slug: 'order-note', kind, onFill: (input: Record<string, unknown>) => filled.push(input) }) })
   await vi.waitFor(() => expect(get).toHaveBeenCalled())
   await nextTick()
   await nextTick()
@@ -93,11 +85,11 @@ describe('FillFromStart', () => {
   // Fails without: nothing drawn where the read answers no start or is refused.
   it('draws nothing for an empty answer, nor for a refused read', async () => {
     expect((await drawn([], 'firing')).root.textContent).toBe('')
-    app?.unmount()
+    unmount()
     document.body.innerHTML = ''
 
     expect((await drawn([])).root.textContent).toBe('')
-    app?.unmount()
+    unmount()
     document.body.innerHTML = ''
 
     const refused = await drawn(new ApiError(403))
@@ -109,7 +101,7 @@ describe('FillFromStart', () => {
   // Fails without: a read that failed otherwise than by a refusal said as a failure, not drawn as nothing kept.
   it('says that the runs or the firings could not be read where the read fails', async () => {
     expect((await drawn(new ApiError(500))).root.textContent).toBe('The earlier runs could not be read. Fill the fields by hand, or reload the page.')
-    app?.unmount()
+    unmount()
     document.body.innerHTML = ''
 
     const firing = await drawn(new TypeError('Failed to fetch'), 'firing')

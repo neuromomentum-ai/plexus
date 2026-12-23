@@ -5,6 +5,7 @@ import type { FormState, ItemsState } from '../runInputForm'
 import { fieldsFrom } from '../components/fields/inputFields'
 import { newCheck } from './checks'
 import { caseBody, filledTurn, firstGroup, judgeForm, judgeWaits, newCase, newExample, newGroup, newRule, newTurn, setBody, setFaults, toCase, toForm, toSetForm, toSetPayload, tryBody, turnEdited, turnFaults, turnUnshown, withoutStored, writeJudge } from './form'
+import { caseOf } from './testing'
 
 /** A case holding every kind of key the form does not show. */
 const everything = (): CaseData => ({
@@ -151,8 +152,6 @@ const BY_HAND = fieldsFrom([
   { name: 'order', type: 'integer', required: true },
   { name: 'tone', type: 'string', one_of: ['warm', 'plain'] },
 ])!
-
-const caseOf = (turns: unknown[]): CaseData => ({ id: 'a', group: 'g', turns, checks: [], good: [], bad: [] })
 
 describe('a turn drawn by the fields the newest version names', () => {
   // Fails without: a turn written by inputFrom() of its fields' state.

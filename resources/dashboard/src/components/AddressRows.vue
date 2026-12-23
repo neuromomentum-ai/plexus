@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { lineIconClass } from '../style'
 import { ref, watch } from 'vue'
 import { addressesOf, addressText } from '../settings/page'
-import { borderOf, controlClass, errorClass, rowButtonClass } from './fields/style'
-import { keyMaker, removedAt } from '../plain'
-import { focusAfter } from '../navigation'
+import { borderOf, controlClass, rowButtonClass } from './fields/style'
+import { keyMaker } from '../plain'
+import { focusAfter, removeRow } from '../navigation'
 import { reportInvalid } from './fields/faults'
+import ErrorLine from './ErrorLine.vue'
+import { wrapClass } from '../style'
 
 /** A list of e-mail addresses, a row an address, stored as one text. An empty row is not sent and, like a row with no "@", is said; once edited, it holds the save. */
 const props = defineProps<{ id: string; label: string; value: string; readOnly: boolean }>()
@@ -50,8 +51,7 @@ function add(): void {
 }
 
 function remove(index: number): void {
-  edit(removedAt(rows.value, index))
-  focusAfter(`${props.id}-add`)
+  removeRow(rows.value, index, edit, `${props.id}-add`)
 }
 
 reportInvalid(
@@ -62,7 +62,7 @@ reportInvalid(
 
 <template>
   <ul v-if="readOnly" :id="id" :aria-label="label" role="list" class="m-0 flex min-w-0 list-none flex-col gap-1 p-0">
-    <li v-for="row in rows" :key="row.key" class="min-w-0 text-[13px] [overflow-wrap:anywhere]">{{ row.text }}</li>
+    <li v-for="row in rows" :key="row.key" class="text-[13px]" :class="wrapClass">{{ row.text }}</li>
   </ul>
   <div v-else :id="id" role="group" :aria-label="label" class="flex min-w-0 flex-col gap-2">
     <div v-for="(row, index) in rows" :key="row.key" class="flex min-w-0 flex-col gap-1">
@@ -83,10 +83,7 @@ reportInvalid(
         />
         <button type="button" :aria-label="`Remove ${row.text === '' ? 'this address' : row.text}`" :class="rowButtonClass" @click="remove(index)">Remove</button>
       </div>
-      <p v-if="faultOf(row) !== null" :id="`${boxId(row)}-error`" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ faultOf(row) }}</span>
-      </p>
+      <ErrorLine v-if="faultOf(row) !== null" :id="`${boxId(row)}-error`">{{ faultOf(row) }}</ErrorLine>
     </div>
     <div>
       <button :id="`${id}-add`" type="button" :class="rowButtonClass" @click="add">Add an address</button>

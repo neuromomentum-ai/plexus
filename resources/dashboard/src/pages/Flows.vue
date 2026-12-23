@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { lineIconClass, secondaryButton36Class } from '../style'
+import { lineIconClass, secondaryButton36Class, subheadClass, wrapClass } from '../style'
+import { canvasPlace } from '../navigation'
 import { computed, ref } from 'vue'
 import PageState from '../components/PageState.vue'
 import ImportFlow from '../components/ImportFlow.vue'
@@ -15,6 +16,7 @@ import { RUN_STATUS } from '../runs/names'
 import { WAIT } from '../runs/waits'
 import { activeBehind } from '../versions/documents'
 import type { FlowsAnswer, ListedFlow } from '../types'
+import TriangleMark from '../components/TriangleMark.vue'
 
 const { data, state, reload } = useResource<FlowsAnswer>(() => 'flows')
 
@@ -41,7 +43,6 @@ const unwellRuns = (slug: string) => ({
 const waitingRuns = (slug: string) => ({ path: '/runs', query: { flow: slug, status: RUN_STATUS.waiting } })
 
 const versionsPath = (flow: ListedFlow) => `/flows/${encodeURIComponent(flow.slug)}/versions`
-const canvasOf = (slug: string, number: number) => ({ name: 'canvas', params: { slug, number: String(number) } })
 
 const runsLine = (flow: ListedFlow) =>
   flow.runs.failed === 0
@@ -108,7 +109,7 @@ const bands: Record<Verdict['tone'], string> = {
               <h2 class="m-0 text-xl font-bold leading-7">
                 <!-- A flow's name opens its canvas, as "Open the canvas" does; a flow with no version has only its versions' page. -->
                 <RouterLink
-                  :to="flow.latest_version ? canvasOf(flow.slug, flow.latest_version.number) : versionsPath(flow)"
+                  :to="flow.latest_version ? canvasPlace(flow.slug, flow.latest_version.number) : versionsPath(flow)"
                   class="text-ink no-underline"
                 >
                   {{ flow.name }}
@@ -121,7 +122,7 @@ const bands: Record<Verdict['tone'], string> = {
           <div class="flex flex-wrap gap-2">
             <RouterLink
               v-if="flow.latest_version"
-              :to="canvasOf(flow.slug, flow.latest_version.number)"
+              :to="canvasPlace(flow.slug, flow.latest_version.number)"
               class="primary-action h-[34px] px-3"
             >
               Open the canvas
@@ -144,7 +145,7 @@ const bands: Record<Verdict['tone'], string> = {
         <!-- It takes the height a taller card beside it gives, so the evaluation's band sits at the foot of every card. -->
         <div class="grid flex-1 grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] border-t border-line">
           <section class="flex flex-col gap-1.5 border-r border-line px-6 py-4">
-            <h3 class="m-0 text-[13px] font-semibold leading-[18px] text-muted">Active version</h3>
+            <h3 :class="subheadClass">Active version</h3>
             <template v-if="flow.active_version">
               <div class="flex items-center gap-2 text-base font-semibold leading-6">
                 <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" class="fill-pass" /></svg>
@@ -153,13 +154,13 @@ const bands: Record<Verdict['tone'], string> = {
               </div>
               <!-- Said here when the band below speaks of another version: never twice on one card. -->
               <template v-if="warning">
-                <p class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ warning.sentence }}</p>
+                <p class="m-0 text-warn-ink" :class="wrapClass">{{ warning.sentence }}</p>
                 <RouterLink :to="`/evaluations/${warning.link}`" class="self-start font-medium text-ink underline">Read the evaluation</RouterLink>
               </template>
               <!-- The documents it answers with, when their source or the library gives others now: said of the active version, whichever is latest. -->
               <template v-if="behind">
-                <p class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ behind.sentence }}</p>
-                <RouterLink :to="canvasOf(flow.slug, behind.number)" class="self-start font-medium text-ink underline">Open version {{ behind.number }}</RouterLink>
+                <p class="m-0 text-warn-ink" :class="wrapClass">{{ behind.sentence }}</p>
+                <RouterLink :to="canvasPlace(flow.slug, behind.number)" class="self-start font-medium text-ink underline">Open version {{ behind.number }}</RouterLink>
               </template>
             </template>
             <template v-else>
@@ -172,7 +173,7 @@ const bands: Record<Verdict['tone'], string> = {
           </section>
 
           <section class="flex flex-col gap-1.5 border-r border-line px-6 py-4">
-            <h3 class="m-0 text-[13px] font-semibold leading-[18px] text-muted">Latest version</h3>
+            <h3 :class="subheadClass">Latest version</h3>
             <div v-if="!flow.latest_version" class="text-base font-semibold leading-6">None yet</div>
             <template v-else>
               <div class="flex items-center gap-2 text-base font-semibold leading-6">
@@ -189,15 +190,13 @@ const bands: Record<Verdict['tone'], string> = {
           </section>
 
           <section class="flex flex-col gap-1.5 px-6 py-4">
-            <h3 class="m-0 text-[13px] font-semibold leading-[18px] text-muted">Runs</h3>
+            <h3 :class="subheadClass">Runs</h3>
             <div class="text-base font-semibold leading-6">
               {{ flow.runs.total === 0 ? 'No runs yet.' : runsLine(flow) }}<template v-if="flow.runs.waiting">, <RouterLink :to="waitingRuns(flow.slug)" class="whitespace-nowrap text-ink underline">{{ WAIT.flowWaiting(flow.runs.waiting) }}</RouterLink></template>
             </div>
             <template v-if="flow.unattended_unwell > 0">
-              <p class="m-0 flex min-w-0 items-start gap-2 text-warn-ink [overflow-wrap:anywhere]">
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
-                  <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-                </svg>
+              <p class="m-0 flex items-start gap-2 text-warn-ink" :class="wrapClass">
+                <TriangleMark :size="16" :drawing="16" :class="lineIconClass" />
                 <span class="min-w-0">{{ unattendedWords(flow.unattended_unwell, since) }}</span>
               </p>
               <!-- 44 px tall below sm; above, a plain text link, as "Read the evaluation" is. -->

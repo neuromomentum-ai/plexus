@@ -6,7 +6,7 @@ import { againstHeading, againstNotes, comparable, countedOverruled, legendOf, o
 import { EVALUATION_STATUS } from '../evaluations/names'
 import { useResource } from '../resource'
 import type { EvaluationComparison, EvaluationDetail } from '../types'
-import { subheadClass } from '../style'
+import { subheadClass, headingClass } from '../style'
 
 /**
  * The evaluation set beside the one before it, or one the reader chooses. Nothing changes on choosing: "Compare" keeps
@@ -146,7 +146,7 @@ const tones = { heading: 'm-0 font-semibold break-words', muted: 'm-0 text-muted
     :style="held > 0 ? { minHeight: `${held}px` } : undefined"
     class="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5"
   >
-    <h2 :id="`${ids}-heading`" class="m-0 text-base font-semibold leading-6">Against another evaluation</h2>
+    <h2 :id="`${ids}-heading`" :class="headingClass">Against another evaluation</h2>
 
     <p v-if="evaluation.status === EVALUATION_STATUS.running" class="m-0 text-muted">The comparison is made when the evaluation ends.</p>
     <p v-else-if="!ended" class="m-0 text-muted">An evaluation that has not ended as passed or failed cannot be compared.</p>

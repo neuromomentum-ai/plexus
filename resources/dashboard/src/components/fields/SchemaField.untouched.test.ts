@@ -1,18 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
-import registryFile from '../../../../../tests/fixtures/forms/registry.json?raw'
+import { describe, expect, it, vi } from 'vitest'
+import { h, reactive } from 'vue'
 import type { Graph } from '../../graph/edit'
 import { fieldsOf } from '../../registry'
-import type { GraphNode, Registry } from '../../types'
 import NodeForm from '../NodeForm.vue'
+import { settleTimers, mountsApps, NoLinkStub } from '../../testing'
+import { REGISTRY, graphNode } from '../testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
 vi.mock('../../api', async (original) => ({ ...(await original<typeof import('../../api')>()), get }))
 
 type Config = Record<string, unknown>
-
-const REGISTRY = JSON.parse(registryFile) as Registry
 
 interface FlowFile {
   version: { graph: { nodes: { id: string; type: string; config?: { output?: unknown } }[] } }
@@ -40,34 +38,7 @@ const WRITTEN: { name: string; answer: unknown; rows: boolean }[] = [
   { name: 'a group four levels deep', answer: group({ a: group({ b: group({ c: group({ d: { type: 'string' } }) }) }) }), rows: false },
 ]
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
-
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 4; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await nextTick()
-  }
-}
-
-function graphNode(id: string, type: string, config: Config, edges: Graph['edges']): GraphNode {
-  const known = REGISTRY.nodes.find((one) => one.type === type)
-
-  return {
-    id,
-    type,
-    known: known !== undefined,
-    trigger: known?.trigger ?? null,
-    calls_model: known?.calls_model ?? null,
-    ports: [...new Set(edges.filter((edge) => edge.from === id).map((edge) => edge.port))],
-    config,
-  }
-}
+const { mount } = mountsApps()
 
 /** The agent's form as the canvas mounts it: each change replaces the node's config, which is what a save would carry. */
 async function mounted(config: Config): Promise<{ root: HTMLElement; config: () => Config; changes: Config[]; emitted: string[] }> {
@@ -78,10 +49,8 @@ async function mounted(config: Config): Promise<{ root: HTMLElement; config: () 
   const held = reactive({ node: start })
   const changes: Config[] = []
   const emitted: string[] = []
-  const root = document.createElement('div')
-  document.body.append(root)
 
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(NodeForm, {
         node: held.node,
@@ -106,10 +75,8 @@ async function mounted(config: Config): Promise<{ root: HTMLElement; config: () 
         onSeal: () => emitted.push('seal'),
         onModelAdded: () => emitted.push('modelAdded'),
       }),
-  })
-  app.component('RouterLink', { render: () => null })
-  app.mount(root)
-  await settle()
+  }, { before: (app) => app.component('RouterLink', NoLinkStub) })
+  await settleTimers()
 
   return { root, config: () => held.node.config, changes, emitted }
 }

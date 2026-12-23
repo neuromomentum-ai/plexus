@@ -1,5 +1,6 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page, type Request, type Route } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { VIEWER } from './demo'
+import { changed, field, fileText, groupOf, regionOf, type Row, recordsDialogs, said, saveCase, scan, sideways } from './page'
 
 // A flow's cases: the box "Its cases" on the flow's page, the cases' page (at a
 // phone's width too), a case read, edited and tried, the set's runs, groups and judge, a save refused and the
@@ -11,7 +12,6 @@ import { expect, test, type Page, type Request, type Route } from '@playwright/t
 // one add and delete the demo stores are this file's last test, so that no test before it reads what they changed. The
 // tests of a file run in order, in one worker.
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
 const PAGE = '/plexus/flows/cased/versions'
 const CASES = '/plexus/flows/cased/cases'
 const NEW = `${CASES}/new`
@@ -38,7 +38,6 @@ const LEAVE_CASE = 'Leave without saving? Your changes to the case are not store
 const LEAVE_SET = 'Leave without saving? Your changes to the runs, groups and judge are not stored.'
 const OLD_CHECK = 'answering-2: check 2 uses old_check, which is not registered'
 
-type Row = Record<string, unknown>
 interface Answer {
   set: { runs: number; groups: Record<string, Row>; judge: Row | null; cases: Row[] } | null
   stamp: string | null
@@ -46,28 +45,6 @@ interface Answer {
   changes: Row[]
   can_change: boolean
   active: { version: number; on_this_set: boolean | null } | null
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
 }
 
 /** The cases' answer changed as `change` says. */
@@ -110,31 +87,26 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const box = (page: Page) => page.getByRole('region', { name: 'Its cases', exact: true })
+const casesBox = (page: Page) => regionOf(page, 'Its cases')
 const openOf = (page: Page) => page.getByRole('link', { name: 'Open the cases', exact: true })
 const rowsOf = (page: Page) => page.getByRole('table', { name: /^\d+ cases?$/ }).getByRole('row').filter({ has: page.getByRole('cell') })
-const fieldOf = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
-const groupOf = (page: Page, name: string) => page.getByRole('group', { name, exact: true })
-const saveOf = (page: Page) => page.getByRole('button', { name: 'Save the case', exact: true })
 /** The rows of a check's phrases: the group, and the box of a row by its number from 1. */
 const phrasesOf = (page: Page) => groupOf(page, 'Check 1').getByRole('group', { name: 'Phrases', exact: true })
 const phraseOf = (page: Page, number: number) => phrasesOf(page).getByRole('textbox', { name: `Phrases, value ${number}`, exact: true })
 const VERSION_LINE = /^The nodes and ports are those of version \d+, the newest version of the flow\.$/
 const tryOf = (page: Page) => page.getByRole('button', { name: 'Try the checks', exact: true })
-const deleteOf = (page: Page) => page.getByRole('button', { name: 'Delete the case', exact: true })
+const deleteCaseOf = (page: Page) => page.getByRole('button', { name: 'Delete the case', exact: true })
 const refusedOf = (page: Page, heading = 'The case was not saved') => page.getByRole('alert').filter({ has: page.getByRole('heading', { name: heading }) })
-const saidOf = (page: Page, words: string) => page.getByRole('status').filter({ hasText: words })
-
 async function opened(page: Page, id = 'answering-2'): Promise<void> {
   await page.goto(caseAt(id))
   await expect(page.getByRole('heading', { name: `The case ${id}`, level: 1 })).toBeVisible()
-  await expect(fieldOf(page, 'Its id')).toHaveValue(id)
+  await expect(field(page, 'Its id')).toHaveValue(id)
 }
 
 test.describe("the box on the flow's page", () => {
   test('counts the cases for one who may change them, with the filled button that opens them, after its fences', async ({ page }) => {
     await page.goto(PAGE)
-    const cases = box(page)
+    const cases = casesBox(page)
     await expect(cases).toBeVisible()
 
     await expect(cases.getByText('4 cases in 2 groups, each played 5 times.', { exact: true })).toBeVisible()
@@ -151,8 +123,8 @@ test.describe("the box on the flow's page", () => {
     await page.setExtraHTTPHeaders(VIEWER)
     await page.goto(PAGE)
 
-    await expect(box(page).getByText('4 cases in 2 groups, each played 5 times.', { exact: true })).toBeVisible()
-    await expect(box(page).getByText(NO_READ, { exact: true })).toBeVisible()
+    await expect(casesBox(page).getByText('4 cases in 2 groups, each played 5 times.', { exact: true })).toBeVisible()
+    await expect(casesBox(page).getByText(NO_READ, { exact: true })).toBeVisible()
     await expect(openOf(page)).toHaveCount(0)
     await scan(page)
   })
@@ -164,7 +136,7 @@ test.describe("the box on the flow's page", () => {
     await page.goto(PAGE)
 
     await expect(openOf(page)).toBeVisible()
-    await expect(box(page).getByText(NO_READ)).toHaveCount(0)
+    await expect(casesBox(page).getByText(NO_READ)).toHaveCount(0)
   })
 
   test('a flow with no cases says it cannot be evaluated, with Add a case for one who may change them', async ({ page }) => {
@@ -173,8 +145,8 @@ test.describe("the box on the flow's page", () => {
     })
     await page.goto(PAGE)
 
-    await expect(box(page).getByText(NO_CASES, { exact: true })).toBeVisible()
-    await expect(box(page).getByRole('link', { name: 'Add a case', exact: true })).toHaveAttribute('href', SET)
+    await expect(casesBox(page).getByText(NO_CASES, { exact: true })).toBeVisible()
+    await expect(casesBox(page).getByRole('link', { name: 'Add a case', exact: true })).toHaveAttribute('href', SET)
     await expect(openOf(page)).toHaveCount(0)
     await scan(page)
   })
@@ -185,7 +157,7 @@ test.describe("the box on the flow's page", () => {
     })
     await page.goto(PAGE)
 
-    await expect(box(page).getByText(THREW, { exact: true })).toBeVisible()
+    await expect(casesBox(page).getByText(THREW, { exact: true })).toBeVisible()
   })
 
   test('a set that no longer reads here, with no check that threw, is said in the box', async ({ page }) => {
@@ -194,7 +166,7 @@ test.describe("the box on the flow's page", () => {
     })
     await page.goto(PAGE)
 
-    await expect(box(page).getByText('Its cases no longer read here.', { exact: true })).toBeVisible()
+    await expect(casesBox(page).getByText('Its cases no longer read here.', { exact: true })).toBeVisible()
   })
 })
 
@@ -285,9 +257,9 @@ test.describe('the cases page', () => {
     await expect(page.getByText('Can it read my documents?', { exact: true })).toBeVisible()
     await expect(page.getByText('It reads the documents of its knowledge base.', { exact: true })).toBeVisible()
     await expect(page.getByRole('textbox')).toHaveCount(0)
-    await expect(saveOf(page)).toHaveCount(0)
+    await expect(saveCase(page)).toHaveCount(0)
     await expect(tryOf(page)).toHaveCount(0)
-    await expect(deleteOf(page)).toHaveCount(0)
+    await expect(deleteCaseOf(page)).toHaveCount(0)
     await scan(page)
   })
 
@@ -330,7 +302,7 @@ test.describe('the cases page', () => {
     await page.getByRole('link', { name: 'answering-2', exact: true }).click()
     await expect(page.getByText(UNREADABLE, { exact: true })).toBeVisible()
     await expect(page.getByText('Can it read my documents?', { exact: true })).toBeVisible()
-    await expect(saveOf(page)).toHaveCount(0)
+    await expect(saveCase(page)).toHaveCount(0)
   })
 
   test('a case named new is listed without a link: its address is the form of a new case', async ({ page }) => {
@@ -355,9 +327,9 @@ test.describe("a case's page", () => {
     await expect(page).toHaveTitle('The case answering-2 · Plexus')
     await expect(page.getByRole('link', { name: 'Its cases', exact: true })).toHaveAttribute('href', CASES)
 
-    await expect(fieldOf(page, 'Its id')).toHaveValue('answering-2')
+    await expect(field(page, 'Its id')).toHaveValue('answering-2')
     await expect(page.getByRole('combobox', { name: 'Its group', exact: true })).toHaveValue('answering')
-    await expect(fieldOf(page, 'Turn 1')).toHaveValue('Can it read my documents?')
+    await expect(field(page, 'Turn 1')).toHaveValue('Can it read my documents?')
 
     const first = groupOf(page, 'Check 1')
     await expect(first.getByRole('combobox', { name: 'Check', exact: true })).toHaveValue('contains_any')
@@ -378,8 +350,8 @@ test.describe("a case's page", () => {
     await expect(groupOf(page, 'Bad example 1').getByRole('textbox', { name: 'Its text', exact: true })).toHaveValue('I cannot help with that.')
 
     await expect(tryOf(page)).toBeVisible()
-    await expect(saveOf(page)).toHaveClass(/\bbg-accent\b/)
-    await expect(deleteOf(page)).toBeVisible()
+    await expect(saveCase(page)).toHaveClass(/\bbg-accent\b/)
+    await expect(deleteCaseOf(page)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Cancel', exact: true })).toHaveAttribute('href', CASES)
     await scan(page)
   })
@@ -418,7 +390,7 @@ test.describe("a case's page", () => {
     await first.getByRole('combobox', { name: 'Port of step 1', exact: true }).selectOption('out')
     await expect(first.getByRole('textbox', { name: 'Value 1', exact: true })).toHaveValue('draft')
     await first.getByRole('textbox', { name: 'Value 1', exact: true }).fill('send')
-    await saveOf(page).click()
+    await saveCase(page).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
     const body = sent[0]!.postDataJSON() as { case: { good: Row[] } }
@@ -449,7 +421,7 @@ test.describe("a case's page", () => {
 
     await expect(first.getByRole('combobox', { name: 'Port of step 1', exact: true })).toHaveAttribute('aria-invalid', 'true')
     await expect(first.getByText('Choose the port start was left by, or remove the step.', { exact: true })).toBeVisible()
-    await saveOf(page).click({ force: true })
+    await saveCase(page).click({ force: true })
     expect(sent).toHaveLength(0)
   })
 
@@ -467,7 +439,7 @@ test.describe("a case's page", () => {
     await check.getByRole('combobox', { name: 'Node', exact: true }).selectOption('start')
     await expect(check.getByRole('combobox', { name: 'Port', exact: true })).toHaveValue('')
     await check.getByRole('combobox', { name: 'Port', exact: true }).selectOption('out')
-    await saveOf(page).click()
+    await saveCase(page).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
     const body = sent[0]!.postDataJSON() as { case: { checks: Row[] } }
@@ -493,7 +465,7 @@ test.describe("a case's page", () => {
     await second.getByRole('textbox', { name: 'Its text', exact: true }).fill('It reads up to 50 documents.')
     await tryOf(page).click()
 
-    await expect(saidOf(page, 'Tried just now: 2 of 3 examples do what they should.')).toBeVisible()
+    await expect(said(page, 'Tried just now: 2 of 3 examples do what they should.')).toBeVisible()
     await expect(groupOf(page, 'Good example 1 Passes its checks')).toBeVisible()
     await expect(page.getByRole('group', { name: 'Good example 2 Fails its checks', exact: true })).toBeVisible()
     await expect(second.getByRole('textbox', { name: 'Its text', exact: true })).toHaveAccessibleDescription('no_new_numbers: the text holds numbers no turn does: 50')
@@ -506,13 +478,13 @@ test.describe("a case's page", () => {
   test("a try's marks and line go once an example or a check is edited, since they no longer say what it holds", async ({ page }) => {
     await opened(page)
     await tryOf(page).click()
-    await expect(saidOf(page, 'Tried just now: all 3 examples do what they should.')).toBeVisible()
+    await expect(said(page, 'Tried just now: all 3 examples do what they should.')).toBeVisible()
     await expect(groupOf(page, 'Good example 1 Passes its checks')).toBeVisible()
 
     await groupOf(page, 'Good example 1 Passes its checks').getByRole('textbox', { name: 'Its text', exact: true }).fill('It reads up to 50 documents.')
     await expect(groupOf(page, 'Good example 1')).toBeVisible()
     await expect(page.getByRole('group', { name: /Passes its checks|Fails its checks/ })).toHaveCount(0)
-    await expect(saidOf(page, 'Tried just now')).toHaveCount(0)
+    await expect(said(page, 'Tried just now')).toHaveCount(0)
 
     await tryOf(page).click()
     await expect(page.getByRole('group', { name: 'Good example 1 Fails its checks', exact: true })).toBeVisible()
@@ -534,11 +506,11 @@ test.describe("a case's page", () => {
     const read = await stored(page)
     await opened(page)
     const sent = answered(page, ONE, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
-    await fieldOf(page, 'Turn 1').fill('Does it read my documents?')
-    await saveOf(page).click()
+    await field(page, 'Turn 1').fill('Does it read my documents?')
+    await saveCase(page).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
-    await expect(saidOf(page, 'The case answering-2 is saved.')).toBeVisible()
+    await expect(said(page, 'The case answering-2 is saved.')).toBeVisible()
     expect(sent).toHaveLength(1)
     expect(sent[0]!.url()).toMatch(/\/cases\/answering-2$/)
     const body = sent[0]!.postDataJSON() as { case: Row; stamp: string }
@@ -554,23 +526,23 @@ test.describe("a case's page", () => {
     await page.getByRole('link', { name: 'Add a case', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${NEW}$`))
     await expect(page.getByRole('heading', { name: 'A new case', level: 1 })).toBeVisible()
-    await expect(fieldOf(page, 'Its id')).toHaveValue('')
-    await expect(deleteOf(page)).toHaveCount(0)
+    await expect(field(page, 'Its id')).toHaveValue('')
+    await expect(deleteCaseOf(page)).toHaveCount(0)
 
     const sent = answered(page, READ, 'POST', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
-    await fieldOf(page, 'Its id').fill('e2e-made')
+    await field(page, 'Its id').fill('e2e-made')
     await page.getByRole('combobox', { name: 'Its group', exact: true }).selectOption('answering')
-    await fieldOf(page, 'Turn 1').fill('Who are you?')
+    await field(page, 'Turn 1').fill('Who are you?')
     await page.getByRole('button', { name: 'Add a check', exact: true }).click()
     await groupOf(page, 'Check 1').getByRole('combobox', { name: 'Check', exact: true }).selectOption('contains_any')
     await phrasesOf(page).getByRole('button', { name: 'Add a phrase', exact: true }).click()
     await phraseOf(page, 1).fill('assistant')
     await groupOf(page, 'Good example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('I am the assistant.')
     await groupOf(page, 'Bad example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('Nobody.')
-    await saveOf(page).click()
+    await saveCase(page).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
-    await expect(saidOf(page, 'The case e2e-made is saved.')).toBeVisible()
+    await expect(said(page, 'The case e2e-made is saved.')).toBeVisible()
     expect(sent[0]!.postDataJSON()).toEqual({
       case: { id: 'e2e-made', group: 'answering', turns: ['Who are you?'], checks: [{ use: 'contains_any', phrases: ['assistant'] }], good: ['I am the assistant.'], bad: ['Nobody.'] },
       stamp: (await stored(page)).stamp,
@@ -580,11 +552,11 @@ test.describe("a case's page", () => {
   test('the form refuses the id new, and sends nothing', async ({ page }) => {
     await page.goto(NEW)
     const sent = answered(page, READ, 'POST', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
-    await fieldOf(page, 'Its id').fill('new')
-    await saveOf(page).click()
+    await field(page, 'Its id').fill('new')
+    await saveCase(page).click()
 
     await expect(refusedOf(page).getByRole('listitem')).toHaveText(['Its id: "new" is the address of this form: choose another id.'])
-    await expect(fieldOf(page, 'Its id')).toHaveAttribute('aria-invalid', 'true')
+    await expect(field(page, 'Its id')).toHaveAttribute('aria-invalid', 'true')
     expect(sent).toHaveLength(0)
   })
 
@@ -600,8 +572,8 @@ test.describe("a case's page", () => {
   test('a turn of a flow that names no field is its text box, with no button that gives it as JSON', async ({ page }) => {
     await opened(page)
 
-    await expect(fieldOf(page, 'Turn 1')).toHaveValue('Can it read my documents?')
-    await expect(fieldOf(page, 'Turn 1')).toHaveAccessibleDescription(/The run is given this as its text\./)
+    await expect(field(page, 'Turn 1')).toHaveValue('Can it read my documents?')
+    await expect(field(page, 'Turn 1')).toHaveAccessibleDescription(/The run is given this as its text\./)
     await expect(page.getByRole('button', { name: 'Give the turn a JSON object instead', exact: true })).toHaveCount(0)
   })
 
@@ -609,40 +581,30 @@ test.describe("a case's page", () => {
     const read = await stored(page)
     await opened(page)
     const sent = answered(page, ONE, 'DELETE', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
-    const asked: string[] = []
-    let answer: 'accept' | 'dismiss' = 'dismiss'
-    page.on('dialog', (question) => {
-      asked.push(question.message())
-      void (answer === 'accept' ? question.accept() : question.dismiss())
-    })
+    const { asked, answerWith } = recordsDialogs(page)
 
-    await deleteOf(page).click()
+    await deleteCaseOf(page).click()
     await expect.poll(() => asked).toEqual(["Delete the case answering-2? The evaluations made before it no longer count for the flow's versions."])
     expect(sent).toHaveLength(0)
 
-    answer = 'accept'
-    await deleteOf(page).click()
+    answerWith('accept')
+    await deleteCaseOf(page).click()
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
-    await expect(saidOf(page, 'The case answering-2 is deleted.')).toBeVisible()
+    await expect(said(page, 'The case answering-2 is deleted.')).toBeVisible()
     expect(sent[0]!.url()).toMatch(/\/cases\/answering-2$/)
     expect(sent[0]!.postDataJSON()).toEqual({ stamp: read.stamp })
   })
 
   test('leaving with changes unsaved asks first, and dismissed keeps the form as typed', async ({ page }) => {
     await opened(page)
-    const asked: string[] = []
-    let answer: 'accept' | 'dismiss' = 'dismiss'
-    page.on('dialog', (question) => {
-      asked.push(question.message())
-      void (answer === 'accept' ? question.accept() : question.dismiss())
-    })
+    const { asked, answerWith } = recordsDialogs(page)
 
-    await fieldOf(page, 'Turn 1').fill('Changed.')
+    await field(page, 'Turn 1').fill('Changed.')
     await page.getByRole('link', { name: 'Cancel', exact: true }).click()
     await expect.poll(() => asked).toEqual([LEAVE_CASE])
-    await expect(fieldOf(page, 'Turn 1')).toHaveValue('Changed.')
+    await expect(field(page, 'Turn 1')).toHaveValue('Changed.')
 
-    answer = 'accept'
+    answerWith('accept')
     await page.getByRole('link', { name: 'Cancel', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
   })
@@ -652,22 +614,22 @@ test.describe('a save refused, as G4 draws it', () => {
   test('a fault the rules find says the summary above the form, and the sentence under its field, which its link reaches', async ({ page }) => {
     await opened(page)
     // Another case's id: the demo refuses it and writes nothing.
-    await fieldOf(page, 'Its id').fill('answering-1')
-    await saveOf(page).click()
+    await field(page, 'Its id').fill('answering-1')
+    await saveCase(page).click()
 
     const refused = refusedOf(page)
     await expect(refused).toBeFocused()
     await expect(refused.getByText('Nothing was changed. Set these right and save again:', { exact: true })).toBeVisible()
     await expect(refused.getByRole('listitem')).toHaveCount(1)
     await expect(refused.getByRole('listitem')).toHaveText(/^Its id: /)
-    await expect(fieldOf(page, 'Its id')).toHaveAttribute('aria-invalid', 'true')
+    await expect(field(page, 'Its id')).toHaveAttribute('aria-invalid', 'true')
     const top = (await refused.boundingBox())!
     const first = (await page.getByRole('region', { name: 'The case', exact: true }).boundingBox())!
     expect(top.y + top.height).toBeLessThanOrEqual(first.y)
     await scan(page)
 
     await refused.getByRole('link', { name: 'Its id' }).click()
-    await expect(fieldOf(page, 'Its id')).toBeFocused()
+    await expect(field(page, 'Its id')).toBeFocused()
     expect((await stored(page)).set!.cases.map((one) => one.id)).toEqual(['declining-1', 'declining-2', 'answering-1', 'answering-2'])
   })
 
@@ -684,7 +646,7 @@ test.describe('a save refused, as G4 draws it', () => {
         },
       },
     })
-    await saveOf(page).click()
+    await saveCase(page).click()
 
     const refused = refusedOf(page)
     await expect(refused.getByRole('listitem')).toHaveText([
@@ -701,34 +663,34 @@ test.describe('a save refused, as G4 draws it', () => {
   test('a stale save says so with Read them again, which reads the cases anew and keeps nothing typed', async ({ page }) => {
     await opened(page)
     answered(page, ONE, 'PUT', { status: 409, body: { message: STALE } })
-    await fieldOf(page, 'Turn 1').fill('Changed.')
-    await saveOf(page).click()
+    await field(page, 'Turn 1').fill('Changed.')
+    await saveCase(page).click()
 
     const refused = refusedOf(page)
     await expect(refused.getByText(STALE, { exact: true })).toBeVisible()
     await scan(page)
     await refused.getByRole('button', { name: 'Read them again', exact: true }).click()
-    await expect(fieldOf(page, 'Turn 1')).toHaveValue('Can it read my documents?')
+    await expect(field(page, 'Turn 1')).toHaveValue('Can it read my documents?')
     await expect(refusedOf(page)).toHaveCount(0)
   })
 
   test('a read again that fails says so, and keeps the form', async ({ page }) => {
     await opened(page)
     answered(page, ONE, 'PUT', { status: 409, body: { message: STALE } })
-    await fieldOf(page, 'Turn 1').fill('Changed.')
-    await saveOf(page).click()
+    await field(page, 'Turn 1').fill('Changed.')
+    await saveCase(page).click()
     await expect(refusedOf(page).getByText(STALE, { exact: true })).toBeVisible()
 
     await page.route(READ, (route) => route.fulfill({ status: 500, json: { message: 'Server Error' } }))
     await refusedOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
     await expect(refusedOf(page).getByText('The cases could not be read again: try once more, or reload the page.', { exact: true })).toBeVisible()
-    await expect(fieldOf(page, 'Turn 1')).toHaveValue('Changed.')
+    await expect(field(page, 'Turn 1')).toHaveValue('Changed.')
   })
 
   test('a check that threw while the save played the examples is said, and nothing is saved', async ({ page }) => {
     await opened(page)
     answered(page, ONE, 'PUT', { status: 422, body: { message: THREW } })
-    await saveOf(page).click()
+    await saveCase(page).click()
 
     await expect(refusedOf(page).getByText(THREW, { exact: true })).toBeVisible()
   })
@@ -736,7 +698,7 @@ test.describe('a save refused, as G4 draws it', () => {
   test('one the gate refuses meanwhile is told so', async ({ page }) => {
     await opened(page)
     answered(page, ONE, 'PUT', { status: 403, body: { message: 'This action is unauthorized.' } })
-    await saveOf(page).click()
+    await saveCase(page).click()
 
     await expect(refusedOf(page).getByText('You may not change the cases of a flow.', { exact: true })).toBeVisible()
   })
@@ -744,18 +706,18 @@ test.describe('a save refused, as G4 draws it', () => {
   test('a session that has ended says how to save', async ({ page }) => {
     await opened(page)
     answered(page, ONE, 'PUT', { status: 419, body: { message: 'CSRF token mismatch.' } })
-    await fieldOf(page, 'Turn 1').fill('Changed.')
-    await saveOf(page).click()
+    await field(page, 'Turn 1').fill('Changed.')
+    await saveCase(page).click()
 
     await expect(refusedOf(page).getByText('Your session has ended: reload the page to save the case.', { exact: true })).toBeVisible()
-    await expect(fieldOf(page, 'Turn 1')).toHaveValue('Changed.')
+    await expect(field(page, 'Turn 1')).toHaveValue('Changed.')
   })
 
   test('the last case of a set cannot be deleted: the refusal is said', async ({ page }) => {
     await opened(page)
     answered(page, ONE, 'DELETE', { status: 422, body: { message: 'A case set needs at least one case.' } })
     page.on('dialog', (question) => void question.accept())
-    await deleteOf(page).click()
+    await deleteCaseOf(page).click()
 
     await expect(refusedOf(page, 'The case was not deleted').getByText('A case set needs at least one case.', { exact: true })).toBeVisible()
   })
@@ -769,7 +731,7 @@ test.describe('runs, groups and judge', () => {
     await expect(page.getByRole('heading', { name: "Runs, groups and judge of Cased's cases", level: 1 })).toBeVisible()
     await expect(page).toHaveTitle("Runs, groups and judge of Cased's cases · Plexus")
 
-    await expect(fieldOf(page, 'Each case is played')).toHaveValue('5')
+    await expect(field(page, 'Each case is played')).toHaveValue('5')
     const first = groupOf(page, 'Group 1')
     await expect(first.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('declining')
     await expect(first.getByRole('textbox', { name: 'Name', exact: true })).not.toBeEditable()
@@ -791,7 +753,7 @@ test.describe('runs, groups and judge', () => {
     const read = await stored(page)
     await page.goto(SET)
     const sent = answered(page, SET_PUT, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
-    await fieldOf(page, 'Each case is played').fill('6')
+    await field(page, 'Each case is played').fill('6')
     await page.getByRole('button', { name: 'Add a group', exact: true }).click()
     const added = groupOf(page, 'Group 3')
     await expect(added.getByRole('textbox', { name: 'Name', exact: true })).toBeFocused()
@@ -801,7 +763,7 @@ test.describe('runs, groups and judge', () => {
     await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
-    await expect(saidOf(page, 'The runs, groups and judge are saved.')).toBeVisible()
+    await expect(said(page, 'The runs, groups and judge are saved.')).toBeVisible()
     expect(sent[0]!.postDataJSON()).toEqual({
       runs: 6,
       groups: { ...read.set!.groups, e2e: { kind: 'quality', threshold: 0.5 } },
@@ -814,7 +776,7 @@ test.describe('runs, groups and judge', () => {
   test('a set saved untouched sends the judge as read', async ({ page }) => {
     const read = await stored(page)
     await page.goto(SET)
-    await expect(fieldOf(page, 'Each case is played')).toHaveValue('5')
+    await expect(field(page, 'Each case is played')).toHaveValue('5')
     const sent = answered(page, SET_PUT, 'PUT', { status: 200, body: { saved: true, stamp: 'b'.repeat(64) } })
     await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
 
@@ -873,13 +835,13 @@ test.describe('runs, groups and judge', () => {
   test('a fault the rules find is said above the form and under its field', async ({ page }) => {
     await page.goto(SET)
     // The demo refuses it and writes nothing.
-    await fieldOf(page, 'Each case is played').fill('99')
+    await field(page, 'Each case is played').fill('99')
     await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
 
     const refused = refusedOf(page, 'The set was not saved')
     await expect(refused).toBeFocused()
     await expect(refused.getByRole('listitem')).toHaveText(['Runs: runs must be an integer from 1 to 20.'])
-    await expect(fieldOf(page, 'Each case is played')).toHaveAttribute('aria-invalid', 'true')
+    await expect(field(page, 'Each case is played')).toHaveAttribute('aria-invalid', 'true')
     expect((await stored(page)).set!.runs).toBe(5)
     await scan(page)
   })
@@ -895,9 +857,9 @@ test.describe('runs, groups and judge', () => {
     const group = groupOf(page, 'Group 1')
     await group.getByRole('textbox', { name: 'Name', exact: true }).fill('answering')
     await group.getByRole('textbox', { name: 'Share that must pass', exact: true }).fill('0.9')
-    await fieldOf(page, 'Its id').fill('first')
+    await field(page, 'Its id').fill('first')
     await page.getByRole('combobox', { name: 'Its group', exact: true }).selectOption('answering')
-    await fieldOf(page, 'Turn 1').fill('Hello?')
+    await field(page, 'Turn 1').fill('Hello?')
     await groupOf(page, 'Good example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('Hello.')
     await groupOf(page, 'Bad example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('')
     await page.getByRole('button', { name: 'Remove bad example 1', exact: true }).click()
@@ -911,7 +873,7 @@ test.describe('runs, groups and judge', () => {
       stamp: null,
       case: { id: 'first', group: 'answering', turns: ['Hello?'], checks: [], good: ['Hello.'], bad: [] },
     })
-    await expect(saidOf(page, 'The runs, groups and judge are saved, with the case first.')).toBeVisible()
+    await expect(said(page, 'The runs, groups and judge are saved, with the case first.')).toBeVisible()
   })
 
   test("a flow's first case takes the first group named, as it is typed, until another is chosen", async ({ page }) => {
@@ -934,12 +896,8 @@ test.describe('runs, groups and judge', () => {
 
   test('leaving with changes unsaved asks first', async ({ page }) => {
     await page.goto(SET)
-    const asked: string[] = []
-    page.on('dialog', (question) => {
-      asked.push(question.message())
-      void question.accept()
-    })
-    await fieldOf(page, 'Each case is played').fill('7')
+    const { asked } = recordsDialogs(page, 'accept')
+    await field(page, 'Each case is played').fill('7')
     await page.getByRole('link', { name: 'Cancel', exact: true }).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
@@ -1036,7 +994,7 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
 
     test('the box, the cases, a case, a refused save, the set and the changes do not scroll sideways', async ({ page }) => {
       await page.goto(PAGE)
-      await expect(box(page)).toBeVisible()
+      await expect(casesBox(page)).toBeVisible()
       expect(await sideways(page), 'the box').toBeLessThanOrEqual(0)
 
       await page.goto(CASES)
@@ -1045,14 +1003,14 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
 
       await opened(page)
       expect(await sideways(page), 'a case').toBeLessThanOrEqual(0)
-      await fieldOf(page, 'Its id').fill('answering-1')
-      await saveOf(page).click()
+      await field(page, 'Its id').fill('answering-1')
+      await saveCase(page).click()
       await expect(refusedOf(page)).toBeVisible()
       expect(await sideways(page), 'a refused save').toBeLessThanOrEqual(0)
 
       page.on('dialog', (question) => void question.accept())
       await page.goto(SET)
-      await expect(fieldOf(page, 'Each case is played')).toHaveValue('5')
+      await expect(field(page, 'Each case is played')).toHaveValue('5')
       expect(await sideways(page), 'the set').toBeLessThanOrEqual(0)
 
       await page.goto(HISTORY)
@@ -1076,7 +1034,7 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
       await page.screenshot({ path: `test-results/cases/example-${width}.png`, animations: 'disabled', fullPage: true })
 
       await page.goto(SET)
-      await expect(fieldOf(page, 'Each case is played')).toHaveValue('5')
+      await expect(field(page, 'Each case is played')).toHaveValue('5')
       await page.getByRole('button', { name: 'Add a rule', exact: true }).click()
       expect(await sideways(page), 'the judge with its rules').toBeLessThanOrEqual(0)
       await scan(page)
@@ -1090,9 +1048,9 @@ test.describe('at 375 px, as G5 draws it', () => {
 
   test("the box's button is full width, the cases a list, and a case's buttons full width one under the other", async ({ page }) => {
     await page.goto(PAGE)
-    const own = (await box(page).boundingBox())!
+    const own = (await casesBox(page).boundingBox())!
     const open = (await openOf(page).boundingBox())!
-    const heading = (await box(page).getByRole('heading', { name: 'Its cases', level: 2 }).boundingBox())!
+    const heading = (await casesBox(page).getByRole('heading', { name: 'Its cases', level: 2 }).boundingBox())!
     expect(Math.abs(open.x - heading.x)).toBeLessThanOrEqual(1)
     expect(open.width).toBeGreaterThanOrEqual(own.width - 2 * (heading.x - own.x) - 1)
 
@@ -1108,7 +1066,7 @@ test.describe('at 375 px, as G5 draws it', () => {
     await scan(page)
 
     await opened(page)
-    const buttons = await Promise.all([tryOf(page), saveOf(page), page.getByRole('link', { name: 'Cancel', exact: true }), deleteOf(page)].map(async (one) => (await one.boundingBox())!))
+    const buttons = await Promise.all([tryOf(page), saveCase(page), page.getByRole('link', { name: 'Cancel', exact: true }), deleteCaseOf(page)].map(async (one) => (await one.boundingBox())!))
     const form = (await page.getByRole('region', { name: 'The case', exact: true }).boundingBox())!
     for (const button of buttons) {
       expect(Math.abs(button.x - form.x)).toBeLessThanOrEqual(1)
@@ -1132,14 +1090,6 @@ const KEPT = "A case keeps what these fields hold, and goes with the flow's expo
 const EARLIER_RUN = { at: '2026-12-16T09:12:00Z', by: 'manual', version: 1, source: null, event: null, subject: null, input: { order: 1042, tone: 'warm', tags: ['late', 'fragile'], channel: 'mail' } }
 
 const turnOf = (page: Page, number = 1) => page.getByRole('group', { name: `Turn ${number}`, exact: true })
-
-/** The text of a file of the package, read through a file input: the specs have no node types, and so no node:fs. */
-async function fileText(page: Page, path: string): Promise<string> {
-  await page.setContent('<input type="file">')
-  await page.locator('input').setInputFiles(path)
-
-  return page.locator('input').evaluate((input) => (input as HTMLInputElement).files![0]!.text())
-}
 
 type News = { version: { graph: { nodes: { id: string; config?: { input?: unknown[] } }[] } }; cases: { runs: number; groups: Record<string, Row>; cases: Row[] } }
 
@@ -1221,7 +1171,7 @@ test.describe("a case's turn, drawn by what the newest version takes", () => {
     await expect(items.getByRole('group', { name: 'Item 3', exact: true }).getByRole('textbox', { name: /^link/ })).toHaveValue('https://example.com/news/testing-queued-jobs')
     await scan(page)
 
-    await saveOf(page).click()
+    await saveCase(page).click()
     await expect.poll(() => sent.length).toBe(1)
     expect((sent[0]!.postDataJSON() as { case: Row }).case.turns).toEqual(news.cases.cases[0]!.turns)
   })
@@ -1310,19 +1260,19 @@ test.describe("a case's turn, drawn by what the newest version takes", () => {
 test('a case added is stored and listed, and deleted is gone again', async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Name': 'e2e@example.com' })
   await page.goto(NEW)
-  await fieldOf(page, 'Its id').fill('e2e-added')
+  await field(page, 'Its id').fill('e2e-added')
   await page.getByRole('combobox', { name: 'Its group', exact: true }).selectOption('answering')
-  await fieldOf(page, 'Turn 1').fill('Who are you?')
+  await field(page, 'Turn 1').fill('Who are you?')
   await page.getByRole('button', { name: 'Add a check', exact: true }).click()
   await groupOf(page, 'Check 1').getByRole('combobox', { name: 'Check', exact: true }).selectOption('contains_any')
   await phrasesOf(page).getByRole('button', { name: 'Add a phrase', exact: true }).click()
   await phraseOf(page, 1).fill('assistant')
   await groupOf(page, 'Good example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('I am the assistant.')
   await groupOf(page, 'Bad example 1').getByRole('textbox', { name: 'Its text', exact: true }).fill('Nobody.')
-  await saveOf(page).click()
+  await saveCase(page).click()
 
   await expect(page).toHaveURL(new RegExp(`${CASES}$`))
-  await expect(saidOf(page, 'The case e2e-added is saved.')).toBeVisible()
+  await expect(said(page, 'The case e2e-added is saved.')).toBeVisible()
   await expect(rowsOf(page)).toHaveCount(5)
   await expect(page.getByRole('list', { name: 'Its last changes' }).getByRole('listitem').first()).toHaveText(
     /^\d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d, e2e@example\.com: added the case e2e-added\.$/,
@@ -1330,8 +1280,8 @@ test('a case added is stored and listed, and deleted is gone again', async ({ pa
 
   await page.getByRole('link', { name: 'e2e-added', exact: true }).click()
   page.on('dialog', (question) => void question.accept())
-  await deleteOf(page).click()
+  await deleteCaseOf(page).click()
   await expect(page).toHaveURL(new RegExp(`${CASES}$`))
-  await expect(saidOf(page, 'The case e2e-added is deleted.')).toBeVisible()
+  await expect(said(page, 'The case e2e-added is deleted.')).toBeVisible()
   await expect(rowsOf(page)).toHaveCount(4)
 })

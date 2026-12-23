@@ -1,6 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from '@playwright/test'
+import { token } from './api'
+import { VIEWER } from './demo'
 import { openSections } from './head'
+import { dialogOf, field, groupOf, regionOf, scan, sideways } from './page'
+import { PATH } from './editable'
 
 // The application's settings: the page, the dialog of a model, the changes
 // and the page at the width of a phone. They read the demo (workbench/app/Providers/DemoServiceProvider.php),
@@ -16,11 +19,10 @@ import { openSections } from './head'
 // is the history of changes, which only this file reads. A model added is offered in every node's Model list, so this
 // file runs in a project of its own, on a demo and a database of its own, `demo-settings` (playwright.config.ts).
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const NAME = { 'X-Plexus-Demo-Name': 'e2e@example.com' }
+const E2E_NAME = { 'X-Plexus-Demo-Name': 'e2e@example.com' }
 const PAGE = '/plexus/settings'
 const HISTORY = '/plexus/settings/changes'
-const MODEL = 'e2e-model'
+const E2E_MODEL = 'e2e-model'
 const DELETE_MODEL = /\/plexus\/api\/settings\/models\/e2e-model$/
 const PUT = /\/plexus\/api\/settings$/
 
@@ -29,7 +31,7 @@ const STALE = 'These settings were saved after you opened them: read them again.
 const KEPT = 'Runs are kept, days'
 const WAITS = 'A wait for a person is mailed to'
 const STEPS = 'The most steps a run may take'
-const NAMED = `${MODEL} is named by decide v2 (answer) and decide's case set: it can only be turned off.`
+const NAMED = `${E2E_MODEL} is named by decide v2 (answer) and decide's case set: it can only be turned off.`
 
 interface Shown {
   value: unknown
@@ -44,38 +46,17 @@ interface Settings {
   providers: { name: string; set: boolean; last4: string | null; default: boolean; models: number }[]
 }
 
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-/** The token the demo set in its cookie, as a write sends it back. */
-async function token(api: APIRequestContext): Promise<string> {
-  const cookie = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')
-
-  return decodeURIComponent(cookie?.value ?? '')
-}
-
 /** The settings as the API answers them now (the read also sets the token's cookie). */
 async function read(api: APIRequestContext): Promise<Settings> {
   return (await (await api.get('/plexus/api/settings')).json()) as Settings
 }
 
 /** Adds e2e-model through the API, as one who may configure, with the prices given. */
-async function added(api: APIRequestContext, prices: Record<string, number> = { input: 1.5, output: 7.5 }): Promise<void> {
+async function addedModel(api: APIRequestContext, prices: Record<string, number> = { input: 1.5, output: 7.5 }): Promise<void> {
   const { stamp } = await read(api)
   const answer = await api.post('/plexus/api/settings/models', {
-    data: { model: MODEL, provider: 'anthropic', prices, default: false, stamp },
-    headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...NAME },
+    data: { model: E2E_MODEL, provider: 'anthropic', prices, default: false, stamp },
+    headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...E2E_NAME },
   })
   expect(answer.status(), await answer.text()).toBe(200)
 }
@@ -92,8 +73,8 @@ async function restore(api: APIRequestContext): Promise<void> {
 
   const after = await read(api)
 
-  if (after.models.some((model) => model.model === MODEL && model.added)) {
-    const answer = await api.delete(`/plexus/api/settings/models/${MODEL}`, { data: { stamp: after.stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api) } })
+  if (after.models.some((model) => model.model === E2E_MODEL && model.added)) {
+    const answer = await api.delete(`/plexus/api/settings/models/${E2E_MODEL}`, { data: { stamp: after.stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api) } })
     expect(answer.status(), await answer.text()).toBe(200)
   }
 }
@@ -104,24 +85,18 @@ test.afterEach(async ({ page, request }) => {
   await restore(request)
 })
 
-const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 /** The row of a field: the field, where its value comes from, and its way back to config. */
 const besideField = (page: Page, name: string) => page.locator('div').filter({ has: field(page, name) }).last()
-/** The rows of a list of addresses: the group, and the box of each row by its number from 1. */
-const addresses = (page: Page, name: string) => page.getByRole('group', { name, exact: true })
 const addressOf = (page: Page, name: string, number: number) => page.getByRole('textbox', { name: `${name}, address ${number}`, exact: true })
 const addAddress = async (page: Page, name: string, text: string, number: number) => {
-  await addresses(page, name).getByRole('button', { name: 'Add an address', exact: true }).click()
+  await groupOf(page, name).getByRole('button', { name: 'Add an address', exact: true }).click()
   await addressOf(page, name, number).fill(text)
 }
 /** The whole entry of a list of addresses: its label with where its value comes from, and the rows. */
-const entryOf = (page: Page, name: string) => page.locator('div').filter({ has: addresses(page, name) }).filter({ has: page.getByText(name, { exact: true }) }).last()
-const saveOf = (page: Page) => page.getByRole('button', { name: 'Save the settings', exact: true })
+const settingEntryOf = (page: Page, name: string) => page.locator('div').filter({ has: groupOf(page, name) }).filter({ has: page.getByText(name, { exact: true }) }).last()
+const saveSettingsOf = (page: Page) => page.getByRole('button', { name: 'Save the settings', exact: true })
 const savedOf = (page: Page) => page.getByRole('status').filter({ hasText: 'The settings are saved.' })
-const rowOf = (page: Page, model: string) => region(page, 'Models').getByRole('row').filter({ has: page.getByText(model, { exact: true }) })
-const dialogOf = (page: Page) => page.getByRole('dialog')
-
+const modelRowOf = (page: Page, model: string) => regionOf(page, 'Models').getByRole('row').filter({ has: page.getByText(model, { exact: true }) })
 /** The cells of a model's row, but its actions. */
 async function cellsOf(row: Locator): Promise<string[]> {
   return (await row.getByRole('cell').allTextContents()).slice(0, 8).map((text) => text.replace(/\s+/g, ' ').trim())
@@ -130,7 +105,7 @@ async function cellsOf(row: Locator): Promise<string[]> {
 async function opened(page: Page): Promise<void> {
   await page.goto(PAGE)
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
-  await expect(region(page, 'Models')).toBeVisible()
+  await expect(regionOf(page, 'Models')).toBeVisible()
 }
 
 test.describe('the page', () => {
@@ -155,16 +130,16 @@ test.describe('the page', () => {
 
     await expect(page.getByText(READ_ONLY, { exact: true })).toBeVisible()
     for (const name of ['Providers', 'Models', 'Limits', 'Keeping and mail', "The application's wiring"]) {
-      await expect(region(page, name), name).toBeVisible()
+      await expect(regionOf(page, name), name).toBeVisible()
     }
     await expect(page.getByRole('button', { name: 'Add a model' })).toHaveCount(0)
-    await expect(saveOf(page)).toHaveCount(0)
-    await expect(region(page, 'Models').getByRole('button')).toHaveCount(0)
+    await expect(saveSettingsOf(page)).toHaveCount(0)
+    await expect(regionOf(page, 'Models').getByRole('button')).toHaveCount(0)
     await expect(field(page, KEPT)).toHaveAttribute('readonly', '')
     await expect(field(page, KEPT)).toHaveValue('90')
     // The demo's providers hold no key, so no last four characters stand here for anyone; that only one who may
     // configure is given them is held by the PHP tests (tests/Feature/Dashboard/SettingsEndpointTest.php).
-    await expect(region(page, 'Providers').getByText(/…/)).toHaveCount(0)
+    await expect(regionOf(page, 'Providers').getByText(/…/)).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Changes', exact: true })).toHaveAttribute('href', HISTORY)
     await scan(page)
   })
@@ -175,7 +150,7 @@ test.describe('the page', () => {
     await expect(page.getByText(READ_ONLY)).toHaveCount(0)
 
     // Each provider of config/ai.php, in its order, with its key's state and the default named.
-    const providers = region(page, 'Providers').getByRole('table').getByRole('row')
+    const providers = regionOf(page, 'Providers').getByRole('table').getByRole('row')
     await expect(providers).toHaveCount(settings.providers.length + 1)
     for (const [at, provider] of settings.providers.entries()) {
       const cells = providers.nth(at + 1).getByRole('cell')
@@ -185,7 +160,7 @@ test.describe('the page', () => {
     }
 
     // The catalog: the demo's priced models from the config, and the models Plexus brings.
-    const models = region(page, 'Models').getByRole('table').getByRole('row')
+    const models = regionOf(page, 'Models').getByRole('table').getByRole('row')
     await expect(models).toHaveCount(settings.models.length + 1)
     await expect(models.first().getByRole('columnheader')).toHaveText(['Model', 'Provider', 'Input', 'Output', 'Cache read', 'Highest temperature', 'From', 'Used by', 'Actions'])
     const uses = (model: string) => {
@@ -194,13 +169,13 @@ test.describe('the page', () => {
       return count === 0 ? 'none' : count === 1 ? '1 node' : `${count} nodes`
     }
     const highest = (model: string) => String(settings.models.find((one) => one.model === model)!.temperature ?? 'none')
-    expect(await cellsOf(rowOf(page, 'demo-model'))).toEqual(['demo-model', 'unknown', '1.00', '5.00', '0.10', highest('demo-model'), 'config', uses('demo-model')])
+    expect(await cellsOf(modelRowOf(page, 'demo-model'))).toEqual(['demo-model', 'unknown', '1.00', '5.00', '0.10', highest('demo-model'), 'config', uses('demo-model')])
     const brought = settings.models.find((model) => model.from === 'plexus')!
-    expect((await cellsOf(rowOf(page, brought.model)))[6]).toBe('Plexus')
-    expect((await cellsOf(rowOf(page, brought.model)))[1]).toBe('anthropic')
+    expect((await cellsOf(modelRowOf(page, brought.model)))[6]).toBe('Plexus')
+    expect((await cellsOf(modelRowOf(page, brought.model)))[1]).toBe('anthropic')
     // A model of the config or of Plexus with nothing set here is edited, never removed nor sent back.
-    await expect(rowOf(page, 'demo-model').getByRole('button')).toHaveText(['Edit'])
-    await expect(rowOf(page, 'demo-model').getByRole('button', { name: 'Edit demo-model' })).toBeVisible()
+    await expect(modelRowOf(page, 'demo-model').getByRole('button')).toHaveText(['Edit'])
+    await expect(modelRowOf(page, 'demo-model').getByRole('button', { name: 'Edit demo-model' })).toBeVisible()
 
     // The values, each with where it comes from: the config's, and off in config/plexus.php where the file turns it off.
     await expect(field(page, KEPT)).toHaveValue('90')
@@ -212,31 +187,31 @@ test.describe('the page', () => {
     await expect(besideField(page, 'Evaluations may spend a month, USD').getByText('Off in config/plexus.php', { exact: true })).toBeVisible()
     // The two lists of addresses are rows: with nothing set there is no row, only "Add an address".
     for (const name of ['The weekly digest goes to', WAITS]) {
-      await expect(addresses(page, name), name).toBeVisible()
-      await expect(addresses(page, name).getByRole('textbox'), name).toHaveCount(0)
-      await expect(addresses(page, name).getByRole('button', { name: 'Add an address', exact: true }), name).toBeVisible()
-      await expect(entryOf(page, name).getByText('Off in config/plexus.php', { exact: true }), name).toBeVisible()
+      await expect(groupOf(page, name), name).toBeVisible()
+      await expect(groupOf(page, name).getByRole('textbox'), name).toHaveCount(0)
+      await expect(groupOf(page, name).getByRole('button', { name: 'Add an address', exact: true }), name).toBeVisible()
+      await expect(settingEntryOf(page, name).getByText('Off in config/plexus.php', { exact: true }), name).toBeVisible()
     }
     await expect(field(page, 'Evaluations may spend a month, USD')).toHaveAccessibleDescription(/spent this month/)
 
     // The wiring, read only.
-    const wiring = region(page, "The application's wiring")
+    const wiring = regionOf(page, "The application's wiring")
     await expect(wiring.getByRole('term')).toHaveText(['Path', 'Database connection', 'Queue', 'Hooks'])
     await expect(wiring.getByRole('definition').first()).toHaveText('/plexus')
     await expect(wiring.getByRole('textbox')).toHaveCount(0)
 
-    await expect(saveOf(page)).toBeVisible()
+    await expect(saveSettingsOf(page)).toBeVisible()
     await scan(page)
   })
 })
 
 test.describe('the values', () => {
   test('a value saved says Set here, and Back to config names the value it returns to and returns to it; the changes list both saves', async ({ page }) => {
-    await page.setExtraHTTPHeaders(NAME)
+    await page.setExtraHTTPHeaders(E2E_NAME)
     await opened(page)
 
     await field(page, KEPT).fill('120')
-    await saveOf(page).click()
+    await saveSettingsOf(page).click()
     await expect(savedOf(page)).toBeVisible()
     await expect(field(page, KEPT)).toHaveValue('120')
     await expect(besideField(page, KEPT).getByText(/^Set here · \d{1,2} [A-Z][a-z]{2}$/)).toBeVisible()
@@ -252,7 +227,7 @@ test.describe('the values', () => {
     await expect(field(page, KEPT)).toBeFocused()
     await expect(field(page, KEPT)).toHaveAccessibleDescription(/^Goes back to config when the settings are saved\./)
     await expect(besideField(page, KEPT).getByText('config', { exact: true })).toBeVisible()
-    await saveOf(page).click()
+    await saveSettingsOf(page).click()
     await expect(savedOf(page)).toBeVisible()
     await expect(besideField(page, KEPT).getByText('config', { exact: true })).toBeVisible()
     await expect(besideField(page, KEPT).getByRole('button')).toHaveCount(0)
@@ -279,31 +254,31 @@ test.describe('the values', () => {
 
   // Fails without: the rows for who is mailed of a wait, the row's own sentence, its way back, or the address text the rows save.
   test('who is mailed of a wait is rows: a word that is no address is refused in its row and holds the save, and two addresses are saved and read again', async ({ page }) => {
-    await page.setExtraHTTPHeaders(NAME)
+    await page.setExtraHTTPHeaders(E2E_NAME)
     await opened(page)
 
     await addAddress(page, WAITS, 'nope', 1)
     await expect(addressOf(page, WAITS, 1)).toHaveAttribute('aria-invalid', 'true')
     await expect(addressOf(page, WAITS, 1)).toHaveAccessibleDescription('This is not an e-mail address.')
-    await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
+    await expect(saveSettingsOf(page)).toHaveAttribute('aria-disabled', 'true')
 
     await addressOf(page, WAITS, 1).fill('editor@example.com')
     await addAddress(page, WAITS, 'chief@example.com', 2)
     await expect(addressOf(page, WAITS, 1)).not.toHaveAttribute('aria-invalid', 'true')
-    await saveOf(page).click()
+    await saveSettingsOf(page).click()
     await expect(savedOf(page)).toBeVisible()
     await page.reload()
     await expect(addressOf(page, WAITS, 1)).toHaveValue('editor@example.com')
     await expect(addressOf(page, WAITS, 2)).toHaveValue('chief@example.com')
     expect((await read(page.request)).values['waits.to']).toMatchObject({ value: 'editor@example.com, chief@example.com', from: 'here' })
-    await expect(addresses(page, WAITS)).toHaveAccessibleDescription(/The mail holds the text the person is asked about\./)
-    await expect(addresses(page, WAITS)).not.toHaveAccessibleDescription(/parted by commas/)
-    await expect(entryOf(page, WAITS).getByText(/^Set here · \d{1,2} [A-Z][a-z]{2}$/)).toBeVisible()
+    await expect(groupOf(page, WAITS)).toHaveAccessibleDescription(/The mail holds the text the person is asked about\./)
+    await expect(groupOf(page, WAITS)).not.toHaveAccessibleDescription(/parted by commas/)
+    await expect(settingEntryOf(page, WAITS).getByText(/^Set here · \d{1,2} [A-Z][a-z]{2}$/)).toBeVisible()
     await scan(page)
 
-    await entryOf(page, WAITS).getByRole('button', { name: 'Back to config (off in config/plexus.php)', exact: true }).click()
-    await expect(addresses(page, WAITS).getByRole('textbox')).toHaveCount(0)
-    await saveOf(page).click()
+    await settingEntryOf(page, WAITS).getByRole('button', { name: 'Back to config (off in config/plexus.php)', exact: true }).click()
+    await expect(groupOf(page, WAITS).getByRole('textbox')).toHaveCount(0)
+    await saveSettingsOf(page).click()
     await expect(savedOf(page)).toBeVisible()
     expect((await read(page.request)).values['waits.to']).toMatchObject({ value: null, from: 'config' })
   })
@@ -312,12 +287,12 @@ test.describe('the values', () => {
   test('an empty row is said under it and holds the save until it is filled or removed', async ({ page }) => {
     await opened(page)
 
-    await addresses(page, WAITS).getByRole('button', { name: 'Add an address', exact: true }).click()
+    await groupOf(page, WAITS).getByRole('button', { name: 'Add an address', exact: true }).click()
     await expect(addressOf(page, WAITS, 1)).toHaveAccessibleDescription('Type an address, or remove the row.')
-    await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
-    await addresses(page, WAITS).getByRole('button', { name: 'Remove this address', exact: true }).click()
-    await expect(addresses(page, WAITS).getByRole('textbox')).toHaveCount(0)
-    await expect(saveOf(page)).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(saveSettingsOf(page)).toHaveAttribute('aria-disabled', 'true')
+    await groupOf(page, WAITS).getByRole('button', { name: 'Remove this address', exact: true }).click()
+    await expect(groupOf(page, WAITS).getByRole('textbox')).toHaveCount(0)
+    await expect(saveSettingsOf(page)).not.toHaveAttribute('aria-disabled', 'true')
   })
 
   test('a zero is refused under its field as turning the value off, and nothing is stored', async ({ page }) => {
@@ -325,7 +300,7 @@ test.describe('the values', () => {
     const before = (await read(page.request)).stamp
 
     await field(page, STEPS).fill('0')
-    await saveOf(page).click()
+    await saveSettingsOf(page).click()
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('The settings have problems.')
     await expect(alert).toBeFocused()
@@ -350,7 +325,7 @@ test.describe('the values', () => {
     await opened(page)
 
     await field(page, KEPT).fill('45')
-    await saveOf(page).click()
+    await saveSettingsOf(page).click()
     const alert = page.getByRole('alert')
     await expect(alert).toContainText(STALE)
     expect(sent).toHaveLength(1)
@@ -364,7 +339,7 @@ test.describe('the values', () => {
 
 test.describe('the models', () => {
   test("Add a model opens J2 and adds a model, which its row then shows as added here and a node's Model list offers", async ({ page }) => {
-    await page.setExtraHTTPHeaders(NAME)
+    await page.setExtraHTTPHeaders(E2E_NAME)
     await opened(page)
 
     await page.getByRole('button', { name: 'Add a model', exact: true }).click()
@@ -373,7 +348,7 @@ test.describe('the models', () => {
     await expect(dialog.getByRole('textbox', { name: 'Model id', exact: true })).toBeFocused()
     await expect(dialog.getByRole('combobox', { name: 'Provider', exact: true }).getByRole('option', { name: 'anthropic (no key set)' })).toBeAttached()
     await expect(dialog.getByText('A price left empty counts as zero.', { exact: true })).toBeVisible()
-    await dialog.getByRole('textbox', { name: 'Model id', exact: true }).fill(MODEL)
+    await dialog.getByRole('textbox', { name: 'Model id', exact: true }).fill(E2E_MODEL)
     await dialog.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('anthropic')
     await dialog.getByRole('textbox', { name: 'Input', exact: true }).fill('1.5')
     await dialog.getByRole('textbox', { name: 'Output', exact: true }).fill('7.5')
@@ -381,32 +356,32 @@ test.describe('the models', () => {
     await dialog.getByRole('button', { name: 'Add the model', exact: true }).click()
 
     await expect(dialog).toBeHidden()
-    await expect(page.getByRole('status').filter({ hasText: `${MODEL} is added.` })).toBeVisible()
-    const cells = await cellsOf(rowOf(page, MODEL))
-    expect(cells.slice(0, 5)).toEqual([MODEL, 'anthropic', '1.50', '7.50', '0.00'])
+    await expect(page.getByRole('status').filter({ hasText: `${E2E_MODEL} is added.` })).toBeVisible()
+    const cells = await cellsOf(modelRowOf(page, E2E_MODEL))
+    expect(cells.slice(0, 5)).toEqual([E2E_MODEL, 'anthropic', '1.50', '7.50', '0.00'])
     expect(cells[5]).toBe('none')
     expect(cells[6]).toMatch(/^Added here · \d{1,2} [A-Z][a-z]{2}$/)
     expect(cells[7]).toBe('none')
-    await expect(rowOf(page, MODEL).getByRole('button')).toHaveText(['Edit', 'Remove'])
+    await expect(modelRowOf(page, E2E_MODEL).getByRole('button')).toHaveText(['Edit', 'Remove'])
 
     // A node's Model choice offers it under its provider, as Components lists it among the priced models.
-    await page.goto('/plexus/flows/editable/versions/1')
+    await page.goto(PATH)
     await expect(page.locator('.vue-flow__node')).toHaveCount(5)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
     const model = page.getByRole('complementary').getByLabel('Model', { exact: true })
     await expect(model).toBeVisible()
-    await expect(model.locator(`optgroup[label="anthropic"] option[value="${MODEL}"]`)).toHaveCount(1)
+    await expect(model.locator(`optgroup[label="anthropic"] option[value="${E2E_MODEL}"]`)).toHaveCount(1)
     await page.goto('/plexus/components')
-    await expect(page.getByRole('main').getByText(MODEL, { exact: true })).toBeVisible()
+    await expect(page.getByRole('main').getByText(E2E_MODEL, { exact: true })).toBeVisible()
   })
 
   test("Edit opens J2 with the model's own fields, and sends only the price changed, which keeps the others", async ({ page }) => {
-    await added(page.request)
+    await addedModel(page.request)
     await opened(page)
 
-    await rowOf(page, MODEL).getByRole('button', { name: `Edit ${MODEL}` }).click()
+    await modelRowOf(page, E2E_MODEL).getByRole('button', { name: `Edit ${E2E_MODEL}` }).click()
     const dialog = dialogOf(page)
-    await expect(dialog.getByRole('heading', { name: `Edit ${MODEL}`, level: 2 })).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: `Edit ${E2E_MODEL}`, level: 2 })).toBeVisible()
     await expect(dialog.getByRole('combobox', { name: 'Provider', exact: true })).toBeFocused()
     await expect(dialog.getByRole('textbox', { name: 'Model id', exact: true })).toHaveCount(0)
     await expect(dialog.getByRole('textbox', { name: 'Input', exact: true })).toHaveValue('1.50')
@@ -419,12 +394,12 @@ test.describe('the models', () => {
     expect((await patched).postDataJSON()).toEqual({ prices: { output: 8 }, stamp: expect.stringMatching(/^[0-9a-f]{64}$/) })
 
     await expect(dialog).toBeHidden()
-    await expect(page.getByRole('status').filter({ hasText: `${MODEL} is saved.` })).toBeVisible()
-    expect((await cellsOf(rowOf(page, MODEL))).slice(2, 4)).toEqual(['1.50', '8.00'])
+    await expect(page.getByRole('status').filter({ hasText: `${E2E_MODEL} is saved.` })).toBeVisible()
+    expect((await cellsOf(modelRowOf(page, E2E_MODEL))).slice(2, 4)).toEqual(['1.50', '8.00'])
   })
 
   test('a refused remove says what names the model, and the model stays', async ({ page }) => {
-    await added(page.request)
+    await addedModel(page.request)
     await page.route(DELETE_MODEL, (route) =>
       route.request().method() === 'DELETE'
         ? route.fulfill({ status: 422, json: { message: NAMED, problems: { model: [NAMED] }, uses: { nodes: [{ flow: 'decide', version: 2, node: 'answer' }], judges: ['decide'] } } })
@@ -432,23 +407,23 @@ test.describe('the models', () => {
     )
     await opened(page)
 
-    await rowOf(page, MODEL).getByRole('button', { name: `Remove ${MODEL}` }).click()
-    const alert = region(page, 'Models').getByRole('alert')
+    await modelRowOf(page, E2E_MODEL).getByRole('button', { name: `Remove ${E2E_MODEL}` }).click()
+    const alert = regionOf(page, 'Models').getByRole('alert')
     await expect(alert).toHaveText(NAMED)
     await expect(alert).toBeFocused()
-    await expect(rowOf(page, MODEL)).toBeVisible()
-    await expect(page.getByRole('status').filter({ hasText: `${MODEL} is removed.` })).toHaveCount(0)
+    await expect(modelRowOf(page, E2E_MODEL)).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: `${E2E_MODEL} is removed.` })).toHaveCount(0)
     await scan(page)
   })
 
   test('Remove removes a model added here, and its row is gone', async ({ page }) => {
-    await added(page.request)
+    await addedModel(page.request)
     await opened(page)
 
-    await rowOf(page, MODEL).getByRole('button', { name: `Remove ${MODEL}` }).click()
-    await expect(page.getByRole('status').filter({ hasText: `${MODEL} is removed.` })).toBeVisible()
-    await expect(rowOf(page, MODEL)).toHaveCount(0)
-    expect((await read(page.request)).models.some((model) => model.model === MODEL)).toBe(false)
+    await modelRowOf(page, E2E_MODEL).getByRole('button', { name: `Remove ${E2E_MODEL}` }).click()
+    await expect(page.getByRole('status').filter({ hasText: `${E2E_MODEL} is removed.` })).toBeVisible()
+    await expect(modelRowOf(page, E2E_MODEL)).toHaveCount(0)
+    expect((await read(page.request)).models.some((model) => model.model === E2E_MODEL)).toBe(false)
   })
 })
 
@@ -478,7 +453,7 @@ for (const width of [375, 768, 2560]) {
       await expect(dialogOf(page)).toBeHidden()
 
       await field(page, STEPS).fill('0')
-      await saveOf(page).click()
+      await saveSettingsOf(page).click()
       await expect(page.getByRole('alert')).toBeVisible()
       expect(await sideways(page), 'a refused save').toBeLessThanOrEqual(0)
 
@@ -506,15 +481,15 @@ test.describe('at 375 px, as J4 draws it', () => {
     const settings = await read(page.request)
     await opened(page)
 
-    await expect(region(page, 'Providers').getByRole('table')).toBeHidden()
-    const lines = region(page, 'Providers').getByRole('listitem')
+    await expect(regionOf(page, 'Providers').getByRole('table')).toBeHidden()
+    const lines = regionOf(page, 'Providers').getByRole('listitem')
     await expect(lines).toHaveCount(settings.providers.length)
     const first = settings.providers[0]!
     await expect(lines.first()).toContainText(`${first.name} · key ${first.set ? 'set' : 'not set'}`)
 
-    await expect(region(page, 'Models').getByRole('table')).toBeHidden()
-    await expect(region(page, 'Models').getByRole('listitem')).toHaveCount(settings.models.length)
-    const demo = region(page, 'Models').getByRole('listitem').filter({ has: page.getByText('demo-model', { exact: true }) })
+    await expect(regionOf(page, 'Models').getByRole('table')).toBeHidden()
+    await expect(regionOf(page, 'Models').getByRole('listitem')).toHaveCount(settings.models.length)
+    const demo = regionOf(page, 'Models').getByRole('listitem').filter({ has: page.getByText('demo-model', { exact: true }) })
     await expect(demo).toContainText('unknown · 1.00 in / 5.00 out')
     await expect(demo.getByRole('button', { name: 'Edit demo-model' })).toBeVisible()
 

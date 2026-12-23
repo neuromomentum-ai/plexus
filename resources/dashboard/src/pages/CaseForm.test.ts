@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, type App } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
 import CaseForm from './CaseForm.vue'
+import { control, settleTimers, mountsApps, AnchorStub } from '../testing'
+import { portedNode } from '../graph/testing'
 
 const { get, put, post } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put, post }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn(), RouterLink: {} }))
+vi.mock('vue-router', async () => ({ useRouter: () => ({ push: vi.fn() }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn(), RouterLink: (await import('../testing')).NoLinkStub }))
 
-const node = (id: string, type: string, ports: string[]) => ({ id, type, known: true, trigger: false, calls_model: false, ports, config: {} })
 const LEFT_BY = {
   name: 'left_by',
   requires: ['node', 'port'],
@@ -28,9 +29,7 @@ const CASES = {
   active: null,
 }
 const FLOW = { flow: { slug: 'f', name: 'F', active_version: null, latest_version: { id: 1, number: 1 } } }
-const VERSION = { version: { id: 1, graph: { nodes: [node('ask', 'agent', ['yes', 'no']), node('done', 'output', [])], edges: [] } } }
-
-let app: App | null = null
+const VERSION = { version: { id: 1, graph: { nodes: [portedNode('ask', 'agent', ['yes', 'no']), portedNode('done', 'output', [])], edges: [] } } }
 
 beforeEach(() => {
   get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/cases') ? CASES : path === 'versions/1' ? VERSION : FLOW))
@@ -38,39 +37,22 @@ beforeEach(() => {
   post.mockReset()
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
-
-const settle = async (): Promise<void> => {
-  for (let at = 0; at < 8; at++) {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await nextTick()
-  }
-}
+const { mount } = mountsApps()
 
 async function opened(): Promise<HTMLElement> {
-  const root = document.createElement('main')
-  document.body.append(root)
-  app = createApp({ render: () => h(CaseForm, { slug: 'f', id: 'one' }) })
-  app.component('RouterLink', defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }))
-  app.mount(root)
-  await settle()
+  const { root } = mount({ render: () => h(CaseForm, { slug: 'f', id: 'one' }) }, { tag: 'main', before: (app) => app.component('RouterLink', AnchorStub) })
+  await settleTimers()
 
   return root
 }
-
-const select = (root: HTMLElement, label: string): HTMLSelectElement => root.querySelector<HTMLSelectElement>(`#${[...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor}`)!
-const choose = async (element: HTMLSelectElement, value: string): Promise<void> => {
+const chooseAfterTimers = async (element: HTMLSelectElement, value: string): Promise<void> => {
   element.value = value
   element.dispatchEvent(new Event('change'))
-  await settle()
+  await settleTimers()
 }
 const save = async (root: HTMLElement): Promise<void> => {
   root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  await settle()
+  await settleTimers()
 }
 
 describe('CaseForm: a check that waits', () => {
@@ -78,13 +60,13 @@ describe('CaseForm: a check that waits', () => {
   it('sends nothing on Save while a check waits for its port, and sends once a port is chosen', async () => {
     const root = await opened()
 
-    await choose(select(root, 'Node'), 'done')
-    await choose(select(root, 'Node'), 'ask')
+    await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'done')
+    await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'ask')
     await save(root)
     expect(put).not.toHaveBeenCalled()
-    expect(document.activeElement).toBe(select(root, 'Port'))
+    expect(document.activeElement).toBe(control<HTMLSelectElement>(root, 'Port'))
 
-    await choose(select(root, 'Port'), 'no')
+    await chooseAfterTimers(control<HTMLSelectElement>(root, 'Port'), 'no')
     await save(root)
     expect(put).toHaveBeenCalledTimes(1)
   })

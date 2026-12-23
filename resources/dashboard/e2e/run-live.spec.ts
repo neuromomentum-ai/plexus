@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, webkit, type Locator, type Page } from '@playwright/test'
+import { expect, test, webkit, type Page } from '@playwright/test'
+import { applied, box, READ_AGAIN_FAILED, routeMapOf, scan, sideways, type Row } from './page'
 
 // A run's page while the run is played, and a connection back, over the demo's seeded flow `checked`
 // (workbench/database/seeders/DemoSeeder.php): a draft checked by a judge, whose "fail" goes back to the draft. The flow
@@ -13,18 +13,7 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-type Step = Record<string, unknown>
-
-/**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when
- * it is back the answer of any read made before it is back too, and a moment later the page has applied it.
- */
-const applied = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
-    await fetch('/plexus/api/flows')
-  })
-
-const step = (sequence: number, node: string, type: string, port: string | null, duration: number | null, calls: boolean, running: number | null = null): Step => ({
+const step = (sequence: number, node: string, type: string, port: string | null, duration: number | null, calls: boolean, running: number | null = null): Row => ({
   sequence, node_id: node, type, port, duration_ms: duration, cost_usd: calls ? '0.000100' : null, provider: calls ? 'demo' : null,
   model: calls ? 'demo-model' : null, input_tokens: calls ? 400 : 0, output_tokens: calls ? 60 : 0, cache_read_tokens: 0, cache_write_tokens: 0,
   input: null, output: null, error: null, failure: null, loaded_skills: [], turns: null, kept_skills: [], running_ms: running,
@@ -99,25 +88,7 @@ const wentBack = () => ({
   ],
 })
 
-async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
-  const found = await locator.boundingBox()
-  expect(found, 'the element is drawn').not.toBeNull()
-
-  return found!
-}
-
-/** What an axe scan finds against WCAG 2.1 A and AA; as the suite's other scans do. */
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const map = (page: Page) => page.getByRole('region', { name: 'The route on the graph' })
-const node = (page: Page, id: string) => map(page).locator(`.vue-flow__node[data-id="${id}"]`)
+const node = (page: Page, id: string) => routeMapOf(page).locator(`.vue-flow__node[data-id="${id}"]`)
 const stepRow = (page: Page, node: string) => page.getByRole('region', { name: 'Steps of this run' }).getByRole('row').filter({ hasText: node })
 
 /** The whole seconds a "… 12 s" or "… 1 min 5 s" says. */
@@ -148,7 +119,7 @@ test('a run being played names its step at work, counts its time and reads itsel
 
   // On the map: the check's chip, and the connection into it flows.
   await expect(node(page, 'check')).toContainText(/running \d+ s/)
-  await expect(map(page).locator('.vue-flow__edge.is-flowing')).toHaveCount(1)
+  await expect(routeMapOf(page).locator('.vue-flow__edge.is-flowing')).toHaveCount(1)
 
   // The page reads the run again when 2 seconds of its clock have passed, and the time counts on.
   const before = seconds((await sentence.textContent()) ?? '')
@@ -173,7 +144,7 @@ for (const status of [500, 401]) {
     let failing = false
     await page.route(`**/plexus/api/runs/${run.id}`, (route) => (failing ? route.fulfill({ status, json: { message: 'no' } }) : route.fallback()))
 
-    const sentence = page.getByText(/^What this page shows was read at \d\d:\d\d\. Reading it again failed, so it may be out of date\.$/)
+    const sentence = page.getByText(READ_AGAIN_FAILED)
     const now = page.getByText(/^3 of 5 nodes were visited\. Now running: step 3, check, for \d+ s\.$/)
     await expect(now).toBeVisible()
     await expect(sentence).toHaveCount(0)
@@ -228,7 +199,7 @@ test('a run being played whose reads get no answer says so after ten seconds and
     }
   })
 
-  const sentence = page.getByText(/^What this page shows was read at \d\d:\d\d\. Reading it again failed, so it may be out of date\.$/)
+  const sentence = page.getByText(READ_AGAIN_FAILED)
   const now = page.getByText(/^3 of 5 nodes were visited\. Now running: step 3, check, for \d+ s\.$/)
   await expect(now).toBeVisible()
   await expect(sentence).toHaveCount(0)
@@ -278,7 +249,7 @@ test('a run that went back once draws the connection back under the cards, lit, 
   await asRun(page, wentBack)
   await expect(node(page, 'draft')).toBeVisible()
 
-  const back = map(page).locator('.vue-flow__edge').filter({ hasText: 'fail' })
+  const back = routeMapOf(page).locator('.vue-flow__edge').filter({ hasText: 'fail' })
   await expect(back).toHaveCount(1)
   await expect(back).toHaveClass(/is-lit/)
 
@@ -288,14 +259,14 @@ test('a run that went back once draws the connection back under the cards, lit, 
     const drawn = await box(node(page, card))
     expect(line.y + line.height, `the line passes under ${card}`).toBeGreaterThan(drawn.y + drawn.height)
   }
-  const frame = await box(map(page).locator('.vue-flow'))
+  const frame = await box(routeMapOf(page).locator('.vue-flow'))
   const label = await box(back.locator('.vue-flow__edge-textwrapper'))
   expect(label.y + label.height).toBeLessThanOrEqual(frame.y + frame.height)
 
   await expect(node(page, 'draft')).toContainText('2×')
   await expect(node(page, 'check')).toContainText('2×')
   await expect(node(page, 'start')).not.toContainText('×')
-  await expect(map(page).locator('.vue-flow__edge.is-flowing')).toHaveCount(0)
+  await expect(routeMapOf(page).locator('.vue-flow__edge.is-flowing')).toHaveCount(0)
   await expect(page.getByText('Now running')).toHaveCount(0)
 })
 
@@ -305,13 +276,12 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
     await asRun(page, playing)
     await expect(node(page, 'check')).toContainText(/running \d+ s/)
 
-    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-    expect(sideways).toBeLessThanOrEqual(0)
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
 
     // The chip under the check and the connection back stay inside the map's box, and the line runs under the chip.
-    const frame = await box(map(page).locator('.vue-flow'))
+    const frame = await box(routeMapOf(page).locator('.vue-flow'))
     const chip = await box(node(page, 'check').getByText(/running \d/))
-    const back = await box(map(page).locator('.vue-flow__edge').filter({ hasText: 'fail' }).locator('.vue-flow__edge-path'))
+    const back = await box(routeMapOf(page).locator('.vue-flow__edge').filter({ hasText: 'fail' }).locator('.vue-flow__edge-path'))
     expect(chip.y + chip.height).toBeLessThanOrEqual(frame.y + frame.height)
     expect(back.y + back.height).toBeLessThanOrEqual(frame.y + frame.height)
     expect(back.y + back.height).toBeGreaterThan(chip.y + chip.height)
@@ -335,10 +305,10 @@ for (const width of [375, 390, 639]) {
     const time = await box(columns(page).filter({ hasText: 'Time' }))
     expect(time.x + time.width).toBeLessThanOrEqual(width - 16)
 
-    const back = map(page).locator('.vue-flow__edge').filter({ hasText: 'fail' }).locator('.vue-flow__edge-path')
+    const back = routeMapOf(page).locator('.vue-flow__edge').filter({ hasText: 'fail' }).locator('.vue-flow__edge-path')
     await expect(back).toBeAttached()
     await expect(async () => {
-      const frame = await box(map(page).locator('.vue-flow'))
+      const frame = await box(routeMapOf(page).locator('.vue-flow'))
       const nodes = await Promise.all(['start', 'draft', 'check', 'sent'].map((id) => box(node(page, id))))
       const line = await box(back)
       const above = Math.min(...nodes.map((one) => one.y)) - frame.y
@@ -366,7 +336,7 @@ test('on a phone the map of a tall graph fits its box in WebKit too', async ({ b
     })
     await asRun(page, wentBack)
     await expect(node(page, 'sent')).toBeVisible()
-    await expect.poll(async () => (await box(map(page).locator('.vue-flow'))).height).toBeLessThanOrEqual(380)
+    await expect.poll(async () => (await box(routeMapOf(page).locator('.vue-flow'))).height).toBeLessThanOrEqual(380)
   } finally {
     await browser.close()
   }
@@ -378,5 +348,5 @@ test('from 640 px the steps say each type and cost, and the map keeps its height
   await asRun(page, wentBack)
   await expect(columns(page)).toHaveText(['Step', 'Node', 'Type', 'Left by', 'Time', 'USD'])
   // 30% of the window's height, less the frame's border.
-  await expect.poll(async () => Math.round((await box(map(page).locator('.vue-flow'))).height)).toBe(251)
+  await expect.poll(async () => Math.round((await box(routeMapOf(page).locator('.vue-flow'))).height)).toBe(251)
 })

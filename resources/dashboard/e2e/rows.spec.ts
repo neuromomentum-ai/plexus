@@ -1,6 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { saveOf, typesUnread } from './canvas'
+import { ARRANGER, VIEWER } from './demo'
+import { panelGroupOf, panelOf, scan, sidewaysOfPanel, WIDTHS } from './page'
 import { storedTextOf, typeInto } from './values'
+import { listOf } from './values-both'
 
 // The four settings a node's panel draws as rows, on the `values` project's own demo
 // (workbench/database/seeders/DemoSeeder.php): the flow `rated`, whose tool node `look` calls `look_up` (it names `topic`
@@ -9,18 +12,11 @@ import { storedTextOf, typeInto } from './values'
 // `paid-order-thanks`, with two conditions. The tests run in order: the first saves version 2 of `rated` without
 // `extra`, and the cases are moved and saved on it.
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
-const WIDTHS = [375, 768, 1280, 1920, 2560]
 const STARS = 'nodes.rate.structured.stars'
 
 type Stored = { id: string; config: Record<string, unknown> }
 
-const panelOf = (page: Page): Locator => page.getByRole('complementary')
-const groupOf = (page: Page, name: string): Locator => panelOf(page).getByRole('group', { name, exact: true })
-const listOf = (page: Page): Locator => panelOf(page).getByRole('dialog', { name: 'Choose a value' })
-const saveOf = (page: Page): Locator => page.getByRole('button', { name: /^Save as version \d+$/ })
-const isSave = (url: string): boolean => /\/plexus\/api\/flows\/rated\/versions$/.test(url)
+const isRatedSaveUrl = (url: string): boolean => /\/plexus\/api\/flows\/rated\/versions$/.test(url)
 
 test.describe.configure({ mode: 'serial' })
 
@@ -43,7 +39,7 @@ async function opened(page: Page, path: string, id: string): Promise<void> {
   await page.goto(path)
   // Under 768 px the nodes are a list, and no drawing.
   await expect(page.locator('button[data-row]').first().or(page.locator('.vue-flow__node').first())).toBeVisible()
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
+  await expect(typesUnread(page)).toHaveCount(0)
   await chosen(page, id)
 }
 
@@ -61,21 +57,6 @@ async function chosen(page: Page, id: string): Promise<void> {
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
 }
 
-/** The panel's scroll sideways, and the page's. */
-async function sideways(page: Page): Promise<{ panel: number; page: number }> {
-  const panel = await panelOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)
-  const whole = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-  return { panel, page: whole }
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).include('aside').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map((violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`)
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
 // Fails without: an argument the tool names written into the stored map as a placeholder, and the fault of one it does not.
 test('an argument is filled with a piece and saved as the placeholder; an argument the tool does not name holds the save until it is removed', async ({ page }) => {
   const from = await newest(page)
@@ -84,7 +65,7 @@ test('an argument is filled with a piece and saved as the placeholder; an argume
   await opened(page, '/plexus/flows/rated/versions/1', 'route')
   await chosen(page, 'reply')
   await chosen(page, 'look')
-  const argumentsOf = groupOf(page, 'Arguments')
+  const argumentsOf = panelGroupOf(page, 'Arguments')
   const language = argumentsOf.getByRole('textbox', { name: 'language', exact: true })
 
   await expect(argumentsOf.getByRole('alert').filter({ hasText: 'look_up takes no argument named extra' })).toBeVisible()
@@ -96,7 +77,7 @@ test('an argument is filled with a piece and saved as the placeholder; an argume
 
   // Held while `extra` stands: a press sends nothing.
   let sent = 0
-  page.on('request', (request) => request.method() === 'POST' && isSave(request.url()) && sent++)
+  page.on('request', (request) => request.method() === 'POST' && isRatedSaveUrl(request.url()) && sent++)
   await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
   // Playwright waits for an `aria-disabled` button to be enabled: a reader's click is made anyway.
   await saveOf(page).click({ force: true })
@@ -106,7 +87,7 @@ test('an argument is filled with a piece and saved as the placeholder; an argume
   await argumentsOf.getByRole('button', { name: 'Remove extra', exact: true }).click()
   await expect(argumentsOf.getByRole('alert')).toHaveCount(0)
   await expect(saveOf(page)).not.toHaveAttribute('aria-disabled', 'true')
-  const saved = page.waitForResponse((response) => response.request().method() === 'POST' && isSave(response.url()))
+  const saved = page.waitForResponse((response) => response.request().method() === 'POST' && isRatedSaveUrl(response.url()))
   await saveOf(page).click()
   expect((await saved).status()).toBe(201)
 
@@ -122,7 +103,7 @@ test('an argument is filled with a piece and saved as the placeholder; an argume
 // Fails without: a row added to an output's data, with a name and a text with values of its own.
 test("an output's data gains a row with a name and a value", async ({ page }) => {
   await opened(page, '/plexus/flows/rated/versions/1', 'reply')
-  const data = groupOf(page, 'Data')
+  const data = panelGroupOf(page, 'Data')
   await expect(data.getByRole('group')).toHaveCount(1)
   await expect(data.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('stars')
 
@@ -137,7 +118,7 @@ test("an output's data gains a row with a name and a value", async ({ page }) =>
 test('the keyed cases are rows; one moved up is saved as a list in the new order, the text "5" still a text', async ({ page }) => {
   const from = await newest(page)
   await opened(page, `/plexus/flows/rated/versions/${from.number}`, 'route')
-  const cases = groupOf(page, 'Cases')
+  const cases = panelGroupOf(page, 'Cases')
   const legends = cases.locator('fieldset > legend')
   await expect(legends).toHaveText(['five', 'one'])
   await expect(cases.getByRole('textbox', { name: 'What it is compared with', exact: true }).first()).toHaveValue('5')
@@ -145,7 +126,7 @@ test('the keyed cases are rows; one moved up is saved as a list in the new order
 
   await cases.getByRole('button', { name: 'Move up one', exact: true }).click()
   await expect(legends).toHaveText(['one', 'five'])
-  const saved = page.waitForResponse((response) => response.request().method() === 'POST' && isSave(response.url()))
+  const saved = page.waitForResponse((response) => response.request().method() === 'POST' && isRatedSaveUrl(response.url()))
   await saveOf(page).click()
   expect((await saved).status()).toBe(201)
 
@@ -156,7 +137,7 @@ test('the keyed cases are rows; one moved up is saved as a list in the new order
 // Fails without: a condition of a record trigger made by choosing its field and how it is compared, with nothing typed.
 test("a record trigger's condition is added by choices alone", async ({ page }) => {
   await opened(page, '/plexus/flows/paid-order-thanks/versions/1', 'trigger')
-  const conditions = groupOf(page, 'Conditions')
+  const conditions = panelGroupOf(page, 'Conditions')
   await expect(conditions.getByRole('combobox', { name: 'Field', exact: true })).toHaveCount(2)
 
   await conditions.getByRole('button', { name: 'Add a condition', exact: true }).click()
@@ -177,16 +158,16 @@ for (const width of WIDTHS) {
 
     for (const [id, group] of [['look', 'Arguments'], ['reply', 'Data'], ['route', 'Cases']] as const) {
       await opened(page, path, id)
-      await expect(groupOf(page, group)).toBeVisible()
-      expect(await sideways(page)).toEqual({ panel: 0, page: 0 })
-      await scan(page)
+      await expect(panelGroupOf(page, group)).toBeVisible()
+      expect(await sidewaysOfPanel(page)).toEqual({ panel: 0, page: 0 })
+      await scan(page, 'aside')
       await panelOf(page).screenshot({ path: `test-results/rows/${id}-${width}.png`, animations: 'disabled' })
     }
 
     await opened(page, '/plexus/flows/paid-order-thanks/versions/1', 'trigger')
-    await expect(groupOf(page, 'Conditions')).toBeVisible()
-    expect(await sideways(page)).toEqual({ panel: 0, page: 0 })
-    await scan(page)
+    await expect(panelGroupOf(page, 'Conditions')).toBeVisible()
+    expect(await sidewaysOfPanel(page)).toEqual({ panel: 0, page: 0 })
+    await scan(page, 'aside')
     await panelOf(page).screenshot({ path: `test-results/rows/trigger-${width}.png`, animations: 'disabled' })
   })
 }

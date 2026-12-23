@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, h, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { ApiError, failureOf, post, put } from '../api'
 import { useLeaving } from '../leaving'
 import { firstInvalid } from '../navigation'
 import { inputOf, notInBox, textOf } from '../runInput'
 import { alsoGivenParts, changedPaths, formFieldsOf, inputFrom, stateFrom, unshown, untouchedAsRead, type FormState } from '../runInputForm'
 import { cronFor, cronOf, nextWords, pickedOf, type Picked, type Repeats } from '../schedules/cron'
-import { checkOutcome, type Entry, saveOutcome, scheduleBody, type ScheduleCheck, TIME, withEntry } from '../schedules/write'
+import { checkOutcome, type Entry, type Field, FIELDS, saveOutcome, scheduleBody, type ScheduleCheck, TIME, withEntry } from '../schedules/write'
 import type { InputTakes } from '../types'
 import type { InputField } from './fields/inputFields'
+import FieldFaults from './FieldFaults.vue'
 import InputForm from './InputForm.vue'
 import RunInput from './RunInput.vue'
-import { borderOf, errorClass, roomyControlClass, roomyLabelClass, roomyNoteClass } from './fields/style'
-import { DIALOG_CLASS, useModal } from './modal'
+import { borderOf, roomyControlClass, roomyLabelClass, roomyNoteClass } from './fields/style'
+import { DIALOG_WIDTH_WIDE, useModal } from './modal'
+import DialogAlert from './DialogAlert.vue'
+import ModalDialog from './ModalDialog.vue'
 import { ariaDescribedBy, ariaInvalid, pathId } from './fields/ids'
-import { newest } from '../plain'
-import { codeClass, lineIconClass } from '../style'
+import { newest, withoutSaid } from '../plain'
+import { codeClass, helpClass, wrapClass } from '../style'
 
 /**
  * The form of a time: `open()` takes the time to edit or none, and `flows` when it asks first which flow it is for. The
@@ -33,30 +36,9 @@ const emit = defineEmits<{ saved: [name: string, slug: string, warnings: string[
 
 type FlowChoice = { slug: string; name: string }
 
-type Field = 'name' | 'cron' | 'timezone' | 'input' | 'on'
-const FIELDS: readonly Field[] = ['name', 'cron', 'timezone', 'input', 'on']
-
 const NO_CLOCK = 'Choose the time of day.'
 const NO_DAY_OF_MONTH = 'Choose a day of the month, 1 to 31.'
 const CHECK_WAIT = 300
-
-/** A list of sentences, each under the field it is of, with the mark that is not the ink alone. */
-const Problems = (given: { lines: string[]; id: string }) =>
-  given.lines.length === 0
-    ? null
-    : h(
-        'div',
-        { id: given.id, class: 'flex flex-col gap-1' },
-        given.lines.map((line) =>
-          h('p', { class: errorClass }, [
-            h('svg', { 'aria-hidden': 'true', width: 14, height: 14, viewBox: '0 0 14 14', class: lineIconClass }, [
-              h('path', { d: 'M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1' }),
-            ]),
-            h('span', { class: 'min-w-0 [overflow-wrap:anywhere]' }, line),
-          ]),
-        ),
-      )
-Problems.props = ['lines', 'id']
 
 const ids = useId()
 const modal = useModal({
@@ -89,7 +71,7 @@ const dayInput = ref<HTMLInputElement | null>(null)
 const cronInput = ref<HTMLInputElement | null>(null)
 const zoneSelect = ref<HTMLSelectElement | null>(null)
 const switchInput = ref<HTMLInputElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const alertBox = ref<InstanceType<typeof DialogAlert> | null>(null)
 const applicationBox = ref<HTMLElement | null>(null)
 const runInput = ref<InstanceType<typeof RunInput> | null>(null)
 
@@ -346,9 +328,7 @@ const zoneLines = computed(() => [...checkProblems.value.timezone, ...problems.v
 
 /** What is typed again loses what the last save said of it. */
 function typedIn(field: Field): void {
-  if (problems.value[field].length > 0) {
-    problems.value = { ...problems.value, [field]: [] }
-  }
+  problems.value = withoutSaid(problems.value, field)
 }
 
 /** Takes back what the last save said. */
@@ -522,20 +502,18 @@ onBeforeUnmount(stopAsking)
 defineExpose({ open, isOpen: computed(() => shown.value) })
 
 const fieldClass = [roomyControlClass, 'box-border']
-const helpClass = [roomyNoteClass, 'text-muted']
+const roomyHelpClass = [roomyNoteClass, 'text-muted']
 const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid font-semibold'
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="schedule-form"
-    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),496px)]']"
-    :aria-labelledby="idOf('heading')"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="idOf('heading')"
+    :width="DIALOG_WIDTH_WIDE"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-3.5 px-6 py-[22px]" novalidate @submit.prevent="submit">
+    <form class="flex min-w-0 flex-col gap-3.5 px-6 py-[22px]" novalidate @submit.prevent="submit">
       <h2 :id="idOf('heading')" class="m-0 text-lg font-bold leading-[26px] [overflow-wrap:anywhere]">{{ flows.length > 0 ? TIME.add : TIME.heading(slug) }}</h2>
 
       <!-- The application's own check refused the save: its message, then each of its sentences, above every field. -->
@@ -564,7 +542,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
         >
           <option v-for="flow in flows" :key="flow.slug" :value="flow.slug">{{ flow.name }}</option>
         </select>
-        <p :id="idOf('flow-help')" :class="helpClass">{{ note }}</p>
+        <p :id="idOf('flow-help')" :class="roomyHelpClass">{{ note }}</p>
       </div>
 
       <div class="flex min-w-0 flex-col gap-1">
@@ -582,8 +560,8 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           :class="[fieldClass, borderOf(problems.name.length > 0), codeClass]"
           @input="typedIn('name')"
         />
-        <p :id="idOf('name-help')" :class="helpClass">{{ TIME.nameHelp }}</p>
-        <Problems :id="idOf('name-error')" :lines="problems.name" />
+        <p :id="idOf('name-help')" :class="roomyHelpClass">{{ TIME.nameHelp }}</p>
+        <FieldFaults :id="idOf('name-error')" :lines="problems.name" />
       </div>
 
       <div class="flex min-w-0 flex-wrap gap-3">
@@ -645,10 +623,10 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           :aria-invalid="ariaInvalid(rowLines)"
           :class="[fieldClass, borderOf(rowLines.length > 0), 'max-w-28']"
         />
-        <p :id="idOf('day-help')" :class="helpClass">{{ TIME.dayOfMonthHelp }}</p>
+        <p :id="idOf('day-help')" :class="roomyHelpClass">{{ TIME.dayOfMonthHelp }}</p>
       </div>
 
-      <Problems :id="idOf('row-error')" :lines="rowLines" />
+      <FieldFaults :id="idOf('row-error')" :lines="rowLines" />
 
       <div v-if="picked.repeats === 'cron'" class="flex min-w-0 flex-col gap-1">
         <label :for="idOf('cron')" :class="roomyLabelClass">{{ TIME.cron }}</label>
@@ -665,8 +643,8 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           :class="[fieldClass, borderOf(cronLines.length > 0), codeClass]"
           @input="typedIn('cron')"
         />
-        <p :id="idOf('cron-help')" :class="helpClass">{{ TIME.cronHelp }}</p>
-        <Problems :id="idOf('cron-error')" :lines="cronLines" />
+        <p :id="idOf('cron-help')" :class="roomyHelpClass">{{ TIME.cronHelp }}</p>
+        <FieldFaults :id="idOf('cron-error')" :lines="cronLines" />
       </div>
 
       <div class="flex min-w-0 flex-col gap-1">
@@ -682,25 +660,25 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
         >
           <option v-for="option in zoneOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
-        <Problems :id="idOf('zone-error')" :lines="zoneLines" />
+        <FieldFaults :id="idOf('zone-error')" :lines="zoneLines" />
       </div>
 
       <!-- What the time says once it is saved, as it is typed: said by a screen reader when it changes. -->
       <div role="status" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line bg-ground px-3 py-2.5" :class="said.kind === 'none' ? 'sr-only' : ''">
         <template v-if="said.kind === 'ok'">
-          <p class="m-0 min-w-0 [overflow-wrap:anywhere]">
+          <p class="m-0" :class="wrapClass">
             <b v-if="said.words !== null" class="font-semibold">{{ sentence(said.words) }}</b>{{ ' ' }}<span class="text-muted">{{ TIME.keptAs }}</span>{{ ' ' }}
             <span :class="codeClass">{{ said.cron }}</span>
           </p>
-          <p class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ nextWords(said.next) }}</p>
+          <p :class="helpClass">{{ nextWords(said.next) }}</p>
         </template>
         <p v-else-if="said.kind === 'reading'" class="m-0 text-muted">{{ TIME.reading }}</p>
         <p v-else-if="said.kind === 'unread'" class="m-0 text-muted">{{ TIME.unread }}</p>
       </div>
 
       <div v-if="fields !== null" ref="inputBox" class="flex min-w-0 flex-col gap-1">
-        <p v-if="whose !== null" :class="helpClass">{{ whose }}</p>
-        <Problems :id="idOf('input-error')" :lines="problems.input" />
+        <p v-if="whose !== null" :class="roomyHelpClass">{{ whose }}</p>
+        <FieldFaults :id="idOf('input-error')" :lines="problems.input" />
         <InputForm
           :id="idOf('input')"
           ref="inputForm"
@@ -710,7 +688,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           :note="alsoGiven !== null ? idOf('input-more') : undefined"
           @update:model-value="stateEdited"
         />
-        <p v-if="alsoGiven !== null" :id="idOf('input-more')" :class="helpClass">
+        <p v-if="alsoGiven !== null" :id="idOf('input-more')" :class="roomyHelpClass">
           <template v-for="(part, at) in alsoGiven" :key="at"><code v-if="part.code" :class="codeClass">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
         </p>
       </div>
@@ -738,10 +716,10 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           />
           <span>{{ TIME.switch }}</span>
         </label>
-        <Problems :id="idOf('on-error')" :lines="problems.on" />
+        <FieldFaults :id="idOf('on-error')" :lines="problems.on" />
       </div>
 
-      <div v-if="alert !== null && application.length === 0" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ alert }}</div>
+      <DialogAlert v-if="alert !== null && application.length === 0" ref="alertBox">{{ alert }}</DialogAlert>
 
       <div class="flex flex-wrap items-center gap-2.5">
         <button type="submit" :aria-disabled="busy ? 'true' : undefined" :class="[buttonClass, 'border-accent bg-accent px-4 text-surface']">{{ busy ? TIME.saving : TIME.save }}</button>
@@ -755,5 +733,5 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
         </button>
       </div>
     </form>
-  </dialog>
+  </ModalDialog>
 </template>

@@ -1,12 +1,16 @@
 import { EditorView } from '@codemirror/view'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import { ApiError } from '../api'
 import { BUILT_IN_TYPES } from '../graph/builtIn'
 import type { Graph } from '../graph/edit'
 import type { Field, GraphNode, GuardDetail, Registry, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
+import { NO_FALLBACK, button, choose, control, describing, linesOf, press, type, mountsApps, NoLinkStub } from '../testing'
+import { stepNode, triggerNode } from '../graph/testing'
+import { GUARD_LIMIT, WITHHOLD, classBox } from './testing'
+import { DURATION_LIMIT, WHEN } from './fields/testing'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
@@ -42,19 +46,11 @@ const registry = (more: Partial<Registry> = {}): Registry => ({
   ...more,
 })
 
-const node = (type: string, config: Record<string, unknown>): GraphNode => ({ id: 'start', type, known: true, trigger: true, calls_model: false, ports: ['out'], config })
-
-let app: App | null = null
-
 beforeEach(() => {
   get.mockReset().mockResolvedValue({ fields: [] })
 })
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 /** Mounts the form for a node as the canvas does: an edit replaces the node's config, and the form is read again from it. */
 async function shown(
@@ -65,14 +61,13 @@ async function shown(
   following?: { followed: boolean },
   problems: string[] = [],
 ): Promise<{ root: HTMLElement; node: GraphNode; changes: Record<string, unknown>[]; ports: unknown[]; added: string[]; invalid: [string, boolean][]; give: (config: Record<string, unknown>) => Promise<void>; remount: () => Promise<void> }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive({ node: start, epoch: 0 })
   const changes: Record<string, unknown>[] = []
   const ports: unknown[] = []
   const added: string[] = []
   const invalid: [string, boolean][] = []
-  app = createApp({
+  // NamesField resolves RouterLink when it is drawn; no option here links anywhere.
+  const { root } = mount({
     render: () =>
       h(NodeForm, {
         key: held.epoch,
@@ -98,10 +93,7 @@ async function shown(
         onModelAdded: (model: string) => added.push(model),
         onInvalid: (key: string, is: boolean) => invalid.push([key, is]),
       }),
-  })
-  // NamesField resolves RouterLink when it is drawn; no option here links anywhere.
-  app.component('RouterLink', { render: () => null })
-  app.mount(root)
+  }, { before: (app) => app.component('RouterLink', NoLinkStub) })
   await nextTick()
 
   /** A config the form did not make, as an Undo gives it back. */
@@ -125,30 +117,18 @@ const group = (root: HTMLElement, label: string): HTMLElement | null =>
 const select = (root: HTMLElement): HTMLSelectElement => root.querySelector('select')!
 /** The words of every button drawn. */
 const buttons = (root: HTMLElement): string[] => [...root.querySelectorAll('button')].map((one) => one.textContent!.trim())
-const pressButton = async (root: HTMLElement, words: string): Promise<void> => {
-  ;[...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === words)!.click()
-  await nextTick()
-  await nextTick()
-}
 const tick = async (root: HTMLElement, label: string): Promise<void> => {
   const box = [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')].find((input) => input.closest('label')?.textContent?.trim() === label)!
   box.click()
   await nextTick()
 }
-const describing = (root: HTMLElement, control: Element): string =>
-  (control.getAttribute('aria-describedby') ?? '')
-    .split(' ')
-    .map((id) => root.querySelector(`[id="${id}"]`)?.textContent ?? '')
-    .join(' ')
 
 const GIVEN = 'What a run is given'
-/** The lines of the group of what a run is given, their spaces made one. */
-const linesOf = (element: HTMLElement): string[] => [...element.querySelectorAll('li')].map((line) => line.textContent!.replace(/\s+/g, ' ').trim())
 
 describe('a record trigger', () => {
   // Fails without: what a run of the chosen record is given, with the types the registration names, shown beside the record.
   it("draws the seven lines of what a run is given, read only, under the note of where they are named", async () => {
-    const { root } = await shown(node('trigger.record', { record: 'orders', on: ['created', 'updated'] }), RECORD_FORM)
+    const { root } = await shown(triggerNode('trigger.record', { record: 'orders', on: ['created', 'updated'] }), RECORD_FORM)
     const fields = group(root, GIVEN)!
 
     expect(linesOf(fields)).toEqual([
@@ -166,7 +146,7 @@ describe('a record trigger', () => {
 
   // Fails without: the group stands inside the record's own cell, so the form reads Record, What a run is given, Events.
   it('draws the group once, after the record and the events, as a labelled group', async () => {
-    const { root } = await shown(node('trigger.record', { record: 'orders', on: ['created'] }), RECORD_FORM)
+    const { root } = await shown(triggerNode('trigger.record', { record: 'orders', on: ['created'] }), RECORD_FORM)
     const text = root.textContent!
     const fields = group(root, GIVEN)!
 
@@ -179,7 +159,7 @@ describe('a record trigger', () => {
 
   // Fails without: the group keeps the first record's fields after another record is chosen, or its events after another is ticked.
   it("shows another record's fields, and the events as ticked, at once", async () => {
-    const { root } = await shown(node('trigger.record', { record: 'orders', on: ['created'] }), RECORD_FORM)
+    const { root } = await shown(triggerNode('trigger.record', { record: 'orders', on: ['created'] }), RECORD_FORM)
 
     select(root).value = 'invoices'
     select(root).dispatchEvent(new Event('change'))
@@ -191,7 +171,7 @@ describe('a record trigger', () => {
 
   // Fails without: a name the registry does not hold is dropped from the choice, or given a group of fields nobody registered.
   it('keeps a stored name that is not registered in the choice and draws no group for it', async () => {
-    const { root } = await shown(node('trigger.record', { record: 'carts', on: ['created'] }), RECORD_FORM)
+    const { root } = await shown(triggerNode('trigger.record', { record: 'carts', on: ['created'] }), RECORD_FORM)
 
     expect(select(root).selectedOptions[0]!.textContent).toBe('carts (not registered here)')
     expect(group(root, GIVEN)).toBeNull()
@@ -199,7 +179,7 @@ describe('a record trigger', () => {
 
   // Fails without: with no record registered the form says nothing of how to register one, or loses the stored choice.
   it('says how to register a record where none is, keeps the choice and ties the sentence to it', async () => {
-    const { root } = await shown(node('trigger.record', { record: 'orders', on: ['created'] }), RECORD_FORM, registry({ records: [] }))
+    const { root } = await shown(triggerNode('trigger.record', { record: 'orders', on: ['created'] }), RECORD_FORM, registry({ records: [] }))
     const sentence = [...root.querySelectorAll('p')].find((p) => p.textContent?.startsWith('No record is registered.'))!
 
     expect(sentence.textContent).toBe('No record is registered. Your application registers one in its code with Plexus::record().')
@@ -212,7 +192,7 @@ describe('a record trigger', () => {
 
   // Fails without: the registry's arrival is mistaken for an empty one, so the sentence shows while it is still being read.
   it('says nothing of registering one before the registry has arrived', async () => {
-    const { root } = await shown(node('trigger.record', {}), RECORD_FORM, null)
+    const { root } = await shown(triggerNode('trigger.record', {}), RECORD_FORM, null)
 
     expect(root.textContent).not.toContain('No record is registered.')
     expect(root.textContent).toContain('One of the records your application registered in its code.')
@@ -220,7 +200,7 @@ describe('a record trigger', () => {
 
   // Fails without: the events are written in the order they were ticked, so two people who set alike make two versions.
   it('writes the events in the order created, updated, deleted whatever the order of the ticks', async () => {
-    const form = await shown(node('trigger.record', { record: 'orders' }), RECORD_FORM)
+    const form = await shown(triggerNode('trigger.record', { record: 'orders' }), RECORD_FORM)
     const { root } = form
     const events = () => form.node.config.on
 
@@ -233,7 +213,7 @@ describe('a record trigger', () => {
 
   // Fails without: a stored event outside the three is moved before them, or dropped, when another is ticked.
   it('keeps a stored event of another name after the three', async () => {
-    const form = await shown(node('trigger.record', { record: 'orders', on: ['archived', 'deleted'] }), RECORD_FORM)
+    const form = await shown(triggerNode('trigger.record', { record: 'orders', on: ['archived', 'deleted'] }), RECORD_FORM)
 
     await tick(form.root, 'Created')
 
@@ -242,7 +222,7 @@ describe('a record trigger', () => {
 
   // Fails without: the order of the three is imposed on a host's own node type, whose version hash holds its own order.
   it("leaves a host's own node type with the order as ticked", async () => {
-    const form = await shown(node('acme.watch', { record: 'orders' }), RECORD_FORM)
+    const form = await shown(triggerNode('acme.watch', { record: 'orders' }), RECORD_FORM)
 
     await tick(form.root, 'Deleted')
     await tick(form.root, 'Created')
@@ -252,36 +232,24 @@ describe('a record trigger', () => {
 
   // Fails without: a host's own type that chooses among records is promised that these fields go into a run.
   it("draws no group for a host's own node type", async () => {
-    const { root } = await shown(node('acme.watch', { record: 'orders' }), RECORD_FORM)
+    const { root } = await shown(triggerNode('acme.watch', { record: 'orders' }), RECORD_FORM)
 
     expect(group(root, GIVEN)).toBeNull()
   })
 })
 
 describe('the conditions and the window of a trigger', () => {
-  const WHEN: Field = { key: 'when', label: 'Conditions', kind: 'conditions', help: 'At most ten, all of which must hold. With none, every event counts.' }
   const WINDOW: Field = { key: 'coalesce_seconds', label: 'One run for the events of', kind: 'number', help: 'Seconds, from 1 to 3600.' }
   const FORM = [...RECORD_FORM, WHEN, WINDOW]
-  const labelled = (root: HTMLElement, label: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[id="${[...root.querySelectorAll('label')].find((of) => of.textContent?.trim() === label)!.htmlFor}"]`)!
   const conditions = (root: HTMLElement): HTMLElement => root.querySelector<HTMLElement>('[role="group"][aria-labelledby$="-label"]')!
-  const type = async (control: HTMLInputElement, text: string): Promise<void> => {
-    control.value = text
-    control.dispatchEvent(new Event('input'))
-    await nextTick()
-  }
-  const press = async (root: HTMLElement, name: string): Promise<void> => {
-    ;[...root.querySelectorAll('button')].find((button) => button.textContent?.trim() === name)!.click()
-    await nextTick()
-    await nextTick()
-  }
 
   // Fails without: the conditions drawn as rows of the record's fields, with their help once, and the window as a number.
   it('draws the conditions as rows and the window as a number, each with its help', async () => {
-    const { root } = await shown(node('trigger.record', { record: 'orders', on: ['updated'], when: [{ field: 'status', equals: 'paid' }], coalesce_seconds: 30 }), FORM)
-    const seconds = labelled(root, 'One run for the events of') as HTMLInputElement
+    const { root } = await shown(triggerNode('trigger.record', { record: 'orders', on: ['updated'], when: [{ field: 'status', equals: 'paid' }], coalesce_seconds: 30 }), FORM)
+    const seconds = control(root, 'One run for the events of') as HTMLInputElement
 
-    expect(labelled(root, 'Field').value).toBe('status')
-    expect([...(labelled(root, 'Field') as HTMLSelectElement).options].map((option) => option.value)).toEqual(['id', 'status', 'total'])
+    expect(control(root, 'Field').value).toBe('status')
+    expect([...(control(root, 'Field') as HTMLSelectElement).options].map((option) => option.value)).toEqual(['id', 'status', 'total'])
     expect([seconds.type, seconds.value]).toEqual(['number', '30'])
     expect([describing(root, conditions(root)), describing(root, seconds)]).toEqual([WHEN.help, WINDOW.help])
     expect(root.textContent!.split(WHEN.help!)).toHaveLength(2)
@@ -290,30 +258,30 @@ describe('the conditions and the window of a trigger', () => {
   // Fails without: a condition written as the trigger stores it, and the key taken out with the last row, never an empty list.
   it('writes a condition and a number, and takes the keys out when they are emptied', async () => {
     const start = { record: 'orders', on: ['updated'] }
-    const form = await shown(node('trigger.record', start), FORM)
+    const form = await shown(triggerNode('trigger.record', start), FORM)
 
     await press(form.root, 'Add a condition')
-    const field = labelled(form.root, 'Field') as HTMLSelectElement
+    const field = control(form.root, 'Field') as HTMLSelectElement
     field.value = 'status'
     field.dispatchEvent(new Event('change'))
     await nextTick()
     await nextTick()
     await type(form.root.querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')!, 'paid')
-    await type(labelled(form.root, 'One run for the events of') as HTMLInputElement, '60')
+    await type(control(form.root, 'One run for the events of') as HTMLInputElement, '60')
     expect(form.node.config).toEqual({ ...start, when: [{ field: 'status', equals: 'paid' }], coalesce_seconds: 60 })
 
     await press(form.root, 'Remove')
-    await type(labelled(form.root, 'One run for the events of') as HTMLInputElement, '')
+    await type(control(form.root, 'One run for the events of') as HTMLInputElement, '')
     expect(form.node.config).toStrictEqual(start)
   })
 
   // Fails without: the one read of the event's kept fields given to the conditions, whose field then offers them.
   it("offers an event's kept fields where its registration names none", async () => {
     get.mockResolvedValue({ fields: [{ name: 'who', type: 'string', list: false }] })
-    const { root } = await shown(node('trigger.event', { event: 'order-shipped', when: [{ field: 'who', equals: 'x' }] }), [...EVENT_FORM, WHEN], registry({ event_details: [{ name: 'order-shipped', holds: [] }] }))
-    await vi.waitFor(() => expect(labelled(root, 'Field').tagName).toBe('SELECT'))
+    const { root } = await shown(triggerNode('trigger.event', { event: 'order-shipped', when: [{ field: 'who', equals: 'x' }] }), [...EVENT_FORM, WHEN], registry({ event_details: [{ name: 'order-shipped', holds: [] }] }))
+    await vi.waitFor(() => expect(control(root, 'Field').tagName).toBe('SELECT'))
 
-    expect([...(labelled(root, 'Field') as HTMLSelectElement).options].map((option) => option.text)).toEqual(['who (Text)'])
+    expect([...(control(root, 'Field') as HTMLSelectElement).options].map((option) => option.text)).toEqual(['who (Text)'])
     expect(get).toHaveBeenCalledTimes(1)
   })
 })
@@ -329,7 +297,7 @@ describe('an event trigger', () => {
 
   // Fails without: the fields the registration says the event holds, said as a record's are, and no read of a start for them.
   it('says the fields the registration names, and where they are named', async () => {
-    const { root } = await shown(node('trigger.event', { event: 'order-paid' }), EVENT_FORM, holding)
+    const { root } = await shown(triggerNode('trigger.event', { event: 'order-paid' }), EVENT_FORM, holding)
     const fields = await given(root)
 
     expect(linesOf(fields)).toEqual(['event Text, always order-paid', 'fields › total Number'])
@@ -340,7 +308,7 @@ describe('an event trigger', () => {
   // Fails without: the one read of the fields of the flow's newest kept start of the event, where the registration names none.
   it('reads the fields of the newest start the flow kept where the registration names none, and says so', async () => {
     get.mockResolvedValue({ fields: [{ name: 'order', type: 'integer', list: false }] })
-    const { root } = await shown(node('trigger.event', { event: 'order-shipped' }), EVENT_FORM, holding)
+    const { root } = await shown(triggerNode('trigger.event', { event: 'order-shipped' }), EVENT_FORM, holding)
     const fields = await given(root)
 
     expect(get).toHaveBeenCalledWith('flows/order-follow-up/event-fields/order-shipped')
@@ -350,7 +318,7 @@ describe('an event trigger', () => {
 
   // Fails without: an event nothing names the fields of drawn as if it held none, with no word that nothing is known.
   it('says that nothing names its fields yet where neither the registration nor a kept start does', async () => {
-    const { root } = await shown(node('trigger.event', { event: 'order-shipped' }), EVENT_FORM, holding)
+    const { root } = await shown(triggerNode('trigger.event', { event: 'order-shipped' }), EVENT_FORM, holding)
     const fields = await given(root)
 
     expect(linesOf(fields)).toEqual(['event Text, always order-shipped'])
@@ -360,7 +328,7 @@ describe('an event trigger', () => {
   // Fails without: a failed read of the kept start said as a failure, not as an event nothing names.
   it('says that its fields could not be read where the read of the kept start fails', async () => {
     get.mockRejectedValue(new ApiError(500))
-    const { root } = await shown(node('trigger.event', { event: 'order-shipped' }), EVENT_FORM, holding)
+    const { root } = await shown(triggerNode('trigger.event', { event: 'order-shipped' }), EVENT_FORM, holding)
     const fields = await given(root)
 
     expect(linesOf(fields)).toEqual(['event Text, always order-shipped'])
@@ -370,7 +338,7 @@ describe('an event trigger', () => {
 
   // Fails without: an event nobody registered is given the sentence of one that is registered.
   it('draws no group for an event that is not registered, and keeps its name', async () => {
-    const { root } = await shown(node('trigger.event', { event: 'cart-left' }), EVENT_FORM)
+    const { root } = await shown(triggerNode('trigger.event', { event: 'cart-left' }), EVENT_FORM)
 
     expect(select(root).selectedOptions[0]!.textContent).toBe('cart-left (not registered here)')
     expect(group(root, GIVEN)).toBeNull()
@@ -378,7 +346,7 @@ describe('an event trigger', () => {
 
   // Fails without: with no event registered the form says nothing of how to register one.
   it('says how to register an event where none is', async () => {
-    const { root } = await shown(node('trigger.event', {}), EVENT_FORM, registry({ events: [] }))
+    const { root } = await shown(triggerNode('trigger.event', {}), EVENT_FORM, registry({ events: [] }))
     const sentence = [...root.querySelectorAll('p')].find((p) => p.textContent?.startsWith('No event is registered.'))!
 
     expect(sentence.textContent).toBe('No event is registered. Your application registers one in its code with Plexus::event().')
@@ -390,11 +358,6 @@ describe('an event trigger', () => {
 
 describe("a trigger's input", () => {
   const INPUT_FORM: Field[] = [{ key: 'input', label: 'Input', kind: 'fields', help: 'What a run of this flow is given, as named fields.' }]
-  const press = async (root: HTMLElement, name: string): Promise<void> => {
-    ;[...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)!.click()
-    await nextTick()
-    await nextTick()
-  }
   const input = (root: HTMLElement): HTMLElement => {
     const label = [...root.querySelectorAll('span')].find((span) => span.textContent === 'Input')!
 
@@ -403,7 +366,7 @@ describe("a trigger's input", () => {
 
   // Fails without: the fields kind drawn by the JSON box of a kind the form does not know.
   it("draws a manual trigger's input as rows, and no JSON box for it", async () => {
-    const { root } = await shown(node('trigger.manual', {}), INPUT_FORM)
+    const { root } = await shown(triggerNode('trigger.manual', {}), INPUT_FORM)
 
     expect(input(root).getAttribute('role')).toBe('group')
     expect(input(root).querySelector('textarea')).toBeNull()
@@ -414,7 +377,7 @@ describe("a trigger's input", () => {
   // Fails without: an empty list or another object left behind, so the draft's hash is not that of the graph never edited.
   it('leaves the config as it began after a field is added and removed', async () => {
     const start = { label: 'kept' }
-    const form = await shown(node('trigger.manual', start), INPUT_FORM)
+    const form = await shown(triggerNode('trigger.manual', start), INPUT_FORM)
 
     await press(form.root, 'Add a field')
     expect(form.node.config).toEqual({ label: 'kept', input: [{ name: '', type: 'string' }] })
@@ -425,7 +388,7 @@ describe("a trigger's input", () => {
 
   // Fails without: a stored input rows cannot draw being typed over, or emptied in more than one step of Undo.
   it('shows a stored input rows cannot draw, empties it in one edit, and shows it again when that edit is undone', async () => {
-    const form = await shown(node('trigger.manual', { input: 'x' }), INPUT_FORM)
+    const form = await shown(triggerNode('trigger.manual', { input: 'x' }), INPUT_FORM)
 
     expect(input(form.root).querySelector('input, textarea, select')).toBeNull()
     expect(input(form.root).querySelector('pre')!.textContent).toBe('"x"')
@@ -439,7 +402,7 @@ describe("a trigger's input", () => {
 
   // Fails without: an emptied field given back the stored empty value, so "Start with rows" leaves `{}` that the save refuses.
   it('takes out a stored empty object that rows cannot draw', async () => {
-    const form = await shown(node('trigger.manual', { input: {} }), INPUT_FORM)
+    const form = await shown(triggerNode('trigger.manual', { input: {} }), INPUT_FORM)
 
     await press(form.root, 'Start with rows')
 
@@ -462,7 +425,7 @@ describe("the fields of the graph's trigger, for the values a field offers", () 
 
   // Fails without: the read keyed on the graph's trigger, so a node after an event trigger is offered the fields its kept start names.
   it("reads the kept start's fields once on an agent's panel, where the graph's trigger is an event nothing names", async () => {
-    await shown(AGENT, [], triggers(), before(node('trigger.event', { event: 'order-shipped' })))
+    await shown(AGENT, [], triggers(), before(triggerNode('trigger.event', { event: 'order-shipped' })))
 
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1))
     expect(get).toHaveBeenCalledWith('flows/order-follow-up/event-fields/order-shipped')
@@ -470,9 +433,9 @@ describe("the fields of the graph's trigger, for the values a field offers", () 
 
   // Fails without: the read kept to an event the registration names no field of.
   it('reads nothing where the trigger is manual, or its event names its fields', async () => {
-    await shown(AGENT, [], triggers(), before(node('trigger.manual', {})))
-    app?.unmount()
-    await shown(AGENT, [], triggers(), before(node('trigger.event', { event: 'order-paid' })))
+    await shown(AGENT, [], triggers(), before(triggerNode('trigger.manual', {})))
+    unmount()
+    await shown(AGENT, [], triggers(), before(triggerNode('trigger.event', { event: 'order-paid' })))
     await nextTick()
 
     expect(get).not.toHaveBeenCalled()
@@ -515,9 +478,9 @@ describe('a text with values', () => {
     expect(named(root, 'Prompt').getAttribute('role')).toBe('textbox')
     expect(named(root, 'Prompt').getAttribute('contenteditable')).toBe('true')
     expect(named(root, 'Instructions').tagName).toBe('TEXTAREA')
-    app?.unmount()
+    unmount()
 
-    const host = await shown(node('acme.note', { body: '{{ input.text }}' }), [{ key: 'body', label: 'Body', kind: 'long_text' }])
+    const host = await shown(triggerNode('acme.note', { body: '{{ input.text }}' }), [{ key: 'body', label: 'Body', kind: 'long_text' }])
     expect(named(host.root, 'Body').tagName).toBe('TEXTAREA')
   })
 
@@ -533,11 +496,6 @@ describe('a text with values', () => {
 describe("a condition's cases", () => {
   const CASES_FORM: Field[] = [{ key: 'cases', label: 'Cases', kind: 'cases', help: 'Tried in order. The first that holds names the port the run leaves by. Required.' }]
   const condition = (config: Record<string, unknown>): GraphNode => ({ id: 'route', type: 'condition', known: true, trigger: false, calls_model: false, ports: ['else'], config })
-  const press = async (root: HTMLElement, name: string): Promise<void> => {
-    ;[...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === name)!.click()
-    await nextTick()
-    await nextTick()
-  }
 
   // Fails without: the cases kind drawn by the JSON box of a kind the form does not know, with its help said twice.
   it('draws the cases as rows, its help once, and no JSON box for them', async () => {
@@ -562,11 +520,9 @@ describe("a condition's cases", () => {
 
   // Fails without: a number box with no number in a case flagging the field, so the draft is not saved.
   it('flags the cases while a compared number holds none', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const flagged: [string, boolean][] = []
     const route = condition({ cases: [{ port: 'many', path: 'input.count', equals: 5 }] })
-    app = createApp({
+    const { root } = mount({
       render: () =>
         h(NodeForm, {
           node: route,
@@ -585,7 +541,6 @@ describe("a condition's cases", () => {
           onInvalid: (key: string, is: boolean) => flagged.push([key, is]),
         }),
     })
-    app.mount(root)
     await nextTick()
 
     const box = root.querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')!
@@ -617,17 +572,11 @@ describe("a tool's arguments and an output's data", () => {
     { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.' },
   ]
   const DATA_FORM: Field[] = [{ key: 'data', label: 'Data', kind: 'values', help: "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used." }]
-  const step = (type: string, config: Record<string, unknown>): GraphNode => ({ id: 'step', type, known: true, trigger: false, calls_model: false, ports: ['out'], config })
   const tools = registry({ tools: ['read_feed'], tool_details: [{ name: 'read_feed', description: null, brought_by: [], arguments: [{ name: 'feeds', description: 'The feeds to read.' }] }] })
-  const press = async (root: HTMLElement, name: string): Promise<void> => {
-    ;[...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === name)!.click()
-    await nextTick()
-    await nextTick()
-  }
 
   // Fails without: the arguments kind drawn by the JSON box, with the server's help said beside the field's own.
   it("draws the chosen tool's arguments, its help once, and no JSON box for them", async () => {
-    const { root } = await shown(step('tool', { tool: 'read_feed', arguments: { feeds: 'tech' } }), TOOL_FORM, tools)
+    const { root } = await shown(stepNode('tool', { tool: 'read_feed', arguments: { feeds: 'tech' } }), TOOL_FORM, tools)
     const group = root.querySelector<HTMLElement>('[role=group]')!
 
     expect(group.querySelector('textarea')).toBeNull()
@@ -638,7 +587,7 @@ describe("a tool's arguments and an output's data", () => {
 
   // Fails without: the data kind drawn by the JSON box, with its help said twice.
   it('draws the data as rows, its help once', async () => {
-    const { root } = await shown(step('output', { data: { order: 'a' } }), DATA_FORM)
+    const { root } = await shown(stepNode('output', { data: { order: 'a' } }), DATA_FORM)
 
     expect(root.querySelector('legend')!.textContent!.trim()).toBe('order')
     expect(root.textContent!.split('Extra named values of the answer.')).toHaveLength(2)
@@ -646,7 +595,7 @@ describe("a tool's arguments and an output's data", () => {
 
   // Fails without: an emptied field given back the stored empty text, so "Start with rows" leaves what rows cannot draw.
   it('takes out stored data rows cannot draw when started with rows', async () => {
-    const form = await shown(step('output', { data: '' }), DATA_FORM)
+    const form = await shown(stepNode('output', { data: '' }), DATA_FORM)
 
     await press(form.root, 'Start with rows')
 
@@ -668,7 +617,6 @@ describe('the seven kinds a field of a node may be', () => {
     { key: 'steps', label: 'Steps', kind: 'rows', fields: [{ key: 'text', label: 'Text', kind: 'text' }] },
   ]
   const STORED = { phrases: ['refund'], for: '2 hours', pattern: '/a/', node: 'route', port: 'billing', reply: { text: 'Hi.' }, steps: [{ text: 'One.' }] }
-  const control = (root: HTMLElement, label: string): HTMLSelectElement => document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLSelectElement
 
   // Fails without: FieldOf drawing each of the seven kinds by its own control.
   it('draws each by its own control, its help once, and no JSON box but the one of other settings', async () => {
@@ -697,7 +645,7 @@ describe('the seven kinds a field of a node may be', () => {
   it('takes out a stored list rows cannot draw when started with rows', async () => {
     const form = await shown(step({ phrases: '' }), [SEVEN[0]!])
 
-    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Start with rows')!.click()
+    button(form.root, 'Start with rows').click()
     await nextTick()
 
     expect(form.changes).toEqual([{}])
@@ -705,11 +653,9 @@ describe('the seven kinds a field of a node may be', () => {
 
   // Fails without: a wait with no number flagging the node, so the draft is not saved.
   it('flags a wait with no number', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const flagged: [string, boolean][] = []
     const wait = step({})
-    app = createApp({
+    mount({
       render: () =>
         h(NodeForm, {
           node: wait,
@@ -728,7 +674,6 @@ describe('the seven kinds a field of a node may be', () => {
           onInvalid: (key: string, is: boolean) => flagged.push([key, is]),
         }),
     })
-    app.mount(root)
     await nextTick()
 
     expect(flagged).toEqual([['for', true]])
@@ -736,12 +681,11 @@ describe('the seven kinds a field of a node may be', () => {
 })
 
 describe("an approval's limit", () => {
-  const LIMIT: Field = { key: 'limit', label: 'Limit', kind: 'duration', units: ['hour', 'day'] }
   const approval = (config: Record<string, unknown>): GraphNode => ({ id: 'ask', type: 'approval', known: true, trigger: false, calls_model: false, ports: ['yes', 'no'], config })
 
   // Fails without: an emptied number that comes back as the stored "" taken for the field's own, so the unit chosen stays.
   it('keeps the unit chosen through a number emptied over a stored empty limit', async () => {
-    const form = await shown(approval({ limit: '' }), [LIMIT])
+    const form = await shown(approval({ limit: '' }), [DURATION_LIMIT])
     const box = form.root.querySelector('input')!
     const unit = form.root.querySelector('select')!
     const type = async (text: string): Promise<void> => {
@@ -772,15 +716,8 @@ describe('a classify node', () => {
   const LANGUAGE = { labels: { en: 'English.', lt: 'Lithuanian.' } }
   const TOPIC = { labels: { billing: 'A bill.', refund: 'Money back.' } }
   const classify = (config: Record<string, unknown>): GraphNode => ({ id: 'sort', type: 'classify', known: true, trigger: false, calls_model: true, ports: ['en', 'lt'], config })
-  const classBox = (root: HTMLElement, at: number): HTMLElement => root.querySelectorAll<HTMLElement>('fieldset')[at]!
   const inputOf = (root: HTMLElement, words: string, at = 0): HTMLInputElement =>
     [...root.querySelectorAll<HTMLInputElement>('input')].filter((input) => root.querySelector(`label[for="${input.id}"]`)?.textContent?.trim() === words)[at]!
-  const typed = async (input: HTMLInputElement, text: string): Promise<void> => {
-    input.value = text
-    input.dispatchEvent(new Event('input'))
-    await nextTick()
-    await nextTick()
-  }
   const route = (root: HTMLElement): HTMLSelectElement | null => {
     const label = [...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === 'Leaves by the labels of')
 
@@ -799,7 +736,7 @@ describe('a classify node', () => {
   it("offers the classes as they are typed, Choose a class for none chosen", async () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC } }), CLASSIFY_FORM)
 
-    await typed(inputOf(classBox(form.root, 1), 'Name'), 'subject')
+    await type(inputOf(classBox(form.root, 1), 'Name'), 'subject')
 
     expect([...route(form.root)!.options].map((option) => option.textContent?.trim())).toEqual(['Choose a class', 'language', 'subject'])
   })
@@ -812,7 +749,7 @@ describe('a classify node', () => {
     expect(one.root.textContent).toContain('language, its only class.')
     expect(one.changes).toEqual([])
 
-    app?.unmount()
+    unmount()
     const other = await shown(classify({ classes: { language: LANGUAGE }, route: 'topic' }), CLASSIFY_FORM)
 
     expect(route(other.root)?.value).toBe('topic')
@@ -822,8 +759,8 @@ describe('a classify node', () => {
   it('carries the ports of a label renamed in the routing class alone', async () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'language' }), CLASSIFY_FORM)
 
-    await typed(inputOf(classBox(form.root, 0), 'Label'), 'eng')
-    await typed(inputOf(classBox(form.root, 1), 'Label'), 'bill')
+    await type(inputOf(classBox(form.root, 0), 'Label'), 'eng')
+    await type(inputOf(classBox(form.root, 1), 'Label'), 'bill')
 
     expect(form.ports).toEqual([[{ from: 'en', to: 'eng' }], undefined])
     expect(form.changes[0]!.classes).toEqual({ language: { labels: { lt: 'Lithuanian.', eng: 'English.' } }, topic: TOPIC })
@@ -835,7 +772,7 @@ describe('a classify node', () => {
     const form = await shown(classify({ classes: { language: LANGUAGE }, stops: ['cut'] }), CLASSIFY_FORM, registry(), { nodes: [], edges })
 
     for (const text of ['c', 'cu', 'cut', 'cute']) {
-      await typed(inputOf(form.root, 'Label'), text)
+      await type(inputOf(form.root, 'Label'), text)
     }
 
     expect(form.ports).toEqual([[{ from: 'en', to: 'c' }], [{ from: 'c', to: 'cu' }], undefined, [{ from: 'cu', to: 'cute' }]])
@@ -845,7 +782,7 @@ describe('a classify node', () => {
   it('carries the ports of a label of the only class', async () => {
     const form = await shown(classify({ classes: { language: LANGUAGE } }), CLASSIFY_FORM)
 
-    await typed(inputOf(form.root, 'Label'), 'eng')
+    await type(inputOf(form.root, 'Label'), 'eng')
 
     expect(form.ports).toEqual([[{ from: 'en', to: 'eng' }]])
   })
@@ -854,7 +791,7 @@ describe('a classify node', () => {
   it('takes the route with its class renamed, and out with its class removed', async () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
 
-    await typed(inputOf(classBox(form.root, 1), 'Name'), 'subject')
+    await type(inputOf(classBox(form.root, 1), 'Name'), 'subject')
 
     expect(form.changes.at(-1)).toEqual({ classes: { language: LANGUAGE, subject: TOPIC }, route: 'subject' })
 
@@ -870,12 +807,11 @@ describe('a classify node', () => {
   it('keeps a class and a label whose names are not whole under their last names when the panel is left', async () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
 
-    await typed(inputOf(classBox(form.root, 0), 'Name'), '')
-    await typed(inputOf(classBox(form.root, 0), 'It means'), 'English, the language.')
-    await typed(inputOf(classBox(form.root, 0), 'Name'), 'topic')
-    await typed(inputOf(classBox(form.root, 1), 'Label'), '')
-    app?.unmount()
-    app = null
+    await type(inputOf(classBox(form.root, 0), 'Name'), '')
+    await type(inputOf(classBox(form.root, 0), 'It means'), 'English, the language.')
+    await type(inputOf(classBox(form.root, 0), 'Name'), 'topic')
+    await type(inputOf(classBox(form.root, 1), 'Label'), '')
+    unmount()
 
     expect(form.invalid.at(-1)).toEqual([expect.any(String), false])
     expect(form.changes.at(-1)!.classes).toEqual({ language: { labels: { en: 'English, the language.', lt: 'Lithuanian.' } }, topic: TOPIC })
@@ -886,13 +822,12 @@ describe('a classify node', () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
 
     for (const text of ['topi', 'top', 'to', 't', '']) {
-      await typed(inputOf(classBox(form.root, 1), 'Name'), text)
+      await type(inputOf(classBox(form.root, 1), 'Name'), text)
     }
     for (const text of ['refun', 'ref', 'r', '']) {
-      await typed(inputOf(classBox(form.root, 1), 'Label', 1), text)
+      await type(inputOf(classBox(form.root, 1), 'Label', 1), text)
     }
-    app?.unmount()
-    app = null
+    unmount()
 
     expect(form.changes.at(-1)).toEqual({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' })
   })
@@ -903,10 +838,9 @@ describe('a classify node', () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, tone: TONE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
 
     for (const text of ['t', 'to', 'ton', 'tone']) {
-      await typed(inputOf(classBox(form.root, 2), 'Name'), text)
+      await type(inputOf(classBox(form.root, 2), 'Name'), text)
     }
-    app?.unmount()
-    app = null
+    unmount()
 
     expect(form.changes.at(-1)).toEqual({ classes: { language: LANGUAGE, tone: TONE, topic: TOPIC }, route: 'topic' })
   })
@@ -915,14 +849,14 @@ describe('a classify node', () => {
   it('writes a new class emptied key by key under its last whole name', async () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic' }), CLASSIFY_FORM)
 
-    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Add a class')!.click()
+    button(form.root, 'Add a class').click()
     await nextTick()
     await nextTick()
     for (const text of ['t', 'to', 'ton', '']) {
-      await typed(inputOf(classBox(form.root, 2), 'Name'), text)
+      await type(inputOf(classBox(form.root, 2), 'Name'), text)
     }
-    await typed(inputOf(classBox(form.root, 2), 'Label'), 'calm')
-    await typed(inputOf(classBox(form.root, 2), 'Label', 1), 'warm')
+    await type(inputOf(classBox(form.root, 2), 'Label'), 'calm')
+    await type(inputOf(classBox(form.root, 2), 'Label', 1), 'warm')
 
     expect(Object.keys(form.changes.at(-1)!.classes as object)).toEqual(['language', 'topic', 'ton'])
   })
@@ -931,10 +865,10 @@ describe('a classify node', () => {
   it("says a label of the routing class named as one of the node's stops", async () => {
     const form = await shown(classify({ classes: { language: LANGUAGE, topic: TOPIC }, route: 'topic', stops: ['refused'] }), CLASSIFY_FORM)
 
-    await typed(inputOf(classBox(form.root, 0), 'Label'), 'refused')
+    await type(inputOf(classBox(form.root, 0), 'Label'), 'refused')
     expect(form.root.textContent).not.toContain('refused is also a stop of this node')
 
-    await typed(inputOf(classBox(form.root, 1), 'Label'), 'refused')
+    await type(inputOf(classBox(form.root, 1), 'Label'), 'refused')
     expect(form.root.textContent).toContain('refused is also a stop of this node: a port may be only one of them.')
   })
 
@@ -942,7 +876,7 @@ describe('a classify node', () => {
   it('takes out stored classes rows cannot draw when started with rows', async () => {
     const form = await shown(classify({ classes: '' }), [CLASSIFY_FORM[0]!])
 
-    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Start with rows')!.click()
+    button(form.root, 'Start with rows').click()
     await nextTick()
 
     expect(form.changes).toEqual([{}])
@@ -973,17 +907,6 @@ describe("the model's block", () => {
       can: { configure },
     })
   const agent = (config: Record<string, unknown>): GraphNode => ({ id: 'answer', type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config })
-  const control = (root: HTMLElement, label: string): HTMLSelectElement & HTMLInputElement => {
-    const id = [...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)?.htmlFor
-
-    return root.querySelector(`[id="${id}"]`) as HTMLSelectElement & HTMLInputElement
-  }
-  const choose = async (select: HTMLSelectElement, value: string): Promise<void> => {
-    select.value = value
-    select.dispatchEvent(new Event('change'))
-    await nextTick()
-    await nextTick()
-  }
 
   // Fails without: the block drawn after the model's own fields, and nothing written by drawing it.
   it('draws the settings of the model after its fields and writes nothing untouched', async () => {
@@ -1058,18 +981,9 @@ describe("the model's block", () => {
   it('chooses a model added beside the choice, says nothing yet of its temperature, and asks for the registry again', async () => {
     get.mockImplementation(async (path: string) => (path === 'settings' ? { stamp: 's', migrated: true, can: { configure: true }, providers: [{ name: 'openai', set: true, last4: null, default: true, models: 1 }] } : { fields: [] }))
     post.mockReset().mockResolvedValue({})
-    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-      this.setAttribute('open', '')
-    }
-    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-      if (this.hasAttribute('open')) {
-        this.removeAttribute('open')
-        this.dispatchEvent(new Event('close'))
-      }
-    }
     const form = await shown(agent({ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7 }), MODEL_FORM, models())
 
-    ;[...form.root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Add a model')!.click()
+    button(form.root, 'Add a model').click()
     await new Promise((resolve) => setTimeout(resolve))
     await nextTick()
     const id = control(form.root, 'Model id')
@@ -1103,7 +1017,7 @@ describe("the model's block", () => {
 
     await choose(control(root, 'Model'), 'gpt-5.2')
     const select = control(root, 'Model')
-    const add = [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Add a model')!
+    const add = button(root, 'Add a model')
     const help = document.getElementById(`${select.id}-help`)!
     const changed = document.getElementById(`${select.id}-changed`)!
     const after = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
@@ -1118,7 +1032,7 @@ describe("the model's block", () => {
 
     expect(form.root.textContent).toContain('{"a":1}')
     expect(form.root.textContent).toContain("Keys this node's type does not describe.")
-    await pressButton(form.root, 'Remove note')
+    await press(form.root, 'Remove note')
 
     expect(form.changes).toEqual([{ model: 'gpt-5.2' }])
     expect(form.root.textContent).not.toContain('Also stored in this node')
@@ -1133,7 +1047,7 @@ describe("the model's block", () => {
     expect(control(form.root, 'Temperature').readOnly).toBe(true)
     expect(form.root.textContent).toContain('Settings of the model that no field above describes.')
     expect(buttons(form.root)).not.toContain('Remove temperature')
-    await pressButton(form.root, 'Remove options › thinking')
+    await press(form.root, 'Remove options › thinking')
 
     expect(form.changes).toEqual([{ model: 'claude-haiku-4-5', temperature: 0.7 }])
     expect(control(form.root, 'Temperature').readOnly).toBe(false)
@@ -1161,7 +1075,7 @@ describe("the model's block", () => {
     const form = await shown(agent({ model: 'gpt-5.2', options: { top: 2 } }), MODEL_FORM, named)
 
     await choose(control(form.root, 'Model'), 'gpt-5-mini')
-    await pressButton(form.root, 'Remove options › top')
+    await press(form.root, 'Remove options › top')
 
     expect(form.changes.at(-1)).toEqual({ model: 'gpt-5-mini', provider: 'openai' })
     expect(form.root.textContent).toContain('options › top is 2 in version 1.')
@@ -1171,7 +1085,7 @@ describe("the model's block", () => {
   it('says a removed temperature out of range once, under the Temperature field', async () => {
     const form = await shown(agent({ model: 'claude-haiku-4-5', temperature: 1.4 }), MODEL_FORM, models())
 
-    await pressButton(form.root, 'Remove temperature')
+    await press(form.root, 'Remove temperature')
 
     expect(form.changes.at(-1)).toEqual({ model: 'claude-haiku-4-5' })
     expect(form.root.textContent!.split('is 1.4 in version 1.').length - 1).toBe(1)
@@ -1186,11 +1100,10 @@ describe("the model's block", () => {
 })
 
 describe('Also stored in this node', () => {
-  const step = (type: string, config: Record<string, unknown>): GraphNode => ({ id: 'step', type, known: true, trigger: false, calls_model: false, ports: ['out'], config })
 
   // Fails without: the JSON box taken from every type of the package, its keys listed under "Also stored in this node".
   it.each(BUILT_IN_TYPES.map((one) => [one.type]))('draws no JSON box on %s', async (type) => {
-    const { root } = await shown(step(type, { note: 1 }), [])
+    const { root } = await shown(stepNode(type, { note: 1 }), [])
 
     expect(root.querySelector('textarea')).toBeNull()
     expect(buttons(root)).toContain('Remove note')
@@ -1199,11 +1112,11 @@ describe('Also stored in this node', () => {
   // Fails without: an application's type kept to its box, "Other settings" with a form and "Settings" with none.
   it("keeps the box of an application's type", async () => {
     const labels = (root: HTMLElement): string[] => [...root.querySelectorAll('label')].map((one) => one.textContent!.trim())
-    const withForm = await shown(step('acme.step', { note: 1 }), [{ key: 'body', label: 'Body', kind: 'text' }])
+    const withForm = await shown(stepNode('acme.step', { note: 1 }), [{ key: 'body', label: 'Body', kind: 'text' }])
 
     expect(labels(withForm.root)).toContain('Other settings')
-    app?.unmount()
-    const without = await shown(step('acme.step', { note: 1 }), [])
+    unmount()
+    const without = await shown(stepNode('acme.step', { note: 1 }), [])
 
     expect(labels(without.root)).toContain('Settings')
     expect(without.root.textContent).not.toContain('Also stored in this node')
@@ -1211,15 +1124,14 @@ describe('Also stored in this node', () => {
 
   // Fails without: removeStored() moving the focus to the last line that says what was removed once no entry is left.
   it('moves the focus after the last Remove to the last line that says what was removed', async () => {
-    const { root } = await shown(step('output', { note: 1, tag: 'kept' }), [])
-    const button = (name: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === name)!
+    const { root } = await shown(stepNode('output', { note: 1, tag: 'kept' }), [])
 
-    button('Remove note').click()
+    button(root, 'Remove note').click()
     await nextTick()
     await nextTick()
-    expect(document.activeElement).toBe(button('Remove tag'))
+    expect(document.activeElement).toBe(button(root, 'Remove tag'))
 
-    button('Remove tag').click()
+    button(root, 'Remove tag').click()
     await nextTick()
     await nextTick()
     const lines = [...root.querySelectorAll('p')].filter((one) => one.textContent?.includes('version 1'))
@@ -1234,27 +1146,9 @@ describe("a guard's options", () => {
     { key: 'use', label: 'Guard', kind: 'choice', help: 'The name of a registered guard. Required.', options: 'guards' },
     { key: 'text', label: 'Text', kind: 'long_text', template: true, default: '{{ last.text }}' },
   ]
-  const WITHHOLD: GuardDetail = {
-    name: 'withhold',
-    requires: ['pattern', 'fallback'],
-    fields: [
-      { key: 'pattern', label: 'Pattern', kind: 'pattern' },
-      { key: 'fallback', label: 'Fallback', kind: 'long_text' },
-    ],
-    validates: true,
-  }
-  const LIMIT: GuardDetail = { name: 'limit', requires: [], fields: [{ key: 'most', label: 'Most', kind: 'number' }], validates: false }
   const ECHO: GuardDetail = { name: 'echo', requires: [], fields: [{ key: 'text', label: 'Guarded text', kind: 'text' }, { key: 'tone', label: 'Tone', kind: 'text' }], validates: false }
-  const guards = registry({ guards: ['withhold', 'limit', 'echo'], guard_details: [WITHHOLD, LIMIT, ECHO] })
+  const guards = registry({ guards: ['withhold', 'limit', 'echo'], guard_details: [WITHHOLD, GUARD_LIMIT, ECHO] })
   const guard = (config: Record<string, unknown>): GraphNode => ({ id: 'guard_1', type: 'guard', known: true, trigger: false, calls_model: false, ports: ['out'], config })
-  const labelled = (root: HTMLElement, label: string): HTMLInputElement =>
-    document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLInputElement
-  const typeInto = async (element: HTMLInputElement, text: string): Promise<void> => {
-    element.value = text
-    element.dispatchEvent(new Event('input'))
-    await nextTick()
-    await nextTick()
-  }
 
   const STRICT: GuardDetail = { name: 'strict', requires: ['pattern', 'level'], fields: [{ key: 'pattern', label: 'Pattern', kind: 'pattern' }], validates: false }
   /** The names of the option rows drawn. */
@@ -1265,7 +1159,7 @@ describe("a guard's options", () => {
     const form = await shown(guard({ use: 'withhold', pattern: '/a/', fallback: 'No.', note: 1 }), GUARD_FORM, guards)
 
     expect(form.root.textContent).toContain('Options of withhold')
-    expect(labelled(form.root, 'Pattern').value).toBe('/a/')
+    expect(control(form.root, 'Pattern').value).toBe('/a/')
     expect(option(form.root)).toEqual([])
     expect(buttons(form.root)).toContain('Remove note')
     expect(form.root.textContent).not.toContain('version 1.')
@@ -1294,12 +1188,12 @@ describe("a guard's options", () => {
   // Fails without: an option's edit reaching the node, and its fault holding the save.
   it("sends an option's edit and flags its fault", async () => {
     const form = await shown(guard({ use: 'limit', most: 3 }), GUARD_FORM, guards)
-    const most = labelled(form.root, 'Most')
+    const most = control(form.root, 'Most')
 
-    await typeInto(most, '4')
+    await type(most, '4')
     expect(form.changes).toEqual([{ use: 'limit', most: 4 }])
     Object.defineProperty(most, 'validity', { value: { badInput: true }, configurable: true })
-    await typeInto(most, '')
+    await type(most, '')
 
     expect(form.invalid.map(([, is]) => is)).toEqual([true])
   })
@@ -1324,13 +1218,12 @@ describe("a guard's options", () => {
 
   // Fails without: the node's problems handed to the guard's block, so its refusal stands under the option and still in the panel's list.
   it("says the guard's refusal under its option and among the node's problems", async () => {
-    const refusal = 'the withhold guard needs the option fallback'
-    const form = await shown(guard({ use: 'withhold', pattern: '/a/' }), GUARD_FORM, guards, { nodes: [], edges: [] }, undefined, [refusal])
-    const fallback = labelled(form.root, 'Fallback')
+    const form = await shown(guard({ use: 'withhold', pattern: '/a/' }), GUARD_FORM, guards, { nodes: [], edges: [] }, undefined, [NO_FALLBACK])
+    const fallback = control(form.root, 'Fallback')
 
     expect(fallback.getAttribute('aria-invalid')).toBe('true')
-    expect((fallback.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim())).toContain(refusal)
-    expect([...form.root.querySelectorAll('li')].map((line) => line.textContent?.trim())).toContain(refusal)
+    expect((fallback.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim())).toContain(NO_FALLBACK)
+    expect([...form.root.querySelectorAll('li')].map((line) => line.textContent?.trim())).toContain(NO_FALLBACK)
     expect(form.invalid).toEqual([])
   })
 })

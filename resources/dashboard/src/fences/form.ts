@@ -1,6 +1,6 @@
 import type { Fences } from '../types'
-import { isObject, list, sentences, typedNumber, without } from '../plain'
-import { isSessionEnded, messageOf } from '../api'
+import { isObject, list, typedNumber, without } from '../plain'
+import { endedWords, faultsOf, isSessionEnded, messageOf } from '../api'
 
 /**
  * What the dashboard says while one who may change a flow's fences writes them: the form's model, the fences it reads and
@@ -42,7 +42,7 @@ export const FENCE_WORDS = {
   problems: 'The fences have problems.',
   application: 'The application refused these fences.',
   notAllowed: 'You may not change the fences of a flow.',
-  sessionEnded: 'Your session has ended: reload the page to save the fences.',
+  sessionEnded: endedWords('save the fences'),
   gone: 'The flow is no longer here.',
   failed: 'The fences could not be saved.',
   rereadFailed: 'The fences could not be read again: try once more, or reload the page.',
@@ -50,7 +50,6 @@ export const FENCE_WORDS = {
 
 /** A value as the form's field holds it: a number as its digits, text as it is, nothing as empty. */
 const text = (value: unknown): string => (typeof value === 'number' || typeof value === 'string' ? String(value) : '')
-
 
 const LIMIT_KEYS = ['name', 'by', 'tag', 'max', 'per_hours']
 const BUDGET_KEYS = ['day', 'month', 'currency', 'usd_rate']
@@ -166,25 +165,6 @@ export interface FencesOutcome {
   fields: Record<string, string[]>
 }
 
-/** Every list of sentences in a 422's problems by its path: a list of rows arrives as an array or as an object of indexes, and both are walked the same. */
-function collect(value: unknown, path: string, into: Record<string, string[]>): void {
-  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
-    const lines = sentences(value)
-
-    if (lines.length > 0) {
-      into[path] = [...(into[path] ?? []), ...lines]
-    }
-
-    return
-  }
-
-  const entries: [string, unknown][] = Array.isArray(value) ? value.map((item, index) => [String(index), item]) : isObject(value) ? Object.entries(value) : []
-
-  for (const [key, item] of entries) {
-    collect(item, path === '' ? key : `${path}.${key}`, into)
-  }
-}
-
 /** What an answer of a save means: saved with its new stamp, stale, or the sentence the page says and the fields it says them under. */
 export function fencesOutcome(status: number, body: unknown): FencesOutcome {
   const refused = (alert: string, extra: Partial<FencesOutcome> = {}): FencesOutcome => ({ saved: false, stamp: null, stale: false, alert, application: [], fields: {}, ...extra })
@@ -198,8 +178,7 @@ export function fencesOutcome(status: number, body: unknown): FencesOutcome {
   }
 
   if (status === 422) {
-    const fields: Record<string, string[]> = {}
-    collect(isObject(body) ? body.problems : null, '', fields)
+    const fields = faultsOf(body)
     const application = fields.application ?? []
     delete fields.application
     const message = messageOf(body)

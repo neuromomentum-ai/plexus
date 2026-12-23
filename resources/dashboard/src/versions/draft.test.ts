@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetConfig } from '../config'
+import { configuredAt } from '../testing'
 import { draftedWords, takeDrafted } from './documents'
 import { draftWithCurrentDocuments, useDraft } from './draft'
 
@@ -10,8 +10,7 @@ function answers(status: number, body: unknown): void {
 }
 
 beforeEach(() => {
-  resetConfig()
-  document.body.innerHTML = `<script type="application/json" id="plexus-config">${JSON.stringify({ path: '/plexus' })}</script>`
+  configuredAt()
 })
 
 afterEach(() => {

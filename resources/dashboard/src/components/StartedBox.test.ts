@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, ref, type Ref } from 'vue'
+import { createApp, h, nextTick, ref, type Ref } from 'vue'
 import StartedBox from './StartedBox.vue'
 import { listenerOf } from '../listener/fixture'
 import { staleWords } from '../trigger'
 import type { FlowTrigger, ScheduleEntry } from '../types'
+import { MISFIT_WARNING, TRIGGER_QUEUE, button, LinkStub } from '../testing'
+import { groupOf } from './testing'
 
 const trigger: FlowTrigger = { kind: 'trigger.schedule', schedules: [], hooks: { address: null, off: null, tokens: [] }, asleep: [], queue: null, stamp: 'a' }
 /** The rows a page gives every box: none, but where a test gives its own. */
@@ -78,10 +80,7 @@ function drawTimes(schedules: ScheduleEntry[]) {
   const app = createApp({
     render: () => h(StartedBox, { trigger: { ...trigger, schedules }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS }),
   })
-  app.component(
-    'RouterLink',
-    defineComponent({ props: { to: { type: String, required: true } }, setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()) }),
-  )
+  app.component('RouterLink', LinkStub)
   app.mount(root)
 
   return { root, app }
@@ -138,14 +137,14 @@ function drawAsleep(may: boolean, held: Partial<FlowTrigger> = {}, kind: string 
         onRemoveToken: (one: unknown) => events.push(['removeToken', one]),
       }),
   })
-  app.component('RouterLink', defineComponent({ props: { to: { type: String, required: true } }, setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()) }))
+  app.component('RouterLink', LinkStub)
   app.mount(root)
 
   return { root, app, events }
 }
 
 const texts = (root: HTMLElement, selector: string): string[] => [...root.querySelectorAll(selector)].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
-const button = (root: HTMLElement, label: string): HTMLElement | null => root.querySelector(`button[aria-label="${label}"]`)
+const ariaButton = (root: HTMLElement, label: string): HTMLElement | null => root.querySelector(`button[aria-label="${label}"]`)
 
 describe('StartedBox: the times and tokens that are asleep', () => {
   it('lists the time and the token under the server sentences, each under its heading', () => {
@@ -165,10 +164,10 @@ describe('StartedBox: the times and tokens that are asleep', () => {
   it('gives one who may set Edit, Switch and Delete on the time and Delete on the token, and no Add and no Make', () => {
     const { root, app } = drawAsleep(true)
 
-    expect(button(root, 'Edit the time morning')).not.toBeNull()
-    expect(button(root, 'Switch off the time morning')).not.toBeNull()
-    expect(button(root, 'Delete the time morning')).not.toBeNull()
-    expect(button(root, 'Delete the token crm')).not.toBeNull()
+    expect(ariaButton(root, 'Edit the time morning')).not.toBeNull()
+    expect(ariaButton(root, 'Switch off the time morning')).not.toBeNull()
+    expect(ariaButton(root, 'Delete the time morning')).not.toBeNull()
+    expect(ariaButton(root, 'Delete the token crm')).not.toBeNull()
     const words = texts(root, 'button')
     expect(words.some((word) => /add a time/i.test(word))).toBe(false)
     expect(words.some((word) => /make a token/i.test(word))).toBe(false)
@@ -197,10 +196,10 @@ describe('StartedBox: the times and tokens that are asleep', () => {
   it('emits from each button what the awake list emits', () => {
     const { root, app, events } = drawAsleep(true)
 
-    button(root, 'Edit the time morning')!.click()
-    button(root, 'Switch off the time morning')!.click()
-    button(root, 'Delete the time morning')!.click()
-    button(root, 'Delete the token crm')!.click()
+    ariaButton(root, 'Edit the time morning')!.click()
+    ariaButton(root, 'Switch off the time morning')!.click()
+    ariaButton(root, 'Delete the time morning')!.click()
+    ariaButton(root, 'Delete the token crm')!.click()
 
     expect(events).toEqual([['edit', 'morning'], ['switch', 'morning'], ['remove', 'morning'], ['removeToken', token]])
     app.unmount()
@@ -242,7 +241,7 @@ describe('StartedBox: the times and tokens that are asleep', () => {
     expect(text).not.toContain('Times, asleep')
     expect(texts(root, 'button')).toContain('Add a time')
     expect(text).toContain('Next:')
-    expect(button(root, 'Delete the token crm')).not.toBeNull()
+    expect(ariaButton(root, 'Delete the token crm')).not.toBeNull()
     expect(texts(root, 'button')).not.toContain('Make a token')
     expect(text.indexOf('Add a time')).toBeLessThan(text.indexOf('Tokens, asleep'))
     expect(text.indexOf('Next:')).toBeLessThan(text.indexOf('Tokens, asleep'))
@@ -259,7 +258,7 @@ describe('StartedBox: the times and tokens that are asleep', () => {
     expect(texts(root, 'button')).toContain('Make a token')
     expect(texts(root, 'button')).not.toContain('Add a time')
     expect(text).not.toContain('Next:')
-    expect(button(root, 'Edit the time morning')).not.toBeNull()
+    expect(ariaButton(root, 'Edit the time morning')).not.toBeNull()
     expect(text.indexOf('Make a token')).toBeLessThan(text.indexOf('Times, asleep'))
     expect(text.indexOf('Delete the token crm')).toBeLessThan(text.indexOf('Times, asleep'))
     expect(text.indexOf(ASLEEP_TIME)).toBeLessThan(text.indexOf('Make a token'))
@@ -271,8 +270,8 @@ describe('StartedBox: the times and tokens that are asleep', () => {
 
     expect(root.textContent).toContain('Times, asleep')
     expect(root.textContent).not.toContain('Tokens, asleep')
-    expect(button(root, 'Edit the time morning')).not.toBeNull()
-    expect(button(root, 'Delete the time morning')).not.toBeNull()
+    expect(ariaButton(root, 'Edit the time morning')).not.toBeNull()
+    expect(ariaButton(root, 'Delete the time morning')).not.toBeNull()
     expect(texts(root, 'button')).not.toContain('Add a time')
     expect(root.textContent).not.toContain('Next:')
     app.unmount()
@@ -286,10 +285,7 @@ describe('StartedBox: each time keeps its row', () => {
     const app = createApp({
       render: () => h(StartedBox, { trigger: { ...trigger, schedules: schedules.value }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS }),
     })
-    app.component(
-      'RouterLink',
-      defineComponent({ props: { to: { type: String, required: true } }, setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()) }),
-    )
+    app.component('RouterLink', LinkStub)
     app.mount(root)
 
     return { root, app }
@@ -320,12 +316,10 @@ describe('StartedBox: each time keeps its row', () => {
   })
 })
 
-const CANNOT = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
 const MAY_RUN = { can: { run: true, trigger: true }, runNow: { version: 4, calls_model: false, refusal: null, reason: null, spent: { amount: '0', currency: 'USD', day: null } } }
 
 describe('StartedBox: a flow a record starts', () => {
   const listening = (held: Partial<FlowTrigger> = {}): FlowTrigger => ({ ...trigger, kind: 'trigger.record', listener: listenerOf(), ...held })
-  const part = (root: HTMLElement): HTMLElement => root.querySelector('[role="group"]')!
 
   // Fails without: the listener's part under the heading and "Run now", above the times the version does not start.
   it('draws its heading, "Run now", what it listens to, its mode and what is asleep, in this order', () => {
@@ -344,7 +338,7 @@ describe('StartedBox: a flow a record starts', () => {
     const record = draw({ ...MAY_RUN, trigger: listening() })
 
     expect(texts(schedule.root, 'button')).toEqual(['Run now', 'Add a time'])
-    expect(part(schedule.root)).toBeNull()
+    expect(groupOf(schedule.root)).toBeNull()
     expect(texts(record.root, 'button')).toEqual(['Run now', 'Turn on', 'Turn off'])
     schedule.app.unmount()
     record.app.unmount()
@@ -352,10 +346,10 @@ describe('StartedBox: a flow a record starts', () => {
 
   // Fails without: the queue's sentence handed to the listener's part and kept from the box.
   it("says the queue's sentence once, in the trigger's part", () => {
-    const { root, app } = draw({ trigger: listening({ queue: CANNOT }) })
+    const { root, app } = draw({ trigger: listening({ queue: TRIGGER_QUEUE }) })
 
-    expect(part(root).textContent).toContain(CANNOT)
-    expect(root.textContent?.split(CANNOT)).toHaveLength(2)
+    expect(groupOf(root).textContent).toContain(TRIGGER_QUEUE)
+    expect(root.textContent?.split(TRIGGER_QUEUE)).toHaveLength(2)
     app.unmount()
   })
 
@@ -373,10 +367,10 @@ describe('StartedBox: a flow a record starts', () => {
         }),
     })
     app.mount(root)
-    const more = [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Show 20 more')!
+    const more = button(root, 'Show 20 more')
 
     expect(root.querySelectorAll('li')).toHaveLength(2)
-    button(root, 'Turn off the trigger')!.click()
+    ariaButton(root, 'Turn off the trigger')!.click()
     more.click()
     loadingFirings.value = true
     await nextTick()
@@ -394,7 +388,7 @@ describe('StartedBox: a flow a record starts', () => {
     app.mount(root)
 
     box.value!.focusTrigger()
-    expect(document.activeElement).toBe(part(root))
+    expect(document.activeElement).toBe(groupOf(root))
     app.unmount()
     root.remove()
   })
@@ -415,7 +409,7 @@ describe('StartedBox: a flow a record starts', () => {
     alert.value = null
     await nextTick()
     await nextTick()
-    expect(document.activeElement).toBe(part(root))
+    expect(document.activeElement).toBe(groupOf(root))
 
     alert.value = 'The trigger could not be set.'
     await nextTick()
@@ -456,16 +450,15 @@ describe('StartedBox: a flow a record starts', () => {
 })
 
 describe('StartedBox: a save that went through with a warning', () => {
-  const WARNING = "Version 4, which runs now, does not take this: order is required. This time's runs are refused until version 5 is activated."
   const entry = (name: string): ScheduleEntry => ({ name, cron: '0 7 * * *', words: 'Every day at 07:00', timezone: 'UTC', on: true, last: null, next: null, fault: null, input: {} })
 
   // Fails without: the notes of the last save handed down to the time they are of, and drawn there with no alert.
   it('says the warning under the time it is of, and under no other', () => {
-    const { root, app } = draw({ trigger: { ...trigger, schedules: [entry('morning'), entry('evening')] }, timeNotes: { morning: [WARNING] } })
+    const { root, app } = draw({ trigger: { ...trigger, schedules: [entry('morning'), entry('evening')] }, timeNotes: { morning: [MISFIT_WARNING] } })
     const items = [...root.querySelectorAll('li')]
 
-    expect(items[0]!.textContent).toContain(WARNING)
-    expect(items[1]!.textContent).not.toContain(WARNING)
+    expect(items[0]!.textContent).toContain(MISFIT_WARNING)
+    expect(items[1]!.textContent).not.toContain(MISFIT_WARNING)
     expect(root.querySelector('[role="alert"]')).toBeNull()
     app.unmount()
   })
@@ -473,7 +466,7 @@ describe('StartedBox: a save that went through with a warning', () => {
   // Fails without: the notes keyed by their place; two worded the same share a key, which Vue warns of on the next drawing.
   it('draws two warnings worded the same as two lines among others', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const notes = ref<Record<string, string[]>>({ morning: ['Version 6 is newer.', WARNING] })
+    const notes = ref<Record<string, string[]>>({ morning: ['Version 6 is newer.', MISFIT_WARNING] })
     const root = document.createElement('div')
     const app = createApp({
       render: () => h(StartedBox, { trigger: { ...trigger, schedules: [entry('morning')] }, active: 4, slug: 'decide', can: { run: false, trigger: false }, runNow: null, ...ROWS, timeNotes: notes.value }),
@@ -481,10 +474,10 @@ describe('StartedBox: a save that went through with a warning', () => {
     app.mount(root)
     const lines = () => [...root.querySelectorAll('li p')].map((line) => line.textContent).filter((text) => text?.startsWith('Version'))
 
-    expect(lines()).toEqual(['Version 6 is newer.', WARNING])
-    notes.value = { morning: [WARNING, WARNING, 'Version 6 is newer.'] }
+    expect(lines()).toEqual(['Version 6 is newer.', MISFIT_WARNING])
+    notes.value = { morning: [MISFIT_WARNING, MISFIT_WARNING, 'Version 6 is newer.'] }
     await nextTick()
-    expect(lines()).toEqual([WARNING, WARNING, 'Version 6 is newer.'])
+    expect(lines()).toEqual([MISFIT_WARNING, MISFIT_WARNING, 'Version 6 is newer.'])
     expect(warn.mock.calls.flat().join(' ')).not.toContain('Duplicate keys')
     warn.mockRestore()
     app.unmount()

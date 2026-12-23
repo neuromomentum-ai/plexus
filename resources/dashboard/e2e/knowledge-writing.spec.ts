@@ -1,5 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { token } from './api'
+import { MARKUP, NAME, VIEWER } from './demo'
+import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE, NO_BASE } from './knowledge'
+import { FAIL_INK, watched, writes } from './library'
+import { closesOf, countCloses, field, scan, sideways } from './page'
 
 // Writing the library of knowledge, a base at a time: a base made, its description edited and a base deleted in the
 // dashboard, against the demo's seed (workbench/database/seeders/DemoSeeder.php): `harbour-office` (three documents, held by
@@ -10,9 +14,6 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 // reads, and every one is deleted through the API after each test, also when the test fails, so the demo's library is
 // left as it was seeded. The seeded bases are never written: the dialog of `harbour-office` is opened and cancelled.
 
-const NAME = { 'X-Plexus-Demo-Name': 'ada@example.com' }
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const MARKUP = '<img src=x onerror="document.title=\'broken\'">Is this shown as text?'
 const LEAVE = 'Leave without saving? Your edits to this knowledge base are not stored.'
 const NAME_HELP =
   'Lower-case letters, digits and single hyphens, at most 64 characters, not digits only. A name is fixed once the base is made: versions hold their copies under it.'
@@ -24,26 +25,6 @@ const NO_TABLES = "The library's tables are not there yet: run the migrations."
 const STALE_BASE = 'This knowledge base has been changed since you opened it: read it again before you save.'
 const STALE_BASE_DELETE = 'This knowledge base has been changed since you opened it: read it again before you delete it.'
 const STALE_DOCUMENT_DELETE = 'This document has been saved since you opened it: read it again before you delete it.'
-const FAIL_INK = 'rgb(153, 27, 27)'
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-/** The token the demo set in its cookie, as a write sends it back. */
-async function token(api: APIRequestContext): Promise<string> {
-  const cookie = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')
-
-  return decodeURIComponent(cookie?.value ?? '')
-}
-
 const headers = async (api: APIRequestContext) => ({ Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...NAME })
 
 /** Makes a base through the API, as one who may edit, named ada@example.com. */
@@ -56,7 +37,7 @@ async function made(api: APIRequestContext, name: string, description: string | 
 }
 
 /** Adds documents to a base through the API; this moves the base's stamp. */
-async function added(api: APIRequestContext, name: string, documents: { name: string; text: string }[]): Promise<void> {
+async function addedDocuments(api: APIRequestContext, name: string, documents: { name: string; text: string }[]): Promise<void> {
   const answer = await api.post(`/plexus/api/knowledge/${name}/documents`, { data: { documents }, headers: await headers(api) })
   expect(answer.status(), await answer.text()).toBe(201)
 }
@@ -80,20 +61,10 @@ test.afterEach(async ({ request }) => {
   await removeMade(request)
 })
 
-const writes = (requests: Request[]) => requests.filter((request) => request.method() !== 'GET').map((request) => `${request.method()} ${new URL(request.url()).pathname}`)
-
-function watched(page: Page): Request[] {
-  const requests: Request[] = []
-  page.on('request', (request) => request.url().includes('/plexus/api/') && requests.push(request))
-
-  return requests
-}
-
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const save = (page: Page) => page.getByRole('button', { name: 'Save the knowledge base', exact: true })
 
 async function newForm(page: Page): Promise<void> {
-  await page.goto('/plexus/knowledge/new')
+  await page.goto(NEW_KNOWLEDGE)
   await expect(page.getByRole('heading', { name: 'New knowledge base', level: 1 })).toBeVisible()
   await expect(field(page, 'Name')).toBeVisible()
 }
@@ -110,7 +81,7 @@ test.describe('a new base', () => {
   })
 
   test('"New knowledge base" on the library opens the form, whose fields, helps and note are the plan\'s', async ({ page }) => {
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
     const way = page.getByRole('link', { name: 'New knowledge base', exact: true })
     await expect(way).toBeVisible()
     await way.click()
@@ -247,7 +218,7 @@ test.describe('a new base', () => {
     await expect(page.getByRole('heading', { name: 'e2e-made', level: 1 })).toBeVisible()
     await expect(page.getByText('e2e-made is saved.')).toHaveCount(0)
 
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
     const card = page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'e2e-made', level: 2 }) })
     await expect(card).toBeVisible()
     await expect(card.locator('dt', { hasText: 'Documents' }).locator('xpath=following-sibling::dd[1]')).toHaveText('None')
@@ -427,7 +398,7 @@ test.describe('an edit', () => {
     const bodies: { stamp: number | null; description: string }[] = []
     page.on('request', (one) => one.method() === 'PUT' && bodies.push(one.postDataJSON()))
 
-    await added(request, 'e2e-stale', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await field(page, 'Description').fill('My description.')
     await save(page).click()
 
@@ -452,7 +423,7 @@ test.describe('an edit', () => {
   test('"Save my description over it" whose re-read fails, with a 500 or with an answer that holds no base, says the save failed, and both ways on are still offered', async ({ page, request }) => {
     await made(request, 'e2e-stale-reread')
     await editForm(page, 'e2e-stale-reread')
-    await added(request, 'e2e-stale-reread', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale-reread', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await field(page, 'Description').fill('My description.')
     await save(page).click()
     await expect(page.getByRole('alert')).toHaveText(STALE_BASE)
@@ -479,7 +450,7 @@ test.describe('an edit', () => {
   test('a second press of "Save my description over it" while its PUT is in flight sends one request', async ({ page, request }) => {
     await made(request, 'e2e-twice-over-base')
     await editForm(page, 'e2e-twice-over-base')
-    await added(request, 'e2e-twice-over-base', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-twice-over-base', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     let hold = false
     let release: (() => void) | null = null
     let puts = 0
@@ -514,7 +485,7 @@ test.describe('an edit', () => {
   test('a base deleted while "Save my description over it" is offered says it is gone when the base is read again, and both ways on are taken away', async ({ page, request }) => {
     await made(request, 'e2e-gone-over-base')
     await editForm(page, 'e2e-gone-over-base')
-    await added(request, 'e2e-gone-over-base', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-gone-over-base', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await field(page, 'Description').fill('Mine.')
     await save(page).click()
     await expect(page.getByRole('alert')).toHaveText(STALE_BASE)
@@ -529,7 +500,7 @@ test.describe('an edit', () => {
   test('a save answered after the stale refusal takes its two ways on away: the base is deleted, and the next save says so', async ({ page, request }) => {
     await made(request, 'e2e-stale-then-gone')
     await editForm(page, 'e2e-stale-then-gone')
-    await added(request, 'e2e-stale-then-gone', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale-then-gone', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await field(page, 'Description').fill('Mine.')
     await save(page).click()
     await expect(page.getByRole('alert')).toHaveText(STALE_BASE)
@@ -547,7 +518,7 @@ test.describe('an edit', () => {
     await made(request, 'e2e-stale-phone')
     await page.setViewportSize({ width: 375, height: 800 })
     await editForm(page, 'e2e-stale-phone')
-    await added(request, 'e2e-stale-phone', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale-phone', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await field(page, 'Description').fill('Mine.')
     await save(page).click()
     await expect(page.getByRole('alert')).toHaveText(STALE_BASE)
@@ -613,7 +584,7 @@ test.describe('leaving the form', () => {
   })
 
   test("with edits, by a link, by Cancel and by the browser's back, asks first; no keeps the text", async ({ page }) => {
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
     await page.getByRole('link', { name: 'New knowledge base', exact: true }).click()
     await expect(field(page, 'Name')).toBeVisible()
     await field(page, 'Description').fill('Not saved yet.')
@@ -669,7 +640,7 @@ test.describe('a delete', () => {
   })
 
   test("harbour-office's question counts its documents and the versions that hold it; it is described by them, and Cancel sends nothing", async ({ page }) => {
-    await page.goto('/plexus/knowledge/harbour-office')
+    await page.goto(HARBOUR_OFFICE)
     const requests = watched(page)
     const button = page.getByRole('button', { name: 'Delete', exact: true })
     await button.click()
@@ -696,7 +667,7 @@ test.describe('a delete', () => {
 
   test('a base of this file\'s own is deleted: the library says so, with the focus on its heading, and the card is gone', async ({ page, request }) => {
     await made(request, 'e2e-deleted')
-    await added(request, 'e2e-deleted', [
+    await addedDocuments(request, 'e2e-deleted', [
       { name: 'One.md', text: 'One.' },
       { name: 'Two.md', text: 'Two.' },
     ])
@@ -731,7 +702,7 @@ test.describe('a delete', () => {
 
   test('a delete sends the latest stamp the page read; after another saved a document it is refused as stale, "Read it again" reads the base and gives the focus back, and the next delete goes', async ({ page, request }) => {
     await made(request, 'e2e-base-stale')
-    await added(request, 'e2e-base-stale', [{ name: 'One.md', text: 'One.' }])
+    await addedDocuments(request, 'e2e-base-stale', [{ name: 'One.md', text: 'One.' }])
     await page.goto('/plexus/knowledge/e2e-base-stale')
     await expect(page.getByRole('heading', { name: 'One.md', level: 3, exact: true })).toBeVisible()
     const read = ((await (await request.get('/plexus/api/knowledge/e2e-base-stale')).json()) as { base: { id: number; stamp: number | null; contents: Stored[] } }).base
@@ -839,19 +810,14 @@ test.describe('a delete', () => {
     const deleting = dialog.getByRole('button', { name: 'Deleting…' })
     await expect(deleting).toHaveAttribute('aria-disabled', 'true')
     // Each guard keeps the dialog from closing at all: no close event, which a closed dialog shown again would fire.
-    await page.evaluate(() => {
-      const shown = document.querySelector('dialog[open]') as HTMLDialogElement & { closes?: number }
-      shown.closes = 0
-      shown.addEventListener('close', () => (shown.closes = (shown.closes ?? 0) + 1))
-    })
-    const closes = () => page.evaluate(() => (document.querySelector('dialog[open]') as (HTMLDialogElement & { closes?: number }) | null)?.closes ?? -1)
+    await countCloses(page)
     await expect(deleting).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
-    expect(await closes()).toBe(0)
+    expect(await closesOf(page)).toBe(0)
     await dialog.getByRole('button', { name: 'Cancel' }).click({ force: true })
     await expect(dialog).toBeVisible()
-    expect(await closes()).toBe(0)
+    expect(await closesOf(page)).toBe(0)
     await deleting.click({ force: true })
     await expect(dialog).toBeVisible()
     expect(deletes).toBe(1)
@@ -880,16 +846,16 @@ test.describe('what is offered', () => {
     await page.setExtraHTTPHeaders(VIEWER)
     const requests = watched(page)
 
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
     await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
     await expect(page.getByRole('link', { name: 'New knowledge base' })).toHaveCount(0)
 
-    await page.goto('/plexus/knowledge/harbour-office')
+    await page.goto(HARBOUR_OFFICE)
     await expect(page.getByRole('region', { name: 'Documents', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Edit the description' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
 
-    for (const address of ['/plexus/knowledge/new', '/plexus/knowledge/harbour-office/edit']) {
+    for (const address of [NEW_KNOWLEDGE, HARBOUR_OFFICE_EDIT]) {
       await page.goto(address)
       await expect(page.getByRole('main').getByRole('status')).toHaveText(NOT_ALLOWED)
       await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true })).toBeVisible()
@@ -915,7 +881,7 @@ test.describe('what is offered', () => {
         },
       })
     })
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
     const card = page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'new', level: 2, exact: true }) })
     await expect(card).toBeVisible()
     await expect(card.getByRole('link')).toHaveCount(0)
@@ -996,7 +962,7 @@ async function editDocument(page: Page, base: string, id: number): Promise<void>
 }
 
 /** A document's row on a base's page, found by its name as the heading it is drawn under. */
-const rowOf = (page: Page, name: string) => page.getByRole('region', { name: 'Documents', exact: true }).getByRole('listitem').filter({ has: page.getByRole('heading', { name, level: 3, exact: true }) })
+const documentRowOf = (page: Page, name: string) => page.getByRole('region', { name: 'Documents', exact: true }).getByRole('listitem').filter({ has: page.getByRole('heading', { name, level: 3, exact: true }) })
 
 test.describe('a new document', () => {
   test.beforeEach(async ({ page }) => {
@@ -1070,7 +1036,7 @@ test.describe('a new document', () => {
 
   test('is added: the base lists it last with its size and says so, and the library counts it', async ({ page, request }) => {
     await made(request, 'e2e-added')
-    await added(request, 'e2e-added', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-added', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await newDocument(page, 'e2e-added')
     await field(page, 'Name').fill('Parking.md')
     await text(page).fill('# Parking\n\nNone.')
@@ -1085,14 +1051,14 @@ test.describe('a new document', () => {
     await expect(rows.nth(1).getByRole('heading', { level: 3 })).toHaveText('Parking.md')
     await expect(rows.nth(1)).toContainText('1 KiB')
 
-    await page.goto('/plexus/knowledge')
+    await page.goto(KNOWLEDGE_PAGE)
     const card = page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'e2e-added', level: 2 }) })
     await expect(card.locator('dt', { hasText: 'Documents' }).locator('xpath=following-sibling::dd[1]')).toHaveText('2 documents, 1 KiB')
   })
 
   test('a name and a text left blank, and a name the base has, are each said under their field, the focus on the first, and the form keeps what was typed', async ({ page, request }) => {
     await made(request, 'e2e-refused')
-    await added(request, 'e2e-refused', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-refused', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await newDocument(page, 'e2e-refused')
     const requests = watched(page)
 
@@ -1129,7 +1095,7 @@ test.describe('a new document', () => {
     await text(page).fill('a'.repeat(256 * 1024))
     await saveDocument(page).click()
     await expect(page).toHaveURL(/\/plexus\/knowledge\/e2e-bound$/)
-    await expect(rowOf(page, 'Big.md')).toContainText('256 KiB')
+    await expect(documentRowOf(page, 'Big.md')).toContainText('256 KiB')
   })
 
   test('a second press while the save is in flight sends nothing, and the answers the page has no sentence for are never said in the server\'s words', async ({ page, request }) => {
@@ -1299,7 +1265,7 @@ test.describe('an edit of a document', () => {
 
   test('"Edit" on a row leads to the form with the document\'s name and text, its crumb and its title', async ({ page, request }) => {
     await made(request, 'e2e-edit-doc')
-    await added(request, 'e2e-edit-doc', [
+    await addedDocuments(request, 'e2e-edit-doc', [
       { name: 'Opening hours.md', text: '# Hours\n\nNine to five.' },
       { name: 'Contact.txt', text: 'Ring the bell.' },
     ])
@@ -1323,7 +1289,7 @@ test.describe('an edit of a document', () => {
 
   test('saved under another name, the row says the new one in its place in the order', async ({ page, request }) => {
     await made(request, 'e2e-rename')
-    await added(request, 'e2e-rename', [
+    await addedDocuments(request, 'e2e-rename', [
       { name: 'A.md', text: 'a' },
       { name: 'B.md', text: 'b' },
       { name: 'C.md', text: 'c' },
@@ -1340,13 +1306,13 @@ test.describe('an edit of a document', () => {
 
   test('a text with markup is saved and shown as text', async ({ page, request }) => {
     await made(request, 'e2e-markup')
-    await added(request, 'e2e-markup', [{ name: 'Page.md', text: 'plain' }])
+    await addedDocuments(request, 'e2e-markup', [{ name: 'Page.md', text: 'plain' }])
     const [document] = await documentsOf(request, 'e2e-markup')
     await editDocument(page, 'e2e-markup', document!.id)
     await text(page).fill(MARKUP)
     await saveDocument(page).click()
     await expect(page).toHaveURL(/\/plexus\/knowledge\/e2e-markup$/)
-    await rowOf(page, 'Page.md').getByText('Its text').click()
+    await documentRowOf(page, 'Page.md').getByText('Its text').click()
     await expect(page.getByText(MARKUP, { exact: true })).toBeVisible()
     expect(await page.title()).not.toBe('broken')
     expect((await documentsOf(request, 'e2e-markup'))[0]!.text).toBe(MARKUP)
@@ -1355,7 +1321,7 @@ test.describe('an edit of a document', () => {
   test('a stored text that begins with a byte-order mark, opened and saved unchanged, and saved with only its name changed, is stored byte for byte as it was; the form counts what a save will store', async ({ page, request }) => {
     await made(request, 'e2e-edit-bom')
     // Two marks are posted: the server drops one, so what is stored begins with one.
-    await added(request, 'e2e-edit-bom', [
+    await addedDocuments(request, 'e2e-edit-bom', [
       { name: 'Marked.txt', text: '\uFEFF\uFEFFx' },
       { name: 'Full.txt', text: `\uFEFF\uFEFF${'a'.repeat(256 * 1024 - 3)}` },
     ])
@@ -1395,7 +1361,7 @@ test.describe('an edit of a document', () => {
 
   test('a save after another saved the document is stale: the text is kept, the link opens the base in a new tab, and "Save my text over it" saves with the stamp read again', async ({ page, request }) => {
     await made(request, 'e2e-stale-doc')
-    await added(request, 'e2e-stale-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-stale-doc')
     await editDocument(page, 'e2e-stale-doc', document!.id)
     const bodies: { stamp: number | null; text: string }[] = []
@@ -1426,7 +1392,7 @@ test.describe('an edit of a document', () => {
   test('"Save my text over it" follows a rename another made meanwhile when the name was not touched, and the page says so', async ({ page, request }) => {
     // Fails without: `draft.value.name = over.name` in `overwrite()`.
     await made(request, 'e2e-over-follows')
-    await added(request, 'e2e-over-follows', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-over-follows', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-over-follows')
     await editDocument(page, 'e2e-over-follows', document!.id)
 
@@ -1444,7 +1410,7 @@ test.describe('an edit of a document', () => {
   test("a name typed in the form is kept over another's rename, and the page says another had renamed it", async ({ page, request }) => {
     // Fails without: `over.said` announced in `submit()`.
     await made(request, 'e2e-over-keeps')
-    await added(request, 'e2e-over-keeps', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-over-keeps', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-over-keeps')
     await editDocument(page, 'e2e-over-keeps', document!.id)
 
@@ -1463,7 +1429,7 @@ test.describe('an edit of a document', () => {
   test("a name typed in the form that is the name another gave is saved under it, and the plain sentence is said", async ({ page, request }) => {
     // Fails without: `phpTrim(typed) !== stored` in `overName()`, which says nothing of a name that is the stored one.
     await made(request, 'e2e-over-equal')
-    await added(request, 'e2e-over-equal', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-over-equal', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-over-equal')
     await editDocument(page, 'e2e-over-equal', document!.id)
 
@@ -1481,7 +1447,7 @@ test.describe('an edit of a document', () => {
 
   test('"Save my text over it" whose re-read fails with a 500 says the save failed, and both ways on are still offered', async ({ page, request }) => {
     await made(request, 'e2e-stale-reread-doc')
-    await added(request, 'e2e-stale-reread-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale-reread-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-stale-reread-doc')
     await editDocument(page, 'e2e-stale-reread-doc', document!.id)
     await resaved(request, 'e2e-stale-reread-doc', document!, 'Contact.txt', 'Another editor was here.')
@@ -1506,7 +1472,7 @@ test.describe('an edit of a document', () => {
 
   test('a second press of "Save the document" on an edit while its PUT is in flight sends one request', async ({ page, request }) => {
     await made(request, 'e2e-twice-put')
-    await added(request, 'e2e-twice-put', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-twice-put', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-twice-put')
     await editDocument(page, 'e2e-twice-put', document!.id)
     let release: (() => void) | null = null
@@ -1533,7 +1499,7 @@ test.describe('an edit of a document', () => {
 
   test('a second press of "Save my text over it" while its PUT is in flight sends one request', async ({ page, request }) => {
     await made(request, 'e2e-twice-over')
-    await added(request, 'e2e-twice-over', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-twice-over', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-twice-over')
     await editDocument(page, 'e2e-twice-over', document!.id)
     await resaved(request, 'e2e-twice-over', document!, 'Contact.txt', 'Another editor was here.')
@@ -1570,7 +1536,7 @@ test.describe('an edit of a document', () => {
 
   test('a save after another deleted the document says it is gone, and keeps the text; "Save my text over it" says so too', async ({ page, request }) => {
     await made(request, 'e2e-gone-doc')
-    await added(request, 'e2e-gone-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-gone-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-gone-doc')
     await editDocument(page, 'e2e-gone-doc', document!.id)
     await request.delete(`/plexus/api/knowledge/e2e-gone-doc/documents/${document!.id}`, { headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) } })
@@ -1583,7 +1549,7 @@ test.describe('an edit of a document', () => {
 
   test('a document deleted while "Save my text over it" is offered says it is gone when the base is read again', async ({ page, request }) => {
     await made(request, 'e2e-gone-over')
-    await added(request, 'e2e-gone-over', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-gone-over', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-gone-over')
     await editDocument(page, 'e2e-gone-over', document!.id)
     await resaved(request, 'e2e-gone-over', document!, 'Contact.txt', 'Another.')
@@ -1599,7 +1565,7 @@ test.describe('an edit of a document', () => {
 
   test('a base deleted while "Save my text over it" is offered says the base is gone, with its documents, when the document is read again, and both ways on are taken away', async ({ page, request }) => {
     await made(request, 'e2e-gone-base-over')
-    await added(request, 'e2e-gone-base-over', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-gone-base-over', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-gone-base-over')
     await editDocument(page, 'e2e-gone-base-over', document!.id)
     await resaved(request, 'e2e-gone-base-over', document!, 'Contact.txt', 'Another.')
@@ -1616,7 +1582,7 @@ test.describe('an edit of a document', () => {
 
   test('a save answered after the stale refusal takes its two ways on away: the document is deleted, and the next save says so', async ({ page, request }) => {
     await made(request, 'e2e-stale-then-gone-doc')
-    await added(request, 'e2e-stale-then-gone-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale-then-gone-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-stale-then-gone-doc')
     await editDocument(page, 'e2e-stale-then-gone-doc', document!.id)
     await resaved(request, 'e2e-stale-then-gone-doc', document!, 'Contact.txt', 'Another.')
@@ -1635,7 +1601,7 @@ test.describe('an edit of a document', () => {
 
   test('the stale refusal of a document with its two ways on, at 375 px, scrolls nothing sideways, and axe finds nothing', async ({ page, request }) => {
     await made(request, 'e2e-stale-doc-phone')
-    await added(request, 'e2e-stale-doc-phone', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-stale-doc-phone', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-stale-doc-phone')
     await page.setViewportSize({ width: 375, height: 800 })
     await editDocument(page, 'e2e-stale-doc-phone', document!.id)
@@ -1655,7 +1621,7 @@ test.describe('an edit of a document', () => {
 
   test('two documents of one base edited in two pages both save', async ({ page, request, browser }) => {
     await made(request, 'e2e-two')
-    await added(request, 'e2e-two', [
+    await addedDocuments(request, 'e2e-two', [
       { name: 'First.md', text: 'one' },
       { name: 'Second.md', text: 'two' },
     ])
@@ -1678,7 +1644,7 @@ test.describe('an edit of a document', () => {
 
   test('an id the base does not hold, one that is no number, and a base the library lacks each say so, with the way back', async ({ page, request }) => {
     await made(request, 'e2e-ids')
-    await added(request, 'e2e-ids', [{ name: 'Contact.txt', text: 'x' }])
+    await addedDocuments(request, 'e2e-ids', [{ name: 'Contact.txt', text: 'x' }])
     const requests = watched(page)
 
     for (const id of ['999999999', '0', '01', 'x', '1e3', '1234567890123456789']) {
@@ -1701,8 +1667,8 @@ test.describe('an edit of a document', () => {
   test('a document of another base is not edited under this base\'s address', async ({ page, request }) => {
     await made(request, 'e2e-mine')
     await made(request, 'e2e-theirs')
-    await added(request, 'e2e-mine', [{ name: 'Mine.md', text: 'x' }])
-    await added(request, 'e2e-theirs', [{ name: 'Theirs.md', text: 'y' }])
+    await addedDocuments(request, 'e2e-mine', [{ name: 'Mine.md', text: 'x' }])
+    await addedDocuments(request, 'e2e-theirs', [{ name: 'Theirs.md', text: 'y' }])
     const [theirs] = await documentsOf(request, 'e2e-theirs')
     await page.goto(`/plexus/knowledge/e2e-mine/documents/${theirs!.id}/edit`)
     await expect(page.getByRole('main').getByRole('status')).toHaveText(NO_SUCH_DOCUMENT)
@@ -1711,7 +1677,7 @@ test.describe('an edit of a document', () => {
 
   test('the form at 375 px scrolls nothing sideways, and axe finds nothing', async ({ page, request }) => {
     await made(request, 'e2e-phone-edit')
-    await added(request, 'e2e-phone-edit', [{ name: 'Opening hours.md', text: '# Hours\n\nNine to five.\nFive.\nSix.' }])
+    await addedDocuments(request, 'e2e-phone-edit', [{ name: 'Opening hours.md', text: '# Hours\n\nNine to five.\nFive.\nSix.' }])
     const [document] = await documentsOf(request, 'e2e-phone-edit')
     await page.setViewportSize({ width: 375, height: 800 })
     await editDocument(page, 'e2e-phone-edit', document!.id)
@@ -1727,7 +1693,7 @@ test.describe('leaving a document\'s form', () => {
 
   test('without edits asks nothing; with edits, by a link, by Cancel and by the browser\'s back, asks first, and no keeps the text', async ({ page, request }) => {
     await made(request, 'e2e-leave-doc')
-    await added(request, 'e2e-leave-doc', [{ name: 'Contact.txt', text: 'Ring.' }])
+    await addedDocuments(request, 'e2e-leave-doc', [{ name: 'Contact.txt', text: 'Ring.' }])
     const [document] = await documentsOf(request, 'e2e-leave-doc')
     const asked: string[] = []
     let answer = false
@@ -1785,12 +1751,12 @@ test.describe('names that are anything', () => {
   test('a document named as markup, a path, a query, 255 bytes with no space and a right-to-left override is shown as text, and its address holds its id alone', async ({ page, request }) => {
     const names = ['<img src=x onerror="document.title=\'broken\'">', '../../x', 'a/b?c#d%2F', 'n'.repeat(255), 'abc\u202Edef.md']
     await made(request, 'e2e-names')
-    await added(request, 'e2e-names', names.map((name) => ({ name, text: 'Body.' })))
+    await addedDocuments(request, 'e2e-names', names.map((name) => ({ name, text: 'Body.' })))
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto('/plexus/knowledge/e2e-names')
 
     for (const name of names) {
-      const row = rowOf(page, name)
+      const row = documentRowOf(page, name)
       await expect(row).toBeVisible()
       const edit = row.getByRole('link', { name: `Edit ${name}`, exact: true })
       await expect(edit).toHaveText('Edit')
@@ -1801,7 +1767,7 @@ test.describe('names that are anything', () => {
 
     for (const name of names) {
       await page.goto('/plexus/knowledge/e2e-names')
-      await rowOf(page, name).getByRole('link', { name: `Edit ${name}`, exact: true }).click()
+      await documentRowOf(page, name).getByRole('link', { name: `Edit ${name}`, exact: true }).click()
       await expect(page).toHaveURL(/\/documents\/\d+\/edit$/)
       await expect(field(page, 'Name')).toHaveValue(name)
       const crumb = page.getByRole('navigation', { name: 'Breadcrumb' })
@@ -1818,7 +1784,7 @@ test.describe('names that are anything', () => {
 test.describe('what is offered of a document\'s form', () => {
   test('one who may only view is offered neither "Add a document" nor "Edit", and both addresses refuse with the way back, sending nothing', async ({ page, request }) => {
     await made(request, 'e2e-viewed')
-    await added(request, 'e2e-viewed', [{ name: 'Contact.txt', text: 'x' }])
+    await addedDocuments(request, 'e2e-viewed', [{ name: 'Contact.txt', text: 'x' }])
     const [document] = await documentsOf(request, 'e2e-viewed')
     await page.setExtraHTTPHeaders(VIEWER)
     const requests = watched(page)
@@ -2010,7 +1976,7 @@ test.describe('Fill from a file', () => {
 
   test('a save refused after a file was read empties the status line too', async ({ page, request }) => {
     await made(request, 'e2e-fill-saved')
-    await added(request, 'e2e-fill-saved', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-fill-saved', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await newDocument(page, 'e2e-fill-saved')
     const status = page.getByRole('main').getByRole('status')
     await fillFrom(page, 'Contact.txt', bytes('Another.'))
@@ -2203,7 +2169,7 @@ const documentNames = (page: Page) => page.getByRole('region', { name: 'Document
 /** A base of this file's own that holds `Contact.txt`, opened on its page. */
 async function baseWithContact(page: Page, api: APIRequestContext, name: string): Promise<void> {
   await made(api, name)
-  await added(api, name, [{ name: 'Contact.txt', text: 'Ring the office.' }])
+  await addedDocuments(api, name, [{ name: 'Contact.txt', text: 'Ring the office.' }])
   await page.goto(`/plexus/knowledge/${name}`)
   await expect(uploadButton(page)).toBeVisible()
 }
@@ -2469,7 +2435,7 @@ test.describe('Upload files', () => {
     await fileInput(page).setInputFiles([filled('First.md', 'First.'), filled('Parking.md', 'Free.'), filled('Third.md', 'Third.')])
     await expect(dialog.getByRole('alert')).toHaveCount(0)
     const [contact] = await documentsOf(request, 'e2e-up-race')
-    await added(request, 'e2e-up-race', [{ name: 'Parking.md', text: 'Taken meanwhile.' }])
+    await addedDocuments(request, 'e2e-up-race', [{ name: 'Parking.md', text: 'Taken meanwhile.' }])
     const stamp = async () => ((await (await request.get('/plexus/api/knowledge/e2e-up-race')).json()) as { base: { stamp: number | null } }).base.stamp
     const before = await stamp()
 
@@ -2492,7 +2458,7 @@ test.describe('Upload files', () => {
     await baseWithContact(page, request, 'e2e-up-takeout')
     const dialog = await openUpload(page, 'e2e-up-takeout')
     await fileInput(page).setInputFiles([filled('First.md', 'First.'), filled('Parking.md', 'Free.'), filled('Third.md', 'Third.')])
-    await added(request, 'e2e-up-takeout', [{ name: 'Parking.md', text: 'Taken meanwhile.' }])
+    await addedDocuments(request, 'e2e-up-takeout', [{ name: 'Parking.md', text: 'Taken meanwhile.' }])
     await dialog.getByRole('button', { name: 'Add 3 documents', exact: true }).click()
     await expect(listed(dialog).nth(1)).toContainText(HELD)
 
@@ -2508,7 +2474,7 @@ test.describe('Upload files', () => {
 
   test('A.txt chosen beside a held a.txt is added: they are two names', async ({ page, request }) => {
     await made(request, 'e2e-up-case')
-    await added(request, 'e2e-up-case', [{ name: 'a.txt', text: 'Lower.' }])
+    await addedDocuments(request, 'e2e-up-case', [{ name: 'a.txt', text: 'Lower.' }])
     await page.goto('/plexus/knowledge/e2e-up-case')
     await expect(uploadButton(page)).toBeVisible()
     const dialog = await openUpload(page, 'e2e-up-case')
@@ -2593,18 +2559,13 @@ test.describe('Upload files', () => {
 
     const adding = dialog.getByRole('button', { name: 'Adding…', exact: true })
     await expect(adding).toHaveAttribute('aria-disabled', 'true')
-    await page.evaluate(() => {
-      const shown = document.querySelector('dialog[open]') as HTMLDialogElement & { closes?: number }
-      shown.closes = 0
-      shown.addEventListener('close', () => (shown.closes = (shown.closes ?? 0) + 1))
-    })
-    const closes = () => page.evaluate(() => (document.querySelector('dialog[open]') as (HTMLDialogElement & { closes?: number }) | null)?.closes ?? -1)
+    await countCloses(page)
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
-    expect(await closes()).toBe(0)
+    expect(await closesOf(page)).toBe(0)
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click({ force: true })
     await expect(dialog).toBeVisible()
-    expect(await closes()).toBe(0)
+    expect(await closesOf(page)).toBe(0)
     await adding.click({ force: true })
     await dialog.getByRole('button', { name: 'Take out Parking.md', exact: true }).click({ force: true })
     await expect(listed(dialog)).toHaveCount(1)
@@ -2730,8 +2691,6 @@ test.describe('Upload files', () => {
 // The order: "Move up" and "Move down" on each document of a base, saved at each press.
 
 const ORDER_STALE = 'The documents of this base have changed since you opened it. They are read again as they are now: nothing was moved.'
-const NO_BASE = 'There is no knowledge base of that name in the library.'
-
 const moveUp = (page: Page, name: string) => page.getByRole('button', { name: `Move up ${name}`, exact: true })
 const moveDown = (page: Page, name: string) => page.getByRole('button', { name: `Move down ${name}`, exact: true })
 const statusLine = (page: Page) => page.getByRole('main').getByRole('status')
@@ -2754,7 +2713,7 @@ const statusChanges = (page: Page) => page.evaluate(() => (window as unknown as 
 /** A base of this file's own that holds three documents in the order given, opened on its page. */
 async function baseWithThree(page: Page, api: APIRequestContext, name: string, names = ['Opening hours.md', 'Services.md', 'Contact.txt']): Promise<void> {
   await made(api, name)
-  await added(api, name, names.map((one) => ({ name: one, text: `The text of ${one}.` })))
+  await addedDocuments(api, name, names.map((one) => ({ name: one, text: `The text of ${one}.` })))
   await page.goto(`/plexus/knowledge/${name}`)
   await expect(page.getByRole('heading', { name: names[0]!, level: 3, exact: true })).toBeVisible()
 }
@@ -2933,7 +2892,7 @@ test.describe('the order of the documents', () => {
 
   test('an order after another added a document says the stale sentence and shows the four; the next press moves', async ({ page, request }) => {
     await baseWithThree(page, request, 'e2e-order-stale', ['A.md', 'B.md', 'C.md'])
-    await added(request, 'e2e-order-stale', [{ name: 'D.md', text: 'Added meanwhile.' }])
+    await addedDocuments(request, 'e2e-order-stale', [{ name: 'D.md', text: 'Added meanwhile.' }])
     const requests = watched(page)
 
     await moveDown(page, 'A.md').click()
@@ -3069,7 +3028,7 @@ test.describe('a document\'s delete', () => {
     await deleteRow(page, 'Services.md').click()
     const gone = await request.delete(`/plexus/api/knowledge/e2e-del-gone/documents/${second!.id}`, { headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) } })
     expect(gone.status()).toBe(200)
-    await added(request, 'e2e-del-gone', [{ name: 'Late.md', text: 'Added meanwhile.' }])
+    await addedDocuments(request, 'e2e-del-gone', [{ name: 'Late.md', text: 'Added meanwhile.' }])
     await page.getByRole('button', { name: 'Delete the document', exact: true }).click()
 
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -3110,12 +3069,12 @@ test.describe('a document\'s delete', () => {
   test('a document named as markup, a path, a query, 255 bytes and a right-to-left override: the dialog, the row\'s four names and the status line say it as text', async ({ page, request }) => {
     const names = ['<img src=x onerror="document.title=\'broken\'">', '../../x', 'a/b?c#d%2F', 'n'.repeat(255), 'abc\u202Edef.md']
     await made(request, 'e2e-del-names')
-    await added(request, 'e2e-del-names', names.map((name) => ({ name, text: 'Body.' })))
+    await addedDocuments(request, 'e2e-del-names', names.map((name) => ({ name, text: 'Body.' })))
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto('/plexus/knowledge/e2e-del-names')
 
     for (const name of names) {
-      const row = rowOf(page, name)
+      const row = documentRowOf(page, name)
       await expect(row.getByRole('button', { name: `Move up ${name}`, exact: true })).toHaveText('Move up')
       await expect(row.getByRole('button', { name: `Move down ${name}`, exact: true })).toHaveText('Move down')
       await expect(row.getByRole('link', { name: `Edit ${name}`, exact: true })).toHaveText('Edit')
@@ -3131,7 +3090,7 @@ test.describe('a document\'s delete', () => {
       await dialog.getByRole('button', { name: 'Delete the document', exact: true }).click()
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await expect(statusLine(page)).toHaveText(`${name} is deleted.`)
-      await expect(rowOf(page, name)).toHaveCount(0)
+      await expect(documentRowOf(page, name)).toHaveCount(0)
       expect(await page.title()).not.toBe('broken')
     }
   })
@@ -3240,7 +3199,7 @@ test.describe('an answer that could not be read', () => {
   test("a document's save says it, keeps the text and stays at the form's address", async ({ page, request }) => {
     // Fails without: `saveFailure(error, what)` at the document form's catch.
     await made(request, 'e2e-unread-doc')
-    await added(request, 'e2e-unread-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-unread-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-unread-doc')
     await editDocument(page, 'e2e-unread-doc', document!.id)
     await unread(page, '**/plexus/api/knowledge/e2e-unread-doc/documents/*', 'PUT', 200)
@@ -3369,7 +3328,7 @@ test.describe('half of a character', () => {
   test("after the stale refusal of a document's save, half of a character is refused under its field, and nothing more is sent", async ({ page, request }) => {
     // Fails without: the `brokenFields` check in the document form's `submit()`.
     await made(request, 'e2e-half-stale')
-    await added(request, 'e2e-half-stale', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-half-stale', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-half-stale')
     await editDocument(page, 'e2e-half-stale', document!.id)
     const requests = watched(page)
@@ -3398,7 +3357,7 @@ test.describe('half of a character', () => {
     await editForm(page, 'e2e-half-stale-base')
     const requests = watched(page)
 
-    await added(request, 'e2e-half-stale-base', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
+    await addedDocuments(request, 'e2e-half-stale-base', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await field(page, 'Description').fill('My description.')
     await save(page).click()
     await expect(page.getByRole('alert')).toHaveText(STALE_BASE)

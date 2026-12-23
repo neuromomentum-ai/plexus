@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, type Ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { rowsAfter } from './values'
 
 /** The nearest ancestor that scrolls on its own (the node's panel on a wide screen), or none. */
@@ -19,6 +19,8 @@ function scroller(element: HTMLElement): HTMLElement | null {
  */
 export function useGrowing(area: Ref<HTMLTextAreaElement | null>) {
   let observer: ResizeObserver | null = null
+  // While the wide view is open the text is not measured: the field behind it is not seen, and a long text is costly to measure on each keystroke.
+  const measured = ref(true)
 
   function fit(): void {
     const element = area.value
@@ -59,5 +61,21 @@ export function useGrowing(area: Ref<HTMLTextAreaElement | null>) {
   })
   onBeforeUnmount(() => observer?.disconnect())
 
-  return { fit }
+  /** Measures the text again after its value changed, unless the wide view holds it. */
+  function refit(): void {
+    if (measured.value) {
+      void nextTick(fit)
+    }
+  }
+
+  const opened = (): void => {
+    measured.value = false
+  }
+
+  function closed(): void {
+    measured.value = true
+    void nextTick(fit)
+  }
+
+  return { fit, refit, opened, closed }
 }

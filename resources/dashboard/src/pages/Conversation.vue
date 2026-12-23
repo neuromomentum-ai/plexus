@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { formButtonClass } from '../style'
+import { focusDrawn } from '../navigation'
+import { formButtonClass, wrapClass } from '../style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import FlowCrumbs from '../components/FlowCrumbs.vue'
 import PageState from '../components/PageState.vue'
 import { get } from '../api'
 import { type Bubble, bubbles, CONVERSATIONS, conversationPath, conversationTitle, runsOfThread, withEarlier } from '../conversations/page'
@@ -73,8 +75,7 @@ async function earlier(): Promise<void> {
     }
 
     earlierState.value = 'failed'
-    await nextTick()
-    earlierButton.value?.focus()
+    await focusDrawn(earlierButton)
   }
 }
 
@@ -85,22 +86,14 @@ const LOOKS: Record<Bubble['look'], string> = {
   refused: 'self-end border-solid border-warn-ink bg-warn-tint',
   application: 'self-end border-dashed border-line-strong bg-surface',
 }
-const bubbleClass = 'box-border flex min-w-0 max-w-[min(640px,92%)] flex-col gap-1 rounded-xl border px-3.5 py-2.5 [overflow-wrap:anywhere] outline-offset-2 max-sm:max-w-full max-sm:self-stretch'
+const bubbleClass = `box-border flex ${wrapClass} max-w-[min(640px,92%)] flex-col gap-1 rounded-xl border px-3.5 py-2.5 outline-offset-2 max-sm:max-w-full max-sm:self-stretch`
 const smallClass = 'm-0 text-[13px] leading-5'
 </script>
 
 <template>
   <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav v-if="thread" aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'versions', params: { slug: thread.flow.slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ thread.flow.name }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'conversations', params: { slug: thread.flow.slug } }" class="text-muted no-underline">{{ CONVERSATIONS.breadcrumb }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span class="min-w-0 text-ink [overflow-wrap:anywhere]">{{ shownKey }}</span>
-      </nav>
+      <FlowCrumbs v-if="thread" :slug="thread.flow.slug" :name="thread.flow.name" :section="{ route: 'conversations', text: CONVERSATIONS.breadcrumb }" :current="shownKey" wrap />
       <div class="flex flex-wrap items-start gap-x-6 gap-y-3">
         <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
           <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere] max-sm:text-[22px] max-sm:leading-7">

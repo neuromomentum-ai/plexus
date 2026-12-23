@@ -1,20 +1,20 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { PATH } from './editable'
+import { panelOf } from './page'
 import { pressUnder, storedTextOf, typeInto } from './values'
 
 // The tests of a text with values that run in both engines: values.spec.ts runs them in chromium and
 // values-webkit.spec.ts in webkit. Each opens the agent `answer` of the seeded flow `editable` and edits its Prompt,
 // whose default reads `{{ input.text }}`; none saves.
 
-export const CANVAS = '/plexus/flows/editable/versions/1'
-export const panelOf = (page: Page): Locator => page.getByRole('complementary')
 export const promptOf = (page: Page): Locator => panelOf(page).getByRole('textbox', { name: 'Prompt', exact: true })
 export const listOf = (page: Page): Locator => panelOf(page).getByRole('dialog', { name: 'Choose a value' })
 
-const INPUT = '{{ input.text }}'
+export const INPUT = '{{ input.text }}'
 
 /** Opens version 1 of `editable` and chooses the card of `id`, as one who may change. */
-export async function opened(page: Page, id = 'answer'): Promise<void> {
-  await page.goto(CANVAS)
+export async function openedAnswer(page: Page, id = 'answer'): Promise<void> {
+  await page.goto(PATH)
   await expect(page.locator('.vue-flow__node')).toHaveCount(5)
   await page.locator(`.vue-flow__node[data-id="${id}"]`).click()
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
@@ -23,7 +23,7 @@ export async function opened(page: Page, id = 'answer'): Promise<void> {
 export function testsOfBothEngines(): void {
   // Fails without: the list opened by two braces typed, and on its close the braces kept as words and the focus given back.
   test('typing {{ opens the list at the caret; Escape keeps the braces as words; a row chosen after a new {{ takes its place alone', async ({ page }) => {
-    await opened(page)
+    await openedAnswer(page)
     const prompt = promptOf(page)
     await typeInto(prompt, 'Hello ')
 
@@ -44,7 +44,7 @@ export function testsOfBothEngines(): void {
 
   // Fails without: the editor's words as tall as its box, so that a press under the last line lands in them.
   test('a press in the empty part of the box, under its last line, puts the caret at the end of the words', async ({ page }) => {
-    await opened(page)
+    await openedAnswer(page)
     const prompt = promptOf(page)
     await typeInto(prompt, 'One')
     await prompt.blur()
@@ -58,7 +58,7 @@ export function testsOfBothEngines(): void {
 
   // Fails without: the keys the editor binds on the view's own moves, and Home and End by the line of the text.
   test('the keys no package of the library gives here: Enter, the arrows, Home, End, a word back, Shift over a piece, select all, Tab', async ({ page }) => {
-    await opened(page)
+    await openedAnswer(page)
     const prompt = promptOf(page)
     await typeInto(prompt, `One\nTwo ${INPUT}\nThree\nFour`)
 
@@ -106,7 +106,7 @@ export function testsOfBothEngines(): void {
 
   // Fails without: the pieces as atomic ranges, and deleteBackward() and deleteForward(), which take a piece whole.
   test('the caret steps over a piece in one press, Backspace takes it whole, at the start, at the end and side by side', async ({ page }) => {
-    await opened(page)
+    await openedAnswer(page)
     const prompt = promptOf(page)
     await typeInto(prompt, `${INPUT}${INPUT} and ${INPUT}`)
 
@@ -144,7 +144,7 @@ export function testsOfBothEngines(): void {
 
   // Fails without: the list kept open while a press inside it is held, so that the press on "Use this key" acts in WebKit.
   test('a key named by hand under a source that names none is put in by "Use this key"', async ({ page }) => {
-    await opened(page)
+    await openedAnswer(page)
     const prompt = promptOf(page)
     await typeInto(prompt, 'Order ')
     await panelOf(page).getByRole('button', { name: 'Insert a value', exact: true }).click()

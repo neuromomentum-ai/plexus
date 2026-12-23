@@ -1,5 +1,8 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { STARTED_LINE } from './canvas'
+import { VIEWER } from './demo'
+import { applied, changed, DECIDE_READ, type Row, recordsDialogs, scan, sideways, SKETCH_READ } from './page'
+import { STALE_BOX, STALE_FORM, STAMP } from './scheduler'
 
 // The form of a time, on the flow's page: "Add a time" and each entry's "Edit" in the box that says how the flow is started,
 // and the dialog behind them. A save changes a flow's settings, so no request of this file reaches the demo's PUT: every
@@ -7,38 +10,10 @@ import { expect, test, type Locator, type Page, type Request, type Route } from 
 // has no row for (an active version, a schedule, a stamp, the ability) is the real answer changed, never the HTML. The check
 // of a typed time, POST schedules/check, is the real route: it writes nothing.
 
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-type Row = Record<string, unknown>
 type Stored = { name: string; cron: string; timezone: string; input: Row; on: boolean }
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const FLOW = /\/plexus\/api\/flows\/decide$/
 const SCHEDULES = /\/plexus\/api\/flows\/decide\/schedules$/
 const CHECK = /\/plexus\/api\/schedules\/check$/
-
-const STAMP = 'a'.repeat(64)
-const STALE = 'The times of this flow have been changed since the page read them. They have been read again: save again to put this time among them as they are now.'
 
 const MONDAY: Stored = { name: 'monday-morning', cron: '0 8 * * 1', timezone: 'Europe/Vilnius', input: { text: "Summarise last week's conversations." }, on: true }
 const MONTH_END: Stored = { name: 'month-end', cron: '0 7 1 * *', timezone: 'Europe/Vilnius', input: {}, on: false }
@@ -65,7 +40,7 @@ async function opened(page: Page, options: { viewer?: boolean; run?: boolean; li
     await page.setExtraHTTPHeaders(VIEWER)
   }
 
-  await page.route(FLOW, (route) =>
+  await page.route(DECIDE_READ, (route) =>
     changed<{ flow: { active_version: Row | null }; trigger: Row; can: { run: boolean; trigger: boolean } }>(route, (body) => {
       now.reads += 1
       body.trigger = {
@@ -135,15 +110,6 @@ function saved(page: Page, now: Say, ...answers: Answer[]): Request[] {
 }
 
 /**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
- * is back any request the page made before it has been sent (and routed, so counted), and the page has had any answer.
- */
-const applied = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
-    await fetch('/plexus/api/flows')
-  })
-
-/**
  * Runs the page's clock 700 ms (more than twice the form's pause before it asks, which a test that installed the clock
  * before its navigation has run, not waited for), between two requests of the page awaited to their answers: a check the
  * form would send after its pause has been sent, and routed, by the time the second is back.
@@ -172,8 +138,8 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const box = (page: Page) => page.getByRole('region', { name: 'How this flow is started: by a schedule' })
-const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'A time of decide' })
+const scheduleBoxOf = (page: Page) => page.getByRole('region', { name: 'How this flow is started: by a schedule' })
+const timeDialogOf = (page: Page) => page.getByRole('dialog', { name: 'A time of decide' })
 const nameOf = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Name', exact: true })
 const repeatsOf = (dialog: Locator) => dialog.getByRole('combobox', { name: 'Repeats' })
 const atOf = (dialog: Locator) => dialog.getByLabel('At', { exact: true })
@@ -182,14 +148,14 @@ const cronOf = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Cron ex
 const inputOf = (dialog: Locator) => dialog.getByRole('textbox', { name: 'What the run is given' })
 const daysOf = (dialog: Locator) => dialog.getByRole('group', { name: 'On' })
 const switchOf = (dialog: Locator) => dialog.getByRole('checkbox', { name: 'This time is on' })
-const saveOf = (dialog: Locator) => dialog.getByRole('button', { name: 'Save the time' })
-const addOf = (page: Page) => box(page).getByRole('button', { name: 'Add a time', exact: true })
-const editOf = (page: Page, name: string) => box(page).getByRole('button', { name: `Edit the time ${name}` })
+const saveTimeOf = (dialog: Locator) => dialog.getByRole('button', { name: 'Save the time' })
+const addTimeOf = (page: Page) => scheduleBoxOf(page).getByRole('button', { name: 'Add a time', exact: true })
+const editOf = (page: Page, name: string) => scheduleBoxOf(page).getByRole('button', { name: `Edit the time ${name}` })
 
 /** The dialog of a new time, opened by the box's button. */
 async function adding(page: Page): Promise<Locator> {
-  await addOf(page).click()
-  const dialog = dialogOf(page)
+  await addTimeOf(page).click()
+  const dialog = timeDialogOf(page)
   await expect(dialog).toBeVisible()
 
   return dialog
@@ -198,7 +164,7 @@ async function adding(page: Page): Promise<Locator> {
 /** The dialog of a time that is stored, opened by its Edit. */
 async function editing(page: Page, name: string): Promise<Locator> {
   await editOf(page, name).click()
-  const dialog = dialogOf(page)
+  const dialog = timeDialogOf(page)
   await expect(dialog).toBeVisible()
   await expect(nameOf(dialog)).toHaveValue(name)
 
@@ -209,7 +175,7 @@ test('Add a time: the form opens on its name, says what is typed in words and it
   const now = await opened(page)
   const sent = saved(page, now)
 
-  await expect(addOf(page)).toBeVisible()
+  await expect(addTimeOf(page)).toBeVisible()
   const dialog = await adding(page)
 
   await expect(dialog.getByRole('heading', { name: 'A time of decide' })).toBeVisible()
@@ -235,7 +201,7 @@ test('Add a time: the form opens on its name, says what is typed in words and it
 
   await inputOf(dialog).fill('Summarise this week.')
   const readsBefore = now.reads
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
 
   await expect(dialog).toBeHidden()
   expect(sent).toHaveLength(1)
@@ -246,7 +212,7 @@ test('Add a time: the form opens on its name, says what is typed in words and it
   // The flow is read again after the save, and the page says what was saved.
   await expect.poll(() => now.reads).toBe(readsBefore + 1)
   await expect(page.getByText('weekly is saved.')).toBeVisible()
-  await expect(addOf(page)).toBeFocused()
+  await expect(addTimeOf(page)).toBeFocused()
 })
 
 test('Edit: a time opens as its pickers say it, one the pickers cannot say opens as its expression, and saved untouched it is kept as it was', async ({ page }) => {
@@ -267,7 +233,7 @@ test('Edit: a time opens as its pickers say it, one the pickers cannot say opens
   await expect(dialog.getByRole('status')).toContainText('Every Monday at 08:00.')
 
   // Saved untouched: the list is the stored one, byte for byte.
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog).toBeHidden()
   expect(sent).toHaveLength(1)
   expect(sent[0]!.postDataJSON()).toEqual({ schedules: STORED, stamp: STAMP })
@@ -278,7 +244,7 @@ test('Edit: a time opens as its pickers say it, one the pickers cannot say opens
   // Its time moved: the entry changes in its place, and no other.
   dialog = await editing(page, 'monday-morning')
   await atOf(dialog).fill('09:30')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog).toBeHidden()
   expect(sent).toHaveLength(2)
   expect(sent[1]!.postDataJSON()).toEqual({ schedules: [{ ...MONDAY, cron: '30 9 * * 1' }, MONTH_END, ODD], stamp: now.stamp })
@@ -334,7 +300,7 @@ test('a typed expression that is wrong says so under its field, and a week with 
   await pastTheCheck(page)
   expect(asked.count()).toBe(before)
   await nameOf(dialog).fill('empty')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog.getByText('Choose at least one day.')).toBeVisible()
   await pastTheCheck(page)
   expect(asked.count()).toBe(before)
@@ -352,7 +318,7 @@ test('a stored input that holds more than a text keeps its other keys, the box n
   await expect(inputOf(dialog)).toHaveAccessibleDescription("Sent as the run's text. The run is also given city, which this box does not show.")
 
   await inputOf(dialog).fill('Count them all.')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog).toBeHidden()
   expect((sent[0]!.postDataJSON() as { schedules: Stored[] }).schedules[2]).toEqual({ ...kept, input: { text: 'Count them all.', city: 'Vilnius' } })
 })
@@ -383,7 +349,7 @@ test('a time of a flow whose newest version names fields: its fields, whose list
 
   await order.fill('1042')
   await expect(order).not.toHaveAttribute('aria-invalid', 'true')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog).toBeHidden()
   expect((sent[0]!.postDataJSON() as { schedules: Stored[] }).schedules[0]!.input).toEqual({ order: 1042, text: "Summarise last week's conversations." })
 })
@@ -394,7 +360,7 @@ test('a save whose input the newest version refuses says the sentence under its 
   const dialog = await adding(page)
 
   await nameOf(dialog).fill('evening')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   const order = dialog.getByRole('textbox', { name: /^order/ })
   await expect(order).toHaveAccessibleDescription(/order is required/)
   await expect(order).toBeFocused()
@@ -410,11 +376,11 @@ test('a save that goes through with a warning says it with the save and under it
 
   await nameOf(dialog).fill('evening')
   await dialog.getByRole('textbox', { name: /^order/ }).fill('7')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText(`evening is saved. ${warning}`, { exact: true })).toBeVisible()
-  await expect(entryOf(page, 'evening')).toContainText(warning)
-  await expect(entryOf(page, 'monday-morning')).not.toContainText(warning)
+  await expect(timeEntryOf(page, 'evening')).toContainText(warning)
+  await expect(timeEntryOf(page, 'monday-morning')).not.toContainText(warning)
 })
 
 // Fails without: the form of a time held to its dialog's width, with the sentences of whose list it is and a misfit.
@@ -452,7 +418,7 @@ test('a save the server refuses: a field says its sentence, a list read before a
   const dialog = await adding(page)
 
   await nameOf(dialog).fill('bad name!')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
 
   await expect(dialog.getByText('name must be letters, digits, - and _', { exact: true })).toBeVisible()
   await expect(nameOf(dialog)).toBeFocused()
@@ -462,19 +428,19 @@ test('a save the server refuses: a field says its sentence, a list read before a
   // Another save came first: the flow is read again, what was typed is kept, and the next save carries the new stamp.
   const reads = now.reads
   await nameOf(dialog).fill('later')
-  await saveOf(dialog).click()
-  await expect(dialog.getByRole('alert')).toHaveText(STALE)
+  await saveTimeOf(dialog).click()
+  await expect(dialog.getByRole('alert')).toHaveText(STALE_FORM)
   await expect(nameOf(dialog)).toHaveValue('later')
   await expect.poll(() => now.reads).toBe(reads + 1)
 
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog.getByRole('alert')).toHaveText("You may not set this flow's times.")
   expect(sent).toHaveLength(3)
   expect((sent[0]!.postDataJSON() as { stamp: string }).stamp).toBe(STAMP)
   expect((sent[2]!.postDataJSON() as { stamp: string }).stamp).toBe('c'.repeat(64))
 
   // A sentence of another place is said whole, in the alert.
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog.getByRole('alert')).toHaveText('settings.schedules.0.name is taken')
   await expect(dialog).toBeVisible()
 })
@@ -486,7 +452,7 @@ test("a time the application refuses: its sentences stand above the fields, unde
   const dialog = await editing(page, 'monday-morning')
 
   await switchOf(dialog).uncheck()
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
 
   const said = dialog.getByRole('alert')
   await expect(said).toBeFocused()
@@ -506,17 +472,12 @@ test('while a save is in flight a second press sends nothing, and Cancel and Esc
   // The save is answered when the test lets it go, after the presses made while it is in flight.
   let release: () => void = () => {}
   const sent = saved(page, now, { ...SAVED, held: new Promise<void>((resolve) => (release = resolve)) })
-  const asked: string[] = []
-
   // Cancel and Escape with edits ask a question when they act; while a save is in flight they act on nothing, and ask nothing.
-  page.on('dialog', (question) => {
-    asked.push(question.message())
-    void question.dismiss()
-  })
+  const { asked } = recordsDialogs(page)
   const dialog = await adding(page)
 
   await nameOf(dialog).fill('slow')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog.getByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-disabled', 'true')
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true')
 
@@ -533,13 +494,7 @@ test('while a save is in flight a second press sends nothing, and Cancel and Esc
 
 test('closing or leaving the form with edits asks first, and with none asks nothing', async ({ page }) => {
   await opened(page)
-  const asked: string[] = []
-  let answer: 'accept' | 'dismiss' = 'dismiss'
-
-  page.on('dialog', (question) => {
-    asked.push(question.message())
-    void (answer === 'accept' ? question.accept() : question.dismiss())
-  })
+  const { asked, answerWith } = recordsDialogs(page)
 
   // Nothing typed: Cancel asks nothing.
   let dialog = await adding(page)
@@ -555,13 +510,13 @@ test('closing or leaving the form with edits asks first, and with none asks noth
   expect(asked).toEqual(['Close without saving? Your edits to this time are not stored.'])
   await expect(nameOf(dialog)).toHaveValue('draft')
 
-  answer = 'accept'
+  answerWith('accept')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
   expect(asked).toHaveLength(2)
 
   // Escape asks the same.
-  answer = 'dismiss'
+  answerWith('dismiss')
   dialog = await adding(page)
   await atOf(dialog).fill('10:15')
   await page.keyboard.press('Escape')
@@ -576,7 +531,7 @@ test('closing or leaving the form with edits asks first, and with none asks noth
   expect(asked[3]).toBe('Leave without saving? Your edits to this time are not stored.')
   await expect(page).toHaveURL(/\/plexus\/flows\/decide\/versions$/)
 
-  answer = 'accept'
+  answerWith('accept')
   await head.dispatchEvent('click')
   await expect(page).toHaveURL(/\/plexus\/flows$/)
   expect(asked[4]).toBe('Leave without saving? Your edits to this time are not stored.')
@@ -586,17 +541,17 @@ test('one who may not set the times is shown neither Add a time nor any Edit, no
   await opened(page, { viewer: true })
 
   await test.step('one who may not set the times is shown neither Add a time nor any Edit', async () => {
-    await expect(box(page)).toBeVisible()
-    await expect(box(page).getByRole('heading', { name: 'monday-morning' })).toBeVisible()
+    await expect(scheduleBoxOf(page)).toBeVisible()
+    await expect(scheduleBoxOf(page).getByRole('heading', { name: 'monday-morning' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Add a time|Edit/ })).toHaveCount(0)
     await expect(page.getByText('Add a time')).toHaveCount(0)
     await scan(page)
   })
 
   await test.step('one who may not set is shown no switch, no delete, and the words of the console', async () => {
-    await expect(box(page)).toBeVisible()
+    await expect(scheduleBoxOf(page)).toBeVisible()
     await expect(page.getByRole('button', { name: /Switch off|Switch on|Delete/ })).toHaveCount(0)
-    await expect(box(page).getByText('by php artisan plexus:settings', { exact: false })).toBeVisible()
+    await expect(scheduleBoxOf(page).getByText('by php artisan plexus:settings', { exact: false })).toBeVisible()
   })
 })
 
@@ -616,7 +571,7 @@ test('the box with its buttons and the form in each state hold under axe, and no
   // The edits of a form closed in a state under test are given up.
   page.on('dialog', (question) => void question.accept())
 
-  await expect(addOf(page)).toBeVisible()
+  await expect(addTimeOf(page)).toBeVisible()
   await scan(page)
 
   // A new time, a week, the cron choice with its fault, a field's fault, then a stale save.
@@ -632,11 +587,11 @@ test('the box with its buttons and the form in each state hold under axe, and no
   await scan(page)
   await cronOf(dialog).fill('0 8 * * *')
   await nameOf(dialog).fill('x y')
-  await saveOf(dialog).click()
+  await saveTimeOf(dialog).click()
   await expect(dialog.getByText('name must be letters, digits, - and _', { exact: true })).toBeVisible()
   await scan(page)
-  await saveOf(dialog).click()
-  await expect(dialog.getByRole('alert')).toHaveText(STALE)
+  await saveTimeOf(dialog).click()
+  await expect(dialog.getByRole('alert')).toHaveText(STALE_FORM)
   await scan(page)
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
@@ -652,7 +607,7 @@ test('the box with its buttons and the form in each state hold under axe, and no
 
       if (state === 'stale') {
         await nameOf(form).fill('x y')
-        await saveOf(form).click()
+        await saveTimeOf(form).click()
         await expect(form.getByRole('alert')).toBeVisible()
       }
 
@@ -673,17 +628,16 @@ test('the box with its buttons and the form in each state hold under axe, and no
 // Switching a time on or off and deleting it, from the box: each saves the whole list with the stamp, as the form does. A
 // switch is saved at once; a delete asks first. Every PUT is a made answer, so the demo keeps its settings.
 
-const STALE_BOX = 'The times of this flow had been changed since the page read them. They are read again as they are now: nothing was changed.'
-const flipOf = (page: Page, name: string, word = 'Switch off') => box(page).getByRole('button', { name: `${word} the time ${name}` })
-const deleteOf = (page: Page, name: string) => box(page).getByRole('button', { name: `Delete the time ${name}` })
+const flipOf = (page: Page, name: string, word = 'Switch off') => scheduleBoxOf(page).getByRole('button', { name: `${word} the time ${name}` })
+const deleteTimeOf = (page: Page, name: string) => scheduleBoxOf(page).getByRole('button', { name: `Delete the time ${name}` })
 const questionOf = (page: Page, name: string) => page.getByRole('dialog', { name: `Delete the time ${name}?` })
-const entryOf = (page: Page, name: string) => box(page).getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
+const timeEntryOf = (page: Page, name: string) => scheduleBoxOf(page).getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
 
 test('Switch off: the whole list is sent with the entry off and nothing else changed, the flow is read again, and the page says so', async ({ page }) => {
   const now = await opened(page)
   const sent = saved(page, now, { ...SAVED, list: [{ ...MONDAY, on: false }, MONTH_END, ODD] })
 
-  await expect(entryOf(page, 'monday-morning').getByText('On', { exact: true })).toBeVisible()
+  await expect(timeEntryOf(page, 'monday-morning').getByText('On', { exact: true })).toBeVisible()
   await expect(flipOf(page, 'monday-morning')).toHaveText('Switch off')
   await expect(flipOf(page, 'month-end', 'Switch on')).toHaveText('Switch on')
 
@@ -694,7 +648,7 @@ test('Switch off: the whole list is sent with the entry off and nothing else cha
   expect(sent).toHaveLength(1)
   expect(sent[0]!.postDataJSON()).toEqual({ schedules: [{ ...MONDAY, on: false }, MONTH_END, ODD], stamp: STAMP })
   expect(now.reads).toBeGreaterThan(reads)
-  await expect(entryOf(page, 'monday-morning').getByText('Off', { exact: true })).toBeVisible()
+  await expect(timeEntryOf(page, 'monday-morning').getByText('Off', { exact: true })).toBeVisible()
   await expect(flipOf(page, 'monday-morning', 'Switch on')).toHaveText('Switch on')
 
   // The stamp the flow's answer now carries is the one the next write sends.
@@ -711,7 +665,7 @@ test('the line under the box takes no gap while it is empty, and is seen while i
 
   /** The distance between the bottom of the box and the top of the next block, and the gap the page puts between its blocks. */
   const distance = async () => {
-    const above = (await box(page).boundingBox())!
+    const above = (await scheduleBoxOf(page).boundingBox())!
     const below = (await next.boundingBox())!
     const gap = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('main')!).rowGap))
 
@@ -734,7 +688,7 @@ test('Delete: it asks first, Keep it sends nothing and gives the focus back, and
   const now = await opened(page)
   const sent = saved(page, now, { ...SAVED, list: [MONDAY, ODD] })
 
-  await deleteOf(page, 'month-end').click()
+  await deleteTimeOf(page, 'month-end').click()
   const question = questionOf(page, 'month-end')
   await expect(question).toBeVisible()
   await expect(question.getByText('It runs no more. The runs it started stay on the runs page. This cannot be undone.', { exact: true })).toBeVisible()
@@ -743,16 +697,16 @@ test('Delete: it asks first, Keep it sends nothing and gives the focus back, and
 
   await question.getByRole('button', { name: 'Keep it' }).click()
   await expect(question).toBeHidden()
-  await expect(deleteOf(page, 'month-end')).toBeFocused()
+  await expect(deleteTimeOf(page, 'month-end')).toBeFocused()
   expect(sent).toHaveLength(0)
 
-  await deleteOf(page, 'month-end').click()
+  await deleteTimeOf(page, 'month-end').click()
   await question.getByRole('button', { name: 'Delete the time', exact: true }).click()
   await expect(question).toBeHidden()
   await expect(page.getByText('month-end is deleted.', { exact: true })).toBeVisible()
   expect(sent).toHaveLength(1)
   expect(sent[0]!.postDataJSON()).toEqual({ schedules: [MONDAY, ODD], stamp: STAMP })
-  await expect(box(page).getByRole('heading', { name: 'month-end' })).toHaveCount(0)
+  await expect(scheduleBoxOf(page).getByRole('heading', { name: 'month-end' })).toHaveCount(0)
 })
 
 test('a switch answered as stale says so in the box, reads the flow again and says nothing else', async ({ page }) => {
@@ -762,10 +716,10 @@ test('a switch answered as stale says so in the box, reads the flow again and sa
   const reads = now.reads
   await flipOf(page, 'monday-morning').click()
 
-  await expect(box(page).getByRole('alert')).toHaveText(STALE_BOX)
+  await expect(scheduleBoxOf(page).getByRole('alert')).toHaveText(STALE_BOX)
   await expect.poll(() => now.reads).toBeGreaterThan(reads)
   await expect(page.getByText(/ is (off|on|deleted)\./)).toHaveCount(0)
-  await expect(entryOf(page, 'monday-morning').getByText('On', { exact: true })).toBeVisible()
+  await expect(timeEntryOf(page, 'monday-morning').getByText('On', { exact: true })).toBeVisible()
 })
 
 test('while a write is in flight a second press of a switch, and the delete, send nothing', async ({ page }) => {
@@ -778,7 +732,7 @@ test('while a write is in flight a second press of a switch, and the delete, sen
   await expect(flipOf(page, 'monday-morning')).toHaveAttribute('aria-disabled', 'true')
   await flipOf(page, 'monday-morning').click({ force: true })
   await flipOf(page, 'monday-morning').click({ force: true })
-  await deleteOf(page, 'month-end').click({ force: true })
+  await deleteTimeOf(page, 'month-end').click({ force: true })
   await expect(questionOf(page, 'month-end')).toBeHidden()
 
   release()
@@ -790,16 +744,13 @@ test('the box says its lead in the words of one who may set, with Run now named 
   const lead = 'Version 4 starts at a schedule trigger, so the times below run it, on the queue. A time is changed here at once, with no new version.'
 
   await opened(page, { run: true })
-  await expect(box(page).getByText(`${lead} "Run now" and the application's own code can start it too.`, { exact: true })).toBeVisible()
-  await expect(box(page).getByText('php artisan plexus:settings')).toHaveCount(0)
+  await expect(scheduleBoxOf(page).getByText(`${lead} "Run now" and the application's own code can start it too.`, { exact: true })).toBeVisible()
+  await expect(scheduleBoxOf(page).getByText('php artisan plexus:settings')).toHaveCount(0)
 
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await opened(page)
-  await expect(box(page).getByText(`${lead} The application's own code and the console can start it too.`, { exact: true })).toBeVisible()
+  await expect(scheduleBoxOf(page).getByText(`${lead} The application's own code and the console can start it too.`, { exact: true })).toBeVisible()
 })
-
-const SKETCH = /\/plexus\/api\/flows\/sketch$/
-const STARTED_LINE = '.vue-flow__node-started'
 
 /** The canvas of `sketch`'s second version, started by a schedule, for the demo's reader or for a viewer. */
 async function canvasOf(page: Page, viewer: boolean): Promise<void> {
@@ -813,7 +764,7 @@ async function canvasOf(page: Page, viewer: boolean): Promise<void> {
       body.version.graph.nodes.find((node) => node.id === 'start')!.type = 'trigger.schedule'
     }),
   )
-  await page.route(SKETCH, (route) =>
+  await page.route(SKETCH_READ, (route) =>
     changed<{ flow: { active_version: Row | null }; trigger: Row }>(route, (body) => {
       body.trigger = { kind: 'trigger.schedule', schedules: [SERVED(MONDAY)], hooks: { address: null, off: null, tokens: [] }, asleep: [], queue: null, stamp: STAMP }
       body.flow.active_version = { id: 1, hash: '0'.repeat(64), evaluation: null, documents: {}, number: 2 }
@@ -851,20 +802,20 @@ test('the box with its buttons, the question and the stale alert hold under axe,
   await expect(flipOf(page, 'monday-morning')).toBeVisible()
   await scan(page)
 
-  await deleteOf(page, 'odd').click()
+  await deleteTimeOf(page, 'odd').click()
   await expect(questionOf(page, 'odd')).toBeVisible()
   await scan(page)
   await questionOf(page, 'odd').getByRole('button', { name: 'Keep it' }).click()
 
   await flipOf(page, 'monday-morning').click()
-  await expect(box(page).getByRole('alert')).toHaveText(STALE_BOX)
+  await expect(scheduleBoxOf(page).getByRole('alert')).toHaveText(STALE_BOX)
   await scan(page)
 
   // 1920 px is not run: it is 2560 px (the frame of a page stops at 1760 px, so both are one box).
   for (const width of [375, 768, 1280, 2560]) {
     await page.setViewportSize({ width, height: width === 375 ? 800 : 1000 })
     expect(await sideways(page), `${width}px, the page`).toBeLessThanOrEqual(0)
-    await deleteOf(page, 'odd').click()
+    await deleteTimeOf(page, 'odd').click()
     const question = questionOf(page, 'odd')
     await expect(question).toBeVisible()
     expect(await sideways(page), `${width}px, the question`).toBeLessThanOrEqual(0)

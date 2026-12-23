@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { lineIconClass } from '../style'
-import { computed, nextTick, ref } from 'vue'
+import { focusDrawn } from '../navigation'
+import { computed, ref } from 'vue'
 import { get } from '../api'
 import { SETTINGS } from '../settings/page'
 import type { PlexusSettings, Registry } from '../types'
 import AddModel from './AddModel.vue'
 import { MODEL_WORDS } from './fields/model'
-import { errorClass, noteClass } from './fields/style'
+import { noteClass } from './fields/style'
+import ErrorLine from './ErrorLine.vue'
 
 /**
  * "Add a model" beside a node's model, for one who may change the settings: it reads the settings for their stamp, opens
@@ -54,9 +55,8 @@ async function open(): Promise<void> {
     return
   }
 
-  await nextTick()
   // The dialog gives the focus back to what had it when it opened: this button.
-  button.value?.focus()
+  await focusDrawn(button)
   await dialog.value?.open()
 }
 
@@ -76,10 +76,7 @@ async function stale(sentence: string): Promise<void> {
     >
       {{ SETTINGS.addModel }}
     </button>
-    <p v-if="alert !== null" role="alert" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ alert }}</span>
-    </p>
+    <ErrorLine v-if="alert !== null" role="alert">{{ alert }}</ErrorLine>
     <AddModel v-if="settings !== null" ref="dialog" :providers="settings.providers" :stamp="settings.stamp" @saved="(_words: string, model: string, provider: string) => emit('added', model, provider)" @stale="stale" />
   </div>
   <p v-else :class="[noteClass, 'text-muted']">{{ MODEL_WORDS.addedByOthers }}</p>

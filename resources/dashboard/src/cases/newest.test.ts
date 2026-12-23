@@ -1,18 +1,15 @@
 import { effectScope, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetConfig } from '../config'
 import { useNewest } from './newest'
+import { configuredAt, settleSlowly } from '../testing'
 
 beforeEach(() => {
-  resetConfig()
-  document.body.innerHTML = `<script type="application/json" id="plexus-config">{"path":"/plexus"}</script>`
+  configuredAt()
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 /** Answers the flow, and each version that is read by its id; a version not in `versions` is refused. */
 function answering(newest: number | null, versions: Record<number, unknown>) {
@@ -37,7 +34,7 @@ describe('reading the newest version', () => {
   // Fails without: useNewest reading the flow's latest version and its graph.
   it('holds the graph and number of the newest version', async () => {
     const read = answering(9, { 9: { id: 9, number: 3, graph: { nodes: [{ id: 'a', type: 'output' }], edges: [] } } })
-    await settle()
+    await settleSlowly()
 
     expect(read.state.value).toBe('ready')
     expect(read.number.value).toBe(3)
@@ -47,7 +44,7 @@ describe('reading the newest version', () => {
   // Fails without: useNewest being ready with no graph for a flow with no version.
   it('is ready with no graph when the flow has no version', async () => {
     const read = answering(null, {})
-    await settle()
+    await settleSlowly()
 
     expect(read.state.value).toBe('ready')
     expect(read.graph.value).toBeNull()
@@ -57,7 +54,7 @@ describe('reading the newest version', () => {
   // Fails without: useNewest treating a version that cannot be read as none, and still opening.
   it('is ready with no graph when the version cannot be read', async () => {
     const read = answering(9, {})
-    await settle()
+    await settleSlowly()
 
     expect(read.state.value).toBe('ready')
     expect(read.graph.value).toBeNull()

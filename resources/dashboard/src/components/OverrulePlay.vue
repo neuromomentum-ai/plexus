@@ -1,13 +1,19 @@
 <script setup lang="ts">
+import { focusDrawn } from '../navigation'
+import { ariaDescribedBy } from './fields/ids'
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { failureOf, get, post, remove } from '../api'
 import { PLAY_MARK } from '../evaluations/names'
 import { ALREADY, CHANGED, CHANGED_BEHIND, foresightLines, historyLines, noteProblem, refusalWords, shownOf, type PressBehind } from '../evaluations/overrule'
 import type { OverruleAnswer, OverruleForesight, PlayDetail } from '../types'
-import { areaClass, errorClass, labelClass, noteClass } from './fields/style'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import ErrorLine from './ErrorLine.vue'
+import { areaClass, labelClass, noteClass } from './fields/style'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import { useDialogFoot } from './cancelButton'
 import { newest } from '../plain'
-import { accentButtonClass, secondaryButtonClass, subheadClass } from '../style'
+import { accentButtonClass, subheadClass, wrapClass } from '../style'
 
 /**
  * Sets the judge's flag aside on a play and withdraws it, and shows the withdrawn overrules to every reader. At the
@@ -120,7 +126,7 @@ watch(noticePlace, async (now, before) => {
 })
 
 // The problem first, so that it is read before the line on the name.
-const described = computed(() => [fieldProblem.value !== null ? `${ids}-problem` : '', `${ids}-name`].filter((part) => part !== '').join(' '))
+const described = computed(() => ariaDescribedBy(fieldProblem.value !== null ? `${ids}-problem` : '', `${ids}-name`) ?? '')
 
 async function read(): Promise<void> {
   if (does.value === null) {
@@ -195,8 +201,7 @@ async function wasDone(answer: OverruleAnswer, what: string): Promise<void> {
   fieldProblem.value = null
   foresight.value = null
   emit('done', said)
-  await nextTick()
-  doneLine.value?.focus()
+  await focusDrawn(doneLine)
 }
 
 /** A refusal said where the press was, as an alert; the foresight is read again, since what the play may do has changed. */
@@ -229,8 +234,7 @@ async function overrule(): Promise<void> {
 
   if (fieldProblem.value !== null) {
     problemPresses.value++
-    await nextTick()
-    field.value?.focus()
+    await focusDrawn(field)
 
     return
   }
@@ -299,8 +303,7 @@ async function overrule(): Promise<void> {
 
     stateSaid.value = true
     noticePresses.value++
-    await nextTick()
-    stateBox.value?.focus()
+    await focusDrawn(stateBox)
 
     return
   }
@@ -319,8 +322,7 @@ async function overrule(): Promise<void> {
     noticeOf.value = 'overrule'
     noticePresses.value++
     stateSaid.value = false
-    await nextTick()
-    noticeBox.value?.focus()
+    await focusDrawn(noticeBox)
 
     return
   }
@@ -338,8 +340,7 @@ async function overrule(): Promise<void> {
     if (status === 422 && present) {
       fieldProblem.value = words
       problemPresses.value++
-      await nextTick()
-      field.value?.focus()
+      await focusDrawn(field)
 
       return
     }
@@ -354,9 +355,9 @@ const modal = useModal({
   // The button that opened it went with a refusal: the focus goes to what took its place.
   gone: () => (stateBox.value ?? heading.value)?.focus(),
 })
-const { dialog, shown, dismiss } = modal
+const { shown, dismiss } = modal
 const withdrawing = modal.busy
-const cancelButton = ref<HTMLButtonElement | null>(null)
+const { foot, cancelButton } = useDialogFoot()
 const dialogAlert = ref<HTMLElement | null>(null)
 const asking = ref(false)
 const dialogRefusal = ref<string | null>(null)
@@ -389,14 +390,13 @@ async function ask(): Promise<void> {
     // The button is gone: what took its place is said, and takes the focus.
     stateSaid.value = true
     noticePresses.value++
-    await nextTick()
-    stateBox.value?.focus()
+    await focusDrawn(stateBox)
 
     return
   }
 
   dialogRefusal.value = null
-  await modal.show(() => cancelButton.value, from)
+  await modal.show(cancelButton, from)
 }
 
 /**
@@ -463,14 +463,13 @@ async function withdraw(): Promise<void> {
       return
     }
 
-    await nextTick()
-    dialogAlert.value?.focus()
+    await focusDrawn(dialogAlert)
     await read()
   }
 }
 
 const secondary = 'flex h-8 cursor-pointer items-center self-start rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink'
-const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overflow-wrap:anywhere]'
+const alertClass = `m-0 ${wrapClass} text-[13px] leading-[18px] text-fail-ink`
 </script>
 
 <template>
@@ -478,7 +477,7 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
        form stands; last in the section when something else took the form's place; where the section was when there is
        none. A withdrawal's refusal was not pressed in the form, and is always said there. -->
   <div v-if="does !== null || done !== null || noticeShown !== null || shown || history.length > 0" class="flex min-w-0 flex-col gap-3.5">
-    <p v-if="done !== null" ref="doneLine" tabindex="-1" class="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">{{ done }}</p>
+    <p v-if="done !== null" ref="doneLine" tabindex="-1" class="m-0 font-semibold" :class="wrapClass">{{ done }}</p>
     <p v-if="outside" ref="noticeBox" :key="noticePresses" :role="moved ? undefined : 'alert'" tabindex="-1" :class="alertClass">{{ noticeShown }}</p>
 
     <section v-if="does === 'overrule' && standing" :aria-labelledby="`${ids}-heading`" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line px-3.5 pb-3.5 pt-3">
@@ -489,14 +488,14 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
         <p role="alert" :class="alertClass">{{ UNREAD }}</p>
         <button type="button" :class="secondary" @click="readAgain">Try again</button>
       </div>
-      <p v-else-if="blocked !== null" ref="stateBox" :key="noticePresses" :role="stateSaid ? 'alert' : undefined" tabindex="-1" class="m-0 min-w-0 [overflow-wrap:anywhere]">
+      <p v-else-if="blocked !== null" ref="stateBox" :key="noticePresses" :role="stateSaid ? 'alert' : undefined" tabindex="-1" class="m-0" :class="wrapClass">
         {{ blocked }}
       </p>
 
       <form v-else-if="fits !== null" class="flex min-w-0 flex-col gap-2.5" novalidate @submit.prevent="overrule">
         <div v-if="lines.length > 0" class="flex min-w-0 flex-col gap-0.5">
           <p class="m-0 text-muted">With this play counted as passed:</p>
-          <p v-for="(line, index) in lines" :key="index" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ line }}</p>
+          <p v-for="(line, index) in lines" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>
         </div>
 
         <div class="flex min-w-0 flex-col gap-1">
@@ -511,9 +510,7 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
             :aria-invalid="fieldProblem !== null ? 'true' : undefined"
             :class="[areaClass, fieldProblem !== null ? 'border-fail' : 'border-line-strong']"
           />
-          <p v-if="fieldProblem !== null" :id="`${ids}-problem`" :key="problemPresses" role="alert" :class="errorClass">
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ fieldProblem }}</span>
-          </p>
+          <ErrorLine v-if="fieldProblem !== null" :id="`${ids}-problem`" :key="problemPresses" role="alert" bare>{{ fieldProblem }}</ErrorLine>
           <p :id="`${ids}-name`" :class="[noteClass, 'text-muted']">
             It is recorded with your name, {{ fits.by }}. Everyone who may view this dashboard can read it.
           </p>
@@ -539,7 +536,7 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
         <p role="alert" :class="alertClass">{{ UNREAD }}</p>
         <button type="button" :class="secondary" @click="readAgain">Try again</button>
       </div>
-      <p v-else-if="blocked !== null" ref="stateBox" :key="noticePresses" :role="stateSaid ? 'alert' : undefined" tabindex="-1" class="m-0 min-w-0 [overflow-wrap:anywhere]">
+      <p v-else-if="blocked !== null" ref="stateBox" :key="noticePresses" :role="stateSaid ? 'alert' : undefined" tabindex="-1" class="m-0" :class="wrapClass">
         {{ blocked }}
       </p>
       <template v-else-if="fits !== null">
@@ -561,44 +558,32 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
       <h3 :class="subheadClass">Earlier overrules</h3>
       <ul class="m-0 flex min-w-0 list-none flex-col gap-2 p-0">
         <li v-for="(entry, index) in history" :key="index" class="flex min-w-0 flex-col gap-0.5">
-          <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ entry.said }}</p>
-          <p v-if="entry.note !== null" class="m-0 min-w-0 whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{{ entry.note }}</p>
+          <p class="m-0" :class="wrapClass">{{ entry.said }}</p>
+          <p v-if="entry.note !== null" class="m-0 whitespace-pre-wrap text-muted" :class="wrapClass">{{ entry.note }}</p>
         </li>
       </ul>
     </div>
 
-    <dialog
+    <ModalDialog
       v-if="does === 'withdraw' || shown"
-      ref="dialog"
-      :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-      :aria-labelledby="`${ids}-question`"
-      @cancel="modal.cancel"
-      @close="modal.closed"
+      :modal="modal"
+      :labelled-by="`${ids}-question`"
     >
-      <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="withdraw">
-        <h2 :id="`${ids}-question`" class="m-0 min-w-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">
+      <form class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="withdraw">
+        <h2 :id="`${ids}-question`" class="m-0 text-xl font-bold leading-7" :class="wrapClass">
           Withdraw the overrule of {{ play.case_id }}, play {{ play.run_index }}?
         </h2>
 
         <div v-if="does === 'withdraw' && lines.length > 0" class="flex min-w-0 flex-col gap-0.5">
           <p class="m-0 text-muted">With the judge's flag counted again:</p>
-          <p v-for="(line, index) in lines" :key="index" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ line }}</p>
+          <p v-for="(line, index) in lines" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>
         </div>
         <p v-else-if="does === 'withdraw' && reading" role="status" class="m-0 text-muted">Reading what this would change…</p>
-        <p v-else-if="does === 'withdraw' && blocked !== null && blocked !== dialogRefusal" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ blocked }}</p>
+        <p v-else-if="does === 'withdraw' && blocked !== null && blocked !== dialogRefusal" class="m-0" :class="wrapClass">{{ blocked }}</p>
 
         <p v-if="dialogRefusal !== null" ref="dialogAlert" role="alert" tabindex="-1" :class="alertClass">{{ dialogRefusal }}</p>
 
-        <div class="flex flex-wrap justify-end gap-2">
-          <button
-            ref="cancelButton"
-            type="button"
-            :aria-disabled="withdrawing ? 'true' : undefined"
-            :class="secondaryButtonClass"
-            @click="dismiss"
-          >
-            Cancel
-          </button>
+        <DialogFoot ref="foot" cancel="Cancel" :disabled="withdrawing" @cancel="dismiss">
           <button
             v-if="does === 'withdraw' && fits !== null && blocked === null"
             type="submit"
@@ -608,9 +593,9 @@ const alertClass = 'm-0 min-w-0 text-[13px] leading-[18px] text-fail-ink [overfl
           >
             Withdraw it
           </button>
-        </div>
+        </DialogFoot>
         <p v-if="withdrawing" :id="`${ids}-withdrawing`" role="status" :class="[noteClass, 'text-muted']">Recording the withdrawal…</p>
       </form>
-    </dialog>
+    </ModalDialog>
   </div>
 </template>

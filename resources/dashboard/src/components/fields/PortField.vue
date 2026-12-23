@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { portRows } from '../../graph/panelWords'
+import { sentence } from '../../plain'
 import type { OptionContext } from '../../registry'
 import type { Field, GraphEdge } from '../../types'
+import FieldBox from './FieldBox.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, labelClass } from './style'
+import { borderOf, controlClass } from './style'
 import { drawsStored, GRAPH_PLACES, PORT_PLACES } from './values'
 import { useStored } from './stored'
 
@@ -18,7 +20,7 @@ const emit = defineEmits<{ update: [value: unknown] }>()
 
 const { stored, restart } = useStored(!drawsStored('port', props.value), () => emit('update', undefined))
 const chosenNode = computed(() => (props.field.of === undefined ? undefined : props.siblings[props.field.of]))
-const nodeName = computed(() => (typeof chosenNode.value === 'string' && chosenNode.value !== '' ? chosenNode.value : null))
+const nodeName = computed(() => sentence(chosenNode.value))
 
 /** The graph's edges, where the graph given carries them: an edge may leave by a port the node's type does not list. */
 const edges = computed<GraphEdge[]>(() => props.context.graph.edges ?? [])
@@ -40,8 +42,7 @@ watch(chosenNode, (now, before) => {
 
 <template>
   <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="[]" @restart="restart" />
-  <div v-else class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="labelClass">{{ field.label }}</label>
+  <FieldBox v-else :id="id" :label="field.label">
     <select
       :id="id"
       :aria-describedby="describedBy || undefined"
@@ -62,5 +63,5 @@ watch(chosenNode, (now, before) => {
         <option v-for="port in ports" :key="port" :value="port" :selected="port === current">{{ port }}</option>
       </template>
     </select>
-  </div>
+  </FieldBox>
 </template>

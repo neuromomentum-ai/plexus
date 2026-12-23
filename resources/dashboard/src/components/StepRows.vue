@@ -10,6 +10,7 @@ import { borderOf, controlClass, noteClass, rowButtonClass } from './fields/styl
 import { removedAt } from '../plain'
 import { focusAfter } from '../navigation'
 import { reportInvalid } from './fields/faults'
+import { ariaDescribedBy } from './fields/ids'
 
 /**
  * The steps a run took, a row each: the node, and the port it left by where the node has ports. A step whose node has
@@ -26,12 +27,7 @@ const lacksPort = (step: Step): boolean => step.port !== '' && !portsOfStep(step
 
 /** The sentences under a row that the node select names: the port's too where no port select is drawn to name it. */
 function describedNode(step: Step, at: number): string | undefined {
-  const ids = [
-    ...(lacksNode(nodes.value, step.node) ? [`${props.id}-${at}-lacks`] : []),
-    ...(lacksPort(step) && portsOfStep(step).length === 0 ? [`${props.id}-${at}-port-lacks`] : []),
-  ]
-
-  return ids.length > 0 ? ids.join(' ') : undefined
+  return ariaDescribedBy(lacksNode(nodes.value, step.node) ? `${props.id}-${at}-lacks` : null, lacksPort(step) && portsOfStep(step).length === 0 ? `${props.id}-${at}-port-lacks` : null)
 }
 
 function change(at: number, step: Step): void {

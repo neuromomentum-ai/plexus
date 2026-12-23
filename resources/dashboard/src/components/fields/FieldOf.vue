@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
+import { ariaDescribedBy } from './ids'
 import { computed } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
@@ -12,12 +12,15 @@ import NodeField from './NodeField.vue'
 import NumberField from './NumberField.vue'
 import PatternField from './PatternField.vue'
 import PortField from './PortField.vue'
+import ReadWords from './ReadWords.vue'
 import RowsField from './RowsField.vue'
 import StoredOnly from './StoredOnly.vue'
-import { errorClass, labelClass, noteClass } from './style'
+import { noteClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
 import { INNER_KINDS, readWords } from './values'
+import ErrorLine from '../ErrorLine.vue'
+import WarnLine from '../WarnLine.vue'
 
 /**
  * One field of the kinds a guard's or a check's field may be, its help, its holder's `refusal` and its changed line under
@@ -34,7 +37,7 @@ const line = computed(() => props.changed ?? null)
 const refusalId = `${props.id}-refusal`
 const refusal = computed(() => props.refusal ?? null)
 const refused = computed(() => refusal.value !== null || props.waiting === true)
-const described = computed(() => [help.value === null ? '' : helpId, refusal.value === null ? '' : refusalId, line.value === null ? '' : changedId].filter((part) => part !== '').join(' '))
+const described = computed(() => ariaDescribedBy(help.value === null ? '' : helpId, refusal.value === null ? '' : refusalId, line.value === null ? '' : changedId) ?? '')
 const drawn = computed(() => INNER_KINDS.includes(props.field.kind) || props.field.kind === 'group' || props.field.kind === 'rows')
 const holds = computed(() => props.field.kind === 'group' || props.field.kind === 'rows')
 const words = computed(() => readWords(props.value))
@@ -42,10 +45,7 @@ const words = computed(() => readWords(props.value))
 
 <template>
   <div class="flex min-w-0 flex-col gap-1">
-    <div v-if="readOnly && !holds" class="flex min-w-0 flex-col gap-0.5">
-      <span :class="labelClass">{{ field.label }}</span>
-      <p :class="[noteClass, 'whitespace-pre-wrap']">{{ words }}</p>
-    </div>
+    <ReadWords v-if="readOnly && !holds" :label="field.label" :text="words" />
     <template v-else-if="drawn">
       <TextField v-if="field.kind === 'text'" :field="field" :value="value" :id="id" :described-by="described" :refused="refused" @update="emit('update', $event)" />
       <LongTextField v-else-if="field.kind === 'long_text'" :field="field" :value="value" :id="id" :described-by="described" :node-id="nodeId ?? ''" :help="help" :changed="line" :refused="refused" @update="emit('update', $event)" />
@@ -71,14 +71,8 @@ const words = computed(() => readWords(props.value))
       />
       <RowsField v-else :field="field" :value="value" :id="id" :described-by="described" :context="context" :read-only="readOnly" :node-id="nodeId" @update="emit('update', $event)" @invalid="emit('invalid', $event)" />
       <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
-      <p v-if="refusal !== null" :id="refusalId" :class="errorClass">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ refusal }}</span>
-      </p>
-      <p v-if="line !== null" :id="changedId" :class="[noteClass, 'flex items-start gap-1.5 text-warn-ink']">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-      </p>
+      <ErrorLine v-if="refusal !== null" :id="refusalId">{{ refusal }}</ErrorLine>
+      <WarnLine v-if="line !== null" warn wrap :id="changedId">{{ line }}</WarnLine>
     </template>
     <StoredOnly v-else-if="value !== undefined" :id="id" :label="field.label" :value="value" :problems="[]" @restart="emit('update', undefined)" />
   </div>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
+import { ariaDescribedBy } from './ids'
 import { computed, ref, watch } from 'vue'
 import type { Field } from '../../types'
-import { borderOf, controlOf, errorClass, labelClass, offControlOf, shortClass } from './style'
+import FieldBox from './FieldBox.vue'
+import { borderOf, controlOf, offControlOf, shortClass } from './style'
 import { numberFrom, numberNote, rangeWords } from './values'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A number; one outside `min` and `max` is refused and not written. `off` shows the value and takes no typing. `refused`
@@ -73,12 +75,11 @@ const width = computed(() => (props.short === true ? shortClass : 'w-full'))
 
 const note = computed(() => (bad.value !== null ? null : numberNote(props.value)))
 const errorId = `${props.id}-error`
-const described = computed(() => [props.describedBy, bad.value !== null || note.value !== null ? errorId : ''].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.describedBy, bad.value !== null || note.value !== null ? errorId : ''))
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-1">
-    <label :for="id" :class="labelClass">{{ field.label }}</label>
+  <FieldBox :id="id" :label="field.label">
     <input
       :id="id"
       type="number"
@@ -95,9 +96,6 @@ const described = computed(() => [props.describedBy, bad.value !== null || note.
       :class="off === true ? [offControlOf(width), borderOf(false)] : [controlOf(width), borderOf(bad !== null || refused === true)]"
       @input="typed"
     />
-    <p v-if="bad !== null || note !== null" :id="errorId" :role="bad !== null ? 'alert' : undefined" :class="errorClass">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ bad ?? note }}</span>
-    </p>
-  </div>
+    <ErrorLine v-if="bad !== null || note !== null" :id="errorId" :role="bad !== null ? 'alert' : undefined">{{ bad ?? note }}</ErrorLine>
+  </FieldBox>
 </template>

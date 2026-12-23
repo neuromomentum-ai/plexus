@@ -1,23 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h } from 'vue'
 import type { GraphNode } from '../../types'
 import ValueTextRead from './ValueTextRead.vue'
+import { mountsApps } from '../../testing'
 
 const draft: GraphNode = { id: 'draft', type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config: {}, states: { 'nodes.sorted.text': 'gone', 'input.order': 'unsaid' } }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 function drawn(text: string): HTMLElement {
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({ render: () => h(ValueTextRead, { text, node: draft }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(ValueTextRead, { text, node: draft }) })
 
   return root
 }

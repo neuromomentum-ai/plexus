@@ -8,7 +8,7 @@ import { focusHeading } from '../navigation'
 import type { NotePart } from '../skills/words'
 import type { ActivatedVersion, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
-import { isSessionEnded, messageOf } from '../api'
+import { endedWords, isSessionEnded, messageOf } from '../api'
 import { isObject, sentences } from '../plain'
 
 const FAILED = 'The version could not be activated.'
@@ -184,7 +184,7 @@ export function activateGone(version: { state: string } | null, may: boolean): b
  */
 export function refusalLines(status: number, body: unknown): string[] {
   if (isSessionEnded(status)) {
-    return ['Your session has ended: reload the page to activate.']
+    return [endedWords('activate')]
   }
 
   const found = isObject(body) ? body : {}

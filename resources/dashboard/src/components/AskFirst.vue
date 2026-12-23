@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { secondaryButtonClass } from '../style'
-import { computed, nextTick, ref, useId } from 'vue'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { focusDrawn } from '../navigation'
+import { wrapClass } from '../style'
+import { computed, ref, useId } from 'vue'
+import { useModal } from './modal'
+import DialogAlert from './DialogAlert.vue'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import { useDialogFoot } from './cancelButton'
+import DialogForm from './DialogForm.vue'
 
 /**
  * The question before an act that is asked about first. `open()` takes the words and what it sends, which answers whether it is
@@ -27,9 +33,9 @@ const emit = defineEmits<{ done: []; gone: [] }>()
 const ids = useId()
 const modal = useModal({ gone: () => emit('gone') })
 // The contents exist only while the dialog is open, so each opening starts without a refusal.
-const { dialog, shown, busy } = modal
-const keepButton = ref<HTMLButtonElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const { shown, busy } = modal
+const { foot, cancelButton } = useDialogFoot()
+const alertBox = ref<InstanceType<typeof DialogAlert> | null>(null)
 const alert = ref<string | null>(null)
 const words = ref<AskWords>({ heading: '', text: '', button: '', keep: '' })
 let send: AskSend | null = null
@@ -38,7 +44,7 @@ async function open(asked: AskWords, sending: AskSend): Promise<void> {
   words.value = asked
   send = sending
   alert.value = null
-  await modal.show(() => keepButton.value)
+  await modal.show(cancelButton)
 }
 
 const parts = computed(() => (typeof words.value.text === 'string' ? [words.value.text] : words.value.text))
@@ -83,8 +89,7 @@ async function submit(): Promise<void> {
   }
 
   alert.value = outcome.alert
-  await nextTick()
-  alertBox.value?.focus()
+  await focusDrawn(alertBox)
 }
 
 // `isOpen` holds the page's background reads while the question is open.
@@ -92,36 +97,23 @@ defineExpose({ open, leave, isOpen: computed(() => shown.value) })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="ask-first"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="`${ids}-text`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    :described-by="`${ids}-text`"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ words.heading }}</h2>
-      <p :id="`${ids}-text`" class="m-0 min-w-0 [overflow-wrap:anywhere]">
+    <DialogForm :ids="ids" :heading="words.heading" wrap @submit="submit">
+      <p :id="`${ids}-text`" class="m-0" :class="wrapClass">
         <template v-for="(part, i) in parts" :key="i"
           ><code v-if="typeof part !== 'string'" class="font-mono text-[13px]">{{ part.code }}</code
           ><template v-else>{{ part }}</template></template
         >
       </p>
 
-      <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">{{ alert }}</div>
+      <DialogAlert v-if="alert !== null" ref="alertBox">{{ alert }}</DialogAlert>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          ref="keepButton"
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="keep"
-        >
-          {{ words.keep }}
-        </button>
+      <DialogFoot ref="foot" :cancel="words.keep" :disabled="busy" @cancel="keep">
         <button
           type="submit"
           :aria-disabled="busy ? 'true' : undefined"
@@ -130,7 +122,7 @@ defineExpose({ open, leave, isOpen: computed(() => shown.value) })
         >
           {{ words.button }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

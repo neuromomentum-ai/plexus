@@ -1,20 +1,20 @@
 <script setup lang="ts">
-import { lineIconClass } from '../../style'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { StartSource } from '../../startFields'
 import type { Field, TypedName } from '../../types'
-import { kindFor, kindOf, neverEqual, type Compared, type Kind } from '../../values/cases'
+import { kindFor, kindOf, type Compared, type Kind } from '../../values/cases'
 import { compares, conditionsFrom, conditionsToStore, IS, type ConditionRow, type FieldKind, type Is } from '../../values/conditions'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
-import { typeInSentence, typeName } from './inputFields'
+import { neverEqualLines, rowLines } from './compared'
+import { typeName } from './inputFields'
+import { useKeyedRows, type KeyedRow } from './keyedRows'
+import FieldGroup from './FieldGroup.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, errorClass, fieldSubheadClass, labelClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
-import { keyMaker, removedAt } from '../../plain'
+import { borderOf, controlClass, fieldSubheadClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
 import { focusAfter } from '../../navigation'
-import { invalidOnce } from './faults'
-import { rowControlId } from './ids'
-import { useStored } from './stored'
+import ErrorLine from '../ErrorLine.vue'
+import { wrapClass } from '../../style'
 
 /**
  * A record's or an event's trigger's conditions, a row a condition, all of which must hold. Nothing is sent until a
@@ -48,33 +48,10 @@ const KINDS: { value: FieldKind; label: string }[] = [
   { value: 'boolean', label: 'Yes or no' },
   { value: 'null', label: 'Nothing' },
 ]
-const KIND_WORDS: Record<Kind, string> = { string: 'Text', number: 'Number', boolean: 'Yes or no' }
-/** A value the type can never equal, in words: its kind, or the value itself, a fraction where the type is whole. */
-const neverWords = (given: { type: string }, value: Compared): string => (kindOf(value) === kindFor(given) ? String(value) : typeInSentence(kindOf(value)!))
-
-/**
- * A condition as the page holds it. `drawn` is the value its compared controls were drawn with, made again when
- * `epoch` changes (undefined for a new one and one of no value); `bad` holds that one of them holds no value; `fresh`
- * that it was never touched.
- */
-interface Row {
-  key: number
-  row: ConditionRow
-  drawn: Compared | null | undefined
-  epoch: number
-  bad: boolean
-  fresh: boolean
-}
-
-const nextKey = keyMaker()
-const rowOf = (row: ConditionRow, fresh = false): Row => ({ key: nextKey(), row, drawn: fresh || row.none === true ? undefined : row.value, epoch: 0, bad: false, fresh: fresh || row.none === true })
+type Row = KeyedRow<ConditionRow>
 
 const first = props.value === undefined ? [] : conditionsFrom(props.value)
-const rows = ref<Row[]>((first ?? []).map((row) => rowOf(row)))
-const { stored, restart } = useStored(first === null, () => {
-  edit([])
-  focusAfter(`${props.id}-add`)
-})
+const { rows, stored, restart, rowOf, edit, mark, change: changeCondition, noValue, remove, controlId } = useKeyedRows(props.id, first, conditionsToStore, (value) => emit('update', value), (invalid) => emit('invalid', invalid))
 /** The conditions read only, read again from `value` whenever it changes, as nothing here edits them. */
 const read = computed(() => conditionsFrom(props.value) ?? [])
 
@@ -93,34 +70,6 @@ const offered = computed(() => compares(props.trigger === 'trigger.record' ? 'tr
 const isOf = (one: Row): Is[] => IS.filter((is) => offered.value.includes(is) || is === one.row.is)
 
 const single = (is: Is): boolean => is === 'equals' || is === 'not_equals'
-
-const say = invalidOnce((invalid) => emit('invalid', invalid))
-
-function report(): void {
-  say(rows.value.some((one) => one.bad))
-}
-
-function edit(next: Row[]): void {
-  rows.value = next
-  report()
-  emit('update', conditionsToStore(next.map((one) => one.row)))
-}
-
-/** A compared control that holds no value, or holds one again: said here, and written by `noValue` or an update. */
-function mark(key: number, bad: boolean): void {
-  rows.value = rows.value.map((one) => (one.key === key ? { ...one, bad } : one))
-  report()
-}
-
-const changeCondition = (key: number, part: Partial<ConditionRow>, more: Partial<Row> = {}): void =>
-  edit(rows.value.map((one) => (one.key === key ? { ...one, ...more, row: { ...one.row, ...part } } : one)))
-
-/** The compared control holds no value: the condition is written with no way of comparing. */
-function noValue(one: Row): void {
-  if (one.row.none !== true) {
-    changeCondition(one.key, { none: true })
-  }
-}
 
 /** Another field chosen: a compared value nobody touched is drawn again for the field's type. */
 function chosen(one: Row, field: string): void {
@@ -165,11 +114,6 @@ function compared(one: Row, is: Is): void {
   changeCondition(one.key, { is, value: carried === undefined ? '' : carried, values: [], none: carried === undefined }, { drawn: carried, epoch: one.epoch + 1, bad: false })
 }
 
-function remove(index: number): void {
-  edit(removedAt(rows.value, index))
-  focusAfter(`${props.id}-add`)
-}
-
 const full = (): boolean => rows.value.length >= MOST
 
 function add(): void {
@@ -183,7 +127,6 @@ function add(): void {
   focusAfter(controlId(row, 'field'))
 }
 
-const controlId = (one: Row, part: string): string => rowControlId(props.id, one.key, part)
 const nameOf = (one: Row): string => (one.row.field === '' ? 'this condition' : one.row.field)
 
 /** The fields a row's choice offers: those named, and a stored one they do not name in its place. */
@@ -193,8 +136,7 @@ const fieldsOf = (one: Row): { name: string; label: string }[] => {
   return one.row.field === '' || typedOf(one.row.field) !== null ? options : [{ name: one.row.field, label: one.row.field }, ...options]
 }
 
-/** The server's sentences of condition n, matched by its number followed by a space or a colon. */
-const conditionLines = (index: number): string[] => props.problems.filter((problem) => /^condition (\d+)(?=[ :])/.exec(problem)?.[1] === String(index + 1))
+const conditionLines = (index: number): string[] => rowLines(props.problems, 'condition', index)
 
 /**
  * A note for each compared value the field's type can never equal; none while a control holds no value, for a
@@ -207,24 +149,17 @@ function neverLines(one: Row): string[] {
     return []
   }
 
-  const held = one.row.is === 'in' ? one.row.values : one.row.is === 'changed' || one.row.none === true ? [] : [one.row.value]
-  const lines = held
-    .filter((value): value is Compared => kindOf(value) !== null && neverEqual(typed, value as Compared))
-    .map((value) => `${one.row.field} is ${typeInSentence(typed.type, typed.list)}, and is never equal to ${neverWords(typed, value)}.`)
-
-  return [...new Set(lines)]
+  return neverEqualLines(one.row.field, typed, one.row.is === 'in' ? one.row.values : one.row.is === 'changed' || one.row.none === true ? [] : [one.row.value])
 }
 
 /** What a stored condition is compared with, in words: each value with its kind, null as "Nothing". */
 function comparedWords(row: ConditionRow): { value: string | null; kind: string }[] {
   const words = (value: Compared | null): { value: string | null; kind: string } =>
-    value === null ? { value: null, kind: 'Nothing' } : { value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value), kind: KIND_WORDS[kindOf(value)!] }
+    value === null ? { value: null, kind: 'Nothing' } : { value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value), kind: typeName(kindOf(value)!) }
 
   return row.is === 'in' ? row.values.map(words) : row.is === 'changed' || row.none === true ? [] : [words(row.value)]
 }
 
-const labelId = `${props.id}-label`
-const helpId = `${props.id}-help`
 
 </script>
 
@@ -232,7 +167,7 @@ const helpId = `${props.id}-help`
   <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => /^(when|condition) /.test(problem))" @restart="restart" />
 
   <ol v-else-if="readOnly" role="list" :aria-label="field.label" class="m-0 flex list-none flex-col gap-2 p-0 text-[13px] leading-[18px]">
-    <li v-for="(row, at) in read" :key="at" class="min-w-0 rounded-lg border border-solid border-line px-3 py-2 [overflow-wrap:anywhere]">
+    <li v-for="(row, at) in read" :key="at" class="rounded-lg border border-solid border-line px-3 py-2" :class="wrapClass">
       <span class="font-mono">{{ row.field }}</span>{{ ' ' }}{{ IS_WORDS[row.is] }}<template v-for="(part, p) in comparedWords(row)" :key="p"
         >{{ p === 0 ? ' ' : ', ' }}<span v-if="part.value === null" class="text-muted">{{ part.kind }}</span
         ><template v-else><span class="font-mono">{{ part.value }}</span><span class="text-muted"> ({{ part.kind }})</span></template></template
@@ -240,19 +175,14 @@ const helpId = `${props.id}-help`
     </li>
   </ol>
 
-  <div v-else :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-2">
-    <span :id="labelId" :class="labelClass">{{ field.label }}</span>
-    <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+  <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
 
     <fieldset v-for="(one, index) in rows" :key="one.key" class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
       <legend class="max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">
         <template v-if="one.row.field !== ''">{{ one.row.field }}</template><span v-else class="font-sans">New condition</span>
       </legend>
       <div class="flex min-w-0 flex-col gap-2">
-        <p v-for="line in conditionLines(index)" :key="line" role="alert" :class="errorClass">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-        </p>
+        <ErrorLine v-for="line in conditionLines(index)" :key="line" role="alert">{{ line }}</ErrorLine>
 
         <div class="flex min-w-0 flex-col gap-1">
           <label :for="controlId(one, 'field')" :class="fieldSubheadClass">Field</label>
@@ -325,5 +255,5 @@ const helpId = `${props.id}-help`
     <div>
       <button :id="`${id}-add`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? rowButtonOffClass : rowButtonClass" @click="add">Add a condition</button>
     </div>
-  </div>
+  </FieldGroup>
 </template>

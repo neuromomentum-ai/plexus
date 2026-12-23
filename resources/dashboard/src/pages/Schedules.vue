@@ -7,7 +7,7 @@ import SchedulerSign from '../components/SchedulerSign.vue'
 import StaleLine from '../components/StaleLine.vue'
 import TimesOfFlows from '../components/TimesOfFlows.vue'
 import { useSay } from '../knowledge/write'
-import { focusHeading } from '../navigation'
+import { focusFell, focusHeading } from '../navigation'
 import { usePoll, useTicker } from '../poll'
 import { QUIET_READ_LIMIT_MS, useResource } from '../resource'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
@@ -196,9 +196,6 @@ const times = ref<InstanceType<typeof TimesOfFlows> | null>(null)
 const addButton = ref<HTMLButtonElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
 
-/** The focus has fallen out of the page with the element that held it. */
-const dropped = (): boolean => document.activeElement === null || document.activeElement === document.body
-
 /** The list has the focus since a width hid what was pressed, not since the reader pressed the list. */
 const handed = (): boolean => times.value?.holdsFocus() === true && pressed?.getClientRects().length === 0
 
@@ -222,12 +219,12 @@ async function land(): Promise<void> {
   const time = written
   written = null
 
-  if (!dropped() && document.activeElement !== pressed && !handed()) {
+  if (!focusFell() && document.activeElement !== pressed && !handed()) {
     return
   }
 
   if (time === null) {
-    if (dropped()) {
+    if (focusFell()) {
       focusList()
     }
   } else if (alertBox.value !== null) {
@@ -266,7 +263,7 @@ watch(data, async () => {
 
   await nextTick()
 
-  if (!dropped()) {
+  if (!focusFell()) {
     return
   }
 

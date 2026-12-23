@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { accentButtonClass, lineIconClass, secondaryButtonClass } from '../style'
-import { computed, nextTick, ref, useId } from 'vue'
+import { ariaDescribedBy } from './fields/ids'
+import { accentButtonClass, helpClass, wrapClass } from '../style'
+import { computed, ref, useId } from 'vue'
 import { failureOf, get, post } from '../api'
 import {
   dialogHeading,
@@ -20,9 +21,15 @@ import {
 import { STORED } from '../evaluation'
 import { pageWordsOf } from '../graph/words'
 import type { EvaluationEstimate, StartedEvaluation } from '../types'
-import { controlClass, errorClass, labelClass, noteClass } from './fields/style'
-import { DIALOG_CLASS, useModal } from './modal'
+import { controlClass, labelClass, noteClass } from './fields/style'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import { useDialogFoot } from './cancelButton'
+import DialogForm from './DialogForm.vue'
 import { newest } from '../plain'
+import { evaluationPlace, focusDrawn } from '../navigation'
+import ErrorLine from './ErrorLine.vue'
 
 /**
  * The dialog through which a version is evaluated, or an evaluation that ended in an error replayed: nothing is played
@@ -41,8 +48,8 @@ const modal = useModal({
   },
 })
 // The contents exist only while the dialog is open, so each opening starts from the estimate it reads.
-const { dialog, shown, busy, dismiss } = modal
-const cancelButton = ref<HTMLButtonElement | null>(null)
+const { busy, dismiss } = modal
+const { foot, cancelButton } = useDialogFoot()
 const limitInput = ref<HTMLInputElement | null>(null)
 const alertBox = ref<HTMLElement | null>(null)
 const stateBox = ref<HTMLElement | null>(null)
@@ -116,7 +123,7 @@ const listed = computed(() => {
   return problems.length > 0 ? { label: `Problems (${problems.length})`, items: problems } : null
 })
 // The problem first, so that it is read before the note.
-const described = computed(() => [fieldProblem.value !== null ? `${ids}-problem` : '', `${ids}-help`].filter((part) => part !== '').join(' '))
+const described = computed(() => ariaDescribedBy(fieldProblem.value !== null ? `${ids}-problem` : '', `${ids}-help`) ?? '')
 const inert = computed(() => busy.value || started.value)
 
 async function open(at: EvaluateTarget): Promise<void> {
@@ -124,7 +131,7 @@ async function open(at: EvaluateTarget): Promise<void> {
   started.value = false
   notice.value = null
   stateSaid.value = false
-  await modal.show(() => cancelButton.value)
+  await modal.show(cancelButton)
   await read()
 }
 
@@ -169,8 +176,7 @@ async function read(): Promise<void> {
 
   // Focus stays on Cancel, where the dialog put it; a refusal of the read is said where a screen reader hears it.
   if (failure.value !== null) {
-    await nextTick()
-    alertBox.value?.focus()
+    await focusDrawn(alertBox)
   }
 }
 
@@ -191,7 +197,7 @@ function followed(): void {
 
 /** "Read it again": its button goes with the failure, so the focus goes back to Cancel first. */
 async function readAgain(): Promise<void> {
-  cancelButton.value?.focus()
+  cancelButton()?.focus()
   await read()
 }
 
@@ -213,8 +219,7 @@ async function submit(): Promise<void> {
 
   if (fieldProblem.value !== null) {
     problemPresses.value++
-    await nextTick()
-    limitInput.value?.focus()
+    await focusDrawn(limitInput)
 
     return
   }
@@ -243,8 +248,7 @@ async function refused(refusal: ReturnType<typeof startRefusal>): Promise<void> 
   if (refusal.kind === 'field') {
     fieldProblem.value = refusal.message
     problemPresses.value++
-    await nextTick()
-    limitInput.value?.focus()
+    await focusDrawn(limitInput)
 
     return
   }
@@ -263,49 +267,44 @@ async function refused(refusal: ReturnType<typeof startRefusal>): Promise<void> 
 
     if (own !== null && own === refusal.message) {
       stateSaid.value = true
-      await nextTick()
-      stateBox.value?.focus()
+      await focusDrawn(stateBox)
 
       return
     }
   }
 
   notice.value = { message: refusal.message, open: refusal.kind === 'said' ? refusal.open : null }
-  await nextTick()
-  alertBox.value?.focus()
+  await focusDrawn(alertBox)
 }
 
 defineExpose({ open, close })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="evaluate-version"
-    :class="[DIALOG_CLASS, 'w-[min(calc(100vw-2rem),520px)]']"
-    :aria-labelledby="`${ids}-heading`"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    width="w-[min(calc(100vw-2rem),520px)]"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">{{ title }}</h2>
+    <DialogForm :ids="ids" :heading="title" @submit="submit">
 
       <p v-if="reading" role="status" class="m-0 text-muted">Reading the estimate…</p>
 
-      <div v-else-if="failure !== null" ref="alertBox" role="alert" tabindex="-1" class="m-0 min-w-0 text-[13px] text-fail-ink [overflow-wrap:anywhere]">
+      <div v-else-if="failure !== null" ref="alertBox" role="alert" tabindex="-1" class="m-0 text-[13px] text-fail-ink" :class="wrapClass">
         {{ failure.message }}
       </div>
 
       <!-- With a refusal nothing can be played: the sentence, what it names, and the evaluation being played, if one is. -->
       <div v-else-if="estimate !== null && stage === 'refused'" ref="stateBox" :role="stateSaid ? 'alert' : undefined" tabindex="-1" class="flex min-w-0 flex-col gap-2">
-        <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ estimate.refusal }}</p>
+        <p class="m-0" :class="wrapClass">{{ estimate.refusal }}</p>
         <!-- A long list scrolls on its own, about ten lines high, and is reached by keyboard. -->
         <ul v-if="listed !== null" tabindex="0" :aria-label="listed.label" class="m-0 max-h-[12.5rem] min-w-0 list-disc overflow-y-auto pl-5 text-[13px] text-muted">
-          <li v-for="(item, index) in listed.items" :key="index" class="min-w-0 [overflow-wrap:anywhere]">{{ item }}</li>
+          <li v-for="(item, index) in listed.items" :key="index" :class="wrapClass">{{ item }}</li>
         </ul>
         <RouterLink
           v-if="estimate.running !== undefined"
-          :to="{ name: 'evaluation', params: { id: String(estimate.running) } }"
+          :to="evaluationPlace(estimate.running)"
           class="self-start font-medium text-ink underline"
           @click="followed"
         >
@@ -317,20 +316,20 @@ defineExpose({ open, close })
            console: one who goes there next reads what he is about to spend before he leaves the page. -->
       <template v-else-if="estimate !== null && (stage === 'ready' || stage === 'console')">
         <div class="flex min-w-0 flex-col gap-1">
-          <p v-if="stored" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ STORED }}</p>
-          <p v-else-if="plays !== null" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ plays }}</p>
+          <p v-if="stored" class="m-0" :class="wrapClass">{{ STORED }}</p>
+          <p v-else-if="plays !== null" class="m-0" :class="wrapClass">{{ plays }}</p>
           <!-- What a replay has spent is said with the limit, which the console's replay does not take. -->
-          <p v-if="spent !== null && stage === 'ready'" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ spent }}</p>
-          <p v-if="!stored" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ estimateLine(estimate.estimate) }}</p>
-          <p v-if="elsewhere !== null && !stored" class="m-0 min-w-0 text-muted [overflow-wrap:anywhere]">{{ elsewhere }}</p>
+          <p v-if="spent !== null && stage === 'ready'" class="m-0" :class="wrapClass">{{ spent }}</p>
+          <p v-if="!stored" class="m-0" :class="wrapClass">{{ estimateLine(estimate.estimate) }}</p>
+          <p v-if="elsewhere !== null && !stored" :class="helpClass">{{ elsewhere }}</p>
         </div>
         <div class="flex min-w-0 flex-col gap-1">
-          <p v-for="(line, index) in month" :key="index" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ line }}</p>
+          <p v-for="(line, index) in month" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>
         </div>
         <!-- With no queue worker the evaluation is played from the console: the command wraps inside its own box, and is selected whole. -->
         <div v-if="stage === 'console'" ref="stateBox" :role="stateSaid ? 'alert' : undefined" tabindex="-1" class="flex min-w-0 flex-col gap-2">
-          <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ NO_WORKER }}</p>
-          <code class="block min-w-0 select-all whitespace-pre-wrap rounded-lg border border-solid border-line bg-badge px-3 py-2 font-mono text-[13px] leading-5 text-ink [overflow-wrap:anywhere]">{{ estimate.command }}</code>
+          <p class="m-0" :class="wrapClass">{{ NO_WORKER }}</p>
+          <code class="block select-all whitespace-pre-wrap rounded-lg border border-solid border-line bg-badge px-3 py-2 font-mono text-[13px] leading-5 text-ink" :class="wrapClass">{{ estimate.command }}</code>
         </div>
         <div v-else class="flex min-w-0 flex-col gap-1">
           <label :for="`${ids}-limit`" :class="labelClass">Spending limit, USD</label>
@@ -348,31 +347,19 @@ defineExpose({ open, close })
             :class="[controlClass, 'max-w-[12rem]', fieldProblem !== null ? 'border-fail' : 'border-line-strong']"
             @input="written"
           />
-          <p v-if="fieldProblem !== null" :id="`${ids}-problem`" :key="problemPresses" role="alert" :class="errorClass">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ fieldProblem }}</span>
-          </p>
+          <ErrorLine v-if="fieldProblem !== null" :id="`${ids}-problem`" :key="problemPresses" role="alert">{{ fieldProblem }}</ErrorLine>
           <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">The limit is checked between plays, so an evaluation can pass it by what one play costs.</p>
         </div>
       </template>
 
       <div v-if="notice !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">
-        <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ notice.message }}</p>
-        <RouterLink v-if="notice.open !== null" :to="{ name: 'evaluation', params: { id: String(notice.open) } }" class="self-start font-medium text-ink underline" @click="followed">
+        <p class="m-0" :class="wrapClass">{{ notice.message }}</p>
+        <RouterLink v-if="notice.open !== null" :to="evaluationPlace(notice.open)" class="self-start font-medium text-ink underline" @click="followed">
           Open evaluation {{ notice.open }}
         </RouterLink>
       </div>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          ref="cancelButton"
-          type="button"
-          :aria-disabled="inert ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          Cancel
-        </button>
+      <DialogFoot ref="foot" cancel="Cancel" :disabled="inert" @cancel="dismiss">
         <button
           v-if="failure !== null && failure.again"
           type="button"
@@ -389,7 +376,7 @@ defineExpose({ open, close })
         >
           {{ inert ? 'Starting…' : playButton(replay, estimate.plays ?? 0) }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

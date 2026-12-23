@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 import { secondaryButtonClass } from '../style'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import CrumbSlash from '../components/CrumbSlash.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
 import ChosenNodes from '../components/ChosenNodes.vue'
 import ContextMenu from '../components/ContextMenu.vue'
@@ -41,7 +42,7 @@ import {
   WIDE,
   withProblems,
 } from '../canvas'
-import { focusHeading, leaveQuestion } from '../navigation'
+import { canvasPlace, focusDrawn, focusHeading, leaveQuestion, useMedia } from '../navigation'
 import { useGraphCheck, withChecked } from '../graph/check'
 import { useCanvasEdits } from '../graph/canvasEdits'
 import { toggled } from '../graph/choice'
@@ -83,6 +84,7 @@ import { takeDrafted } from '../versions/documents'
 import { fieldsOf, startingConfig } from '../registry'
 import type { Field, FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
 import { compare, has } from '../plain'
+import EvaluationMark from '../components/EvaluationMark.vue'
 
 const props = defineProps<{ slug: string; number: string }>()
 const router = useRouter()
@@ -124,7 +126,7 @@ watch(
 
 async function open(): Promise<void> {
   if (picked.value !== '' && picked.value !== props.number) {
-    const failure = await router.push({ name: 'canvas', params: { slug: props.slug, number: picked.value } })
+    const failure = await router.push(canvasPlace(props.slug, picked.value))
 
     // The reader stayed (the question on leaving was answered "no"): the picker shows the version it is on again.
     if (failure) {
@@ -180,8 +182,7 @@ const noteInput = ref<HTMLInputElement | null>(null)
 
 async function openNote(): Promise<void> {
   noteOpen.value = true
-  await nextTick()
-  noteInput.value?.focus()
+  await focusDrawn(noteInput)
 }
 
 function closeNote(): void {
@@ -385,7 +386,7 @@ async function saveNow(): Promise<void> {
     unsendable.value = new Map()
     going = true
     announce(props.slug, made.version.number)
-    const failure = await router.push({ name: 'canvas', params: { slug: props.slug, number: String(made.version.number) } })
+    const failure = await router.push(canvasPlace(props.slug, made.version.number))
     going = false
 
     if (failure) {
@@ -1264,13 +1265,7 @@ const undo = () => done(edits.undo())
 const redo = () => done(edits.redo())
 
 /** Whether the width is the one at which the panel scrolls on its own (Tailwind's `lg`), followed as it changes. */
-const wideQuery = typeof window.matchMedia === 'function' ? window.matchMedia(WIDE) : null
-const wide = ref(wideQuery?.matches ?? false)
-const followWidth = (event: MediaQueryListEvent) => {
-  wide.value = event.matches
-}
-wideQuery?.addEventListener('change', followWidth)
-onBeforeUnmount(() => wideQuery?.removeEventListener('change', followWidth))
+const wide = useMedia(WIDE)
 
 const asList = ref(opensAsList(typeof window.matchMedia === 'function' ? (query) => window.matchMedia(query) : undefined))
 const toList = ref<HTMLButtonElement | null>(null)
@@ -1326,9 +1321,9 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
   <div class="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-line bg-surface px-gutter py-2.5 lg:px-5">
     <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
       <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-      <span aria-hidden="true" class="text-line-strong">/</span>
+      <CrumbSlash />
       <RouterLink :to="versionsPath" class="min-w-0 break-words text-muted no-underline">{{ flowName }}</RouterLink>
-      <span aria-hidden="true" class="text-line-strong">/</span>
+      <CrumbSlash />
       <h1 class="m-0 min-w-0 break-words text-base font-semibold leading-6 text-ink">{{ flowName }}, version {{ number }}</h1>
       <VersionHash :hash="version?.hash ?? null" />
     </nav>
@@ -1566,16 +1561,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           <div class="flex-none border-t border-line px-4 py-2 text-[13px]">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div class="flex min-w-0 items-center gap-1.5">
-                <svg
-                  v-if="sentenceValid"
-                  aria-hidden="true"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 14 14"
-                  class="flex-none fill-none stroke-pass stroke-2 [stroke-linecap:round] [stroke-linejoin:round]"
-                >
-                  <path d="M2.5 7.5l3 3 6-7" />
-                </svg>
+                <EvaluationMark v-if="sentenceValid" tone="passed" />
                 <!-- Its own status region, so a screen reader hears the check's answer as it changes. -->
                 <span role="status" aria-label="The graph's state" class="min-w-0 break-words" :class="failing ? 'text-fail-ink' : ''">{{ sentence }}</span>
               </div>

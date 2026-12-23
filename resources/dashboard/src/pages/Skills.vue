@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { accentLinkClass, lineIconClass } from '../style'
+import { accentLinkClass, panelClass, wrapClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
 import PageState from '../components/PageState.vue'
+import WarningNote from '../components/WarningNote.vue'
 import { focusHeading } from '../navigation'
 import { useResource } from '../resource'
 import { EMPTY_LIBRARY, filesNote, heldWords, HIDDEN, LIBRARY_LEAD, originWord, problemWords, savedWords, toolsWords } from '../skills/words'
-import { deletedSentence, hasPage, heldByRow, hiddenDeleteLabel, takeSkillAnnouncement, WRITE } from '../skills/write'
+import { heldByRow, hiddenDeleteLabel, takeSkillAnnouncement, WRITE } from '../skills/write'
+import { deletedSentence, hasPage } from '../writing'
 import type { LibrarySkill, SkillsAnswer } from '../types'
+import { fieldSubheadClass } from '../components/fields/style'
 
 const { data, state, reload } = useResource<SkillsAnswer>(() => 'skills')
 
@@ -99,22 +102,17 @@ async function deleted(name: string): Promise<void> {
     <!-- One card a row, kept to the 1120 px measure from the frame's left edge, as the heading starts there:
          a wider card would stand sparse across a wide screen. Each is as high as its own content. -->
     <ul v-if="rows.length > 0" role="list" class="m-0 flex w-full max-w-[1120px] list-none flex-col gap-3 p-0">
-      <li v-for="{ skill, key, terms, opens: openable } in rows" :key="key" class="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
+      <li v-for="{ skill, key, terms, opens: openable } in rows" :key="key" :class="panelClass">
         <div class="flex flex-wrap items-start gap-x-6 gap-y-3 px-6 py-[18px]">
           <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h2 class="m-0 min-w-0 font-mono text-[17px] font-medium leading-[26px] [overflow-wrap:anywhere]">
+              <h2 class="m-0 font-mono text-[17px] font-medium leading-[26px]" :class="wrapClass">
                 <RouterLink v-if="openable" :to="pageOf(skill)" class="text-ink no-underline hover:text-accent">{{ skill.name }}</RouterLink>
                 <template v-else>{{ skill.name }}</template>
               </h2>
               <span class="rounded-md bg-badge px-2 py-px text-xs font-medium leading-4">{{ originWord(skill.origin) }}</span>
             </div>
-            <p v-if="skill.problem !== null" class="m-0 flex max-w-[70ch] items-start gap-2 text-warn-ink">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass">
-                <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" />
-              </svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ problemWords(skill.problem) }}</span>
-            </p>
+            <WarningNote v-if="skill.problem !== null" max="70ch">{{ problemWords(skill.problem) }}</WarningNote>
             <!-- A row a file hides reads as quieter: why first, then its line in the muted ink. -->
             <p v-if="skill.hidden" class="m-0 max-w-[70ch] text-muted">{{ HIDDEN }}</p>
             <p v-if="skill.description !== ''" class="m-0 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]" :class="{ 'text-muted': skill.hidden }">{{ skill.description }}</p>
@@ -137,7 +135,7 @@ async function deleted(name: string): Promise<void> {
              in a row or one under another, a rule stands only between two side by side. -->
         <dl v-if="terms.length > 0" class="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] border-t border-line [clip-path:inset(0_0_0_1px)]">
           <div v-for="term in terms" :key="term.term" class="flex min-w-0 flex-col gap-1 border-l border-line px-6 py-3">
-            <dt class="text-[13px] font-semibold leading-[18px] text-muted">{{ term.term }}</dt>
+            <dt :class="fieldSubheadClass">{{ term.term }}</dt>
             <dd class="m-0 [overflow-wrap:anywhere]" :class="[term.code ? 'font-mono text-[13px]' : '', term.quiet ? 'text-muted' : '']">{{ term.value }}</dd>
           </div>
         </dl>

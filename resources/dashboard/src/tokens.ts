@@ -1,6 +1,6 @@
 import type { ListedToken } from './types'
 import { isObject, sentences } from './plain'
-import { isSessionEnded, messageOf } from './api'
+import { endedWords, isSessionEnded, messageOf, problemsIn } from './api'
 
 /**
  * The words of a flow's webhook tokens, and what each answer of `POST flows/{slug}/hook-tokens` and of
@@ -38,8 +38,8 @@ export const TOKEN = {
 
 const FAILED = 'The token could not be made.'
 const GONE = 'The flow is no longer here.'
-const MAKE_SESSION_ENDED = 'Your session has ended: reload the page to make it.'
-const DELETE_SESSION_ENDED = 'Your session has ended: reload the page to delete it.'
+const MAKE_SESSION_ENDED = endedWords('make it')
+const DELETE_SESSION_ENDED = endedWords('delete it')
 const DELETE_FAILED = 'It could not be deleted.'
 
 /** The shape of a token, as `Tokens::SHAPE` holds it. */
@@ -74,7 +74,7 @@ export function madeOutcome(status: number, body: unknown): MadeOutcome {
   }
 
   if (status === 422) {
-    const name = isObject(body) && isObject(body.problems) ? sentences(body.problems.name) : []
+    const name = sentences(problemsIn(body).name)
 
     return name.length > 0 ? refused(null, name) : refused(messageOf(body) ?? FAILED)
   }

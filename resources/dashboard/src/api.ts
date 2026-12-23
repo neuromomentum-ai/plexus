@@ -1,5 +1,5 @@
 import { config } from './config'
-import { isObject, sentence } from './plain'
+import { isObject, isStrings, sentence, sentences } from './plain'
 
 export class ApiError extends Error {
   readonly status: number
@@ -42,11 +42,52 @@ export function failureOf(error: unknown): { status: number; body: unknown } {
 /** A host's own middleware may answer an ended session with 401 rather than Laravel's 419: both are an ended session. */
 export const isSessionEnded = (status: number): boolean => status === 401 || status === 419
 
+/** What is said of a write whose session has ended: the page is reloaded to do `does`. */
+export const endedWords = (does: string): string => `Your session has ended: reload the page to ${does}.`
+
+/** Said of a write whose session has ended, where the page saves. */
+export const SESSION_ENDED = endedWords('save')
+
 /** The sentence a refusal's body says in its `message`, or null. */
 export const messageOf = (body: unknown): string | null => (isObject(body) ? sentence(body.message) : null)
 
+/** The keyed problems of a refusal's body; none when it has no keyed ones. */
+export const problemsIn = (body: unknown): Record<string, unknown> => (isObject(body) && isObject(body.problems) ? body.problems : {})
+
 /** The message of a 404, 409 or 422, whose words are the server's own for the reader. */
 export const told = (status: number, body: unknown): string | null => ([404, 409, 422].includes(status) ? messageOf(body) : null)
+
+/** The entries of the problems under `prefix`, the prefix taken off. */
+export function under(problems: Record<string, string[]>, prefix: string): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(problems).flatMap(([key, lines]) => (key.startsWith(prefix) ? [[key.slice(prefix.length), lines]] : [])))
+}
+
+/** Every list of sentences in a 422's problems by its path: a list of rows arrives as an array or as an object of indexes, and both are walked the same. */
+export function faultsOf(body: unknown): Record<string, string[]> {
+  const fields: Record<string, string[]> = {}
+
+  collect(isObject(body) ? body.problems : null, '', fields)
+
+  return fields
+}
+
+function collect(value: unknown, path: string, into: Record<string, string[]>): void {
+  if (isStrings(value)) {
+    const lines = sentences(value)
+
+    if (lines.length > 0) {
+      into[path] = [...(into[path] ?? []), ...lines]
+    }
+
+    return
+  }
+
+  const entries: [string, unknown][] = Array.isArray(value) ? value.map((item, index) => [String(index), item]) : isObject(value) ? Object.entries(value) : []
+
+  for (const [key, item] of entries) {
+    collect(item, path === '' ? key : `${path}.${key}`, into)
+  }
+}
 
 /** What a failed write or check shows: refused (403), the session ended, or failed. */
 export function stateOf(error: unknown): 'refused' | 'ended' | 'failed' {

@@ -6,7 +6,7 @@ import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
 import { checkForm, writeCheck, type CheckForm } from './checks'
 import { exampleForm, writeExample, type ExampleForm } from './examples'
-import { has, isObject, keyMaker, list, typedNumber, without } from '../plain'
+import { has, isObject, isStrings, keyMaker, list, sentence, shownText, typedNumber, without } from '../plain'
 
 /**
  * The form of a case and of the set's own fields (runs, groups, judge), read from the stored shapes and written back.
@@ -15,13 +15,6 @@ import { has, isObject, keyMaker, list, typedNumber, without } from '../plain'
  */
 
 export type Rest = Record<string, unknown>
-
-
-/** A value as a field of JSON shows it: a string as it is, anything else as its JSON. */
-const shown = (value: unknown): string => (typeof value === 'string' ? value : (JSON.stringify(value) ?? ''))
-
-/** A value as a field of plain text shows it: nothing (an absent or null value) as empty. */
-const shownText = (value: unknown): string => (value === undefined || value === null ? '' : shown(value))
 
 /** A key whose value is text: absent when empty and not read; as read when unchanged. `always`: a key the rules ask for is sent, empty or not. */
 function textKey(text: string, read: Rest, key: string, always: boolean): { send: boolean; value: unknown } {
@@ -301,7 +294,7 @@ const nextRuleKey = keyMaker()
 export const newRule = (of: string): Rule => ({ key: nextRuleKey(), of, values: [] })
 
 function rulesOf(notAsked: unknown): JudgeForm['rules'] {
-  if (!isObject(notAsked) || !Object.values(notAsked).every((values) => Array.isArray(values) && values.every((value) => typeof value === 'string'))) {
+  if (!isObject(notAsked) || !Object.values(notAsked).every(isStrings)) {
     return { stored: notAsked }
   }
 
@@ -397,7 +390,7 @@ export function judgeWaits(judge: JudgeForm): string[] {
   const model = judge.model.model
 
   return [
-    ...(typeof model === 'string' && model !== '' ? [] : ['judge.model']),
+    ...(sentence(model) !== null ? [] : ['judge.model']),
     ...(Array.isArray(judge.rules) ? judge.rules.filter((rule) => sentOf(rule).length === 0).map((rule) => `judge.not_asked.${rule.of}`) : []),
   ]
 }

@@ -1,4 +1,4 @@
-import { isObject } from './plain'
+import { isObject, without } from './plain'
 /** What a run is given as a text, which the run reads as `{"text": …}`. Pure functions, shared by every dialog that asks for an input. */
 export const RUN_INPUT = {
   label: 'What the run is given',
@@ -24,7 +24,7 @@ export function inputOf(text: string, stored: unknown = {}): Record<string, unkn
   const shown = typeof kept.text === 'string'
 
   if (text === '' && !(shown && kept.text === '')) {
-    return shown ? Object.fromEntries(Object.entries(kept).filter(([key]) => key !== 'text')) : { ...kept }
+    return shown ? without(kept, ['text']) : { ...kept }
   }
 
   return 'text' in kept ? { ...kept, text } : { text, ...kept }

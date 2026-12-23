@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { lineIconClass, lineIconLowClass } from '../style'
 import { inertBorderedClass } from './fields/style'
 import { computed, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, useId, watch } from 'vue'
 import { ApiError, post } from '../api'
-import { STOP_LIMIT_MS } from '../evaluation'
+import { stopLimit } from '../evaluation'
 import { shortDate, timeLeft } from '../format'
 import { answerProblem, closedWords, noted, noteNotKept, refusalOf, roundWords, stopNoteNotKept, stopProblem, WAIT, type Does, type Refusal } from '../runs/waits'
 import type { RunAnswer, RunWait } from '../types'
+import { ariaDescribedBy } from './fields/ids'
+import FaultLine from './FaultLine.vue'
 import WaitMark from './WaitMark.vue'
+import WarningNote from './WarningNote.vue'
+import { wrapClass } from '../style'
 
 /**
  * What a run waits for, answered or stopped here; keyed by the wait's id, so that nothing typed outlives its wait.
@@ -158,8 +161,7 @@ async function press(does: Does, problem: string | null, path: string, body: { n
   }
 
   const { runId, wait } = props
-  const controller = new AbortController()
-  const limit = setTimeout(() => controller.abort(), STOP_LIMIT_MS)
+  const { controller, end } = stopLimit()
   let refusal: Refusal | null = null
   let ofTheNote = false
   busy.value = true
@@ -172,7 +174,7 @@ async function press(does: Does, problem: string | null, path: string, body: { n
     refusal = refusalOf(error, does)
     ofTheNote = error instanceof ApiError && error.status === 422
   } finally {
-    clearTimeout(limit)
+    end()
     busy.value = false
   }
 
@@ -199,11 +201,10 @@ function stop(): void {
   }
 }
 
-const describedBy = (at: Does) => [fault.value?.at === at ? `${ids}-fault` : '', at === 'answer' ? `${ids}-help` : ''].filter((id) => id !== '').join(' ') || undefined
+const describedBy = (at: Does) => ariaDescribedBy(fault.value?.at === at ? `${ids}-fault` : '', at === 'answer' ? `${ids}-help` : '')
 
 const areaClass = 'block w-full min-w-0 resize-y rounded-lg bg-surface read-only:bg-badge px-2.5 py-2 text-[15px] leading-[22px] text-ink max-sm:text-base max-sm:leading-[22px]'
 const areaBorder = (at: Does) => (fault.value?.at === at ? 'border-2 border-fail' : 'border border-line-strong')
-const faultClass = 'm-0 flex items-start gap-1.5 font-medium text-fail'
 const answerClass = `${inertBorderedClass} h-11 min-w-28 cursor-pointer items-center justify-center gap-2 rounded-lg px-5 font-semibold max-sm:h-12 max-sm:min-w-0`
 const stopClass = `${inertBorderedClass} inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-solid`
 const bodyClass = computed(() => {
@@ -239,24 +240,21 @@ defineExpose({ focus: focusHeading })
       </h2>
 
       <template v-if="!open">
-        <h3 v-if="wait.question" class="m-0 min-w-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ wait.question }}</h3>
+        <h3 v-if="wait.question" class="m-0 text-xl font-bold leading-7" :class="wrapClass">{{ wait.question }}</h3>
         <h2 :id="`${ids}-heading`" ref="heading" tabindex="-1" class="m-0 flex min-w-0 items-center gap-2 text-sm font-semibold leading-5">
           <svg v-if="wait.answer === 'stopped'" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="flex-none fill-none stroke-ink stroke-[1.6]"><rect x="2.5" y="2.5" width="9" height="9" rx="1.5" /></svg>
           <svg v-else-if="answered" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="flex-none fill-none stroke-ink stroke-2 [stroke-linecap:round] [stroke-linejoin:round]"><path :d="wait.answer === 'yes' ? 'M3 8.5l3.2 3.2L13 4.8' : 'M4 4l8 8M12 4l-8 8'" /></svg>
           <WaitMark v-else :size="14" />
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ closedWords(wait) }}</span>
+          <span :class="wrapClass">{{ closedWords(wait) }}</span>
         </h2>
         <p v-if="wait.note" class="m-0 max-w-[80ch] whitespace-pre-wrap [overflow-wrap:anywhere]">"{{ wait.note }}"</p>
       </template>
 
-      <p v-if="late !== null" class="m-0 flex max-w-[80ch] items-start gap-2 text-warn-ink">
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="lineIconClass"><path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3v.2" /></svg>
-        <span class="min-w-0 [overflow-wrap:anywhere]"><template v-for="(part, at) in late.split(COMMAND)" :key="at"><span v-if="at > 0" class="font-mono text-[13px]">{{ COMMAND }}</span>{{ part }}</template></span>
-      </p>
+      <WarningNote v-if="late !== null" max="80ch"><template v-for="(part, at) in late.split(COMMAND)" :key="at"><span v-if="at > 0" class="font-mono text-[13px]">{{ COMMAND }}</span>{{ part }}</template></WarningNote>
       <p v-else-if="!open && wait.answer !== 'stopped'" class="m-0 text-muted">{{ WAIT.goesOn }}</p>
 
       <template v-if="open && !timed">
-        <h3 v-if="wait.question" class="m-0 min-w-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ wait.question }}</h3>
+        <h3 v-if="wait.question" class="m-0 text-xl font-bold leading-7" :class="wrapClass">{{ wait.question }}</h3>
 
         <template v-if="!asking">
           <div
@@ -264,7 +262,7 @@ defineExpose({ focus: focusHeading })
             role="region"
             :aria-label="WAIT.shown"
             tabindex="0"
-            class="max-h-[480px] min-w-0 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-strong px-4 py-3.5 text-base leading-[26px] [overflow-wrap:anywhere] max-sm:p-3 max-sm:leading-[25px]"
+            class="max-h-[480px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-strong px-4 py-3.5 text-base leading-[26px] max-sm:p-3 max-sm:leading-[25px]" :class="wrapClass"
           ><p class="m-0 max-w-[68ch]">{{ wait.shown }}</p></div>
 
           <template v-if="approve">
@@ -280,10 +278,7 @@ defineExpose({ focus: focusHeading })
                 :aria-describedby="describedBy('answer')"
                 :class="[areaClass, areaBorder('answer')]"
               ></textarea>
-              <p v-if="fault?.at === 'answer'" :id="`${ids}-fault`" :key="fault.press" role="alert" :class="faultClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconLowClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ fault.said }}</span>
-              </p>
+              <FaultLine v-if="fault?.at === 'answer'" :id="`${ids}-fault`" :key="fault.press" role="alert">{{ fault.said }}</FaultLine>
               <p :id="`${ids}-help`" class="m-0 text-muted">{{ WAIT.noteHelp }}</p>
             </div>
 
@@ -329,10 +324,7 @@ defineExpose({ focus: focusHeading })
               :aria-describedby="describedBy('stop')"
               :class="[areaClass, areaBorder('stop')]"
             ></textarea>
-            <p v-if="fault?.at === 'stop'" :id="`${ids}-fault`" :key="fault.press" role="alert" :class="faultClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconLowClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ fault.said }}</span>
-            </p>
+            <FaultLine v-if="fault?.at === 'stop'" :id="`${ids}-fault`" :key="fault.press" role="alert">{{ fault.said }}</FaultLine>
           </div>
           <div class="flex flex-wrap gap-x-3 gap-y-2.5">
             <button type="button" :aria-disabled="inert ? 'true' : undefined" :class="[stopClass, 'border-fail bg-fail px-4 font-semibold text-surface']" @click="stop">

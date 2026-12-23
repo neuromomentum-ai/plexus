@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useRoute } from 'vue-router'
+import ChangePager from '../components/ChangePager.vue'
+import CrumbSlash from '../components/CrumbSlash.vue'
 import PageState from '../components/PageState.vue'
 import { byWords } from '../fences/page'
 import { date } from '../format'
+import { queryPage } from '../plain'
 import { useResource } from '../resource'
 import { changeSubject, changeWords, historyFooter, savesOf, SETTINGS } from '../settings/page'
 import type { PlexusSettingChanges } from '../types'
-import { pageTo } from '../navigation'
-import { cellClass } from '../style'
+import { cellClass, monoClass, wrapClass } from '../style'
 
 /**
  * The changes of the application's settings, at `/settings/changes`: every save, newest first, fifty changes to a
@@ -17,11 +19,7 @@ import { cellClass } from '../style'
  */
 const route = useRoute()
 const ids = useId()
-const page = computed(() => {
-  const given = Number(Array.isArray(route.query.page) ? route.query.page[0] : route.query.page)
-
-  return Number.isInteger(given) && given > 1 ? given : 1
-})
+const page = computed(() => queryPage(route.query))
 
 const { data, state } = useResource<PlexusSettingChanges>(() => `settings/changes${page.value > 1 ? `?page=${page.value}` : ''}`)
 
@@ -37,7 +35,7 @@ const footer = computed(() => historyFooter(data.value !== null && data.value.ne
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
         <RouterLink :to="{ name: 'settings' }" class="text-muted no-underline">{{ SETTINGS.heading }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
+        <CrumbSlash />
         <span class="text-ink">{{ SETTINGS.changes }}</span>
       </nav>
       <h1 class="m-0 text-2xl font-bold leading-8">{{ SETTINGS.historyHeading }}</h1>
@@ -53,7 +51,7 @@ const footer = computed(() => historyFooter(data.value !== null && data.value.ne
           <!-- The line of when and by whom names the save's table. -->
           <p :id="`${ids}-save-${at}`" class="m-0 flex flex-wrap gap-x-2">
             <b class="font-semibold">{{ date(save.first.at) }}</b>
-            <span class="min-w-0 text-muted [overflow-wrap:anywhere]">{{ byWords(save.first) }}</span>
+            <span class="text-muted" :class="wrapClass">{{ byWords(save.first) }}</span>
           </p>
           <table :aria-labelledby="`${ids}-save-${at}`" class="w-full border-collapse text-left">
             <thead>
@@ -66,7 +64,7 @@ const footer = computed(() => historyFooter(data.value !== null && data.value.ne
             <tbody>
               <tr v-for="(row, line) in save.rows" :key="line" class="border-t border-line">
                 <td :class="cellClass">
-                  {{ row.lead }}<template v-if="row.id !== null">{{ ' ' }}<span class="font-mono text-[13px]">{{ row.id }}</span></template>
+                  {{ row.lead }}<template v-if="row.id !== null">{{ ' ' }}<span :class="monoClass">{{ row.id }}</span></template>
                 </td>
                 <td :class="[cellClass, 'text-muted']">{{ row.was }}</td>
                 <td :class="[cellClass, 'font-semibold']">{{ row.became }}</td>
@@ -76,10 +74,7 @@ const footer = computed(() => historyFooter(data.value !== null && data.value.ne
         </li>
       </ol>
 
-      <nav v-if="data && (page > 1 || data.next_page !== null)" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RouterLink v-if="page > 1" :to="pageTo('settings-history', undefined, page - 1)" class="text-ink underline">{{ SETTINGS.newer }}</RouterLink>
-        <RouterLink v-if="data.next_page !== null" :to="pageTo('settings-history', undefined, data.next_page)" class="text-ink underline">{{ SETTINGS.older }}</RouterLink>
-      </nav>
+      <ChangePager v-if="data" route="settings-history" :page="page" :next="data.next_page" :newer="SETTINGS.newer" :older="SETTINGS.older" />
       <p class="m-0 text-muted">{{ footer }}</p>
     </PageState>
   </div>

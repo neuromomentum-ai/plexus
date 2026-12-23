@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { OptionContext } from '../../registry'
-import type { Field, GraphNode } from '../../types'
+import type { Field } from '../../types'
 import FieldOf from './FieldOf.vue'
 import GroupField from './GroupField.vue'
+import { control, duplicateIds, mountsApps } from '../../testing'
+import { node } from '../../graph/testing'
 
-const node = (id: string, ports: string[]): GraphNode => ({ id, type: 'agent', known: true, trigger: false, calls_model: false, ports, config: {} })
 const CONTEXT: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: [node('route', ['billing', 'support']), node('ask', ['yes', 'no'])] } }
 
 const STEP: Field = {
@@ -21,21 +22,13 @@ const STEP: Field = {
   ],
 }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(value: unknown, readOnly = false): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(GroupField, {
         field: STEP,
@@ -51,14 +44,10 @@ async function drawn(value: unknown, readOnly = false): Promise<{ root: HTMLElem
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
 }
-
-const control = (root: HTMLElement, label: string): HTMLInputElement | HTMLSelectElement =>
-  document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor) as HTMLInputElement
 
 async function set(element: HTMLInputElement | HTMLSelectElement, value: string): Promise<void> {
   element.value = value
@@ -148,8 +137,6 @@ describe('GroupField', () => {
 describe('GroupField, with fields keyed as its own parts', () => {
   // Fails without: an inner field's id built apart from the ids the group and its fields build for their own parts.
   it('ties each field to its own label, and no two elements share an id', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     const field: Field = {
       key: 'reply',
       label: 'Reply',
@@ -160,13 +147,11 @@ describe('GroupField, with fields keyed as its own parts', () => {
         { key: 'help', label: 'Its help', kind: 'text', help: 'Said under it.' },
       ],
     }
-    app = createApp({ render: () => h(FieldOf, { field, value: { label: 'a', help: 'b' }, id: 'reply', context: CONTEXT, siblings: {} }) })
-    app.mount(root)
+    const { root } = mount({ render: () => h(FieldOf, { field, value: { label: 'a', help: 'b' }, id: 'reply', context: CONTEXT, siblings: {} }) })
     await nextTick()
 
     expect((control(root, 'Its label') as HTMLInputElement).value).toBe('a')
     expect((control(root, 'Its help') as HTMLInputElement).value).toBe('b')
-    const ids = [...root.querySelectorAll('[id]')].map((element) => element.id)
-    expect(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([])
+    expect(duplicateIds(root)).toEqual([])
   })
 })

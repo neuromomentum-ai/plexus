@@ -1,4 +1,9 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
+import { tokenOfPage } from './api'
+import { layoutLine, nodesOf, pullCard } from './canvas'
+import { VIEWER } from './demo'
+import type { Positions } from './editable'
+import { applied, articleNamed, noScrollOfThePage, panelOf } from './page'
 
 // Against the demo's seeded database (workbench/database/seeders/DemoSeeder.php), which is new for every run of
 // `make ui-e2e`: the flow `decide` (five nodes, four connections, one run by hand and the runs of one evaluation),
@@ -7,9 +12,6 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
 //
 // The demo has no login: it allows `changePlexus` unless a request carries the header below (workbench/app/Providers),
 // so a test that sends it is one who may only view.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
-type Positions = Record<string, { x: number; y: number }>
 
 // The tests of this file share one database and run in the order written: `decide`'s version 1 has no saved
 // arrangement until the first test opens it (as one who may change; a viewer stores nothing), and a later test reads what an earlier one stored. Nothing else of the
@@ -18,12 +20,7 @@ type Positions = Record<string, { x: number; y: number }>
 test.describe.configure({ mode: 'serial' })
 
 const canvasPath = (slug: string, number: number) => `/plexus/flows/${slug}/versions/${number}`
-const cards = (page: Page) => page.locator('.vue-flow__node')
-const cardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${JSON.stringify(id).slice(1, -1)}"]`)
-/** The selected node's panel, the page's one complementary region; it is named by its heading, the node's id. */
-const panelOf = (page: Page) => page.getByRole('complementary')
-/** The layout's own status line, under the graph, found by its name: the graph's own sentence is a status of the region too. */
-const statusOf = (page: Page) => page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: 'Layout', exact: true })
+const escapedCardOf = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${JSON.stringify(id).slice(1, -1)}"]`)
 const toolbarOf = (page: Page) => page.getByRole('toolbar', { name: 'View' })
 const isLayout = (request: Request) => request.method() === 'PUT' && /\/api\/versions\/\d+\/layout$/.test(request.url())
 
@@ -37,7 +34,7 @@ async function version(request: APIRequestContext, slug: string, number: number)
 
 /** Where every drawn card sits, in the drawing's own units: read from the cards' transforms, so zoom and panning do not matter. */
 async function placed(page: Page): Promise<Positions> {
-  return cards(page).evaluateAll((all) =>
+  return nodesOf(page).evaluateAll((all) =>
     Object.fromEntries(
       all.map((card) => {
         const matrix = new DOMMatrix((card as HTMLElement).style.transform)
@@ -58,8 +55,8 @@ function expectSame(found: Positions, wanted: Positions, tolerance = 1.5): void 
 }
 
 /** The page has drawn what it read: every card is there, with its connections. */
-async function drawn(page: Page, nodes: number, edges: number): Promise<void> {
-  await expect(cards(page)).toHaveCount(nodes)
+async function drawnWith(page: Page, nodes: number, edges: number): Promise<void> {
+  await expect(nodesOf(page)).toHaveCount(nodes)
   await expect(page.locator('.vue-flow__edge-path')).toHaveCount(edges)
 }
 
@@ -71,20 +68,10 @@ async function quiet(page: Page, ms = 600): Promise<void> {
   await page.waitForTimeout(ms)
 }
 
-/**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when
- * it is back any earlier request has been sent. For a test that waits twice to see nothing sent; no timer of the page
- * sits in either window.
- */
-const applied = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
-    await fetch('/plexus/api/flows')
-  })
-
 /** Whether the card lies whole inside the drawing's box. */
 async function shown(page: Page, id: string): Promise<boolean> {
   const frame = (await page.locator('.vue-flow').boundingBox())!
-  const box = (await cardOf(page, id).boundingBox())!
+  const box = (await escapedCardOf(page, id).boundingBox())!
 
   return box.x >= frame.x && box.y >= frame.y && box.x + box.width <= frame.x + frame.width && box.y + box.height <= frame.y + frame.height
 }
@@ -99,14 +86,9 @@ async function drag(page: Page, id: string, by: { x: number; y: number }): Promi
     await expect.poll(() => shown(page, id)).toBe(true)
   }
 
-  const box = (await cardOf(page, id).boundingBox())!
+  const box = (await escapedCardOf(page, id).boundingBox())!
   // The header, away from the ports: where a card is taken.
-  const from = { x: box.x + box.width / 2, y: box.y + 14 }
-
-  await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
-  await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2, { steps: 5 })
-  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 5 })
+  await pullCard(page, box, by)
   await page.mouse.up()
 }
 
@@ -115,21 +97,11 @@ async function everyCardShown(page: Page): Promise<void> {
   await expect
     .poll(async () => {
       const frame = (await page.locator('.vue-flow').boundingBox())!
-      const boxes = await cards(page).evaluateAll((all) => all.map((card) => card.getBoundingClientRect().toJSON() as DOMRect))
+      const boxes = await nodesOf(page).evaluateAll((all) => all.map((card) => card.getBoundingClientRect().toJSON() as DOMRect))
 
       return boxes.filter((box) => box.left < frame.x - 0.5 || box.top < frame.y - 0.5 || box.right > frame.x + frame.width + 0.5 || box.bottom > frame.y + frame.height + 0.5).length
     })
     .toBe(0)
-}
-
-async function noScrollOfThePage(page: Page): Promise<void> {
-  const [scrolls, shown] = await page.evaluate(() => [
-    document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    document.documentElement.clientWidth,
-  ])
-
-  expect(shown).toBe(375)
-  expect(scrolls).toBeLessThanOrEqual(0)
 }
 
 test.describe('as one who may only view, before any arrangement is stored', () => {
@@ -141,8 +113,8 @@ test.describe('as one who may only view, before any arrangement is stored', () =
     // Nobody has stored an arrangement of this version yet (the picker's test, below, is the first to open it as one
     // who may change): one who may change would save it now, one who may only view sends nothing.
     await page.goto(canvasPath('sketch', 2))
-    await drawn(page, 4, 3)
-    await expect(statusOf(page)).toHaveText('')
+    await drawnWith(page, 4, 3)
+    await expect(layoutLine(page)).toHaveText('')
     await quiet(page)
 
     expect(sent).toEqual([])
@@ -159,15 +131,15 @@ test.describe('as one who may change', () => {
     const answered = page.waitForResponse((response) => isLayout(response.request()))
 
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
-    await expect(statusOf(page)).toHaveText('Layout saved.')
+    await drawnWith(page, 5, 4)
+    await expect(layoutLine(page)).toHaveText('Layout saved.')
     await quiet(page)
 
     expect(puts).toHaveLength(1)
     expect(puts[0]!.headers()['x-xsrf-token'] ?? '').not.toBe('')
     expect((await answered).status()).toBe(200)
 
-    const boxes = await cards(page).evaluateAll((all) =>
+    const boxes = await nodesOf(page).evaluateAll((all) =>
       all.map((card) => {
         const box = card.getBoundingClientRect()
 
@@ -193,12 +165,12 @@ test.describe('as one who may change', () => {
     await page.goto(canvasPath('decide', 1))
 
     await expect(page.getByRole('heading', { name: 'Decide, then act, version 1', level: 1 })).toBeVisible()
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     expect(read.graph.nodes).toHaveLength(5)
     expect(read.graph.edges).toHaveLength(4)
 
     for (const node of read.graph.nodes) {
-      const text = (await cardOf(page, node.id).innerText()).split('\n').map((line) => line.trim())
+      const text = (await escapedCardOf(page, node.id).innerText()).split('\n').map((line) => line.trim())
       expect(text, node.id).toContain(node.id)
 
       for (const port of node.ports) {
@@ -215,9 +187,9 @@ test.describe('as one who may change', () => {
     const sent: Request[] = []
     page.on('request', (request) => request.method() !== 'GET' && sent.push(request))
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
 
-    await cardOf(page, 'decide').click()
+    await escapedCardOf(page, 'decide').click()
     await expect(panelOf(page).getByRole('heading', { name: 'decide', level: 2 })).toBeVisible()
     // Named by its heading, and a tab stop: on a screen this wide it scrolls on its own.
     await expect(page.getByRole('complementary', { name: 'decide' })).toHaveAttribute('tabindex', '0')
@@ -233,13 +205,13 @@ test.describe('as one who may change', () => {
 
   test('a card dropped somewhere else stays there after a reload', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     const before = await placed(page)
 
     const saved = page.waitForResponse((response) => isLayout(response.request()))
     await drag(page, 'answered', { x: 90, y: 70 })
     expect((await saved).status()).toBe(200)
-    await expect(statusOf(page)).toHaveText('Layout saved.')
+    await expect(layoutLine(page)).toHaveText('Layout saved.')
 
     const after = await placed(page)
     expect(Math.abs(after.answered!.x - before.answered!.x) + Math.abs(after.answered!.y - before.answered!.y)).toBeGreaterThan(20)
@@ -248,7 +220,7 @@ test.describe('as one who may change', () => {
     }
 
     await page.reload()
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     expectSame(await placed(page), after)
     expectSame((await version(page.request, 'decide', 1)).positions, after)
@@ -256,18 +228,18 @@ test.describe('as one who may change', () => {
 
   test('"Tidy up" puts the cards back as they were placed, saves that, and it survives a reload', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     // The previous test left a card elsewhere.
     expect(Math.abs((await placed(page)).answered!.x - first.answered!.x) + Math.abs((await placed(page)).answered!.y - first.answered!.y)).toBeGreaterThan(20)
 
     const saved = page.waitForResponse((response) => isLayout(response.request()))
     await page.getByRole('button', { name: 'Tidy up' }).click()
     expect((await saved).status()).toBe(200)
-    await expect(statusOf(page)).toHaveText('Layout saved.')
+    await expect(layoutLine(page)).toHaveText('Layout saved.')
     expectSame(await placed(page), first)
 
     await page.reload()
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     expectSame(await placed(page), first)
     expectSame((await version(page.request, 'decide', 1)).positions, first)
@@ -275,7 +247,7 @@ test.describe('as one who may change', () => {
 
   test('Undo and Redo on the edit bar put back a drag and a tidy, save each, and fit the view after a tidy\'s', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     const bar = page.getByRole('toolbar', { name: 'Edit the drawing' })
     const undo = bar.getByRole('button', { name: 'Undo', exact: true })
     const redo = bar.getByRole('button', { name: 'Redo', exact: true })
@@ -291,7 +263,7 @@ test.describe('as one who may change', () => {
       const saved = page.waitForResponse((response) => isLayout(response.request()))
       await action()
       expect((await saved).status()).toBe(200)
-      await expect(statusOf(page)).toHaveText('Layout saved.')
+      await expect(layoutLine(page)).toHaveText('Layout saved.')
     }
     await expect(undo).toHaveAttribute('aria-disabled', 'true')
     await expect(page.getByRole('button', { name: 'Undo tidy up' })).toHaveCount(0)
@@ -328,7 +300,7 @@ test.describe('as one who may change', () => {
 
     // The history lives in the page: a reload shows what was stored and nothing to undo.
     await page.reload()
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     await expect(page.getByRole('toolbar', { name: 'Edit the drawing' }).getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('aria-disabled', 'true')
     expectSame(await placed(page), first)
@@ -337,7 +309,7 @@ test.describe('as one who may change', () => {
 
   test('a save without the token is refused', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     const { id } = await version(page.request, 'decide', 1)
 
     const bare = await page.request.put(`/plexus/api/versions/${id}/layout`, { data: { positions: {} }, headers: { Accept: 'application/json' } })
@@ -355,7 +327,7 @@ test.describe('as one who may change', () => {
 
   test('tabbing through the page stops once in the drawing, on the list of options The drawing, and never inside it', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     await quiet(page)
 
@@ -391,7 +363,7 @@ test.describe('as one who may change', () => {
 
   test('the picker opens a version only when "Open" is pressed, and not the one shown', async ({ page }) => {
     await page.goto(canvasPath('sketch', 1))
-    await drawn(page, 2, 1)
+    await drawnWith(page, 2, 1)
     const picker = page.getByLabel('Version')
     await expect(picker).toHaveValue('1')
 
@@ -403,7 +375,7 @@ test.describe('as one who may change', () => {
     await page.getByRole('button', { name: 'Open', exact: true }).click()
     await expect(page).toHaveURL(/\/flows\/sketch\/versions\/2$/)
     await expect(page.getByRole('heading', { name: 'Sketch, version 2', level: 1 })).toBeVisible()
-    await drawn(page, 4, 3)
+    await drawnWith(page, 4, 3)
 
     // Open on the version already shown does nothing: no navigation, no request but the head's own for its count.
     const requests: string[] = []
@@ -416,11 +388,11 @@ test.describe('as one who may change', () => {
 
   test('the list holds every node and where each port leads, and the drawing comes back', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
 
     await toolbarOf(page).getByRole('button', { name: 'Show as a list' }).click()
     await expect(page.getByRole('button', { name: 'Show as a drawing' })).toBeFocused()
-    await expect(cards(page)).toHaveCount(0)
+    await expect(nodesOf(page)).toHaveCount(0)
 
     const node = (id: string) => page.locator(`xpath=//ol/li[.//button[@data-row="${id}"]]`)
     await expect(node('start')).toContainText('out leads to decide')
@@ -448,13 +420,13 @@ test.describe('as one who may change', () => {
     await expect(panelOf(page).getByRole('heading', { name: 'answered', level: 2 })).toBeFocused()
 
     await page.getByRole('button', { name: 'Show as a drawing' }).click()
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     await expect(toolbarOf(page).getByRole('button', { name: 'Show as a list' })).toBeFocused()
   })
 
   test('the keyboard reaches a control above the drawing that shows the nodes as a list, and it does', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     // The sentence is seen only while its button has focus, and the button has a name of its own, not the toolbar's.
     const way = page.getByRole('button', { name: 'Show the nodes as a list', exact: true })
     await expect(way).toHaveCount(1)
@@ -472,7 +444,7 @@ test.describe('as one who may change', () => {
 
     await page.keyboard.press('Enter')
     await expect(page.getByRole('button', { name: 'Show as a drawing' })).toBeFocused()
-    await expect(cards(page)).toHaveCount(0)
+    await expect(nodesOf(page)).toHaveCount(0)
     await expect(page.locator('ol > li')).toHaveCount(5)
     await expect(page.locator('ol > li [data-row] > span:first-child')).toHaveText(['start', 'decide', 'route', 'declined', 'answered'])
   })
@@ -483,11 +455,11 @@ test.describe('as one who may change', () => {
 
     await page.goto(canvasPath('stored', 1))
     await expect(page.getByRole('heading', { name: 'Kept as stored, version 1', level: 1 })).toBeVisible()
-    await drawn(page, 2, 1)
+    await drawnWith(page, 2, 1)
     await expect(page.getByText('Shown as stored: 2 nodes, 1 connection.')).toBeVisible()
-    await expect(cardOf(page, 'reply')).toContainText('not registered here')
-    await expect(cardOf(page, 'reply')).toContainText('host.reply')
-    await cardOf(page, 'reply').click()
+    await expect(escapedCardOf(page, 'reply')).toContainText('not registered here')
+    await expect(escapedCardOf(page, 'reply')).toContainText('host.reply')
+    await escapedCardOf(page, 'reply').click()
     await expect(panelOf(page).getByRole('heading', { name: 'reply', level: 2 })).toBeVisible()
     await expect(panelOf(page).getByText('host.reply, not registered here')).toBeVisible()
     await expect(panelOf(page).getByText('warm')).toBeVisible()
@@ -497,7 +469,7 @@ test.describe('as one who may change', () => {
     await expect(panelOf(page).getByRole('group', { name: 'script' })).toHaveAttribute('tabindex', '0')
     await expect(page.getByText('This application cannot run this version: it is shown as stored.')).toBeVisible()
 
-    await expect(statusOf(page)).toHaveText('Layout saved.')
+    await expect(layoutLine(page)).toHaveText('Layout saved.')
     await quiet(page)
     expect(puts).toHaveLength(1)
     expect(Object.keys((await version(page.request, 'stored', 1)).positions).sort()).toEqual(['reply', 'start'])
@@ -512,7 +484,7 @@ test.describe('as one who may only view', () => {
     page.on('request', (request) => request.method() !== 'GET' && sent.push(request))
 
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Show as a list', exact: true })).toBeAttached()
     await expect(page.getByRole('button', { name: 'Tidy up' })).toHaveCount(0)
@@ -522,14 +494,14 @@ test.describe('as one who may only view', () => {
     expectSame(await placed(page), first)
 
     await drag(page, 'answered', { x: 90, y: 70 })
-    await cardOf(page, 'route').click()
+    await escapedCardOf(page, 'route').click()
     await expect(panelOf(page).getByRole('heading', { name: 'route', level: 2 })).toBeVisible()
     expectSame(await placed(page), first)
-    await expect(statusOf(page)).toHaveText('')
+    await expect(layoutLine(page)).toHaveText('')
     await applied(page)
 
     await page.reload()
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     await quiet(page)
 
@@ -540,14 +512,14 @@ test.describe('as one who may only view', () => {
   // As one who may only view, so nothing is stored and no other test depends on this one.
   test('a port whose name holds a space is drawn by a handle of its own, and its name is no class', async ({ page }) => {
     await page.goto(canvasPath('sketch', 2))
-    await drawn(page, 4, 3)
-    await expect(cardOf(page, 'check')).toContainText('not hidden')
+    await drawnWith(page, 4, 3)
+    await expect(escapedCardOf(page, 'check')).toContainText('not hidden')
 
     // `sketch`'s condition lists the port "not hidden" first: its row's handle is the first of the card.
-    const handle = cardOf(page, 'check').locator('.vue-flow__handle[data-handleid="p0"]')
+    const handle = escapedCardOf(page, 'check').locator('.vue-flow__handle[data-handleid="p0"]')
     await expect(handle).toBeVisible()
     const box = (await handle.boundingBox())!
-    const target = (await cardOf(page, 'shout').boundingBox())!
+    const target = (await escapedCardOf(page, 'shout').boundingBox())!
 
     const ends = await page.locator('.vue-flow__edge-path').evaluateAll((paths) =>
       paths.map((path) => {
@@ -570,9 +542,9 @@ test.describe('as one who may only view', () => {
 
   test('a save that carries the token is refused for one who may only view', async ({ page }) => {
     await page.goto(canvasPath('decide', 1))
-    await drawn(page, 5, 4)
+    await drawnWith(page, 5, 4)
     const { id } = await version(page.request, 'decide', 1)
-    const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+    const token = await tokenOfPage(page)
 
     const answer = await page.request.put(`/plexus/api/versions/${id}/layout`, {
       data: { positions: {} },
@@ -616,7 +588,7 @@ test.describe('a run\'s page', () => {
     await page.goto(`/plexus/runs/${answered}`)
     const route = page.getByRole('region', { name: 'The route on the graph' })
     await expect(route.getByRole('heading', { name: 'The route on the graph', level: 2 })).toBeVisible()
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
 
     const distinct = new Set(await stepNodes(page))
     expect(distinct.size).toBeGreaterThan(0)
@@ -624,7 +596,7 @@ test.describe('a run\'s page', () => {
     expect(await lit(page)).toEqual([...distinct].sort())
 
     // The node the map shows lit is chosen by a click, and the step table's panel follows.
-    await cardOf(page, 'answered').click()
+    await escapedCardOf(page, 'answered').click()
     const sequence = await page
       .getByRole('region', { name: 'Steps of this run' })
       .getByRole('row')
@@ -649,7 +621,7 @@ test.describe('a run\'s page', () => {
     const { answered, sketched } = await runIds(page.request)
     await page.goto(`/plexus/runs/${answered}`)
     await expect(page.getByRole('heading', { name: `Run ${answered}`, level: 1 })).toBeVisible()
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
     const answeredSteps = await stepNodes(page)
     await expect(page.getByText(`${new Set(answeredSteps).size} of 5 nodes were visited.`, { exact: true })).toBeVisible()
     expect(await lit(page)).toEqual([...new Set(answeredSteps)].sort())
@@ -672,7 +644,7 @@ test.describe('a run\'s page', () => {
       dispatchEvent(new PopStateEvent('popstate'))
     }, sketched)
     await expect(page.getByRole('heading', { name: `Run ${sketched}`, level: 1 })).toBeVisible()
-    await expect(cards(page)).toHaveCount(4)
+    await expect(nodesOf(page)).toHaveCount(4)
 
     await expect.poll(() => stepNodes(page)).toContain('shout')
     const second = await stepNodes(page)
@@ -702,8 +674,8 @@ test.describe('the versions\' page', () => {
 
     await page.goto('/plexus/flows/sketch/versions')
     const list = page.getByRole('region', { name: 'Versions of Sketch' })
-    const two = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 2', level: 2 }) })
-    const one = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+    const two = articleNamed(page, 'Version 2')
+    const one = articleNamed(page, 'Version 1')
 
     // A flow of two versions shows what changed, with the newest version's map: every card's map is closed on arrival.
     await expect(page.getByRole('region', { name: 'What changed' }).locator('.vue-flow__node')).toHaveCount(4)
@@ -737,7 +709,7 @@ test.describe('the versions\' page', () => {
 
   test('a flow of one version has its card\'s graph open on arrival', async ({ page }) => {
     await page.goto('/plexus/flows/decide/versions')
-    const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+    const card = articleNamed(page, 'Version 1')
     await expect(card.getByRole('button', { name: 'Hide its graph' })).toHaveAttribute('aria-expanded', 'true')
     await expect(card.locator('.vue-flow__node')).toHaveCount(5)
     await expect(page.getByText('This flow has one version: there is nothing to compare it with.')).toBeVisible()
@@ -751,7 +723,7 @@ test.describe('at the width of a phone', () => {
     await page.goto(canvasPath('decide', 1))
     await expect(page.getByRole('button', { name: 'Show as a drawing' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'route Condition' })).toBeVisible()
-    await expect(cards(page)).toHaveCount(0)
+    await expect(nodesOf(page)).toHaveCount(0)
     await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
     // It does not scroll on its own here, so neither it nor a box around it is a tab stop.
     await expect(panelOf(page).locator('xpath=ancestor-or-self::*[@tabindex="0"]')).toHaveCount(0)
@@ -762,7 +734,7 @@ test.describe('at the width of a phone', () => {
     const { answered } = await runIds(page.request)
     await page.goto(`/plexus/runs/${answered}`)
     await expect(page.getByRole('region', { name: 'The route on the graph' }).getByText(/\d+ of 5 nodes were visited\./)).toBeVisible()
-    await expect(cards(page)).toHaveCount(5)
+    await expect(nodesOf(page)).toHaveCount(5)
     await noScrollOfThePage(page)
   })
 })

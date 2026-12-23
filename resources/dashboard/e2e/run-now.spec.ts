@@ -1,38 +1,15 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page, type Request, type Route } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { tokenOfPage } from './api'
+import { VIEWER } from './demo'
+import { changed, DECIDE_READ, FLOW_UNREAD, type Row, scan, sideways } from './page'
 
 // "Run now", on the flow's page: the button in the box that says how the flow is started, and the dialog behind it. A run
 // asked for is a paid call of a model on a live site, so no request of this file reaches the demo: every POST …/runs is
 // answered with a made answer (the demo plays its queue with a worker, and a real one would play a run and add a row to
 // every runs list). What the demo has no row for (an active version, a budget) is the real answer changed, never the HTML.
 
-/** Answers a request with the real answer, changed. */
-async function changed<T>(route: Route, change: (body: T) => void): Promise<void> {
-  const real = await route.fetch()
-  const body = (await real.json()) as T
-  change(body)
-  await route.fulfill({ response: real, json: body })
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-/** How far the document scrolls sideways: zero or less when it does not. */
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-type Row = Record<string, unknown>
 type Read = { version: number | null; calls_model: boolean | null; refusal: string | null; reason: string | null; spent: { amount: string; currency: string; day: string | null } }
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const FLOW = /\/plexus\/api\/flows\/decide$/
 const RUNS = /\/plexus\/api\/flows\/decide\/runs$/
 const ADA = 'ada@example.com'
 
@@ -51,7 +28,7 @@ interface Say {
 async function opened(page: Page, say: Partial<Say> = {}): Promise<Say & { reads: number }> {
   const now = { kind: 'trigger.schedule', read: READY, actor: ADA, reads: 0, ...say }
 
-  await page.route(FLOW, (route) =>
+  await page.route(DECIDE_READ, (route) =>
     changed<{ flow: { active_version: Row | null }; trigger: Row; run_now: Read | null; actor: string | null; can: { run: boolean } }>(route, (body) => {
       now.reads += 1
       if (now.run !== undefined) {
@@ -74,15 +51,15 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const box = (page: Page, kind = 'by a schedule') => page.getByRole('region', { name: `How this flow is started: ${kind}` })
-const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Run decide now' })
-const fieldOf = (page: Page) => page.getByRole('textbox', { name: 'What the run is given' })
-const runButton = (scope: ReturnType<typeof box> | ReturnType<typeof dialogOf>) => scope.getByRole('button', { name: 'Run now', exact: true })
+const startedBoxOf = (page: Page, kind = 'by a schedule') => page.getByRole('region', { name: `How this flow is started: ${kind}` })
+const runDialogOf = (page: Page) => page.getByRole('dialog', { name: 'Run decide now' })
+const givenFieldOf = (page: Page) => page.getByRole('textbox', { name: 'What the run is given' })
+const runButton = (scope: ReturnType<typeof startedBoxOf> | ReturnType<typeof runDialogOf>) => scope.getByRole('button', { name: 'Run now', exact: true })
 
 /** The dialog opened by the box's button. */
 async function pressed(page: Page, kind = 'by a schedule'): Promise<void> {
-  await runButton(box(page, kind)).click()
-  await expect(dialogOf(page)).toBeVisible()
+  await runButton(startedBoxOf(page, kind)).click()
+  await expect(runDialogOf(page)).toBeVisible()
 }
 
 /** Every request to ask for a run, as it is sent; answered `answer` at once, or when the promise `wait` is kept, no request reaching the demo. */
@@ -128,19 +105,19 @@ test('the box offers Run now; the dialog says what is run, the spend and who is 
     }),
   )
 
-  await expect(runButton(box(page))).toBeVisible()
-  await runButton(box(page)).click()
+  await expect(runButton(startedBoxOf(page))).toBeVisible()
+  await runButton(startedBoxOf(page)).click()
 
-  const dialog = dialogOf(page)
+  const dialog = runDialogOf(page)
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('Version 4, the active one, is run once on the queue, as a schedule would run it. It calls a model, and the call is paid for.')).toBeVisible()
   await expect(dialog.getByText('Spent today (UTC)', { exact: true })).toBeVisible()
   await expect(dialog.getByText("0.42 of 5.00 EUR, the flow's budget for a day")).toBeVisible()
   await expect(dialog.getByText('Credited to', { exact: true })).toBeVisible()
   await expect(dialog.getByText(ADA, { exact: true })).toBeVisible()
-  await expect(fieldOf(page)).toBeFocused()
+  await expect(givenFieldOf(page)).toBeFocused()
 
-  await fieldOf(page).fill('Summarise last week.')
+  await givenFieldOf(page).fill('Summarise last week.')
   await runButton(dialog).click()
 
   await expect(page).toHaveURL(/\/plexus\/runs\/9001$/)
@@ -155,11 +132,11 @@ test('the flow is read again before the dialog opens: a refusal read now is the 
   const sent = asked(page, QUEUED)
 
   // The box drew the button from the first read; the reader who presses it meets what is read now.
-  await expect(runButton(box(page))).toBeVisible()
+  await expect(runButton(startedBoxOf(page))).toBeVisible()
   now.read = { ...READY, refusal: "The flow's budget is spent.", reason: 'budget' }
-  await runButton(box(page)).click()
+  await runButton(startedBoxOf(page)).click()
 
-  const dialog = dialogOf(page)
+  const dialog = runDialogOf(page)
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('alert')).toHaveText("The flow's budget is spent.")
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
@@ -169,38 +146,37 @@ test('the flow is read again before the dialog opens: a refusal read now is the 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
   // The box says it in place of its button.
-  await expect(box(page).getByText("The flow's budget is spent.")).toBeVisible()
+  await expect(startedBoxOf(page).getByText("The flow's budget is spent.")).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
   expect(sent).toHaveLength(0)
 })
 
 test('when the flow cannot be read again, Run now opens nothing and the box says so; the next press that reads opens the dialog', async ({ page }) => {
   // Fails without: "if (!came)" in askToRun() of Versions.vue
-  const UNREAD = 'The flow could not be read again: try once more, or reload the page.'
   await opened(page)
   const sent = asked(page, QUEUED)
   // The flow's read answers a made 500 (a final answer, never tried again) while `failing` is set; otherwise the answer `opened` makes. This route is the later one, so it is asked first.
   let failing = false
-  await page.route(FLOW, (route) => (failing ? route.fulfill({ status: 500, json: { message: 'no' } }) : route.fallback()))
+  await page.route(DECIDE_READ, (route) => (failing ? route.fulfill({ status: 500, json: { message: 'no' } }) : route.fallback()))
 
-  await expect(runButton(box(page))).toBeVisible()
+  await expect(runButton(startedBoxOf(page))).toBeVisible()
   failing = true
-  await runButton(box(page)).click()
+  await runButton(startedBoxOf(page)).click()
 
-  await expect(box(page).getByRole('alert')).toHaveText(UNREAD)
-  await expect(box(page).getByRole('alert')).toBeFocused()
+  await expect(startedBoxOf(page).getByRole('alert')).toHaveText(FLOW_UNREAD)
+  await expect(startedBoxOf(page).getByRole('alert')).toBeFocused()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(runButton(box(page))).toBeVisible()
+  await expect(runButton(startedBoxOf(page))).toBeVisible()
   await scan(page)
 
   failing = false
-  await runButton(box(page)).click()
+  await runButton(startedBoxOf(page)).click()
 
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(page.getByText(UNREAD, { exact: true })).toHaveCount(0)
+  await expect(runDialogOf(page)).toBeVisible()
+  await expect(page.getByText(FLOW_UNREAD, { exact: true })).toHaveCount(0)
 
-  await dialogOf(page).getByRole('button', { name: 'Cancel' }).click()
-  await expect(dialogOf(page)).toBeHidden()
+  await runDialogOf(page).getByRole('button', { name: 'Cancel' }).click()
+  await expect(runDialogOf(page)).toBeHidden()
   expect(sent).toHaveLength(0)
 })
 
@@ -209,9 +185,9 @@ test('a flow that names no field is given its text, and no button offers a JSON 
   const sent = asked(page, QUEUED)
   await pressed(page)
 
-  const dialog = dialogOf(page)
+  const dialog = runDialogOf(page)
   await expect(dialog.getByRole('button', { name: 'Give a JSON object instead' })).toHaveCount(0)
-  await fieldOf(page).fill('Order 1042')
+  await givenFieldOf(page).fill('Order 1042')
   await runButton(dialog).click()
   await expect(page).toHaveURL(/\/plexus\/runs\/9001$/)
   expect(sent).toHaveLength(1)
@@ -222,8 +198,8 @@ test('an empty text sends an empty input', async ({ page }) => {
   await opened(page)
   const sent = asked(page, QUEUED)
   await pressed(page)
-  await expect(dialogOf(page).getByText("Sent as the run's text.")).toBeVisible()
-  await runButton(dialogOf(page)).click()
+  await expect(runDialogOf(page).getByText("Sent as the run's text.")).toBeVisible()
+  await runButton(runDialogOf(page)).click()
 
   await expect.poll(() => sent.length).toBe(1)
   expect(sent[0]!.postDataJSON()).toEqual({ input: {} })
@@ -237,8 +213,8 @@ test('one press at a time: three presses and Escape send one request, and the di
   const sent = asked(page, QUEUED, new Promise<void>((done) => (answer = done)))
   await pressed(page)
 
-  const dialog = dialogOf(page)
-  await fieldOf(page).fill('Once.')
+  const dialog = runDialogOf(page)
+  await givenFieldOf(page).fill('Once.')
   await runButton(dialog).click()
   await expect(dialog.getByRole('button', { name: 'Asking…' })).toHaveAttribute('aria-disabled', 'true')
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true')
@@ -266,14 +242,14 @@ for (const [status, reason] of [
 
     // What the box reads again after the press.
     now.read = { ...READY, refusal: "The flow's budget is spent.", reason }
-    await runButton(dialogOf(page)).click()
+    await runButton(runDialogOf(page)).click()
 
-    const dialog = dialogOf(page)
+    const dialog = runDialogOf(page)
     await expect(dialog.getByRole('alert')).toHaveText("The flow's budget is spent.")
     await expect(dialog.getByRole('alert')).toBeFocused()
     await expect(runButton(dialog)).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible()
-    await expect(box(page).getByText("The flow's budget is spent.")).toBeVisible()
+    await expect(startedBoxOf(page).getByText("The flow's budget is spent.")).toBeVisible()
     await scan(page)
 
     await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -306,9 +282,9 @@ test('a lost answer (a 502 with an HTML body) is not said to be a run not asked 
   })
   const before = { runs: reads.length, flow: now.reads }
 
-  await runButton(dialogOf(page)).click()
+  await runButton(runDialogOf(page)).click()
 
-  const dialog = dialogOf(page)
+  const dialog = runDialogOf(page)
   await expect(dialog.getByRole('alert')).toHaveText('No answer came. Pressing again asks for no second run: it is told of the first one, if it was asked for.')
   await expect(dialog.getByRole('alert')).toBeFocused()
   await expect(runButton(dialog)).toBeVisible()
@@ -324,7 +300,7 @@ test('two presses after a lost answer send the same key, and reopening sends a n
   const sent = asked(page, { status: 502, body: {} })
   await pressed(page)
 
-  const dialog = dialogOf(page)
+  const dialog = runDialogOf(page)
   await runButton(dialog).click()
   await expect(dialog.getByRole('alert')).toBeFocused()
   await runButton(dialog).click()
@@ -337,7 +313,7 @@ test('two presses after a lost answer send the same key, and reopening sends a n
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
   await pressed(page)
-  await runButton(dialogOf(page)).click()
+  await runButton(runDialogOf(page)).click()
   await expect.poll(() => sent.length).toBe(3)
 
   expect(sent[2]!.headers()['idempotency-key']).toMatch(KEY)
@@ -349,7 +325,7 @@ test('a 200 says the run was already asked for, with a link to it, and asks for 
   const sent = asked(page, { status: 200, body: { run: 9001, status: 'queued' } })
   await pressed(page)
 
-  const dialog = dialogOf(page)
+  const dialog = runDialogOf(page)
   await runButton(dialog).click()
 
   await expect(dialog.getByRole('status')).toHaveText('This run was already asked for: run 9001.')
@@ -369,7 +345,7 @@ for (const held of ['failed']) {
     const sent = asked(page, { status: 200, body: { run: 9002, status: held } })
     await pressed(page)
 
-    const dialog = dialogOf(page)
+    const dialog = runDialogOf(page)
     await runButton(dialog).click()
 
     await expect(dialog.getByRole('status')).toHaveText('This run was already asked for: run 9002, which did not start. Open the dialog again to ask anew.')
@@ -386,7 +362,7 @@ test('the key is in no address and no storage', async ({ page }) => {
   const urls: string[] = []
   page.on('request', (request) => urls.push(request.url()))
   await pressed(page)
-  await runButton(dialogOf(page)).click()
+  await runButton(runDialogOf(page)).click()
   await expect(page).toHaveURL(/\/plexus\/runs\/9001$/)
 
   const key = sent[0]!.headers()['idempotency-key']!
@@ -404,9 +380,9 @@ test('a 403 whose re-read says the reader no longer may run keeps the dialog, it
 
   // The ability is taken away: the flow read after the press says so.
   now.run = false
-  await runButton(dialogOf(page)).click()
+  await runButton(runDialogOf(page)).click()
 
-  const dialog = dialogOf(page)
+  const dialog = runDialogOf(page)
   await expect(dialog.getByRole('alert')).toHaveText('You may not run this flow from here.')
   await expect(dialog.getByRole('alert')).toBeFocused()
   await expect.poll(() => now.reads).toBeGreaterThan(1)
@@ -422,16 +398,16 @@ test('a 403 says that the reader may not run, and the button stays', async ({ pa
   await opened(page)
   asked(page, { status: 403, body: { message: 'This action is unauthorized.' } })
   await pressed(page)
-  await runButton(dialogOf(page)).click()
+  await runButton(runDialogOf(page)).click()
 
-  await expect(dialogOf(page).getByRole('alert')).toHaveText('You may not run this flow from here.')
-  await expect(runButton(dialogOf(page))).toBeVisible()
+  await expect(runDialogOf(page).getByRole('alert')).toHaveText('You may not run this flow from here.')
+  await expect(runButton(runDialogOf(page))).toBeVisible()
 })
 
 test('nothing can be run, as read: the box says why in the button\'s place, and no Run now is on the page', async ({ page }) => {
   await opened(page, { read: { ...READY, refusal: 'No worker runs here.', reason: 'host' } })
 
-  await expect(box(page).getByText('No worker runs here.')).toBeVisible()
+  await expect(startedBoxOf(page).getByText('No worker runs here.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
   await scan(page)
 })
@@ -440,16 +416,16 @@ test('a flow started by a chat has Run now too, and its intro does not say a sch
   await opened(page, { kind: 'trigger.chat' })
   await pressed(page, 'by a chat')
 
-  await expect(dialogOf(page).getByText('Version 4, the active one, is run once on the queue. It calls a model, and the call is paid for.')).toBeVisible()
-  await expect(dialogOf(page).getByText('as a schedule would run it')).toHaveCount(0)
+  await expect(runDialogOf(page).getByText('Version 4, the active one, is run once on the queue. It calls a model, and the call is paid for.')).toBeVisible()
+  await expect(runDialogOf(page).getByText('as a schedule would run it')).toHaveCount(0)
 })
 
 test('with no name read, nobody is credited; with no budget, the day is said in USD with none set', async ({ page }) => {
   await opened(page, { actor: null, read: { ...READY, spent: { amount: '0.42', currency: 'USD', day: null } } })
   await pressed(page)
 
-  await expect(dialogOf(page).getByText('Nobody: your name could not be read.')).toBeVisible()
-  await expect(dialogOf(page).getByText('0.42 USD; the flow sets no budget')).toBeVisible()
+  await expect(runDialogOf(page).getByText('Nobody: your name could not be read.')).toBeVisible()
+  await expect(runDialogOf(page).getByText('0.42 USD; the flow sets no budget')).toBeVisible()
 })
 
 test.describe('one who may only view', () => {
@@ -461,7 +437,7 @@ test.describe('one who may only view', () => {
     await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+    const token = await tokenOfPage(page)
     const answer = await page.request.post('/plexus/api/flows/decide/runs', {
       data: { input: {} },
       headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token },
@@ -475,7 +451,7 @@ test.describe('one who may only view', () => {
 test('the box with its button and the dialog as it opens are scanned', async ({ page }) => {
   await opened(page)
 
-  await expect(runButton(box(page))).toBeVisible()
+  await expect(runButton(startedBoxOf(page))).toBeVisible()
   await scan(page)
 
   await pressed(page)
@@ -490,7 +466,7 @@ test('at 375 px nothing scrolls sideways, the dialog included', async ({ page })
   await pressed(page)
   expect(await sideways(page)).toBeLessThanOrEqual(0)
 
-  const frame = await dialogOf(page).boundingBox()
+  const frame = await runDialogOf(page).boundingBox()
   expect(frame!.x).toBeGreaterThanOrEqual(0)
   expect(frame!.x + frame!.width).toBeLessThanOrEqual(375)
 })
@@ -509,7 +485,7 @@ async function noteOpened(page: Page, slug = 'order-note', kind = "by hand, from
     }),
   )
   await page.goto(`/plexus/flows/${slug}/versions`)
-  await runButton(box(page, kind)).click()
+  await runButton(startedBoxOf(page, kind)).click()
   await expect(noteDialogOf(page, slug)).toBeVisible()
 }
 
@@ -606,7 +582,7 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
       }),
     )
     await page.goto('/plexus/flows/order-note/versions')
-    await runButton(box(page, "by hand, from the application's code or the console")).click()
+    await runButton(startedBoxOf(page, "by hand, from the application's code or the console")).click()
     const dialog = noteDialogOf(page)
     await dialog.getByRole('button', { name: 'Add an item to items', exact: true }).click()
     await dialog.getByRole('button', { name: 'Add an item to items', exact: true }).click()

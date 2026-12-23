@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ariaDescribedBy } from './ids'
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, type ComponentPublicInstance } from 'vue'
 import { optionsOf, type Option, type OptionContext } from '../../registry'
 import type { OptionLine } from '../../skills/words'
@@ -6,6 +7,8 @@ import type { Field } from '../../types'
 import Note from './Note.vue'
 import { labelClass } from './style'
 import { labelParts, namesNote, namesRows, nextNames } from './values'
+import WarnLine from '../WarnLine.vue'
+import { wrapClass } from '../../style'
 
 /**
  * A list of names to tick. `lines` says a line or two under each option, tied to its box as its description; a line
@@ -44,7 +47,7 @@ const rows = computed(() =>
 )
 
 // What is said of an empty list of "Given at once" (the one with an `offer`) describes the group too, so one who reaches it by its name hears why it holds no tick.
-const described = computed(() => [props.describedBy, note.value === null ? '' : noteId, props.offer !== undefined && rows.value.length === 0 ? noneId : ''].filter((part) => part !== '').join(' ') || undefined)
+const described = computed(() => ariaDescribedBy(props.describedBy, note.value === null ? '' : noteId, props.offer !== undefined && rows.value.length === 0 ? noneId : ''))
 
 /**
  * The texts kept to three lines that do not fit in them (taller than their box), by option and line. Measured when
@@ -139,7 +142,7 @@ onBeforeUnmount(() => {
             class="mt-0.5 size-4 flex-none cursor-pointer accent-ink"
             @change="emit('update', nextNames(value, row.value, ($event.target as HTMLInputElement).checked))"
           />
-          <span class="min-w-0 [overflow-wrap:anywhere]">
+          <span :class="wrapClass">
             <span :class="code ? 'font-mono text-[13px]' : ''">{{ row.parts.name }}</span>
             <template v-if="row.parts.aside !== null">
               {{ ' ' }}<span class="text-muted">{{ row.parts.aside }}</span>
@@ -148,14 +151,7 @@ onBeforeUnmount(() => {
         </label>
         <!-- Each line's words describe the box; a link after them is beside them, reached on its own, not part of the description. -->
         <div v-if="row.lines.length > 0" class="flex min-w-0 flex-col gap-1 pl-6">
-          <p
-            v-for="(line, l) in row.lines"
-            :key="l"
-            class="m-0 flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px]"
-            :class="line.warn ? 'text-warn-ink' : 'text-muted'"
-          >
-            <svg v-if="line.warn" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="mt-0.5 flex-none"><circle cx="7" cy="7" r="3.5" class="fill-warn" /></svg>
-            <span class="min-w-0 [overflow-wrap:anywhere]">
+          <WarnLine v-for="(line, l) in row.lines" :key="l" :warn="line.warn">
               <!-- A text that may run long keeps its line breaks and stops after three lines; when it is cut, the way to
                    the skill's page, where the rest is read, stands under it. -->
               <template v-if="line.clamp">
@@ -173,8 +169,7 @@ onBeforeUnmount(() => {
               <template v-if="line.link && !line.clamp && linkTo?.(row.value)">
                 {{ ' ' }}<RouterLink :to="linkTo!(row.value)!" class="font-medium text-warn-ink underline">{{ linkText }}</RouterLink>
               </template>
-            </span>
-          </p>
+          </WarnLine>
         </div>
       </div>
     </template>

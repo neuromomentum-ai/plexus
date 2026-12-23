@@ -1,21 +1,17 @@
 import { effectScope, ref, watch } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetConfig } from '../config'
 import type { ResourceState } from '../resource'
 import type { FlowShown } from '../types'
 import { useApprovalNodes } from './nodes'
+import { configuredAt, settleSlowly } from '../testing'
 
 beforeEach(() => {
-  resetConfig()
-  document.body.innerHTML = `<script type="application/json" id="plexus-config">{"path":"/plexus"}</script>`
+  configuredAt()
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
-
-/** Every answer that has come taken in, a refused one too, whose body is read as well. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 const flowAt = (version: number | null, newest = version) =>
   ({ flow: { slug: 'reviewed', name: 'Reviewed', active_version: version === null ? null : { id: version }, latest_version: newest === null ? null : { id: newest } } }) as unknown as FlowShown
@@ -40,7 +36,7 @@ async function told(settled: { flow: FlowShown | null; state: ResourceState }, s
 
   flow.value = settled.flow
   state.value = settled.state
-  await settle()
+  await settleSlowly()
   scope.stop()
 
   return { given, reads: fetched.mock.calls.length }

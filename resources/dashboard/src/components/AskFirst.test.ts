@@ -1,34 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, ref, type App } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { h, nextTick, ref } from 'vue'
 import AskFirst, { type AskSend, type AskWords } from './AskFirst.vue'
+import { mountsApps } from '../testing'
 
-// jsdom may lack the dialog's methods.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  this.removeAttribute('open')
-  this.dispatchEvent(new Event('close'))
-}
-
-let app: App | null = null
 const ask = ref<InstanceType<typeof AskFirst> | null>(null)
 /** How often the question said that it is done. */
 let done = 0
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 /** Opens the question of `ask` with `words` and what it sends; gives the dialog's element. */
 async function asked(words: AskWords, send: AskSend = async () => ({ done: true, alert: null })): Promise<HTMLDialogElement> {
-  const root = document.createElement('div')
-  document.body.append(root)
   done = 0
-  app = createApp({ render: () => h(AskFirst, { ref: ask, onDone: () => done++ }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(AskFirst, { ref: ask, onDone: () => done++ }) })
   await ask.value!.open(words, send)
   await nextTick()
 
@@ -55,7 +39,7 @@ describe('AskFirst', () => {
     expect(act(primary).classList.contains('primary-action')).toBe(true)
     expect(act(primary).classList.contains('bg-fail')).toBe(false)
 
-    app?.unmount()
+    unmount()
     document.body.innerHTML = ''
     const red = await asked(plain)
 

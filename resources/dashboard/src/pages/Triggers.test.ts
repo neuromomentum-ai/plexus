@@ -1,28 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, type App } from 'vue'
+import { h } from 'vue'
 import { ApiError } from '../api'
 import { schedulerOf, statesOf, triggersReadOf } from '../triggers/fixture'
 import type { TriggersFlow, TriggersRead } from '../types'
 import Triggers from './Triggers.vue'
+import { NO_TRIGGER_QUEUE, STALE_TRIGGER, mountsApps, words, LinkStub } from '../testing'
+import { buttonNamed, pressing, submitting } from './testing'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put }))
 
-// jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a
-// dialog that is open.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (this.hasAttribute('open')) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-}
-
-const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the request that raised the event.'
-const STALE = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
 const NOTHING = 'No flow starts at a record or an event yet.'
 const READER = "A trigger is turned on by someone who may set a flow's times, or with php artisan plexus:settings {flow} --trigger=on."
 const FIELDS = 'The fields of orders differ.'
@@ -36,7 +24,6 @@ const moved = (slug: string, change: Partial<TriggersFlow['listener']>): Trigger
   triggersReadOf({ flows: FLOWS.map((flow) => (flow.slug === slug ? { ...flow, listener: { ...flow.listener, stamp: 'b', ...change } } : flow)) })
 const without = (slug: string): TriggersRead => triggersReadOf({ flows: FLOWS.filter((flow) => flow.slug !== slug) })
 
-let app: App | null = null
 let root: HTMLElement
 
 beforeEach(() => {
@@ -46,22 +33,17 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
   vi.useRealTimers()
 })
+
+const { mount, unmount } = mountsApps()
 
 const settled = () => vi.advanceTimersByTimeAsync(0)
 const minute = () => vi.advanceTimersByTimeAsync(60_000)
 
 async function mounted(): Promise<void> {
   // The page's heading is looked for in the page's main.
-  root = document.createElement('main')
-  document.body.replaceChildren(root)
-  app = createApp({ render: () => h(Triggers) })
-  app.component('RouterLink', defineComponent({ props: { to: { type: String, required: true } }, setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()) }))
-  app.mount(root)
+  ;({ root } = mount({ render: () => h(Triggers) }, { tag: 'main', attach: 'replace', before: (app) => app.component('RouterLink', LinkStub) }))
   await settled()
 }
 
@@ -81,7 +63,6 @@ function held(call: typeof get): (answer: unknown) => Promise<void> {
   }
 }
 
-const words = (of: Element | null | undefined): string => (of?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const said = () => words(root)
 /** The page's sentences in their order, each apart. */
 const sentences = () => [...root.querySelectorAll('p, [role="status"] > span')].map(words).filter((one) => one !== '')
@@ -96,28 +77,11 @@ const focused = () => document.activeElement?.getAttribute('aria-label') ?? word
 /** The page's reads since it was opened, the first apart. */
 const rereads = () => get.mock.calls.length - 1
 
-const buttonOf = (name: string): HTMLButtonElement => {
-  const found = [...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? words(one)) === name)
+const buttonOf = (name: string): HTMLButtonElement => buttonNamed(root, name)
 
-  if (found === undefined) {
-    throw new Error(`no button ${name}`)
-  }
+const press = pressing(buttonOf, settled)
 
-  return found
-}
-
-/** Presses a button as a person does, with the focus on it. */
-async function press(name: string): Promise<void> {
-  const button = buttonOf(name)
-  button.focus()
-  button.click()
-  await settled()
-}
-
-async function answerYes(): Promise<void> {
-  dialog()!.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  await settled()
-}
+const answerYes = submitting(() => dialog()!.querySelector('form')!, settled)
 
 const TURN_ON = 'Turn on the trigger of Paid thanks'
 const TURN_OFF = 'Turn off the trigger of Order follow-up'
@@ -161,8 +125,8 @@ describe('Triggers', () => {
     ],
   ])('%s when there is nothing to list', async (_, registered, text, codes) => {
     for (const trigger of [true, false]) {
-      app?.unmount()
-      await opened(triggersReadOf({ registered, flows: [], can: { trigger }, queue: QUEUE }))
+      unmount()
+      await opened(triggersReadOf({ registered, flows: [], can: { trigger }, queue: NO_TRIGGER_QUEUE }))
       expect(sentences()).toEqual([NOTHING, ...text])
       expect([...root.querySelectorAll('code')].map(words)).toEqual(codes)
     }
@@ -177,7 +141,7 @@ describe('Triggers', () => {
     expect(after()).toEqual(['5 triggers: 1 on, 3 watching only, 1 off.', expect.stringContaining(note)])
     expect(statuses()).toEqual([])
 
-    app?.unmount()
+    unmount()
     await opened(triggersReadOf({ can: { trigger: false } }))
     expect(after()).toEqual(['5 triggers: 1 on, 3 watching only, 1 off.', READER, expect.stringContaining(note)])
     expect(root.querySelectorAll('button')).toHaveLength(0)
@@ -190,9 +154,9 @@ describe('Triggers', () => {
     const live = [...root.querySelectorAll('[role="status"]')]
     expect(buttonOf(TURN_ON).className).toContain('primary-action')
 
-    get.mockResolvedValue(triggersReadOf({ queue: QUEUE }))
+    get.mockResolvedValue(triggersReadOf({ queue: NO_TRIGGER_QUEUE }))
     await minute()
-    expect(sentences().slice(0, 2)).toEqual([QUEUE, 'A trigger that watches still records. Set a queue connection that a worker plays.'])
+    expect(sentences().slice(0, 2)).toEqual([NO_TRIGGER_QUEUE, 'A trigger that watches still records. Set a queue connection that a worker plays.'])
     const sign = [...root.querySelectorAll('[role="status"]')].find((one) => words(one) !== '')!
     expect(live).toContain(sign)
     expect(sign.compareDocumentPosition(list()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -286,7 +250,7 @@ describe('Triggers: Turn off and Watch only', () => {
     get.mockResolvedValue(moved(ON, { mode: 'trial' }))
     await press(TURN_OFF)
 
-    expect(words(alertOf())).toBe(`Order follow-up: ${STALE}`)
+    expect(words(alertOf())).toBe(`Order follow-up: ${STALE_TRIGGER}`)
     expect(document.activeElement).toBe(alertOf())
     expect(rereads()).toBe(1)
     expect(words(row(ON))).toContain('Watching only')
@@ -305,7 +269,7 @@ describe('Triggers: Turn off and Watch only', () => {
     await press(TURN_OFF)
 
     expect(row(ON)).toBeNull()
-    expect(words(alertOf())).toBe(`Order follow-up: ${STALE}`)
+    expect(words(alertOf())).toBe(`Order follow-up: ${STALE_TRIGGER}`)
     expect(document.activeElement).toBe(alertOf())
   })
 
@@ -358,7 +322,7 @@ describe('Triggers: Turn off and Watch only', () => {
     get.mockResolvedValue(moved(ON, { mode: 'off', given: 'off' }))
     await press(TURN_OFF)
 
-    expect(words(alertOf())).toBe(`Order follow-up: ${STALE}`)
+    expect(words(alertOf())).toBe(`Order follow-up: ${STALE_TRIGGER}`)
     expect(statuses()).toEqual([])
   })
 
@@ -378,7 +342,7 @@ describe('Triggers: Turn off and Watch only', () => {
   // Fails without: the focus left alone while the write is on its way; a read that takes the pressed button away would
   // move it, and it would be taken for a reader who has gone on.
   it.each([
-    ['refused as stale', new ApiError(409, null, {}), `Order follow-up: ${STALE}`],
+    ['refused as stale', new ApiError(409, null, {}), `Order follow-up: ${STALE_TRIGGER}`],
     ['done', {}, WATCH],
   ])('%s places the focus though a read takes the pressed button away meanwhile', async (_, answer, to) => {
     await opened()
@@ -445,7 +409,7 @@ describe('Triggers: Turn on', () => {
     await press(TURN_ON)
     expect(words(dialog()?.querySelector('h2'))).toBe('Turn the trigger of Paid thanks on?')
     expect(words(dialog())).toContain('From now on each time the application raises order-paid, a run of this flow starts, and a run may spend.')
-    expect(words(dialog())).not.toContain(QUEUE)
+    expect(words(dialog())).not.toContain(NO_TRIGGER_QUEUE)
 
     await press('Cancel')
     expect([dialog(), put.mock.calls.length, focused()]).toEqual([null, 0, TURN_ON])
@@ -453,10 +417,10 @@ describe('Triggers: Turn on', () => {
 
   // Fails without: the read's sentence handed to the question; a run that cannot start would be promised.
   it('says in the question why this host cannot start a run', async () => {
-    await opened(triggersReadOf({ queue: QUEUE }))
+    await opened(triggersReadOf({ queue: NO_TRIGGER_QUEUE }))
     await press(TURN_ON)
 
-    expect(words(dialog()?.querySelector('p'))).toMatch(new RegExp(`${QUEUE.replace(/[.]/g, '\\.')}$`))
+    expect(words(dialog()?.querySelector('p'))).toMatch(new RegExp(`${NO_TRIGGER_QUEUE.replace(/[.]/g, '\\.')}$`))
   })
 
   // Fails without: the scheduler's part of the row handed to the question; a trigger that gathers would be turned on
@@ -494,7 +458,7 @@ describe('Triggers: Turn on', () => {
     await answerYes()
     expect(put.mock.calls).toEqual([['flows/paid-thanks/trigger', { mode: 'on', stamp: stampOf(WATCHES) }]])
     expect(dialog()).toBeNull()
-    expect(words(alertOf())).toBe(`Paid thanks: ${STALE}`)
+    expect(words(alertOf())).toBe(`Paid thanks: ${STALE_TRIGGER}`)
     expect(document.activeElement).toBe(alertOf())
     expect(rereads()).toBe(2)
   })
@@ -563,7 +527,7 @@ describe('Triggers: Turn on', () => {
     await press('Cancel')
     expect(rereads()).toBe(2)
 
-    expect(words(alertOf())).toBe(`Order follow-up: ${STALE}`)
+    expect(words(alertOf())).toBe(`Order follow-up: ${STALE_TRIGGER}`)
   })
 })
 
@@ -581,7 +545,7 @@ describe('Triggers: flows of one name', () => {
 
     put.mockRejectedValueOnce(new ApiError(409, null, {}))
     await press('Turn off the trigger of Orders (order-follow-up)')
-    expect(words(alertOf())).toBe(`Orders (order-follow-up): ${STALE}`)
+    expect(words(alertOf())).toBe(`Orders (order-follow-up): ${STALE_TRIGGER}`)
 
     await press('Turn on the trigger of Orders (paid-thanks)')
     expect(words(dialog()?.querySelector('h2'))).toBe('Turn the trigger of Orders (paid-thanks) on?')

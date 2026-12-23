@@ -5,6 +5,7 @@ import { count } from '../format'
 import { dropOn } from '../graph/connectTarget'
 import { CARD_BORDER, CARD_HEADER, CARD_LINE, CARD_PORT_ROW, CARD_PORTS_PADDING, CARD_WIDTH, cardLine, cardSize, handleId, typeWords } from '../graph/shape'
 import type { GraphNode } from '../types'
+import TriangleMark from './TriangleMark.vue'
 
 /**
  * `chosen`: the node is in the page's choice; its card is ringed. `nodeOf`: the drawing's node of an id, for a dragged
@@ -85,10 +86,7 @@ const ring = computed(() =>
       <!-- A triangle with a bar and the count in words, never a colour alone. It is in the header row, so the card's height
            does not change, and it never shrinks: a long id is what truncates. -->
       <span v-if="problemCount > 0" class="flex flex-none items-center gap-1 whitespace-nowrap text-xs font-medium leading-4 text-fail-ink">
-        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" class="flex-none fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]">
-          <path d="M7 1.5L13 12.5H1Z" />
-          <path d="M7 5.5v3.2M7 10.6v.1" />
-        </svg>
+        <TriangleMark :size="12" :drawing="14" split class="flex-none fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]" />
         {{ count(problemCount, 'problem') }}{{ " " }}
       </span>
       <span class="ml-auto min-w-0 max-w-[45%] flex-none truncate whitespace-nowrap text-xs leading-4 text-muted" :title="words">{{ words }}{{ " " }}</span>

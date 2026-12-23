@@ -32,21 +32,21 @@ export function renamedWords(from: string, to: string, changed: number, cases: n
   return [`Renamed from ${from}.`, ...settings, ...named, ...shown].join(' ')
 }
 
-/** Who reads a node: up to three by id, and past three their number with the first three; empty for none. */
-export function readersWords(readers: readonly string[]): string {
+/** Who reads a node, or the nodes of a group: up to three by id, and past three their number with the first three; empty for none. */
+export function readersWords(readers: readonly string[], what: 'it' | 'them' = 'it'): string {
   const [a, b, c] = readers
 
   switch (readers.length) {
     case 0:
       return ''
     case 1:
-      return `The node ${a} reads it.`
+      return `The node ${a} reads ${what}.`
     case 2:
-      return `The nodes ${a} and ${b} read it.`
+      return `The nodes ${a} and ${b} read ${what}.`
     case 3:
-      return `The nodes ${a}, ${b} and ${c} read it.`
+      return `The nodes ${a}, ${b} and ${c} read ${what}.`
     default:
-      return `${readers.length} nodes read it: ${a}, ${b}, ${c} and ${readers.length - 3} more.`
+      return `${readers.length} nodes read ${what}: ${a}, ${b}, ${c} and ${readers.length - 3} more.`
   }
 }
 

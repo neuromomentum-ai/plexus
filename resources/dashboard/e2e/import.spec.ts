@@ -1,5 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { tokenOfPage } from './api'
+import { ARRANGER, VIEWER } from './demo'
+import { describedBy, scan, sideways } from './page'
 
 // Importing a flow file from the Flows page and from a flow's Versions, against the demo's seeded database
 // (workbench/database/seeders/DemoSeeder.php). The demo has no login: it allows editing unless a request carries a header
@@ -8,16 +10,14 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 // A test that imports makes a flow of a slug no seed has (`imported-one`, `imported-passed`), and only this file names
 // those slugs. A second run on the same database would find them made already, so the file needs a demo that is fresh:
 // `make ui-e2e` starts one. A flow made here is one more card on Flows; no other test counts the cards.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
 const NOT_TAKEN = "The file's evaluation was not taken: an import in the browser never carries one. Use plexus:import to carry it."
 
 test.use({ viewport: { width: 1280, height: 900 } })
 
-const buttonOf = (page: Page) => page.getByRole('button', { name: 'Import a flow file', exact: true })
-const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Import a flow file', exact: true })
-const fileOf = (page: Page) => dialogOf(page).getByLabel('Flow file', { exact: true })
-const importOf = (page: Page) => dialogOf(page).getByRole('button', { name: 'Import the file', exact: true })
+const importButtonOf = (page: Page) => page.getByRole('button', { name: 'Import a flow file', exact: true })
+const importDialogOf = (page: Page) => page.getByRole('dialog', { name: 'Import a flow file', exact: true })
+const fileOf = (page: Page) => importDialogOf(page).getByLabel('Flow file', { exact: true })
+const importOf = (page: Page) => importDialogOf(page).getByRole('button', { name: 'Import the file', exact: true })
 const isImport = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/flows\/import$/.test(request.url())
 
 /** A small flow that calls no model: a chat trigger and an output, placed. */
@@ -62,9 +62,9 @@ async function choose(page: Page, content: unknown, name = 'flow.json'): Promise
 async function opened(page: Page, path = '/plexus/flows'): Promise<void> {
   await page.goto(path)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await expect(buttonOf(page)).toBeVisible()
-  await buttonOf(page).click()
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(importButtonOf(page)).toBeVisible()
+  await importButtonOf(page).click()
+  await expect(importDialogOf(page)).toBeVisible()
   await expect(fileOf(page)).toBeFocused()
 }
 
@@ -76,25 +76,6 @@ function importsOf(page: Page): Request[] {
   return sent
 }
 
-/** The words that describe a control: the elements its `aria-describedby` names. */
-async function describedBy(control: Locator, page: Page): Promise<string[]> {
-  const ids = ((await control.getAttribute('aria-describedby')) ?? '').split(' ').filter((id) => id !== '')
-
-  return Promise.all(ids.map(async (id) => (await page.locator(`[id="${id}"]`).textContent())?.trim() ?? ''))
-}
-
-/** What an axe scan finds against WCAG 2.1 A and AA; as the suite's other scans do. */
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
 for (const [who, headers] of [
   ['one who may only view', VIEWER],
   ['one who may only arrange', ARRANGER],
@@ -105,13 +86,13 @@ for (const [who, headers] of [
     test('sees no Import a flow file on Flows or on Versions, and is refused by the route', async ({ page }) => {
       await page.goto('/plexus/flows')
       await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
-      await expect(buttonOf(page)).toHaveCount(0)
+      await expect(importButtonOf(page)).toHaveCount(0)
       await page.goto('/plexus/flows/decide/versions')
       await expect(page.getByRole('heading', { name: 'Version 1', level: 2 })).toBeVisible()
-      await expect(buttonOf(page)).toHaveCount(0)
+      await expect(importButtonOf(page)).toHaveCount(0)
       await expect(page.getByRole('dialog')).toHaveCount(0)
 
-      const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+      const token = await tokenOfPage(page)
       const answer = await page.request.post('/plexus/api/flows/import', {
         data: { ...ONE, flow: { slug: 'imported-refused', name: 'Refused' } },
         headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token },
@@ -129,10 +110,10 @@ test.afterEach(async ({ page }) => {
 
 test('opened, the dialog says what a file is and holds an empty status; it is scanned', async ({ page }) => {
   await opened(page)
-  await expect(dialogOf(page).getByText('A file exported from a version, or written by hand. It comes in as a draft: a version the flow already holds is not made again, and a file\'s evaluation is not taken here.', { exact: true })).toBeVisible()
+  await expect(importDialogOf(page).getByText('A file exported from a version, or written by hand. It comes in as a draft: a version the flow already holds is not made again, and a file\'s evaluation is not taken here.', { exact: true })).toBeVisible()
   // The region that will say what was done is there from the start, so that a screen reader hears it filled.
-  await expect(dialogOf(page).getByRole('status')).toHaveCount(1)
-  await expect(dialogOf(page).getByRole('status')).toHaveText('')
+  await expect(importDialogOf(page).getByRole('status')).toHaveCount(1)
+  await expect(importDialogOf(page).getByRole('status')).toHaveText('')
   await scan(page)
 })
 
@@ -141,7 +122,7 @@ test('no file chosen: the field says to choose one, keeps the focus, and nothing
   await opened(page)
   await importOf(page).click()
 
-  await expect(dialogOf(page).getByText('Choose a flow file.', { exact: true })).toBeVisible()
+  await expect(importDialogOf(page).getByText('Choose a flow file.', { exact: true })).toBeVisible()
   await expect(fileOf(page)).toHaveAttribute('aria-invalid', 'true')
   await expect(fileOf(page)).toBeFocused()
   expect(await describedBy(fileOf(page), page)).toContain('Choose a flow file.')
@@ -149,7 +130,7 @@ test('no file chosen: the field says to choose one, keeps the focus, and nothing
 
   // A file chosen takes the sentence back.
   await choose(page, 'not json')
-  await expect(dialogOf(page).getByText('Choose a flow file.')).toHaveCount(0)
+  await expect(importDialogOf(page).getByText('Choose a flow file.')).toHaveCount(0)
   await expect(fileOf(page)).not.toHaveAttribute('aria-invalid', 'true')
 })
 
@@ -158,7 +139,7 @@ test('a file that is not JSON is refused in the dialog, which stays for another 
   await choose(page, 'not json')
   await importOf(page).click()
 
-  const alert = dialogOf(page).getByRole('alert')
+  const alert = importDialogOf(page).getByRole('alert')
   await expect(alert).toHaveText('The file must be a JSON object.')
   await expect(alert).toBeFocused()
   await expect(fileOf(page)).toBeVisible()
@@ -170,7 +151,7 @@ test('a file with three problems lists them, and nothing is made', async ({ page
   await choose(page, THREE)
   await importOf(page).click()
 
-  const alert = dialogOf(page).getByRole('alert')
+  const alert = importDialogOf(page).getByRole('alert')
   await expect(alert.getByText('The file was not imported.', { exact: true })).toBeVisible()
   await expect(alert).toBeFocused()
   await expect(alert.getByRole('list', { name: 'Problems in the file (3)' }).getByRole('listitem')).toHaveText([
@@ -185,7 +166,7 @@ test('the file is read from the field when Import is pressed, and a file that co
   await opened(page)
   await choose(page, THREE)
   await importOf(page).click()
-  await expect(dialogOf(page).getByRole('alert').getByRole('listitem')).toHaveCount(3)
+  await expect(importDialogOf(page).getByRole('alert').getByRole('listitem')).toHaveCount(3)
 
   // The field given another file with no change event, as a file chosen again from the same path fires none: what is
   // sent is what the field holds now.
@@ -195,12 +176,12 @@ test('the file is read from the field when Import is pressed, and a file that co
     ;(input as HTMLInputElement).files = chosen.files
   })
   await importOf(page).click()
-  await expect(dialogOf(page).getByRole('alert')).toHaveText('The file must be a JSON object.')
+  await expect(importDialogOf(page).getByRole('alert')).toHaveText('The file must be a JSON object.')
 
   // No answer at all, as when the browser cannot read a file changed on disk since it was chosen.
   await page.route('**/plexus/api/flows/import', (route) => route.abort())
   await importOf(page).click()
-  await expect(dialogOf(page).getByRole('alert')).toHaveText('The file could not be sent: choose it again and import.')
+  await expect(importDialogOf(page).getByRole('alert')).toHaveText('The file could not be sent: choose it again and import.')
 })
 
 const UNREAD = 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.'
@@ -217,20 +198,20 @@ test('an answer that cannot be read says the flow may have been imported, and th
   })
   await page.goto('/plexus/flows')
   await expect(page.getByRole('link', { name: 'Imported unread' })).toHaveCount(0)
-  await buttonOf(page).click()
+  await importButtonOf(page).click()
   await choose(page, UNREAD_FLOW)
   await importOf(page).click()
 
-  const alert = dialogOf(page).getByRole('alert')
+  const alert = importDialogOf(page).getByRole('alert')
 
   await expect(alert).toHaveText(UNREAD)
   await expect(alert).toBeFocused()
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(importDialogOf(page)).toBeVisible()
   await expect(importOf(page)).toBeVisible()
-  await expect(dialogOf(page)).not.toContainText('was made')
+  await expect(importDialogOf(page)).not.toContainText('was made')
 
-  await dialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(dialogOf(page)).toBeHidden()
+  await importDialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(importDialogOf(page)).toBeHidden()
   await expect(page.getByText('Imported unread', { exact: true })).toBeVisible()
 })
 
@@ -238,32 +219,32 @@ test('an answer that is JSON but no flow report is said as one that cannot be re
   // A proxy that answers JSON of its own: the browser is given `{}` with a 200.
   await page.route('**/plexus/api/flows/import', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
   await page.goto('/plexus/flows')
-  await buttonOf(page).click()
+  await importButtonOf(page).click()
   await choose(page, { ...ONE, flow: { slug: 'imported-empty-json', name: 'Imported empty json' } })
   await importOf(page).click()
 
-  const alert = dialogOf(page).getByRole('alert')
+  const alert = importDialogOf(page).getByRole('alert')
 
   await expect(alert).toHaveText(UNREAD)
   await expect(alert).toBeFocused()
   await expect(importOf(page)).toBeVisible()
-  await expect(dialogOf(page)).not.toContainText('was made')
-  await expect(dialogOf(page).getByRole('link', { name: /Open version/ })).toHaveCount(0)
+  await expect(importDialogOf(page)).not.toContainText('was made')
+  await expect(importDialogOf(page).getByRole('link', { name: /Open version/ })).toHaveCount(0)
 })
 
 test('at 375 px, an answer that cannot be read lies inside the dialog and nothing scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.route('**/plexus/api/flows/import', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Bad gateway page</body></html>' }))
   await page.goto('/plexus/flows')
-  await buttonOf(page).click()
+  await importButtonOf(page).click()
   await choose(page, THREE)
   await importOf(page).click()
 
-  const alert = dialogOf(page).getByRole('alert')
+  const alert = importDialogOf(page).getByRole('alert')
 
   await expect(alert).toHaveText(UNREAD)
   const at = (await alert.boundingBox())!
-  const box = (await dialogOf(page).boundingBox())!
+  const box = (await importDialogOf(page).boundingBox())!
 
   expect(at.x).toBeGreaterThanOrEqual(box.x)
   expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width)
@@ -277,14 +258,14 @@ test.describe('a valid file', () => {
     const sent = importsOf(page)
     await opened(page)
     // The status the dialog opened with is marked, to tell it from one made with the words.
-    await dialogOf(page).getByRole('status').evaluate((element) => element.setAttribute('data-test-held', ''))
+    await importDialogOf(page).getByRole('status').evaluate((element) => element.setAttribute('data-test-held', ''))
     await choose(page, ONE)
     await importOf(page).click()
 
-    const status = dialogOf(page).getByRole('status')
+    const status = importDialogOf(page).getByRole('status')
     await expect(status.locator('p')).toHaveText(['The flow imported-one was made.', 'Imported one: version 1 was made, a draft.'])
     await expect(status).toHaveAttribute('data-test-held', '')
-    const open = dialogOf(page).getByRole('link', { name: 'Open version 1', exact: true })
+    const open = importDialogOf(page).getByRole('link', { name: 'Open version 1', exact: true })
     await expect(open).toBeFocused()
     expect(sent).toHaveLength(1)
     await scan(page)
@@ -295,7 +276,7 @@ test.describe('a valid file', () => {
     await open.click()
     await expect(page).toHaveURL(/\/plexus\/flows\/imported-one\/versions\/1$/)
     await expect(page.getByRole('heading', { name: 'Imported one, version 1', level: 1 })).toBeVisible()
-    await expect(dialogOf(page)).toHaveCount(0)
+    await expect(importDialogOf(page)).toHaveCount(0)
   })
 
   test('the same file again makes no version, and says so; Close by keyboard gives the focus back', async ({ page }) => {
@@ -303,13 +284,13 @@ test.describe('a valid file', () => {
     await choose(page, ONE)
     await importOf(page).press('Enter')
 
-    await expect(dialogOf(page).getByRole('status')).toHaveText('Imported one: the file is version 1, which this flow already holds. No version was made.')
-    await expect(dialogOf(page).getByRole('link', { name: 'Open version 1', exact: true })).toBeFocused()
+    await expect(importDialogOf(page).getByRole('status')).toHaveText('Imported one: the file is version 1, which this flow already holds. No version was made.')
+    await expect(importDialogOf(page).getByRole('link', { name: 'Open version 1', exact: true })).toBeFocused()
     await page.keyboard.press('Shift+Tab')
-    await expect(dialogOf(page).getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+    await expect(importDialogOf(page).getByRole('button', { name: 'Close', exact: true })).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(dialogOf(page)).toHaveCount(0)
-    await expect(buttonOf(page)).toBeFocused()
+    await expect(importDialogOf(page)).toHaveCount(0)
+    await expect(importButtonOf(page)).toBeFocused()
 
     const read = (await (await page.request.get('/plexus/api/flows/imported-one/versions')).json()) as { versions: { number: number }[] }
     expect(read.versions.map((version) => version.number)).toEqual([1])
@@ -340,7 +321,7 @@ for (const [slug, type, words] of [
     // The flow is made through the API, as the test of a viewer's refusal above calls it: the dialog's own import of a file
     // is held by the tests of this file that choose one, and this test is about the canvas of what it made.
     await page.goto('/plexus/flows')
-    const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+    const token = await tokenOfPage(page)
     const made = await page.request.post('/plexus/api/flows/import', {
       data: startingAt(slug, slug, type),
       headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token },
@@ -391,7 +372,7 @@ test('a passed version\'s export, imported under another slug, is a draft, and t
   await choose(page, exported, 'contact-1.json')
   await importOf(page).click()
 
-  await expect(dialogOf(page).getByRole('status').locator('p')).toHaveText([
+  await expect(importDialogOf(page).getByRole('status').locator('p')).toHaveText([
     'The flow imported-passed was made.',
     'Imported, passed: version 1 was made, a draft.',
     NOT_TAKEN,
@@ -403,22 +384,22 @@ test('a passed version\'s export, imported under another slug, is a draft, and t
 test('by keyboard alone: Enter opens the dialog on its field, Escape closes it and gives the focus back', async ({ page }) => {
   await page.goto('/plexus/flows')
   await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
-  await buttonOf(page).focus()
+  await importButtonOf(page).focus()
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(importDialogOf(page)).toBeVisible()
   await expect(fileOf(page)).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
-  await expect(buttonOf(page)).toBeFocused()
+  await expect(importDialogOf(page)).toHaveCount(0)
+  await expect(importButtonOf(page)).toBeFocused()
 
   // At once again, as a quick hand would: the dialog opens whole.
   await page.keyboard.press('Enter')
   await expect(fileOf(page)).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(dialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await expect(importDialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page)).toHaveCount(0)
-  await expect(buttonOf(page)).toBeFocused()
+  await expect(importDialogOf(page)).toHaveCount(0)
+  await expect(importButtonOf(page)).toBeFocused()
 })
 
 test('a flow that exists keeps its settings and cases: the dialog says each note, in order, after the version', async ({ page }) => {
@@ -441,7 +422,7 @@ test('a flow that exists keeps its settings and cases: the dialog says each note
   await choose(page, ONE)
   await importOf(page).click()
 
-  await expect(dialogOf(page).getByRole('status').locator('p')).toHaveText([
+  await expect(importDialogOf(page).getByRole('status').locator('p')).toHaveText([
     'Decide, then act: the file is version 1, which this flow already holds. No version was made.',
     `Note: ${settings}`,
     `Note: ${cases}`,
@@ -494,7 +475,7 @@ test("an answer that cannot be read on Versions reads the flow's list of version
 
   await choose(page, UNREAD_FLOW)
   await importOf(page).click()
-  await expect(dialogOf(page).getByRole('alert')).toHaveText(UNREAD)
+  await expect(importDialogOf(page).getByRole('alert')).toHaveText(UNREAD)
   await expect.poll(() => reads.length).toBe(before + 1)
 })
 
@@ -507,20 +488,20 @@ test.describe('at 375 px', () => {
   ] as const) {
     test(`on ${where}, the dialog with three problems lies inside the window and nothing scrolls sideways`, async ({ page }) => {
       await page.goto(path)
-      await expect(buttonOf(page)).toBeVisible()
+      await expect(importButtonOf(page)).toBeVisible()
       expect(await sideways(page)).toBeLessThanOrEqual(0)
-      await buttonOf(page).click()
-      await expect(dialogOf(page)).toBeVisible()
+      await importButtonOf(page).click()
+      await expect(importDialogOf(page)).toBeVisible()
       expect(await sideways(page)).toBeLessThanOrEqual(0)
 
       await choose(page, THREE)
       await importOf(page).click()
-      await expect(dialogOf(page).getByRole('alert').getByRole('listitem')).toHaveCount(3)
-      const at = (await dialogOf(page).boundingBox())!
+      await expect(importDialogOf(page).getByRole('alert').getByRole('listitem')).toHaveCount(3)
+      const at = (await importDialogOf(page).boundingBox())!
       expect(at.x).toBeGreaterThanOrEqual(15.5)
       expect(at.x + at.width).toBeLessThanOrEqual(375 - 15.5)
       expect(await sideways(page)).toBeLessThanOrEqual(0)
-      expect(await dialogOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
+      expect(await importDialogOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
     })
   }
 })

@@ -5,7 +5,7 @@ import { keepsFocus, ROW } from '../rows'
 import type { Gate } from '../types'
 import GateBar from './GateBar.vue'
 import GateResult from './GateResult.vue'
-import { captionClass, monoNameClass } from '../style'
+import { captionClass, monoNameClass, wrapClass } from '../style'
 
 const props = defineProps<{ gate: Gate }>()
 
@@ -83,7 +83,7 @@ const cell = 'px-2 py-[9px]'
       <h2 :id="`${ids}-rows`" :class="captionClass" class="m-0">{{ caption }}</h2>
       <p v-if="groups.length === 0" class="m-0 border-t border-line px-[18px] py-[9px] text-muted">{{ noGroup }}</p>
       <ul v-else role="list" :aria-labelledby="`${ids}-rows`" class="m-0 flex list-none flex-col p-0">
-        <li v-for="said in groups" :key="said.group.name" class="flex min-w-0 flex-col gap-1.5 border-t border-line px-[18px] py-3 [overflow-wrap:anywhere]">
+        <li v-for="said in groups" :key="said.group.name" class="flex flex-col gap-1.5 border-t border-line px-[18px] py-3" :class="wrapClass">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <span class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
               <span :class="monoNameClass" class="min-w-0">{{ said.group.name }}</span>

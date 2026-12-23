@@ -1,11 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, failureOf, get, post, put } from '../api'
+import { get, post, put } from '../api'
+import CrumbSlash from '../components/CrumbSlash.vue'
+import AlertLine from '../components/AlertLine.vue'
+import ErrorLine from '../components/ErrorLine.vue'
+import FieldFaults from '../components/FieldFaults.vue'
 import PageState from '../components/PageState.vue'
+import StaleRow from '../components/StaleRow.vue'
+import SaveFoot from '../components/SaveFoot.vue'
+import LibraryBack from '../components/LibraryBack.vue'
 import WideEditor from '../components/fields/WideEditor.vue'
-import { borderOf, errorClass } from '../components/fields/style'
+import { borderOf } from '../components/fields/style'
 import { useLeaving } from '../leaving'
+import { useSaveState } from '../saveState'
+import { focusDrawn, focusFirstProblem } from '../navigation'
 import { boxed, FILE_REFUSALS, type FileRefusal, phpTrim, readFile } from '../knowledge/files'
 import { basePageRoute } from '../knowledge/library'
 import {
@@ -15,26 +24,24 @@ import {
   fillOfFile,
   formPlace,
   goneOf,
-  hasPage,
   isEdited,
   leaveQuestion,
   NOT_HERE,
   overName,
-  savedSentence,
   saveFailure,
   saveOutcome,
   sentPreview,
   textCount,
   useSay,
-  whoseName,
   WRITE,
 } from '../knowledge/write'
+import { hasPage, savedSentence, whoseName } from '../writing'
 import { useResource } from '../resource'
 import { announceSkill } from '../skills/write'
 import type { BaseAnswer, BaseDocument, DocumentAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
 import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
-import { newest } from '../plain'
-import { accentButton40Class, formLabelClass, helpClass, lineIconClass, secondaryButton40Class, tallInputClass } from '../style'
+import { newest, sentence, withoutSaid } from '../plain'
+import { formLabelClass, helpClass, tallNameInputClass, wrapClass } from '../style'
 
 /**
  * The form of a document of a base: a new one at `/knowledge/:name/documents/new`, an edit at
@@ -45,6 +52,8 @@ const props = defineProps<{ name: string; id?: string }>()
 
 type Field = 'name' | 'text'
 const FIELDS: readonly Field[] = ['name', 'text']
+const STALE_WORDS = { readNow: WRITE.readNow, newTab: WRITE.newTab, saving: WRITE.saving, saveOver: DOCUMENT.saveOver }
+const SAVE_WORDS = { saving: WRITE.saving, save: DOCUMENT.save, cancel: WRITE.cancel }
 
 const router = useRouter()
 const ids = useId()
@@ -79,11 +88,7 @@ const blocked = computed(() => place.value.sentence !== null)
 
 const none = (): Record<Field, string[]> => ({ name: [], text: [] })
 const problems = ref<Record<Field, string[]>>(none())
-const alert = ref<string | null>(null)
-const busy = ref(false)
-// After a save refused because another saved meanwhile: the way to read the base now, and to save over it.
-const stale = ref(false)
-const overwriting = ref(false)
+const { alert, busy, stale, overwriting, readRefused, settled } = useSaveState()
 // The form goes on to the base it saved: leaving then asks nothing.
 let own = false
 
@@ -115,7 +120,7 @@ const count = computed(() => textCount(draft.value.text))
 const preview = computed(() => sentPreview(draft.value.name, draft.value.text))
 /** The base's page, as the stale refusal links it, in a new tab. */
 const pageHref = computed(() => (named.value ? router.resolve(basePageRoute(props.name)).href : null))
-const whose = computed(() => whoseName(answer.value?.actor))
+const whose = computed(() => whoseName(answer.value?.actor, 'it'))
 
 // What "Fill from a file" says: the reason a file was refused, under the text; or the file read, on the status line.
 const fileProblem = ref<string | null>(null)
@@ -133,14 +138,12 @@ const invalid = (field: Field) => (field === 'text' && fileProblem.value !== nul
 const nameInput = ref<HTMLInputElement | null>(null)
 const textArea = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
+const alertBox = ref<InstanceType<typeof AlertLine> | null>(null)
 const wide = ref<InstanceType<typeof WideEditor> | null>(null)
 
 /** A field typed in again loses what was said of it. */
 function typed(field: Field): void {
-  if (problems.value[field].length > 0) {
-    problems.value = { ...problems.value, [field]: [] }
-  }
+  problems.value = withoutSaid(problems.value, field)
 
   if (field === 'text') {
     fileProblem.value = null
@@ -148,10 +151,7 @@ function typed(field: Field): void {
 }
 
 function focusFirst(): void {
-  const first = FIELDS.find((field) => problems.value[field].length > 0)
-  const targets: Record<Field, () => HTMLElement | null> = { name: () => nameInput.value, text: () => textArea.value }
-
-  ;(first === undefined ? alertBox.value : targets[first]())?.focus()
+  focusFirstProblem(FIELDS, problems.value, { name: () => nameInput.value, text: () => textArea.value }, alertBox.value?.$el ?? null)
 }
 
 /** What a refused save says: under the fields and in the alert, the focus on the first. */
@@ -200,8 +200,7 @@ async function chosen(event: Event): Promise<void> {
   const text = boxed(read.text)
   draft.value = { name: filling.name, text }
   say(DOCUMENT.read(read.name))
-  await nextTick()
-  textArea.value?.focus()
+  await focusDrawn(textArea)
 }
 
 /** Saves the form's text over the document as it is now: the document is read again, and its stamp is the one sent. */
@@ -217,13 +216,7 @@ async function overwrite(): Promise<void> {
   try {
     found = (await get<DocumentAnswer>(`${addressOf.value}/documents/${props.id}`)).document
   } catch (error) {
-    busy.value = false
-    overwriting.value = false
-    // Only a 404 takes the two ways away: for any other failure the document may still be there, and they stay.
-    if (error instanceof ApiError && error.status === 404) {
-      stale.value = false
-    }
-    const fault = failureOf(error)
+    const fault = readRefused(error)
     await said(saveOutcome(fault.status, fault.body, 'document'))
 
     return
@@ -281,14 +274,12 @@ async function submit(over = false, overSaid: string | null = null): Promise<voi
   }
 
   // The link and the button stand after the stale refusal and only it: any other answer takes them away.
-  stale.value = outcome.stale
-  busy.value = false
-  overwriting.value = false
+  settled(outcome.stale)
 
   if (outcome.saved) {
     // The name as the server stored it (trimmed), from the answer when it carries the document.
     const stored = editing.value ? saved?.document?.name : saved?.documents?.[0]?.name
-    const name = typeof stored === 'string' && stored !== '' ? stored : phpTrim(draft.value.name)
+    const name = sentence(stored) ?? phpTrim(draft.value.name)
 
     own = true
     stale.value = false
@@ -315,15 +306,15 @@ useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draf
     <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
         <RouterLink to="/knowledge" class="text-muted no-underline">Knowledge</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
+        <CrumbSlash />
         <!-- A base named `new` has no page (its address is the form's): its name stands as text. -->
-        <RouterLink v-if="named" :to="basePageRoute(name)" class="min-w-0 font-mono text-[13px] text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-        <span v-else class="min-w-0 font-mono text-[13px] text-muted [overflow-wrap:anywhere]">{{ name }}</span>
+        <RouterLink v-if="named" :to="basePageRoute(name)" class="font-mono text-[13px] text-muted no-underline" :class="wrapClass">{{ name }}</RouterLink>
+        <span v-else class="font-mono text-[13px] text-muted" :class="wrapClass">{{ name }}</span>
         <template v-if="editing && document !== null && !blocked">
-          <span aria-hidden="true" class="text-line-strong">/</span>
-          <span aria-current="page" class="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">{{ opened.name }}</span>
+          <CrumbSlash />
+          <span aria-current="page" class="font-semibold text-ink" :class="wrapClass">{{ opened.name }}</span>
         </template>
-        <span v-else aria-hidden="true" class="text-line-strong">/</span>
+        <CrumbSlash v-else />
       </nav>
       <h1 class="m-0 text-2xl font-bold leading-8">{{ editing ? DOCUMENT.editHeading : DOCUMENT.newHeading }}</h1>
       <p v-if="!blocked" class="m-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ DOCUMENT.lead(name) }}</p>
@@ -344,16 +335,11 @@ useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draf
               autocomplete="off"
               :aria-describedby="described('name')"
               :aria-invalid="invalid('name')"
-              :class="[tallInputClass, borderOf(problems.name.length > 0), 'font-mono text-[13px]']"
+              :class="[tallNameInputClass, borderOf(problems.name.length > 0)]"
               @input="typed('name')"
             />
             <p :id="idOf('name-help')" :class="helpClass">{{ DOCUMENT.nameHelp }}</p>
-            <div v-if="problems.name.length > 0" :id="idOf('name-error')" class="flex flex-col gap-1">
-              <p v-for="(line, at) in problems.name" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-              </p>
-            </div>
+            <FieldFaults :id="idOf('name-error')" :lines="problems.name" />
           </div>
 
           <div class="flex min-w-0 flex-col gap-1.5">
@@ -403,16 +389,8 @@ useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draf
               <!-- Past 256 KiB it is said in the failing ink, its number saying it too. -->
               <p :id="idOf('text-count')" :class="['m-0 whitespace-nowrap', count.over ? 'font-medium text-fail-ink' : 'text-muted']">{{ count.text }}</p>
             </div>
-            <p v-if="fileProblem !== null" :id="idOf('file')" role="alert" :class="errorClass">
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ fileProblem }}</span>
-            </p>
-            <div v-if="problems.text.length > 0" :id="idOf('text-error')" class="flex flex-col gap-1">
-              <p v-for="(line, at) in problems.text" :key="at" :class="errorClass">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ line }}</span>
-              </p>
-            </div>
+            <ErrorLine v-if="fileProblem !== null" :id="idOf('file')" role="alert">{{ fileProblem }}</ErrorLine>
+            <FieldFaults :id="idOf('text-error')" :lines="problems.text" />
             <WideEditor
               ref="wide"
               :heading="DOCUMENT.textLabel"
@@ -427,40 +405,13 @@ useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draf
           </div>
         </div>
 
-        <div v-if="alert !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 items-start gap-1.5 text-fail-ink">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" :class="lineIconClass"><path d="M7 1.5L13 12.5H1ZM7 5.5v3.2M7 10.6v.1" /></svg>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ alert }}</span>
-        </div>
+        <AlertLine v-if="alert !== null" ref="alertBox">{{ alert }}</AlertLine>
 
         <!-- After a save refused because another saved meanwhile: the base as it is now, in a new tab, and the way to save
              this text over it. Beside the alert, not in it: the alert is said once, these stay to be used. -->
-        <div v-if="stale" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-          <a v-if="pageHref" :href="pageHref" target="_blank" rel="noopener" class="min-w-0 text-ink underline [overflow-wrap:anywhere]">
-            {{ WRITE.readNow }}{{ ' ' }}<span class="text-muted">{{ WRITE.newTab }}</span>
-          </a>
-          <button
-            type="button"
-            :aria-disabled="busy ? 'true' : undefined"
-            :class="secondaryButton40Class"
-            @click="overwrite"
-          >
-            {{ overwriting ? WRITE.saving : DOCUMENT.saveOver }}
-          </button>
-        </div>
+        <StaleRow v-if="stale" :href="pageHref" :busy="busy" :overwriting="overwriting" :words="STALE_WORDS" @overwrite="overwrite" />
 
-        <div class="flex min-w-0 flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            :aria-disabled="busy ? 'true' : undefined"
-            :class="accentButton40Class"
-          >
-            {{ busy && !overwriting ? WRITE.saving : DOCUMENT.save }}
-          </button>
-          <button type="button" :class="secondaryButton40Class" @click="cancel">
-            {{ WRITE.cancel }}
-          </button>
-          <p class="m-0 min-w-0 flex-[1_1_240px] text-muted [overflow-wrap:anywhere]">{{ whose }}</p>
-        </div>
+        <SaveFoot :busy="busy" :overwriting="overwriting" :whose="whose" :words="SAVE_WORDS" @cancel="cancel" />
 
         <!-- What a node is sent of this document, once the form holds a name and a text. -->
         <div role="note" class="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface px-5 py-4">
@@ -474,8 +425,6 @@ useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draf
       </form>
     </PageState>
 
-    <p v-if="blocked" class="m-0">
-      <RouterLink to="/knowledge" class="text-ink underline">{{ WRITE.backToLibrary }}</RouterLink>
-    </p>
+    <LibraryBack v-if="blocked" to="/knowledge" :text="WRITE.backToLibrary" />
   </div>
 </template>

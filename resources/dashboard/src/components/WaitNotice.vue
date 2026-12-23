@@ -6,6 +6,8 @@ import { RUN_STATUS } from '../runs/names'
 import { noticeWords, WAIT } from '../runs/waits'
 import type { WaitListed } from '../types'
 import WaitMark from './WaitMark.vue'
+import CrossMark from './CrossMark.vue'
+import { wrapClass } from '../style'
 
 /** A card in the corner that says what has started to wait for a person; `seen` when it is closed or its link followed. */
 const props = defineProps<{ waits: readonly WaitListed[]; left: boolean }>()
@@ -95,7 +97,7 @@ async function follow(event: MouseEvent, navigate: (event: MouseEvent) => Promis
       @focusin="entered"
     >
       <WaitMark :size="18" class="mt-0.5" />
-      <div class="flex min-w-0 flex-auto flex-col gap-1 [overflow-wrap:anywhere]">
+      <div class="flex flex-auto flex-col gap-1" :class="wrapClass">
         <p class="m-0 text-[15px] font-semibold leading-[22px]">{{ words.heading }}</p>
         <p v-if="words.asked !== null" class="m-0 line-clamp-3">{{ words.asked }}</p>
         <p class="m-0 text-[13px] leading-[18px] text-muted">{{ words.under }}</p>
@@ -104,9 +106,7 @@ async function follow(event: MouseEvent, navigate: (event: MouseEvent) => Promis
         </RouterLink>
       </div>
       <button type="button" :aria-label="WAIT.closeNotice" class="-mr-2 -mt-1.5 flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted" @click="emit('seen')">
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" class="fill-none stroke-current stroke-[1.8] [stroke-linecap:round]">
-          <path d="M3 3l8 8M11 3l-8 8" />
-        </svg>
+        <CrossMark class="fill-none stroke-current stroke-[1.8] [stroke-linecap:round]" />
       </button>
     </div>
   </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphEdge, GraphNode } from '../types'
 import { alongRoute } from './order'
+import { edge } from './testing'
 
 const node = (id: string, ports: string[] = ['out'], trigger: boolean | null = false): GraphNode => ({
   id,
@@ -11,8 +12,6 @@ const node = (id: string, ports: string[] = ['out'], trigger: boolean | null = f
   ports,
   config: {},
 })
-
-const edge = (from: string, port: string, to: string): GraphEdge => ({ from, port, to })
 
 const ids = (graph: { nodes: GraphNode[]; edges: GraphEdge[] }) => alongRoute(graph).map((one) => one.id)
 

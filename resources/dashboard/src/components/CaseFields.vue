@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, toRaw, useId } from 'vue'
+import { computed, ref, shallowRef, toRaw, useId } from 'vue'
+import { under } from '../api'
 import { anyInvalid, markInvalid } from '../canvas'
 import { newCheck, saidOf, setCheck, type CheckForm } from '../cases/checks'
 import { newOutput, type OutputForm } from '../cases/examples'
@@ -7,7 +8,7 @@ import { filledTurn, newExample, newTurn, turnEdited, turnFaults, turnUnshown, t
 import { versionLine } from '../cases/graph'
 import type { TryOutcome } from '../cases/outcome'
 import { CASES } from '../cases/page'
-import { focusAfter, focusControlAfter } from '../navigation'
+import { focusAfter, focusControlAfter, removeRowInPlace } from '../navigation'
 import { alsoGivenParts, type FormState } from '../runInputForm'
 import { TIME } from '../schedules/write'
 import { KEPT_UNREAD, NOTHING_NAMED } from '../startFields'
@@ -16,14 +17,15 @@ import type { CheckDetail, InputTakes } from '../types'
 import CaseApprovals from './CaseApprovals.vue'
 import CheckOptions from './CheckOptions.vue'
 import FieldFaults from './FieldFaults.vue'
+import FormSection from './FormSection.vue'
 import FillFromStart from './FillFromStart.vue'
 import InputForm from './InputForm.vue'
 import OutputParts from './OutputParts.vue'
 import StoredOnly from './fields/StoredOnly.vue'
 import { borderOf } from './fields/style'
-import { keyMaker, removedAt, same } from '../plain'
+import { keyMaker, removedAt, same, without } from '../plain'
 import { faultAria } from './fields/ids'
-import { boxedAreaClass, codeClass, formButtonClass, formLabelClass, headingClass, helpClass, inputClass, linkButtonClass, sectionClass } from '../style'
+import { boxedAreaClass, codeClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass, wrapClass } from '../style'
 
 /**
  * The fields of a case: id and group, turns, the answers the flow's version asks for, checks with their options, and
@@ -102,9 +104,7 @@ function choose(at: number, use: string): void {
 
 /** The options of a check, with the sentences the server said of each, by the option's key. */
 function faultsOfCheck(at: number): Record<string, string[]> {
-  const prefix = `checks.${at}.`
-
-  return Object.fromEntries(Object.entries(props.faults).filter(([path]) => path.startsWith(prefix) && path !== `${prefix}use`).map(([path, lines]) => [path.slice(prefix.length), lines]))
+  return without(under(props.faults, `checks.${at}.`), ['use'])
 }
 
 /** The check as its options changed it: each option that differs is said as typed, so what the server said of it goes. */
@@ -183,10 +183,7 @@ function addCheck(): void {
 }
 
 async function removeCheck(at: number): Promise<void> {
-  props.form.checks.splice(at, 1)
-  emit('moved', 'checks')
-  await nextTick()
-  addCheckButton.value?.focus()
+  await removeRowInPlace(props.form.checks, at, () => emit('moved', 'checks'), addCheckButton)
 }
 
 function addExample(kind: 'good' | 'bad'): void {
@@ -196,10 +193,7 @@ function addExample(kind: 'good' | 'bad'): void {
 }
 
 async function removeExample(kind: 'good' | 'bad', at: number): Promise<void> {
-  props.form[kind].splice(at, 1)
-  emit('moved', kind)
-  await nextTick()
-  document.getElementById(`${ids}-add-${kind}`)?.focus()
+  await removeRowInPlace(props.form[kind], at, () => emit('moved', kind), `${ids}-add-${kind}`)
 }
 
 /** The example as its parts changed it, and the page told that it was typed. */
@@ -245,8 +239,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
 </script>
 
 <template>
-  <section :aria-labelledby="`${ids}-case`" :class="sectionClass">
-    <h2 :id="`${ids}-case`" :class="headingClass">{{ heading ?? CASES.theCase }}</h2>
+  <FormSection :id="`${ids}-case`" :heading="heading ?? CASES.theCase">
     <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] items-start gap-x-3 gap-y-2.5">
       <div class="flex min-w-0 flex-col gap-1">
         <label :for="idOf('id')" :class="formLabelClass">{{ CASES.id }}</label>
@@ -281,14 +274,12 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
         <FieldFaults :id="errorId('group')" :lines="errorsOf('group')" />
       </div>
     </div>
-  </section>
+  </FormSection>
 
-  <section :aria-labelledby="`${ids}-turns`" :class="sectionClass">
-    <div class="flex flex-col gap-1">
-      <h2 :id="`${ids}-turns`" :class="headingClass">{{ CASES.said }}</h2>
-      <p class="m-0 max-w-[80ch] text-muted">{{ CASES.saidHelp }}</p>
+  <FormSection :id="`${ids}-turns`" :heading="CASES.said" :lead="CASES.saidHelp">
+    <template #lead>
       <p v-if="whose !== null" class="m-0 max-w-[80ch] text-muted">{{ whose }}</p>
-    </div>
+    </template>
     <div v-for="(turn, at) in form.turns" :key="turn.key" class="flex min-w-0 flex-col gap-1">
       <FillFromStart v-if="fillKind !== null" :id="`${ids}-turn-${at}-fill`" :slug="slug" :kind="fillKind" class="mb-2" @fill="fill(at, $event)">
         <p :class="helpClass">{{ CASES.keptInCase }}</p>
@@ -330,7 +321,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
         />
       </div>
       <!-- Nothing names the fields of the event the flow starts at, or they could not be read: there is no form to fill, and no text the run would be given. -->
-      <p v-else-if="form.source !== null" :id="idOf(`turns.${at}`)" class="m-0 min-w-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5 [overflow-wrap:anywhere]">
+      <p v-else-if="form.source !== null" :id="idOf(`turns.${at}`)" class="m-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5" :class="wrapClass">
         {{ (form.source.unread ? KEPT_UNREAD : NOTHING_NAMED).before }}<code :class="codeClass">{{ form.source.name }}</code>{{ (form.source.unread ? KEPT_UNREAD : NOTHING_NAMED).after }}
       </p>
       <template v-else>
@@ -357,15 +348,11 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
     <div>
       <button type="button" :class="formButtonClass" @click="addTurn">{{ CASES.addTurn }}</button>
     </div>
-  </section>
+  </FormSection>
 
   <CaseApprovals v-if="form.approvals.nodes.length > 0" :form="form.approvals" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
 
-  <section :aria-labelledby="`${ids}-checks`" :class="sectionClass">
-    <div class="flex flex-col gap-1">
-      <h2 :id="`${ids}-checks`" :class="headingClass">{{ CASES.checks }}</h2>
-      <p class="m-0 max-w-[80ch] text-muted">{{ CASES.checksHelp }}</p>
-    </div>
+  <FormSection :id="`${ids}-checks`" :heading="CASES.checks" :lead="CASES.checksHelp">
     <fieldset v-for="(check, at) in form.checks" :key="rowKey(check)" :class="rowClass">
       <legend :class="legendClass">{{ CASES.check(at + 1) }}</legend>
       <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] items-start gap-x-3 gap-y-2.5">
@@ -395,13 +382,9 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
     <div :class="form.checks.length > 0 ? 'border-t border-line pt-3.5' : ''">
       <button ref="addCheckButton" type="button" :class="formButtonClass" @click="addCheck">{{ CASES.addCheck }}</button>
     </div>
-  </section>
+  </FormSection>
 
-  <section :aria-labelledby="`${ids}-examples`" :class="sectionClass">
-    <div class="flex flex-col gap-1">
-      <h2 :id="`${ids}-examples`" :class="headingClass">{{ CASES.examples }}</h2>
-      <p class="m-0 max-w-[80ch] text-muted">{{ CASES.examplesHelp }}</p>
-    </div>
+  <FormSection :id="`${ids}-examples`" :heading="CASES.examples" :lead="CASES.examplesHelp">
     <!-- How the last try went: there from the start, so that a screen reader hears its words when they come. -->
     <div role="status" :class="tried?.line ? 'rounded-lg bg-badge px-3.5 py-2.5' : 'sr-only'">
       <p class="m-0">{{ tried?.line ?? '' }}</p>
@@ -469,5 +452,5 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
       <button :id="`${ids}-add-bad`" type="button" :class="formButtonClass" @click="addExample('bad')">{{ CASES.addBad }}</button>
     </div>
     <p :class="[helpClass]">{{ versionLine(number) }}</p>
-  </section>
+  </FormSection>
 </template>

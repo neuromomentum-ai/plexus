@@ -65,7 +65,7 @@ export function elapsed(ms: number): string {
 
 const two = (n: number) => String(n).padStart(2, '0')
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** An instant in UTC whatever the browser's zone, so two readers see the same words; with `seconds`, down to the second. */
 export function date(iso: string | null, seconds = false): string {
@@ -291,3 +291,12 @@ export function stalePageWords(at: Date): string {
 export function shortHash(hash: string | null): string {
   return hash === null ? '' : hash.slice(0, 8)
 }
+
+/** The keys down to a value as one name; a key that holds a dot stays one segment. */
+export const pathWords = (path: readonly string[]): string => path.join(' › ')
+
+/** "a", "a and b", "a, b and c"; empty for none. */
+export const andList = (parts: readonly string[]): string => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
+
+/** The sentences that are not empty, one after another with a space between. */
+export const spoken = (parts: readonly string[]): string => parts.filter((part) => part !== '').join(' ')

@@ -1,26 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import FieldsField from './FieldsField.vue'
+import { button, buttons, choose, labelled, press, type, mountsApps } from '../../testing'
 
 const INPUT: Field = { key: 'input', label: 'Input', kind: 'fields', help: 'What a run of this flow is given, as named fields.' }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount, unmount } = mountsApps()
 
 /** The field as a node's form holds it: what it emits becomes the value it is given. */
 async function shown(value: unknown, chat = false): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[]; held: { value: unknown } }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(FieldsField, {
         field: INPUT,
@@ -38,34 +31,9 @@ async function shown(value: unknown, chat = false): Promise<{ root: HTMLElement;
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid, held }
-}
-
-const buttons = (root: ParentNode, name: string): HTMLButtonElement[] =>
-  [...root.querySelectorAll('button')].filter((one) => (one.getAttribute('aria-label') ?? one.textContent?.trim()) === name)
-const button = (root: ParentNode, name: string): HTMLButtonElement => buttons(root, name)[0]!
-const labelled = (root: HTMLElement, label: string): HTMLInputElement[] =>
-  [...root.querySelectorAll('label')].filter((one) => one.textContent?.trim() === label).map((one) => root.querySelector<HTMLInputElement>(`[id="${one.htmlFor}"]`)!)
-
-async function press(root: ParentNode, name: string): Promise<void> {
-  button(root, name).click()
-  await nextTick()
-  await nextTick()
-}
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
-
-async function choose(select: HTMLSelectElement, value: string): Promise<void> {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
 }
 
 describe('FieldsField', () => {
@@ -160,7 +128,7 @@ describe('FieldsField', () => {
     expect(buttons(cleared.root, 'Add values tone')).toHaveLength(0)
     expect(cleared.root.querySelector(group)!.contains(document.activeElement)).toBe(true)
     cleared.root.remove()
-    app?.unmount()
+    unmount()
 
     const removed = await shown([{ name: 'tone', type: 'string', one_of: ['formal'] }])
     await press(removed.root, 'Remove formal')

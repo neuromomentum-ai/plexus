@@ -1,6 +1,6 @@
 import { APPLICATION, type Entry, TIME } from './schedules/write'
 import { isObject } from './plain'
-import { isSessionEnded, messageOf } from './api'
+import { isSessionEnded, messageOf, SESSION_ENDED } from './api'
 
 /**
  * What the dashboard says while one who may set a flow's times switches one on or off or deletes one from the box: the
@@ -31,7 +31,6 @@ export const saidOf = (kind: 'on' | 'off' | 'deleted', name: string): string => 
 
 const STALE = 'The times of this flow had been changed since the page read them. They are read again as they are now: nothing was changed.'
 const FAILED = 'The times could not be saved.'
-export const SESSION_ENDED = 'Your session has ended: reload the page to save.'
 
 /** Every sentence of a 422's problems, in the order the server gave them. */
 export function problemLines(problems: unknown): string[] {
@@ -44,6 +43,14 @@ export function problemLines(problems: unknown): string[] {
   }
 
   return isObject(problems) ? Object.values(problems).flatMap(problemLines) : []
+}
+
+/** The sentences of an answer's problems, and those under its `application` key, which the host's own check gives. */
+export function problemsWithApplication(body: unknown): { lines: string[]; application: string[] } {
+  return {
+    lines: isObject(body) ? problemLines(body.problems) : [],
+    application: isObject(body) && isObject(body.problems) ? problemLines(body.problems.application) : [],
+  }
 }
 
 /** What an answer of a switch or a delete means: done, or stale (the page reads the flow again), or the sentence the box says. */
@@ -59,9 +66,8 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
   }
 
   if (status === 422) {
-    const lines = isObject(body) ? problemLines(body.problems) : []
+    const { lines, application } = problemsWithApplication(body)
     const message = messageOf(body)
-    const application = isObject(body) && isObject(body.problems) ? problemLines(body.problems.application) : []
 
     // The host's check refused the times: its sentences after the refusal's own, as the form of a time says them.
     if (application.length > 0) {

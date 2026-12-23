@@ -1,4 +1,4 @@
-import { has, isObject } from '../plain'
+import { has, isObject, without } from '../plain'
 /** A condition's cases as rows, read from and written to the shape the node stores: pure, so each is tested alone. */
 
 /** How a case compares: `exists` is "is there", `missing` is "is not there", both stored under `exists`. */
@@ -37,7 +37,7 @@ function caseFrom(stored: unknown): CaseRow | null {
   const given = OPERATORS.filter((operator) => has(stored, operator))
 
   if (given.length === 0) {
-    const more = Object.fromEntries(Object.entries(stored).filter(([key]) => key !== 'port' && key !== 'path'))
+    const more = without(stored, ['port', 'path'])
 
     return { port: stored.port, path: stored.path, compare: 'equals', value: '', values: [], pattern: '', more, none: true }
   }
@@ -48,7 +48,7 @@ function caseFrom(stored: unknown): CaseRow | null {
 
   const operator = given[0]!
   const held = stored[operator]
-  const more = Object.fromEntries(Object.entries(stored).filter(([key]) => key !== 'port' && key !== 'path' && key !== operator))
+  const more = without(stored, ['port', 'path', operator])
   const row: CaseRow = { port: stored.port, path: stored.path, compare: 'equals', value: '', values: [], pattern: '', more }
 
   if (operator === 'equals') {

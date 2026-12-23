@@ -1,0 +1,56 @@
+import { sentences } from './plain'
+
+/** What the pages that save a named thing share: the refusal of the name `new`, the page a name has, and what is said after a save or a delete. */
+
+export const NAME_IS_ADDRESS = '"new" is the address of this form: choose another name.'
+
+/** What the page refuses of a name before sending it: only `new`, the address of the form itself. */
+export function nameRefusal(name: string): string | null {
+  return name === 'new' ? NAME_IS_ADDRESS : null
+}
+
+/** Whether the library's page may link a thing by its name: `new` is the form's address, and no thing's page. */
+export function hasPage(name: string): boolean {
+  return name !== 'new'
+}
+
+export const savedSentence = (name: string): string => `${name} is saved.`
+export const deletedSentence = (name: string): string => `${name} is deleted.`
+
+/** Who a save is credited to; `saved` is what is said to be saved without a name when none can be read. */
+export function whoseName(actor: string | null | undefined, saved: string): string {
+  return typeof actor === 'string' && actor !== '' ? `It is saved under your name, ${actor}.` : `Your name could not be read: ${saved} is saved without one.`
+}
+
+/** Gives each problem of a field to `put` and returns the sentences of every other key, in key order. */
+export function placeProblems(problems: Record<string, unknown>, isField: (key: string) => boolean, put: (key: string, lines: string[]) => void): string[] {
+  const others: string[] = []
+
+  for (const [key, value] of Object.entries(problems)) {
+    if (isField(key)) {
+      put(key, sentences(value))
+    } else {
+      others.push(...sentences(value))
+    }
+  }
+
+  return others
+}
+
+/** How many characters a text has, by code point, as the server counts them (`mb_strlen`). */
+export function characters(text: string): number {
+  let length = 0
+
+  for (const _character of text) {
+    length++
+  }
+
+  return length
+}
+
+/** The count under a line of text, which follows the text; `over` past the limit, said in the failing ink. */
+export function countLine(text: string, limit: number): { text: string; over: boolean } {
+  const length = characters(text)
+
+  return { text: `${length} of ${limit} characters.`, over: length > limit }
+}

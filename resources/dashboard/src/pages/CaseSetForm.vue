@@ -1,27 +1,32 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { failureOf, put } from '../api'
+import FlowCrumbs from '../components/FlowCrumbs.vue'
 import AskedChoice from '../components/AskedChoice.vue'
 import CaseFields from '../components/CaseFields.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import JudgeModel from '../components/JudgeModel.vue'
 import JudgeRules from '../components/JudgeRules.vue'
+import CaseUnreadable from '../components/CaseUnreadable.vue'
+import FormSection from '../components/FormSection.vue'
 import PageState from '../components/PageState.vue'
+import CaseRefused from '../components/CaseRefused.vue'
 import AlsoStored from '../components/fields/AlsoStored.vue'
 import StoredOnly from '../components/fields/StoredOnly.vue'
 import { alsoStored, ALSO_STORED } from '../components/fields/values'
 import { borderOf } from '../components/fields/style'
 import { checkPlaces } from '../cases/checks'
+import { useRefusedSummary } from '../cases/refused'
 import { useApprovalNodes } from '../cases/nodes'
 import { firstGroup, JUDGE_MODEL_KEYS, judgeWaits, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, withoutStored, type CaseForm, type Rule, type SetForm } from '../cases/form'
-import { afterReadAgain, CASE_WORDS, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, fieldFor, idRefusal, placed, usedBy } from '../cases/page'
+import { afterReadAgain, CASE_WORDS, forgetSaid, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
+import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, usedBy } from '../cases/page'
 import { sendTry, triedAbove } from '../cases/try'
-import { NO_READ, savedWords, setLegend } from '../cases/words'
+import { savedWords, setLegend } from '../cases/words'
 import { edited } from '../fences/page'
 import { useLeaving } from '../leaving'
-import { controlIn, flowPageTitle, readAgainAfterStale } from '../navigation'
+import { flowPageTitle, focusDrawnId, readAgainAfterStale, removeRowInPlace } from '../navigation'
 import { versionLine } from '../cases/graph'
 import { useNewest } from '../cases/newest'
 import { useResource } from '../resource'
@@ -29,7 +34,7 @@ import { formOfTakes, useKept } from '../startFields'
 import type { CasesAnswer, FlowShown, Registry } from '../types'
 import { clone, same } from '../plain'
 import { faultAria, pathId } from '../components/fields/ids'
-import { actionClass, boxedAreaClass, formLabelClass, headingClass, helpClass, inputClass, secondaryButton36Class, sectionClass } from '../style'
+import { actionClass, boxedAreaClass, formLabelClass, helpClass, inputClass } from '../style'
 
 /**
  * The runs, groups and judge of a flow's case set, at `/flows/:slug/case-set`, saved together with the stamp the page
@@ -53,8 +58,8 @@ watch(name, (named) => {
 })
 
 const set = computed(() => data.value?.set ?? null)
-const readable = computed(() => (data.value?.problems.length ?? 0) === 0)
-const editable = computed(() => data.value !== null && data.value.can_change && readable.value)
+const readable = computed(() => readableSet(data.value))
+const editable = computed(() => mayChange(data.value))
 /** The approval nodes of the active version and of the newest one, which a first case is asked the answers for; null until they are read. */
 const nodes = useApprovalNodes(flow, flowState, () => editable.value && set.value === null)
 const registryRead = useResource<Registry>(() => 'registry')
@@ -70,7 +75,7 @@ const place = computed(() => {
 
   return nodes.value === null || newest.state.value === 'loading' || registryRead.state.value === 'loading' ? 'loading' : 'ready'
 })
-const forbidden = computed(() => (data.value === null ? NO_READ : CASE_WORDS.notAllowed))
+const forbidden = computed(() => forbiddenWords(data.value))
 const registry = computed(() => data.value?.checks ?? [])
 const judgeFields = computed(() => data.value?.judge_fields ?? [])
 
@@ -160,17 +165,12 @@ const said = computed(() => {
 const errorsOf = (path: string): string[] => said.value.byField[path] ?? []
 const { errorId, invalid, described } = faultAria(idOf, errorsOf)
 
-function forget(keep: (path: string) => boolean): void {
-  const kept = (given: Record<string, string[]>) => Object.fromEntries(Object.entries(given).filter(([path]) => keep(path)))
-
-  if (outcome.value !== null) {
-    outcome.value = { ...outcome.value, fields: kept(outcome.value.fields) }
-  }
-
-  if (tried.value !== null) {
-    tried.value = { ...tried.value, fields: kept(tried.value.fields) }
-  }
-}
+const { forget, moved } = forgetSaid(
+  outcome,
+  tried,
+  (one) => one.fields,
+  (one, fields) => ({ ...one, fields }),
+)
 
 const mapped = (server: string): string | null => {
   const target = fieldFor(server, drawn)
@@ -184,53 +184,23 @@ function typed(path: string): void {
   tried.value = untried(tried.value, path)
 }
 
-function moved(prefix: string): void {
-  forget((server) => server !== prefix && !server.startsWith(`${prefix}.`))
-  tried.value = untried(tried.value, prefix)
-}
-
 const addGroupButton = ref<HTMLButtonElement | null>(null)
 
 async function addGroup(): Promise<void> {
   form.value.set.groups.push(newGroup())
   moved('groups')
-  await nextTick()
-  document.getElementById(idOf(`groups.${form.value.set.groups.length - 1}.name`))?.focus()
+  await focusDrawnId(idOf(`groups.${form.value.set.groups.length - 1}.name`))
 }
 
 async function removeGroup(at: number): Promise<void> {
-  form.value.set.groups.splice(at, 1)
-  moved('groups')
-  await nextTick()
-  addGroupButton.value?.focus()
+  await removeRowInPlace(form.value.set.groups, at, () => moved('groups'), addGroupButton)
 }
 
-const summary = computed(() => {
-  const listed = said.value.items.length
-
-  if (outcome.value !== null) {
-    return { heading: CASES.setNotSaved, intro: listed > 0 ? CASES.setThese : null, alert: alertShown(outcome.value.alert, listed), stale: outcome.value.stale }
-  }
-
-  if (tried.value !== null && tried.value.alert !== null) {
-    return { heading: tried.value.line === null && listed === 0 ? CASES.notTried : CASES.hasProblems, intro: null, alert: alertShown(tried.value.alert, listed), stale: false }
-  }
-
-  return null
-})
-
-const summaryBox = ref<HTMLElement | null>(null)
-
-async function toSummary(): Promise<void> {
-  await nextTick()
-  summaryBox.value?.focus()
-}
-
-function toField(target: string): void {
-  const field = document.getElementById(idOf(target))
-  field?.scrollIntoView({ block: 'center' })
-  controlIn(field)?.focus()
-}
+const { summary, summaryBox, toSummary } = useRefusedSummary(
+  tried,
+  () => said.value.items.length,
+  (listed) => (outcome.value === null ? null : { heading: CASES.setNotSaved, intro: listed > 0 ? CASES.setThese : null, alert: alertShown(outcome.value.alert, listed), stale: outcome.value.stale }),
+)
 
 /** A check still waits for a port: nothing is sent until it has one. */
 const waiting = ref(false)
@@ -345,15 +315,7 @@ function judgeStoredRemoved(path: string[]): void {
 <template>
   <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'versions', params: { slug } }" class="min-w-0 text-muted no-underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <RouterLink :to="{ name: 'cases', params: { slug } }" class="text-muted no-underline">{{ CASES.breadcrumb }}</RouterLink>
-        <span aria-hidden="true" class="text-line-strong">/</span>
-        <span class="text-ink">{{ CASES.setBreadcrumb }}</span>
-      </nav>
+      <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="CASES.setBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CASES.setHeading(name) }}</h1>
       <p class="m-0 max-w-[80ch] text-muted">{{ CASES.setLead }}<template v-if="form.first !== null">{{ ' ' }}{{ CASES.firstLead }}</template></p>
     </div>
@@ -361,42 +323,12 @@ function judgeStoredRemoved(path: string[]): void {
     <PageState :state="place" :forbidden="forbidden">
       <template v-if="data">
         <!-- A set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
-        <div v-if="!readable" class="flex min-w-0 flex-col gap-1 rounded-xl border border-warn-line bg-warn-tint px-5 py-4 text-warn-ink">
-          <p v-for="(problem, at) in data.problems" :key="at" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ problem }}</p>
-          <p class="m-0 max-w-[80ch] font-medium">{{ CASES.unreadable }}</p>
-        </div>
+        <CaseUnreadable v-if="!readable" :problems="data.problems" />
 
         <form v-if="editable" class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="save">
-          <div
-            v-if="summary !== null"
-            ref="summaryBox"
-            role="alert"
-            tabindex="-1"
-            :aria-labelledby="`${ids}-refused`"
-            class="flex min-w-0 flex-col gap-2 rounded-xl border border-fail bg-surface px-5 py-4"
-          >
-            <h2 :id="`${ids}-refused`" class="m-0 text-base font-semibold leading-6 text-fail">{{ summary.heading }}</h2>
-            <p v-if="summary.alert !== null" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]">{{ summary.alert }}</p>
-            <template v-if="said.items.length > 0">
-              <p v-if="summary.intro !== null" class="m-0">{{ summary.intro }}</p>
-              <ul class="m-0 flex flex-col gap-1 pl-5">
-                <li v-for="(item, at) in said.items" :key="at" class="[overflow-wrap:anywhere]">
-                  <template v-if="item.target !== null">
-                    <a :href="`#${idOf(item.target)}`" class="text-ink underline" @click.prevent="toField(item.target)">{{ item.label }}</a>: {{ item.text }}
-                  </template>
-                  <template v-else>{{ item.text }}</template>
-                </li>
-              </ul>
-            </template>
-            <p v-if="summary.stale" class="m-0">
-              <button type="button" :class="secondaryButton36Class" @click="readAgain">
-                {{ CASES.readAgain }}
-              </button>
-            </p>
-          </div>
+          <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="readAgain" />
 
-          <section :aria-labelledby="`${ids}-runs-heading`" :class="sectionClass">
-            <h2 :id="`${ids}-runs-heading`" :class="headingClass">{{ CASES.runs }}</h2>
+          <FormSection :id="`${ids}-runs-heading`" :heading="CASES.runs">
             <div class="flex max-w-[260px] min-w-0 flex-col gap-1">
               <label :for="idOf('runs')" :class="formLabelClass">{{ CASES.runsLabel }}</label>
               <input
@@ -413,13 +345,9 @@ function judgeStoredRemoved(path: string[]): void {
               <p :id="`${ids}-runs-help`" :class="helpClass">{{ CASES.runsHelp }}</p>
               <FieldFaults :id="errorId('runs')" :lines="errorsOf('runs')" />
             </div>
-          </section>
+          </FormSection>
 
-          <section :aria-labelledby="`${ids}-groups-heading`" :class="sectionClass">
-            <div class="flex flex-col gap-1">
-              <h2 :id="`${ids}-groups-heading`" :class="headingClass">{{ CASES.groups }}</h2>
-              <p class="m-0 max-w-[80ch] text-muted">{{ CASES.groupsHelp }}</p>
-            </div>
+          <FormSection :id="`${ids}-groups-heading`" :heading="CASES.groups" :lead="CASES.groupsHelp">
             <fieldset v-for="(group, at) in form.set.groups" :key="at" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 border-t border-solid border-line p-0 pt-3.5">
               <legend class="float-left mb-1 w-full p-0 font-semibold">{{ CASES.groupN(at + 1) }}</legend>
               <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] items-start gap-x-3 gap-y-2.5">
@@ -478,10 +406,9 @@ function judgeStoredRemoved(path: string[]): void {
             <div class="border-t border-line pt-3.5">
               <button ref="addGroupButton" type="button" :class="[buttonClass, 'inline-flex']" @click="addGroup">{{ CASES.addGroup }}</button>
             </div>
-          </section>
+          </FormSection>
 
-          <section :aria-labelledby="`${ids}-judge-heading`" :class="sectionClass">
-            <h2 :id="`${ids}-judge-heading`" :class="headingClass">{{ CASES.judge }}</h2>
+          <FormSection :id="`${ids}-judge-heading`" :heading="CASES.judge">
             <label class="flex min-h-7 cursor-pointer items-center gap-2">
               <input v-model="form.set.judge.on" type="checkbox" class="m-0 size-4 flex-none cursor-pointer accent-ink" />
               <span>{{ CASES.judgeOn }}</span>
@@ -525,7 +452,7 @@ function judgeStoredRemoved(path: string[]): void {
                 @remove="judgeStoredRemoved"
               />
             </template>
-          </section>
+          </FormSection>
 
           <!-- A flow with no set yet: its first case, saved with the set. -->
           <CaseFields

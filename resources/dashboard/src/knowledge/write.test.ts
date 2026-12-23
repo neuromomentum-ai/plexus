@@ -11,7 +11,6 @@ import {
   brokenFile,
   brokenText,
   deleteBody,
-  deletedSentence,
   deleteFailure,
   deleteOutcome,
   deletePath,
@@ -27,13 +26,11 @@ import {
   fillOfFile,
   formPlace,
   goneOf,
-  hasPage,
   isEdited,
   leaveQuestion,
   moved,
   movedSentence,
   named,
-  nameRefusal,
   NOT_HERE,
   orderBody,
   orderFailure,
@@ -41,7 +38,6 @@ import {
   overName,
   refusalOfSentence,
   REFUSED,
-  savedSentence,
   saveFailure,
   saveOutcome,
   sentPreview,
@@ -51,7 +47,6 @@ import {
   uploadWords,
   useSay,
   ORDER,
-  whoseName,
   WRITE,
 } from './write'
 
@@ -82,7 +77,6 @@ describe('the words of writing the library of knowledge', () => {
     expect(WRITE.save).toBe('Save the knowledge base')
     expect(WRITE.saving).toBe('Saving…')
     expect(WRITE.cancel).toBe('Cancel')
-    expect(WRITE.nameIsAddress).toBe('"new" is the address of this form: choose another name.')
     expect(WRITE.readNow).toBe('Read it as it is now')
     expect(WRITE.newTab).toBe('(opens in a new tab)')
     expect(WRITE.saveOver).toBe('Save my description over it')
@@ -104,34 +98,6 @@ describe('the words of writing the library of knowledge', () => {
 
   it('says why a base named new has no page, of its own', () => {
     expect(NOT_HERE.newName).toBe('"new" is the address of the form for a new knowledge base: a base of that name is not written here.')
-  })
-
-  it('says who a save is credited to, and when nobody can be read', () => {
-    expect(whoseName('ada@example.com')).toBe('It is saved under your name, ada@example.com.')
-    for (const none of [null, undefined, '']) {
-      expect(whoseName(none)).toBe('Your name could not be read: it is saved without one.')
-    }
-  })
-
-  it('says what a save and a delete announce', () => {
-    expect(savedSentence('harbour-office')).toBe('harbour-office is saved.')
-    expect(deletedSentence('harbour-office')).toBe('harbour-office is deleted.')
-  })
-})
-
-describe('the name new', () => {
-  it('is refused by the form, being its address; any other name is the server\'s to judge', () => {
-    expect(nameRefusal('new')).toBe('"new" is the address of this form: choose another name.')
-
-    for (const name of ['', 'New', 'new-base', ' new', 'harbour-office', 'Not a name']) {
-      expect(nameRefusal(name), name).toBeNull()
-    }
-  })
-
-  it('has no page', () => {
-    expect(hasPage('new')).toBe(false)
-    expect(hasPage('harbour-office')).toBe(true)
-    expect(hasPage('New')).toBe(true)
   })
 })
 

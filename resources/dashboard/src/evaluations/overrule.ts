@@ -1,7 +1,7 @@
 import { day, figure, needs, rate } from '../format'
 import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '../types'
-import { isSessionEnded, messageOf } from '../api'
+import { endedWords, isSessionEnded, messageOf } from '../api'
 
 /**
  * What the evaluation's page hands to a play's panel so that it hears a press whose panel has gone from the page (another
@@ -94,7 +94,7 @@ export function refusalWords(status: number, body: unknown, does: 'overrule' | '
   const failed = does === 'overrule' ? 'The overrule could not be recorded.' : 'The withdrawal could not be recorded.'
 
   if (isSessionEnded(status)) {
-    return `Your session has ended: reload the page to ${does === 'overrule' ? 'overrule' : 'withdraw the overrule'}.`
+    return endedWords(does === 'overrule' ? 'overrule' : 'withdraw the overrule')
   }
 
   if (status === 403) {

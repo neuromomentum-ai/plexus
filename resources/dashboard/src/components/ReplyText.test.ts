@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, h, nextTick } from 'vue'
 import ReplyText from './ReplyText.vue'
+import { button } from '../testing'
 
 let host: HTMLElement | null = null
 
@@ -11,8 +12,6 @@ function show(text: string): HTMLElement {
 
   return host
 }
-
-const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement
 
 afterEach(() => {
   host?.remove()

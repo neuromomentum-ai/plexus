@@ -1,5 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { token } from './api'
+import { chooseShownAndRead, stateOf } from './canvas'
+import { NAME } from './demo'
+import { field, panelOf, scan, sideways, versionCardOf } from './page'
+import { isSaveOfSkilled, NEW_SKILL, REACHES, SKILLED_VERSIONS, skillsOf, VALID } from './skills'
 
 // A skill's whole journey in the dashboard, against the demo's seeded flow `skilled` (workbench/database/seeders/DemoSeeder.php):
 // written in the form, ticked on the agent `answer` and saved into a version, edited in the library, and deleted, each
@@ -17,61 +21,37 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 // to a flow, and a skill to the library, which the lists and counts other files read.
 test.describe.configure({ mode: 'serial' })
 
-const CANVAS = '/plexus/flows/skilled/versions'
-const NAME_HEADER = { 'X-Plexus-Demo-Name': 'ada@example.com' }
 const SKILL = `e2e-journey-${Date.now().toString(36)}`
-const VALID = 'The graph is valid: 3 nodes, 2 connections, 1 node calls a model.'
-const REACHES = 'What you save goes live only through a new version that is saved, evaluated and activated.'
-
 /** The number of the version this file saves, read from the button in the first test and used by the rest. */
 let saved = 0
 
-const panelOf = (page: Page) => page.getByRole('complementary')
-const skillsOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Skills', exact: true })
-const sentenceOf = (page: Page) => page.getByRole('region', { name: 'The graph' }).getByRole('status', { name: "The graph's state", exact: true })
-const isSave = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/flows\/skilled\/versions$/.test(request.url())
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-/** A card of the Versions page, by its version's number. */
-const cardOf = (page: Page, number: number) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${number}`, level: 2, exact: true }) })
 /** The skill's row of "Versions that hold it". */
 const holders = (page: Page) => page.getByRole('region', { name: 'Versions that hold it' })
 /** The status line of a version's canvas, whichever of its three openings it begins with. */
 const lineOf = (page: Page) => page.getByText(/^(This is the active version\.|Version \d+ is active\.|No version is active yet\.)/)
 
-/** The token the demo set in its cookie, as a write sends it back. */
-async function token(api: APIRequestContext): Promise<string> {
-  const cookie = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')
-
-  return decodeURIComponent(cookie?.value ?? '')
-}
-
 /** Deletes the skill this file wrote, if a test left it: a skill already deleted answers 404. */
 test.afterAll(async ({ playwright }) => {
   const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL })
   await api.get('/plexus/api/skills')
-  const answer = await api.delete(`/plexus/api/skills/${SKILL}`, { headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...NAME_HEADER } })
+  const answer = await api.delete(`/plexus/api/skills/${SKILL}`, { headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...NAME } })
   expect([200, 404]).toContain(answer.status())
   await api.dispose()
 })
 
 test.beforeEach(async ({ page }) => {
-  await page.setExtraHTTPHeaders(NAME_HEADER)
+  await page.setExtraHTTPHeaders(NAME)
 })
 
 /** Opens a version of `skilled` and chooses the agent, from the list a narrow window opens or from the drawing. */
 async function opened(page: Page, number: number): Promise<void> {
-  await page.goto(`${CANVAS}/${number}`)
-  const list = page.getByRole('button', { name: 'answer Agent' })
-  const card = page.locator('.vue-flow__node[data-id="answer"]')
-  await expect(list.or(card)).toBeVisible()
-  await ((await list.isVisible()) ? list : card).click()
-  await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+  await page.goto(`${SKILLED_VERSIONS}/${number}`)
+  await chooseShownAndRead(page)
   await expect(skillsOf(page)).toBeVisible()
 }
 
 test('a skill written in the form is ticked on the agent and saved into a version, whose card, canvas, panel and the skill\'s page all hold it', async ({ page }) => {
-  await page.goto('/plexus/skills/new')
+  await page.goto(NEW_SKILL)
   await expect(page.getByRole('heading', { name: 'New skill', level: 1 })).toBeVisible()
   await field(page, 'Name').fill(SKILL)
   await field(page, 'What it is for, and when to load it').fill('Written by the journey test.')
@@ -86,12 +66,12 @@ test('a skill written in the form is ticked on the agent and saved into a versio
   await opened(page, 1)
   await skillsOf(page).getByRole('checkbox', { name: SKILL, exact: true }).check()
   await panelOf(page).getByLabel('Max steps', { exact: true }).fill('3')
-  await expect(sentenceOf(page)).toHaveText(VALID)
+  await expect(stateOf(page)).toHaveText(VALID)
   const button = page.getByRole('button', { name: /^Save as version \d+$/ })
   await expect(button).not.toHaveAttribute('aria-disabled', 'true')
   saved = Number((await button.textContent())!.replace(/\D/g, ''))
   expect(saved).toBeGreaterThan(1)
-  const made = page.waitForResponse((response) => isSave(response.request()))
+  const made = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
   await page.getByRole('button', { name: `Save as version ${saved}`, exact: true }).click()
   expect((await made).status()).toBe(201)
   await expect(page.getByRole('heading', { name: `Skilled, version ${saved}`, level: 1 })).toBeVisible()
@@ -101,9 +81,9 @@ test('a skill written in the form is ticked on the agent and saved into a versio
   await expect(lineOf(page)).not.toContainText('in the library')
 
   // The Versions page: the card says the same.
-  await page.goto(CANVAS)
-  await expect(cardOf(page, saved).getByText(`Holds 1 skill: ${SKILL}.`, { exact: true })).toBeVisible()
-  await expect(cardOf(page, saved).getByText(/in the library/)).toHaveCount(0)
+  await page.goto(SKILLED_VERSIONS)
+  await expect(versionCardOf(page, saved).getByText(`Holds 1 skill: ${SKILL}.`, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, saved).getByText(/in the library/)).toHaveCount(0)
 
   // The panel shows it ticked, with what it brings.
   await opened(page, saved)
@@ -134,10 +114,10 @@ test('edited, the form\'s note counts the version that holds it as it was, and t
   // The version keeps what it was saved with: the skill's page says its copy is another.
   await expect(holders(page).getByText("Holds another copy than the library's. A new version takes the library's when it is saved.", { exact: true })).toBeVisible()
 
-  await page.goto(CANVAS)
-  await expect(cardOf(page, saved).getByText(`Holds 1 skill: ${SKILL}.`, { exact: true })).toBeVisible()
-  await expect(cardOf(page, saved).getByText(`${SKILL} has changed in the library since.`, { exact: true })).toBeVisible()
-  await expect(cardOf(page, saved).getByText(/no longer in the library/)).toHaveCount(0)
+  await page.goto(SKILLED_VERSIONS)
+  await expect(versionCardOf(page, saved).getByText(`Holds 1 skill: ${SKILL}.`, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, saved).getByText(`${SKILL} has changed in the library since.`, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, saved).getByText(/no longer in the library/)).toHaveCount(0)
 
   await opened(page, saved)
   await expect(lineOf(page)).toContainText(`Holds 1 skill: ${SKILL}. ${SKILL} has changed in the library since.`)
@@ -160,10 +140,10 @@ test('deleted, the question counts the version that keeps its copy, and the vers
   await expect(page.getByRole('heading', { name: SKILL, level: 2 })).toHaveCount(0)
 
   // The version still holds the skill, and says the library lacks it: no longer one that has changed.
-  await page.goto(CANVAS)
-  await expect(cardOf(page, saved).getByText(`Holds 1 skill: ${SKILL}.`, { exact: true })).toBeVisible()
-  await expect(cardOf(page, saved).getByText(`${SKILL} is no longer in the library.`, { exact: true })).toBeVisible()
-  await expect(cardOf(page, saved).getByText(/has changed in the library since/)).toHaveCount(0)
+  await page.goto(SKILLED_VERSIONS)
+  await expect(versionCardOf(page, saved).getByText(`Holds 1 skill: ${SKILL}.`, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, saved).getByText(`${SKILL} is no longer in the library.`, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, saved).getByText(/has changed in the library since/)).toHaveCount(0)
 
   await opened(page, saved)
   await expect(lineOf(page)).toContainText(`Holds 1 skill: ${SKILL}. ${SKILL} is no longer in the library.`)
@@ -176,7 +156,7 @@ test('"What changed" between version 1 and the version saved names the skill as 
   expect(saved, 'the first test saves the version').toBeGreaterThan(1)
   // From version 1, not `saved - 1`: skills.spec.ts saves versions of `skilled` that hold other skills, and a second run
   // finds the first run's version just before. Version 1 holds no skill, and the one saved here was saved from it.
-  await page.goto(`${CANVAS}?from=1&to=${saved}`)
+  await page.goto(`${SKILLED_VERSIONS}?from=1&to=${saved}`)
   const panel = page.getByRole('region', { name: 'What changed' })
   await expect(panel.getByText('One node changed and 1 skill changed.', { exact: true }).and(page.locator(':not([role="status"])'))).toBeVisible()
   await expect(panel.getByRole('heading', { name: 'Skills', level: 3, exact: true })).toBeVisible()
@@ -194,8 +174,8 @@ for (const width of [375, 2560]) {
 
     test('the card and the canvas of the version that holds a skill the library lacks scroll nothing sideways', async ({ page }) => {
       expect(saved, 'the first test saves the version').toBeGreaterThan(1)
-      await page.goto(CANVAS)
-      await expect(cardOf(page, saved).getByText(`${SKILL} is no longer in the library.`, { exact: true })).toBeVisible()
+      await page.goto(SKILLED_VERSIONS)
+      await expect(versionCardOf(page, saved).getByText(`${SKILL} is no longer in the library.`, { exact: true })).toBeVisible()
       expect(await sideways(page)).toBeLessThanOrEqual(0)
 
       await opened(page, saved)
@@ -230,21 +210,14 @@ const played = { version: 0, evaluation: 0, first: 0, second: 0 }
 async function writing(api: APIRequestContext): Promise<Record<string, string>> {
   await api.get('/plexus/api/skills')
 
-  return { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...NAME_HEADER }
+  return { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...NAME }
 }
 
 /** The flow's case set as the API reads it: its stamp, and the ids of its cases. */
 async function setOf(api: APIRequestContext): Promise<{ stamp: string | null; ids: string[] }> {
-  const read = (await (await api.get('/plexus/api/flows/skilled/cases', { headers: NAME_HEADER })).json()) as { stamp: string | null; set: { cases: { id: string }[] } | null }
+  const read = (await (await api.get('/plexus/api/flows/skilled/cases', { headers: NAME })).json()) as { stamp: string | null; set: { cases: { id: string }[] } | null }
 
   return { stamp: read.stamp, ids: read.set === null ? [] : read.set.cases.map((one) => one.id) }
-}
-
-/** Fails with what an axe scan finds of the page against WCAG 2.1 A and AA. */
-async function scanned(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map((violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`)
-  expect(lines, lines.join('\n')).toEqual([])
 }
 
 test.describe('a version given demo-agent, played', () => {
@@ -265,7 +238,7 @@ test.describe('a version given demo-agent, played', () => {
   test('J-6: the version that holds a skill and is given demo-agent loads it in a played run, and the step says so, with its model turns and the tool it called', async ({ page }) => {
     test.setTimeout(150_000)
     // The skill, written in the form as the journey above writes it; it brings the demo's tool.
-    await page.goto('/plexus/skills/new')
+    await page.goto(NEW_SKILL)
     await expect(page.getByRole('heading', { name: 'New skill', level: 1 })).toBeVisible()
     await field(page, 'Name').fill(PLAYED)
     await field(page, 'What it is for, and when to load it').fill('Written by the played journey test.')
@@ -279,11 +252,11 @@ test.describe('a version given demo-agent, played', () => {
     await skillsOf(page).getByRole('checkbox', { name: PLAYED, exact: true }).check()
     await panelOf(page).getByLabel('Max steps', { exact: true }).fill('3')
     await panelOf(page).getByLabel('Model', { exact: true }).selectOption('demo-agent')
-    await expect(sentenceOf(page)).toHaveText(VALID)
+    await expect(stateOf(page)).toHaveText(VALID)
     const button = page.getByRole('button', { name: /^Save as version \d+$/ })
     await expect(button).not.toHaveAttribute('aria-disabled', 'true')
     const number = Number((await button.textContent())!.replace(/\D/g, ''))
-    const made = page.waitForResponse((response) => isSave(response.request()))
+    const made = page.waitForResponse((response) => isSaveOfSkilled(response.request()))
     await page.getByRole('button', { name: `Save as version ${number}`, exact: true }).click()
     expect((await made).status()).toBe(201)
     await expect(page.getByRole('heading', { name: `Skilled, version ${number}`, level: 1 })).toBeVisible()
@@ -303,7 +276,7 @@ test.describe('a version given demo-agent, played', () => {
     // Played from Versions with a limit, and waited for: the gate is drawn once every play is in. From here the page's
     // clock is the test's: the ten seconds to the page's read are run, not waited for.
     await page.clock.install({ time: new Date('2026-12-10T10:00:00Z') })
-    await page.goto(CANVAS)
+    await page.goto(SKILLED_VERSIONS)
     await page.getByRole('button', { name: `Evaluate version ${number}`, exact: true }).click()
     const dialog = page.getByRole('dialog', { name: `Evaluate version ${number}?`, exact: true })
     await expect(dialog).toBeVisible()
@@ -352,7 +325,7 @@ test.describe('a version given demo-agent, played', () => {
     const y = async (locator: Locator) => (await locator.boundingBox())!.y
     expect(await y(took)).toBeLessThan(await y(loaded))
     expect(await y(loaded)).toBeLessThan(await y(shown.getByRole('heading', { name: 'What the node was given' })))
-    await scanned(page)
+    await scan(page)
   })
 
   test('J-7: the second turn of the thread had the skill from the first, loads nothing, and its step says both, at three widths', async ({ page }) => {
@@ -380,7 +353,7 @@ test.describe('a version given demo-agent, played', () => {
     expect(await y(took)).toBeLessThan(await y(kept))
     expect(await y(kept)).toBeLessThan(await y(shown.getByRole('heading', { name: 'What the node was given' })))
 
-    await scanned(page)
+    await scan(page)
     for (const [width, height] of [[375, 812], [2560, 1440]] as const) {
       await page.setViewportSize({ width, height })
       await expect(kept).toBeVisible()

@@ -1,38 +1,26 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { h, nextTick } from 'vue'
 import NodeId from './NodeId.vue'
+import { type, mountsApps } from '../testing'
 
 const REASON = 'The id is the same: type another to rename.'
-let app: App | null = null
 
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 function mounted(rename: (to: string) => string | null = () => null): HTMLElement {
-  const root = document.createElement('div')
-  document.body.append(root)
-  app = createApp({ render: () => h(NodeId, { id: 'answer', rename }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(NodeId, { id: 'answer', rename }) })
 
   return root
 }
 
 const button = (root: HTMLElement) => root.querySelector('button')!
 const field = (root: HTMLElement) => root.querySelector('input')!
+const typed = (root: HTMLElement, text: string): Promise<void> => type(field(root), text)
 /** The element the button's description names, or null when it names none. */
 function reason(root: HTMLElement): HTMLElement | null {
   const id = button(root).getAttribute('aria-describedby')
 
   return id === null ? null : root.querySelector<HTMLElement>(`[id="${id}"]`)
-}
-
-async function typed(root: HTMLElement, text: string): Promise<void> {
-  field(root).value = text
-  field(root).dispatchEvent(new Event('input'))
-  await nextTick()
 }
 
 describe('NodeId', () => {

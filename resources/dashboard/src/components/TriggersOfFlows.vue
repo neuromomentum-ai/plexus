@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import ContextMenu from './ContextMenu.vue'
+import RowMenu from './RowMenu.vue'
 import LastRun from './LastRun.vue'
 import ModePill from './ModePill.vue'
 import WarningLine from './WarningLine.vue'
-import { item as menuItem } from '../graph/menus'
 import { noteParts } from '../listener'
 import { focusOne, useRowMenu } from '../rowMenu'
 import { keepsFocus } from '../rows'
 import { actionsOf, dayWords, listensWords, menuName, openLabel, TRIGGERS, underWords } from '../triggers/page'
 import type { FlowListener, TriggersFlow } from '../types'
-import { listCellClass } from '../style'
+import { listCellClass, captionClass, wrapClass } from '../style'
 
 // `queue`: the read's sentence of why this host cannot start a run; while it stands no button is filled.
 const props = defineProps<{ flows: TriggersFlow[]; may: boolean; queue: string | null; busy?: boolean }>()
@@ -79,7 +78,7 @@ const buttonClass = (filled: boolean): string => (filled ? 'primary-action justi
          turns into another under the focus. -->
     <div class="relative hidden rounded-xl border border-line bg-surface @min-[900px]/triggers:block">
       <table class="w-full border-collapse text-sm leading-5">
-        <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6">{{ TRIGGERS.caption }}</caption>
+        <caption :class="captionClass">{{ TRIGGERS.caption }}</caption>
         <thead>
           <tr class="text-left text-[13px] leading-[18px] text-muted">
             <th scope="col" :class="head" class="pl-[18px]">{{ TRIGGERS.flow }}</th>
@@ -143,7 +142,7 @@ const buttonClass = (filled: boolean): string => (filled ? 'primary-action justi
     <ul role="list" :aria-label="TRIGGERS.caption" class="m-0 grid list-none grid-cols-1 gap-3.5 p-0 @min-[640px]/triggers:grid-cols-2 @min-[900px]/triggers:hidden">
       <li v-for="{ key, name, page, mode, listens, facts, note, fixed, under, last, day, actions } in items" :key="key" :data-trigger="key" class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3.5">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <RouterLink :to="page" class="min-w-0 font-semibold text-ink underline [overflow-wrap:anywhere]">{{ name }}</RouterLink>
+          <RouterLink :to="page" class="font-semibold text-ink underline" :class="wrapClass">{{ name }}</RouterLink>
           <ModePill :mode="mode" />
         </div>
         <div class="[overflow-wrap:anywhere]">
@@ -175,16 +174,6 @@ const buttonClass = (filled: boolean): string => (filled ? 'primary-action justi
       </li>
     </ul>
 
-    <ContextMenu
-      v-if="menu !== null && menuRow !== null"
-      :key="`${menu.key}:${menu.at.x}:${menu.at.y}`"
-      :name="menuRow.menu"
-      :items="menuRow.actions.map(({ action, word }) => menuItem(action, word, 0))"
-      :at="menu.at"
-      to-left
-      :toggle="menu.opener"
-      @choose="choose"
-      @close="closeMenu"
-    />
+    <RowMenu v-if="menu !== null && menuRow !== null" :key="`${menu.key}:${menu.at.x}:${menu.at.y}`" :menu="menu" :row="menuRow" @choose="choose" @close="closeMenu" />
   </section>
 </template>

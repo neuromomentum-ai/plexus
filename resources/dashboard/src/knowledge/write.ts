@@ -1,12 +1,13 @@
 import { onScopeDispose, type Ref } from 'vue'
-import { ApiError, isSessionEnded, messageOf, told, UnreadAnswer } from '../api'
-import type { ResourceState } from '../resource'
+import { ApiError, endedWords, isSessionEnded, messageOf, problemsIn, SESSION_ENDED, told, UnreadAnswer } from '../api'
+import { readsPlace, type ResourceState } from '../resource'
 import { LINE } from '../limits'
-import { characters, flattenLines } from '../skills/write'
+import { flattenLines } from '../skills/write'
 import type { BaseDetail } from '../types'
 import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, phpTrim, storedBytes, storedText } from './files'
 import { UNKNOWN_BASE } from './library'
-import { has, isObject, sentences, swapped } from '../plain'
+import { has, isObject, sentences, swapped, without } from '../plain'
+import { countLine, placeProblems } from '../writing'
 import { count, figure } from '../format'
 
 /**
@@ -31,7 +32,6 @@ export const WRITE = {
   save: 'Save the knowledge base',
   saving: 'Saving…',
   cancel: 'Cancel',
-  nameIsAddress: '"new" is the address of this form: choose another name.',
   readNow: 'Read it as it is now',
   newTab: '(opens in a new tab)',
   saveOver: 'Save my description over it',
@@ -81,19 +81,6 @@ export const NOT_HERE = {
   newName: '"new" is the address of the form for a new knowledge base: a base of that name is not written here.',
 } as const
 
-/** Said of a write whose session has ended, wherever a page saves. */
-const SESSION_ENDED = 'Your session has ended: reload the page to save.'
-
-/** What the page refuses of a name before sending it: only `new`, the address of the form itself. */
-export function nameRefusal(name: string): string | null {
-  return name === 'new' ? WRITE.nameIsAddress : null
-}
-
-/** Whether a base's name may stand in an address of a page: `new` is the form's, and no base's page. */
-export function hasPage(name: string): boolean {
-  return name !== 'new'
-}
-
 /**
  * The body of a save, as typed: a new base's names itself; an edit's says which stamp the page read and which row it
  * read (its id, when it has one), never the name.
@@ -107,11 +94,7 @@ export function baseBody(draft: { name: string; description: string }, edit: { s
 }
 
 /** The count under the description, which follows the text by character as the server counts; `over` past 255. */
-export function descriptionCount(text: string): { text: string; over: boolean } {
-  const length = characters(text)
-
-  return { text: `${length} of ${LINE} characters.`, over: length > LINE }
-}
+export const descriptionCount = (text: string): { text: string; over: boolean } => countLine(text, LINE)
 
 export function isEdited<T extends Record<string, string>>(opened: T, now: T): boolean {
   return Object.keys(opened).some((key) => opened[key] !== now[key])
@@ -121,13 +104,6 @@ export function isEdited<T extends Record<string, string>>(opened: T, now: T): b
 export function leaveQuestion(what: 'base' | 'document', leaving: { edited: boolean; own: boolean }): string | null {
   return leaving.edited && !leaving.own ? `Leave without saving? Your edits to this ${what === 'base' ? 'knowledge base' : 'document'} are not stored.` : null
 }
-
-export function whoseName(actor: string | null | undefined): string {
-  return typeof actor === 'string' && actor !== '' ? `It is saved under your name, ${actor}.` : 'Your name could not be read: it is saved without one.'
-}
-
-export const savedSentence = (name: string): string => `${name} is saved.`
-export const deletedSentence = (name: string): string => `${name} is deleted.`
 
 export type Field = 'name' | 'description' | 'text'
 
@@ -175,26 +151,15 @@ export function saveOutcome(status: number, body: unknown, what: 'base' | 'descr
   }
 
   if (status === 422) {
-    const problems = (body as { problems?: unknown } | null)?.problems
-    const others: string[] = []
-
-    if (isObject(problems)) {
-      for (const [key, value] of Object.entries(problems)) {
-        if (what === 'new-document' && key === '0' && isObject(value)) {
-          for (const [field, lines] of Object.entries(value)) {
-            if (FIELDS[what].includes(field as Field)) {
-              fields[field as Field] = sentences(lines)
-            } else {
-              others.push(...sentences(lines))
-            }
-          }
-        } else if (what !== 'new-document' && FIELDS[what].includes(key as Field)) {
-          fields[key as Field] = sentences(value)
-        } else {
-          others.push(...sentences(value))
-        }
-      }
+    const problems = problemsIn(body)
+    const held = what === 'new-document' ? problems['0'] : undefined
+    const isField = (key: string): boolean => FIELDS[what].includes(key as Field)
+    const put = (key: string, lines: string[]): void => {
+      fields[key as Field] = lines
     }
+    const others = isObject(held)
+      ? [...placeProblems(held, isField, put), ...placeProblems(without(problems, ['0']), () => false, put)]
+      : placeProblems(problems, what === 'new-document' ? () => false : isField, put)
 
     const named = (Object.keys(fields) as Field[]).some((field) => fields[field].length > 0)
 
@@ -328,7 +293,7 @@ export const RENAME = {
   failed: 'It could not be renamed.',
   unread: 'The answer could not be read: it may be renamed.',
   gone: 'This knowledge base has been deleted since you opened it: nothing is renamed.',
-  sessionEnded: 'Your session has ended: reload the page to rename.',
+  sessionEnded: endedWords('rename'),
 } as const
 
 export function renameBody(name: string, stamp: number | null): { name: string; stamp: number | null } {
@@ -358,9 +323,11 @@ export function renameOutcome(status: number, body: unknown): RenameOutcome {
   }
 
   if (status === 422) {
-    const problems = isObject(body) && isObject(body.problems) ? body.problems : {}
-    const named = sentences(problems.name)
-    const others = Object.entries(problems).flatMap(([key, value]) => (key === 'name' ? [] : sentences(value)))
+    const problems = problemsIn(body)
+    let named: string[] = []
+    const others = placeProblems(problems, (key) => key === 'name', (_key, lines) => {
+      named = lines
+    })
 
     return { ...none, problems: named, alert: others.length > 0 ? others.join(' ') : named.length > 0 ? null : (messageOf(body) ?? RENAME.failed) }
   }
@@ -443,7 +410,7 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
   }
 
   if (isSessionEnded(status)) {
-    return { deleted: false, alert: 'Your session has ended: reload the page to delete.', stale: false }
+    return { deleted: false, alert: endedWords('delete'), stale: false }
   }
 
   const message = messageOf(body)
@@ -470,14 +437,10 @@ export function formPlace(input: {
 }): { state: ResourceState; sentence: string | null } {
   const { reads } = input
 
-  if (reads.includes('loading')) {
-    return { state: 'loading', sentence: null }
-  }
+  const read = readsPlace(reads)
 
-  for (const state of ['failed', 'forbidden'] as const) {
-    if (reads.includes(state)) {
-      return { state, sentence: null }
-    }
+  if (read !== null) {
+    return read
   }
 
   if (input.gone === 'document') {

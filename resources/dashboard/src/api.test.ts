@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiUrl, failureOf, get, isSessionEnded, messageOf, patch, post, postKeyed, postRaw, put, remove, stateOf, told, UnreadAnswer } from './api'
-import { resetConfig } from './config'
-
-function setPath(path: string): void {
-  resetConfig()
-  document.body.innerHTML = `<script type="application/json" id="plexus-config">${JSON.stringify({ path })}</script>`
-}
+import { ApiError, apiUrl, failureOf, get, isSessionEnded, messageOf, patch, post, postKeyed, postRaw, put, remove, stateOf, told, under, UnreadAnswer } from './api'
+import { configuredAt } from './testing'
 
 /** A body whose connection is lost once `begun` has come. */
 function cutOff(begun: string): ReadableStream<Uint8Array> {
@@ -24,7 +19,7 @@ function cutOff(begun: string): ReadableStream<Uint8Array> {
 }
 
 beforeEach(() => {
-  setPath('/plexus')
+  configuredAt('/plexus')
 })
 
 afterEach(() => {
@@ -39,12 +34,12 @@ describe('api', () => {
   })
 
   it('follows a path of several segments', () => {
-    setPath('/admin/flows-ui')
+    configuredAt('/admin/flows-ui')
     expect(apiUrl('registry')).toBe('/admin/flows-ui/api/registry')
   })
 
   it('does not build a protocol-relative address when the dashboard is at the root', () => {
-    setPath('/')
+    configuredAt('/')
     expect(apiUrl('registry')).toBe('/api/registry')
   })
 
@@ -460,4 +455,9 @@ it('tells the message only for a 404, 409 or 422', () => {
   expect(told(422, { message: 'No.' })).toBe('No.')
   expect(told(404, { message: 'Gone.' })).toBe('Gone.')
   expect(told(500, { message: 'No.' })).toBeNull()
+})
+
+// Fails without: the problems of the input not read out of the server's answer, or read with their prefix still on.
+it('gives the entries under a prefix with the prefix taken off', () => {
+  expect(under({ 'input.order': ['x'], input: ['y'], name: ['z'] }, 'input.')).toEqual({ order: ['x'] })
 })

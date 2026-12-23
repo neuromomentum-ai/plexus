@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetConfig } from '../config'
+import { configuredAt } from '../testing'
 import { tryOutcome } from './outcome'
 import { sendTry, triedAbove } from './try'
 
 beforeEach(() => {
-  resetConfig()
-  document.body.innerHTML = `<script type="application/json" id="plexus-config">{"path":"/plexus"}</script>`
+  configuredAt()
 })
 
 afterEach(() => {

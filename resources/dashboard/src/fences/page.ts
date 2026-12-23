@@ -2,7 +2,7 @@ import { date } from '../format'
 import type { Change, SpendPartial } from '../types'
 import { FENCE_WORDS } from './form'
 import { REASON_LABELS } from './words'
-import { same } from '../plain'
+import { oneShot, same } from '../plain'
 
 /** What the pages of a flow's fences say: the box on the flow's page, the form and the changes of its settings. */
 export const FENCES = {
@@ -223,16 +223,13 @@ export function edited(opened: unknown, now: unknown): boolean {
 }
 
 // The flow's page says a save was made once, when it is opened by the save: carried here, as a skill's save is.
-let announced: string | null = null
+const announcement = oneShot<string>()
 
 export function announceFencesSaved(slug: string): void {
-  announced = slug
+  announcement.announce(slug)
 }
 
 /** "The fences are saved." when they were, for this flow; asking ends it. */
 export function takeFencesSaved(slug: string): string | null {
-  const found = announced
-  announced = null
-
-  return found === slug ? FENCES.saved : null
+  return announcement.take((found) => found === slug) === null ? null : FENCES.saved
 }

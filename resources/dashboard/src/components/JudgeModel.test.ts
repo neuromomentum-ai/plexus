@@ -1,16 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Field, Registry } from '../types'
 import { alsoStored } from './fields/values'
 import JudgeModel from './JudgeModel.vue'
+import { choose, mountsApps } from '../testing'
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 const FIELDS: Field[] = [
   { key: 'model', label: 'Model', kind: 'choice', help: 'One of the models of Settings.', options: 'models' },
@@ -35,21 +30,12 @@ const registry = (can = true): Registry =>
   }) as unknown as Registry
 
 async function drawn(model: Record<string, unknown>, faults: Record<string, string[]> = {}, can = true): Promise<{ root: HTMLElement; held: { model: Record<string, unknown> } }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive({ model })
 
-  app = createApp({ render: () => h(JudgeModel, { model: held.model, fields: FIELDS, registry: registry(can), id: 'j', faults, onUpdate: (next: Record<string, unknown>) => (held.model = next) }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(JudgeModel, { model: held.model, fields: FIELDS, registry: registry(can), id: 'j', faults, onUpdate: (next: Record<string, unknown>) => (held.model = next) }) })
   await nextTick()
 
   return { root, held }
-}
-
-const choose = async (select: HTMLSelectElement, value: string): Promise<void> => {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
 }
 
 describe('JudgeModel', () => {

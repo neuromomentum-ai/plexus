@@ -5,7 +5,7 @@
 import type { GraphEdge, GraphNode } from '../types'
 import { sameConfig, type Graph } from './edit'
 import { rereadNode, type FormOf } from './readers'
-import { edgeKey, type Positions } from './shape'
+import { edgeKeys, nodeIds, type Positions } from './shape'
 
 type Config = Record<string, unknown>
 
@@ -25,7 +25,7 @@ const has = (graph: Graph, id: string): boolean => graph.nodes.some((node) => no
 export function nextId(graph: Graph, type: string): string {
   const word = (type.split('.').pop() ?? '').replace(/[^A-Za-z0-9_-]/g, '-')
   const base = /[A-Za-z0-9_]/.test(word) ? word : 'node'
-  const taken = new Set(graph.nodes.map((node) => node.id))
+  const taken = nodeIds(graph.nodes)
 
   if (!taken.has(base)) {
     return base
@@ -186,7 +186,7 @@ export function withPortsMoved(graph: Graph, id: string, moves: readonly { from:
  * connections (a set of from, port and to), in any order. A node's other fields are the server's reading, not the graph.
  */
 export function sameGraph(a: Graph, b: Graph): boolean {
-  if (a.nodes.length !== b.nodes.length || new Set(a.nodes.map((node) => node.id)).size !== new Set(b.nodes.map((node) => node.id)).size) {
+  if (a.nodes.length !== b.nodes.length || nodeIds(a.nodes).size !== nodeIds(b.nodes).size) {
     return false
   }
 
@@ -201,8 +201,8 @@ export function sameGraph(a: Graph, b: Graph): boolean {
     return false
   }
 
-  const left = new Set(a.edges.map(edgeKey))
-  const right = new Set(b.edges.map(edgeKey))
+  const left = edgeKeys(a.edges)
+  const right = edgeKeys(b.edges)
 
   return left.size === right.size && [...left].every((key) => right.has(key))
 }

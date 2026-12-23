@@ -1,23 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick } from 'vue'
 import WideEditor from './WideEditor.vue'
 import { counted } from './wide'
+import { mountsApps } from '../../testing'
 
-// jsdom may lack the dialog's methods.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  this.removeAttribute('open')
-}
-
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 type Props = {
   heading: string
@@ -30,11 +17,8 @@ type Props = {
 
 /** Mounts the editor, opens its dialog, and gives the root once the dialog's contents are drawn. */
 async function opened(props: Props): Promise<HTMLElement> {
-  const root = document.createElement('div')
-  document.body.append(root)
   let editor: InstanceType<typeof WideEditor> | null = null
-  app = createApp({ render: () => h(WideEditor, { ...props, ref: (instance) => (editor = instance as InstanceType<typeof WideEditor> | null) }) })
-  app.mount(root)
+  const { root } = mount({ render: () => h(WideEditor, { ...props, ref: (instance) => (editor = instance as InstanceType<typeof WideEditor> | null) }) })
   await editor!.open()
   await nextTick()
 
@@ -65,10 +49,8 @@ describe('WideEditor', () => {
 describe('WideEditor with a slot', () => {
   // Fails without: the default slot standing in the place of the dialog's own textarea in WideEditor.vue.
   it('draws what it is given in the place of its own text, named by its heading and described by its help', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
     let editor: InstanceType<typeof WideEditor> | null = null
-    app = createApp({
+    const { root } = mount({
       render: () =>
         h(
           WideEditor,
@@ -76,7 +58,6 @@ describe('WideEditor with a slot', () => {
           { default: (given: { labelledBy: string; describedBy: string }) => h('div', { id: 'given', 'aria-labelledby': given.labelledBy, 'aria-describedby': given.describedBy }, 'An editor of its own') },
         ),
     })
-    app.mount(root)
     await editor!.open()
     await nextTick()
 

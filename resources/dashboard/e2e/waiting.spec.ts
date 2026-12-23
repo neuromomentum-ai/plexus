@@ -1,5 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type APIResponse, type Page, type Route } from '@playwright/test'
+import { token } from './api'
+import { NAME, VIEWER } from './demo'
+import { saveCase } from './page'
 
 // Runs that wait, played for real on a demo of its own (`demo-waiting`, playwright.config.ts): the flows `reviewed` (waits for a
 // person) and `paused` (waits a time) of workbench/database/seeders/DemoSeeder.php, started by Run now and played by the demo's
@@ -9,19 +12,14 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page, type
 // the first case set of `first-draft`, which no other test reads: a stored set keeps one case at least, so it stays, and
 // this file plays once on a demo.
 
-const NAMED = { 'X-Plexus-Demo-Name': 'ada@example.com' }
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
-test.use({ extraHTTPHeaders: NAMED })
+test.use({ extraHTTPHeaders: NAME })
 
 /**
  * A write to the demo's API, as the dashboard sends it: with the token the demo set in its cookie, which a read gives.
  */
 async function write(api: APIRequestContext, address: string, data: object, headers: Record<string, string> = {}): Promise<APIResponse> {
   await api.get('/plexus/api/flows')
-  const cookie = (await api.storageState()).cookies.find((one) => one.name === 'XSRF-TOKEN')
-
-  return api.post(address, { data, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(cookie?.value ?? ''), ...headers } })
+  return api.post(address, { data, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...headers } })
 }
 
 /** The runs this test started, stopped when it ends. */
@@ -31,7 +29,7 @@ const started: number[] = []
  * Reads a run until it waits or has ended (a run still queued or playing would else wait after the stop), and throws
  * when it does neither within 20 seconds.
  */
-async function settled(api: APIRequestContext, id: number): Promise<string> {
+async function settledStatus(api: APIRequestContext, id: number): Promise<string> {
   let status = ''
 
   for (let tries = 0; tries < 40; tries += 1) {
@@ -56,7 +54,7 @@ test.afterEach(async ({ page, request }) => {
 
   for (const id of started.splice(0)) {
     try {
-      if ((await settled(request, id)) === 'waiting') {
+      if ((await settledStatus(request, id)) === 'waiting') {
         const stopped = await write(request, `/plexus/api/runs/${id}/stop`, {})
         expect([200, 409], await stopped.text()).toContain(stopped.status())
       }
@@ -230,12 +228,10 @@ interface CasesSaid {
 }
 
 const partOf = (page: Page) => page.getByRole('region', { name: 'What the person answers', exact: true })
-const rowOf = (page: Page, name: string) => partOf(page).getByRole('group', { name, exact: true })
-const answerOf = (page: Page, name: string) => rowOf(page, name).getByRole('combobox', { name: 'Answer', exact: true })
-const noteOf = (page: Page, name: string) => rowOf(page, name).getByRole('textbox', { name: 'Note', exact: true })
-const addOf = (page: Page) => partOf(page).getByRole('button', { name: 'Add an answer', exact: true })
-const saveCase = (page: Page) => page.getByRole('button', { name: 'Save the case', exact: true })
-
+const partGroupOf = (page: Page, name: string) => partOf(page).getByRole('group', { name, exact: true })
+const answerOf = (page: Page, name: string) => partGroupOf(page, name).getByRole('combobox', { name: 'Answer', exact: true })
+const answerNoteOf = (page: Page, name: string) => partGroupOf(page, name).getByRole('textbox', { name: 'Note', exact: true })
+const addAnswerOf = (page: Page) => partOf(page).getByRole('button', { name: 'Add an answer', exact: true })
 /** The cases of `reviewed` as the demo gives them now. */
 const storedCases = async (api: APIRequestContext): Promise<CasesSaid> => (await (await api.get('/plexus/api/flows/reviewed/cases')).json()) as CasesSaid
 
@@ -281,12 +277,12 @@ test('a case says what the person answers at each approval, and a save keeps it'
   await expect(partOf(page).getByRole('heading', { name: 'review', level: 3 })).toBeVisible()
   await expect(partOf(page).getByText('Approval', { exact: true })).toBeVisible()
   await expect(answerOf(page, '1. No')).toHaveValue('no')
-  await expect(noteOf(page, '1. No')).toHaveValue('Shorter.')
+  await expect(answerNoteOf(page, '1. No')).toHaveValue('Shorter.')
   await expect(answerOf(page, '2. Yes')).toHaveValue('yes')
-  await expect(noteOf(page, '2. Yes')).toHaveValue('')
+  await expect(answerNoteOf(page, '2. Yes')).toHaveValue('')
   await expect(partOf(page).getByRole('button')).toHaveCount(3)
   await expect(partOf(page).getByRole('button', { name: 'Remove answer 2 for review', exact: true })).toBeVisible()
-  await expect(addOf(page)).toBeVisible()
+  await expect(addAnswerOf(page)).toBeVisible()
 
   await saveCase(page).click()
   await expect(page.getByText(`The case ${CASE} is saved.`, { exact: true })).toBeVisible()
@@ -295,20 +291,20 @@ test('a case says what the person answers at each approval, and a save keeps it'
   expect(after.stamp).toBe(before.stamp)
 
   await page.goto(`${CASES}/${CASE}`)
-  await noteOf(page, '1. No').fill('')
+  await answerNoteOf(page, '1. No').fill('')
   await saveCase(page).click()
   const refused = page.getByRole('alert').filter({ has: page.getByRole('heading', { name: 'The case was not saved' }) })
   await expect(refused.getByRole('listitem')).toHaveText('Answer 1 for review: answer 1 for review is a no, which needs a note.')
-  await expect(noteOf(page, '1. No')).toHaveAccessibleDescription('Answer 1 for review is a no, which needs a note.')
-  await expect(rowOf(page, '1. No').getByText('Answer 1 for review is a no, which needs a note.', { exact: true })).toBeVisible()
+  await expect(answerNoteOf(page, '1. No')).toHaveAccessibleDescription('Answer 1 for review is a no, which needs a note.')
+  await expect(partGroupOf(page, '1. No').getByText('Answer 1 for review is a no, which needs a note.', { exact: true })).toBeVisible()
 
   const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([])
 
   await refused.getByRole('link', { name: 'Answer 1 for review', exact: true }).click()
-  await expect(noteOf(page, '1. No')).toBeFocused()
+  await expect(answerNoteOf(page, '1. No')).toBeFocused()
   await answerOf(page, '1. No').selectOption('none')
-  await expect(rowOf(page, '1. No answer')).toBeVisible()
+  await expect(partGroupOf(page, '1. No answer')).toBeVisible()
   await expect(refused.getByRole('listitem')).toHaveCount(0)
 })
 
@@ -325,7 +321,7 @@ async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (ro
   const { flow: read } = (await (await page.request.get('/plexus/api/flows/reviewed')).json()) as { flow: { active_version: { id: number } } }
   const version = await (await page.request.get(`/plexus/api/versions/${read.active_version.id}`)).text()
   await page.goto(`${CASES}/${CASE}`)
-  await noteOf(page, '1. No').fill('Typed here.')
+  await answerNoteOf(page, '1. No').fill('Typed here.')
 
   await page.route(`**/plexus/api/versions/${NEXT}`, (route) => route.fulfill({ json: JSON.parse(version.replaceAll('"review"', '"sign-off"').replace(`"id":${read.active_version.id}`, `"id":${NEXT}`)) }))
   await page.route(FLOW_READ, async (route) => {
@@ -353,7 +349,7 @@ test('read again after another change, a case asks the answers of the version ac
   const asked = page.waitForRequest(FLOW_READ)
   await staleOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
   await asked
-  await expect(noteOf(page, '1. No')).toHaveValue('Typed here.')
+  await expect(answerNoteOf(page, '1. No')).toHaveValue('Typed here.')
   await expect(staleOf(page)).toBeVisible()
 
   answer()
@@ -372,7 +368,7 @@ for (const [gone, address] of [['the flow', FLOW_READ], ['the cases', CASES_READ
 
     await expect(staleOf(page).getByText('The cases could not be read again: try once more, or reload the page.', { exact: true })).toBeVisible()
     await expect(partOf(page).getByRole('heading', { level: 3 })).toHaveText(['review'])
-    await expect(noteOf(page, '1. No')).toHaveValue('Typed here.')
+    await expect(answerNoteOf(page, '1. No')).toHaveValue('Typed here.')
 
     await page.unroute(address)
     await staleOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
@@ -386,14 +382,14 @@ test('a new case says what the person answers', async ({ page }) => {
   await page.goto(`${CASES}/new`)
   await expect(partOf(page).getByRole('group')).toHaveCount(1)
 
-  await addOf(page).click()
+  await addAnswerOf(page).click()
   await expect(answerOf(page, '1. Yes')).toBeFocused()
   await answerOf(page, '1. Yes').selectOption('no')
-  await noteOf(page, '1. No').fill('Shorter.')
-  await addOf(page).click()
-  await addOf(page).click()
+  await answerNoteOf(page, '1. No').fill('Shorter.')
+  await addAnswerOf(page).click()
+  await addAnswerOf(page).click()
   await page.getByRole('button', { name: 'Remove answer 3 for review', exact: true }).click()
-  await expect(addOf(page)).toBeFocused()
+  await expect(addAnswerOf(page)).toBeFocused()
 
   await saveCase(page).click()
   await expect(page).toHaveURL(new RegExp(`${CASES}$`))
@@ -408,7 +404,7 @@ test("a flow's first case says what the person answers", async ({ page }) => {
   })
   await page.goto('/plexus/flows/reviewed/case-set')
 
-  await addOf(page).click()
+  await addAnswerOf(page).click()
   await answerOf(page, '1. Yes').selectOption('none')
   await page.getByRole('button', { name: 'Save runs, groups and judge', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${CASES}$`))
@@ -450,7 +446,7 @@ test('a flow with no active version asks what the person answers', async ({ page
   await group.getByRole('textbox', { name: 'Share that must pass', exact: true }).fill('0.9')
   await page.getByRole('textbox', { name: 'Its id', exact: true }).fill('published')
   await page.getByRole('textbox', { name: 'Turn 1', exact: true }).fill('Publish the news.')
-  await addOf(page).click()
+  await addAnswerOf(page).click()
   await expect(answerOf(page, '1. Yes')).toHaveValue('yes')
   await page.getByRole('button', { name: 'Add a check', exact: true }).click()
   const check = page.getByRole('group', { name: 'Check 1', exact: true })

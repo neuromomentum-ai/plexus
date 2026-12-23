@@ -1,27 +1,20 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
+import { tokenOfPage } from './api'
+import { added, alsoOf, choose, fieldOf, leadsTo, problemsOf, saveOf, typesUnread } from './canvas'
+import { VIEWER } from './demo'
+import { panelOf, type Row, scan, sideways, WIDTHS } from './page'
+import { PATH } from './editable'
 
 // A node's panel walked as a person walks it, on the seeded flows `editable`, `reviewed` and `paused`, and the models
 // of Settings (PLEXUS_DEMO_FORMS gives demo-agent a highest temperature). It saves and adds models: project `forms`.
 // Each state a journey reaches is drawn at five widths: the page never scrolls sideways, and axe finds nothing.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const WIDTHS = [375, 768, 1280, 1920, 2560]
-
 test.use({ viewport: { width: 1920, height: 1080 } })
 
-type Config = Record<string, unknown>
 interface GraphOf {
-  nodes: { id: string; type: string; config: Config }[]
+  nodes: { id: string; type: string; config: Row }[]
   edges: { from: string; port: string; to: string }[]
 }
 
-const panelOf = (page: Page) => page.getByRole('complementary')
-const typesOf = (page: Page) => page.getByRole('region', { name: 'Node types' })
-const fieldOf = (page: Page, label: string) => panelOf(page).getByLabel(label, { exact: true })
-const leadsTo = (page: Page, port: string) => panelOf(page).getByLabel(`${port} leads to`, { exact: true })
-const alsoOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Also stored in this node', exact: true })
-const problemsOf = (page: Page) => page.getByRole('list', { name: 'Problems of the graph' })
-const saveOf = (page: Page) => page.getByRole('button', { name: /^Save as version \d+$/ })
 const labelsOf = (page: Page) => panelOf(page).getByLabel('Label', { exact: true })
 
 /** The box of a class's label that holds `name`. */
@@ -32,22 +25,11 @@ async function labelHolding(page: Page, name: string) {
   return labelsOf(page).nth(at)
 }
 
-async function overflow(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-}
-
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map((violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`)
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
 /** The state shown, at each of the five widths: no sideways scroll of the page, and no finding of axe. Back at 1920 px after. */
 async function atEveryWidth(page: Page, state: string): Promise<void> {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 1080 })
-    await expect.poll(() => overflow(page), `${state} at ${width} px`).toBeLessThanOrEqual(0)
+    await expect.poll(() => sideways(page), `${state} at ${width} px`).toBeLessThanOrEqual(0)
     await scan(page)
   }
   await page.setViewportSize({ width: 1920, height: 1080 })
@@ -57,20 +39,7 @@ async function atEveryWidth(page: Page, state: string): Promise<void> {
 async function opened(page: Page, slug: string, number = 1): Promise<void> {
   await page.goto(`/plexus/flows/${slug}/versions/${number}`)
   await expect(page.locator('.vue-flow__node').first()).toBeVisible()
-  await expect(page.locator('section[aria-label="Node types"]:not(:has(button))')).toHaveCount(0)
-}
-
-/** Chooses a node by its card, the whole graph fitted in view first. */
-async function choose(page: Page, id: string): Promise<void> {
-  await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view', exact: true }).click()
-  await page.locator(`.vue-flow__node[data-id="${id}"]`).click()
-  await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
-}
-
-/** Adds a node of a type from the list of types; it is chosen. */
-async function added(page: Page, words: string, id: string): Promise<void> {
-  await typesOf(page).getByRole('button', { name: words, exact: true }).click()
-  await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
+  await expect(typesUnread(page)).toHaveCount(0)
 }
 
 /** Saves the edits as a new version and gives its number. */
@@ -87,20 +56,20 @@ async function saved(page: Page): Promise<number> {
 }
 
 /** The graph of a version as the API gives it. */
-async function graphOf(request: APIRequestContext, slug: string, number: number): Promise<GraphOf> {
+async function savedGraphOf(request: APIRequestContext, slug: string, number: number): Promise<GraphOf> {
   const list = (await (await request.get(`/plexus/api/flows/${slug}/versions`)).json()) as { versions: { id: number; number: number }[] }
   const found = list.versions.find((one) => one.number === number)!
 
   return ((await (await request.get(`/plexus/api/versions/${found.id}`)).json()) as { version: { graph: GraphOf } }).version.graph
 }
 
-const configOf = (graph: GraphOf, id: string): Config => graph.nodes.find((node) => node.id === id)!.config
+const configOf = (graph: GraphOf, id: string): Row => graph.nodes.find((node) => node.id === id)!.config
 
 /** The config of the node `guard` in the body of a check or a save; null where it holds none. */
-const guardIn = (body: unknown): Config | null => (body as { graph: GraphOf }).graph.nodes.find((node) => node.id === 'guard')?.config ?? null
+const guardIn = (body: unknown): Row | null => (body as { graph: GraphOf }).graph.nodes.find((node) => node.id === 'guard')?.config ?? null
 
 /** Every read of a version gives the node `id` this config beside its own: what the dashboard can no longer type. */
-async function storedWith(page: Page, id: string, more: Config): Promise<void> {
+async function storedWith(page: Page, id: string, more: Row): Promise<void> {
   await page.route(/\/plexus\/api\/versions\/\d+$/, async (route: Route) => {
     const response = await route.fetch()
     const body = (await response.json()) as { version: { graph: GraphOf } }
@@ -142,7 +111,7 @@ test.describe('classes on the canvas', () => {
     await expect(leadsTo(page, 'billing')).toHaveCount(0)
 
     const number = await saved(page)
-    const graph = await graphOf(page.request, 'editable', number)
+    const graph = await savedGraphOf(page.request, 'editable', number)
     expect(configOf(graph, 'classify').classes).toEqual({ topic: { labels: { refund: 'Asks for money back.', bills: 'Asks about a bill.' } } })
     expect(graph.edges.filter((edge) => edge.from === 'classify').map((edge) => edge.port).sort()).toEqual(['bills', 'refund'])
 
@@ -188,7 +157,7 @@ test.describe('classes on the canvas', () => {
     await expect(leadsTo(page, 'billing')).toHaveValue('answer')
 
     const number = await saved(page)
-    const graph = await graphOf(page.request, 'editable', number)
+    const graph = await savedGraphOf(page.request, 'editable', number)
     expect(configOf(graph, 'classify').classes).toEqual({ mood: { labels: { refund: 'Wants it undone.', billing: 'Wants it explained.' } } })
     expect(configOf(graph, 'classify')).not.toHaveProperty('route')
     expect(graph.edges.filter((edge) => edge.from === 'classify').map((edge) => `${edge.port} -> ${edge.to}`).sort()).toEqual(['billing -> answer', 'refund -> answer'])
@@ -208,7 +177,7 @@ test.describe("the model's block", () => {
     await atEveryWidth(page, "the model's block with a model chosen")
 
     const number = await saved(page)
-    expect(configOf(await graphOf(page.request, 'editable', number), 'answer')).toMatchObject({ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7 })
+    expect(configOf(await savedGraphOf(page.request, 'editable', number), 'answer')).toMatchObject({ model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7 })
   })
 
   // Fails without: the field off beside a thinking that is on (ModelSettings' `off`), and on again once the thinking is removed.
@@ -339,7 +308,7 @@ test.describe('a guard', () => {
     await expect(page.getByText("Mend the graph's problems to save.", { exact: true })).toBeVisible()
     await atEveryWidth(page, 'a guard with fields and an emptied required option after the check')
 
-    const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+    const token = await tokenOfPage(page)
     const save = await page.request.post('/plexus/api/flows/editable/versions', { data: { graph: sent.graph, from: sent.from, note: null }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token } })
     expect(save.status()).toBe(422)
     expect(await save.text()).toContain(refusal)
@@ -356,7 +325,7 @@ test.describe('waits', () => {
     await fieldOf(page, 'Limit, unit').selectOption('day')
     await atEveryWidth(page, "an approval's limit")
     const review = await saved(page)
-    expect(configOf(await graphOf(page.request, 'reviewed', review), 'review').limit).toBe('2 days')
+    expect(configOf(await savedGraphOf(page.request, 'reviewed', review), 'review').limit).toBe('2 days')
 
     await opened(page, 'paused')
     await choose(page, 'wait')
@@ -365,16 +334,16 @@ test.describe('waits', () => {
     await fieldOf(page, 'Wait for').fill('30')
     await fieldOf(page, 'Wait for, unit').selectOption('minute')
     const wait = await saved(page)
-    expect(configOf(await graphOf(page.request, 'paused', wait), 'wait').for).toBe('30 minutes')
+    expect(configOf(await savedGraphOf(page.request, 'paused', wait), 'wait').for).toBe('30 minutes')
   })
 })
 
 test.describe('Also stored in this node', () => {
-  const LONG = 'x'.repeat(5000)
+  const LONG_TEXT = 'x'.repeat(5000)
 
   // Fails without: AlsoStored listing a key no field draws, and its Remove taking it out with the focus kept in the list.
   test('a stored temperature with no model says why it is not sent; a key removed, the focus after each Remove; a long value does not widen the panel', async ({ page }) => {
-    await storedWith(page, 'answer', { temperature: 0.7, note: LONG, tag: 'kept' })
+    await storedWith(page, 'answer', { temperature: 0.7, note: LONG_TEXT, tag: 'kept' })
     await opened(page, 'editable')
     await choose(page, 'answer')
     const also = alsoOf(page)
@@ -400,7 +369,7 @@ test.describe("a stored version's panel", () => {
   // Fails without: the reason a temperature is not sent said under its row in the panel of one who may only read.
   test('the note under a temperature beside thinking, as one who may only read', async ({ page }) => {
     await storedWith(page, 'answer', { model: 'claude-haiku-4-5', temperature: 0.7, options: { thinking: { type: 'enabled', budget_tokens: 2000 } } })
-    await page.goto('/plexus/flows/editable/versions/1')
+    await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
     await expect(panelOf(page).getByText('With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.', { exact: true })).toBeVisible()
     await atEveryWidth(page, "a stored version's panel of an agent")
@@ -409,7 +378,7 @@ test.describe("a stored version's panel", () => {
   // Fails without: the reason said under a text value and beside a value that is long JSON.
   test('the note under a temperature stored as text with no model, beside a long value, as one who may only read', async ({ page }) => {
     await storedWith(page, 'answer', { temperature: '0.7', note: { lines: Array.from({ length: 40 }, (_, at) => `Line ${at + 1} of a long value.`) } })
-    await page.goto('/plexus/flows/editable/versions/1')
+    await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
     await expect(panelOf(page).getByText('No model is chosen, so it is not sent.', { exact: true })).toBeVisible()
     await atEveryWidth(page, "a stored version's panel with a long value")
@@ -417,23 +386,23 @@ test.describe("a stored version's panel", () => {
 })
 
 test.describe('Settings', () => {
-  const MODEL = 'e2e-forms-model'
+  const FORMS_MODEL = 'e2e-forms-model'
 
   // Fails without: the highest temperature sent by AddModel.vue, shown in the models' table, and the taking-away sentence of a provider the SDK decides for.
   test('a model added with a highest temperature shows it; its provider changed to anthropic says the number is taken away, saved, and the changes say so', async ({ page }) => {
     await page.goto('/plexus/settings')
     await page.getByRole('button', { name: 'Add a model', exact: true }).click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByRole('textbox', { name: 'Model id', exact: true }).fill(MODEL)
+    await dialog.getByRole('textbox', { name: 'Model id', exact: true }).fill(FORMS_MODEL)
     await dialog.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openai')
     await dialog.getByLabel('Highest temperature', { exact: true }).fill('1.5')
     await dialog.getByRole('button', { name: 'Add the model', exact: true }).click()
     await expect(dialog).toBeHidden()
-    const row = page.getByRole('region', { name: 'Models', exact: true }).getByRole('row').filter({ has: page.getByText(MODEL, { exact: true }) })
+    const row = page.getByRole('region', { name: 'Models', exact: true }).getByRole('row').filter({ has: page.getByText(FORMS_MODEL, { exact: true }) })
     await expect(row.getByRole('cell').nth(5)).toHaveText('1.5')
     await atEveryWidth(page, "Settings' models table")
 
-    await page.getByRole('button', { name: `Edit ${MODEL}`, exact: true }).click()
+    await page.getByRole('button', { name: `Edit ${FORMS_MODEL}`, exact: true }).click()
     await expect(dialog.getByLabel('Highest temperature', { exact: true })).toHaveValue('1.5')
     await dialog.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('anthropic')
     await expect(dialog.getByText('The highest temperature set here, 1.5, is taken away when this is saved.', { exact: true })).toBeVisible()
@@ -443,7 +412,7 @@ test.describe('Settings', () => {
     await expect(row.getByRole('cell').nth(5)).toHaveText('none')
 
     await page.getByRole('link', { name: 'Changes', exact: true }).click()
-    const edited = page.getByRole('row').filter({ hasText: MODEL }).filter({ hasText: 'no highest temperature set here' })
+    const edited = page.getByRole('row').filter({ hasText: FORMS_MODEL }).filter({ hasText: 'no highest temperature set here' })
     await expect(edited).toHaveCount(1)
     await expect(edited.getByRole('cell').nth(1)).toHaveText('provider openai, highest temperature 1.5')
     await expect(edited.getByRole('cell').nth(2)).toHaveText('provider anthropic, no highest temperature set here')

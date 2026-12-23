@@ -1,26 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { isReactive, ref } from 'vue'
-import type { Field, GraphEdge, GraphNode } from '../types'
 import type { Graph } from './edit'
 import { copiesOf, duplicated, duplicatedGroup, freeId } from './duplicate'
+import { edge, judgeForm, modelNode, noForm, routeToForm } from './testing'
 
-function node(id: string, extra: Partial<GraphNode> = {}): GraphNode {
-  return { id, type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config: { model: 'm' }, ...extra }
-}
-
-const edge = (from: string, port: string, to: string): GraphEdge => ({ from, port, to })
-
-const noForm = (): Field[] => []
-
-// A guard node that uses `route_to` holds a node by the guard's fields: at the top, in a group and in each row.
-const routeToForm = (type: string, config?: Record<string, unknown>): Field[] =>
-  type === 'guard' && config?.use === 'route_to'
-    ? [
-        { key: 'to', label: 'To', kind: 'node' },
-        { key: 'settings', label: 'Settings', kind: 'group', fields: [{ key: 'reviewer', label: 'Reviewer', kind: 'node' }] },
-        { key: 'rules', label: 'Rules', kind: 'rows', fields: [{ key: 'to', label: 'To', kind: 'node' }] },
-      ]
-    : []
 
 describe('freeId', () => {
   it.each([
@@ -41,10 +24,10 @@ describe('freeId', () => {
 describe('duplicated', () => {
   const graph = (): Graph => ({
     nodes: [
-      node('start', { trigger: true }),
-      node('decide', { ports: ['loop', 'out'], config: { a: 1 }, reads: ['input.text'], problems: ['wrong'] }),
-      node('route'),
-      node('mystery', { known: false, trigger: null, calls_model: null, ports: ['x', 'y'] }),
+      modelNode('start', { trigger: true }),
+      modelNode('decide', { ports: ['loop', 'out'], config: { a: 1 }, reads: ['input.text'], problems: ['wrong'] }),
+      modelNode('route'),
+      modelNode('mystery', { known: false, trigger: null, calls_model: null, ports: ['x', 'y'] }),
     ],
     edges: [edge('start', 'out', 'decide'), edge('decide', 'loop', 'decide'), edge('decide', 'out', 'route'), edge('route', 'out', 'decide')],
   })
@@ -61,7 +44,7 @@ describe('duplicated', () => {
   it('shares no nested setting with the original', () => {
     // Fails without: the deep copy (clone()) of the config in duplicated().
     const nested = { nodes: [], edges: [], rules: [{ when: 'yes', to: ['a'] }] }
-    const made = duplicated({ nodes: [node('plan', { config: nested })], edges: [] }, 'plan', noForm)
+    const made = duplicated({ nodes: [modelNode('plan', { config: nested })], edges: [] }, 'plan', noForm)
 
     expect(made!.node.config).toEqual(nested)
     expect(made!.node.config.rules).not.toBe(nested.rules)
@@ -70,7 +53,7 @@ describe('duplicated', () => {
 
   it('copies the settings of a graph held as the page holds it, in a deep ref', () => {
     // Fails without: clone()'s JSON round trip; structuredClone in its place throws on the reactive proxies.
-    const held = ref<Graph>({ nodes: [node('plan', { config: { rules: [{ when: 'yes' }] } })], edges: [] })
+    const held = ref<Graph>({ nodes: [modelNode('plan', { config: { rules: [{ when: 'yes' }] } })], edges: [] })
     // A list a field spread from the reactive config: a raw array holding a reactive proxy.
     held.value.nodes[0]!.config = { ...held.value.nodes[0]!.config, rules: [...(held.value.nodes[0]!.config.rules as object[])] }
     const made = duplicated(held.value, 'plan', noForm)
@@ -97,7 +80,7 @@ describe('duplicated', () => {
 describe('copiesOf', () => {
   it('counts on with no clash among the copies and no clash with what is taken: lang and lang-2 into {lang}', () => {
     // Fails without: the copies being added to `taken` as the copying goes, in copiesOf().
-    const made = copiesOf(new Set(['lang']), [node('lang'), node('lang-2')], [edge('lang', 'out', 'lang-2')], noForm)
+    const made = copiesOf(new Set(['lang']), [modelNode('lang'), modelNode('lang-2')], [edge('lang', 'out', 'lang-2')], noForm)
 
     expect(made.pairs).toEqual([['lang', 'lang-2'], ['lang-2', 'lang-3']])
     expect(made.nodes.map((one) => one.id)).toEqual(['lang-2', 'lang-3'])
@@ -106,14 +89,14 @@ describe('copiesOf', () => {
 
   it('keeps an id that is free', () => {
     // Fails without: freeId() answering the id itself when it is free.
-    const made = copiesOf(new Set(['other']), [node('lang'), node('plan')], [], noForm)
+    const made = copiesOf(new Set(['other']), [modelNode('lang'), modelNode('plan')], [], noForm)
 
     expect(made.pairs).toEqual([['lang', 'lang'], ['plan', 'plan']])
   })
 
   it('leaves a trigger out with its connections, and says so', () => {
     // Fails without: the trigger branch of copiesOf().
-    const made = copiesOf(new Set(), [node('start', { trigger: true }), node('check')], [edge('start', 'out', 'check')], noForm)
+    const made = copiesOf(new Set(), [modelNode('start', { trigger: true }), modelNode('check')], [edge('start', 'out', 'check')], noForm)
 
     expect(made.nodes.map((one) => one.id)).toEqual(['check'])
     expect(made.triggers).toEqual(['start'])
@@ -122,7 +105,7 @@ describe('copiesOf', () => {
 
   it('copies the settings, not the object of the original', () => {
     // Fails without: clone() of the config in copiesOf().
-    const original = node('plan', { config: { rules: [1] } })
+    const original = modelNode('plan', { config: { rules: [1] } })
     const made = copiesOf(new Set(), [original], [], noForm)
 
     expect(made.nodes[0]!.config).toEqual({ rules: [1] })
@@ -131,7 +114,7 @@ describe('copiesOf', () => {
 
   it('copies a node named __proto__ and its connection like any other', () => {
     // Fails without: the Map (not a plain object) holding the new ids.
-    const made = copiesOf(new Set(['__proto__']), [node('__proto__'), node('b')], [edge('__proto__', 'out', 'b')], noForm)
+    const made = copiesOf(new Set(['__proto__']), [modelNode('__proto__'), modelNode('b')], [edge('__proto__', 'out', 'b')], noForm)
 
     expect(made.pairs).toEqual([['__proto__', '__proto__-2'], ['b', 'b']])
     expect(made.edges).toEqual([edge('__proto__-2', 'out', 'b')])
@@ -140,7 +123,7 @@ describe('copiesOf', () => {
 
 describe('duplicatedGroup', () => {
   const graph = (): Graph => ({
-    nodes: [node('start', { trigger: true }), node('check'), node('decide', { ports: ['loop', 'out'] }), node('route'), node('outside')],
+    nodes: [modelNode('start', { trigger: true }), modelNode('check'), modelNode('decide', { ports: ['loop', 'out'] }), modelNode('route'), modelNode('outside')],
     edges: [
       edge('start', 'out', 'check'),
       edge('check', 'out', 'decide'),
@@ -181,7 +164,7 @@ describe('duplicatedGroup', () => {
 
   it('counts on with no clash among the copies: lang and lang-2 give lang-3 and lang-4', () => {
     // Fails without: the copies being added to the ids taken as the copying goes.
-    const made = duplicatedGroup({ nodes: [node('lang'), node('lang-2')], edges: [edge('lang', 'out', 'lang-2')] }, ['lang', 'lang-2'], noForm)
+    const made = duplicatedGroup({ nodes: [modelNode('lang'), modelNode('lang-2')], edges: [edge('lang', 'out', 'lang-2')] }, ['lang', 'lang-2'], noForm)
 
     expect(made.pairs).toEqual([['lang', 'lang-3'], ['lang-2', 'lang-4']])
     expect(made.edges).toEqual([edge('lang-3', 'out', 'lang-4')])
@@ -195,25 +178,24 @@ describe('duplicatedGroup', () => {
 
   it('gives a copy that reads another copy the new id of that one, and leaves a reading of a node outside the group', () => {
     // Fails without: each copy's config given through reread() with the copied ids in copiesOf().
-    const reader = node('reply', { config: { text: '{{ nodes.sort.text }} and {{ nodes.outside.text }}' }, reads: ['nodes.sort.text', 'nodes.outside.text'] })
-    const made = duplicatedGroup({ nodes: [node('sort'), reader, node('outside')], edges: [] }, ['sort', 'reply'], noForm)
+    const reader = modelNode('reply', { config: { text: '{{ nodes.sort.text }} and {{ nodes.outside.text }}' }, reads: ['nodes.sort.text', 'nodes.outside.text'] })
+    const made = duplicatedGroup({ nodes: [modelNode('sort'), reader, modelNode('outside')], edges: [] }, ['sort', 'reply'], noForm)
 
     expect(made.nodes[1]).toMatchObject({ id: 'reply-2', config: { text: '{{ nodes.sort-2.text }} and {{ nodes.outside.text }}' }, reads: ['nodes.sort-2.text', 'nodes.outside.text'] })
-    expect(duplicatedGroup({ nodes: [node('sort'), reader], edges: [] }, ['reply'], noForm).nodes[0]!.config).toEqual(reader.config)
+    expect(duplicatedGroup({ nodes: [modelNode('sort'), reader], edges: [] }, ['reply'], noForm).nodes[0]!.config).toEqual(reader.config)
   })
 
   it("gives a copied judge's feedback_for the copy of the agent copied with it, by the judge's form", () => {
     // Fails without: the form handed to rereadNode() in copiesOf().
-    const judgeForm = (type: string): Field[] => (type === 'judge' ? [{ key: 'feedback_for', label: 'Feedback for', kind: 'node' }] : [])
-    const made = duplicatedGroup({ nodes: [node('sort'), node('check', { type: 'judge', config: { feedback_for: 'sort' } })], edges: [] }, ['sort', 'check'], judgeForm)
+    const made = duplicatedGroup({ nodes: [modelNode('sort'), modelNode('check', { type: 'judge', config: { feedback_for: 'sort' } })], edges: [] }, ['sort', 'check'], judgeForm)
 
     expect(made.nodes[1]).toMatchObject({ id: 'check-2', config: { feedback_for: 'sort-2' } })
   })
 
   it("gives a copied guard node's settings of the kind node the copy of the node copied with it, by the guard's fields", () => {
     // Fails without: the node's config handed to formOf() by rereadNode() in copiesOf().
-    const route = node('route', { type: 'guard', config: { use: 'route_to', to: 'writer', settings: { reviewer: 'writer' }, rules: [{ to: 'writer' }] } })
-    const made = duplicatedGroup({ nodes: [node('writer'), route], edges: [] }, ['writer', 'route'], routeToForm)
+    const route = modelNode('route', { type: 'guard', config: { use: 'route_to', to: 'writer', settings: { reviewer: 'writer' }, rules: [{ to: 'writer' }] } })
+    const made = duplicatedGroup({ nodes: [modelNode('writer'), route], edges: [] }, ['writer', 'route'], routeToForm)
 
     expect(made.nodes[1]).toMatchObject({ id: 'route-2', config: { use: 'route_to', to: 'writer-2', settings: { reviewer: 'writer-2' }, rules: [{ to: 'writer-2' }] } })
   })
@@ -226,7 +208,7 @@ describe('duplicatedGroup', () => {
   it('shares no setting with the originals and drops what a check found', () => {
     // Fails without: clone() and the `problems` drop in the group's copy.
     const nested = { rules: [{ to: ['a'] }] }
-    const made = duplicatedGroup({ nodes: [node('plan', { config: nested, problems: ['wrong'] })], edges: [] }, ['plan'], noForm)
+    const made = duplicatedGroup({ nodes: [modelNode('plan', { config: nested, problems: ['wrong'] })], edges: [] }, ['plan'], noForm)
 
     expect(made.nodes[0]!.config.rules).not.toBe(nested.rules)
     expect('problems' in made.nodes[0]!).toBe(false)

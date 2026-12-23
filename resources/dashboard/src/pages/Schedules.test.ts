@@ -1,27 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, type App } from 'vue'
+import { h, nextTick } from 'vue'
 import { ApiError } from '../api'
 import Schedules from './Schedules.vue'
 import type { ScheduleEntry, SchedulesFlow, SchedulesRead } from '../types'
+import { MISFIT_WARNING, TIMES_QUEUE, mountsApps, LinkStub, NoLinkStub } from '../testing'
+import { buttonNamed, pressing, storedOf, submitting } from './testing'
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post, put }))
 vi.mock('../leaving', () => ({ useLeaving: () => undefined }))
-
-// jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a
-// dialog that is open.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.setAttribute('open', '')
-}
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  if (this.hasAttribute('open')) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-}
-
-const QUEUE = 'The times cannot run on this host: its queue would play a run inside the scheduler.'
 
 const entry = (name: string, change: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   name, cron: '0 7 * * *', words: 'Every day at 07:00', timezone: 'UTC', on: true, last: null, next: '2026-12-13T07:00:00+00:00', fault: null, input: {}, missed: null, ...change,
@@ -34,7 +22,6 @@ const read = (change: Partial<SchedulesRead> = {}): SchedulesRead => ({
   queue: null, can: { trigger: true }, flows: [flow('daily-news', 'Daily news', [entry('morning')])], ...change,
 })
 
-let app: App | null = null
 let root: HTMLElement
 
 beforeEach(() => {
@@ -46,20 +33,15 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
   vi.useRealTimers()
 })
+
+const { mount, unmount } = mountsApps()
 
 async function opened(answer: SchedulesRead): Promise<void> {
   get.mockResolvedValue(answer)
   // The page's heading is looked for in the page's main.
-  root = document.createElement('main')
-  document.body.replaceChildren(root)
-  app = createApp({ render: () => h(Schedules) })
-  app.component('RouterLink', defineComponent({ props: { to: { type: String, required: true } }, setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()) }))
-  app.mount(root)
+  ;({ root } = mount({ render: () => h(Schedules) }, { tag: 'main', attach: 'replace', before: (app) => app.component('RouterLink', LinkStub) }))
   await vi.advanceTimersByTimeAsync(0)
   await nextTick()
 }
@@ -126,9 +108,9 @@ describe('Schedules', () => {
   })
 
   it("says the queue's sentence, and beside it only that there is no next time", async () => {
-    await opened(read({ queue: QUEUE, flows: [flow('daily-news', 'Daily news', [entry('morning', { next: null })])] }))
+    await opened(read({ queue: TIMES_QUEUE, flows: [flow('daily-news', 'Daily news', [entry('morning', { next: null })])] }))
 
-    expect(said()).toContain(QUEUE)
+    expect(said()).toContain(TIMES_QUEUE)
     expect(root.querySelector('tbody td:nth-child(4)')?.textContent?.trim()).toBe('None')
   })
 
@@ -138,9 +120,9 @@ describe('Schedules', () => {
     ['says that it never ran', { known: true, ran_at: null }],
     ['says that it is late', { known: true, ran_at: '2026-12-12T17:00:00+00:00' }],
   ])('says in the row that the times cannot run when the sign %s', async (_, scheduler) => {
-    await opened(read({ scheduler: { ...scheduler, now: '2026-12-12T18:00:40+00:00' }, queue: QUEUE, flows: [flow('daily-news', 'Daily news', [entry('morning', { next: null })])] }))
+    await opened(read({ scheduler: { ...scheduler, now: '2026-12-12T18:00:40+00:00' }, queue: TIMES_QUEUE, flows: [flow('daily-news', 'Daily news', [entry('morning', { next: null })])] }))
 
-    expect(said()).not.toContain(QUEUE)
+    expect(said()).not.toContain(TIMES_QUEUE)
     expect(root.querySelector('tbody td:nth-child(4)')?.textContent?.trim()).toBe('None while the times cannot run')
   })
 
@@ -153,7 +135,7 @@ describe('Schedules', () => {
     expect(under()).toEqual([`${order} A change made here works at once, with no new version.`])
 
     for (const [answer, lines] of [[read({ can: { trigger: false } }), [order]], [read({ flows: [flow('stock-check', 'Stock check', [])] }), []]] as const) {
-      app?.unmount()
+      unmount()
       await opened(answer)
       expect(under()).toEqual(lines)
     }
@@ -182,7 +164,7 @@ describe('Schedules', () => {
     expect(said()).toContain('No flow can be given a time yet.')
     expect(said()).toContain(`A time belongs to a flow whose active version starts at a schedule trigger, and no flow has one. Give a flow such a version on its canvas and activate it; ${promise}`)
 
-    app?.unmount()
+    unmount()
     await opened(read({ flows: [], can: { trigger: false } }))
     expect(said()).toContain('Give a flow such a version on its canvas and activate it.')
     expect(said()).not.toContain(promise)
@@ -198,25 +180,14 @@ describe('Schedules', () => {
 
   it('says the usual failure when the first read fails', async () => {
     get.mockRejectedValue(new ApiError(500))
-    root = document.createElement('div')
-    app = createApp({ render: () => h(Schedules) })
-    app.component('RouterLink', { render: () => null })
-    app.mount(root)
+    ;({ root } = mount({ render: () => h(Schedules) }, { attach: false, before: (app) => app.component('RouterLink', NoLinkStub) }))
     await vi.advanceTimersByTimeAsync(0)
 
     expect([...root.querySelectorAll('[role="status"]')].at(-1)?.textContent?.trim()).toBe('The dashboard could not read this. Reload the page.')
   })
 })
 /** The buttons and fields of the page as a reader finds them: by their names, in what is drawn now. */
-const buttonOf = (name: string): HTMLButtonElement => {
-  const found = [...root.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent ?? '').trim() === name)
-
-  if (found === undefined) {
-    throw new Error(`no button ${name}`)
-  }
-
-  return found
-}
+const buttonOf = (name: string): HTMLButtonElement => buttonNamed(root, name)
 const dialog = () => root.querySelector('dialog[open]')
 const fieldOf = <T extends HTMLElement>(label: string): T => {
   const of = [...root.querySelectorAll('dialog[open] label')].find((one) => (one.textContent ?? '').trim() === label)
@@ -228,13 +199,7 @@ const settled = () => vi.advanceTimersByTimeAsync(0)
 /** The page's reads since it was opened, the first apart. */
 const rereads = () => get.mock.calls.length - 1
 
-/** Presses a button as a person does, with the focus on it. */
-async function press(name: string): Promise<void> {
-  const button = buttonOf(name)
-  button.focus()
-  button.click()
-  await settled()
-}
+const press = pressing(buttonOf, settled)
 
 async function fill(label: string, text: string): Promise<void> {
   const field = fieldOf<HTMLInputElement>(label)
@@ -243,16 +208,9 @@ async function fill(label: string, text: string): Promise<void> {
   await nextTick()
 }
 
-async function save(): Promise<void> {
-  dialog()!.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  await settled()
-}
+const save = submitting(() => dialog()!.querySelector('form')!, settled)
 
-const stored = (name: string, change: Partial<ScheduleEntry> = {}) => {
-  const { cron, timezone, input, on } = entry(name, change)
-
-  return { name, cron, timezone, input, on }
-}
+const stored = storedOf(entry)
 
 /** Two flows with a time of one name each, one that can be given a time, one asleep and one that could not be read. */
 const NEWS = flow('daily-news', 'Daily news', [entry('morning'), entry('evening', { next: '2026-12-13T18:00:00+00:00' })], { stamp: 'n1' })
@@ -269,7 +227,7 @@ describe('Schedules: Add a time', () => {
     expect(root.querySelector('h1')?.parentElement?.contains(buttonOf('Add a time'))).toBe(true)
 
     for (const answer of [all({ can: { trigger: false } }), all({ flows: [REPORT, LOST] }), read({ flows: [] })]) {
-      app?.unmount()
+      unmount()
       await opened(answer)
       expect(said()).not.toMatch(/Add a time(?!")/)
       expect(root.querySelectorAll('button')).toHaveLength(0)
@@ -726,7 +684,6 @@ describe("Schedules: the focus over the minute's read", () => {
 
 describe('Schedules: a flow whose newest version names fields', () => {
   const TAKES = { version: 5, trigger: 'trigger.schedule', source: null, on: [], named: [], fields: [{ name: 'order', type: 'integer', required: true }] }
-  const WARNING = "Version 4, which runs now, does not take this: order is required. This time's runs are refused until version 5 is activated."
   const ORDERED = flow('request-sorter', 'Request sorter', [entry('morning', { input: { text: 'Hi' }, misfit: { order: ['order is required'] } })], { stamp: 's1', takes: TAKES, runs_now: 4 })
 
   // Fails without: the flow's takes and the entry's misfit handed from the page to the form it opens.
@@ -743,7 +700,7 @@ describe('Schedules: a flow whose newest version names fields', () => {
 
   // Fails without: a save's warnings drawn under the time's row, where they stay once the dialog is gone.
   it("says a save's warnings under the time's row", async () => {
-    put.mockResolvedValueOnce({ saved: true, stamp: 's2', warnings: { 0: [WARNING] } })
+    put.mockResolvedValueOnce({ saved: true, stamp: 's2', warnings: { 0: [MISFIT_WARNING] } })
     await opened(all({ flows: [NEWS, ORDERED] }))
     await press('Edit the time morning of Request sorter')
     await nextTick()
@@ -755,8 +712,8 @@ describe('Schedules: a flow whose newest version names fields', () => {
 
     expect(dialog()).toBeNull()
     const row = root.querySelector('tr[data-time="request-sorter/morning"]')!
-    expect(row.textContent).toContain(WARNING)
-    expect(root.querySelector('tr[data-time="daily-news/morning"]')!.textContent).not.toContain(WARNING)
+    expect(row.textContent).toContain(MISFIT_WARNING)
+    expect(root.querySelector('tr[data-time="daily-news/morning"]')!.textContent).not.toContain(MISFIT_WARNING)
     expect(row.querySelector('[role="alert"]')).toBeNull()
   })
 })

@@ -1,4 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
+import { VIEWER } from './demo'
+import { articleNamed, playPanelOf } from './page'
 
 // What the first reading of real data asked for, read from the demo's seeded rows
 // (workbench/database/seeders/DemoSeeder.php) and from nothing stubbed but the save answered 401:
@@ -8,8 +10,6 @@ import { expect, test as base, type Page } from '@playwright/test'
 //   `kind` and a `subject` beside it; `contact` has a second version that has not been evaluated;
 // - `revised` has a condition whose ports lead to nodes in another order than the graph lists them.
 // Every page opened here sends nothing but GETs, the stubbed save apart.
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-
 /** The requests that were not a GET, noted for the test to hold; a test that expects one empties the list. */
 const test = base.extend<{ writes: string[] }>({
   writes: [
@@ -27,7 +27,6 @@ const test = base.extend<{ writes: string[] }>({
   ],
 })
 
-const panelOf = (page: Page) => page.getByRole('region', { name: 'The selected play' })
 const againstOf = (page: Page) => page.getByRole('region', { name: 'Against another evaluation' })
 
 /** Evaluation 4's first play of the case, open in its panel. */
@@ -35,14 +34,14 @@ async function openedDraft(page: Page): Promise<void> {
   await page.goto('/plexus/evaluations/4')
   await page.getByRole('button', { name: /^Show all \d+ cases$/ }).click()
   await page.getByRole('link', { name: /^play 1, / }).click()
-  await expect(panelOf(page).getByRole('heading', { name: /drafting-1, play 1/ })).toBeVisible()
+  await expect(playPanelOf(page).getByRole('heading', { name: /drafting-1, play 1/ })).toBeVisible()
 }
 
 test('a draft is read with its subject, and a case of three turns with each turn\'s run and its other input, and a run of a thread says its place in it and reaches the runs before and after', async ({ page }) => {
   await openedDraft(page)
 
   await test.step('a draft is read with its subject, and a case of three turns with each turn\'s run and its other input', async () => {
-    const panel = panelOf(page)
+    const panel = playPanelOf(page)
     await expect(panel.getByRole('heading', { name: "The case's turns", exact: true })).toBeVisible()
     const turns = panel.getByRole('list').first().getByRole('listitem')
     await expect(turns).toHaveCount(3)
@@ -69,7 +68,7 @@ test('a draft is read with its subject, and a case of three turns with each turn
   })
 
   await test.step('a run of a thread says its place in it and reaches the runs before and after', async () => {
-    await panelOf(page).getByRole('link', { name: /^Run \d+, ended at drafted$/ }).nth(1).click()
+    await playPanelOf(page).getByRole('link', { name: /^Run \d+, ended at drafted$/ }).nth(1).click()
     await expect(page).toHaveURL(/\/plexus\/runs\/\d+$/)
 
     const thread = page.getByRole('navigation', { name: 'Its thread' })
@@ -181,7 +180,7 @@ test('choosing the other evaluation and pressing "Compare" keeps the reader\'s p
 
 test('a version\'s card says how often it was evaluated, and one who may only view reads it the same, without the export', async ({ page, browser }) => {
   await page.goto('/plexus/flows/decide/versions')
-  let card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', level: 2 }) })
+  let card = articleNamed(page, 'Version 1')
   await expect(card.getByText('Evaluated 2 times: not passed, then not passed.')).toBeVisible()
   await expect(card.getByText('Evaluation 3 of version 1 did not pass')).toBeVisible()
   await expect(card.getByRole('link', { name: 'Export to a file' })).toBeVisible()
@@ -189,7 +188,7 @@ test('a version\'s card says how often it was evaluated, and one who may only vi
   const viewer = await browser.newContext({ extraHTTPHeaders: VIEWER })
   const reader = await viewer.newPage()
   await reader.goto('/plexus/flows/decide/versions')
-  card = reader.getByRole('article').filter({ has: reader.getByRole('heading', { name: 'Version 1', level: 2 }) })
+  card = articleNamed(reader, 'Version 1')
   await expect(card.getByText('Evaluated 2 times: not passed, then not passed.')).toBeVisible()
   await expect(card.getByRole('link', { name: 'Export to a file' })).toHaveCount(0)
   await expect(reader.getByText('Exporting a version to a file needs a permission you do not have.')).toHaveCount(1)
@@ -199,7 +198,7 @@ test('a version\'s card says how often it was evaluated, and one who may only vi
 test('a flow whose newest version is not evaluated names the last one that was', async ({ page }) => {
   await page.goto('/plexus/flows')
 
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Contact, drafted', level: 2 }) })
+  const card = articleNamed(page, 'Contact, drafted')
   await expect(card.getByText('Version 2 has not been evaluated.')).toBeVisible()
   await expect(card.getByText('The last version with an evaluation is version 1: evaluation 4 of version 1 passed.')).toBeVisible()
   await card.getByRole('link', { name: 'Read the evaluation' }).click()
@@ -208,7 +207,7 @@ test('a flow whose newest version is not evaluated names the last one that was',
 
   // A flow whose newest version has an evaluation of its own says nothing of an earlier one.
   await page.goto('/plexus/flows')
-  const decide = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Decide, then act', level: 2 }) })
+  const decide = articleNamed(page, 'Decide, then act')
   await expect(decide.getByText(/^The last version with an evaluation is/)).toHaveCount(0)
 })
 

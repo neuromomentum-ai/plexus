@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, reactive } from 'vue'
 import { checkForm, writeCheck, type CheckForm, type CheckSaid } from '../cases/checks'
 import type { Graph } from '../graph/edit'
-import type { GraphNode } from '../types'
 import CheckOptions from './CheckOptions.vue'
+import { button, choicesOf, choose, control, settle, type, mountsApps } from '../testing'
+import { portedNode } from '../graph/testing'
 
-const node = (id: string, type: string, ports: string[]): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports, config: {} })
-const GRAPH = { nodes: [node('ask', 'agent', ['yes', 'no']), node('plain', 'agent', []), node('done', 'output', []), node('declined', 'output', [])], edges: [] } as Graph
+const GRAPH = { nodes: [portedNode('ask', 'agent', ['yes', 'no']), portedNode('plain', 'agent', []), portedNode('done', 'output', []), portedNode('declined', 'output', [])], edges: [] } as Graph
 
 const phrases: CheckSaid = { name: 'contains_any', requires: ['phrases'], validates: true, fields: [{ key: 'phrases', label: 'Phrases', kind: 'list', add: 'Add a phrase' }] }
 const patterns: CheckSaid = { name: 'matches_none', requires: ['patterns'], validates: true, fields: [{ key: 'patterns', label: 'Patterns', kind: 'list', of: 'pattern', add: 'Add a pattern' }] }
@@ -25,13 +25,7 @@ const isFixed: CheckSaid = { name: 'is_fixed', requires: [], validates: false, f
 const host: CheckSaid = { name: 'host', requires: ['limit'], validates: true, fields: [] }
 const hostStrict: CheckSaid = { name: 'host_strict', requires: ['limit'], validates: false, fields: [] }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 interface Drawn {
   root: HTMLElement
@@ -42,12 +36,10 @@ interface Drawn {
 }
 
 async function drawn(read: Record<string, unknown>, said: CheckSaid | null, options: { graph?: Graph | null; number?: number | null; faults?: Record<string, string[]> } = {}): Promise<Drawn> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ check: CheckForm }>({ check: checkForm(read) })
   const sent: CheckForm[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(CheckOptions, {
         check: held.check,
@@ -63,30 +55,11 @@ async function drawn(read: Record<string, unknown>, said: CheckSaid | null, opti
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await settle()
 
   return { root, written: () => sent.map(writeCheck), invalid, held }
 }
 
-const settle = async (): Promise<void> => {
-  await nextTick()
-  await nextTick()
-}
-const labelled = (root: HTMLElement, label: string): HTMLElement => document.getElementById([...root.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!.htmlFor)!
-const button = (root: HTMLElement, text: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === text)!
-const choose = async (select: HTMLElement, value: string): Promise<void> => {
-  ;(select as HTMLSelectElement).value = value
-  select.dispatchEvent(new Event('change'))
-  await settle()
-}
-const typeInto = async (element: HTMLElement, text: string): Promise<void> => {
-  ;(element as HTMLInputElement).value = text
-  element.dispatchEvent(new Event('input'))
-  await settle()
-}
-const choices = (select: HTMLElement): string[] =>
-  [...(select as HTMLSelectElement).options].map((option) => [option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : null, option.textContent?.trim()].filter((part) => part !== null).join(': '))
 const UNSAID = "Your application has not said what this check's options are."
 
 describe('CheckOptions: the package checks', () => {
@@ -107,7 +80,7 @@ describe('CheckOptions: the package checks', () => {
 
     button(root, 'Add a pattern').click()
     await settle()
-    await typeInto(root.querySelector('input')!, '/\\d+/')
+    await type(root.querySelector('input')!, '/\\d+/')
 
     expect(written()).toEqual([{ use: 'matches_none', patterns: ['/\\d+/'] }])
   })
@@ -115,20 +88,20 @@ describe('CheckOptions: the package checks', () => {
   // Fails without: the text of equals left out, or written when nothing was typed.
   it('draws equals as a text and writes what is typed', async () => {
     const { root, written } = await drawn({ use: 'equals', text: 'Yes.' }, equals)
-    const box = labelled(root, 'Text') as HTMLTextAreaElement
+    const box = control(root, 'Text') as HTMLTextAreaElement
 
     expect(box.value).toBe('Yes.')
     expect(written()).toEqual([])
-    await typeInto(box, 'No.')
+    await type(box, 'No.')
     expect(written()).toEqual([{ use: 'equals', text: 'No.' }])
   })
 
   // Fails without: the node chosen from a list with the output nodes first, the stored one kept.
   it('draws ends_at as a choice of the newest version\'s nodes, the output nodes first', async () => {
     const { root, written } = await drawn({ use: 'ends_at', node: 'done' }, endsAt)
-    const select = labelled(root, 'Node')
+    const select = control(root, 'Node')
 
-    expect(choices(select)).toEqual(['Choose a node', 'Output nodes: declined', 'Output nodes: done', 'Other nodes: ask', 'Other nodes: plain'])
+    expect(choicesOf(select)).toEqual(['Choose a node', 'Output nodes: declined', 'Output nodes: done', 'Other nodes: ask', 'Other nodes: plain'])
     expect((select as HTMLSelectElement).value).toBe('done')
     await choose(select, 'declined')
     expect(written()).toEqual([{ use: 'ends_at', node: 'declined' }])
@@ -149,13 +122,13 @@ describe('CheckOptions: left_by', () => {
   it('empties the port when the node changes, and waits for another', async () => {
     const { root, written, invalid } = await drawn({ use: 'left_by', node: 'ask', port: 'yes' }, leftBy)
 
-    expect(choices(labelled(root, 'Port'))).toEqual(['Choose a port', 'yes', 'no'])
-    await choose(labelled(root, 'Node'), 'declined')
-    await choose(labelled(root, 'Node'), 'ask')
+    expect(choicesOf(control(root, 'Port'))).toEqual(['Choose a port', 'yes', 'no'])
+    await choose(control(root, 'Node'), 'declined')
+    await choose(control(root, 'Node'), 'ask')
 
     expect(written().at(-1)).toStrictEqual({ use: 'left_by', node: 'ask' })
     expect(invalid.at(-1)).toBe(true)
-    await choose(labelled(root, 'Port'), 'no')
+    await choose(control(root, 'Port'), 'no')
     expect(written().at(-1)).toEqual({ use: 'left_by', node: 'ask', port: 'no' })
     expect(invalid.at(-1)).toBe(false)
   })
@@ -163,9 +136,9 @@ describe('CheckOptions: left_by', () => {
   // Fails without: a stored port its node lacks dropped or shown as a port of the node.
   it('keeps a stored port the node lacks, said under "Stored in this case"', async () => {
     const { root, written } = await drawn({ use: 'left_by', node: 'ask', port: 'maybe' }, leftBy)
-    const select = labelled(root, 'Port')
+    const select = control(root, 'Port')
 
-    expect(choices(select)).toEqual(['Choose a port', 'Stored in this case: maybe (not a port of ask)', 'Ports of ask: yes', 'Ports of ask: no'])
+    expect(choicesOf(select)).toEqual(['Choose a port', 'Stored in this case: maybe (not a port of ask)', 'Ports of ask: yes', 'Ports of ask: no'])
     expect((select as HTMLSelectElement).value).toBe('maybe')
     expect(written()).toEqual([])
   })
@@ -174,8 +147,8 @@ describe('CheckOptions: left_by', () => {
   it('keeps a stored node the version lacks and says so', async () => {
     const { root, written } = await drawn({ use: 'left_by', node: 'old', port: 'x' }, leftBy)
 
-    expect(choices(labelled(root, 'Node'))).toContain('Stored in this case: old (gone from version 3)')
-    expect((labelled(root, 'Node') as HTMLSelectElement).value).toBe('old')
+    expect(choicesOf(control(root, 'Node'))).toContain('Stored in this case: old (gone from version 3)')
+    expect((control(root, 'Node') as HTMLSelectElement).value).toBe('old')
     expect(written()).toEqual([])
   })
 
@@ -183,7 +156,7 @@ describe('CheckOptions: left_by', () => {
   it('offers no node for a flow with no version', async () => {
     const { root } = await drawn({ use: 'ends_at' }, endsAt, { graph: null, number: null })
 
-    expect(choices(labelled(root, 'Node'))).toEqual(['Choose a node'])
+    expect(choicesOf(control(root, 'Node'))).toEqual(['Choose a node'])
   })
 })
 
@@ -213,7 +186,7 @@ describe('CheckOptions: a check of the application', () => {
     expect([...root.querySelectorAll('label')].filter((label) => label.textContent?.trim() === 'Asked as')).toHaveLength(2)
     expect(written()).toEqual([])
 
-    await typeInto(document.getElementById(`${(labelled(root, 'Value') as HTMLElement).id}`)!, '7')
+    await type(document.getElementById(`${(control(root, 'Value') as HTMLElement).id}`)!, '7')
     expect(written()).toEqual([{ use: 'host', limit: 7, mode: 'fast' }])
   })
 
@@ -268,7 +241,7 @@ describe('CheckOptions: every route to an option', () => {
   it('waits when a node with ports is chosen and no port', async () => {
     const { root, written, invalid } = await drawn({ use: 'left_by' }, leftBy)
 
-    await choose(labelled(root, 'Node'), 'ask')
+    await choose(control(root, 'Node'), 'ask')
 
     expect(written()).toEqual([{ use: 'left_by', node: 'ask' }])
     expect(invalid.at(-1)).toBe(true)
@@ -278,17 +251,17 @@ describe('CheckOptions: every route to an option', () => {
   it('marks the port faulty while it waits, and not once it is chosen', async () => {
     const { root } = await drawn({ use: 'left_by' }, leftBy)
 
-    await choose(labelled(root, 'Node'), 'ask')
-    expect(labelled(root, 'Port').getAttribute('aria-invalid')).toBe('true')
-    await choose(labelled(root, 'Port'), 'yes')
-    expect(labelled(root, 'Port').hasAttribute('aria-invalid')).toBe(false)
+    await choose(control(root, 'Node'), 'ask')
+    expect(control(root, 'Port').getAttribute('aria-invalid')).toBe('true')
+    await choose(control(root, 'Port'), 'yes')
+    expect(control(root, 'Port').hasAttribute('aria-invalid')).toBe(false)
   })
 
   // Fails without: a node with no ports waiting for a port it cannot have.
   it('does not wait for the port of a node that has none', async () => {
     const { root, invalid } = await drawn({ use: 'left_by' }, leftBy)
 
-    await choose(labelled(root, 'Node'), 'plain')
+    await choose(control(root, 'Node'), 'plain')
 
     expect(invalid.at(-1) ?? false).toBe(false)
   })
@@ -297,7 +270,7 @@ describe('CheckOptions: every route to an option', () => {
   it('writes no key for an option asked as a number once it is emptied', async () => {
     const { root, written } = await drawn({ use: 'host', limit: 5 }, host)
 
-    await typeInto(labelled(root, 'Value'), '')
+    await type(control(root, 'Value'), '')
 
     expect(written()).toStrictEqual([{ use: 'host' }])
   })

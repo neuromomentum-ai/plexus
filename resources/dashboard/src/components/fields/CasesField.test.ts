@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { describe, expect, it } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import type { Graph } from '../../graph/edit'
-import type { Field, Given, GraphNode } from '../../types'
+import type { Field, Given } from '../../types'
 import CasesField from './CasesField.vue'
+import { choose, control, invalidSentences, press, type, mountsApps } from '../../testing'
+import { nodeOfType } from '../../graph/testing'
+import { COMPARE_SENTENCES, type Step, compareOf, fieldsetAt, fieldsets, valueAdded, valueRowOf } from './testing'
+import { REFUND, URGENT } from '../../values/testing'
 
 const CASES: Field = { key: 'cases', label: 'Cases', kind: 'cases', help: 'Tried in order. The first that holds names the port the run leaves by. Required.' }
 
@@ -17,36 +21,24 @@ const SORT: Given[] = [
   { path: 'structured.label', type: 'string' },
 ]
 
-const node = (id: string, type: string, more: Partial<GraphNode> = {}): GraphNode => ({ id, type, known: true, trigger: false, calls_model: false, ports: ['out'], config: {}, ...more })
-
 /** A chat trigger, the agent `sort`, then the condition `route` whose cases are drawn. */
 const GRAPH: Graph = {
-  nodes: [node('start', 'trigger.chat', { trigger: true }), node('sort', 'agent', { gives: SORT }), node('route', 'condition', { gives: [] })],
+  nodes: [nodeOfType('start', 'trigger.chat', { trigger: true }), nodeOfType('sort', 'agent', { gives: SORT }), nodeOfType('route', 'condition', { gives: [] })],
   edges: [
     { from: 'start', port: 'out', to: 'sort' },
     { from: 'sort', port: 'out', to: 'route' },
   ],
 }
 
-const URGENT = { port: 'urgent', path: 'nodes.sort.structured.urgent', equals: true }
 const SMALL = { port: 'small', path: 'nodes.sort.structured.count', equals: '5' }
-const REFUND = { port: 'refund', path: 'nodes.sort.structured.kind', in: ['refund', 'return'] }
 
-let app: App | null = null
-
-afterEach(() => {
-  app?.unmount()
-  app = null
-  document.body.innerHTML = ''
-})
+const { mount } = mountsApps()
 
 async function drawn(value: unknown, more: { problems?: string[]; readOnly?: boolean } = {}): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[] }> {
-  const root = document.createElement('div')
-  document.body.append(root)
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  app = createApp({
+  const { root } = mount({
     render: () =>
       h(CasesField, {
         field: CASES,
@@ -66,32 +58,12 @@ async function drawn(value: unknown, more: { problems?: string[]; readOnly?: boo
         onInvalid: (is: boolean) => invalid.push(is),
       }),
   })
-  app.mount(root)
   await nextTick()
 
   return { root, sent, invalid }
 }
 
-const cases = (root: HTMLElement): HTMLFieldSetElement[] => [...root.querySelectorAll('fieldset')]
-const legends = (root: HTMLElement): string[] => cases(root).map((one) => one.querySelector('legend')!.textContent!.trim())
-const labelled = (within: ParentNode, label: string): HTMLInputElement => {
-  const found = [...within.querySelectorAll('label')].find((one) => one.textContent?.trim() === label)!
-
-  return document.getElementById(found.htmlFor) as HTMLInputElement
-}
-const compareOf = (within: ParentNode): HTMLSelectElement => within.querySelector<HTMLSelectElement>('select[aria-label="How it is compared"]')!
-
-async function press(within: ParentNode, name: string): Promise<void> {
-  ;[...within.querySelectorAll('button')].find((button) => button.textContent?.trim() === name)!.click()
-  await nextTick()
-  await nextTick()
-}
-
-async function type(box: HTMLInputElement, text: string): Promise<void> {
-  box.value = text
-  box.dispatchEvent(new Event('input'))
-  await nextTick()
-}
+const legends = (root: HTMLElement): string[] => fieldsets(root).map((one) => one.querySelector('legend')!.textContent!.trim())
 
 describe('CasesField', () => {
   // Fails without: a keyed map drawn as rows in its order, with nothing sent while it is only opened.
@@ -99,8 +71,8 @@ describe('CasesField', () => {
     const { root, sent, invalid } = await drawn({ urgent: URGENT, small: SMALL })
 
     expect(legends(root)).toEqual(['urgent', 'small'])
-    expect(labelled(cases(root)[0]!, 'Leaves by').value).toBe('urgent')
-    expect(cases(root)[0]!.querySelector('.cm-piece')!.textContent).toContain('sort › structured › urgent')
+    expect(control(fieldsets(root)[0]!, 'Leaves by').value).toBe('urgent')
+    expect(fieldsets(root)[0]!.querySelector('.cm-piece')!.textContent).toContain('sort › structured › urgent')
     expect(sent).toEqual([])
     expect(invalid).toEqual([])
     expect(root.textContent).toContain('When none holds, the run leaves by else.')
@@ -110,7 +82,7 @@ describe('CasesField', () => {
   it('writes the cases as a list once a case is changed, keeping a compared text a text', async () => {
     const { root, sent } = await drawn({ urgent: URGENT, small: SMALL })
 
-    await type(labelled(cases(root)[0]!, 'Leaves by'), 'now')
+    await type(control(fieldsets(root)[0]!, 'Leaves by'), 'now')
 
     expect(sent).toEqual([[{ ...URGENT, port: 'now' }, SMALL]])
   })
@@ -118,20 +90,20 @@ describe('CasesField', () => {
   // Fails without: a stored value shown in the kind it has, and the note where it can never equal the value's type.
   it('shows a stored text compared with a whole number as a text, and says it is never equal', async () => {
     const { root } = await drawn([URGENT, SMALL])
-    const small = cases(root)[1]!
+    const small = fieldsets(root)[1]!
 
     expect(compareOf(small).value).toBe('equals')
     expect(small.querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')!.value).toBe('5')
     expect(small.querySelector<HTMLSelectElement>('select[aria-label="Kind of the compared value"]')!.value).toBe('string')
     expect(small.textContent).toContain('sort › structured › count is a whole number, and is never equal to a text.')
-    expect(cases(root)[0]!.textContent).not.toContain('never equal')
+    expect(fieldsets(root)[0]!.textContent).not.toContain('never equal')
   })
 
   // Fails without: the note where a fraction is compared with a whole number, which it can never equal.
   it('says a fraction compared with a whole number is never equal', async () => {
     const { root } = await drawn([{ ...SMALL, equals: 2.5 }])
 
-    expect(cases(root)[0]!.textContent).toContain('sort › structured › count is a whole number, and is never equal to 2.5.')
+    expect(fieldsets(root)[0]!.textContent).toContain('sort › structured › count is a whole number, and is never equal to 2.5.')
   })
 
   // Fails without: "is one of" drawn as a row a value.
@@ -147,7 +119,7 @@ describe('CasesField', () => {
     const { root, sent } = await drawn([URGENT])
 
     await press(root, 'Add a case')
-    const added = cases(root)[1]!
+    const added = fieldsets(root)[1]!
     added.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click()
     await nextTick()
     ;[...added.querySelectorAll<HTMLElement>('[role="option"]')].find((one) => one.textContent?.includes('structured › tags'))!.click()
@@ -172,7 +144,7 @@ describe('CasesField', () => {
     const { root, invalid } = await drawn([SMALL])
 
     await press(root, 'Add a case')
-    const added = cases(root)[1]!
+    const added = fieldsets(root)[1]!
     added.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click()
     await nextTick()
     ;[...added.querySelectorAll<HTMLElement>('[role="option"]')].find((one) => one.textContent?.includes('structured › urgent'))!.click()
@@ -196,10 +168,10 @@ describe('CasesField', () => {
     const gone = { port: 'z', path: 'nodes.sort.zzz', exists: true }
     const { root } = await drawn([URGENT, { ...SMALL, port: '' }, gone], { problems: ['case 2 needs a port', 'case 10 needs a path', 'reads nodes.sort.zzz, and sort gives no zzz'] })
 
-    expect(cases(root)[1]!.textContent).toContain('case 2 needs a port')
-    expect(cases(root)[0]!.textContent).not.toContain('needs a port')
+    expect(fieldsets(root)[1]!.textContent).toContain('case 2 needs a port')
+    expect(fieldsets(root)[0]!.textContent).not.toContain('needs a port')
     expect(root.textContent).not.toContain('case 10')
-    expect(cases(root)[2]!.textContent).toContain('When reads sort › zzz, and sort gives no zzz')
+    expect(fieldsets(root)[2]!.textContent).toContain('When reads sort › zzz, and sort gives no zzz')
   })
 
   // Fails without: the "When" piece taken out by its ×, leaving "Choose a value" and the server's sentence for the case.
@@ -210,8 +182,8 @@ describe('CasesField', () => {
     await nextTick()
 
     expect((sent.at(-1) as { path: string }[])[0]!.path).toBe('')
-    expect(cases(root)[0]!.querySelector('button[aria-haspopup="dialog"]')!.textContent!.trim()).toBe('Choose a value')
-    expect(cases(root)[0]!.textContent).toContain('case 1 needs a path')
+    expect(fieldsets(root)[0]!.querySelector('button[aria-haspopup="dialog"]')!.textContent!.trim()).toBe('Choose a value')
+    expect(fieldsets(root)[0]!.textContent).toContain('case 1 needs a path')
   })
 
   // Fails without: the stored version's rows drawn as words with nothing to press.
@@ -249,7 +221,7 @@ describe('CasesField', () => {
   it('draws no stored cases as no row', async () => {
     const { root } = await drawn(undefined)
 
-    expect(cases(root)).toEqual([])
+    expect(fieldsets(root)).toEqual([])
     expect(root.textContent).toContain('Add a case')
   })
 
@@ -258,7 +230,7 @@ describe('CasesField', () => {
     const { root, sent } = await drawn([URGENT, REFUND])
 
     await press(root, 'Add a case')
-    const added = cases(root)[2]!
+    const added = fieldsets(root)[2]!
     added.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click()
     await nextTick()
     ;[...added.querySelectorAll<HTMLElement>('[role="option"]')].find((one) => one.textContent?.includes('structured › count'))!.click()
@@ -270,7 +242,7 @@ describe('CasesField', () => {
     expect(sent.at(-1)).toEqual([URGENT, REFUND, half])
 
     const removeFirst = async (): Promise<void> => {
-      cases(root)[1]!.querySelector<HTMLButtonElement>('button[aria-label="Remove value 1"]')!.click()
+      fieldsets(root)[1]!.querySelector<HTMLButtonElement>('button[aria-label="Remove value 1"]')!.click()
       await nextTick()
     }
 
@@ -285,9 +257,9 @@ describe('CasesField', () => {
     const { root, sent } = await drawn({ small: { port: 'small', path: 'nodes.sort.structured.count' }, urgent: URGENT }, { problems: ['case 1 needs exactly one of equals, in, matches or exists'] })
 
     expect(legends(root)).toEqual(['small', 'urgent'])
-    expect(cases(root)[0]!.querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')!.value).toBe('')
-    expect(cases(root)[0]!.textContent).toContain('case 1 needs exactly one')
-    expect(cases(root)[0]!.textContent).not.toContain('never equal')
+    expect(fieldsets(root)[0]!.querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')!.value).toBe('')
+    expect(fieldsets(root)[0]!.textContent).toContain('case 1 needs exactly one')
+    expect(fieldsets(root)[0]!.textContent).not.toContain('never equal')
     expect(sent).toEqual([])
   })
 
@@ -295,8 +267,8 @@ describe('CasesField', () => {
   it('says a stored text case of no value and sends nothing', async () => {
     const { root, sent, invalid } = await drawn({ kind: { port: 'kind', path: 'nodes.sort.structured.kind' }, urgent: URGENT })
 
-    expect(cases(root)[0]!.textContent).toContain('Type the text to compare with.')
-    expect(cases(root)[1]!.textContent).not.toContain('Type the text')
+    expect(fieldsets(root)[0]!.textContent).toContain('Type the text to compare with.')
+    expect(fieldsets(root)[1]!.textContent).not.toContain('Type the text')
     expect(invalid).toEqual([true])
     expect(sent).toEqual([])
   })
@@ -305,7 +277,7 @@ describe('CasesField', () => {
   it('moves a case up', async () => {
     const { root, sent } = await drawn([URGENT, SMALL])
 
-    await press(cases(root)[1]!, 'Move up')
+    await press(fieldsets(root)[1]!, 'Move up')
 
     expect(sent.at(-1)).toEqual([SMALL, URGENT])
     expect(legends(root)).toEqual(['small', 'urgent'])
@@ -313,28 +285,16 @@ describe('CasesField', () => {
 })
 
 /** A step of a route: what a person does to the case at `at`, the last by default. */
-type Step = (root: HTMLElement) => Promise<void>
 
-const SENTENCES = ['Type the text to compare with.', 'This is not a number.', 'Choose yes or no.']
-const [TEXT, NUMBER, CHOOSE] = SENTENCES as [string, string, string]
+const [TEXT, NUMBER, CHOOSE] = COMPARE_SENTENCES as [string, string, string]
 /** A value of any type, so the kind is chosen beside the box, and one of a text. */
 const ANY = 'nodes.sort.structured.score'
 const KIND = 'nodes.sort.structured.kind'
 
-const caseAt = (root: HTMLElement, at: number): HTMLFieldSetElement => cases(root).at(at)!
-const valueRowOf = (within: ParentNode, at = -1): HTMLElement => [...within.querySelectorAll<HTMLElement>('[data-row]')].at(at)!
-
-async function pick(select: HTMLSelectElement, value: string): Promise<void> {
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-  await nextTick()
-  await nextTick()
-}
-
 const path =
   (words: string): Step =>
   async (root) => {
-    const row = caseAt(root, -1)
+    const row = fieldsetAt(root, -1)
     row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click()
     await nextTick()
     ;[...row.querySelectorAll<HTMLElement>('[role="option"]')].find((one) => one.textContent?.includes(words))!.click()
@@ -350,40 +310,39 @@ const added =
 const kind =
   (value: string): Step =>
   (root) =>
-    pick(caseAt(root, -1).querySelector<HTMLSelectElement>('select[aria-label="Kind of the compared value"]')!, value)
+    choose(fieldsetAt(root, -1).querySelector<HTMLSelectElement>('select[aria-label="Kind of the compared value"]')!, value)
 const typed =
   (text: string, at = -1): Step =>
   (root) =>
-    type(caseAt(root, at).querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')!, text)
+    type(fieldsetAt(root, at).querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')!, text)
 const chosen =
   (value: string): Step =>
   (root) =>
-    pick(caseAt(root, -1).querySelector<HTMLSelectElement>('select[aria-label="What it is compared with"]')!, value)
+    choose(fieldsetAt(root, -1).querySelector<HTMLSelectElement>('select[aria-label="What it is compared with"]')!, value)
 const is =
   (value: string): Step =>
   (root) =>
-    pick(compareOf(caseAt(root, -1)), value)
+    choose(compareOf(fieldsetAt(root, -1)), value)
 const port =
   (text: string, at: number): Step =>
   (root) =>
-    type(labelled(caseAt(root, at), 'Leaves by'), text)
+    type(control(fieldsetAt(root, at), 'Leaves by'), text)
 const moved =
   (at: number): Step =>
   (root) =>
-    press(caseAt(root, at), 'Move up')
+    press(fieldsetAt(root, at), 'Move up')
 const removed =
   (at: number): Step =>
   (root) =>
-    press(caseAt(root, at), 'Remove')
-const valueAdded: Step = (root) => press(caseAt(root, -1), 'Add a value')
+    press(fieldsetAt(root, at), 'Remove')
 const valueKind =
   (value: string): Step =>
   (root) =>
-    pick(valueRowOf(caseAt(root, -1)).querySelector<HTMLSelectElement>('select[id$="-kind"]')!, value)
+    choose(valueRowOf(fieldsetAt(root, -1)).querySelector<HTMLSelectElement>('select[id$="-kind"]')!, value)
 const valueTyped =
   (text: string, at = -1): Step =>
   (root) =>
-    type(valueRowOf(caseAt(root, -1), at).querySelector<HTMLInputElement>('input')!, text)
+    type(valueRowOf(fieldsetAt(root, -1), at).querySelector<HTMLInputElement>('input')!, text)
 
 /**
  * A route to a case's compared value: where it starts, what is done, and then the cases sent last ('nothing' where
@@ -545,8 +504,8 @@ describe('CasesField: every route to a compared value', () => {
     }
 
     expect(route.sent === 'nothing' ? sent : sent.at(-1)).toEqual(route.sent === 'nothing' ? [] : route.sent)
-    expect(SENTENCES.filter((sentence) => root.textContent!.includes(sentence))).toEqual(route.sentence === null ? [] : [route.sentence])
-    const marked = [...root.querySelectorAll('[aria-invalid="true"]')].map((control) => document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent?.trim())
+    expect(COMPARE_SENTENCES.filter((sentence) => root.textContent!.includes(sentence))).toEqual(route.sentence === null ? [] : [route.sentence])
+    const marked = invalidSentences(root)
     expect(marked).toEqual(route.sentence === null ? [] : [route.sentence])
     expect(Array.isArray(route.invalid) ? invalid : (invalid.at(-1) ?? false)).toEqual(route.invalid)
     if (route.sends !== undefined) {

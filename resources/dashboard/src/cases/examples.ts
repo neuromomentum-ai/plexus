@@ -1,7 +1,7 @@
 import type { Graph } from '../graph/edit'
+import { has, isObject, same, shownText } from '../plain'
 import type { Rest } from './form'
 import { portsOf } from './graph'
-import { has, isObject, same } from '../plain'
 
 export interface Step { node: string; port: string }
 export interface Held { key: number; name: string; value: string }
@@ -31,8 +31,6 @@ const OWN = ['text', 'fixed', 'ended_at', 'route', 'earlier']
 
 /** The keys an output says itself, so no name of the application may take them; an earlier output has no `earlier`. */
 export const ownKeys = (withEarlier: boolean): string[] => (withEarlier ? OWN : OWN.filter((key) => key !== 'earlier'))
-
-const shownText = (value: unknown): string => (value === undefined || value === null ? '' : typeof value === 'string' ? value : (JSON.stringify(value) ?? ''))
 
 const isSteps = (value: unknown): value is Step[] => Array.isArray(value) && value.every((step) => isObject(step) && Object.keys(step).length === 2 && typeof step.node === 'string' && typeof step.port === 'string')
 

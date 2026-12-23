@@ -4,8 +4,9 @@ import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
 import { useFaults } from './faults'
 import FieldOf from './FieldOf.vue'
+import FieldGroup from './FieldGroup.vue'
+import ReadWords from './ReadWords.vue'
 import StoredOnly from './StoredOnly.vue'
-import { labelClass, noteClass } from './style'
 import { drawsStored, groupFrom, INNER_KINDS, nestedId, readWords, withField } from './values'
 import { has } from '../../plain'
 import { useStored } from './stored'
@@ -34,17 +35,12 @@ function set(one: Field, value: unknown): void {
 
 const { mark } = useFaults((invalid) => emit('invalid', invalid))
 
-const labelId = `${props.id}-label`
 </script>
 
 <template>
   <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="[]" @restart="restart" />
-  <div v-else-if="stored" class="flex min-w-0 flex-col gap-0.5">
-    <span :class="labelClass">{{ field.label }}</span>
-    <p :class="[noteClass, 'whitespace-pre-wrap']">{{ readWords(value) }}</p>
-  </div>
-  <div v-else :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-2">
-    <span :id="labelId" :class="labelClass">{{ field.label }}</span>
+  <ReadWords v-else-if="stored" :label="field.label" :text="readWords(value)" />
+  <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy">
     <div class="flex min-w-0 flex-col gap-3 border-0 border-l-2 border-solid border-line pl-3">
       <template v-for="(one, at) in inner" :key="one.key">
         <FieldOf
@@ -59,12 +55,9 @@ const labelId = `${props.id}-label`
           @update="set(one, $event)"
           @invalid="mark(one.key, $event)"
         />
-        <div v-else-if="readOnly && group[one.key] !== undefined" class="flex min-w-0 flex-col gap-0.5">
-          <span :class="labelClass">{{ one.label }}</span>
-          <p :class="[noteClass, 'whitespace-pre-wrap']">{{ readWords(group[one.key]) }}</p>
-        </div>
+        <ReadWords v-else-if="readOnly && group[one.key] !== undefined" :label="one.label" :text="readWords(group[one.key])" />
         <StoredOnly v-else-if="group[one.key] !== undefined" :id="nestedId(id, at)" :label="one.label" :value="group[one.key]" :problems="[]" @restart="set(one, undefined)" />
       </template>
     </div>
-  </div>
+  </FieldGroup>
 </template>

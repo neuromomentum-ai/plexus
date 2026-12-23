@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CaseChange, CaseData } from '../types'
 import { NO_CASES, NO_READ, boxLine, boxWarning, caseChecks, casePhone, caseSaid, caseCounts, casesIn, changeTable, confirmDelete, groupLine, hashLine, hashShort, judgeLine, lead, recentLine, savedWords, setLegend, whenWho, byWords } from './words'
+import { THREW } from './testing'
 
 const one = (id: string, group: string, extra: Partial<CaseData> = {}): CaseData => ({ id, group, turns: ['What does a flow cost?'], checks: [{ use: 'ends_at' }, { use: 'is_fixed' }], good: ['a'], bad: ['b'], ...extra })
 
@@ -21,10 +22,8 @@ describe('boxLine', () => {
 })
 
 describe('boxWarning', () => {
-  const threw = "The check sent_nothing_earlier could not be asked: it failed on the application's side."
-
   it('says a check that threw, or else a set that no longer reads here, and nothing for one that reads', () => {
-    expect(boxWarning({ readable: false, threw })).toBe(threw)
+    expect(boxWarning({ readable: false, threw: THREW })).toBe(THREW)
     expect(boxWarning({ readable: false, threw: null })).toBe('Its cases no longer read here.')
     expect(boxWarning({ readable: true, threw: null })).toBeNull()
   })

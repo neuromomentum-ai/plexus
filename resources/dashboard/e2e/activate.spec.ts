@@ -1,5 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { tokenOfPage } from './api'
+import { ARRANGER, VIEWER } from './demo'
+import { describedBy, said as heardOf, scan, sideways, versionCardOf } from './page'
 import { storedTextOf, typeInto } from './values'
 
 // Activating a version, from the canvas and from the list of versions, against the demo's seeded flow `releasable`
@@ -13,8 +15,6 @@ import { storedTextOf, typeInto } from './values'
 // needs a demo that is fresh: `make ui-e2e` starts one.
 test.describe.configure({ mode: 'serial' })
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
 const CANVAS = '/plexus/flows/releasable/versions'
 const NEEDS_EVALUATION = 'A version that calls a model needs a passed evaluation.'
 const UNSAVED = 'Save or discard your edits to evaluate or activate.'
@@ -27,8 +27,7 @@ test.use({ viewport: { width: 1280, height: 900 } })
 const activateOf = (page: Page) => page.getByRole('button', { name: 'Activate', exact: true })
 const evaluateOf = (page: Page) => page.getByRole('button', { name: 'Evaluate', exact: true })
 const rowButtonOf = (page: Page, number: number) => page.getByRole('button', { name: `Activate version ${number}`, exact: true })
-const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Activate version 2?', exact: true })
-const cardOf = (page: Page, number: number) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${number}`, level: 2, exact: true }) })
+const activateDialogOf = (page: Page) => page.getByRole('dialog', { name: 'Activate version 2?', exact: true })
 const pickerOf = (page: Page) => page.getByLabel('Version', { exact: true })
 const isActivate = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/versions\/\d+\/activate$/.test(request.url())
 
@@ -51,13 +50,6 @@ async function shortOf(page: Page, number: number): Promise<string> {
   const read = (await (await page.request.get('/plexus/api/flows/releasable/versions')).json()) as { versions: { number: number; hash: string }[] }
 
   return read.versions.find((version) => version.number === number)!.hash.slice(0, 8)
-}
-
-/** The words that describe a control: the elements its `aria-describedby` names. */
-async function describedBy(control: Locator, page: Page): Promise<string[]> {
-  const ids = ((await control.getAttribute('aria-describedby')) ?? '').split(' ').filter((id) => id !== '')
-
-  return Promise.all(ids.map(async (id) => (await page.locator(`[id="${id}"]`).textContent())?.trim() ?? ''))
 }
 
 /** Every activation the page sends from now on. */
@@ -128,20 +120,8 @@ async function canvasOpened(page: Page, number: number): Promise<void> {
 
 async function versionsOpened(page: Page): Promise<void> {
   await page.goto(CANVAS)
-  await expect(cardOf(page, 3)).toBeVisible()
+  await expect(versionCardOf(page, 3)).toBeVisible()
 }
-
-/** What an axe scan finds against WCAG 2.1 A and AA; as the suite's other scans do. */
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
-}
-
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 // A read the page sends through a route may still be on its way when a test ends: it is let go of, or its `route.fetch` throws into whichever test runs next in the worker.
 test.afterEach(async ({ page }) => {
@@ -214,7 +194,7 @@ for (const width of [1920, 1280, 375]) {
   test(`at ${width} px, on Versions, Evaluate and Activate have a row of their own under the other actions, and Activate's reason stands in it`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await versionsOpened(page)
-    const card = cardOf(page, 3)
+    const card = versionCardOf(page, 3)
     expect(await describedBy(rowButtonOf(page, 3), page)).toEqual([NEEDS_EVALUATION])
 
     const others = [
@@ -250,8 +230,8 @@ for (const width of [1920, 1280, 375]) {
     expect(activate.x).toBeGreaterThan(evaluating.x + evaluating.width)
 
     // A version that may be activated has its Evaluate and Activate in the same places: a row under the other actions.
-    const open = (await cardOf(page, 2).getByRole('link', { name: 'Open the canvas', exact: true }).boundingBox())!
-    const first = (await cardOf(page, 2).getByRole('button', { name: 'Evaluate version 2', exact: true }).boundingBox())!
+    const open = (await versionCardOf(page, 2).getByRole('link', { name: 'Open the canvas', exact: true }).boundingBox())!
+    const first = (await versionCardOf(page, 2).getByRole('button', { name: 'Evaluate version 2', exact: true }).boundingBox())!
     const live = (await rowButtonOf(page, 2).boundingBox())!
     expect(first.y).toBeGreaterThanOrEqual(open.y + open.height)
     expect(first.x).toBe(open.x)
@@ -268,10 +248,10 @@ test('on Versions, version 3 says why it cannot be activated, version 2 may be, 
 
   await expect(rowButtonOf(page, 3)).toHaveAttribute('aria-disabled', 'true')
   expect(await describedBy(rowButtonOf(page, 3), page)).toEqual([NEEDS_EVALUATION])
-  await expect(cardOf(page, 3).getByText(NEEDS_EVALUATION, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, 3).getByText(NEEDS_EVALUATION, { exact: true })).toBeVisible()
   await expect(rowButtonOf(page, 2)).not.toHaveAttribute('aria-disabled', 'true')
   await expect(rowButtonOf(page, 1)).toHaveCount(0)
-  await expect(cardOf(page, 1).getByText('Active', { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, 1).getByText('Active', { exact: true })).toBeVisible()
 
   await pressedInert(page, rowButtonOf(page, 3))
   expect(sent).toEqual([])
@@ -308,33 +288,33 @@ test('version 2\'s dialog names version 1 as the one that answers now; Cancel an
   await canvasOpened(page, 2)
 
   await activateOf(page).click()
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(dialogOf(page).getByText(QUESTION, { exact: true })).toBeVisible()
+  await expect(activateDialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page).getByText(QUESTION, { exact: true })).toBeVisible()
   // A grave act: focus starts on Cancel.
-  await expect(dialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
-  await expect(dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).toBeVisible()
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).toBeVisible()
   await scan(page)
 
-  await dialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(dialogOf(page)).toHaveCount(0)
+  await activateDialogOf(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(activateDialogOf(page)).toHaveCount(0)
   await expect(activateOf(page)).toBeFocused()
 
   // By keyboard alone: Enter opens it, Escape closes it.
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(dialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await expect(activateDialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   await expect(activateOf(page)).toBeFocused()
 
   // And Enter on Cancel, reached by Tab from the other button. The dialog opens once the page has read again.
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).toBeFocused()
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   await expect(activateOf(page)).toBeFocused()
 
   expect(sent).toEqual([])
@@ -355,12 +335,12 @@ test('where the read says the trigger would be on at once, version 2\'s dialog s
   await versionsOpened(page)
 
   await rowButtonOf(page, 2).click()
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(dialogOf(page).getByText(ON_AT_ONCE, { exact: true })).toBeVisible()
-  expect(await describedBy(dialogOf(page), page)).toEqual([ON_AT_ONCE])
+  await expect(activateDialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page).getByText(ON_AT_ONCE, { exact: true })).toBeVisible()
+  expect(await describedBy(activateDialogOf(page), page)).toEqual([ON_AT_ONCE])
 
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   expect(sent).toEqual([])
 })
 
@@ -379,13 +359,13 @@ test("where a time of the flow gives what version 2 does not take, version 2's d
   await versionsOpened(page)
 
   await rowButtonOf(page, 2).click()
-  await expect(dialogOf(page).getByText(misfit, { exact: true })).toBeVisible()
-  expect(await describedBy(dialogOf(page), page)).toEqual([misfit])
-  await expect(dialogOf(page).getByRole('button', { name: 'Activate version 2' })).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(activateDialogOf(page).getByText(misfit, { exact: true })).toBeVisible()
+  expect(await describedBy(activateDialogOf(page), page)).toEqual([misfit])
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Activate version 2' })).not.toHaveAttribute('aria-disabled', 'true')
   await scan(page)
 
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   expect(sent).toEqual([])
 })
 
@@ -405,7 +385,7 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
     await versionsOpened(page)
 
     await rowButtonOf(page, 2).click()
-    await expect(dialogOf(page).getByText(misfit, { exact: true })).toBeVisible()
+    await expect(activateDialogOf(page).getByText(misfit, { exact: true })).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await scan(page)
     await page.screenshot({ path: `test-results/activate/times-misfit-${width}.png`, animations: 'disabled' })
@@ -424,10 +404,10 @@ test('the dialog from the canvas says so too, by what the version itself answers
   await canvasOpened(page, 2)
 
   await activateOf(page).click()
-  await expect(dialogOf(page).getByText(ON_AT_ONCE, { exact: true })).toBeVisible()
+  await expect(activateDialogOf(page).getByText(ON_AT_ONCE, { exact: true })).toBeVisible()
 
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   expect(sent).toEqual([])
 })
 
@@ -436,22 +416,22 @@ test('a refusal that arrives after the page was read is said in the dialog, whic
   await versionsOpened(page)
 
   await rowButtonOf(page, 2).click()
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(dialogOf(page).getByText(QUESTION, { exact: true })).toBeVisible()
+  await expect(activateDialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page).getByText(QUESTION, { exact: true })).toBeVisible()
   const reads = readsOf(page)
-  await dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
+  await activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
 
-  const alert = dialogOf(page).getByRole('alert')
+  const alert = activateDialogOf(page).getByRole('alert')
   await expect(alert).toHaveText(LATER)
   await expect(alert).toBeFocused()
   // A refusal says the page was stale: the list behind the dialog is read again.
   await expect.poll(() => reads.filter((request) => request.url().endsWith('/plexus/api/flows/releasable/versions')).length).toBe(1)
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(activateDialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).not.toHaveAttribute('aria-disabled', 'true')
   await scan(page)
 
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   await expect(rowButtonOf(page, 2)).toBeFocused()
   expect(await states(page)).toEqual({ 1: 'active', 2: 'draft', 3: 'draft' })
 })
@@ -478,12 +458,12 @@ test('the list is read again when Activate is pressed: the dialog names the vers
   expect(reads).toBe(1)
 
   await rowButtonOf(page, 2).dblclick()
-  await expect(dialogOf(page)).toBeVisible()
-  await expect(dialogOf(page).getByText('Version 3 answers now: version 2 of Releasable will answer in its place, and version 3 is retired.', { exact: true })).toBeVisible()
+  await expect(activateDialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page).getByText('Version 3 answers now: version 2 of Releasable will answer in its place, and version 3 is retired.', { exact: true })).toBeVisible()
   expect(reads).toBe(2)
 
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   expect(sent).toEqual([])
   expect(await states(page)).toEqual({ 1: 'active', 2: 'draft', 3: 'draft' })
 })
@@ -501,7 +481,7 @@ test('on Versions, when the list cannot be read again, Activate opens nothing an
   await rowButtonOf(page, 2).focus()
   await page.keyboard.press('Enter')
 
-  await expect(cardOf(page, 2).getByText(UNREAD, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, 2).getByText(UNREAD, { exact: true })).toBeVisible()
   await expect(heardOf(page, UNREAD)).toHaveText(UNREAD)
   expect(await isDrawn(heardOf(page, UNREAD))).toBe(false)
   // Said once to the eye, in the card of the button that was pressed.
@@ -514,11 +494,11 @@ test('on Versions, when the list cannot be read again, Activate opens nothing an
   failing = false
   await page.keyboard.press('Enter')
 
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page)).toBeVisible()
   await expect(page.getByText(UNREAD, { exact: true })).toHaveCount(0)
 
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   expect(sent).toEqual([])
   expect(await states(page)).toEqual({ 1: 'active', 2: 'draft', 3: 'draft' })
 })
@@ -554,10 +534,10 @@ test("on Versions, when the list's read gets no answer, Activate says so after t
   await page.keyboard.press('Enter')
   await page.clock.runFor(9_000)
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(cardOf(page, 2).getByText(UNREAD, { exact: true })).toHaveCount(0)
+  await expect(versionCardOf(page, 2).getByText(UNREAD, { exact: true })).toHaveCount(0)
 
   await page.clock.runFor(2_000)
-  await expect(cardOf(page, 2).getByText(UNREAD, { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, 2).getByText(UNREAD, { exact: true })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(rowButtonOf(page, 2)).toBeFocused()
 
@@ -565,18 +545,16 @@ test("on Versions, when the list's read gets no answer, Activate says so after t
   letGo()
   await page.keyboard.press('Enter')
 
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page)).toBeVisible()
   await expect(page.getByText(UNREAD, { exact: true })).toHaveCount(0)
 
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   expect(sent).toEqual([])
   expect(await states(page)).toEqual({ 1: 'active', 2: 'draft', 3: 'draft' })
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-/** The page's line for a screen reader: there from the start, never drawn (what is seen is said in the card). */
-const heardOf = (page: Page, words: string) => page.getByRole('status').filter({ hasText: words })
 const isDrawn = (line: Locator) => line.evaluate((element) => !element.classList.contains('sr-only'))
 
 /** Answers every read of `releasable`'s list after the page's first with what `change` makes of each version, and `may` of what the reader may do. */
@@ -614,7 +592,7 @@ test('on Versions, when the read finds the version already active, its card says
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   await page.keyboard.press('Enter')
 
-  const seen = cardOf(page, 2).getByText('Version 2 is already active.', { exact: true })
+  const seen = versionCardOf(page, 2).getByText('Version 2 is already active.', { exact: true })
   await expect(seen).toBeInViewport({ ratio: 1 })
   await expect(heardOf(page, 'Version 2 is already active.')).toHaveText('Version 2 is already active.')
   expect(await isDrawn(heardOf(page, 'Version 2 is already active.'))).toBe(false)
@@ -641,7 +619,7 @@ test('on Versions, when the read finds the permission gone, the card of the butt
   await rowButtonOf(page, 2).focus()
   await page.keyboard.press('Enter')
 
-  await expect(cardOf(page, 2).getByText('You may no longer activate a version.', { exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(versionCardOf(page, 2).getByText('You may no longer activate a version.', { exact: true })).toBeInViewport({ ratio: 1 })
   await expect(heardOf(page, 'You may no longer activate a version.')).toHaveText('You may no longer activate a version.')
   // Said once to the eye: in the card of the button that was pressed, not in every card.
   await expect(page.getByRole('article').getByText('You may no longer activate a version.', { exact: true })).toHaveCount(1)
@@ -664,7 +642,7 @@ test('on Versions, when the read finds a reason, the page says it, the button sa
   await expect(heardOf(page, LATER)).toHaveText(LATER)
   expect(await isDrawn(heardOf(page, LATER))).toBe(false)
   // To the eye the reason stands once, beside its button.
-  await expect(cardOf(page, 2).getByText(LATER, { exact: true })).toHaveCount(1)
+  await expect(versionCardOf(page, 2).getByText(LATER, { exact: true })).toHaveCount(1)
   await expect(rowButtonOf(page, 2)).toHaveAttribute('aria-disabled', 'true')
   expect(await describedBy(rowButtonOf(page, 2), page)).toEqual([LATER])
   await expect(rowButtonOf(page, 2)).toBeFocused()
@@ -727,11 +705,11 @@ for (const read of ['the version', 'the list'] as const) {
     failing = false
     await page.keyboard.press('Enter')
 
-    await expect(dialogOf(page)).toBeVisible()
+    await expect(activateDialogOf(page)).toBeVisible()
     await expect(page.getByText(UNREAD, { exact: true })).toHaveCount(0)
 
     await page.keyboard.press('Escape')
-    await expect(dialogOf(page)).toHaveCount(0)
+    await expect(activateDialogOf(page)).toHaveCount(0)
     expect(sent).toEqual([])
     expect(await states(page)).toEqual({ 1: 'active', 2: 'draft', 3: 'draft' })
   })
@@ -797,23 +775,23 @@ test('on Versions, the words that a version was activated are taken back when an
       : route.fulfill({ status: 409, json: { message: LATER, notes: [] } })
   })
   await versionsOpened(page)
-  const said = cardOf(page, 2).getByText('Version 2 is active.', { exact: true })
+  const said = versionCardOf(page, 2).getByText('Version 2 is active.', { exact: true })
   const heard = heardOf(page, 'Version 2 is active.')
 
   await rowButtonOf(page, 2).click()
-  await dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
+  await activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
   await expect(said).toBeVisible()
   await expect(heard).toHaveText('Version 2 is active.')
   expect(await isDrawn(heard)).toBe(false)
 
   await rowButtonOf(page, 2).click()
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page)).toBeVisible()
   await expect(said).toHaveCount(0)
   await expect(heard).toHaveCount(0)
-  await dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
-  await expect(dialogOf(page).getByRole('alert')).toHaveText(LATER)
+  await activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
+  await expect(activateDialogOf(page).getByRole('alert')).toHaveText(LATER)
   await page.keyboard.press('Escape')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   await expect(said).toHaveCount(0)
   expect(await states(page)).toEqual({ 1: 'active', 2: 'draft', 3: 'draft' })
 })
@@ -833,16 +811,16 @@ test('at 375 px the dialog, with a refusal, lies inside the window and nothing s
     },
   ]) {
     await open()
-    await expect(dialogOf(page)).toBeVisible()
+    await expect(activateDialogOf(page)).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
 
-    await dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
-    await expect(dialogOf(page).getByRole('alert')).toHaveText(LATER)
-    const at = (await dialogOf(page).boundingBox())!
+    await activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true }).click()
+    await expect(activateDialogOf(page).getByRole('alert')).toHaveText(LATER)
+    const at = (await activateDialogOf(page).boundingBox())!
     expect(at.x).toBeGreaterThanOrEqual(15.5)
     expect(at.x + at.width).toBeLessThanOrEqual(375 - 15.5)
     expect(await sideways(page)).toBeLessThanOrEqual(0)
-    expect(await dialogOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
+    expect(await activateDialogOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
   }
 })
 
@@ -861,13 +839,13 @@ test('version 2 is activated from the canvas, by keyboard, by one who may activa
 
   await activateOf(page).focus()
   await page.keyboard.press('Enter')
-  await expect(dialogOf(page)).toBeVisible()
+  await expect(activateDialogOf(page)).toBeVisible()
   await page.keyboard.press('Tab')
-  await expect(dialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).toBeFocused()
+  await expect(activateDialogOf(page).getByRole('button', { name: 'Activate version 2', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
 
   await expect(page.getByRole('status').filter({ hasText: 'Version 2 is active.' })).toHaveText('Version 2 is active.')
-  await expect(dialogOf(page)).toHaveCount(0)
+  await expect(activateDialogOf(page)).toHaveCount(0)
   // The page read again moves focus to its heading.
   await expect(page.getByRole('heading', { name: 'Releasable, version 2', level: 1 })).toBeFocused()
   await expect(activateOf(page)).toHaveCount(0)
@@ -885,9 +863,9 @@ test('version 2 is activated from the canvas, by keyboard, by one who may activa
 test('after it, Versions shows version 2 active with no Activate, and version 1 retired', async ({ page }) => {
   await versionsOpened(page)
 
-  await expect(cardOf(page, 2).getByText('Active', { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, 2).getByText('Active', { exact: true })).toBeVisible()
   await expect(rowButtonOf(page, 2)).toHaveCount(0)
-  await expect(cardOf(page, 1).getByText('Retired', { exact: true })).toBeVisible()
+  await expect(versionCardOf(page, 1).getByText('Retired', { exact: true })).toBeVisible()
   // A retired version that calls no model may answer again.
   await expect(rowButtonOf(page, 1)).not.toHaveAttribute('aria-disabled', 'true')
   await expect(rowButtonOf(page, 3)).toHaveAttribute('aria-disabled', 'true')
@@ -917,7 +895,7 @@ for (const [who, headers] of [
       await expect(page.getByRole('button', { name: /^Activate/ })).toHaveCount(0)
       await expect(page.getByText(NEEDS_EVALUATION)).toHaveCount(0)
 
-      const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+      const token = await tokenOfPage(page)
       const answer = await page.request.post(`/plexus/api/versions/${await idOf(page, 1)}/activate`, {
         data: {},
         headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token },

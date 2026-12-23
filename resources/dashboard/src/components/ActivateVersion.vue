@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { accentButtonClass, secondaryButtonClass } from '../style'
-import { computed, nextTick, ref, useId } from 'vue'
+import { focusDrawn } from '../navigation'
+import { accentButtonClass, wrapClass } from '../style'
+import { computed, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
 import { activateQuestion, documentsParagraph, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
 import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
-import { DIALOG_CLASS, DIALOG_WIDTH, useModal } from './modal'
+import { useModal } from './modal'
+import ModalDialog from './ModalDialog.vue'
+import DialogFoot from './DialogFoot.vue'
+import { useDialogFoot } from './cancelButton'
+import DialogForm from './DialogForm.vue'
+import { ariaDescribedBy } from './fields/ids'
 import { figure } from '../format'
 
 /**
@@ -17,8 +23,8 @@ const emit = defineEmits<{ activated: [answer: ActivatedVersion]; refused: [] }>
 const ids = useId()
 const modal = useModal()
 // The contents exist only while the dialog is open, so each opening starts without sentences.
-const { dialog, shown, busy, dismiss } = modal
-const cancelButton = ref<HTMLButtonElement | null>(null)
+const { shown, busy, dismiss } = modal
+const { foot, cancelButton } = useDialogFoot()
 const alertBox = ref<HTMLElement | null>(null)
 const lines = ref<string[]>([])
 const target = ref({ id: 0, number: 0, flow: '', active: null as number | null })
@@ -43,7 +49,7 @@ async function open(
   triggerOn.value = triggerOnParagraph(version)
   timesMisfit.value = timesMisfitLines(version)
   lines.value = []
-  await modal.show(() => cancelButton.value)
+  await modal.show(cancelButton)
 }
 
 async function submit(): Promise<void> {
@@ -66,46 +72,37 @@ async function submit(): Promise<void> {
     const fault = failureOf(error)
     lines.value = refusalLines(fault.status, fault.body)
     emit('refused')
-    await nextTick()
-    alertBox.value?.focus()
+    await focusDrawn(alertBox)
   }
 }
 
-const describedBy = computed(() => {
-  const named = [
-    ...(documents.value !== null ? [`${ids}-documents`] : []),
-    ...(triggerOn.value !== null ? [`${ids}-trigger`] : []),
-    ...timesMisfit.value.map((_, at) => `${ids}-misfit-${at}`),
-  ]
-
-  return shown.value && named.length > 0 ? named.join(' ') : undefined
-})
+const describedBy = computed(() =>
+  shown.value
+    ? ariaDescribedBy(documents.value !== null ? `${ids}-documents` : null, triggerOn.value !== null ? `${ids}-trigger` : null, ...timesMisfit.value.map((_, at) => `${ids}-misfit-${at}`))
+    : undefined,
+)
 
 defineExpose({ open })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <ModalDialog
+    :modal="modal"
     class="activate-version"
-    :class="[DIALOG_CLASS, DIALOG_WIDTH]"
-    :aria-labelledby="`${ids}-heading`"
-    :aria-describedby="describedBy"
-    @cancel="modal.cancel"
-    @close="modal.closed"
+    :labelled-by="`${ids}-heading`"
+    :described-by="describedBy"
   >
-    <form v-if="shown" class="flex min-w-0 flex-col gap-4 p-5" novalidate @submit.prevent="submit">
-      <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7">Activate version {{ target.number }}?</h2>
-      <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ activateQuestion(target.flow, target.number, target.active) }}</p>
-      <p v-if="documents !== null" :id="`${ids}-documents`" class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ documents }}</p>
-      <p v-if="triggerOn !== null" :id="`${ids}-trigger`" class="m-0 min-w-0 text-warn-ink [overflow-wrap:anywhere]">{{ triggerOn }}</p>
+    <DialogForm :ids="ids" :heading="`Activate version ${target.number}?`" @submit="submit">
+      <p class="m-0" :class="wrapClass">{{ activateQuestion(target.flow, target.number, target.active) }}</p>
+      <p v-if="documents !== null" :id="`${ids}-documents`" class="m-0 text-warn-ink" :class="wrapClass">{{ documents }}</p>
+      <p v-if="triggerOn !== null" :id="`${ids}-trigger`" class="m-0 text-warn-ink" :class="wrapClass">{{ triggerOn }}</p>
       <!-- A line more, marked by the red bar, the time and each field in code type. -->
-      <p v-for="(line, at) in timesMisfit" :id="`${ids}-misfit-${at}`" :key="at" class="m-0 min-w-0 border-l-2 border-solid border-fail pl-3 text-ink [overflow-wrap:anywhere]">
+      <p v-for="(line, at) in timesMisfit" :id="`${ids}-misfit-${at}`" :key="at" class="m-0 border-l-2 border-solid border-fail pl-3 text-ink" :class="wrapClass">
         <template v-for="(part, place) in misfitParts(line, target.number)" :key="place"><code v-if="part.code" class="font-mono text-[13px]">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
       </p>
 
       <div v-if="overrules !== null" class="flex min-w-0 flex-col gap-1">
-        <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ overrules.heading }}</p>
+        <p class="m-0" :class="wrapClass">{{ overrules.heading }}</p>
         <!-- A long list scrolls on its own, about ten lines high, and is reached by keyboard. A play's line, then its note
              under it, a step quieter: text as written, its line breaks kept, never quoted. -->
         <ul
@@ -113,30 +110,21 @@ defineExpose({ open })
           :aria-label="`Plays overruled (${figure(overrules.plays.length)})`"
           class="m-0 max-h-[12.5rem] min-w-0 list-disc overflow-y-auto pl-5 text-[13px]"
         >
-          <li v-for="(play, index) in overrules.plays" :key="index" class="min-w-0 [overflow-wrap:anywhere]">
+          <li v-for="(play, index) in overrules.plays" :key="index" :class="wrapClass">
             <span class="block min-w-0 text-ink">{{ play.line }}</span>
             <span v-if="play.note !== null" class="block min-w-0 whitespace-pre-wrap text-muted">{{ play.note }}</span>
           </li>
         </ul>
         <p v-if="overrules.more !== null" class="m-0 min-w-0 text-[13px] text-muted">{{ overrules.more }}</p>
         <!-- Said of all of them, after the list, in ink: what activating this pass stands on. -->
-        <p class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ overrules.stands }}</p>
+        <p class="m-0" :class="wrapClass">{{ overrules.stands }}</p>
       </div>
 
       <div v-if="lines.length > 0" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">
-        <p v-for="(line, index) in lines" :key="index" class="m-0 min-w-0 [overflow-wrap:anywhere]">{{ line }}</p>
+        <p v-for="(line, index) in lines" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>
       </div>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          ref="cancelButton"
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          :class="secondaryButtonClass"
-          @click="dismiss"
-        >
-          Cancel
-        </button>
+      <DialogFoot ref="foot" cancel="Cancel" :disabled="busy" @cancel="dismiss">
         <button
           type="submit"
           :aria-disabled="busy ? 'true' : undefined"
@@ -144,7 +132,7 @@ defineExpose({ open })
         >
           {{ busy ? 'Activating…' : `Activate version ${target.number}` }}
         </button>
-      </div>
-    </form>
-  </dialog>
+      </DialogFoot>
+    </DialogForm>
+  </ModalDialog>
 </template>

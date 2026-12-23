@@ -3,6 +3,7 @@ import { computed, useId } from 'vue'
 import { CASES } from '../cases/page'
 import { boxLine, boxWarning, NO_READ } from '../cases/words'
 import type { CasesBox } from '../types'
+import { headingClass } from '../style'
 
 /**
  * "Its cases" on a flow's page, for every reader: how many cases in how many groups, each played how often. One who may
@@ -20,7 +21,7 @@ const warning = computed(() => boxWarning(props.box))
   <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
     <div class="flex flex-wrap items-center gap-3">
       <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
-        <h2 :id="headingId" class="m-0 text-base font-semibold leading-6">{{ CASES.heading }}</h2>
+        <h2 :id="headingId" :class="headingClass">{{ CASES.heading }}</h2>
         <p class="m-0 max-w-[80ch]">{{ boxLine(box) }}</p>
       </div>
       <!-- The way in, a filled button; under 640 px a row of its own, as wide as the box. -->

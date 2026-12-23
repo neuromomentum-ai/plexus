@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import newsFile from '../../../../../tests/fixtures/forms/news-answer.json?raw'
 import {
   LEVELS,
   TYPES,
@@ -16,13 +15,11 @@ import {
   valueFault,
   withRequired,
   withType,
-  without,
+  withoutStored,
   type Answer,
   type AnswerField,
 } from './answer'
-
-/** The news answer: a list of groups, each holding a link and two groups of a title and a text. */
-const news = JSON.parse(newsFile) as { schema: Record<string, unknown>; lines: { path: string; words: string }[] }
+import { news } from '../testing'
 
 /** A `decide` node as a host's live flow stores it, its keys by code unit. */
 const decide = {
@@ -539,7 +536,7 @@ describe('faults', () => {
   })
 })
 
-describe('stored and without', () => {
+describe('stored and withoutStored', () => {
   const value = object(
     {
       when: { type: 'string', format: 'date' },
@@ -565,8 +562,8 @@ describe('stored and without', () => {
     const answer = answerOf(value)
     const [top, , , inGroup] = stored(answer)
 
-    expect(schemaOf(without(answer, top!))).toEqual(object(value.properties, { required: ['when'] }))
-    expect(stored(without(answer, inGroup!)).map((entry) => entry.path.join(' › '))).toEqual(['$schema', 'when › format', 'notice › additionalProperties', 'tags › each item › format'])
+    expect(schemaOf(withoutStored(answer, top!))).toEqual(object(value.properties, { required: ['when'] }))
+    expect(stored(withoutStored(answer, inGroup!)).map((entry) => entry.path.join(' › '))).toEqual(['$schema', 'when › format', 'notice › additionalProperties', 'tags › each item › format'])
   })
 
   // Fails without: an entry that says where it stands, so a field named each item is not taken for the items
@@ -578,7 +575,7 @@ describe('stored and without', () => {
       ['list', 'each item', 'format'],
       ['list', 'each item', 'format'],
     ])
-    expect(stored(without(answer, entries[0]!)).map((entry) => entry.value)).toEqual(['a'])
+    expect(stored(withoutStored(answer, entries[0]!)).map((entry) => entry.value)).toEqual(['a'])
   })
 })
 

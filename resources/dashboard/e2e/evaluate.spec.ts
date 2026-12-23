@@ -1,5 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test'
+import { tokenOfPage } from './api'
+import { ARRANGER, VIEWER } from './demo'
+import { applied, articleNamed, dayOf, dialogNamed, READ_AGAIN_FAILED, scan, sideways, srStatusOf } from './page'
 
 // Evaluating from the browser, against the demo's seeded flows `evaluable`, `first-time` and `stoppable`
 // (workbench/database/seeders/DemoSeeder.php). The demo plays an evaluation for real, with no model: its own caller
@@ -17,15 +19,11 @@ import { expect, test, type Locator, type Page, type Request, type Route } from 
 // Where a test says "answered", the API's answer is changed in the browser; everything else is the demo's own.
 test.describe.configure({ mode: 'serial' })
 
-const VIEWER = { 'X-Plexus-Demo-Viewer': '1' }
-const ARRANGER = { 'X-Plexus-Demo-Arranger': '1' }
 const FORMAT = 'Write the limit as a number of USD with a point, such as 2.50.'
 const CHANGED = 'The estimate has changed since it was shown: read it again.'
 const NO_WORKER = 'This application has no queue worker to play an evaluation. Run it from the console:'
 const HELP = 'The limit is checked between plays, so an evaluation can pass it by what one play costs.'
 const ABANDONED = 'It is abandoned: no result has been stored for some time.'
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 test.use({ viewport: { width: 1280, height: 900 } })
 
 type Estimate = {
@@ -45,8 +43,7 @@ type Estimate = {
 
 type Evaluation = { id: number; status: string; results: number; due: number | null; missing: number | null; ended_because: string | null; cost_usd: string | null }
 
-const dialogOf = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
-const fieldOf = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Spending limit, USD', exact: true })
+const spendingLimitOf = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Spending limit, USD', exact: true })
 const playOf = (dialog: Locator) => dialog.getByRole('button', { name: 'Play the evaluation', exact: true })
 const headingOf = (page: Page, id: number) => page.getByRole('heading', { name: `Evaluation ${id}`, level: 1, exact: true })
 const isStart = (request: Request) => request.method() === 'POST' && /\/plexus\/api\/(versions\/\d+\/evaluations|evaluations\/\d+\/(replay|stop))$/.test(request.url())
@@ -79,13 +76,6 @@ function startsOf(page: Page): Request[] {
   return sent
 }
 
-/** The day an estimate's evaluation was played, as the dialog writes it (UTC). */
-function dayOf(iso: string): string {
-  const at = new Date(iso)
-
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`
-}
-
 /** The month's line, as the dialog writes it from the estimate's figures. */
 function monthLine(month: Estimate['month']): string {
   return month.evaluations === 0
@@ -113,21 +103,11 @@ async function versionsOpened(page: Page, flow: string): Promise<void> {
 async function dialogOpened(page: Page, flow: string): Promise<Locator> {
   await versionsOpened(page, flow)
   await page.getByRole('button', { name: 'Evaluate version 1', exact: true }).click()
-  const dialog = dialogOf(page, 'Evaluate version 1?')
+  const dialog = dialogNamed(page, 'Evaluate version 1?')
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('Reading the estimate…')).toHaveCount(0)
 
   return dialog
-}
-
-/** What an axe scan finds against WCAG 2.1 A and AA; as the suite's other scans do. */
-async function scan(page: Page): Promise<void> {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const lines = found.violations.map(
-    (violation) => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.map((node) => `  ${node.target.join(' ')}`).join('\n')}`,
-  )
-
-  expect(lines, lines.join('\n')).toEqual([])
 }
 
 /** A stored cost to the nearest cent, from its digits as the page rounds it, with no float in between. */
@@ -138,28 +118,14 @@ function centsOf(usd: string): string {
   return `${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, '0')}`
 }
 
-const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-/** The evaluation page's own status line, the one a screen reader hears (the page's first: others, a play's or a gate's, come after it). */
-/**
- * A request of the page that no route matches, awaited to its answer: the demo answers one request at a time, so when it
- * is back the page has applied any read made before it, and the clock may be run without ending that read at its limit.
- */
-const applied = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
-    await fetch('/plexus/api/flows')
-  })
-
 /**
  * What `applied` is, and two frames after it, for a test whose page runs no clock of the test's: the answer of the last
  * request is back, so any read made before it has been given to the page, and the page has drawn what it made of it.
  */
-const drawn = async (page: Page): Promise<void> => {
+const drawnAfterRequests = async (page: Page): Promise<void> => {
   await applied(page)
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 }
-
-const lineOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()
 
 /** The box under the verdict row: what is said of the evaluation, and Stop or Replay. */
 const bannerOf = (page: Page) => page.locator('main').locator('div.rounded-xl.border', { has: page.locator('p') }).first()
@@ -183,8 +149,8 @@ test('the dialog of evaluable, from Versions: what it plays and costs, the month
   await expect(dialog.getByText(monthLine(read.month), { exact: true })).toBeVisible()
   // The demo sets no ceiling for a month.
   await expect(dialog.getByText(/^The ceiling for a month/)).toHaveCount(0)
-  await expect(fieldOf(dialog)).toHaveValue('0.11')
-  await expect(fieldOf(dialog)).toHaveAttribute('required', '')
+  await expect(spendingLimitOf(dialog)).toHaveValue('0.11')
+  await expect(spendingLimitOf(dialog)).toHaveAttribute('required', '')
   await expect(dialog.getByText(HELP, { exact: true })).toBeVisible()
   await expect(playOf(dialog)).toBeVisible()
 
@@ -200,10 +166,10 @@ test('the dialog of evaluable, from the canvas: the same lines; Cancel closes it
   await expect(page.getByRole('heading', { name: 'Evaluable, version 1', level: 1 })).toBeVisible()
 
   await page.getByRole('button', { name: 'Evaluate', exact: true }).click()
-  const dialog = dialogOf(page, 'Evaluate version 1?')
+  const dialog = dialogNamed(page, 'Evaluate version 1?')
   await expect(dialog.getByText('2 cases × 5 runs = 10 plays.', { exact: true })).toBeVisible()
   await expect(dialog.getByText(/^Estimated cost: about 0\.07 USD, from evaluation \d+ of /)).toBeVisible()
-  await expect(fieldOf(dialog)).toHaveValue('0.11')
+  await expect(spendingLimitOf(dialog)).toHaveValue('0.11')
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
 
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -219,12 +185,12 @@ test('first-time has no estimate: the dialog says so and its required field is e
   await expect(dialog.getByText('2 cases × 2 runs = 4 plays.', { exact: true })).toBeVisible()
   await expect(dialog.getByText('No estimate: this flow has not been evaluated here before.', { exact: true })).toBeVisible()
   await expect(dialog.getByText(/^Estimated cost/)).toHaveCount(0)
-  await expect(fieldOf(dialog)).toHaveValue('')
-  await expect(fieldOf(dialog)).toHaveAttribute('required', '')
+  await expect(spendingLimitOf(dialog)).toHaveValue('')
+  await expect(spendingLimitOf(dialog)).toHaveAttribute('required', '')
 
   await playOf(dialog).click()
   await expect(dialog.getByRole('alert')).toHaveText(FORMAT)
-  await expect(fieldOf(dialog)).toBeFocused()
+  await expect(spendingLimitOf(dialog)).toBeFocused()
   expect(sent).toEqual([])
   expect(await evaluationsOf(page, 'first-time')).toEqual([])
 })
@@ -232,7 +198,7 @@ test('first-time has no estimate: the dialog says so and its required field is e
 test('Enter in the field with 1,50: an alert says how to write a limit, the field keeps the focus and is invalid, nothing is sent; Enter again says it anew', async ({ page }) => {
   const sent = startsOf(page)
   const dialog = await dialogOpened(page, 'evaluable')
-  const field = fieldOf(dialog)
+  const field = spendingLimitOf(dialog)
 
   await field.fill('1,50')
   await field.press('Enter')
@@ -262,14 +228,14 @@ test('answered: a 409 that carries a new estimate replaces the lines, says so in
     }),
   )
   const dialog = await dialogOpened(page, 'evaluable')
-  await fieldOf(dialog).fill('0.50')
+  await spendingLimitOf(dialog).fill('0.50')
 
   await playOf(dialog).click()
   await expect(dialog.getByRole('alert')).toHaveText(CHANGED)
   await expect(dialog.getByText('2 cases × 6 runs = 12 plays.', { exact: true })).toBeVisible()
   await expect(dialog.getByText('2 cases × 5 runs = 10 plays.', { exact: true })).toHaveCount(0)
   await expect(dialog.getByText(/^Estimated cost: about 0\.09 USD, from evaluation \d+ of /)).toBeVisible()
-  await expect(fieldOf(dialog)).toHaveValue('0.50')
+  await expect(spendingLimitOf(dialog)).toHaveValue('0.50')
   await expect(playOf(dialog)).toBeVisible()
   expect(sent).toHaveLength(1)
   expect(sent[0]!.postDataJSON()).toEqual({ limit: '0.50', estimate: '0.07' })
@@ -308,13 +274,13 @@ test('answered: closed while its estimate is being read and opened for another v
   await expect(page.getByRole('heading', { name: 'Version 2', level: 2, exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Evaluate version 1', exact: true }).click()
-  const first = dialogOf(page, 'Evaluate version 1?')
+  const first = dialogNamed(page, 'Evaluate version 1?')
   await expect(first.getByText('Reading the estimate…')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(first).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Evaluate version 2', exact: true }).click()
-  const second = dialogOf(page, 'Evaluate version 2?')
+  const second = dialogNamed(page, 'Evaluate version 2?')
   await expect(second.getByText('2 cases × 2 runs = 4 plays.', { exact: true })).toBeVisible()
 
   release()
@@ -352,7 +318,7 @@ test('answered: with no queue worker, the dialog says what would be played and i
   expect(tops).toEqual([...tops].sort((a, b) => a - b))
   expect(new Set(tops).size).toBe(tops.length)
   await expect(playOf(dialog)).toHaveCount(0)
-  await expect(fieldOf(dialog)).toHaveCount(0)
+  await expect(spendingLimitOf(dialog)).toHaveCount(0)
   await expect(dialog.getByRole('button')).toHaveText(['Cancel'])
   expect(sent).toEqual([])
 })
@@ -369,9 +335,9 @@ test('answered: with the month\'s ceiling reached, the dialog says nothing is le
 
   await playOf(dialog).click()
   await expect(dialog.getByRole('alert')).toHaveText("A limit of 0.11 USD would pass the month's ceiling: 0.00 USD is left of 10.00 USD.")
-  await expect(fieldOf(dialog)).toHaveAttribute('aria-invalid', 'true')
-  await fieldOf(dialog).fill('0.01')
-  await fieldOf(dialog).press('Enter')
+  await expect(spendingLimitOf(dialog)).toHaveAttribute('aria-invalid', 'true')
+  await spendingLimitOf(dialog).fill('0.01')
+  await spendingLimitOf(dialog).press('Enter')
   await expect(dialog.getByRole('alert')).toHaveText("A limit of 0.01 USD would pass the month's ceiling: 0.00 USD is left of 10.00 USD.")
   expect(sent).toEqual([])
 })
@@ -440,12 +406,12 @@ test('a stop asks first, Cancel and Escape change nothing; stopped, the page say
   test.setTimeout(60_000)
   const dialog = await dialogOpened(page, 'stoppable')
   await expect(dialog.getByText('2 cases × 20 runs = 40 plays.', { exact: true })).toBeVisible()
-  await fieldOf(dialog).fill('1.00')
+  await spendingLimitOf(dialog).fill('1.00')
   await playOf(dialog).click()
   await expect(page).toHaveURL(/\/plexus\/evaluations\/\d+$/)
   stopped = Number(new URL(page.url()).pathname.split('/').pop())
   const stop = page.getByRole('button', { name: `Stop evaluation ${stopped}`, exact: true })
-  const asking = dialogOf(page, `Stop evaluation ${stopped}?`)
+  const asking = dialogNamed(page, `Stop evaluation ${stopped}?`)
   // Three plays in, it has spent a cent (0.0035 USD a play), which the replay's dialog says.
   await expect.poll(async () => (await evaluationOf(page, stopped)).results, { timeout: 20_000 }).toBeGreaterThanOrEqual(3)
 
@@ -514,12 +480,12 @@ test('Replay what is missing opens the dialog as a replay, and the replay plays 
   await page.goto(`/plexus/evaluations/${stopped}`)
 
   await page.getByRole('button', { name: 'Replay what is missing', exact: true }).click()
-  const dialog = dialogOf(page, `Replay evaluation ${stopped}?`)
+  const dialog = dialogNamed(page, `Replay evaluation ${stopped}?`)
   await expect(dialog.getByText(`2 cases × 20 runs = 40 plays: ${before.missing} are missing.`, { exact: true })).toBeVisible()
   await expect(dialog.getByText(`It has spent ${replay.limit.spent} USD so far; the limit is for the whole evaluation.`, { exact: true })).toBeVisible()
   const button = dialog.getByRole('button', { name: `Replay ${before.missing} plays`, exact: true })
   await expect(button).toBeVisible()
-  await fieldOf(dialog).fill('1.00')
+  await spendingLimitOf(dialog).fill('1.00')
   await button.click()
 
   await expect(dialog).toHaveCount(0)
@@ -542,7 +508,7 @@ let limited = 0
 test('a limit of 0.01 ends the evaluation on the limit\'s sentence, which never says it failed', async ({ page }) => {
   test.setTimeout(60_000)
   const dialog = await dialogOpened(page, 'stoppable')
-  await fieldOf(dialog).fill('0.01')
+  await spendingLimitOf(dialog).fill('0.01')
   await playOf(dialog).click()
   await expect(page).toHaveURL(/\/plexus\/evaluations\/\d+$/)
   limited = Number(new URL(page.url()).pathname.split('/').pop())
@@ -629,17 +595,17 @@ test('answered: an error with every play stored offers to settle it, and the set
   await expect(page.getByText(/are missing|is missing/)).toHaveCount(0)
 
   await banner.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
-  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
+  const dialog = dialogNamed(page, `Settle evaluation ${limited}?`)
   await expect(dialog.getByText(STORED, { exact: true })).toBeVisible()
   await expect(dialog.getByText(/are missing|is missing/)).toHaveCount(0)
   await expect(dialog.getByText(/Estimated cost/)).toHaveCount(0)
-  await expect(fieldOf(dialog)).toBeVisible()
-  await fieldOf(dialog).fill('1.00')
+  await expect(spendingLimitOf(dialog)).toBeVisible()
+  await spendingLimitOf(dialog).fill('1.00')
   await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
 
   await expect(dialog).toHaveCount(0)
   expect(replayed).toEqual(['POST'])
-  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
+  await expect(srStatusOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
   await expect(headingOf(page, limited)).toBeFocused()
 })
 
@@ -681,12 +647,12 @@ for (const [name, button, dialogTitle, answer, start, ended] of [
 
     await page.getByRole('button', { name: button, exact: true }).click()
     const dialog = page.getByRole('dialog', { name: new RegExp(`^${dialogTitle} ${limited}\\?$`) })
-    await fieldOf(dialog).fill('1.00')
+    await spendingLimitOf(dialog).fill('1.00')
     await dialog.getByRole('button', { name: start }).click()
 
-    await expect(lineOf(page)).toHaveText(ended[1].replace('%d', String(limited)))
+    await expect(srStatusOf(page)).toHaveText(ended[1].replace('%d', String(limited)))
     await expect(headingOf(page, limited)).toBeFocused()
-    await drawn(page)
+    await drawnAfterRequests(page)
     expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual([ended[1].replace('%d', String(limited))])
     await expect(page.getByRole('status').filter({ hasText: ended[2] })).toHaveCount(0)
   })
@@ -715,11 +681,11 @@ test('answered: a settle whose own read fails says it is being settled, and neve
   await page.goto(`/plexus/evaluations/${limited}`)
 
   await page.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
-  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
-  await fieldOf(dialog).fill('1.00')
+  const dialog = dialogNamed(page, `Settle evaluation ${limited}?`)
+  await spendingLimitOf(dialog).fill('1.00')
   await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
 
-  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
+  await expect(srStatusOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
   await expect(headingOf(page, limited)).toBeFocused()
   await expect(page.getByRole('status').filter({ hasText: 'ended in an error.' })).toHaveCount(0)
 })
@@ -801,7 +767,7 @@ test("answered: a running evaluation's read that gets no answer is waited for, n
   })
   await page.goto(`/plexus/evaluations/${limited}`)
 
-  const sentence = page.getByText(/^What this page shows was read at \d\d:\d\d\. Reading it again failed, so it may be out of date\.$/)
+  const sentence = page.getByText(READ_AGAIN_FAILED)
   await expect(page.getByText('Being played: 21 of 60 plays.', { exact: true })).toBeVisible()
   expect(reads).toBe(1)
   await expect(sentence).toHaveCount(0)
@@ -849,7 +815,7 @@ test('answered: a running evaluation whose reads start failing says when it was 
   })
   await page.goto(`/plexus/evaluations/${limited}`)
 
-  const sentence = page.getByText(/^What this page shows was read at \d\d:\d\d\. Reading it again failed, so it may be out of date\.$/)
+  const sentence = page.getByText(READ_AGAIN_FAILED)
   await expect(page.getByText('Being played: 21 of 60 plays.', { exact: true })).toBeVisible()
   await expect(sentence).toHaveCount(0)
 
@@ -904,14 +870,14 @@ test("answered: a version's card and the flow's band say an abandoned evaluation
   })
 
   await page.goto('/plexus/flows/overrulable/versions')
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `Version ${newest.number}`, level: 2, exact: true }) })
+  const card = articleNamed(page, `Version ${newest.number}`)
   await expect(card.getByText(`Evaluation ${id} is abandoned`, { exact: true })).toBeVisible()
   await expect(card.getByText('No result has been stored for some time.', { exact: true })).toBeVisible()
   await expect(card.getByRole('link', { name: 'Read the evaluation', exact: true })).toHaveAttribute('href', `/plexus/evaluations/${id}`)
   await expect(card.getByText(/being played/)).toHaveCount(0)
 
   await page.goto('/plexus/flows')
-  const flow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Overrulable', level: 2, exact: true }) })
+  const flow = articleNamed(page, 'Overrulable')
   await expect(flow.getByText(`Evaluation ${id} is abandoned`, { exact: true })).toBeVisible()
   await expect(flow.getByText(/being played/)).toHaveCount(0)
 
@@ -942,8 +908,8 @@ test('answered: a replay found abandoned is no longer said to be played again, a
   await page.goto(`/plexus/evaluations/${limited}`)
 
   await page.getByRole('button', { name: 'Replay what is missing', exact: true }).click()
-  const dialog = dialogOf(page, `Replay evaluation ${limited}?`)
-  await fieldOf(dialog).fill('1.00')
+  const dialog = dialogNamed(page, `Replay evaluation ${limited}?`)
+  await spendingLimitOf(dialog).fill('1.00')
   await dialog.getByRole('button', { name: /^Replay \d+ plays?$/ }).click()
   const status = page.getByRole('status').filter({ hasText: `Evaluation ${limited} is being played again.` })
   await expect(status).toHaveCount(1)
@@ -953,7 +919,7 @@ test('answered: a replay found abandoned is no longer said to be played again, a
   await expect(bannerOf(page).getByText(ABANDONED, { exact: true })).toBeVisible()
   await expect(status).toHaveCount(0)
   // In its place the line says that it is abandoned, as the read that found it so says it.
-  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is abandoned: no result has been stored for some time.`)
+  await expect(srStatusOf(page)).toHaveText(`Evaluation ${limited} is abandoned: no result has been stored for some time.`)
 })
 
 test('answered: stopped while a play is in flight, the page reads on three times and until its figures agree twice, comes to show the play stored after the stop, then reads no more', async ({ page }) => {
@@ -993,7 +959,7 @@ test('answered: stopped while a play is in flight, the page reads on three times
   await page.goto(`/plexus/evaluations/${limited}`)
 
   await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
-  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await dialogNamed(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
   const status = page.getByRole('status').filter({ hasText: /^It was stopped\.$/ })
   await expect(status).toHaveCount(1)
   await expect(bannerOf(page).getByText('28 plays are missing.', { exact: true })).toBeVisible()
@@ -1047,11 +1013,11 @@ for (const [name, now, words] of ENDS) {
     await page.goto(`/plexus/evaluations/${limited}`)
     await expect(page.getByText(/^Being played: /)).toBeVisible()
     expect(reads).toBe(1)
-    await expect(lineOf(page)).toHaveText('')
+    await expect(srStatusOf(page)).toHaveText('')
 
     await page.clock.runFor(10_000)
     await expect.poll(() => reads).toBe(2)
-    await expect(lineOf(page)).toHaveText(`Evaluation ${limited} ${words}`)
+    await expect(srStatusOf(page)).toHaveText(`Evaluation ${limited} ${words}`)
     await expect(page.getByRole('status').filter({ hasText: `Evaluation ${limited} ${words}` })).toHaveCount(1)
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
@@ -1061,7 +1027,7 @@ test('answered: a page opened on an ended evaluation says nothing', async ({ pag
   // A pin: it passes before any change, since an ended evaluation is not read again, and it holds the first read's null `before` of endWords. Seen failing by a made-up `before` given to endWords on a first read (the opening read would be said: "ended in an error.").
   await page.goto(`/plexus/evaluations/${limited}`)
   await expect(bannerOf(page)).toBeVisible()
-  await expect(lineOf(page)).toHaveText('')
+  await expect(srStatusOf(page)).toHaveText('')
 })
 
 test('answered: a stop from the page says its reason and never the end\'s sentence', async ({ page }) => {
@@ -1112,12 +1078,12 @@ test('answered: a stop from the page says its reason and never the end\'s senten
   })
 
   await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
-  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
-  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await dialogNamed(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await expect(srStatusOf(page)).toHaveText('It was stopped.')
   await page.clock.runFor(10_000)
   await expect(bannerOf(page).getByText('27 plays are missing.', { exact: true })).toBeVisible()
   // `held` records only texts that are not empty: a later read that emptied the line would not show in it.
-  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await expect(srStatusOf(page)).toHaveText('It was stopped.')
   expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual(['It was stopped.'])
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
@@ -1175,8 +1141,8 @@ test('answered: a stop whose own read fails says its reason, and the later read 
   })
 
   await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
-  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
-  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await dialogNamed(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await expect(srStatusOf(page)).toHaveText('It was stopped.')
   expect(failed).toBe(true)
 
   await applied(page)
@@ -1185,7 +1151,7 @@ test('answered: a stop whose own read fails says its reason, and the later read 
   await expect(page.getByText('13 plays', { exact: false }).first()).toBeVisible()
   // The answer of a request made after the read that found the end is back: the page has applied that read and said what it says.
   await applied(page)
-  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await expect(srStatusOf(page)).toHaveText('It was stopped.')
   expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toEqual(['It was stopped.'])
   await expect(page.getByRole('status').filter({ hasText: 'ended in an error.' })).toHaveCount(0)
 })
@@ -1238,8 +1204,8 @@ test("answered: a settle whose own read is still in flight when the page moves t
   })
 
   await page.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
-  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
-  await fieldOf(dialog).fill('1.00')
+  const dialog = dialogNamed(page, `Settle evaluation ${limited}?`)
+  await spendingLimitOf(dialog).fill('1.00')
   await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   expect(sent).toBe(true)
@@ -1254,9 +1220,9 @@ test("answered: a settle whose own read is still in flight when the page moves t
   release()
   // The held answer is given to the page, and a request made after it is answered: the page has had it and said what it says of it.
   await expect.poll(() => delivered).toBe(true)
-  await drawn(page)
+  await drawnAfterRequests(page)
 
-  await expect(lineOf(page)).toHaveText('')
+  await expect(srStatusOf(page)).toHaveText('')
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([])
 })
 
@@ -1309,7 +1275,7 @@ test("answered: a stop of one evaluation, answered after the page moved to anoth
   await page.clock.runFor(10_000)
   await applied(page)
   await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
-  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await dialogNamed(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
 
   // A move inside the application, which a client-side link makes: the page is not loaded again.
   await page.evaluate((to) => {
@@ -1331,7 +1297,7 @@ test("answered: a stop of one evaluation, answered after the page moved to anoth
   }
 
   await expect.poll(() => sent).toBe(3)
-  await expect(lineOf(page)).toHaveText(`Evaluation ${other} ended in an error.`)
+  await expect(srStatusOf(page)).toHaveText(`Evaluation ${other} ended in an error.`)
 })
 
 /**
@@ -1403,7 +1369,7 @@ async function stopInFlight(
   })
 
   await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
-  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await dialogNamed(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
   await expect.poll(() => posted).toBe(true)
 
   // The poll's read, made while the stop is out.
@@ -1423,9 +1389,9 @@ test("answered: a poll's read that finds the end while a stop is out says nothin
   // Fails without: `@sending="stopSending"` on the StopEvaluation of pages/Evaluation.vue (the end's sentence is said at the poll's read, before the reason).
   const stop = await stopInFlight(page, (route) => route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } }))
 
-  await expect(lineOf(page)).toHaveText('')
+  await expect(srStatusOf(page)).toHaveText('')
   stop.release()
-  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await expect(srStatusOf(page)).toHaveText('It was stopped.')
   await applied(page)
   expect(await stop.said()).toEqual(['It was stopped.'])
   await expect(page.getByRole('status').filter({ hasText: 'ended in an error.' })).toHaveCount(0)
@@ -1440,9 +1406,9 @@ for (const [way, answerStop] of [
     // Fails without: the quiet kept while the stop is out, in pages/Evaluation.vue (the end would be said at the poll's read, not after the refusal).
     const stop = await stopInFlight(page, answerStop)
 
-    await expect(lineOf(page)).toHaveText('')
+    await expect(srStatusOf(page)).toHaveText('')
     stop.release()
-    await expect(lineOf(page)).toHaveText(ENDED())
+    await expect(srStatusOf(page)).toHaveText(ENDED())
     await applied(page)
     expect(await stop.said()).toEqual([ENDED()])
   })
@@ -1456,7 +1422,7 @@ test('answered: a stop whose dialog goes while it is out, as the page stops offe
   })
 
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(lineOf(page)).toHaveText(ENDED())
+  await expect(srStatusOf(page)).toHaveText(ENDED())
   stop.release()
   await applied(page)
   expect(await stop.said()).toEqual([ENDED()])
@@ -1470,13 +1436,13 @@ test("answered: a stop that was asked and not sent holds no quiet: a poll's read
   await evaluationAnswered(page, limited, (evaluation) => (ended ? Object.assign(evaluation, { status: 'error', abandoned: false, gate: null, missing: 27 }) : playing(evaluation)))
   await page.goto(`/plexus/evaluations/${limited}`)
   await page.getByRole('button', { name: `Stop evaluation ${limited}`, exact: true }).click()
-  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(dialogOf(page, `Stop evaluation ${limited}?`)).toHaveCount(0)
+  await dialogNamed(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialogNamed(page, `Stop evaluation ${limited}?`)).toHaveCount(0)
 
   ended = true
   await applied(page)
   await page.clock.runFor(10_000)
-  await expect(lineOf(page)).toHaveText(ENDED())
+  await expect(srStatusOf(page)).toHaveText(ENDED())
 })
 
 test("answered: a second stop pressed while the first one's refusal is being read again does not lose the end a poll found, which is said once the second is refused", async ({ page }) => {
@@ -1512,15 +1478,15 @@ test("answered: a second stop pressed while the first one's refusal is being rea
 
   stop.release()
   await expect.poll(() => gated).toBe(true)
-  await dialogOf(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
+  await dialogNamed(page, `Stop evaluation ${limited}?`).getByRole('button', { name: 'Stop the evaluation', exact: true }).click()
   release()
   await expect.poll(() => stop.answered()).toBe(2)
   await applied(page)
-  await expect(lineOf(page)).toHaveText('')
+  await expect(srStatusOf(page)).toHaveText('')
 
   // The second stop is refused as well: the end the poll found while they were out is said now, once.
   second()
-  await expect(lineOf(page)).toHaveText(ENDED())
+  await expect(srStatusOf(page)).toHaveText(ENDED())
   await applied(page)
   expect(await stop.said()).toEqual([ENDED()])
 })
@@ -1539,7 +1505,7 @@ test("answered: a read of the stop's own that takes the ability away says the st
   )
 
   stop.release()
-  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await expect(srStatusOf(page)).toHaveText('It was stopped.')
   await applied(page)
   expect(await stop.said()).toEqual(['It was stopped.'])
 })
@@ -1559,9 +1525,9 @@ test("answered: a stop that gets no answer is given up after 30 seconds: the dia
   // Fails without: the limit of the stop's request in components/StopEvaluation.vue (STOP_LIMIT_MS; the dialog stays busy for good, and the end is never said).
   // The stop's POST is held for good; the poll's read, made while it is out, finds the end and the page keeps it quiet.
   const stop = await stopInFlight(page, (route) => route.fulfill({ json: { evaluation: { id: limited, status: 'error', ended_because: 'It was stopped.' } } }))
-  const dialog = dialogOf(page, `Stop evaluation ${limited}?`)
+  const dialog = dialogNamed(page, `Stop evaluation ${limited}?`)
 
-  await expect(lineOf(page)).toHaveText('')
+  await expect(srStatusOf(page)).toHaveText('')
   // The helper has run 10 of the 30 seconds.
   await clockRun(page, 25)
 
@@ -1569,7 +1535,7 @@ test("answered: a stop that gets no answer is given up after 30 seconds: the dia
   await expect(dialog.getByRole('alert')).toBeFocused()
   await expect(dialog.getByRole('button', { name: 'Stop the evaluation', exact: true })).not.toHaveAttribute('aria-disabled', 'true')
   // The page read again and is no longer quiet: the end the poll found is said, once.
-  await expect(lineOf(page)).toHaveText(ENDED())
+  await expect(srStatusOf(page)).toHaveText(ENDED())
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await applied(page)
@@ -1585,7 +1551,7 @@ test('answered: a stop answered inside the limit, 20 seconds after it was sent, 
   await clockRun(page, 10)
   await expect(page.getByText('No answer came', { exact: false })).toHaveCount(0)
   stop.release()
-  await expect(lineOf(page)).toHaveText('It was stopped.')
+  await expect(srStatusOf(page)).toHaveText('It was stopped.')
   await applied(page)
   expect(await stop.said()).toEqual(['It was stopped.'])
   await expect(page.getByText('No answer came', { exact: false })).toHaveCount(0)
@@ -1623,17 +1589,17 @@ test("answered: a replay started while a refused stop's read is still out says o
 
   stop.release()
   await expect.poll(() => gated).toBe(true)
-  const stopDialog = dialogOf(page, `Stop evaluation ${limited}?`)
+  const stopDialog = dialogNamed(page, `Stop evaluation ${limited}?`)
   await expect(stopDialog.getByRole('alert')).toHaveText('It has ended already.')
   await stopDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(stopDialog).toHaveCount(0)
 
   // The refusal's read is still out: the person presses Replay and starts it.
   await page.getByRole('button', { name: 'Replay what is missing', exact: true }).click()
-  const dialog = dialogOf(page, `Replay evaluation ${limited}?`)
-  await fieldOf(dialog).fill('1.00')
+  const dialog = dialogNamed(page, `Replay evaluation ${limited}?`)
+  await spendingLimitOf(dialog).fill('1.00')
   await dialog.getByRole('button', { name: /^Replay \d+ plays?$/ }).click()
-  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being played again.`)
+  await expect(srStatusOf(page)).toHaveText(`Evaluation ${limited} is being played again.`)
 
   // The refusal's request was aborted when the replay's read superseded it: this only lets the held route go.
   release()
@@ -1673,16 +1639,16 @@ test("answered: a settle started while a refused stop's read is still out, whose
 
   stop.release()
   await expect.poll(() => gated).toBe(true)
-  const stopDialog = dialogOf(page, `Stop evaluation ${limited}?`)
+  const stopDialog = dialogNamed(page, `Stop evaluation ${limited}?`)
   await expect(stopDialog.getByRole('alert')).toHaveText('It has ended already.')
   await stopDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(stopDialog).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
-  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
-  await fieldOf(dialog).fill('1.00')
+  const dialog = dialogNamed(page, `Settle evaluation ${limited}?`)
+  await spendingLimitOf(dialog).fill('1.00')
   await dialog.getByRole('button', { name: /^Settle the evaluation$/ }).click()
-  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} ended: it passed.`)
+  await expect(srStatusOf(page)).toHaveText(`Evaluation ${limited} ended: it passed.`)
 
   release()
   await applied(page)
@@ -1706,13 +1672,13 @@ test('answered: a replay whose estimate says no play is missing is a settle in t
   await page.goto(`/plexus/evaluations/${limited}`)
 
   await page.getByRole('button', { name: 'Replay what is missing', exact: true }).click()
-  const dialog = dialogOf(page, `Settle evaluation ${limited}?`)
+  const dialog = dialogNamed(page, `Settle evaluation ${limited}?`)
   await expect(dialog).toBeVisible()
-  await fieldOf(dialog).fill('1.00')
+  await spendingLimitOf(dialog).fill('1.00')
   await dialog.getByRole('button', { name: 'Settle the evaluation', exact: true }).click()
 
   await expect(dialog).toHaveCount(0)
-  await expect(lineOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
+  await expect(srStatusOf(page)).toHaveText(`Evaluation ${limited} is being settled.`)
   await expect(headingOf(page, limited)).toBeFocused()
 })
 
@@ -1725,7 +1691,7 @@ for (const width of [375, 1920]) {
     await estimateAnswered(page, 'evaluable', (estimate) => shape(estimate))
 
     const dialogs: [string, (estimate: Estimate) => void, (dialog: Locator) => Locator][] = [
-      ['form', () => {}, (dialog) => fieldOf(dialog)],
+      ['form', () => {}, (dialog) => spendingLimitOf(dialog)],
       [
         'refusal',
         (estimate) => Object.assign(estimate, { refusal: 'Evaluation 99 of this version is being played.', running: 99 }),
@@ -1768,9 +1734,9 @@ for (const width of [375, 1920]) {
     expect(await sideways(page), 'settle banner').toBeLessThanOrEqual(0)
 
     await settle.click()
-    const settling = dialogOf(page, `Settle evaluation ${limited}?`)
+    const settling = dialogNamed(page, `Settle evaluation ${limited}?`)
     await expect(settling.getByText(STORED, { exact: true }), 'settle dialog').toBeVisible()
-    await expect(fieldOf(settling), 'settle dialog').toBeVisible()
+    await expect(spendingLimitOf(settling), 'settle dialog').toBeVisible()
     await scan(page)
     expect(await sideways(page), 'settle dialog').toBeLessThanOrEqual(0)
     expect(await settling.evaluate((element) => element.scrollWidth - element.clientWidth), 'settle dialog').toBeLessThanOrEqual(0)
@@ -1809,7 +1775,7 @@ for (const [who, headers] of [
 
       const version = await versionOf(page, 'evaluable')
       const newest = (await evaluationsOf(page, 'evaluable'))[0]!.id
-      const token = decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
+      const token = await tokenOfPage(page)
       const json = { Accept: 'application/json' }
       const post = (path: string) => page.request.post(path, { data: { limit: '1.00', estimate: null }, headers: { ...json, 'X-XSRF-TOKEN': token } })
       const before = await evaluationsOf(page, 'evaluable')

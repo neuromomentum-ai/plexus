@@ -7,7 +7,7 @@ import { CASES } from '../cases/page'
 import type { CaseData, CheckDetail, Field } from '../types'
 import FormSection from './FormSection.vue'
 import AlsoStored from './fields/AlsoStored.vue'
-import type { StoredEntry } from './fields/values'
+import { readWords, type StoredEntry } from './fields/values'
 import { isObject, jsonOf, list, shown, without } from '../plain'
 import { monoNameClass, wrapClass } from '../style'
 
@@ -35,25 +35,29 @@ const turns = computed(() =>
 
 const approvals = computed(() => answersRead(props.read.approvals))
 
-/** A stored value as lines: a list of scalars one line each, a yes or no, a text as it is; anything else as stored. */
+/** A stored value as lines: a list of scalars one line each, a yes or no, a text as it is; an empty list said so; anything else as stored. */
 function linesOf(value: unknown): string[] {
-  if (Array.isArray(value) && value.every((one) => typeof one !== 'object' || one === null)) {
-    return value.map((one) => linesOf(one)[0] ?? '')
+  if (value === null || (Array.isArray(value) && value.length === 0)) {
+    return [readWords(value)]
   }
 
-  return [typeof value === 'boolean' ? (value ? CASES.yes : CASES.no) : value === null || value === undefined ? '' : shown(value)]
+  if (Array.isArray(value) && value.every((one) => typeof one !== 'object' || one === null)) {
+    return value.map((one) => linesOf(one)[0]!)
+  }
+
+  return [typeof value === 'boolean' ? (value ? CASES.yes : CASES.no) : shown(value)]
 }
 
 const checks = computed(() =>
   list(props.read.checks).map((check) => {
     const one: Rest = isObject(check) ? check : {}
-    const use = typeof one.use === 'string' ? one.use : ''
-    const fields: Field[] = saidOf(props.checks, use)?.fields ?? []
+    const use = typeof one.use === 'string' ? one.use : null
+    const fields: Field[] = saidOf(props.checks, use ?? '')?.fields ?? []
     const stored = Object.entries(without(one, ['use']))
     const described = (name: string): boolean => fields.some((field) => field.key === name)
 
     return {
-      use: typeof one.use === 'string' ? one.use : jsonOf(check),
+      use: use ?? jsonOf(check),
       options: stored.filter(([name]) => fields.length === 0 || described(name)).map(([name, value]) => ({ name, label: fields.find((field) => field.key === name)?.label ?? name, lines: linesOf(value) })),
       also: (fields.length === 0 ? [] : stored.filter(([name]) => !described(name))).map(([name, value]): StoredEntry => ({ path: [name], value })),
     }

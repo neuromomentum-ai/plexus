@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import OptionRows from './OptionRows.vue'
 import { rowsOf, written } from './options'
-import { invalidSentences, labelled, settle, type, mountsApps } from '../../testing'
+import { invalidSentences, labelled, mountsApps, settle, type, typeNoNumber } from '../../testing'
 
 const OWN = ['use', 'text']
 
@@ -70,8 +70,7 @@ const unreadable =
   async (root: HTMLElement): Promise<void> => {
     const box = labelled(kinds(root)[at]!.closest<HTMLElement>('[role="group"]')!, 'Value')[0] as HTMLInputElement
 
-    Object.defineProperty(box, 'validity', { value: { badInput: true }, configurable: true })
-    await type(box, '')
+    await typeNoNumber(box)
   }
 const named =
   (at: number, text: string) =>

@@ -3,7 +3,7 @@ import { h, nextTick, ref } from 'vue'
 import { ApiError } from '../api'
 import type { CatalogEntry, ProviderStatus } from '../types'
 import AddModel from './AddModel.vue'
-import { settleTimers, mountsApps } from '../testing'
+import { mountsApps, settleTimers } from '../testing'
 
 const { patch, post } = vi.hoisted(() => ({ patch: vi.fn(), post: vi.fn() }))
 

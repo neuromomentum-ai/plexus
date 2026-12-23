@@ -53,6 +53,7 @@ describe('PasteSchema', () => {
       '{"type": "object", "properties": {"a": {"type": "object", "properties": {"b": {"type": "object", "properties": {"c": {"type": "object", "properties": {"d": {"type": "string"}}}}}}}}}',
       'The list cannot hold this: the property a › b › c is a group on the third level. Nothing was changed.',
     ],
+    ['a schema of no field', '{"type": "object", "properties": {}, "additionalProperties": false}', 'This schema names no fields.'],
   ])('refuses %s with its sentence and stays open', async (_name, text, sentence) => {
     const { dialog, read } = await opened()
 

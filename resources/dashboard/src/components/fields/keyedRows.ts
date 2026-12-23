@@ -4,6 +4,7 @@ import { keyMaker } from '../../plain'
 import { invalidOnce } from './faults'
 import { rowControlId } from './ids'
 import { useStored } from './stored'
+import { heldFrom, heldText, provideRowPlaces, rowsWith, useUnsent } from './unsent'
 
 /**
  * A row as the page holds it. `drawn` is the value its compared controls were drawn with, made again when `epoch`
@@ -26,6 +27,7 @@ export function useKeyedRows<R extends { value: unknown; none?: boolean }>(
   id: string,
   first: R[] | null,
   write: (rows: R[]) => unknown,
+  blank: () => R,
   update: (value: unknown) => void,
   invalid: (invalid: boolean) => void,
 ) {
@@ -41,6 +43,17 @@ export function useKeyedRows<R extends { value: unknown; none?: boolean }>(
   })
 
   const say = invalidOnce(invalid)
+
+  const unsent = useUnsent(() => id)
+  const was = heldFrom(unsent.was(), rowsWith<R>())
+
+  if (was !== null && !stored.value) {
+    rows.value = was.map((row) => rowOf(row))
+  }
+
+  const typedIn = provideRowPlaces(() => `${id}-`, () => rows.value.map((one) => one.key))
+  const typedBad = (one: Row): boolean => one.bad && typedIn(one.key, one.row, blank())
+  unsent.hold(() => (rows.value.some(typedBad) ? heldText(rows.value.map((one) => one.row)) : null))
 
   function report(): void {
     say(rows.value.some((one) => one.bad))
@@ -74,7 +87,10 @@ export function useKeyedRows<R extends { value: unknown; none?: boolean }>(
 
   const controlId = (one: Row, part: string): string => rowControlId(id, one.key, part)
 
-  return { rows, stored, restart, rowOf, edit, mark, change, noValue, remove, controlId }
+  /** A row as it is added, holding `blank`. */
+  const newRow = (): Row => rowOf(blank(), true)
+
+  return { rows, stored, restart, newRow, edit, mark, change, noValue, remove, controlId }
 }
 
 /** A field as the rows hold it: `key` keeps its box, and focus, while it moves; the fields of a group are rows too. */

@@ -3,7 +3,7 @@ import { h, reactive } from 'vue'
 import type { OptionContext } from '../registry'
 import type { GuardDetail, Registry } from '../types'
 import GuardOptions from './GuardOptions.vue'
-import { NO_FALLBACK, control, describing, settle, type, mountsApps } from '../testing'
+import { NO_FALLBACK, control, describing, mountsApps, settle, type, typeNoNumber } from '../testing'
 import { GUARD_LIMIT, WITHHOLD } from './testing'
 
 const MONEY: GuardDetail = { name: 'money', requires: ['currency', 'strict'], fields: [], validates: false }
@@ -50,7 +50,9 @@ async function drawn(config: Record<string, unknown>, stored: Record<string, unk
         versionNumber: 1,
         id: 'guard',
         nodeId: 'guard_1',
-        onUpdate: (next: Record<string, unknown>) => {
+        onUpdate: (change: (config: Record<string, unknown>) => Record<string, unknown>) => {
+          const next = change(held.config)
+
           sent.push(next)
           held.config = next
         },
@@ -188,8 +190,7 @@ describe('GuardOptions', () => {
     const { root, invalid, give } = await drawn({ use: 'limit', most: 3 })
     const box = control(root, 'Most')
 
-    Object.defineProperty(box, 'validity', { value: { badInput: true }, configurable: true })
-    await type(box, '')
+    await typeNoNumber(box as HTMLInputElement)
     await give({ use: 'money', most: 3 })
 
     expect(invalid).toEqual([true, false])
@@ -200,8 +201,7 @@ describe('GuardOptions', () => {
     const { root, invalid, give } = await drawn({ use: 'limit', most: 3 })
     const box = control(root, 'Most')
 
-    Object.defineProperty(box, 'validity', { value: { badInput: true }, configurable: true })
-    await type(box, '')
+    await typeNoNumber(box as HTMLInputElement)
     await give({ use: 'ceiling', most: 3 })
 
     expect(invalid).toEqual([true, false])

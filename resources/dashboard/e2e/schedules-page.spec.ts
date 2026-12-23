@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { VIEWER } from './demo'
-import { changed as changedBody, scan, sideways } from './page'
+import { changed as changedBody, scan, sideways, timesOf } from './page'
 import { addOf } from './scheduler'
 import { fits as holds, LIST_BUTTONS_FROM, LIST_TABLE_FROM, LIST_TWO_FROM, LIST_WIDTHS } from './tables'
 
@@ -491,7 +491,7 @@ for (const width of [375, 1280]) {
     await dialog.getByLabel('At', { exact: true }).fill('18:00')
     await dialog.getByRole('combobox', { name: 'By the clock of' }).selectOption('Europe/Vilnius')
     await dialog.getByRole('textbox', { name: 'What the run is given' }).fill("Collect the evening's news.")
-    await expect(dialog.getByRole('status')).toContainText('Every day at 18:00.')
+    await expect(timesOf(dialog)).toContainText('Every day at 18:00.')
 
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     expect(await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0)

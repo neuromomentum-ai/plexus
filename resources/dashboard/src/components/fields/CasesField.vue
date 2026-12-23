@@ -9,16 +9,16 @@ import { inWords, pathWords } from '../../values/path'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
 import { neverEqualLines, rowLines } from './compared'
+import FieldGroup from './FieldGroup.vue'
 import { typeName } from './inputFields'
 import { useKeyedRows, type KeyedRow } from './keyedRows'
-import FieldGroup from './FieldGroup.vue'
 import StoredOnly from './StoredOnly.vue'
 import { borderOf, controlClass, fieldSubheadClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
 import ValueChoice from './ValueChoice.vue'
 import { swapped } from '../../plain'
 import { focusAfter } from '../../navigation'
-import ErrorLine from '../ErrorLine.vue'
 import { wrapClass } from '../../style'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A condition's cases, a row a case in the order they are tried. Nothing is sent until a row is changed, and then the
@@ -48,7 +48,7 @@ const KINDS: { value: Kind; label: string }[] = [
 type Row = KeyedRow<CaseRow>
 
 const first = props.value === undefined ? [] : casesFrom(props.value)
-const { rows, stored, restart, rowOf, edit, mark, change: changeCase, noValue, remove, controlId } = useKeyedRows(props.id, first, casesToStore, (value) => emit('update', value), (invalid) => emit('invalid', invalid))
+const { rows, stored, restart, newRow, edit, mark, change: changeCase, noValue, remove, controlId } = useKeyedRows(props.id, first, casesToStore, (): CaseRow => ({ port: '', path: '', compare: 'equals', value: '', values: [], pattern: '', more: {}, none: true }), (value) => emit('update', value), (invalid) => emit('invalid', invalid))
 /** The cases read only, read again from `value` whenever it changes, as nothing here edits them. */
 const read = computed((): Row[] => (casesFrom(props.value) ?? []).map((row, at) => ({ key: at, row, drawn: row.value, epoch: 0, bad: false, fresh: false })))
 
@@ -99,7 +99,7 @@ function move(index: number, by: -1 | 1): void {
 }
 
 function add(): void {
-  const row = rowOf({ port: '', path: '', compare: 'equals', value: '', values: [], pattern: '', more: {}, none: true }, true)
+  const row = newRow()
 
   edit([...rows.value, row])
   focusAfter(controlId(row, 'port'))
@@ -142,7 +142,6 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
   return row.compare === 'equals' ? (row.none === true ? [] : [words(row.value)]) : row.compare === 'in' ? row.values.map(words) : row.compare === 'matches' ? [{ value: row.pattern, kind: null }] : []
 }
 
-
 </script>
 
 <template>
@@ -165,7 +164,6 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
   </ol>
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
-
     <fieldset v-for="(one, index) in rows" :key="one.key" class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
       <legend class="max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">
         <template v-if="one.row.port !== ''">{{ one.row.port }}</template><span v-else class="font-sans">New case</span>

@@ -81,6 +81,11 @@ return [
         'url' => env('PLEXUS_BACK_URL'),
     ],
 
+    // Whether the dashboard keeps a person's unsaved edits in their browser's storage, for 30 days from the last write,
+    // and offers them when the page is opened again. The text lies there in clear. False keeps nothing, and leaving a
+    // page with edits unsaved asks first.
+    'unsaved_edits' => true,
+
     // The most the evaluations started from the dashboard may cost in a calendar month, in USD; null for no ceiling.
     // The console is not bound by it.
     'evaluations' => [

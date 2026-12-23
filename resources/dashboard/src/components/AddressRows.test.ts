@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import AddressRows from './AddressRows.vue'
 import { firstInvalid } from '../navigation'
-import { boxes, button, type, mountsApps } from '../testing'
+import { boxes, button, mountsApps, type } from '../testing'
 
 const { mount } = mountsApps()
 

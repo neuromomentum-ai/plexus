@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick } from 'vue'
 import type { Compared, Kind } from '../../values/cases'
 import ComparedRows from './ComparedRows.vue'
-import { press, type, mountsApps } from '../../testing'
+import { mountsApps, press, type } from '../../testing'
 
 const KINDS: { value: Kind | 'null'; label: string }[] = [
   { value: 'string', label: 'Text' },

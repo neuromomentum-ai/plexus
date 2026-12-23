@@ -7,14 +7,14 @@ import { compares, conditionsFrom, conditionsToStore, IS, type ConditionRow, typ
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
 import { neverEqualLines, rowLines } from './compared'
+import FieldGroup from './FieldGroup.vue'
 import { typeName } from './inputFields'
 import { useKeyedRows, type KeyedRow } from './keyedRows'
-import FieldGroup from './FieldGroup.vue'
 import StoredOnly from './StoredOnly.vue'
 import { borderOf, controlClass, fieldSubheadClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
 import { focusAfter } from '../../navigation'
-import ErrorLine from '../ErrorLine.vue'
 import { wrapClass } from '../../style'
+import ErrorLine from '../ErrorLine.vue'
 
 /**
  * A record's or an event's trigger's conditions, a row a condition, all of which must hold. Nothing is sent until a
@@ -51,7 +51,7 @@ const KINDS: { value: FieldKind; label: string }[] = [
 type Row = KeyedRow<ConditionRow>
 
 const first = props.value === undefined ? [] : conditionsFrom(props.value)
-const { rows, stored, restart, rowOf, edit, mark, change: changeCondition, noValue, remove, controlId } = useKeyedRows(props.id, first, conditionsToStore, (value) => emit('update', value), (invalid) => emit('invalid', invalid))
+const { rows, stored, restart, newRow, edit, mark, change: changeCondition, noValue, remove, controlId } = useKeyedRows(props.id, first, conditionsToStore, (): ConditionRow => ({ field: '', is: 'equals', value: '', values: [], none: true }), (value) => emit('update', value), (invalid) => emit('invalid', invalid))
 /** The conditions read only, read again from `value` whenever it changes, as nothing here edits them. */
 const read = computed(() => conditionsFrom(props.value) ?? [])
 
@@ -121,7 +121,7 @@ function add(): void {
     return
   }
 
-  const row = rowOf({ field: '', is: 'equals', value: '', values: [], none: true }, true)
+  const row = newRow()
 
   edit([...rows.value, row])
   focusAfter(controlId(row, 'field'))
@@ -160,7 +160,6 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
   return row.is === 'in' ? row.values.map(words) : row.is === 'changed' || row.none === true ? [] : [words(row.value)]
 }
 
-
 </script>
 
 <template>
@@ -176,7 +175,6 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
   </ol>
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
-
     <fieldset v-for="(one, index) in rows" :key="one.key" class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
       <legend class="max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">
         <template v-if="one.row.field !== ''">{{ one.row.field }}</template><span v-else class="font-sans">New condition</span>

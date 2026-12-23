@@ -3,6 +3,7 @@ import { alsoOf, cardOf, instructions, problemsOf, saveButton, stateOf } from '.
 import { isCheck, isSave, MODEL, ORIGINAL, standing, withEfforts, writesOf } from './editable'
 import { VIEWER } from './demo'
 import { applied, panelOf } from './page'
+import { servedAs } from './kept'
 
 // Editing a node's settings and saving a version, against the demo's seeded flow `editable`
 // (workbench/database/seeders/DemoSeeder.php): one version, five nodes (a chat trigger, the agent `answer`, a condition
@@ -481,6 +482,7 @@ test('a JSON field opened wide holds its text as typed and its error, closed and
 })
 
 test('with the wide view open and an edit made, leaving the page asks, as the closed page does', async ({ page }) => {
+  await servedAs(page, null)
   const asked: string[] = []
   page.on('dialog', (dialog) => {
     asked.push(dialog.type())
@@ -749,6 +751,7 @@ test('the check and the save are refused to a request without the token, and not
 })
 
 test('leaving with an edit asks first: staying keeps it, leaving goes', async ({ page }) => {
+  await servedAs(page, null)
   const question = 'Leave without saving? Your edits to version 1 are not stored.'
   const asked: string[] = []
   let answer: 'dismiss' | 'accept' = 'dismiss'
@@ -794,6 +797,7 @@ test('leaving with an edit asks first: staying keeps it, leaving goes', async ({
 })
 
 test('agreeing to open another version gives the edits up at once, not when that version has loaded', async ({ page }) => {
+  await servedAs(page, null)
   const asked: string[] = []
   page.on('dialog', (dialog) => {
     asked.push(dialog.type() === 'confirm' ? dialog.message() : `a ${dialog.type()} dialog`)

@@ -4,18 +4,19 @@ import { ApiError } from '../api'
 import type { Entry } from '../schedules/write'
 import type { InputTakes } from '../types'
 import ScheduleForm from './ScheduleForm.vue'
-import { MISFIT_WARNING, button, choose, control, controlNamed, duplicateIds, type, mountsApps } from '../testing'
+import { MISFIT_WARNING, button, choose, configuredAt, control, controlNamed, duplicateIds, mountsApps, type } from '../testing'
 
 const { post, put } = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), post, put }))
-vi.mock('../leaving', () => ({ useLeaving: () => undefined }))
+vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub)
 
 const entry = (name: string): Entry => ({ name, cron: '0 7 * * *', timezone: 'UTC', input: {}, on: true })
 const FLOWS = [{ slug: 'daily-news', name: 'Daily news' }, { slug: 'stock-check', name: 'Stock check' }]
 const NOTE = 'The flows whose active version starts at a schedule trigger. One flow is not listed: Old report.'
 
 beforeEach(() => {
+  configuredAt()
   post.mockReset().mockResolvedValue({ words: 'Every day at 08:00', next: [], problems: { cron: [], timezone: [] }, timezones: ['UTC'] })
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'z' })
 })
@@ -26,7 +27,7 @@ type Opening = Parameters<InstanceType<typeof ScheduleForm>['open']>[0]
 
 /** The form opened as a page opens it; a page that lets the flow be chosen gives the chosen one's times and stamp. */
 async function opened(what: Opening, more: { takes?: InputTakes | null; runsNow?: number | null } = {}) {
-  const given = reactive<{ entries: Entry[]; stamp: string; takes?: InputTakes | null; runsNow?: number | null }>({ entries: [entry('morning')], stamp: 'of-daily-news', ...more })
+  const given = reactive<{ entries: Entry[]; stamp: string; flowName: string; takes?: InputTakes | null; runsNow?: number | null }>({ entries: [entry('morning')], stamp: 'of-daily-news', flowName: 'Daily news', ...more })
   const sent: unknown[][] = []
   const form = ref<InstanceType<typeof ScheduleForm> | null>(null)
   const { root } = mount(
@@ -142,6 +143,26 @@ describe("ScheduleForm: on a flow's own page", () => {
 
     expect(root.querySelector('h2')?.textContent).toBe('A time of daily-news')
     expect(labels(root)[0]).toBe('Name')
+  })
+})
+
+describe('ScheduleForm: a browser zone the host does not know', () => {
+  // Fails without: the zone alone taken as opened anew; what was typed before the first check answers would read as no edit.
+  it('opens at UTC, and still asks about what was typed before the host answered', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'Moon/Base' } as Intl.ResolvedDateTimeFormatOptions)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    let answer: (body: unknown) => void = () => {}
+    post.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const { root } = await opened({ slug: 'daily-news', entry: null })
+    await type(control<HTMLInputElement>(root, 'Name'), 'evening')
+
+    answer({ words: null, next: [], problems: { cron: [], timezone: [] }, timezones: ['UTC'] })
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(control<HTMLSelectElement>(root, 'By the clock of').value).toBe('UTC')
+
+    button(root, 'Cancel').click()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    vi.restoreAllMocks()
   })
 })
 
@@ -322,6 +343,28 @@ describe('ScheduleForm: a stored input the person has not touched', () => {
     await nextTick()
     button(root, 'Cancel').click()
     expect(confirm).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  // Fails without: a form the page fills again by another list, as the person left it, counts as edited; or an edit made before that is let go unasked.
+  it.each([
+    ['nothing', 0, async () => {}],
+    ['a field changed and changed back', 0, async (root: HTMLElement) => {
+      await type(controlNamed(root, 'count') as HTMLInputElement, '6')
+      await type(controlNamed(root, 'count') as HTMLInputElement, ' 5 ')
+    }],
+    ['a field of the input', 1, async (root: HTMLElement) => type(controlNamed(root, 'count') as HTMLInputElement, '6')],
+    ['the name', 1, async (root: HTMLElement) => type(root.querySelector('input')!, 'evening')],
+  ])('asks on Cancel of what the person edited, not of another list read behind the form: %s edited', async (_, asked, edit) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { root, given } = await opened({ slug: 'daily-news', entry: { ...entry('morning'), input: { urgent: false, count: ' 5 ' } } }, { takes: ALERT() })
+    await edit(root)
+
+    given.takes = ORDER_NOTE()
+    await nextTick()
+    button(root, 'Cancel').click()
+
+    expect(confirm).toHaveBeenCalledTimes(asked)
     confirm.mockRestore()
   })
 })

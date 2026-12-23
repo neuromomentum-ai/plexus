@@ -1,8 +1,12 @@
+import { sentence } from './plain'
+
 /** What the page hands to the interface: a data block, so a strict Content-Security-Policy has nothing to refuse. */
 export interface Config {
   path: string
   /** The way back to a place of the host's own that its config names (a label and an address), or null. */
   back: { label: string; url: string } | null
+  /** The key of whose page this is, which the edits kept in the browser go under, or null where none are kept. */
+  person: string | null
 }
 
 let cached: Config | null = null
@@ -15,7 +19,9 @@ function backOf(value: unknown): Config['back'] {
 
   const { label, url } = value as Record<string, unknown>
 
-  return typeof label === 'string' && label !== '' && typeof url === 'string' && url !== '' ? { label, url } : null
+  const [said, address] = [sentence(label), sentence(url)]
+
+  return said !== null && address !== null ? { label: said, url: address } : null
 }
 
 export function config(): Config {
@@ -28,7 +34,13 @@ export function config(): Config {
     const parsed: unknown = JSON.parse(block?.textContent ?? '')
 
     if (typeof parsed === 'object' && parsed !== null && typeof (parsed as Config).path === 'string') {
-      cached = { path: (parsed as Config).path, back: backOf((parsed as Record<string, unknown>).back) }
+      const { back, person } = parsed as Record<string, unknown>
+
+      cached = {
+        path: (parsed as Config).path,
+        back: backOf(back),
+        person: sentence(person),
+      }
       return cached
     }
   } catch {

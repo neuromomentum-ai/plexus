@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import PatternField from './PatternField.vue'
-import { type, mountsApps } from '../../testing'
+import { mountsApps, type } from '../../testing'
 
 const PATTERN: Field = { key: 'pattern', label: 'Pattern', kind: 'pattern' }
 

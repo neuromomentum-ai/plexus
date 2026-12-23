@@ -26,8 +26,6 @@ import {
   fillOfFile,
   formPlace,
   goneOf,
-  isEdited,
-  leaveQuestion,
   moved,
   movedSentence,
   named,
@@ -125,29 +123,6 @@ describe('descriptionCount', () => {
   it('turns past 255, not at it', () => {
     expect(descriptionCount('x'.repeat(255)).over).toBe(false)
     expect(descriptionCount('x'.repeat(256))).toEqual({ text: '256 of 255 characters.', over: true })
-  })
-})
-
-describe('isEdited', () => {
-  it('is any field that is not what the form opened with', () => {
-    const opened = { name: 'a', description: 'b' }
-
-    expect(isEdited(opened, { ...opened })).toBe(false)
-    expect(isEdited(opened, { ...opened, description: 'c' })).toBe(true)
-    expect(isEdited(opened, { ...opened, name: 'x' })).toBe(true)
-  })
-})
-
-describe('leaveQuestion', () => {
-  it('is asked of a base or a document with edits not stored, in its own words', () => {
-    expect(leaveQuestion('base', { edited: true, own: false })).toBe('Leave without saving? Your edits to this knowledge base are not stored.')
-    expect(leaveQuestion('document', { edited: true, own: false })).toBe('Leave without saving? Your edits to this document are not stored.')
-  })
-
-  it('is not asked without edits, or when the form goes on after a save', () => {
-    expect(leaveQuestion('base', { edited: false, own: false })).toBeNull()
-    expect(leaveQuestion('base', { edited: true, own: true })).toBeNull()
-    expect(leaveQuestion('document', { edited: false, own: true })).toBeNull()
   })
 })
 

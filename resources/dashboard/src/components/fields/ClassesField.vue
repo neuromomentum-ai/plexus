@@ -10,6 +10,7 @@ import { keyMaker, patched } from '../../plain'
 import { focusAfter, typedValue } from '../../navigation'
 import { useStored } from './stored'
 import ErrorLine from '../ErrorLine.vue'
+import { heldFrom, heldText, rowsWith, useUnsent, untouched } from './unsent'
 
 /**
  * A classify node's classes, a box a class with its labels and what each means. A class nobody changed is written as
@@ -90,6 +91,63 @@ const why = computed(() => (holdsKeyBesideLabels(props.value) ? 'A class holds a
 const said = computed(() => (stored.value ? new Map<string, string>() : faults(rows.value, props.stops, props.route)))
 const holder = useFaults((invalid) => emit('invalid', invalid))
 
+/** A row or a label as held: with the last whole name its route or edge is on, and the name the stored version holds. */
+type Names = { last?: string; back?: string }
+type HeldClass = Names & { name: string; labels: (Names & { name: string; meaning: string })[] }
+
+const isHeld = (held: unknown): held is HeldClass[] => rowsWith<HeldClass>('name')(held) && held.every((row) => rowsWith('name', 'meaning')(row.labels))
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), isHeld)
+
+/** The key a held row or label is drawn under anew, its two names put where the keys of the others are. */
+function named(one: Names, last: Map<string, string>, stored: Map<string, string>): string {
+  const key = `n${nextKey()}`
+
+  if (one.last !== undefined) {
+    last.set(key, one.last)
+  }
+
+  if (one.back !== undefined) {
+    stored.set(key, one.back)
+  }
+
+  return key
+}
+
+if (was !== null && !stored.value) {
+  classLast.clear()
+  labelLast.clear()
+  back = { classes: new Map(), labels: new Map() }
+  rows.value = was.map((row) => ({
+    key: named(row, classLast, back.classes),
+    name: row.name,
+    labels: row.labels.map((label) => ({ key: named(label, labelLast, back.labels), name: label.name, meaning: label.meaning })),
+  }))
+}
+
+function held(): HeldClass[] {
+  return rows.value.map((row) => ({
+    name: row.name,
+    last: classLast.get(row.key),
+    back: back.classes.get(row.key),
+    labels: row.labels.map((label) => ({ name: label.name, meaning: label.meaning, last: labelLast.get(label.key), back: back.labels.get(label.key) })),
+  }))
+}
+
+/** The classes without the labels, and then the classes, still as they are added. */
+function typedClasses(): ClassRow[] {
+  const blank = { name: '', meaning: '', last: undefined, back: undefined }
+  const typed = (label: Label): boolean =>
+    !untouched({ name: label.name, meaning: label.meaning, last: labelLast.get(label.key), back: back.labels.get(label.key) }, blank)
+
+  return rows.value
+    .map((row) => ({ ...row, labels: row.labels.filter(typed) }))
+    .filter((row) => !untouched({ name: row.name, labels: row.labels, last: classLast.get(row.key), back: back.classes.get(row.key) }, { name: '', labels: [], last: undefined, back: undefined }))
+}
+
+unsent.hold(() => (holder.said.value && faults(typedClasses(), props.stops, props.route).size > 0 ? heldText(held()) : null))
+
 /** The holder's faults are those said now: one of a row that is gone leaves with it. */
 function report(): void {
   holder.keep((key) => said.value.has(key))
@@ -104,21 +162,20 @@ onMounted(report)
 /** The rows changed: the names that moved are said, then what the rows write, where it changed. */
 function change(next: ClassRow[], removed: ClassRow | null = null): void {
   const before = sent === null ? written(rows.value, given, classLast, labelLast) : sent.value
-  const named: { from: string; to: string | null }[] = []
+  const classMoves: { from: string; to: string | null }[] = []
 
   if (removed !== null) {
     const was = classLast.get(removed.key)
 
     if (was !== undefined) {
-      named.push({ from: was, to: null })
+      classMoves.push({ from: was, to: null })
     }
 
     classLast.delete(removed.key)
     removed.labels.forEach((label) => labelLast.delete(label.key))
   }
 
-  rows.value = next
-  named.push(...moved(next, classLast, soundClass, [], back.classes))
+  classMoves.push(...moved(next, classLast, soundClass, [], back.classes))
 
   const renamed = next.flatMap((row) => {
     const moves = moved(row.labels, labelLast, soundName, classLast.get(row.key) === props.route ? props.taken : [], back.labels)
@@ -128,9 +185,11 @@ function change(next: ClassRow[], removed: ClassRow | null = null): void {
   })
   const now = written(next, given, classLast, labelLast)
 
+  rows.value = next
+
   if (!sameConfig(now, before)) {
-    if (named.length > 0) {
-      emit('named', named)
+    if (classMoves.length > 0) {
+      emit('named', classMoves)
     }
 
     renamed.forEach((one) => emit('renamed', one))

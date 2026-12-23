@@ -30,6 +30,7 @@ import { VERSION_STATE } from '../evaluations/names'
 import { useSay } from '../knowledge/write'
 import { CASES } from '../cases/page'
 import { CONVERSATIONS } from '../conversations/page'
+import { NEW_TIME } from '../drafts/offer'
 import { FENCES, takeFencesSaved } from '../fences/page'
 import { date } from '../format'
 import { canvasPlace, evaluationPlace, useMedia } from '../navigation'
@@ -38,7 +39,9 @@ import { useListenerChanges } from '../listener/change'
 import { useResource } from '../resource'
 import { FLOW_UNREAD } from '../runNow'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
+import { timeId, useAskedTime } from '../schedules/asked'
 import { useHeld } from '../schedules/held'
+import { SCHEDULE_TRIGGER } from '../schedules/page'
 import { entriesOf, savedWords } from '../schedules/write'
 import { deleteOutcome, TOKEN } from '../tokens'
 import { heldSkillsLines } from '../skills/words'
@@ -191,8 +194,8 @@ function wasAsked(run: number): void {
   void router.push(`/runs/${run}`)
 }
 
-// The times are set by one who may set them: the form is mounted for no one else, and saves from the list and the stamp
-// the page had when it opened.
+// The form of a time saves from the list and the stamp the page had when it opened. It is there for one who may not set
+// times too: it shows the line of edits kept for a time that cannot be opened.
 const scheduleForm = ref<InstanceType<typeof ScheduleForm> | null>(null)
 const scheduleEntries = computed(() => (shown.value === null ? [] : entriesOf(shown.value.trigger)))
 const { held, hold, holdAgain } = useHeld<TimesRead>(
@@ -219,6 +222,25 @@ function editTime(name: string): void {
     void scheduleForm.value?.open({ slug: props.slug, entry, misfit: shown.value?.trigger.schedules.find((one) => one.name === name)?.misfit })
   }
 }
+
+useAskedTime(
+  // The route may ask as it gives the page to another flow, while the one left is still what was read. A flow that is
+  // gone has no times to read, and the line of a kept one says so.
+  () => shownState.value === 'missing' || (shownState.value === 'ready' && shown.value?.flow.slug === props.slug),
+  (asked) => {
+    const name = asked === NEW_TIME ? null : asked
+    const there = shownState.value === 'ready' && (name === null || scheduleEntries.value.some((one) => one.name === name))
+
+    // A new time is begun where the box offers "Add a time".
+    const may = shown.value?.can.trigger === true && (name !== null || shown.value.trigger.kind === SCHEDULE_TRIGGER)
+
+    return { id: timeId(props.slug, name), there, may, open: () => (name === null ? addTime() : editTime(name)) }
+  },
+  () => scheduleForm.value,
+)
+
+/** The line of a kept time's edits says the flow is gone, in the place of "not found". */
+const lineSays = computed(() => state.value === 'missing' && scheduleForm.value?.lineSays === true)
 
 /** A time saved: an old refusal goes, the flow is read again, quietly, and the page says so where it is still that flow's. */
 async function timeSaved(name: string, flow: string, warnings: string[]): Promise<void> {
@@ -251,10 +273,11 @@ const { writing, busy, alert: boxAlert, settle, writeAtOnce, writeAsked, switchT
   flow: () => props.slug,
 })
 
-// The route gives this page to another flow: the question asked of the one left is closed, and what the box said of it goes.
+// The route gives this page to another flow: the form and the question of the one left are closed, and what the box said of it goes.
 watch(
   () => props.slug,
   () => {
+    scheduleForm.value?.leave()
     question.value?.leave()
     boxAlert.value = null
     sayTime(null)
@@ -399,6 +422,17 @@ const rows = computed(() =>
 
   <p role="status" class="sr-only">{{ activated }}</p>
 
+  <ScheduleForm
+    ref="scheduleForm"
+    :entries="held?.entries ?? []"
+    :stamp="held?.stamp ?? ''"
+    :flow-name="shown?.flow.name ?? slug"
+    :takes="held?.takes ?? null"
+    :runs-now="held?.runsNow ?? null"
+    @saved="timeSaved"
+    @stale="holdAgain"
+  />
+
   <StartedBox
     v-if="shown"
     ref="startedBox"
@@ -438,7 +472,7 @@ const rows = computed(() =>
   <p v-else-if="!shown && shownState !== 'loading'" class="m-0 text-muted">{{ CONVERSATIONS.unread }}</p>
   <FlowRuns ref="flowRuns" :slug="slug" />
 
-  <PageState :state="state">
+  <PageState :state="lineSays ? 'ready' : state">
     <p v-if="data && data.versions.length === 0" class="m-0 text-muted">This flow has no version yet.</p>
 
     <!--
@@ -597,17 +631,6 @@ const rows = computed(() =>
   <ActivateVersion v-if="data?.can.activate" ref="dialog" @activated="wasActivated" @refused="readAgain" />
 
   <EvaluateVersion v-if="data?.can.evaluate" ref="evaluateDialog" @started="wasStarted" />
-
-  <ScheduleForm
-    v-if="shown?.can.trigger"
-    ref="scheduleForm"
-    :entries="held?.entries ?? []"
-    :stamp="held?.stamp ?? ''"
-    :takes="held?.takes ?? null"
-    :runs-now="held?.runsNow ?? null"
-    @saved="timeSaved"
-    @stale="holdAgain"
-  />
 
   <MakeToken v-if="shown?.can.trigger || makeToken?.isOpen" ref="makeToken" :slug="slug" @made="tokenMade" @failed="reloadShown(true)" />
   <AskFirst v-if="shown?.can.trigger || question?.isOpen" ref="question" @done="refocus?.()" @gone="refocus?.()" />

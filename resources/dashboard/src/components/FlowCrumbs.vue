@@ -2,7 +2,10 @@
 import CrumbSlash from './CrumbSlash.vue'
 import { wrapClass } from '../style'
 
-/** The breadcrumb of a flow's page: Flows, the flow, maybe its section; `current` is the current crumb, `wrap` lets a long one break; a slot holds what it cannot. */
+/**
+ * The breadcrumb of a flow's page: Flows, the flow, maybe its section; `current` is the current crumb, `wrap` lets a
+ * long one break; a slot holds what it cannot.
+ */
 defineProps<{
   slug: string
   name: string

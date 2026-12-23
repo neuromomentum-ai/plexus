@@ -26,14 +26,29 @@ describe('config', () => {
 
   it('reads the way back the host names, its label and its address', () => {
     document.body.innerHTML = block({ path: '/plexus', back: { label: 'Admin panel', url: '/admin' } })
-    expect(config()).toEqual({ path: '/plexus', back: { label: 'Admin panel', url: '/admin' } })
+    expect(config()).toEqual({ path: '/plexus', back: { label: 'Admin panel', url: '/admin' }, person: null })
   })
 
   it('has no way back when the page names none, or one that is not a label and an address', () => {
     for (const back of [undefined, null, 'Admin panel', [], {}, { label: 'Admin panel' }, { url: '/admin' }, { label: '', url: '/admin' }, { label: 'Admin panel', url: '' }, { label: 1, url: '/admin' }]) {
       resetConfig()
       document.body.innerHTML = block({ path: '/plexus', back })
-      expect(config()).toEqual({ path: '/plexus', back: null })
+      expect(config()).toEqual({ path: '/plexus', back: null, person: null })
+    }
+  })
+
+  // Fails without: the person of the data block, under whom the edits are kept.
+  it('reads the person the server names', () => {
+    document.body.innerHTML = block({ path: '/plexus', person: 'abc123' })
+    expect(config().person).toBe('abc123')
+  })
+
+  // Fails without: a person that is absent, empty or no string read as none.
+  it('has no person when the block has none or it is no string', () => {
+    for (const person of [undefined, null, 7, ['abc'], {}, '']) {
+      resetConfig()
+      document.body.innerHTML = block({ path: '/plexus', person })
+      expect(config().person).toBeNull()
     }
   })
 

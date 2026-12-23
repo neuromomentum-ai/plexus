@@ -51,13 +51,15 @@ function leftToChecks(notAsked: unknown): string[] {
 
 /** What the judge is shown as each turn, where `asked` is stored. */
 function shownLine(asked: unknown): string[] {
-  if (typeof asked !== 'string' || asked === '') {
+  const place = sentence(asked)
+
+  if (place === null) {
     return []
   }
 
-  const path = /^nodes\.([^.]+)\.(.+)$/.exec(asked)
+  const path = /^nodes\.([^.]+)\.(.+)$/.exec(place)
 
-  return [path === null ? `It is shown what ${asked} gives.` : `It is shown what ${path[1]} gives as ${path[2]}.`]
+  return [path === null ? `It is shown what ${place} gives.` : `It is shown what ${path[1]} gives as ${path[2]}.`]
 }
 
 /** The model's settings the judge stores, in the words of the model's block: max tokens, timeout, the effort, temperature. */

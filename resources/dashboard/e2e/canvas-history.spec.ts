@@ -23,6 +23,7 @@ import {
 } from './canvas'
 import { layoutsOf, ORIGINAL, PATH, SEEDED, sentOf } from './editable'
 import { ARRANGER, VIEWER } from './demo'
+import { staysAsKept } from './kept'
 import { panelOf, scan, settled, sideways, still } from './page'
 
 // Undo and Redo of every edit of the canvas, on the edit bar above the drawing, against the demo's seeded flow
@@ -341,6 +342,29 @@ test('the tooltip of Undo: on hover and on focus, put away by Escape with the fo
   await expect(tips).toHaveCount(1)
   await expect(tips).toContainText('Nothing to redo.')
 })
+
+for (const width of [320, 375, 1024, 1920]) {
+  // Fails without: the place of "Kept in this browser at …" held from the first edit, so the line moves the page under the pointer as it comes.
+  test(`at ${width} px the bar stays where it is as the page says that it kept the edits`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.clock.install()
+    // The trigger's card: at 1024 px the panel lies over those of the nodes after it.
+    await opened(page, 'start')
+    const check = page.waitForResponse((response) => /\/api\/graphs\/check$/.test(response.url()))
+    await staysAsKept(
+      page,
+      undoOf(page),
+      async () => {
+        await idField(page).fill('begin')
+        await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
+      },
+      async () => {
+        await check
+        await expect(stateOf(page)).not.toHaveText(/Checking/)
+      },
+    )
+  })
+}
 
 for (const width of [375, 1280]) {
   test(`at ${width} px the tooltips of Undo, Redo and Delete meet WCAG 1.4.13: they stay under the pointer, Escape puts them away, and the focus keeps one`, async ({ page }) => {

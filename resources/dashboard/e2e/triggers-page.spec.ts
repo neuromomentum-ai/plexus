@@ -66,7 +66,7 @@ const others = (read: Read): void => {
 const list = (page: Page) => page.getByRole('region', { name: 'The triggers', exact: true })
 const table = (page: Page) => list(page).getByRole('table', { name: CAPTION })
 const rows = (page: Page) => table(page).locator('tbody').getByRole('row')
-const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByRole('link', { name, exact: true }) })
+const listedRowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByRole('link', { name, exact: true }) })
 const cards = (page: Page) => list(page).getByRole('list', { name: CAPTION }).getByRole('listitem')
 const counts = (page: Page) => page.getByText(/^\d+ triggers?: /)
 const button = (page: Page, name: string) => list(page).getByRole('button', { name, exact: true })
@@ -153,7 +153,7 @@ test('the list holds the trigger of every flow in the order of their names, with
   await expect(page.getByText('5 triggers: 2 on, 1 watching only, 2 off.', { exact: true })).toBeVisible()
   await expect(page.getByText(/^What a trigger listens to is part of a flow's version /)).toBeVisible()
 
-  const refused = rowOf(page, 'Paid, thanks').getByRole('link', { name: /^Run \d+$/ })
+  const refused = listedRowOf(page, 'Paid, thanks').getByRole('link', { name: /^Run \d+$/ })
   const id = (await refused.textContent())!.replace('Run ', '')
   await refused.click()
   await expect(page).toHaveURL(new RegExp(`/plexus/runs/${id}$`))
@@ -307,7 +307,7 @@ test('in the table the time of a last run stands under its status at every width
   for (const width of [LIST_TABLE_FROM, 1000, 1100, LIST_BUTTONS_FROM - 1, LIST_BUTTONS_FROM, 1280, 1920, 2560]) {
     await open(page, width)
     for (const [name, status, at] of [['Invoice reminder', 'Done', '9 Dec, 08:30'], ['Paid order, thanks', 'Done', '13 Dec, 10:42'], ['Stock alert', 'Refused', '13 Dec, 08:03']] as const) {
-      const last = rowOf(page, name).getByRole('cell').nth(3)
+      const last = listedRowOf(page, name).getByRole('cell').nth(3)
       const link = await topOf(last.getByRole('link'))
       expect(Math.abs((await topOf(last.getByText(status, { exact: true }))) - link), `${status} of ${name} at ${width} px`).toBeLessThan(3)
       expect(await topOf(last.getByText(at)), `${at} of ${name} at ${width} px`).toBeGreaterThan(link + 15)
@@ -318,7 +318,7 @@ test('in the table the time of a last run stands under its status at every width
 // Fails without: the cost on a line of its own under the hour, in a row and in a card, at every width.
 test('the cost of a last run stands on a line of its own under its hour, each in one line, and a reason\'s dot stays with the hour, at every width', async ({ page }) => {
   await triggersChanged(page, drawing)
-  const lastOf = (width: number, name: string) => (width < LIST_TABLE_FROM ? cards(page).filter({ has: page.getByRole('link', { name, exact: true }) }) : rowOf(page, name).getByRole('cell').nth(3))
+  const lastOf = (width: number, name: string) => (width < LIST_TABLE_FROM ? cards(page).filter({ has: page.getByRole('link', { name, exact: true }) }) : listedRowOf(page, name).getByRole('cell').nth(3))
   for (const width of [375, LIST_TWO_FROM, 768, LIST_TABLE_FROM - 1, LIST_TABLE_FROM, 1000, 1100, LIST_BUTTONS_FROM - 1, LIST_BUTTONS_FROM, 1280, 1920, 2560]) {
     await open(page, width)
     const refused = lastOf(width, 'Stock alert').getByText(/^13 Dec, 08:03\u00a0UTC\u00a0· its budget was spent$/)
@@ -356,7 +356,7 @@ for (const [width, wide] of [[LIST_TABLE_FROM, false], [1280, true]] as const) {
       )
     }
     for (const [name, cell, words] of inOne) {
-      const height = await rowOf(page, name).getByRole('cell').nth(cell).getByText(words, { exact: true }).first().evaluate((one) => {
+      const height = await listedRowOf(page, name).getByRole('cell').nth(cell).getByText(words, { exact: true }).first().evaluate((one) => {
         const said = document.createRange()
         said.selectNodeContents(one)
 
@@ -364,7 +364,7 @@ for (const [width, wide] of [[LIST_TABLE_FROM, false], [1280, true]] as const) {
       })
       expect(height, `${words} of ${name}`).toBeLessThan(24)
     }
-    const status = rowOf(page, 'Stock alert').getByRole('cell').nth(3)
+    const status = listedRowOf(page, 'Stock alert').getByRole('cell').nth(3)
     expect(Math.abs((await topOf(status.getByText('Refused', { exact: true }))) - (await topOf(status.getByRole('link'))))).toBeLessThan(3)
   })
 }

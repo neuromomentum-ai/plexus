@@ -7,7 +7,7 @@ import { stopLimit } from '../evaluation'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
-import { useDialogFoot } from './cancelButton'
+import { useDialogFoot } from './dialogFoot'
 import DialogForm from './DialogForm.vue'
 
 const NO_ANSWER = 'No answer came: the evaluation may have been stopped. This page reads it again.'

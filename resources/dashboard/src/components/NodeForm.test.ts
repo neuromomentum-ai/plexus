@@ -7,7 +7,7 @@ import type { Graph } from '../graph/edit'
 import type { Field, GraphNode, GuardDetail, Registry, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
-import { NO_FALLBACK, button, choose, control, describing, linesOf, press, type, mountsApps, NoLinkStub } from '../testing'
+import { NO_FALLBACK, button, choose, control, describing, linesOf, mountsApps, press, type, typeNoNumber, NoLinkStub } from '../testing'
 import { stepNode, triggerNode } from '../graph/testing'
 import { GUARD_LIMIT, WITHHOLD, classBox } from './testing'
 import { DURATION_LIMIT, WHEN } from './fields/testing'
@@ -1192,8 +1192,7 @@ describe("a guard's options", () => {
 
     await type(most, '4')
     expect(form.changes).toEqual([{ use: 'limit', most: 4 }])
-    Object.defineProperty(most, 'validity', { value: { badInput: true }, configurable: true })
-    await type(most, '')
+    await typeNoNumber(most as HTMLInputElement)
 
     expect(form.invalid.map(([, is]) => is)).toEqual([true])
   })

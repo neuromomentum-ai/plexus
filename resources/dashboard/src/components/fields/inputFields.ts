@@ -1,4 +1,4 @@
-import { isObject } from '../../plain'
+import { isObject, sentence } from '../../plain'
 /**
  * The fields a trigger's `input` setting names, as rows, and back. A key that is false or empty is not written, so two
  * lists that say the same are the same bytes. A group with `list` is a list of groups; neither holds a group.
@@ -62,7 +62,7 @@ function fieldFrom(stored: unknown, inGroup: boolean): InputField | null {
   const read: InputField = { name, type, list: isList, required: required === true, values: [], fields: [] }
 
   if (values !== undefined) {
-    if (!Array.isArray(values) || !values.every((value) => typeof value === 'string' && value !== '') || (values.length > 0 && (type !== 'string' || isList))) {
+    if (!Array.isArray(values) || !values.every((value) => sentence(value) !== null) || (values.length > 0 && (type !== 'string' || isList))) {
       return null
     }
 

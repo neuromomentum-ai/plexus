@@ -3,7 +3,7 @@ import { h, reactive } from 'vue'
 import type { Graph } from '../../graph/edit'
 import { fieldsOf } from '../../registry'
 import NodeForm from '../NodeForm.vue'
-import { settleTimers, mountsApps, NoLinkStub } from '../../testing'
+import { mountsApps, settleTimers, NoLinkStub } from '../../testing'
 import { REGISTRY, graphNode } from '../testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))

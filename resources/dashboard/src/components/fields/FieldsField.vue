@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { Field } from '../../types'
+import FieldGroup from './FieldGroup.vue'
 import InputFieldRow, { type Row } from './InputFieldRow.vue'
 import { fieldProblems, fieldsFrom, fieldsToStore, newField, typeChoices, withTypeChoice, type InputField } from './inputFields'
-import FieldGroup from './FieldGroup.vue'
 import StoredOnly from './StoredOnly.vue'
 import { noteClass, rowButtonClass } from './style'
 import { useRereads } from './rereads'
 import { keyMaker, patched, removedAt, swapped } from '../../plain'
 import { focusAfter } from '../../navigation'
-import { invalidOnce } from './faults'
+import { invalidSaid } from './faults'
 import { ariaDescribedBy, rowControlId } from './ids'
 import { useStored } from './stored'
 import { keyedFields } from './keyedRows'
 import ErrorLine from '../ErrorLine.vue'
+import { heldFrom, heldText, rowsWith, useUnsent, withoutUntouched } from './unsent'
 import { wrapClass } from '../../style'
 
 /**
@@ -46,7 +47,19 @@ const { stored, restart } = useStored(first === null, () => {
 })
 
 const problems = computed(() => fieldProblems(rows.value, props.chat))
-const report = invalidOnce((invalid) => emit('invalid', invalid))
+const { say: report, said: faulty } = invalidSaid((invalid) => emit('invalid', invalid))
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), rowsWith<InputField>('name', 'type'))
+
+if (was !== null && !stored.value) {
+  rows.value = rowsOf(was)
+}
+
+const typedFault = (): boolean => fieldProblems(withoutUntouched(rows.value, newField()), props.chat).length > 0
+
+unsent.hold(() => (faulty.value && typedFault() ? heldText(rows.value) : null))
+onMounted(() => report(was !== null && problems.value.length > 0))
 
 /** Another value than the one this field sent (an undone edit) is drawn again, as rows or as stored. */
 const sent = useRereads(
@@ -128,7 +141,6 @@ const inner = typeChoices(true)
   <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="sentences ?? []" @restart="restart" />
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
-
     <p v-if="chat" class="m-0 rounded-lg border border-solid border-line bg-ground px-3 py-2 text-[13px] leading-[18px] text-muted" :class="wrapClass">
       <code class="font-mono text-[13px] text-ink">text</code>
       {{ ' ' }}Text, required. It is always the first field here and cannot be changed or removed: a turn with no text is not run.

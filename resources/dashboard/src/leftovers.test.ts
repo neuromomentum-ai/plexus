@@ -26,7 +26,7 @@ describe('the leftovers of the dashboard, mended where they stood', () => {
   })
 
   it('has the canvas forget its edits in one place', () => {
-    expect(canvas.match(/giveUp\(\)\s+unsendable\.value = new Map\(\)\s+formEpoch\.value\+\+/g)).toHaveLength(1)
+    expect(canvas.match(/giveUp\(\)\s+resetTexts\(\)/g)).toHaveLength(1)
   })
 
   it('has no page ink the tones of an evaluation itself', () => {

@@ -3,13 +3,13 @@ import { h, nextTick } from 'vue'
 import { ApiError } from '../api'
 import Schedules from './Schedules.vue'
 import type { ScheduleEntry, SchedulesFlow, SchedulesRead } from '../types'
-import { MISFIT_WARNING, TIMES_QUEUE, mountsApps, LinkStub, NoLinkStub } from '../testing'
+import { MISFIT_WARNING, TIMES_QUEUE, configuredAt, mountsApps, LinkStub, NoLinkStub } from '../testing'
 import { buttonNamed, pressing, storedOf, submitting } from './testing'
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post, put }))
-vi.mock('../leaving', () => ({ useLeaving: () => undefined }))
+vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub)
 
 const entry = (name: string, change: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   name, cron: '0 7 * * *', words: 'Every day at 07:00', timezone: 'UTC', on: true, last: null, next: '2026-12-13T07:00:00+00:00', fault: null, input: {}, missed: null, ...change,
@@ -27,6 +27,7 @@ let root: HTMLElement
 beforeEach(() => {
   // A browser's clock ten minutes ahead of the server's: no age is read from it.
   vi.useFakeTimers({ now: new Date('2026-12-12T18:10:40Z') })
+  configuredAt()
   get.mockReset()
   post.mockReset().mockResolvedValue({ words: 'Every day at 08:00', next: [], problems: { cron: [], timezone: [] }, timezones: ['UTC'] })
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'z' })

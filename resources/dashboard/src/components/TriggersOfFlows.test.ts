@@ -3,7 +3,7 @@ import { h, nextTick, ref, shallowReactive } from 'vue'
 import { lastOf, triggerEventListenerOf, triggerListenerOf, triggersFlowOf } from '../triggers/fixture'
 import type { TriggersFlow } from '../types'
 import TriggersOfFlows from './TriggersOfFlows.vue'
-import { NO_TRIGGER_QUEUE, words, mountsApps, LinkStub } from '../testing'
+import { NO_TRIGGER_QUEUE, mountsApps, words, LinkStub } from '../testing'
 import { paid } from '../triggers/testing'
 import { entries, focusedLabel, menus } from './testing'
 

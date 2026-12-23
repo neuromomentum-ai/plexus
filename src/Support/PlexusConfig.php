@@ -90,6 +90,12 @@ final class PlexusConfig
         return filter_var(config('plexus.redact_steps', false), FILTER_VALIDATE_BOOL);
     }
 
+    /** Whether the dashboard keeps a person's unsaved edits in their browser: plexus.unsaved_edits is not false. */
+    public static function unsavedEdits(): bool
+    {
+        return config('plexus.unsaved_edits', true) !== false;
+    }
+
     /** The host's prices by model, as an array whatever is written. */
     public static function prices(): array
     {

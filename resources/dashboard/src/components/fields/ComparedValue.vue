@@ -4,6 +4,7 @@ import { kindOf, read, type Compared, type Kind } from '../../values/cases'
 import { borderOf } from './style'
 import { invalidOnce } from './faults'
 import ErrorLine from '../ErrorLine.vue'
+import { heldFrom, heldText, useUnsent } from './unsent'
 
 /**
  * One value a case or a condition compares with, in its kind: a text box, a box that takes a number, a choice of "Yes"
@@ -51,6 +52,25 @@ const sentence = computed(() => (!bad.value ? null : { string: 'Type the text to
 const showsKind = computed(() => props.fixed === null || kind.value !== props.fixed)
 
 const say = invalidOnce((invalid) => emit('invalid', invalid))
+
+/** What the controls show: the kind, the text, the choice of a yes or no and whether the text is a value. */
+type Shown = [Kind | 'null', string, string, boolean]
+
+const isShown = (held: unknown): held is Shown =>
+  Array.isArray(held) && (held[0] === 'null' || props.kinds.some((one) => one.value === held[0])) && typeof held[1] === 'string' && typeof held[2] === 'string' && typeof held[3] === 'boolean'
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), isShown)
+const drawn = [kind.value, text.value, choice.value] as const
+
+if (was !== null) {
+  ;[kind.value, text.value, choice.value, textGiven.value] = was
+}
+
+/** Whether a text was typed or a choice made since the box was drawn of its value. */
+const touched = (): boolean => kind.value !== drawn[0] || text.value !== drawn[1] || choice.value !== drawn[2]
+
+unsent.hold(() => (bad.value && touched() ? heldText([kind.value, text.value, choice.value, textGiven.value]) : null))
 
 const report = (): void => say(bad.value)
 

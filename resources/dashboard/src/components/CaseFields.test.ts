@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import { toForm, toCase, type CaseForm } from '../cases/form'
 import { formOfTakes } from '../startFields'
-import type { FlowStart, InputTakes } from '../types'
+import type { CheckDetail, FlowStart, InputTakes } from '../types'
 import CaseFields from './CaseFields.vue'
-import { button, settle, mountsApps } from '../testing'
-import { caseOf } from '../cases/testing'
+import { button, mountsApps, settle } from '../testing'
+import { caseOf, LEFT_BY } from '../cases/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -352,11 +352,10 @@ describe('CaseFields: a check', () => {
 })
 
 describe('CaseFields: a check that waits, and a row that is linked', () => {
-  const LEFT_BY = { name: 'left_by', requires: ['node', 'port'], validates: true, fields: [{ key: 'node', label: 'Node', kind: 'node' as const }, { key: 'port', label: 'Port', kind: 'port' as const, of: 'node' }] }
-  const HOST = { name: 'host', requires: ['limit'], validates: true, fields: [] }
+  const HOST: CheckDetail = { name: 'host', requires: ['limit'], validates: true, fields: [] }
   const ask = { id: 'ask', type: 'agent', known: true, trigger: false, calls_model: false, ports: ['yes', 'no'], config: {} }
 
-  async function mountedWith(check: Record<string, unknown>, registry: (typeof LEFT_BY)[] | (typeof HOST)[]): Promise<{ root: HTMLElement; invalid: boolean[] }> {
+  async function mountedWith(check: Record<string, unknown>, registry: CheckDetail[]): Promise<{ root: HTMLElement; invalid: boolean[] }> {
     const form = reactive(toForm({ ...caseOf(['Hi']), checks: [check] }, [], null, null)) as CaseForm
     const invalid: boolean[] = []
     const { root } = mount({
@@ -391,6 +390,14 @@ describe('CaseFields: a check that waits, and a row that is linked', () => {
     await nextTick()
     await nextTick()
     expect(invalid.at(-1)).toBe(false)
+  })
+
+  // Fails without: the version named under a check that picks a port, among the checks and not only by the examples.
+  it('says the version among the checks under a check with a port', async () => {
+    const { root } = await mountedWith({ use: 'left_by', node: 'ask', port: 'yes' }, [LEFT_BY])
+    const checks = [...root.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === 'Its checks')!
+
+    expect(checks.textContent).toContain('The nodes and ports are those of version 1, the newest version of the flow.')
   })
 
   // Fails without: the fault list's link to an option drawn as a row finds no element.

@@ -2,6 +2,7 @@ import type { ConversationTurn, EntryTurn, ThreadHead, ThreadRow, ThreadsBox } f
 import { tagShown } from '../fences/words'
 import { count, date, duration, figure, money, refusalWords, unendedWords } from '../format'
 import { failureWords } from '../runs/failures'
+import { sentence } from '../plain'
 
 /** What the dashboard says of a flow's conversations and of the turns of one, in words: the flow's box, the list and a conversation's page. */
 
@@ -122,10 +123,8 @@ export function refusedLimitLine(data: Record<string, unknown>): string {
   const reason = typeof data.reason === 'string' ? data.reason : null
   const period = data.period === 'day' || data.period === 'month' ? data.period : null
   // Who asked, as a limit counts them: the caller and the tag (an entry holds them, not the limit's name).
-  const who = [
-    typeof data.caller === 'string' && data.caller !== '' ? `the caller ${data.caller}` : null,
-    typeof data.tag === 'string' && data.tag !== '' ? `the tag ${tagShown(data.tag)}` : null,
-  ]
+  const [caller, tag] = [sentence(data.caller), sentence(data.tag)]
+  const who = [caller === null ? null : `the caller ${caller}`, tag === null ? null : `the tag ${tagShown(tag)}`]
     .filter((part) => part !== null)
     .join(' and ')
   const turnOf = who === '' ? '' : ` (the turn of ${who})`

@@ -57,13 +57,13 @@ class ShellPathTest extends TestCase
 
     public function test_the_path_can_be_several_segments(): void
     {
-        $this->assertSame(['path' => '/admin/flows-ui'], $this->pageConfig($this->get('/admin/flows-ui')->assertOk()));
+        $this->assertSame(['path' => '/admin/flows-ui'], $this->pageWithoutPerson($this->get('/admin/flows-ui')->assertOk()));
         $this->get('/plexus')->assertNotFound();
     }
 
     public function test_slashes_around_the_path_are_ignored(): void
     {
-        $this->assertSame(['path' => '/tools/plexus'], $this->pageConfig($this->get('/tools/plexus')->assertOk()));
+        $this->assertSame(['path' => '/tools/plexus'], $this->pageWithoutPerson($this->get('/tools/plexus')->assertOk()));
     }
 
     public function test_a_null_path_registers_nothing(): void
@@ -120,7 +120,7 @@ class ShellPathTest extends TestCase
 
     public function test_a_path_of_zero_is_a_path_and_not_the_root(): void
     {
-        $this->assertSame(['path' => '/0'], $this->pageConfig($this->get('/0')->assertOk()));
+        $this->assertSame(['path' => '/0'], $this->pageWithoutPerson($this->get('/0')->assertOk()));
         $this->get('/anything')->assertNotFound();
     }
 
@@ -131,7 +131,7 @@ class ShellPathTest extends TestCase
 
     public function test_spaces_around_a_path_are_ignored(): void
     {
-        $this->assertSame(['path' => '/plexus'], $this->pageConfig($this->get('/plexus')->assertOk()));
+        $this->assertSame(['path' => '/plexus'], $this->pageWithoutPerson($this->get('/plexus')->assertOk()));
     }
 
     public function test_the_root_of_a_domain_of_its_own_is_a_place_for_the_dashboard(): void
@@ -145,6 +145,6 @@ class ShellPathTest extends TestCase
         $response = $this->get('/a</script><b>')->assertOk();
 
         $this->assertStringNotContainsString('</script><b>', $response->getContent());
-        $this->assertSame(['path' => '/a</script><b>'], $this->pageConfig($response));
+        $this->assertSame(['path' => '/a</script><b>'], $this->pageWithoutPerson($response));
     }
 }

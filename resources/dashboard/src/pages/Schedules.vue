@@ -6,11 +6,13 @@ import ScheduleForm from '../components/ScheduleForm.vue'
 import SchedulerSign from '../components/SchedulerSign.vue'
 import StaleLine from '../components/StaleLine.vue'
 import TimesOfFlows from '../components/TimesOfFlows.vue'
+import { NEW_TIME } from '../drafts/offer'
 import { useSay } from '../knowledge/write'
 import { focusFell, focusHeading } from '../navigation'
 import { usePoll, useTicker } from '../poll'
 import { QUIET_READ_LIMIT_MS, useResource } from '../resource'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
+import { timeOf, useAskedTime } from '../schedules/asked'
 import { useHeld } from '../schedules/held'
 import { countsWords, labelsOf, noteWords, notOfferedWords, offered, REREAD_MS, rowsOf, signOf, unread, wasRead } from '../schedules/page'
 import { type Entry, entriesOf, savedWords, TIME } from '../schedules/write'
@@ -183,6 +185,26 @@ function editTime(slug: string, name: string): void {
   }
 }
 
+useAskedTime(
+  () => state.value === 'ready' && data.value !== null,
+  (id) => {
+    if (id === NEW_TIME) {
+      return { id, there: true, may: mayAdd.value, open: addTime }
+    }
+
+    const { slug, name } = timeOf(id)
+
+    if (slug === null || name === null) {
+      return null
+    }
+
+    const flow = flows.value.find((one) => one.slug === slug)
+
+    return flow !== undefined && !wasRead(flow) ? null : { id, there: flow?.schedules.some((one) => one.name === name) === true, may: may.value, open: () => editTime(slug, name) }
+  },
+  () => scheduleForm.value,
+)
+
 async function timeSaved(name: string, slug: string, warnings: string[]): Promise<void> {
   const time = called(slug, name)
   alert.value = null
@@ -287,6 +309,19 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
   <p role="status" :class="said ? 'm-0 text-muted [overflow-wrap:anywhere]' : 'sr-only'">{{ said }}</p>
   <p v-if="alert" ref="alertBox" role="alert" tabindex="-1" class="m-0 max-w-[80ch] text-[13px] text-fail-ink [overflow-wrap:anywhere]"><b class="font-semibold">{{ refusedOf }}:</b> {{ alert }}</p>
 
+  <!-- There for one who may not set times too: it shows the line of edits kept for a time that cannot be opened. -->
+  <ScheduleForm
+    ref="scheduleForm"
+    :entries="formTimes.entries"
+    :stamp="formTimes.stamp"
+    :flow-name="nameOf(chosen)"
+    :takes="formTimes.takes"
+    :runs-now="formTimes.runsNow"
+    @flow="(slug) => (chosen = slug)"
+    @saved="timeSaved"
+    @stale="holdAgain"
+  />
+
   <PageState :state="state" :message="message">
     <StaleLine :state="state" :failed-at="quietFailedAt" :read-at="readAt" />
     <SchedulerSign v-if="sign" :sign="sign" />
@@ -313,17 +348,6 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
     </div>
   </PageState>
 
-  <!-- Kept while they are open: a read made for them must not take them away with what was typed. -->
-  <ScheduleForm
-    v-if="may || scheduleForm?.isOpen"
-    ref="scheduleForm"
-    :entries="formTimes.entries"
-    :stamp="formTimes.stamp"
-    :takes="formTimes.takes"
-    :runs-now="formTimes.runsNow"
-    @flow="(slug) => (chosen = slug)"
-    @saved="timeSaved"
-    @stale="holdAgain"
-  />
+  <!-- Kept while it is open: a read made for it must not take it away. -->
   <AskFirst v-if="may || askDelete?.isOpen" ref="askDelete" />
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ariaDescribedBy } from './ids'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { Field } from '../../types'
 import { useGrowing } from './grow'
 import { areaClass, borderOf, labelClass, wideButtonClass } from './style'
@@ -9,6 +9,7 @@ import { jsonText, parseJson } from './values'
 import { wideHeading } from './wide'
 import WideEditor from './WideEditor.vue'
 import ErrorLine from '../ErrorLine.vue'
+import { useUnsent } from './unsent'
 
 /**
  * `refuse`: a sentence for a value that parses but may not be set here, or nothing. `nodeId`, `help` and `changed` are
@@ -52,20 +53,44 @@ function edit(typedText: string): void {
   text.value = typedText
 
   const parsed = parseJson(text.value)
-  const refusal = parsed.ok ? (props.refuse?.(parsed.value) ?? null) : null
 
-  if (!parsed.ok || refusal !== null) {
-    error.value = parsed.ok ? refusal : 'This is not valid JSON.'
+  error.value = faultOf(parsed)
+
+  if (!parsed.ok || error.value !== null) {
     emit('invalid', true)
 
     return
   }
 
-  error.value = null
   sent(parsed.value)
   emit('invalid', false)
   emit('update', parsed.value)
 }
+
+/** The sentence of a text that cannot be sent, or none. */
+function faultOf(parsed: ReturnType<typeof parseJson>): string | null {
+  return parsed.ok ? (props.refuse?.(parsed.value) ?? null) : 'This is not valid JSON.'
+}
+
+const unsent = useUnsent(() => props.id)
+const was = unsent.was()
+
+if (was !== undefined) {
+  const fault = faultOf(parseJson(was))
+
+  if (fault !== null) {
+    text.value = was
+    error.value = fault
+  }
+}
+
+unsent.hold(() => (error.value === null ? null : text.value))
+
+onMounted(() => {
+  if (error.value !== null) {
+    emit('invalid', true)
+  }
+})
 
 function typed(event: Event): void {
   fit()

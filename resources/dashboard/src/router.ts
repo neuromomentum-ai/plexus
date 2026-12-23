@@ -29,6 +29,7 @@ import Skill from './pages/Skill.vue'
 import SkillForm from './pages/SkillForm.vue'
 import Skills from './pages/Skills.vue'
 import Triggers from './pages/Triggers.vue'
+import Unsaved from './pages/Unsaved.vue'
 import Versions from './pages/Versions.vue'
 
 export const router = createRouter({
@@ -80,6 +81,8 @@ export const router = createRouter({
     // The application's settings and their changes (a flow's own settings' changes are `settings-changes`, under the flow).
     { path: '/settings', name: 'settings', component: Settings },
     { path: '/settings/changes', name: 'settings-history', component: SettingsHistory },
+    // The edits kept in this browser and not saved; the head shows it while there are any.
+    { path: '/unsaved', name: 'unsaved', component: Unsaved },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFound },
   ],
   scrollBehavior: (to, from, saved) => scrollFor(to, from, saved),

@@ -370,5 +370,14 @@ export function useEditedGraph(stored: () => Graph | null, formOf: FormOf) {
     held.value = made
   }
 
-  return { graph, isEdited, origin, setConfig, setConfigWithPorts, add, remove, removeMany, rename, renameChanged: (): number => renameChanged, connect, disconnect, insert, disconnectAll, reset, snapshot, restore }
+  /** Makes a graph built over the stored one the copy; one that says what the stored graph says is none. */
+  function resume(made: { graph: Graph; origins: Map<string, string | null> }): void {
+    const base = stored()
+
+    if (base !== null) {
+      keep(base, made.graph, made.origins)
+    }
+  }
+
+  return { graph, isEdited, origin, setConfig, setConfigWithPorts, add, remove, removeMany, rename, renameChanged: (): number => renameChanged, connect, disconnect, insert, disconnectAll, reset, snapshot, restore, resume }
 }

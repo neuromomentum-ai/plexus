@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { tokenOfPage } from './api'
 import { ARRANGER, VIEWER } from './demo'
-import { describedBy, said as heardOf, scan, sideways, versionCardOf } from './page'
+import { type Box, describedBy, said as heardOf, scan, sideways, versionCardOf } from './page'
 import { storedTextOf, typeInto } from './values'
 
 // Activating a version, from the canvas and from the list of versions, against the demo's seeded flow `releasable`
@@ -140,8 +140,6 @@ test('version 3 calls a model and has no evaluation: on the canvas Activate says
   await pressedInert(page, activateOf(page))
   expect(sent).toEqual([])
 })
-
-type Box = { x: number; y: number; width: number; height: number }
 
 /** The shortest distance between two boxes: 0 when they touch or overlap. */
 function apart(a: Box, b: Box): number {

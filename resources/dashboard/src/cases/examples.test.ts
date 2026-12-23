@@ -23,6 +23,16 @@ describe('writeExample', () => {
     }
   })
 
+  // Fails without: a key of the host's and a route kept as stored would be dropped once the example is written anew.
+  it('keeps a key it does not know and a route of texts through an edit of the text', () => {
+    const read = { text: 'a', route: ['a', 'b'], host_key: { deep: [1] } }
+    const form = exampleForm(read)
+
+    form.text = 'b'
+
+    expect(writeExample(form)).toEqual({ ...read, text: 'b' })
+  })
+
   // Fails without: an untouched example of a case of one turn would gain an earlier list.
   it('writes no earlier, route or ended_at that was not stored', () => {
     const form = exampleForm({ text: 'a' })

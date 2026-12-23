@@ -531,7 +531,8 @@ describe('nextNumber', () => {
 })
 
 describe('saveReason', () => {
-  const ok = { edited: true, saving: false, unsendable: false, problems: false, unread: false }
+  const nodes = [{ id: 'Classify' }, { id: 'Reply' }]
+  const ok = { edited: true, saving: false, unsendable: false, unsent: new Map<string, string>(), nodes, problems: false, unread: false }
 
   it('is null when the graph can be saved', () => {
     expect(saveReason(ok)).toBeNull()
@@ -545,18 +546,28 @@ describe('saveReason', () => {
   })
 
   it('names the saving first, then the field, then the problems, then that nothing is edited', () => {
-    expect(saveReason({ edited: false, saving: true, unsendable: true, problems: true, unread: true })).toBe('Saving…')
+    expect(saveReason({ ...ok, edited: false, saving: true, unsendable: true, problems: true, unread: true })).toBe('Saving…')
     // Text that does not parse is not an edit: the field is what the person must hear of.
-    expect(saveReason({ edited: false, saving: false, unsendable: true, problems: true, unread: false })).toBe('A field holds what cannot be sent: mend it to save.')
-    expect(saveReason({ edited: true, saving: false, unsendable: true, problems: true, unread: false })).toBe('A field holds what cannot be sent: mend it to save.')
-    expect(saveReason({ edited: false, saving: false, unsendable: false, problems: true, unread: false })).toBe("Mend the graph's problems to save.")
-    expect(saveReason({ edited: false, saving: false, unsendable: false, problems: false, unread: false })).toBe('Nothing is edited.')
+    expect(saveReason({ ...ok, edited: false, saving: false, unsendable: true, problems: true, unread: false })).toBe('A field holds what cannot be sent: mend it to save.')
+    expect(saveReason({ ...ok, edited: true, saving: false, unsendable: true, problems: true, unread: false })).toBe('A field holds what cannot be sent: mend it to save.')
+    expect(saveReason({ ...ok, edited: false, saving: false, unsendable: false, problems: true, unread: false })).toBe("Mend the graph's problems to save.")
+    expect(saveReason({ ...ok, edited: false, saving: false, unsendable: false, problems: false, unread: false })).toBe('Nothing is edited.')
+  })
+
+  // Fails without: a text left in another node's box not stopping the save, or the sentence naming no node, or a wrong one.
+  it('names the first node in the order of the graph that holds what cannot be sent', () => {
+    const unsent = new Map([['Reply extra', '{'], ['Classify max_tokens', '9']])
+
+    expect(saveReason({ ...ok, unsent })).toBe('A field of "Classify" holds what cannot be sent: mend it to save.')
+    expect(saveReason({ ...ok, edited: false, problems: true, unsent })).toBe('A field of "Classify" holds what cannot be sent: mend it to save.')
+    expect(saveReason({ ...ok, unsent, unsendable: true })).toBe('A field holds what cannot be sent: mend it to save.')
+    expect(saveReason({ ...ok, unsent: new Map([['Gone extra', '{']]) })).toBeNull()
   })
 })
 
 describe('saveReason when the form could not be read', () => {
   it('says so, in place of saying that nothing is edited, after what is being saved', () => {
-    const base = { edited: false, saving: false, unsendable: false, problems: false, unread: true }
+    const base = { edited: false, saving: false, unsendable: false, unsent: new Map<string, string>(), nodes: [], problems: false, unread: true }
 
     expect(saveReason(base)).toBe('The form could not be read.')
     expect(saveReason({ ...base, saving: true })).toBe('Saving…')

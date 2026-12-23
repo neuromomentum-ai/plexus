@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords } from './format'
+import { describe, expect, it, vi } from 'vitest'
+import { budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords, when } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -387,6 +387,40 @@ describe('shortDate', () => {
   it('says nothing of no instant', () => {
     expect(shortDate(null)).toBe('')
     expect(shortDate('soon')).toBe('')
+  })
+})
+
+describe('when', () => {
+  // Written without a zone, so each is that time on the clock of whatever zone the tests run in.
+  const at = new Date('2026-12-14T10:00:00')
+
+  // Fails without: when() in format.ts, which says a kept draft's time as today, yesterday or a date.
+  it.each([
+    ['same day', '2026-12-14T14:32:00', 'today, 14:32'],
+    ['minute past midnight', '2026-12-14T00:01:00', 'today, 00:01'],
+    ['the day before', '2026-12-13T16:05:00', 'yesterday, 16:05'],
+    ['a minute before midnight', '2026-12-13T23:59:00', 'yesterday, 23:59'],
+    ['eight days before', '2026-12-06T09:12:00', '6 Dec, 09:12'],
+    ['no instant', 'soon', ''],
+  ])('says %s', (_, written, said) => {
+    expect(when(written, at)).toBe(said)
+  })
+
+  // Fails without: a draft's time read on the browser's day and clock, where they are not those of UTC.
+  it.each([
+    ['today, when UTC is still on the day before', '2026-12-13T22:30:00Z', '2026-12-14T10:00:00Z', 'today, 00:30'],
+    ['a date of its own day and clock', '2026-12-05T22:30:00Z', '2026-12-14T10:00:00Z', '6 Dec, 00:30'],
+    // Summer time begins on 29 March and ends on 25 October: the days between are 23 and 25 hours long.
+    ['yesterday, 23 hours back over the change to summer time', '2026-03-28T21:30:00Z', '2026-03-29T20:30:00Z', 'yesterday, 23:30'],
+    ['yesterday, 48 hours back over the change from it', '2026-10-23T21:30:00Z', '2026-10-25T21:30:00Z', 'yesterday, 00:30'],
+  ])('says in Vilnius %s', (_, written, now, said) => {
+    vi.stubEnv('TZ', 'Europe/Vilnius')
+
+    try {
+      expect(when(written, new Date(now))).toBe(said)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 

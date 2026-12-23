@@ -6,7 +6,7 @@ import type { Field, Given, PieceState } from '../../types'
 import { askedFrom } from '../../values/refocus'
 import { stubLayout } from '../../values/fixture'
 import ValueText from './ValueText.vue'
-import { press, mountsApps } from '../../testing'
+import { mountsApps, press } from '../../testing'
 import { nodeOfType } from '../../graph/testing'
 
 const PROMPT: Field = { key: 'prompt', label: 'Prompt', kind: 'long_text', help: 'The message the model is asked.', template: true, default: '{{ input.text }}' }

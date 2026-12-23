@@ -4,14 +4,13 @@ import { ApiError } from '../api'
 import Versions from './Versions.vue'
 import { listenerOf } from '../listener/fixture'
 import type { FlowListener, FlowShown, ScheduleEntry } from '../types'
-import { mountsApps, AnchorStub } from '../testing'
+import { configuredAt, mountsApps, AnchorStub } from '../testing'
 import { buttonNamed, pressing, storedOf, submitting } from './testing'
 
 const { get, post, put, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), remove: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post, put, remove }))
-vi.mock('../leaving', () => ({ useLeaving: () => undefined }))
-vi.mock('vue-router', async (original) => ({ ...(await original<typeof import('vue-router')>()), useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ name: 'versions', query: {} }) }))
+vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub)
 
 const entry = (name: string, change: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   name, cron: '0 7 * * *', words: 'Every day at 07:00', timezone: 'UTC', on: true, last: null, next: null, fault: null, input: {}, missed: null, ...change,
@@ -43,6 +42,7 @@ const slug = ref('daily-news')
 let reads: { answer: (body: FlowShown) => void; fail: (error: Error) => void }[]
 
 beforeEach(async () => {
+  configuredAt()
   reads = []
   post.mockReset().mockResolvedValue({ words: 'Every day at 07:00', next: [], problems: { cron: [], timezone: [] }, timezones: ['UTC'] })
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'z' })

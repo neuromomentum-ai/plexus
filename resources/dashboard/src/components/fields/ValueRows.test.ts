@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import ValueRows from './ValueRows.vue'
-import { boxes, button, type, mountsApps } from '../../testing'
+import { boxes, button, mountsApps, type } from '../../testing'
 
 const { mount } = mountsApps()
 

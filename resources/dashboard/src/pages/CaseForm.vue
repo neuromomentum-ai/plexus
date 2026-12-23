@@ -6,31 +6,32 @@ import FlowCrumbs from '../components/FlowCrumbs.vue'
 import CaseFields from '../components/CaseFields.vue'
 import CaseRead from '../components/CaseRead.vue'
 import CaseUnreadable from '../components/CaseUnreadable.vue'
-import PageState from '../components/PageState.vue'
+import KeptFoot from '../components/KeptFoot.vue'
+import KeptPage from '../components/KeptPage.vue'
 import CaseRefused from '../components/CaseRefused.vue'
 import { checkPlaces } from '../cases/checks'
 import { useRefusedSummary } from '../cases/refused'
 import { useApprovalNodes } from '../cases/nodes'
+import { useNewest } from '../cases/newest'
 import { caseBody, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
+import { CASE_SHAPE, keptCase, resumedCase, type KeptCase } from '../cases/kept'
 import { afterReadAgain, CASE_WORDS, forgetSaid, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet } from '../cases/page'
+import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, waitsUnread } from '../cases/page'
 import { sendTry, triedAbove } from '../cases/try'
 import { confirmDelete, savedWords } from '../cases/words'
-import { edited } from '../fences/page'
-import { useLeaving } from '../leaving'
+import { useKeptForm } from '../drafts/form'
 import { focusFirstInvalid, focusHeading } from '../navigation'
-import { useNewest } from '../cases/newest'
 import { useResource } from '../resource'
-import { clone } from '../plain'
-import { formOfTakes, useKept } from '../startFields'
+import { clone, sentence } from '../plain'
+import { formOfTakes, useKept as useKeptStart } from '../startFields'
 import type { CasesAnswer, FlowShown } from '../types'
 import { pathId } from '../components/fields/ids'
 import { actionClass } from '../style'
 
 /**
- * A case of a flow at `/flows/:slug/cases/:id`, and the form of a new one at `/flows/:slug/cases/new`. `casePlexus`
- * allows a change; anyone else who may read the set only reads the case, as does everyone while the stored set cannot
- * be read here. A save sends the stamp the page read: one made over another's change is refused.
+ * A case of a flow at `/flows/:slug/cases/:id`, or the form of a new one at `/flows/:slug/cases/new`. `casePlexus` allows
+ * a change; without it, or while the stored set cannot be read here, the case is only read. A save made over another's
+ * change is refused by the stamp the page read. Edits not saved are kept in the browser.
  */
 const props = defineProps<{ slug: string; id?: string }>()
 
@@ -76,33 +77,53 @@ const form = ref<CaseForm>(newCase([]))
 const outcome = ref<{ kind: 'save' | 'delete'; said: SaveOutcome } | null>(null)
 const tried = ref<TryOutcome | null>(null)
 const busy = ref<'save' | 'try' | 'delete' | null>(null)
-// The form goes on to the flow's cases after a save or a delete: leaving then asks nothing.
-let own = false
+/** A field of the case still waits: nothing is sent until it is mended. */
+const waiting = ref(false)
+
+const kept = useKeptForm<KeptCase>({
+  place: 'case',
+  shape: CASE_SHAPE,
+  id: () => `${props.slug}/${props.id ?? 'new'}`,
+  // The edits wait where there is no form to put them in: a new case of a flow with no set, a set that cannot be read.
+  state: () => (place.value === 'ready' && (waitsUnread(data.value) || (isNew.value && set.value === null)) ? 'loading' : place.value),
+  mayChange: () => editable.value,
+  name: () => sentence(form.value.id) ?? props.id ?? null,
+  of: () => name.value,
+  to: () => router.resolve(props.id === undefined ? { name: 'case-new', params: { slug: props.slug } } : { name: 'case', params: { slug: props.slug, id: props.id } }).fullPath,
+  against: () => stamp.value,
+  opened: () => keptCase(opened.value),
+  now: () => keptCase(form.value),
+  put: (held) => (form.value = resumedCase(held, opened.value)),
+  question: CASES.leaveCase,
+  ids,
+  redrawn: () => (waiting.value = false),
+})
 
 // The cases and the flow are being read again: the form stays as it is until both are there.
 let again = false
 
 /** What the flow's newest kept start of the event names, where its trigger is an event's that names nothing; null while it is read. */
-const kept = useKept(() => props.slug, () => data.value?.takes)
+const keptStart = useKeptStart(() => props.slug, () => data.value?.takes)
 
 /** The form starts from the case as read, once the approval nodes and what an event's kept start names are known too. */
 function begin(): void {
-  if (data.value === null || nodes.value === null || kept.value === null) {
+  if (data.value === null || nodes.value === null || keptStart.value === null) {
     return
   }
 
   stamp.value = data.value.stamp
   originalId.value = found.value?.id ?? null
-  const { fields, source } = formOfTakes(data.value.takes, kept.value)
+  const { fields, source } = formOfTakes(data.value.takes, keptStart.value)
   opened.value = found.value === null ? newCase(groups.value.map((group) => group.name), nodes.value, fields, source) : toForm(found.value, nodes.value, fields, source)
   form.value = clone(opened.value)
   outcome.value = null
   tried.value = null
+  kept.begun()
 }
 
 // It starts again when the cases are read anew or another case is opened here.
 watch(
-  [data, nodes, () => props.id, kept],
+  [data, nodes, () => props.id, keptStart],
   ([, , id], [, , before]) => {
     if (!again || id !== before) {
       begin()
@@ -110,8 +131,6 @@ watch(
   },
   { immediate: true },
 )
-
-useLeaving(() => (!own && editable.value && edited(opened.value, form.value) ? CASES.leaveCase : null))
 
 const idOf = (path: string) => pathId(ids, path)
 /** The options each check of the form draws, and the label its field says for one, by the check's place. */
@@ -172,25 +191,31 @@ async function answer(send: () => Promise<unknown>): Promise<SaveOutcome> {
   }
 }
 
+const close = () => router.push({ name: 'cases', params: { slug: props.slug } })
+
 async function done(words: string): Promise<void> {
-  own = true
   announceCases(props.slug, words)
-  await router.push({ name: 'cases', params: { slug: props.slug } })
+  await close()
 }
 
-/** A field of the case still waits: nothing is sent until it is mended. */
-const waiting = ref(false)
 const formBox = ref<HTMLFormElement | null>(null)
 const saveButton = ref<HTMLButtonElement | null>(null)
+
+/** Whether a field still waits, so nothing is sent; the person is taken to it. */
+function held(): boolean {
+  if (waiting.value) {
+    focusFirstInvalid(formBox.value, saveButton.value)
+  }
+
+  return waiting.value
+}
 
 async function save(): Promise<void> {
   if (busy.value !== null || !editable.value) {
     return
   }
 
-  if (waiting.value) {
-    focusFirstInvalid(formBox.value, saveButton.value)
-
+  if (held()) {
     return
   }
 
@@ -205,11 +230,13 @@ async function save(): Promise<void> {
   }
 
   busy.value = 'save'
+  const sent = kept.sending()
   const body = caseBody(form.value, stamp.value)
   const result = await answer(() => (originalId.value === null ? post(`flows/${encodeURIComponent(props.slug)}/cases`, body) : put(casePath(originalId.value), body)))
   busy.value = null
 
   if (result.saved) {
+    kept.saved(sent)
     await done(savedWords(form.value.id, 'case'))
 
     return
@@ -221,7 +248,7 @@ async function save(): Promise<void> {
 }
 
 async function tryChecks(): Promise<void> {
-  if (busy.value !== null || !editable.value) {
+  if (busy.value !== null || !editable.value || held()) {
     return
   }
 
@@ -248,6 +275,7 @@ async function deleteCase(): Promise<void> {
   busy.value = null
 
   if (result.saved) {
+    kept.leave()
     await done(savedWords(id, 'deleted'))
 
     return
@@ -260,13 +288,9 @@ async function deleteCase(): Promise<void> {
 
 /**
  * After a stale save: the cases as they are now, with their stamp, and the flow, whose active version or newest
- * one may be another; nothing typed is kept. A read that fails keeps the form, the stamp and "Read them again", and says so.
+ * one may be another; nothing typed stays in the form. A read that fails keeps the form, the stamp and "Read them again", and says so.
  */
 async function readAgain(): Promise<void> {
-  if (again) {
-    return
-  }
-
   again = true
   // One after the other: a flow read while the cases are not would change the nodes under a form that stays.
   const read = (await reload(true)) && (await readFlow(true))
@@ -295,7 +319,7 @@ async function readAgain(): Promise<void> {
       <p v-if="data !== null" class="m-0 max-w-[80ch] text-muted">{{ editable ? CASES.caseLead : CASES.readLead }}</p>
     </div>
 
-    <PageState :state="place" :forbidden="forbidden" :missing="id === undefined ? null : CASES.noCase(id)">
+    <KeptPage :form="kept" :state="place" :forbidden="forbidden" :missing="id === undefined ? null : CASES.noCase(id)">
       <template v-if="data">
         <!-- A stored set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
         <CaseUnreadable v-if="!readable" :problems="data.problems" />
@@ -307,8 +331,8 @@ async function readAgain(): Promise<void> {
           <RouterLink :to="{ name: 'case-set', params: { slug } }" class="text-ink underline">{{ CASES.editSet }}</RouterLink>
         </p>
 
-        <form v-else-if="editable" ref="formBox" class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="save">
-          <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="readAgain" />
+        <form v-else-if="editable && !kept.waits.value" :key="kept.drawn.value" ref="formBox" class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="save">
+          <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="kept.readAgain(readAgain)" />
 
           <CaseFields
             :form="form"
@@ -333,7 +357,7 @@ async function readAgain(): Promise<void> {
             <button ref="saveButton" type="submit" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-accent bg-accent px-4 text-surface']">
               {{ busy === 'save' ? CASES.saving : CASES.save }}
             </button>
-            <RouterLink :to="{ name: 'cases', params: { slug } }" :class="[actionClass, 'border-line-strong bg-surface text-ink no-underline']">{{ CASES.cancel }}</RouterLink>
+            <button type="button" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="kept.cancel(close)">{{ CASES.cancel }}</button>
             <button
               v-if="originalId !== null"
               type="button"
@@ -344,11 +368,11 @@ async function readAgain(): Promise<void> {
               {{ CASES.delete }}
             </button>
           </div>
-          <p class="m-0 text-muted">{{ CASES.leaving }}</p>
+          <KeptFoot :form="kept" />
         </form>
 
         <CaseRead v-else-if="found !== null" :read="found" :checks="registry" />
       </template>
-    </PageState>
+    </KeptPage>
   </div>
 </template>

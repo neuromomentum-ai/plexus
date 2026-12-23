@@ -8,12 +8,14 @@ import type { Field, ModelSetting, Registry } from '../../types'
 import FieldFaults from '../FieldFaults.vue'
 import ChoiceField from './ChoiceField.vue'
 import EffortField from './EffortField.vue'
+import type { Change } from './changes'
 import { useFaults } from './faults'
-import { MODEL_WORDS, settingsOf, temperatureSent, thinkingOn } from './model'
+import { MODEL_WORDS, settingsOf, TEMPERATURE, temperatureSent, thinkingOn } from './model'
 import NumberField from './NumberField.vue'
 import { labelClass, noteClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
+import { provideNamed } from './unsent'
 import { changedLine, effortHelp, effortOf, heldPath, nestedId, reaches, valueAt, withValueAt } from './values'
 import WarnLine from '../WarnLine.vue'
 
@@ -37,7 +39,7 @@ const props = defineProps<{
   faults?: Record<string, string[]>
   temperatureId?: string
 }>()
-const emit = defineEmits<{ update: [config: Config]; invalid: [invalid: boolean] }>()
+const emit = defineEmits<{ update: [change: Change<Config>]; invalid: [invalid: boolean] }>()
 
 const model = computed(() => sentence(props.model))
 const effort = computed(() => (model.value === null ? null : effortOf({ ...props.config, model: props.model, provider: props.provider }, props.registry?.model_efforts ?? [])))
@@ -84,9 +86,16 @@ function slot(at: number, label: string, path: readonly string[], help: string |
 
 const effortSlot = computed(() => (effort.value === null ? null : slot(0, 'Effort', heldPath(effort.value), effortHelp(effort.value))))
 const temperatureHelp = computed(() => (temperatureField.value === null ? null : temperatureField.value.off ? MODEL_WORDS.thinking(model.value!) : MODEL_WORDS.temperatureHelp(temperatureField.value.highest)))
-const temperatureSlot = computed(() => (temperatureField.value === null ? null : slot(1, 'Temperature', ['temperature'], temperatureHelp.value, props.temperatureId)))
+const temperatureSlot = computed(() => (temperatureField.value === null ? null : slot(1, TEMPERATURE.label, [TEMPERATURE.key], temperatureHelp.value, props.temperatureId)))
 const temperatureFaults = computed(() => props.faults?.temperature ?? [])
 const namedSlots = computed(() => named.value.map((one, at) => slot(at + 2, one.setting.label, one.path, one.setting.help ?? null)))
+
+// The application may name another setting before this one, so a text is held by its setting's key.
+provideNamed((id) => {
+  const at = namedSlots.value.findIndex((one) => one.id === id)
+
+  return at < 0 ? id : `${props.id}--setting-${named.value[at]!.setting.key}`
+})
 
 const { mark, keep } = useFaults((invalid) => emit('invalid', invalid))
 
@@ -98,18 +107,20 @@ watch([temperatureKey, named], () => keep((key) => key === temperatureKey.value 
 
 function setEffort(value: string | undefined): void {
   if (effort.value !== null) {
-    emit('update', withValueAt(props.config, heldPath(effort.value), value, props.stored))
+    const path = heldPath(effort.value)
+
+    emit('update', (config) => withValueAt(config, path, value, props.stored))
   }
 }
 
 /** Only a number from 0 to the highest arrives here: the field refuses any other. */
 function setTemperature(value: unknown): void {
-  emit('update', withSetting(props.config, 'temperature', value))
+  emit('update', (config) => withSetting(config, 'temperature', value))
 }
 
 /** A setting at its path; an emptied text or number, a choice of none and a toggle that is off write no key. */
 function setNamed(path: string[], value: unknown): void {
-  emit('update', withValueAt(props.config, path, value === false || value === '' ? undefined : value, props.stored))
+  emit('update', (config) => withValueAt(config, path, value === false || value === '' ? undefined : value, props.stored))
 }
 </script>
 
@@ -129,7 +140,7 @@ function setNamed(path: string[], value: unknown): void {
       <div v-if="temperatureField !== null && temperatureSlot !== null" class="flex min-w-0 flex-col gap-1">
         <NumberField
           :key="temperatureKey!"
-          :field="{ key: 'temperature', label: 'Temperature', kind: 'number' }"
+          :field="TEMPERATURE"
           :value="temperatureField.shown"
           :id="temperatureSlot.id"
           :described-by="ariaDescribedBy(temperatureSlot.described, temperatureFaults.length > 0 ? `${temperatureSlot.id}-error` : '') ?? ''"

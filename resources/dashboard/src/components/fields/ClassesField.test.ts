@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import ClassesField from './ClassesField.vue'
-import { button, type, mountsApps } from '../../testing'
+import { button, mountsApps, type } from '../../testing'
 import { classBox } from '../testing'
 import type { Step } from './testing'
 

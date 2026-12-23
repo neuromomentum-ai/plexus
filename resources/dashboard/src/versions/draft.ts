@@ -1,6 +1,7 @@
 import { ref, type Ref } from 'vue'
 import { failureOf, isSessionEnded, post } from '../api'
 import { focusHeading } from '../navigation'
+import { sentences } from '../plain'
 import type { DocumentsAgainst, DraftedVersion } from '../types'
 import { announceDrafted, draftRefusal, takeDrafted } from './documents'
 
@@ -25,7 +26,7 @@ export async function draftWithCurrentDocuments(id: number): Promise<Drafted> {
       return { made: true, number: answer.version.number }
     }
 
-    const sentence = answer.notes?.find((note) => typeof note === 'string' && note !== '') ?? 'No version was made.'
+    const sentence = sentences(answer.notes)[0] ?? 'No version was made.'
 
     return { made: false, sentence, number: answer.version.id === id ? null : answer.version.number, failed: false, stale: true }
   } catch (error) {

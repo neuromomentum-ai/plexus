@@ -10,8 +10,7 @@ import {
   formPlace,
   keepsNameRule,
   hiddenDeleteLabel,
-  isEdited,
-  leaveSkillQuestion,
+  toolsAs,
   lineBreaksNote,
   lineCount,
   REFUSED,
@@ -187,27 +186,13 @@ describe('deleteQuestion', () => {
   })
 })
 
-describe('leaveSkillQuestion', () => {
-  it('asks only with edits, and not when the form goes on after a save', () => {
-    expect(leaveSkillQuestion({ edited: true, own: false })).toBe('Leave without saving? Your edits to this skill are not stored.')
-    expect(leaveSkillQuestion({ edited: false, own: false })).toBeNull()
-    expect(leaveSkillQuestion({ edited: true, own: true })).toBeNull()
-  })
-})
+describe('toolsAs', () => {
+  const draft = { name: '', description: 'A line.', instructions: 'Text.\n', tools: ['a', 'b'] }
 
-describe('isEdited', () => {
-  const opened = { name: '', description: 'A line.', instructions: 'Text.\n', tools: ['a', 'b'] }
-
-  it('is false for what the form opened with, the tools in any order', () => {
-    expect(isEdited(opened, { ...opened })).toBe(false)
-    expect(isEdited(opened, { ...opened, tools: ['b', 'a'] })).toBe(false)
-  })
-
-  it('is true for any field changed, a blank too', () => {
-    expect(isEdited(opened, { ...opened, name: 'x' })).toBe(true)
-    expect(isEdited(opened, { ...opened, description: 'A line. ' })).toBe(true)
-    expect(isEdited(opened, { ...opened, instructions: 'Text.' })).toBe(true)
-    expect(isEdited(opened, { ...opened, tools: ['a'] })).toBe(true)
+  // Fails without: the same tools ticked in another order stand as an edit, or other tools are taken for the same.
+  it('takes the order of another draft where both have the same tools, and only there', () => {
+    expect(toolsAs(draft, { ...draft, tools: ['b', 'a'] }).tools).toEqual(['b', 'a'])
+    expect(toolsAs(draft, { ...draft, tools: ['c', 'a'] })).toEqual(draft)
   })
 })
 

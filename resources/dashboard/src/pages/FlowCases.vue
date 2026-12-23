@@ -9,9 +9,10 @@ import FormSection from '../components/FormSection.vue'
 import PageState from '../components/PageState.vue'
 import { CASES, mayChange, readableSet, recentParts, takeCasesSaid } from '../cases/page'
 import { casesIn, lead, NO_CASES, NO_READ } from '../cases/words'
+import { useEfforts } from '../cases/efforts'
 import { flowPageTitle } from '../navigation'
 import { useResource } from '../resource'
-import type { CasesAnswer, FlowShown, Registry } from '../types'
+import type { CasesAnswer, FlowShown } from '../types'
 import { plural } from '../format'
 import { headingClass, sectionClass, wrapClass } from '../style'
 
@@ -28,8 +29,7 @@ const ids = useId()
 
 const { data, state } = useResource<CasesAnswer>(() => `flows/${encodeURIComponent(props.slug)}/cases`)
 const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
-// The model efforts the registry names say the judge's effort in words; the page reads without them where the registry is not read.
-const { data: registry } = useResource<Registry>(() => 'registry')
+const efforts = useEfforts()
 const name = computed(() => flow.value?.flow.name ?? props.slug)
 
 // The title names the flow as the heading does, once it is read; the router titled the page by its slug before that.
@@ -92,7 +92,7 @@ function filter(event: Event): void {
         <p v-if="set === null" class="m-0">{{ NO_CASES }}</p>
         <template v-else>
           <FormSection :id="`${ids}-set`" :heading="CASES.theSet">
-            <CaseSetSummary :set="set" :stamp="data.stamp" :active="data.active" :efforts="registry?.model_efforts" />
+            <CaseSetSummary :set="set" :stamp="data.stamp" :active="data.active" :efforts="efforts" />
           </FormSection>
 
           <section :aria-labelledby="`${ids}-cases`" :class="sectionClass">

@@ -120,7 +120,10 @@ describe('JudgeModel', () => {
     const config = { model: 'claude-sonnet-4-5', temperature: 0.5, options: { thinking: { type: 'enabled', budget_tokens: 1024 } } }
     const { root } = await drawn(config)
 
-    expect(root.querySelector<HTMLInputElement>('input#j-temperature')!.disabled || root.querySelector('input#j-temperature')!.getAttribute('aria-disabled') === 'true' || root.querySelector<HTMLInputElement>('input#j-temperature')!.readOnly).toBe(true)
+    const temperature = root.querySelector<HTMLInputElement>('input#j-temperature')!
+
+    expect(temperature.readOnly).toBe(true)
+    expect(temperature.getAttribute('aria-disabled')).toBe('true')
     expect(alsoStored(config, FIELDS, registry(), 'judge')!.temperature).toEqual([])
   })
 })

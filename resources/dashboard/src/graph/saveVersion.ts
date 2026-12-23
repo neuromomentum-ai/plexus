@@ -138,7 +138,8 @@ export function useVersionSave(options: { slug: () => string; from: () => number
     }
   }
 
-  async function save(): Promise<SavedVersion | null> {
+  /** `accepted` is given the server's answer at once, also where the page has gone elsewhere since. */
+  async function save(accepted: (answer: SavedVersion) => void = () => {}): Promise<SavedVersion | null> {
     const graph = options.graph()
     const from = options.from()
 
@@ -166,15 +167,21 @@ export function useVersionSave(options: { slug: () => string; from: () => number
       failure = error
     }
 
+    const stored = failure === null && answered(reply) ? reply : null
+
+    if (stored !== null) {
+      accepted(stored)
+    }
+
     if (!live || mine !== epoch) {
       return null
     }
 
-    if (failure === null && answered(reply)) {
-      answer.value = reply
-      state.value = reply.created ? 'created' : 'same'
+    if (stored !== null) {
+      answer.value = stored
+      state.value = stored.created ? 'created' : 'same'
 
-      return reply
+      return stored
     }
 
     if (!(failure instanceof ApiError)) {

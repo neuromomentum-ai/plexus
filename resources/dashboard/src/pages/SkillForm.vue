@@ -4,13 +4,15 @@ import { useRouter } from 'vue-router'
 import { ApiError, failureOf, get, post, put } from '../api'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import AlertLine from '../components/AlertLine.vue'
-import PageState from '../components/PageState.vue'
+import KeptFields from '../components/KeptFields.vue'
+import KeptFoot from '../components/KeptFoot.vue'
+import KeptPage from '../components/KeptPage.vue'
 import StaleRow from '../components/StaleRow.vue'
 import SaveFoot from '../components/SaveFoot.vue'
 import LibraryBack from '../components/LibraryBack.vue'
 import WideEditor from '../components/fields/WideEditor.vue'
 import { borderOf } from '../components/fields/style'
-import { useLeaving } from '../leaving'
+import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusFirstProblem } from '../navigation'
 import { useResource } from '../resource'
@@ -21,23 +23,23 @@ import {
   FIELDS,
   flattenLines,
   formPlace,
-  isEdited,
   isStale,
-  leaveSkillQuestion,
   lineBreaksNote,
   lineCount,
   noProblems,
   refusedTools,
   saveBody,
   saveOutcome,
+  SKILL_SHAPE,
   skillPageOf,
   toolChoices,
+  toolsAs,
   WRITE,
   type Draft,
   type SkillField,
 } from '../skills/write'
-import { withoutSaid } from '../plain'
-import { nameRefusal, savedSentence, whoseName } from '../writing'
+import { sentence, withoutSaid } from '../plain'
+import { keptName, nameRefusal, savedSentence, whoseName } from '../writing'
 import type { Registry, SkillAnswer, SkillsAnswer } from '../types'
 import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
 import { formLabelClass, helpClass, wrapClass } from '../style'
@@ -50,7 +52,7 @@ import DescriptionField from '../components/DescriptionField.vue'
 /**
  * The form of a skill of the library: a new one at `/skills/new`, an edit at `/skills/:name/edit`. Every field is
  * sent as typed, but a description with line breaks is held flattened (each run one space) from the start. The server
- * says each problem under its field. After a refused stale save what was typed stays. Leaving with edits asks first.
+ * says each problem under its field. After a refused stale save what was typed stays. Edits not saved are kept in the browser.
  */
 const props = defineProps<{ name?: string }>()
 
@@ -81,38 +83,55 @@ const blocked = computed(() => place.value.sentence !== null)
 
 const problems = ref<Record<SkillField, string[]>>(noProblems())
 const { alert, busy, stale, overwriting, readRefused } = useSaveState()
-// The form goes on to the skill it saved: leaving then asks nothing.
-let own = false
-
 const empty = (): Draft => ({ name: '', description: '', instructions: '', tools: [] })
 const opened = ref<Draft>(empty())
 const draft = ref<Draft>(empty())
 const savedAt = ref<string | null>(null)
 const rowId = ref<number | null>(null)
 
-// An edit's form starts from the skill as read; another skill's address starts it again.
+const kept = useKeptForm<Draft>({
+  place: 'skill',
+  shape: SKILL_SHAPE,
+  id: () => keptName(props.name),
+  state: () => place.value.state,
+  name: () => sentence(draft.value.name) ?? props.name ?? null,
+  of: () => null,
+  to: () => router.resolve(props.name === undefined ? { name: 'skill-new' } : { name: 'skill-edit', params: { name: props.name } }).fullPath,
+  against: () => savedAt.value,
+  opened: () => toolsAs(opened.value, draft.value),
+  now: () => draft.value,
+  put: (held) => (draft.value = held),
+  question: WRITE.leaveQuestion,
+  ids,
+})
+
+// The form starts from the skill as read, or empty for a new one; another skill's address starts it again.
 watch(
-  skill,
-  (read) => {
-    if (read === null || !editing.value) {
+  [skill, () => props.name],
+  ([read]) => {
+    if (editing.value && read === null) {
       return
     }
 
     // The line is one line: it holds a description read with line breaks flattened, so what it shows, counts and sends
     // is one text, and the form is not edited by being opened.
-    const start = {
-      name: read.name,
-      description: flattenLines(read.description),
-      instructions: read.instructions,
-      tools: [...new Set(read.tools.map((tool) => tool.name))],
-    }
+    const start =
+      editing.value && read !== null
+        ? {
+            name: read.name,
+            description: flattenLines(read.description),
+            instructions: read.instructions,
+            tools: [...new Set(read.tools.map((tool) => tool.name))],
+          }
+        : empty()
     opened.value = { ...start, tools: [...start.tools] }
     draft.value = { ...start, tools: [...start.tools] }
-    savedAt.value = read.saved_at
-    rowId.value = read.id
+    savedAt.value = editing.value ? (read?.saved_at ?? null) : null
+    rowId.value = editing.value ? (read?.id ?? null) : null
     problems.value = noProblems()
     alert.value = null
     stale.value = false
+    kept.begun()
   },
   { immediate: true },
 )
@@ -121,7 +140,8 @@ const choices = computed(() => {
   const read = registry.data.value
   const registered = read === null ? [] : Array.isArray(read.tool_details) ? read.tool_details : read.tools.map((name) => ({ name, description: null }))
 
-  return toolChoices(registered, opened.value.tools)
+  // A kept tool that is no longer registered has its box too, to be unticked.
+  return toolChoices(registered, [...new Set([...opened.value.tools, ...draft.value.tools])])
 })
 
 const count = computed(() => lineCount(draft.value.description))
@@ -221,6 +241,7 @@ async function submit(over = false): Promise<void> {
 
   busy.value = true
   overwriting.value = over
+  const sent = kept.sending()
   const body = saveBody(draft.value, editing.value ? { savedAt: savedAt.value, id: rowId.value } : null)
   let outcome: ReturnType<typeof saveOutcome>
 
@@ -238,7 +259,7 @@ async function submit(over = false): Promise<void> {
   overwriting.value = false
 
   if (outcome.go !== null) {
-    own = true
+    kept.saved(sent)
     stale.value = false
     announceSkill(`skill:${outcome.go}`, savedSentence(outcome.go))
     await router.push({ name: 'skill', params: { name: outcome.go } })
@@ -252,8 +273,6 @@ async function submit(over = false): Promise<void> {
 function cancel(): void {
   void router.push(editing.value ? { name: 'skill', params: { name: props.name } } : { name: 'skills' })
 }
-
-useLeaving(() => leaveSkillQuestion({ edited: isEdited(opened.value, draft.value), own }))
 
 </script>
 
@@ -274,107 +293,113 @@ useLeaving(() => leaveSkillQuestion({ edited: isEdited(opened.value, draft.value
       <h1 class="m-0 text-2xl font-bold leading-8">{{ editing ? WRITE.editHeading : WRITE.newHeading }}</h1>
     </div>
 
-    <PageState :state="place.state" :missing="place.sentence" :forbidden="place.sentence">
-      <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit()">
-        <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
-          <NameInput ref="nameInput" v-model="draft.name" :ids="ids" :editing="editing" :name="name" :faults="problems.name" :words="WRITE" @typed="typed('name')" />
+    <KeptPage :form="kept" :state="place.state" :missing="place.sentence" :forbidden="place.sentence">
+      <form v-if="!kept.alone.value" :key="kept.drawn.value" class="m-0 min-w-0" novalidate @submit.prevent="submit()">
+        <KeptFields :form="kept">
+          <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
+            <NameInput ref="nameInput" v-model="draft.name" :ids="ids" :editing="editing" :name="name" :faults="problems.name" :words="WRITE" @typed="typed('name')" />
 
-          <DescriptionField
-            ref="lineInput"
-            v-model="draft.description"
-            :ids="ids"
-            :words="WRITE"
-            :count="count"
-            :faults="problems.description"
-            required
-            :after="breaks === null ? null : `${ids}-breaks`"
-            @typed="typed('description')"
-          >
-            <p v-if="breaks !== null" :id="`${ids}-breaks`" class="m-0 flex min-w-0 items-start gap-1.5 text-warn-ink">
-              <WarnDot class="mt-[3px] flex-none" />
-              <span :class="wrapClass">{{ breaks }}</span>
-            </p>
-          </DescriptionField>
+            <DescriptionField
+              ref="lineInput"
+              v-model="draft.description"
+              :ids="ids"
+              :words="WRITE"
+              :count="count"
+              :faults="problems.description"
+              required
+              :after="breaks === null ? null : `${ids}-breaks`"
+              @typed="typed('description')"
+            >
+              <p v-if="breaks !== null" :id="`${ids}-breaks`" class="m-0 flex min-w-0 items-start gap-1.5 text-warn-ink">
+                <WarnDot class="mt-[3px] flex-none" />
+                <span :class="wrapClass">{{ breaks }}</span>
+              </p>
+            </DescriptionField>
 
-          <div class="flex min-w-0 flex-col gap-1.5">
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <label :for="`${ids}-instructions`" :class="[formLabelClass, 'flex-[1_1_200px]']">{{ WRITE.instructionsLabel }}</label>
-              <!-- Named by its visible words first, then by the field: "Open wide, Instructions". -->
-              <button
-                type="button"
-                :aria-label="`Open wide, ${WRITE.instructionsLabel}`"
-                class="h-[30px] flex-none cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-[13px] font-medium text-ink"
-                @click="wide?.open()"
-              >
-                Open wide
-              </button>
+            <div class="flex min-w-0 flex-col gap-1.5">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <label :for="`${ids}-instructions`" :class="[formLabelClass, 'flex-[1_1_200px]']">{{ WRITE.instructionsLabel }}</label>
+                <!-- Named by its visible words first, then by the field: "Open wide, Instructions". -->
+                <button
+                  type="button"
+                  :aria-label="`Open wide, ${WRITE.instructionsLabel}`"
+                  class="h-[30px] flex-none cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-[13px] font-medium text-ink"
+                  @click="wide?.open()"
+                >
+                  Open wide
+                </button>
+              </div>
+              <!-- Tall, and kept as typed: nothing is trimmed, and Tab leaves it. -->
+              <textarea
+                :id="`${ids}-instructions`"
+                ref="textArea"
+                v-model="draft.instructions"
+                rows="13"
+                aria-required="true"
+                :aria-describedby="described('instructions')"
+                :aria-invalid="invalid('instructions')"
+                :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-3 py-2.5 leading-[22px] text-ink', borderOf(problems.instructions.length > 0)]"
+                @input="typed('instructions')"
+              ></textarea>
+              <p :id="idOf('instructions', 'help')" :class="helpClass">{{ WRITE.instructionsHelp }}</p>
+              <FieldFaults :id="idOf('instructions', 'error')" :lines="problems.instructions" />
+              <WideEditor
+                ref="wide"
+                :heading="WRITE.instructionsLabel"
+                :help="WRITE.instructionsHelp"
+                :changed="null"
+                :error="problems.instructions[0] ?? null"
+                :text="draft.instructions"
+                @input="(text: string) => { draft.instructions = text; typed('instructions') }"
+              />
             </div>
-            <!-- Tall, and kept as typed: nothing is trimmed, and Tab leaves it. -->
-            <textarea
-              :id="`${ids}-instructions`"
-              ref="textArea"
-              v-model="draft.instructions"
-              rows="13"
-              aria-required="true"
-              :aria-describedby="described('instructions')"
-              :aria-invalid="invalid('instructions')"
-              :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-3 py-2.5 leading-[22px] text-ink', borderOf(problems.instructions.length > 0)]"
-              @input="typed('instructions')"
-            ></textarea>
-            <p :id="idOf('instructions', 'help')" :class="helpClass">{{ WRITE.instructionsHelp }}</p>
-            <FieldFaults :id="idOf('instructions', 'error')" :lines="problems.instructions" />
-            <WideEditor
-              ref="wide"
-              :heading="WRITE.instructionsLabel"
-              :help="WRITE.instructionsHelp"
-              :changed="null"
-              :error="problems.instructions[0] ?? null"
-              :text="draft.instructions"
-              @input="(text: string) => { draft.instructions = text; typed('instructions') }"
-            />
+
+            <fieldset ref="toolSet" class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :aria-describedby="described('tools')">
+              <legend class="mb-1 p-0 font-semibold">{{ WRITE.toolsLegend }}</legend>
+              <!-- Each tool is a target of at least 44 px; the box is named by the tool, and described by what it does. -->
+              <label
+                v-for="(tool, at) in choices"
+                :key="tool.name"
+                class="box-border flex min-h-11 min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-solid px-3 py-2.5"
+                :class="refused.has(tool.name) ? 'border-fail' : 'border-line'"
+              >
+                <input
+                  v-model="draft.tools"
+                  type="checkbox"
+                  :value="tool.name"
+                  :aria-labelledby="`${ids}-tool-${at}`"
+                  :aria-describedby="boxDescribed(at)"
+                  :aria-invalid="refused.has(tool.name) ? 'true' : undefined"
+                  class="m-0 mt-px size-[18px] flex-none cursor-pointer accent-ink"
+                  @change="typed('tools')"
+                />
+                <span class="flex min-w-0 flex-col gap-0.5">
+                  <span :id="`${ids}-tool-${at}`" class="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">{{ tool.name }}</span>
+                  <span :id="`${ids}-tool-${at}-text`" class="whitespace-pre-wrap [overflow-wrap:anywhere]" :class="tool.missing ? 'text-warn-ink' : 'text-muted'">{{ tool.text }}</span>
+                </span>
+              </label>
+              <p :id="idOf('tools', 'help')" :class="helpClass">{{ choices.length === 0 ? WRITE.noTool : WRITE.toolsHelp }}</p>
+              <FieldFaults :id="idOf('tools', 'error')" :lines="problems.tools" />
+            </fieldset>
           </div>
 
-          <fieldset ref="toolSet" class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :aria-describedby="described('tools')">
-            <legend class="mb-1 p-0 font-semibold">{{ WRITE.toolsLegend }}</legend>
-            <!-- Each tool is a target of at least 44 px; the box is named by the tool, and described by what it does. -->
-            <label
-              v-for="(tool, at) in choices"
-              :key="tool.name"
-              class="box-border flex min-h-11 min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-solid px-3 py-2.5"
-              :class="refused.has(tool.name) ? 'border-fail' : 'border-line'"
-            >
-              <input
-                v-model="draft.tools"
-                type="checkbox"
-                :value="tool.name"
-                :aria-labelledby="`${ids}-tool-${at}`"
-                :aria-describedby="boxDescribed(at)"
-                :aria-invalid="refused.has(tool.name) ? 'true' : undefined"
-                class="m-0 mt-px size-[18px] flex-none cursor-pointer accent-ink"
-                @change="typed('tools')"
-              />
-              <span class="flex min-w-0 flex-col gap-0.5">
-                <span :id="`${ids}-tool-${at}`" class="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">{{ tool.name }}</span>
-                <span :id="`${ids}-tool-${at}-text`" class="whitespace-pre-wrap [overflow-wrap:anywhere]" :class="tool.missing ? 'text-warn-ink' : 'text-muted'">{{ tool.text }}</span>
-              </span>
-            </label>
-            <p :id="idOf('tools', 'help')" :class="helpClass">{{ choices.length === 0 ? WRITE.noTool : WRITE.toolsHelp }}</p>
-            <FieldFaults :id="idOf('tools', 'error')" :lines="problems.tools" />
-          </fieldset>
-        </div>
+          <!-- What a save changes, and what it does not: no version, whatever holds the skill. -->
+          <InfoNote>{{ note.join(' ') }}</InfoNote>
 
-        <!-- What a save changes, and what it does not: no version, whatever holds the skill. -->
-        <InfoNote>{{ note.join(' ') }}</InfoNote>
+          <AlertLine v-if="alert !== null" ref="alertBox">{{ alert }}</AlertLine>
 
-        <AlertLine v-if="alert !== null" ref="alertBox">{{ alert }}</AlertLine>
+          <!-- After a save refused because another saved meanwhile: the skill as it is now, in a new tab, and the way to save
+               this text over it. Beside the alert, not in it: the alert is said once, these stay to be used. -->
+          <StaleRow v-if="stale" :href="pageHref" :busy="busy" :overwriting="overwriting" :words="WRITE" @overwrite="overwrite" />
 
-        <!-- After a save refused because another saved meanwhile: the skill as it is now, in a new tab, and the way to save
-             this text over it. Beside the alert, not in it: the alert is said once, these stay to be used. -->
-        <StaleRow v-if="stale" :href="pageHref" :busy="busy" :overwriting="overwriting" :words="WRITE" @overwrite="overwrite" />
-
-        <SaveFoot :busy="busy" :overwriting="overwriting" :whose="whose" :words="WRITE" @cancel="cancel" />
+          <template #foot>
+            <SaveFoot :off="kept.waits.value" :busy="busy" :overwriting="overwriting" :whose="whose" :words="WRITE" @cancel="kept.cancel(cancel)">
+              <KeptFoot :form="kept" />
+            </SaveFoot>
+          </template>
+        </KeptFields>
       </form>
-    </PageState>
+    </KeptPage>
 
     <LibraryBack v-if="blocked" to="/skills" :text="WRITE.backToLibrary" />
   </div>

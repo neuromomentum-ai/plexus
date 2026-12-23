@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { atRest, HEAD_FROM, menuOf, openSections, pressAndHold, sectionsOf } from './head'
 import { PATH } from './editable'
 import { SKILLS_PAGE } from './skills'
+import { servedAs } from './kept'
 
 // Under `HEAD_FROM` the head is one row, whose "Menu" button unfolds the sections under it; from there the sections stand in
 // the head and there is no button. Nothing here is saved.
@@ -352,6 +353,7 @@ test.describe('at 375 px', () => {
 
   // Fails without: the menu closed by the press itself, not by the change of page, which the reader refuses here.
   test('a section chosen over edits not saved, and the leaving refused, leaves the page, its edits and the focus on the button', async ({ page }) => {
+    await servedAs(page, null)
     const address = PATH
     await page.goto(address)
     await page.locator('button[data-row="answer"]').click()

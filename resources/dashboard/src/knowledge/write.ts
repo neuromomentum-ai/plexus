@@ -32,6 +32,7 @@ export const WRITE = {
   save: 'Save the knowledge base',
   saving: 'Saving…',
   cancel: 'Cancel',
+  leaveQuestion: 'Leave without saving? Your edits to this knowledge base are not stored.',
   readNow: 'Read it as it is now',
   newTab: '(opens in a new tab)',
   saveOver: 'Save my description over it',
@@ -66,6 +67,7 @@ export const DOCUMENT = {
   noteLead: 'After its instructions, each document of the base in order, under a line of its name:',
   read: (name: string): string => `${name} is read into the text.`,
   noSuchDocument: 'There is no such document in this knowledge base.',
+  leaveQuestion: 'Leave without saving? Your edits to this document are not stored.',
 } as const
 
 /** The server's own sentences that the page tells apart (src/Knowledge/KnowledgeLibrary.php). */
@@ -96,14 +98,11 @@ export function baseBody(draft: { name: string; description: string }, edit: { s
 /** The count under the description, which follows the text by character as the server counts; `over` past 255. */
 export const descriptionCount = (text: string): { text: string; over: boolean } => countLine(text, LINE)
 
-export function isEdited<T extends Record<string, string>>(opened: T, now: T): boolean {
-  return Object.keys(opened).some((key) => opened[key] !== now[key])
-}
+/** The number of the shape a base's draft is kept in. */
+export const BASE_SHAPE = 1
 
-/** What the reader is asked on leaving a form with edits not saved; null when nothing is asked. */
-export function leaveQuestion(what: 'base' | 'document', leaving: { edited: boolean; own: boolean }): string | null {
-  return leaving.edited && !leaving.own ? `Leave without saving? Your edits to this ${what === 'base' ? 'knowledge base' : 'document'} are not stored.` : null
-}
+/** The number of the shape a document's draft is kept in. */
+export const DOCUMENT_SHAPE = 1
 
 export type Field = 'name' | 'description' | 'text'
 

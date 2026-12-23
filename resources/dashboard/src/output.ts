@@ -48,8 +48,10 @@ export const holds = (reply: Reply): boolean => reply.text !== null || reply.fie
 
 /** A reply as a page shows it: its text, its other fields, and what to say when either is missing. */
 export function replyOf(output: unknown): Reply {
-  if (typeof output === 'string' && output !== '') {
-    return { text: output, fields: [], whole: null, said: null }
+  const plain = sentence(output)
+
+  if (plain !== null) {
+    return { text: plain, fields: [], whole: null, said: null }
   }
 
   if (output !== null && output !== undefined && output !== '' && !isObject(output) && !(Array.isArray(output) && output.length === 0)) {

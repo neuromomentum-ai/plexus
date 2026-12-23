@@ -6,6 +6,7 @@ import { EMPTY, keysChanged, record, redo as redoOf, samePlaces, seal as sealOf,
 import { leadsAlready } from './connectTarget'
 import { connectionsOf } from './panelWords'
 import type { Pasted } from './paste'
+import { resumed, type KeptVersion } from './keptEdits'
 import type { FormOf } from './readers'
 import { nodeIds, type Positions } from './shape'
 import { layoutToSave } from './shapeEdit'
@@ -25,6 +26,8 @@ export interface CanvasEditsOptions {
   /** The fields of a node, by which a rename, a duplicate and a paste carry the settings that name a node. */
   formOf: FormOf
 }
+
+export type CanvasEdits = ReturnType<typeof useCanvasEdits>
 
 /**
  * Every edit of the canvas as a command: the edited copy of the graph, the cards' places, the places of the stored
@@ -186,6 +189,34 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     goneHeld.value = {}
     history.value = EMPTY
     choose(first === null ? [] : [first])
+  }
+
+  /**
+   * Puts kept edits back over a version that has arrived, with nothing behind them to undo: a stored node's card stands
+   * where it is now, an added one's where it was kept, and the chosen node stays chosen under the id it then has.
+   */
+  function resume(kept: KeptVersion): void {
+    const base = options.stored()
+
+    if (base === null) {
+      return
+    }
+
+    const { graph, origins } = resumed(kept, base)
+    const now = places.value
+    const at = (from: Positions, id: string): Positions[string][] => (has(from, id) ? [{ ...from[id]! }] : [])
+    const left = new Set(origins.values())
+
+    edit.resume({ graph, origins })
+    places.value = Object.fromEntries(
+      [...origins].flatMap(([id, was]) => (was === null ? at(kept.places, id) : at(now, was)).map((place) => [id, place])),
+    )
+    goneHeld.value = Object.fromEntries(
+      base.nodes.filter(({ id }) => !left.has(id)).flatMap(({ id }) => [...at(now, id), ...at(kept.gone, id)].slice(0, 1).map((place) => [id, place])),
+    )
+    held.value = [...origins].filter(([, was]) => was !== null && held.value.includes(was)).map(([id]) => id)
+    history.value = EMPTY
+    settle(choiceWords(chosen.value))
   }
 
   /** A node the copy has and the page has no place for is placed; nothing is recorded. */
@@ -589,6 +620,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     /** What a layout save holds now. */
     toStore: (): Positions => layoutToSave(places.value, edit.origin, goneHeld.value),
     arrive,
+    resume,
     place,
     choose,
     say,
@@ -607,6 +639,8 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
     setConfig,
     moved,
     tidy,
+    /** The last edit done, which an Undo would take back. */
+    last: (): Entry<EditedCopy> | null => history.value.done[history.value.done.length - 1] ?? null,
     undo: (): Entry<EditedCopy> | null => step('undo'),
     redo: (): Entry<EditedCopy> | null => step('redo'),
     discard,

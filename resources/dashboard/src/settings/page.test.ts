@@ -211,7 +211,7 @@ describe('problemsOf', () => {
 
 describe('outcomeOf', () => {
   it('is saved on a 200', () => {
-    expect(outcomeOf(200, { saved: true, stamp: 'a' })).toEqual({ saved: true, stale: false, alert: null, fields: {} })
+    expect(outcomeOf(200, { saved: true, stamp: 'a' })).toEqual({ saved: true, stale: false, alert: null, fields: {}, stamp: 'a' })
   })
 
   it('offers to read them again on a 409, in the server\'s sentence', () => {
@@ -487,7 +487,7 @@ describe('addressesOf and addressText', () => {
 describe('outcomeOfCall', () => {
   // Fails without: a call that resolved or was refused reaching the page as a thrown error instead of an outcome.
   it('is saved when the call resolves and is the outcome of its status and body when it is refused', async () => {
-    await expect(outcomeOfCall(Promise.resolve({ stamp: 'a' }))).resolves.toEqual(outcomeOf(200, null))
+    await expect(outcomeOfCall(Promise.resolve({ saved: true, stamp: 'a' }))).resolves.toEqual(outcomeOf(200, { stamp: 'a' }))
     await expect(outcomeOfCall(Promise.reject(new ApiError(409, null, { message: 'Read them again.' })))).resolves.toEqual(outcomeOf(409, { message: 'Read them again.' }))
     await expect(outcomeOfCall(Promise.reject(new Error('offline')))).resolves.toEqual(outcomeOf(0, null))
   })

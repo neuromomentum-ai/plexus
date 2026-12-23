@@ -38,14 +38,15 @@ export function nextId(graph: Graph, type: string): string {
   }
 }
 
+/** A node added here, with no ports until the server has read it. */
+export const addedNode = (type: string, id: string, config: Config): GraphNode => ({ id, type, known: true, trigger: null, calls_model: null, ports: [], config })
+
 /**
  * The graph with a node of this type, with no ports and the starting settings given (none unless given), added last.
  * The id is not checked: see `idProblem`.
  */
 export function withNode(graph: Graph, type: string, id: string, config: Config = {}): Graph {
-  const added: GraphNode = { id, type, known: true, trigger: null, calls_model: null, ports: [], config }
-
-  return { nodes: [...graph.nodes, added], edges: graph.edges }
+  return { nodes: [...graph.nodes, addedNode(type, id, config)], edges: graph.edges }
 }
 
 export function withoutNode(graph: Graph, id: string): Graph {

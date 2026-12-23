@@ -40,6 +40,16 @@ trait BindsAssets
         return json_decode($found[1], true, flags: JSON_THROW_ON_ERROR);
     }
 
+    /**
+     * The page's config without the person, which has its own tests.
+     *
+     * @return array<string, mixed>
+     */
+    protected function pageWithoutPerson(TestResponse $response): array
+    {
+        return array_diff_key($this->pageConfig($response), ['person' => true]);
+    }
+
     protected function tearDown(): void
     {
         if (isset($this->base)) {

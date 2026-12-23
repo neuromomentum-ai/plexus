@@ -1,6 +1,7 @@
 import type { FlowTrigger } from '../types'
-import { put } from '../runInputForm'
+import { put, type FormState } from '../runInputForm'
 import { isObject, sentences } from '../plain'
+import type { Picked } from './cron'
 import { isSessionEnded, messageOf, problemsIn, SESSION_ENDED } from '../api'
 
 /**
@@ -12,6 +13,7 @@ export const TIME = {
   add: 'Add a time',
   edit: 'Edit',
   flow: 'Flow',
+  notOffered: 'Choose another flow.',
   heading: (slug: string): string => `A time of ${slug}`,
   name: 'Name',
   nameHelp: 'Letters, digits, - and _. Its last run is shown by this name.',
@@ -36,7 +38,6 @@ export const TIME = {
   notAllowed: "You may not set this flow's times.",
   stale:
     'The times of this flow have been changed since the page read them. They have been read again: save again to put this time among them as they are now.',
-  closeQuestion: 'Close without saving? Your edits to this time are not stored.',
   leaveQuestion: 'Leave without saving? Your edits to this time are not stored.',
   saved: (name: string): string => `${name} is saved.`,
   unknownZone: (zone: string): string => `${zone} (not known on this host)`,
@@ -46,6 +47,29 @@ export const TIME = {
 
 /** A time as it is saved: the five keys the server keeps, in order. */
 export type Entry = { name: string; cron: string; timezone: string; input: Record<string, unknown> | null; on: boolean }
+
+/** Raised when `KeptTime` changes, so a draft of the shape before is shown and not opened. */
+export const TIME_SHAPE = 1
+
+/** The form of a time as the browser keeps it. The keys stand in one order, however it was made: forms are compared as JSON. */
+export interface KeptTime {
+  slug: string
+  /** The name the time had; null for a new one. */
+  had: string | null
+  name: string
+  picked: Picked
+  zone: string
+  /** The text of the box, where the flow names no field. */
+  typed: string
+  state: FormState
+  /** The paths of the input's fields the person changed. */
+  touched: string[]
+  /** The input the time had. */
+  stored: Record<string, unknown>
+  /** The input a save would send, which is read again where the newest version names other fields. */
+  written: Record<string, unknown>
+  on: boolean
+}
 
 export function entriesOf(read: Pick<FlowTrigger, 'schedules'>): Entry[] {
   return read.schedules.map((entry) => ({ name: entry.name, cron: entry.cron, timezone: entry.timezone, input: entry.input, on: entry.on }))

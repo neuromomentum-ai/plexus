@@ -46,7 +46,7 @@ export interface TurnForm {
   key: number
 }
 
-const nextTurnKey = keyMaker()
+export const nextTurnKey = keyMaker()
 
 export const newTurn = (fields: readonly InputField[] | null = null): TurnForm => ({
   text: '',
@@ -79,6 +79,9 @@ function turnForm(turn: unknown, fields: readonly InputField[] | null): TurnForm
   return fields === null ? { ...newTurn(), text } : { ...filledTurn(text === '' ? {} : { text }, fields), object: false, stored: turn }
 }
 
+/** What a turn gives by name: a turn written as text gives its `text`. */
+export const givenOf = (turn: unknown): Rest => (isObject(turn) ? turn : sentence(turn) !== null ? { text: turn } : {})
+
 /** The turn with the fields' new state, each path whose state changed marked as the person's. */
 export function turnEdited(turn: TurnForm, state: FormState): TurnForm {
   return { ...turn, state, touched: [...new Set([...turn.touched, ...changedPaths(turn.state, state)])] }
@@ -89,7 +92,7 @@ export function turnEdited(turn: TurnForm, state: FormState): TurnForm {
  * was read with, so that the save's check refuses one the list no longer takes. As an object when it was read as one or
  * holds more than its text; with the record's or the event's name where the flow starts at one.
  */
-function writeTurn(turn: TurnForm, fields: readonly InputField[] | null, source: StartSource | null): unknown {
+export function writeTurn(turn: TurnForm, fields: readonly InputField[] | null, source: StartSource | null): unknown {
   if (fields === null) {
     return turn.object ? { ...turn.rest, ...(turn.text === '' && !turn.texted ? {} : { text: turn.text }) } : turn.text
   }
@@ -101,9 +104,7 @@ function writeTurn(turn: TurnForm, fields: readonly InputField[] | null, source:
   const written = inputFrom(fields, turn.state, turn.rest)
 
   if (turn.stored !== undefined) {
-    const read: Rest = isObject(turn.stored) ? turn.stored : typeof turn.stored === 'string' && turn.stored !== '' ? { text: turn.stored } : {}
-
-    untouchedAsRead(fields, written, read, turn.touched)
+    untouchedAsRead(fields, written, givenOf(turn.stored), turn.touched)
   }
 
   if (source !== null) {
@@ -289,7 +290,7 @@ export const JUDGE_MODEL_KEYS = ['model', 'provider', 'max_tokens', 'timeout', '
 /** Every key the judge holds as its own; the rest of what it stores is carried as it was read. */
 export const JUDGE_KEYS: readonly string[] = [...JUDGE_MODEL_KEYS, 'instructions', 'asked', 'not_asked']
 
-const nextRuleKey = keyMaker()
+export const nextRuleKey = keyMaker()
 
 export const newRule = (of: string): Rule => ({ key: nextRuleKey(), of, values: [] })
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { h, nextTick } from 'vue'
 import NodeId from './NodeId.vue'
-import { type, mountsApps } from '../testing'
+import { mountsApps, type } from '../testing'
 
 const REASON = 'The id is the same: type another to rename.'
 

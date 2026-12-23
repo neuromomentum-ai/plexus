@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request, type Route } from '@playwright/t
 import { saveOf } from './canvas'
 import { isCheck, isSave, PATH, writesOf } from './editable'
 import { VIEWER } from './demo'
-import { panelOf, type Row, scan, WIDTHS } from './page'
+import { atEveryWidth, panelOf, type Row } from './page'
 import { storedTextOf } from './values'
 
 // The agent's structured answer as rows, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php):
@@ -65,26 +65,19 @@ async function storedWith(page: Page, id: string, more: Record<string, unknown>)
   })
 }
 
-/**
- * The state shown at each of the five widths: no sideways scroll of the page or of the panel, and no finding of axe; at
- * 375 and 1280 px a picture of it too. Back at 1920 px after.
- */
-async function atEveryWidth(page: Page, state: string): Promise<void> {
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: 1400 })
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${state} at ${width} px`)
-      .toBeLessThanOrEqual(0)
-    await expect
-      .poll(() => panelOf(page).evaluate((panel) => panel.scrollWidth - panel.clientWidth), `the panel of ${state} at ${width} px`)
-      .toBeLessThanOrEqual(0)
-    await scan(page)
-    if (PICTURED.includes(width)) {
-      await page.screenshot({ path: `${DIR}/${state}-${width}.png`, animations: 'disabled', caret: 'hide', fullPage: true })
-    }
-  }
-  await page.setViewportSize({ width: 1920, height: 1080 })
-}
+/** The state shown at each of the five widths, nothing of the panel wider than it; at 375 and 1280 px a picture of it too. */
+const drawnAtEveryWidth = (page: Page, state: string): Promise<void> =>
+  atEveryWidth(page, state, {
+    height: 1400,
+    also: async (width) => {
+      await expect
+        .poll(() => panelOf(page).evaluate((panel) => panel.scrollWidth - panel.clientWidth), `the panel of ${state} at ${width} px`)
+        .toBeLessThanOrEqual(0)
+      if (PICTURED.includes(width)) {
+        await page.screenshot({ path: `${DIR}/${state}-${width}.png`, animations: 'disabled', caret: 'hide', fullPage: true })
+      }
+    },
+  })
 
 /** A new field named `name` at the end of a level: the level's own Add button pressed, the name typed. */
 async function addField(page: Page, add: string, name: string): Promise<void> {
@@ -127,7 +120,7 @@ test('the rows show kind and then text, each as stored; opening the node edits n
   await page.waitForTimeout(700)
   expect(sent).toEqual([])
   await expect(page.getByRole('button', { name: /^Edit as/ })).toHaveCount(0)
-  await atEveryWidth(page, 'rows-seeded')
+  await drawnAtEveryWidth(page, 'rows-seeded')
 })
 
 // Fails without: the answer sent to the check and the save as the rows hold it, in the order asked.
@@ -231,7 +224,7 @@ test('a group with two fields and a list of groups under it is saved, read back,
   // The group's required fields stand before the others in the order asked; the rest follow by name.
   await expect.poll(() => (checks.length === 0 ? null : outputIn(checks.at(-1)!))).toEqual(expected)
   await expect(saveOf(page)).not.toHaveAttribute('aria-disabled', 'true')
-  await atEveryWidth(page, 'rows-group')
+  await drawnAtEveryWidth(page, 'rows-group')
 
   const saved = page.waitForRequest(isSave)
   await saveOf(page).click()
@@ -283,7 +276,7 @@ test('a number takes values through Add values, a sentence through Add what it i
   await fit.getByLabel('One of, value 1', { exact: true }).fill('abc')
   await expect(fit.getByText('This is not a number.', { exact: true })).toBeVisible()
   await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
-  await atEveryWidth(page, 'rows-number-values')
+  await drawnAtEveryWidth(page, 'rows-number-values')
   expect(checks.length).toBe(before)
 
   // On a whole number, 1.5 is none.
@@ -321,11 +314,13 @@ test("a trigger's text of the input takes values through Add values, and keeps t
   await chooseByCard(page, 'start')
   await expect(note.getByLabel('One of, value 1', { exact: true })).toHaveValue('brief')
   await expect(note.getByLabel('One of, value 2', { exact: true })).toHaveValue('long')
-  await atEveryWidth(page, 'input-values')
+  await drawnAtEveryWidth(page, 'input-values')
 })
 
 // Fails without: a pasted schema read into the rows, its extra key listed and removable, and one with anyOf refused whole.
 test('a schema pasted is read into the rows, its extra key is listed and removed; one with anyOf is refused whole', async ({ page }) => {
+  // Three states, each at five widths with a scan of its own.
+  test.slow()
   const { checks } = await unstored(page)
   await opened(page)
   const dialog = page.getByRole('dialog')
@@ -333,7 +328,7 @@ test('a schema pasted is read into the rows, its extra key is listed and removed
   await panelOf(page).getByRole('button', { name: 'Paste a schema', exact: true }).click()
   await expect(dialog.getByRole('heading', { name: 'Paste a schema', level: 2 })).toBeVisible()
   await expect(dialog.getByText('A JSON Schema, as', { exact: false })).toBeVisible()
-  await atEveryWidth(page, 'paste-open')
+  await drawnAtEveryWidth(page, 'paste-open')
 
   // Refused: not JSON, then anyOf; the dialog stays, and the rows are as they were.
   await dialog.getByRole('textbox').fill('not json')
@@ -342,7 +337,7 @@ test('a schema pasted is read into the rows, its extra key is listed and removed
   await dialog.getByRole('textbox').fill(JSON.stringify({ type: 'object', properties: { when: { anyOf: [{ type: 'string' }, { type: 'null' }] } } }))
   await dialog.getByRole('button', { name: 'Read it into the list', exact: true }).click()
   await expect(dialog.getByText('The list cannot hold this: the property when holds anyOf. Nothing was changed.', { exact: true })).toBeVisible()
-  await atEveryWidth(page, 'paste-refused')
+  await drawnAtEveryWidth(page, 'paste-refused')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'text'])
@@ -357,7 +352,7 @@ test('a schema pasted is read into the rows, its extra key is listed and removed
   const also = panelOf(page).getByRole('group', { name: 'Also stored in this answer', exact: true })
   await expect(also.locator('code', { hasText: 'additionalProperties' })).toBeVisible()
   await expect.poll(() => (checks.length === 0 ? null : outputIn(checks.at(-1)!))).toEqual(pasted)
-  await atEveryWidth(page, 'paste-read')
+  await drawnAtEveryWidth(page, 'paste-read')
 
   await also.getByRole('button', { name: 'Remove additionalProperties', exact: true }).click()
   await expect(also).toHaveCount(0)
@@ -373,7 +368,7 @@ test('an answer the rows cannot draw is shown as stored with its reason, also af
 
   await expect(panelOf(page).getByText(reason, { exact: true })).toBeVisible()
   await expect(panelOf(page).getByRole('button', { name: 'Add a field', exact: true })).toHaveCount(0)
-  await atEveryWidth(page, 'rows-as-stored')
+  await drawnAtEveryWidth(page, 'rows-as-stored')
 
   // Another node, then the agent again: the form is drawn anew.
   await chooseByCard(page, 'route')
@@ -471,6 +466,6 @@ test.describe("a stored version's panel", () => {
       await expect(panelOf(page).locator('li').filter({ has: page.locator('code', { hasText: new RegExp(`^${path}$`) }) })).toHaveText(words)
     }
     await expect(panelOf(page).getByRole('group', { name: 'Also stored in this answer', exact: true }).locator('code', { hasText: 'additionalProperties' })).toBeVisible()
-    await atEveryWidth(page, 'stored-version')
+    await drawnAtEveryWidth(page, 'stored-version')
   })
 })

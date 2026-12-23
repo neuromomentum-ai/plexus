@@ -3,7 +3,7 @@ import { h, reactive } from 'vue'
 import { exampleForm, type OutputForm } from '../cases/examples'
 import type { Graph } from '../graph/edit'
 import OutputParts from './OutputParts.vue'
-import { button, choose, control, settle, mountsApps } from '../testing'
+import { button, choose, control, mountsApps, settle } from '../testing'
 import { portedNode } from '../graph/testing'
 
 const GRAPH = {

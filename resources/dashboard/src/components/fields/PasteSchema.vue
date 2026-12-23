@@ -4,13 +4,14 @@ import { computed, ref, useId } from 'vue'
 import { useModal } from '../modal'
 import ModalDialog from '../ModalDialog.vue'
 import { ANSWER, listed, type Answer } from './answer'
-import { borderedOnClass, borderOf, inertClass, noteClass } from './style'
+import { borderOf, inertClass, noteClass } from './style'
+import { secondaryButton28Class } from '../../style'
 import { parseJson } from './values'
 import ErrorLine from '../ErrorLine.vue'
 
 /**
- * The dialog that reads a pasted JSON Schema into an answer's rows. The text is read, never run. One that is no JSON, or
- * that the rows cannot hold, is refused inside and the dialog stays open; one read is said in `read` and the dialog closes.
+ * The dialog that reads a pasted JSON Schema into an answer's rows. The text is read, never run. One that is no JSON, that
+ * the rows cannot hold or that names no field is refused inside and the dialog stays open; one read is said in `read` and the dialog closes.
  */
 const emit = defineEmits<{ read: [answer: Answer] }>()
 
@@ -27,7 +28,7 @@ const empty = computed(() => text.value.trim() === '')
 const described = computed(() => (refusal.value === null ? `${ids}-help` : `${ids}-refusal`))
 
 /** Both buttons of the dialog, drawn alike; off in the muted grey on the badge's ground. */
-const buttonClass = `h-7 rounded-lg border border-solid px-2.5 text-[13px] font-medium leading-[18px] ${borderedOnClass} ${inertClass}`
+const buttonClass = `${secondaryButton28Class} ${inertClass}`
 
 async function open(from?: Element | null): Promise<void> {
   text.value = ''
@@ -43,8 +44,8 @@ async function read(): Promise<void> {
   const parsed = parseJson(text.value)
   const answer = parsed.ok ? listed(parsed.value) : null
 
-  if (answer === null || 'reason' in answer) {
-    refusal.value = answer === null ? ANSWER.notJson : ANSWER.cannotHold(answer.reason)
+  if (answer === null || 'reason' in answer || answer.fields.length === 0) {
+    refusal.value = answer === null ? ANSWER.notJson : 'reason' in answer ? ANSWER.cannotHold(answer.reason) : ANSWER.noFields
     await focusDrawn(alertBox)
 
     return

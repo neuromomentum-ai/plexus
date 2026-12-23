@@ -40,7 +40,5 @@ export function useAddedModels(registry: () => Registry | null, following: { fol
     return provider === 'keep' ? next : withSetting(next, 'provider', provider)
   }
 
-  const modelTakesTemperature = (model: unknown): boolean => (withAdded.value?.model_details?.find((detail) => detail.model === model)?.temperature ?? null) !== null
-
-  return { heldModels, withAdded, hold, withProvider, modelTakesTemperature }
+  return { heldModels, withAdded, hold, withProvider }
 }

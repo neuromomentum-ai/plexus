@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ariaDescribedBy } from './ids'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { Field } from '../../types'
 import FieldBox from './FieldBox.vue'
 import { borderOf, controlOf, offControlOf, shortClass } from './style'
 import { numberFrom, numberNote, rangeWords } from './values'
 import ErrorLine from '../ErrorLine.vue'
+import { BAD_INPUT, useUnsent } from './unsent'
 
 /**
  * A number; one outside `min` and `max` is refused and not written. `off` shows the value and takes no typing. `refused`
@@ -20,6 +21,8 @@ const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean]
 const text = ref(typeof props.value === 'number' ? String(props.value) : '')
 const bad = ref<string | null>(null)
 let emitted: unknown = props.value
+/** Whether the browser reads no number in the input's text, which it then does not give. */
+let unread = false
 
 watch(
   () => props.value,
@@ -49,26 +52,65 @@ function typed(event: Event): void {
   }
 
   const input = event.target as HTMLInputElement
-  const read = numberFrom(input.value, input.validity.badInput)
+  unread = input.validity.badInput
+
+  const read = numberFrom(input.value, unread)
 
   text.value = input.value
 
-  if (!read.ok) {
-    setBad('This is not a number.')
+  const fault = faultOf(read)
 
-    return
+  setBad(fault)
+
+  if (fault === null && read.ok) {
+    emitted = read.value
+    emit('update', read.value)
   }
-
-  if (read.value !== undefined && ((props.min !== undefined && read.value < props.min) || (props.max !== undefined && read.value > props.max))) {
-    setBad(rangeWords(props.min, props.max))
-
-    return
-  }
-
-  setBad(null)
-  emitted = read.value
-  emit('update', read.value)
 }
+
+/** The sentence of a text that cannot be sent, or none. */
+function faultOf(read: ReturnType<typeof numberFrom>): string | null {
+  if (!read.ok) {
+    return 'This is not a number.'
+  }
+
+  const outside = read.value !== undefined && ((props.min !== undefined && read.value < props.min) || (props.max !== undefined && read.value > props.max))
+
+  return outside ? rangeWords(props.min, props.max) : null
+}
+
+/** Until the box is mounted: the kept text is a number the field takes by now, and is sent. */
+const taken = ref(false)
+const unsent = useUnsent(() => props.id)
+const was = unsent.was()
+
+if (was !== undefined && props.off !== true) {
+  unread = was === BAD_INPUT
+
+  const typedBefore = unread ? '' : was
+  const read = numberFrom(typedBefore, unread)
+
+  text.value = typedBefore
+  bad.value = faultOf(read)
+
+  if (bad.value === null && read.ok) {
+    taken.value = true
+    emitted = read.value
+  }
+}
+
+unsent.hold(() => (bad.value === null && !taken.value ? null : unread ? BAD_INPUT : text.value))
+
+onMounted(() => {
+  if (bad.value !== null) {
+    emit('invalid', true)
+  }
+
+  if (taken.value) {
+    emit('update', emitted)
+    taken.value = false
+  }
+})
 
 /** The box's width: the short number box where `short` is set, else the column's. */
 const width = computed(() => (props.short === true ? shortClass : 'w-full'))

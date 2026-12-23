@@ -20,6 +20,7 @@ export const WRITE = {
   save: 'Save the skill',
   saving: 'Saving…',
   cancel: 'Cancel',
+  leaveQuestion: 'Leave without saving? Your edits to this skill are not stored.',
   nameLabel: 'Name',
   nameHelp:
     'Lower-case letters, digits and single hyphens, at most 64 characters, not digits only. A name is fixed once the skill is made: versions hold their copies under it.',
@@ -147,11 +148,6 @@ export function heldByRow(skill: { hidden: boolean; held: { versions: number } }
 /** What "Delete" on the library's row of a skill a file hides is named to assistive technology. */
 export const hiddenDeleteLabel = (name: string): string => `Delete ${name}, the one written here`
 
-/** What the reader is asked on leaving the form with edits not saved; null when nothing is asked (none, or the form goes on after a save). */
-export function leaveSkillQuestion(leaving: { edited: boolean; own: boolean }): string | null {
-  return leaving.edited && !leaving.own ? 'Leave without saving? Your edits to this skill are not stored.' : null
-}
-
 /** What the form holds: a new skill's name is typed, an edit's is the address's. */
 export interface Draft {
   name: string
@@ -160,11 +156,14 @@ export interface Draft {
   tools: string[]
 }
 
-/** Whether the form holds anything but what it opened with; the order the tools were ticked in is no edit. */
-export function isEdited(opened: Draft, now: Draft): boolean {
-  const tools = (draft: Draft) => [...new Set(draft.tools)].sort().join('\n')
+/** The number of the shape a skill's draft is kept in. */
+export const SKILL_SHAPE = 1
 
-  return opened.name !== now.name || opened.description !== now.description || opened.instructions !== now.instructions || tools(opened) !== tools(now)
+/** `draft` with its tools in the order of `like` where both have the same ones: the order they were ticked in is no edit. */
+export function toolsAs(draft: Draft, like: Draft): Draft {
+  const named = (one: Draft) => [...new Set(one.tools)].sort().join('\n')
+
+  return named(draft) === named(like) ? { ...draft, tools: [...like.tools] } : draft
 }
 
 /**

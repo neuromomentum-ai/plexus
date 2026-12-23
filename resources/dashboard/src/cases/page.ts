@@ -108,7 +108,6 @@ export const CASES = {
   saving: 'Saving…',
   cancel: 'Cancel',
   delete: 'Delete the case',
-  leaving: 'Leaving with changes unsaved asks first.',
   notSaved: 'The case was not saved',
   setNotSaved: 'The set was not saved',
   notTried: 'The checks were not tried',
@@ -187,6 +186,9 @@ export const readableSet = (answer: Pick<CasesAnswer, 'problems'> | null): boole
 
 /** Whether the reader may change the set as read: one who may change it, a set that can be read here. */
 export const mayChange = (answer: Pick<CasesAnswer, 'problems' | 'can_change'> | null): boolean => answer !== null && answer.can_change && readableSet(answer)
+
+/** Whether kept edits wait unspoken: the reader may change the set, and it cannot be read here as it is stored. */
+export const waitsUnread = (answer: Pick<CasesAnswer, 'problems' | 'can_change'> | null): boolean => answer !== null && answer.can_change && !readableSet(answer)
 
 /** What a form of the cases says in place of itself to one who may not use it: nothing read, or no right to change. */
 export const forbiddenWords = (answer: Pick<CasesAnswer, 'can_change'> | null): string => (answer === null ? NO_READ : CASE_WORDS.notAllowed)

@@ -6,26 +6,37 @@ import { keyMaker } from '../plain'
 import { focusAfter, removeRow } from '../navigation'
 import { reportInvalid } from './fields/faults'
 import ErrorLine from './ErrorLine.vue'
+import { heldFrom, heldText, rowsWith, useUnsent, untouched } from './fields/unsent'
 import { wrapClass } from '../style'
 
 /** A list of e-mail addresses, a row an address, stored as one text. An empty row is not sent and, like a row with no "@", is said; once edited, it holds the save. */
-const props = defineProps<{ id: string; label: string; value: string; readOnly: boolean }>()
+const props = defineProps<{ id: string; label: string; value: string; readOnly: boolean; putBack?: boolean }>()
 const emit = defineEmits<{ update: [value: string]; invalid: [invalid: boolean] }>()
 
 /** `read` is set while the row holds what was given, and cleared by an edit. */
-type Row = { key: number; text: string; read: boolean }
+type Row = { key: number; text: string; read: boolean; added?: boolean }
 
 const nextKey = keyMaker()
 const rowsOf = (text: string): Row[] => addressesOf(text).map((address) => ({ key: nextKey(), text: address, read: true }))
 const rows = ref<Row[]>(rowsOf(props.value))
 const sent = (from: readonly Row[]): string => addressText(addressesOf(from.map((row) => row.text).join(',')))
 
-// A text given from outside that the rows do not already send (Back to config, a read again) replaces the rows.
+// A text given from outside that the rows do not already send (a read again) replaces the rows.
 watch(
   () => props.value,
   (now) => {
     if (now !== sent(rows.value)) {
       rows.value = rowsOf(now)
+    }
+  },
+)
+
+// "Back to config" draws them anew, also where it gives the text they already send: an empty row would stay.
+watch(
+  () => props.putBack,
+  (back) => {
+    if (back === true) {
+      rows.value = rowsOf(props.value)
     }
   },
 )
@@ -43,8 +54,10 @@ function edit(next: Row[]): void {
   }
 }
 
+const blank = { text: '', read: false, added: true }
+
 function add(): void {
-  const row: Row = { key: nextKey(), text: '', read: false }
+  const row: Row = { key: nextKey(), ...blank }
 
   rows.value = [...rows.value, row]
   focusAfter(boxId(row))
@@ -54,10 +67,19 @@ function remove(index: number): void {
   removeRow(rows.value, index, edit, `${props.id}-add`)
 }
 
-reportInvalid(
-  () => !props.readOnly && rows.value.some((row) => !row.read && faultOf(row) !== null),
-  (invalid) => emit('invalid', invalid),
-)
+const faulty = (): boolean => !props.readOnly && rows.value.some((row) => !row.read && faultOf(row) !== null)
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), rowsWith<Row>('text'))
+
+if (was !== null && !props.readOnly) {
+  rows.value = was.map(({ text, read, added }) => ({ key: nextKey(), text, read: read === true, added: added === true }))
+}
+
+const typedFault = ({ key, ...row }: Row): boolean => !row.read && faultOf({ key, ...row }) !== null && !untouched(row, blank)
+
+unsent.hold(() => (faulty() && rows.value.some(typedFault) ? heldText(rows.value.map(({ text, read, added }) => ({ text, read, added }))) : null))
+reportInvalid(faulty, (invalid) => emit('invalid', invalid))
 </script>
 
 <template>

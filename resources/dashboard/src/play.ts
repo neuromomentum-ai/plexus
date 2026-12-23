@@ -1,6 +1,7 @@
 import { PLAY_MARK, PLAY_RESULT } from './evaluations/names'
 import type { CaseSummary, PlaySummary } from './types'
 import { plural } from './format'
+import { sentence } from './plain'
 
 export type MarkShape = (typeof PLAY_MARK)[keyof typeof PLAY_MARK] | 'unknown'
 
@@ -135,7 +136,8 @@ export function casesWords(
  * judge's answer could not be read): only a flag is shown as one.
  */
 export function judgeHeading(verdict: unknown, model: unknown): { text: string; flagged: boolean } {
-  const who = typeof model === 'string' && model !== '' ? `The judge, ${model},` : 'The judge'
+  const name = sentence(model)
+  const who = name === null ? 'The judge' : `The judge, ${name},`
 
   if (verdict === 'flagged') {
     return { text: `${who} flagged this reply`, flagged: true }

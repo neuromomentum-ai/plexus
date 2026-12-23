@@ -3,6 +3,7 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page, type
 import { token } from './api'
 import { NAME, VIEWER } from './demo'
 import { saveCase } from './page'
+import { pressLine } from './kept'
 
 // Runs that wait, played for real on a demo of its own (`demo-waiting`, playwright.config.ts): the flows `reviewed` (waits for a
 // person) and `paused` (waits a time) of workbench/database/seeders/DemoSeeder.php, started by Run now and played by the demo's
@@ -353,6 +354,8 @@ test('read again after another change, a case asks the answers of the version ac
   await expect(staleOf(page)).toBeVisible()
 
   answer()
+  // What was typed is offered over the case as it is stored: continued, the form is drawn from what is read now.
+  await pressLine(page, 'Continue')
   await expect(partOf(page).getByRole('heading', { level: 3 })).toHaveText(['sign-off'])
   await expect(partOf(page).getByRole('group')).toHaveCount(1)
   await expect(staleOf(page)).toHaveCount(0)

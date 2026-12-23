@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import type { ModelDetail, ModelSetting, Registry } from '../../types'
 import ModelSettings from './ModelSettings.vue'
-import { describing, type, mountsApps } from '../../testing'
+import { describing, mountsApps, type } from '../../testing'
 
 const detail = (model: string, provider: string | null, temperature: number | null, bySdk = false): ModelDetail => ({ model, provider, temperature, by_sdk: bySdk, off: false })
 
@@ -44,7 +44,9 @@ async function drawn(config: Record<string, unknown>, temperature = true): Promi
         stored: null,
         versionNumber: 1,
         id: 'block',
-        onUpdate: (next: Record<string, unknown>) => {
+        onUpdate: (change: (config: Record<string, unknown>) => Record<string, unknown>) => {
+          const next = change(held.config)
+
           sent.push(next)
           held.config = next
         },

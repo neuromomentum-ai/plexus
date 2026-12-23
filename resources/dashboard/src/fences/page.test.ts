@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Change } from '../types'
-import { announceFencesSaved, barLabel, byWords, edited, FENCES, footerWords, fieldSentence, noChangeWords, problemPlace, refusalLine, restingWords, spentOf, summarySentence, takeFencesSaved, whenWho } from './page'
+import { announceFencesSaved, barLabel, byWords, FENCES, footerWords, fieldSentence, noChangeWords, problemPlace, refusalLine, restingWords, spentOf, summarySentence, takeFencesSaved, whenWho } from './page'
 
 const change = (actor: string | null, via: string, at: string | null = '2026-12-05T14:02:00Z'): Change => ({ id: 1, at, actor, via, changes: [] })
 
@@ -131,15 +131,6 @@ describe('fieldSentence and summarySentence', () => {
   it('say a sentence that does not name its place as the server wrote it', () => {
     expect(fieldSentence('budget.day', 'Too much.')).toBe('Too much.')
     expect(summarySentence('budget.day', 'Too much.')).toBe('Too much.')
-  })
-})
-
-describe('edited', () => {
-  it('tells a form changed from the one opened', () => {
-    const opened = { a: [1, 2], b: { c: '' } }
-
-    expect(edited(opened, { a: [1, 2], b: { c: '' } })).toBe(false)
-    expect(edited(opened, { a: [1, 2], b: { c: 'x' } })).toBe(true)
   })
 })
 

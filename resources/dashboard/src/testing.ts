@@ -1,6 +1,6 @@
 import { afterEach } from 'vitest'
 import { createApp, defineComponent, h, nextTick, type App, type Component } from 'vue'
-import { resetConfig } from './config'
+import { config, resetConfig } from './config'
 import type { Gate } from './types'
 
 // jsdom may lack the dialog's methods: a closing is heard as the browser says it, by a `close` event, and only of a dialog
@@ -15,10 +15,12 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   }
 }
 
-/** Writes the config block a host puts into the page, with the dashboard's path. */
-export function configuredAt(path = '/plexus'): void {
+/** Writes the config block a host puts into the page, with the dashboard's path and the key of whose page it is, if any. */
+export function configuredAt(path = '/plexus', person: string | null = null, back?: { url: string; label: string }): void {
   resetConfig()
-  document.body.innerHTML = `<script type="application/json" id="plexus-config">${JSON.stringify({ path })}</script>`
+  document.body.innerHTML = `<script type="application/json" id="plexus-config">${JSON.stringify({ path, person, back })}</script>`
+  // Read at once: a mount may take the block's place in the body.
+  config()
 }
 
 export const settle = async (): Promise<void> => {
@@ -52,6 +54,9 @@ export const type = async (box: HTMLElement, text: string): Promise<void> => {
   box.dispatchEvent(new Event('input'))
   await settle()
 }
+
+/** Types `12a` in a number box, which a browser reads as no number: its text is then empty. */
+export const typeNoNumber = (box: HTMLInputElement): Promise<void> => type(Object.defineProperty(box, 'validity', { configurable: true, value: { badInput: true } }), '')
 
 export const press = async (root: ParentNode, name: string): Promise<void> => {
   button(root, name).click()

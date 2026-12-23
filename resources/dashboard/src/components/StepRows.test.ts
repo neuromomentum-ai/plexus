@@ -3,7 +3,7 @@ import { h, reactive } from 'vue'
 import type { Step } from '../cases/examples'
 import type { Graph } from '../graph/edit'
 import StepRows from './StepRows.vue'
-import { button, choicesOf, choose, settle, mountsApps } from '../testing'
+import { button, choicesOf, choose, mountsApps, settle } from '../testing'
 import { portedNode } from '../graph/testing'
 
 const GRAPH = { nodes: [portedNode('ask', 'agent', ['yes', 'no']), portedNode('plain', 'agent', []), portedNode('other', 'agent', ['a', 'b']), portedNode('done', 'output', [])], edges: [] } as Graph
@@ -85,6 +85,15 @@ describe('StepRows: a step\'s port, every way into the state', () => {
     expect(root.textContent).not.toContain(' is gone from')
     expect(selectByAriaLabel(root, 'Port of step 1').hasAttribute('aria-describedby')).toBe(false)
     expect(root.textContent).not.toContain(' is not a port of ')
+  })
+
+  // Fails without: the port's sentence named by the node select where its node has no port select to name it.
+  it('ties a stored port of a node with no ports to the node select', async () => {
+    const { root } = await drawn([{ node: 'plain', port: 'x' }])
+    const node = selectByAriaLabel(root, 'Node of step 1')
+
+    expect(selectByAriaLabel(root, 'Port of step 1')).toBeNull()
+    expect(root.querySelector(`#${node.getAttribute('aria-describedby')}`)!.textContent).toBe('x is not a port of plain.')
   })
 
   // Fails without: a port the node lacks said inside its option, or its sentence not tied to the port select.

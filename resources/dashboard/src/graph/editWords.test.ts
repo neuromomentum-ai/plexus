@@ -436,6 +436,7 @@ describe('REFUSED and EMPTY_PANEL', () => {
       unreadable: 'This version cannot be edited here: this application cannot run it.',
       reading: 'The node types are still being read: try again in a moment.',
       unread: 'The node types could not be read, so nothing can be edited here.',
+      kept: 'Continue or discard first.',
     })
     expect(EMPTY_PANEL).toEqual({
       heading: 'Nothing chosen',

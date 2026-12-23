@@ -18,7 +18,6 @@ const { data, state, reload } = useResource<RunsPage>(() => `runs?flow=${encodeU
 const rows = computed(() => (data.value?.runs ?? []).slice(0, 5))
 const label = 'Rows of the runs'
 
-
 // The page reads the runs again, quietly, when a run may have been asked for.
 defineExpose({ reload: () => reload(true) })
 </script>

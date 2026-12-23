@@ -18,6 +18,7 @@ import StoredOnly from './StoredOnly.vue'
 import { noteClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
+import { provideNamed } from './unsent'
 import { INNER_KINDS, readWords } from './values'
 import ErrorLine from '../ErrorLine.vue'
 import WarnLine from '../WarnLine.vue'
@@ -29,6 +30,9 @@ import WarnLine from '../WarnLine.vue'
  */
 const props = defineProps<{ field: Field; value: unknown; id: string; context: OptionContext; siblings: Record<string, unknown>; readOnly?: boolean; nodeId?: string; changed?: string | null; refusal?: string | null; waiting?: boolean }>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
+
+// Its place among the fields beside it is another once the application describes one before it.
+provideNamed((id) => (id.startsWith(props.id) ? props.id.replace(/(--field-)\d+$/, (_, stem: string) => stem + props.field.key) + id.slice(props.id.length) : id))
 
 const helpId = `${props.id}-help`
 const help = computed(() => (props.field.help === undefined || props.field.help === '' ? null : props.field.help))

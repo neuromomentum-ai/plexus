@@ -2,8 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Http\Controllers;
 
-use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use NeuroMomentum\Plexus\Dashboard\Address;
 use NeuroMomentum\Plexus\Dashboard\Assets;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
@@ -11,7 +11,7 @@ use NeuroMomentum\Plexus\Support\PlexusConfig;
 /** The one page of the dashboard; the front-end draws everything else, whatever the address beneath the path. */
 class ShellController
 {
-    public function __invoke(Request $request, Assets $assets): View
+    public function __invoke(Request $request, Assets $assets): Response
     {
         // The base path is the application's own, when it is served from a subdirectory; a root dashboard on a domain
         // of its own gives that base alone, or '/'.
@@ -21,14 +21,28 @@ class ShellController
         // A data block, not a script: the flags keep the text from closing the block or the attribute it sits in.
         $back = self::back(PlexusConfig::back(), $request->getBasePath());
         $page = $back === null ? ['path' => $path] : ['path' => $path, 'back' => $back];
+
+        if (PlexusConfig::unsavedEdits()) {
+            $page['person'] = self::person($request);
+        }
+
         $config = json_encode($page, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
 
-        return view('plexus::dashboard', [
+        return response()->view('plexus::dashboard', [
             'config' => $config,
             'published' => $assets->published(),
             'current' => $assets->current(),
             'entry' => $assets->entry(),
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** A key for whose page this is, from the user's class and identifier, that names no one to whoever reads it. */
+    private static function person(Request $request): string
+    {
+        $user = $request->user();
+        $who = $user === null ? 'everyone' : $user::class.':'.$user->getAuthIdentifier();
+
+        return substr(hash_hmac('sha256', $who, (string) config('app.key')), 0, 32);
     }
 
     /**

@@ -3,7 +3,7 @@ import { h, nextTick, reactive, ref } from 'vue'
 import WaitBox from './WaitBox.vue'
 import { NO_NOTE, NOTE_TOO_LONG, WAIT, type Refusal } from '../runs/waits'
 import type { RunWait } from '../types'
-import { configuredAt, type, words, mountsApps } from '../testing'
+import { configuredAt, mountsApps, type, words } from '../testing'
 
 const SHOWN =
   'Runs can now wait for a person. Plexus 0.4.0 adds an approval node: a flow stops, shows what it drafted, and goes on when someone answers yes or no. A no sends the draft back with a note that says what should change.'

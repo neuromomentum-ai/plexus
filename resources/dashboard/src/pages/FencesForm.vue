@@ -5,13 +5,15 @@ import { failureOf, put } from '../api'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import FormSection from '../components/FormSection.vue'
-import PageState from '../components/PageState.vue'
+import KeptFields from '../components/KeptFields.vue'
+import KeptFoot from '../components/KeptFoot.vue'
+import KeptPage from '../components/KeptPage.vue'
 import RefusedSummary from '../components/RefusedSummary.vue'
-import { borderOf } from '../components/fields/style'
-import { afterReadAgain, FENCE_WORDS, fencesOutcome, newLimit, REASONS, toForm, toSettings, type FencesForm, type FencesOutcome, type LimitForm } from '../fences/form'
-import { announceFencesSaved, edited, FENCES, fieldSentence, problemPlace, refusalLine, summarySentence } from '../fences/page'
+import { borderOf, offClass } from '../components/fields/style'
+import { useKeptForm } from '../drafts/form'
+import { afterReadAgain, FENCES_SHAPE, FENCE_WORDS, fencesOutcome, newLimit, REASONS, toForm, toSettings, type FencesForm, type FencesOutcome, type LimitForm } from '../fences/form'
+import { announceFencesSaved, FENCES, fieldSentence, problemPlace, refusalLine, summarySentence } from '../fences/page'
 import { currencyOf, REASON_LABELS } from '../fences/words'
-import { useLeaving } from '../leaving'
 import { flowPageTitle, focusDrawn, focusDrawnId, readAgainAfterStale, removeRowInPlace } from '../navigation'
 import { useResource } from '../resource'
 import { clone, withoutSaidAt } from '../plain'
@@ -22,7 +24,7 @@ import { accentButton38Class, formButtonClass, formLabelClass, helpClass, inputC
 /**
  * The form of a flow's fences, at `/flows/:slug/fences`: its limits as rows, its budget, its breaker and time, and its
  * refused words, saved together with the stamp the page read. The server's refusal is said above the form and under
- * each field; a stale save is said with "Read them again". Leaving with changes unsaved asks first.
+ * each field; a stale save is said with "Read them again". Edits not saved are kept in the browser.
  */
 const props = defineProps<{ slug: string }>()
 
@@ -48,8 +50,22 @@ const opened = ref<FencesForm>(clone(empty))
 const form = ref<FencesForm>(clone(empty))
 const outcome = ref<FencesOutcome | null>(null)
 const busy = ref(false)
-// The form goes on to the flow's page after a save: leaving then asks nothing.
-let own = false
+
+const kept = useKeptForm<FencesForm>({
+  place: 'fences',
+  shape: FENCES_SHAPE,
+  id: () => props.slug,
+  state: () => place.value,
+  name: () => name.value,
+  of: () => name.value,
+  to: () => router.resolve({ name: 'fences', params: { slug: props.slug } }).fullPath,
+  against: () => stamp.value,
+  opened: () => opened.value,
+  now: () => form.value,
+  put: (held) => (form.value = held),
+  question: FENCES.leaveQuestion,
+  ids,
+})
 
 // The form starts from the fences as read, and again when they are read anew.
 watch(
@@ -64,11 +80,10 @@ watch(
     opened.value = toForm(shown.fences.settings)
     form.value = toForm(shown.fences.settings)
     outcome.value = null
+    kept.begun()
   },
   { immediate: true },
 )
-
-useLeaving(() => (!own && edited(opened.value, form.value) ? FENCES.leaveQuestion : null))
 
 const budgetCurrency = computed(() => currencyOf(data.value?.fences.settings.budget, ''))
 
@@ -157,12 +172,15 @@ function toField(target: string): void {
   field?.focus()
 }
 
+const close = () => router.push({ name: 'versions', params: { slug: props.slug } })
+
 async function submit(): Promise<void> {
   if (busy.value || data.value === null) {
     return
   }
 
   busy.value = true
+  const sent = kept.sending()
   let said: FencesOutcome
 
   try {
@@ -175,9 +193,9 @@ async function submit(): Promise<void> {
   busy.value = false
 
   if (said.saved) {
-    own = true
+    kept.saved(sent)
     announceFencesSaved(props.slug)
-    await router.push({ name: 'versions', params: { slug: props.slug } })
+    await close()
 
     return
   }
@@ -188,10 +206,10 @@ async function submit(): Promise<void> {
 }
 
 /**
- * After a stale save: the fences as they are now, with their stamp, and nothing typed kept (the watch of the flow starts
- * the form again). A read that fails keeps the form, the stamp and "Read them again", and says so.
+ * After a stale save: the fences as they are now, with their stamp, and what was typed offered over them (the watch of
+ * the flow starts the form again). A read that fails keeps the form, the stamp and "Read them again", and says so.
  */
-const readAgain = (): Promise<void> => readAgainAfterStale(data, reload, outcome, afterReadAgain)
+const readAgain = (): Promise<void> => kept.readAgain(() => readAgainAfterStale(data, reload, outcome, afterReadAgain))
 
 const checkClass = 'm-0 size-4 flex-none cursor-pointer accent-ink'
 const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] items-start gap-x-3 gap-y-2.5'
@@ -206,212 +224,214 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
       <p class="m-0 max-w-[80ch] text-muted">{{ FENCES.formLead }}</p>
     </div>
 
-    <PageState :state="place" :forbidden="FENCE_WORDS.notAllowed" :missing="FENCE_WORDS.gone">
-      <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit">
-        <!-- What a refused save says, above the form; the focus is moved to it. -->
-        <RefusedSummary
-          v-if="outcome !== null"
-          ref="summary"
-          :heading-id="`${ids}-refused`"
-          :heading="FENCES.notSaved"
-          :alert="alertLine"
-          :intro="FENCES.setThese"
-          :listed="listed.length > 0"
-          :again="outcome.stale ? FENCES.readAgain : null"
-          @read-again="readAgain"
-        >
-          <li v-for="(item, at) in listed" :key="at" class="[overflow-wrap:anywhere]">
-            <template v-if="item.kind === 'application'"><b class="font-semibold">{{ FENCES.applicationSays }}</b> {{ item.text }}</template>
-            <template v-else-if="item.kind === 'field'">
-              <a :href="`#${item.target}`" class="text-ink underline" @click.prevent="toField(item.target)">{{ item.label }}</a>: {{ item.text }}
-            </template>
-            <template v-else>{{ item.text }}</template>
-          </li>
-        </RefusedSummary>
+    <KeptPage :form="kept" :state="place" :forbidden="FENCE_WORDS.notAllowed" :missing="FENCE_WORDS.gone">
+      <form :key="kept.drawn.value" class="m-0 min-w-0" novalidate @submit.prevent="submit">
+        <KeptFields :form="kept">
+          <!-- What a refused save says, above the form; the focus is moved to it. -->
+          <RefusedSummary
+            v-if="outcome !== null"
+            ref="summary"
+            :heading-id="`${ids}-refused`"
+            :heading="FENCES.notSaved"
+            :alert="alertLine"
+            :intro="FENCES.setThese"
+            :listed="listed.length > 0"
+            :again="outcome.stale ? FENCES.readAgain : null"
+            @read-again="readAgain"
+          >
+            <li v-for="(item, at) in listed" :key="at" class="[overflow-wrap:anywhere]">
+              <template v-if="item.kind === 'application'"><b class="font-semibold">{{ FENCES.applicationSays }}</b> {{ item.text }}</template>
+              <template v-else-if="item.kind === 'field'">
+                <a :href="`#${item.target}`" class="text-ink underline" @click.prevent="toField(item.target)">{{ item.label }}</a>: {{ item.text }}
+              </template>
+              <template v-else>{{ item.text }}</template>
+            </li>
+          </RefusedSummary>
 
-        <FormSection :id="`${ids}-limits`" :heading="FENCES.limits" :lead="FENCES.limitsHelp">
-          <div v-for="(limit, at) in form.limits" :key="at" class="border-t border-line pt-3.5">
-            <fieldset class="m-0 min-w-0 border-0 p-0">
-              <legend class="mb-1.5 p-0 font-semibold">{{ FENCES.limit(at + 1) }}</legend>
-              <div :class="gridClass">
-                <div class="col-span-full flex min-w-0 flex-col gap-1 sm:col-span-2">
-                  <label :for="idOf(`limits.${at}.name`)" :class="formLabelClass">{{ FENCES.name }}</label>
-                  <input
-                    :id="idOf(`limits.${at}.name`)"
-                    v-model="limit.name"
-                    type="text"
-                    autocomplete="off"
-                    :aria-invalid="nameInvalid(at)"
-                    :aria-describedby="nameDescribed(at)"
-                    :class="[inputClass, borderOf(nameInvalid(at) === 'true')]"
-                    @input="typed(`limits.${at}.name`)"
-                  />
-                  <FieldFaults :id="`${idOf(`limits.${at}.name`)}-error`" :lines="said(`limits.${at}.name`)" />
-                </div>
-                <div class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`limits.${at}.by`)" :class="formLabelClass">{{ FENCES.by }}</label>
-                  <select
-                    :id="idOf(`limits.${at}.by`)"
-                    v-model="limit.by"
-                    :aria-invalid="invalid(`limits.${at}.by`)"
-                    :aria-describedby="described(`limits.${at}.by`)"
-                    :class="[inputClass, borderOf(errorsOf(`limits.${at}.by`).length > 0)]"
-                    @change="typed(`limits.${at}.by`)"
+          <FormSection :id="`${ids}-limits`" :heading="FENCES.limits" :lead="FENCES.limitsHelp">
+            <div v-for="(limit, at) in form.limits" :key="at" class="border-t border-line pt-3.5">
+              <fieldset class="m-0 min-w-0 border-0 p-0">
+                <legend class="mb-1.5 p-0 font-semibold">{{ FENCES.limit(at + 1) }}</legend>
+                <div :class="gridClass">
+                  <div class="col-span-full flex min-w-0 flex-col gap-1 sm:col-span-2">
+                    <label :for="idOf(`limits.${at}.name`)" :class="formLabelClass">{{ FENCES.name }}</label>
+                    <input
+                      :id="idOf(`limits.${at}.name`)"
+                      v-model="limit.name"
+                      type="text"
+                      autocomplete="off"
+                      :aria-invalid="nameInvalid(at)"
+                      :aria-describedby="nameDescribed(at)"
+                      :class="[inputClass, borderOf(nameInvalid(at) === 'true')]"
+                      @input="typed(`limits.${at}.name`)"
+                    />
+                    <FieldFaults :id="`${idOf(`limits.${at}.name`)}-error`" :lines="said(`limits.${at}.name`)" />
+                  </div>
+                  <div class="flex min-w-0 flex-col gap-1">
+                    <label :for="idOf(`limits.${at}.by`)" :class="formLabelClass">{{ FENCES.by }}</label>
+                    <select
+                      :id="idOf(`limits.${at}.by`)"
+                      v-model="limit.by"
+                      :aria-invalid="invalid(`limits.${at}.by`)"
+                      :aria-describedby="described(`limits.${at}.by`)"
+                      :class="[inputClass, borderOf(errorsOf(`limits.${at}.by`).length > 0)]"
+                      @change="typed(`limits.${at}.by`)"
+                    >
+                      <option value="caller">caller</option>
+                      <option value="thread">thread</option>
+                      <!-- A value read that is neither is kept as read, so that a save does not change it unseen. -->
+                      <option v-if="limit.by !== 'caller' && limit.by !== 'thread'" :value="limit.by">{{ limit.by }}</option>
+                    </select>
+                    <FieldFaults :id="`${idOf(`limits.${at}.by`)}-error`" :lines="said(`limits.${at}.by`)" />
+                  </div>
+                  <div v-for="field in (['tag', 'max', 'per_hours'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
+                    <label :for="idOf(`limits.${at}.${field}`)" :class="formLabelClass">{{ field === 'tag' ? FENCES.tag : field === 'max' ? FENCES.max : FENCES.perHours }}</label>
+                    <input
+                      :id="idOf(`limits.${at}.${field}`)"
+                      v-model="limit[field]"
+                      type="text"
+                      autocomplete="off"
+                      :inputmode="field === 'tag' ? undefined : 'numeric'"
+                      :spellcheck="field === 'tag' ? 'false' : undefined"
+                      :aria-invalid="invalid(`limits.${at}.${field}`)"
+                      :aria-describedby="described(`limits.${at}.${field}`)"
+                      :class="[inputClass, borderOf(errorsOf(`limits.${at}.${field}`).length > 0), field === 'tag' ? 'font-mono text-[13px]' : '']"
+                      @input="typed(`limits.${at}.${field}`)"
+                    />
+                    <FieldFaults :id="`${idOf(`limits.${at}.${field}`)}-error`" :lines="said(`limits.${at}.${field}`)" />
+                  </div>
+                  <button
+                    type="button"
+                    :aria-label="removeLabel(limit, at)"
+                    class="h-9 cursor-pointer self-end rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+                    @click="removeLimit(at)"
                   >
-                    <option value="caller">caller</option>
-                    <option value="thread">thread</option>
-                    <!-- A value read that is neither is kept as read, so that a save does not change it unseen. -->
-                    <option v-if="limit.by !== 'caller' && limit.by !== 'thread'" :value="limit.by">{{ limit.by }}</option>
-                  </select>
-                  <FieldFaults :id="`${idOf(`limits.${at}.by`)}-error`" :lines="said(`limits.${at}.by`)" />
+                    {{ FENCES.remove }}
+                  </button>
                 </div>
-                <div v-for="field in (['tag', 'max', 'per_hours'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf(`limits.${at}.${field}`)" :class="formLabelClass">{{ field === 'tag' ? FENCES.tag : field === 'max' ? FENCES.max : FENCES.perHours }}</label>
-                  <input
-                    :id="idOf(`limits.${at}.${field}`)"
-                    v-model="limit[field]"
-                    type="text"
-                    autocomplete="off"
-                    :inputmode="field === 'tag' ? undefined : 'numeric'"
-                    :spellcheck="field === 'tag' ? 'false' : undefined"
-                    :aria-invalid="invalid(`limits.${at}.${field}`)"
-                    :aria-describedby="described(`limits.${at}.${field}`)"
-                    :class="[inputClass, borderOf(errorsOf(`limits.${at}.${field}`).length > 0), field === 'tag' ? 'font-mono text-[13px]' : '']"
-                    @input="typed(`limits.${at}.${field}`)"
-                  />
-                  <FieldFaults :id="`${idOf(`limits.${at}.${field}`)}-error`" :lines="said(`limits.${at}.${field}`)" />
-                </div>
-                <button
-                  type="button"
-                  :aria-label="removeLabel(limit, at)"
-                  class="h-9 cursor-pointer self-end rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
-                  @click="removeLimit(at)"
-                >
-                  {{ FENCES.remove }}
-                </button>
-              </div>
-              <FieldFaults :id="rowErrorId(at)" :lines="rowErrors(at).map((fault) => fieldSentence(fault.path, fault.line))" class="mt-1.5" />
-            </fieldset>
-          </div>
-
-          <div :class="form.limits.length > 0 ? 'border-t border-line pt-3.5' : ''">
-            <button
-              ref="addButton"
-              type="button"
-              :class="formButtonClass"
-              @click="addLimit"
-            >
-              {{ FENCES.add }}
-            </button>
-          </div>
-        </FormSection>
-
-        <FormSection :id="`${ids}-budget`" :heading="FENCES.budget">
-          <label class="flex min-h-7 cursor-pointer items-start gap-2">
-            <input v-model="form.budget.on" type="checkbox" :class="[checkClass, 'mt-0.5']" />
-            <span>{{ FENCES.budgetOn }}</span>
-          </label>
-          <div v-if="form.budget.on" :class="gridClass">
-            <div v-for="field in (['day', 'month', 'currency', 'usd_rate'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
-              <label :for="idOf(`budget.${field}`)" :class="formLabelClass">
-                {{ field === 'day' ? FENCES.day : field === 'month' ? FENCES.month : field === 'currency' ? FENCES.currency : FENCES.usdRate }}
-              </label>
-              <input
-                :id="idOf(`budget.${field}`)"
-                v-model="form.budget[field]"
-                type="text"
-                autocomplete="off"
-                :inputmode="field === 'currency' ? undefined : 'decimal'"
-                :aria-invalid="invalid(`budget.${field}`)"
-                :aria-describedby="described(`budget.${field}`)"
-                :class="[inputClass, borderOf(errorsOf(`budget.${field}`).length > 0)]"
-                @input="typed(`budget.${field}`)"
-              />
-              <FieldFaults :id="`${idOf(`budget.${field}`)}-error`" :lines="said(`budget.${field}`)" />
+                <FieldFaults :id="rowErrorId(at)" :lines="rowErrors(at).map((fault) => fieldSentence(fault.path, fault.line))" class="mt-1.5" />
+              </fieldset>
             </div>
-          </div>
-          <p v-if="form.budget.on" class="m-0 max-w-[80ch] text-muted">
-            <template v-if="data?.fences.spend">{{ FENCES.spentSoFar(data.fences.spend.day, data.fences.spend.month, budgetCurrency, data.fences.spend.partial) }}{{ ' ' }}</template>{{ FENCES.unpriced }}
-          </p>
-        </FormSection>
 
-        <FormSection :id="`${ids}-breaker`" :heading="FENCES.breakerAndTime">
-          <label class="flex min-h-7 cursor-pointer items-center gap-2">
-            <input v-model="form.breaker.on" type="checkbox" :class="checkClass" />
-            <span>{{ FENCES.breakerOn }}</span>
-          </label>
-          <div :class="gridClass">
-            <template v-if="form.breaker.on">
-              <div v-for="field in (['failures', 'window_minutes', 'rest_minutes'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
-                <label :for="idOf(`breaker.${field}`)" :class="formLabelClass">
-                  {{ field === 'failures' ? FENCES.failures : field === 'window_minutes' ? FENCES.window : FENCES.rest }}
+            <div :class="form.limits.length > 0 ? 'border-t border-line pt-3.5' : ''">
+              <button
+                ref="addButton"
+                type="button"
+                :class="formButtonClass"
+                @click="addLimit"
+              >
+                {{ FENCES.add }}
+              </button>
+            </div>
+          </FormSection>
+
+          <FormSection :id="`${ids}-budget`" :heading="FENCES.budget">
+            <label class="flex min-h-7 cursor-pointer items-start gap-2">
+              <input v-model="form.budget.on" type="checkbox" :class="[checkClass, 'mt-0.5']" />
+              <span>{{ FENCES.budgetOn }}</span>
+            </label>
+            <div v-if="form.budget.on" :class="gridClass">
+              <div v-for="field in (['day', 'month', 'currency', 'usd_rate'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
+                <label :for="idOf(`budget.${field}`)" :class="formLabelClass">
+                  {{ field === 'day' ? FENCES.day : field === 'month' ? FENCES.month : field === 'currency' ? FENCES.currency : FENCES.usdRate }}
                 </label>
                 <input
-                  :id="idOf(`breaker.${field}`)"
-                  v-model="form.breaker[field]"
+                  :id="idOf(`budget.${field}`)"
+                  v-model="form.budget[field]"
+                  type="text"
+                  autocomplete="off"
+                  :inputmode="field === 'currency' ? undefined : 'decimal'"
+                  :aria-invalid="invalid(`budget.${field}`)"
+                  :aria-describedby="described(`budget.${field}`)"
+                  :class="[inputClass, borderOf(errorsOf(`budget.${field}`).length > 0)]"
+                  @input="typed(`budget.${field}`)"
+                />
+                <FieldFaults :id="`${idOf(`budget.${field}`)}-error`" :lines="said(`budget.${field}`)" />
+              </div>
+            </div>
+            <p v-if="form.budget.on" class="m-0 max-w-[80ch] text-muted">
+              <template v-if="data?.fences.spend">{{ FENCES.spentSoFar(data.fences.spend.day, data.fences.spend.month, budgetCurrency, data.fences.spend.partial) }}{{ ' ' }}</template>{{ FENCES.unpriced }}
+            </p>
+          </FormSection>
+
+          <FormSection :id="`${ids}-breaker`" :heading="FENCES.breakerAndTime">
+            <label class="flex min-h-7 cursor-pointer items-center gap-2">
+              <input v-model="form.breaker.on" type="checkbox" :class="checkClass" />
+              <span>{{ FENCES.breakerOn }}</span>
+            </label>
+            <div :class="gridClass">
+              <template v-if="form.breaker.on">
+                <div v-for="field in (['failures', 'window_minutes', 'rest_minutes'] as const)" :key="field" class="flex min-w-0 flex-col gap-1">
+                  <label :for="idOf(`breaker.${field}`)" :class="formLabelClass">
+                    {{ field === 'failures' ? FENCES.failures : field === 'window_minutes' ? FENCES.window : FENCES.rest }}
+                  </label>
+                  <input
+                    :id="idOf(`breaker.${field}`)"
+                    v-model="form.breaker[field]"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    :aria-invalid="invalid(`breaker.${field}`)"
+                    :aria-describedby="described(`breaker.${field}`)"
+                    :class="[inputClass, borderOf(errorsOf(`breaker.${field}`).length > 0)]"
+                    @input="typed(`breaker.${field}`)"
+                  />
+                  <FieldFaults :id="`${idOf(`breaker.${field}`)}-error`" :lines="said(`breaker.${field}`)" />
+                </div>
+              </template>
+              <div class="flex min-w-0 flex-col gap-1">
+                <label :for="idOf('time_limit')" :class="formLabelClass">{{ FENCES.time }}</label>
+                <input
+                  :id="idOf('time_limit')"
+                  v-model="form.time_limit"
                   type="text"
                   inputmode="numeric"
                   autocomplete="off"
-                  :aria-invalid="invalid(`breaker.${field}`)"
-                  :aria-describedby="described(`breaker.${field}`)"
-                  :class="[inputClass, borderOf(errorsOf(`breaker.${field}`).length > 0)]"
-                  @input="typed(`breaker.${field}`)"
+                  :aria-invalid="invalid('time_limit')"
+                  :aria-describedby="described('time_limit', `${ids}-time-help`)"
+                  :class="[inputClass, borderOf(errorsOf('time_limit').length > 0)]"
+                  @input="typed('time_limit')"
                 />
-                <FieldFaults :id="`${idOf(`breaker.${field}`)}-error`" :lines="said(`breaker.${field}`)" />
+                <FieldFaults :id="`${idOf('time_limit')}-error`" :lines="said('time_limit')" />
               </div>
-            </template>
-            <div class="flex min-w-0 flex-col gap-1">
-              <label :for="idOf('time_limit')" :class="formLabelClass">{{ FENCES.time }}</label>
-              <input
-                :id="idOf('time_limit')"
-                v-model="form.time_limit"
-                type="text"
-                inputmode="numeric"
-                autocomplete="off"
-                :aria-invalid="invalid('time_limit')"
-                :aria-describedby="described('time_limit', `${ids}-time-help`)"
-                :class="[inputClass, borderOf(errorsOf('time_limit').length > 0)]"
-                @input="typed('time_limit')"
-              />
-              <FieldFaults :id="`${idOf('time_limit')}-error`" :lines="said('time_limit')" />
             </div>
-          </div>
-          <p :id="`${ids}-time-help`" :class="helpClass">{{ FENCES.timeHelp }}</p>
-        </FormSection>
+            <p :id="`${ids}-time-help`" :class="helpClass">{{ FENCES.timeHelp }}</p>
+          </FormSection>
 
-        <FormSection :id="`${ids}-words`" :heading="FENCES.refused" :lead="FENCES.wordsHelp">
-          <div v-for="reason in REASONS" :key="reason" class="flex min-w-0 flex-col gap-1">
-            <label :for="idOf(`refused.${reason}`)" :class="formLabelClass">{{ REASON_LABELS[reason] }}</label>
-            <textarea
-              :id="idOf(`refused.${reason}`)"
-              v-model="form.refused[reason]"
-              rows="2"
-              :aria-invalid="invalid(`refused.${reason}`)"
-              :aria-describedby="described(`refused.${reason}`)"
-              :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-2.5 py-2 text-ink', borderOf(errorsOf(`refused.${reason}`).length > 0)]"
-              @input="typed(`refused.${reason}`)"
-            ></textarea>
-            <FieldFaults :id="`${idOf(`refused.${reason}`)}-error`" :lines="said(`refused.${reason}`)" />
-          </div>
-        </FormSection>
+          <FormSection :id="`${ids}-words`" :heading="FENCES.refused" :lead="FENCES.wordsHelp">
+            <div v-for="reason in REASONS" :key="reason" class="flex min-w-0 flex-col gap-1">
+              <label :for="idOf(`refused.${reason}`)" :class="formLabelClass">{{ REASON_LABELS[reason] }}</label>
+              <textarea
+                :id="idOf(`refused.${reason}`)"
+                v-model="form.refused[reason]"
+                rows="2"
+                :aria-invalid="invalid(`refused.${reason}`)"
+                :aria-describedby="described(`refused.${reason}`)"
+                :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-2.5 py-2 text-ink', borderOf(errorsOf(`refused.${reason}`).length > 0)]"
+                @input="typed(`refused.${reason}`)"
+              ></textarea>
+              <FieldFaults :id="`${idOf(`refused.${reason}`)}-error`" :lines="said(`refused.${reason}`)" />
+            </div>
+          </FormSection>
 
-        <div class="flex min-w-0 flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            :aria-disabled="busy ? 'true' : undefined"
-            :class="accentButton38Class"
-          >
-            {{ busy ? FENCES.saving : FENCES.save }}
-          </button>
-          <RouterLink
-            :to="{ name: 'versions', params: { slug } }"
-            class="box-border flex h-[38px] items-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink no-underline"
-          >
-            {{ FENCES.cancel }}
-          </RouterLink>
-          <span class="min-w-0 text-muted">{{ FENCES.leaving }}</span>
-        </div>
+          <template #foot>
+            <div class="flex min-w-0 flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                :disabled="kept.waits.value"
+                :aria-disabled="busy ? 'true' : undefined"
+                :class="[accentButton38Class, offClass]"
+              >
+                {{ busy ? FENCES.saving : FENCES.save }}
+              </button>
+              <button type="button" class="box-border flex h-[38px] cursor-pointer items-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink" @click="kept.cancel(close)">
+                {{ FENCES.cancel }}
+              </button>
+              <KeptFoot :form="kept" />
+            </div>
+          </template>
+        </KeptFields>
       </form>
-    </PageState>
+    </KeptPage>
   </div>
 </template>

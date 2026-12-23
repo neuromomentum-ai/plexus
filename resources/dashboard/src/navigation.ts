@@ -18,6 +18,7 @@ const PAGES: Record<string, string> = {
   knowledge: 'Knowledge',
   components: 'Components',
   settings: 'Settings',
+  unsaved: 'Unsaved edits',
   'settings-history': 'Changes of the settings',
   // A conversation's page, titled by its thread and flow once it has read them.
   conversation: 'A conversation',
@@ -197,8 +198,8 @@ export const controlIn = (place: HTMLElement | null): HTMLElement | null =>
 /** An element, or a component that exposes `focus`. */
 type Focusable = { focus: () => void }
 
-/** The first control inside `root` that says it is faulty, else `fallback`. */
-export const firstInvalid = (root: ParentNode | null, fallback: Focusable | null): Focusable | null => root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? fallback
+/** The first control inside `root` that says it is faulty, or removes a text no field shows, else `fallback`. */
+export const firstInvalid = (root: ParentNode | null, fallback: Focusable | null): Focusable | null => root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-kept-texts] button') ?? fallback
 
 /** Where a save that is held goes: the first faulty control inside `root`, else `fallback`. */
 export const focusFirstInvalid = (root: ParentNode | null, fallback: Focusable | null): void => firstInvalid(root, fallback)?.focus()

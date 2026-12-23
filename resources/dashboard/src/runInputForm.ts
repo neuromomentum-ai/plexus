@@ -121,6 +121,27 @@ export function stateFrom(fields: readonly InputField[], stored: Record<string, 
   return Object.fromEntries(fields.map((field) => [field.name, fieldStateFrom(field, ownOf(stored, field.name))]))
 }
 
+/** Whether the state is one of these fields: each of them, by name, held as the form draws it, and no other. */
+function fits(fields: readonly InputField[], state: FormState): boolean {
+  return Object.keys(state).length === fields.length && fields.every((field) => {
+    const given = ownOf(state, field.name)
+
+    if (given === undefined || !Object.keys(fieldStateFrom(field, undefined)).every((part) => part in given)) {
+      return false
+    }
+
+    return 'group' in given ? fits(field.fields, given.group) : !('items' in given) || given.items.every((item) => fits(field.fields, item))
+  })
+}
+
+/** A form kept earlier: as it was `left` where its state is still one of these fields (a text's box, where none is named, has none), else made of what it would have `sent`. */
+export function leftOrSent<T>(fields: readonly InputField[] | null, state: FormState, left: () => T, sent: () => T): T {
+  return (fields === null ? Object.keys(state).length === 0 : fits(fields, state)) ? left() : sent()
+}
+
+/** The fields the person changed, by what they give `now` and gave as read: a field changed and changed back is no edit. */
+export const changedStill = (touched: string[], now: unknown, asRead: unknown): string[] => (same(now, asRead) ? [] : touched)
+
 /** Whether a box, a choice, a list or the fields of a group or an item are left empty, with no kept key. */
 function blank(fields: readonly InputField[], state: FormState, kept: Record<string, unknown> = {}): boolean {
   return Object.keys(kept).length === 0 && fields.every((field) => {
@@ -225,7 +246,6 @@ function objectFrom(fields: readonly InputField[], state: FormState, kept: Recor
 export function inputFrom(fields: readonly InputField[], state: FormState, stored: Record<string, unknown> = {}): Record<string, unknown> {
   return objectFrom(fields, state, stored)
 }
-
 
 /** Whether each item stands where it stood: none of them is another's state moved to its place. */
 const inPlace = (was: readonly FormState[], now: readonly FormState[]): boolean =>

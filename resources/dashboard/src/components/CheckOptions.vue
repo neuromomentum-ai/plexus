@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { waitingPorts, type CheckForm, type CheckSaid } from '../cases/checks'
 import { nodesOf } from '../cases/graph'
 import { CASES } from '../cases/page'
@@ -7,14 +7,17 @@ import { withoutAt, type Graph } from '../graph/edit'
 import type { OptionContext } from '../registry'
 import type { Field } from '../types'
 import AlsoStored from './fields/AlsoStored.vue'
+import { changesOf, type Change } from './fields/changes'
 import { reportInvalid, useFaults } from './fields/faults'
 import { pathId } from './fields/ids'
 import FieldOf from './fields/FieldOf.vue'
+import { KEPT_FAULT, partOfCheck, type Part } from './fields/keptText'
 import OptionRows from './fields/OptionRows.vue'
 import { rowsOf, written, type OptionRow } from './fields/options'
 import { noteClass } from './fields/style'
 import { drawsStored, nestedId, withField, type StoredEntry } from './fields/values'
 import { has } from '../plain'
+import KeptTexts from './KeptTexts.vue'
 
 /**
  * A check's options under its name: the fields the check says, then a row for each option no field describes. A check
@@ -40,6 +43,8 @@ const stray = computed(() => (fields.value.length === 0 ? [] : Object.keys(optio
 const owned = computed(() => [...fieldKeys.value, ...stray.value])
 const rows = computed(() => rowsOf(options.value, owned.value, requires.value))
 const adds = computed(() => props.said !== null && props.said.validates && fields.value.length === 0)
+const drawsRows = computed(() => rows.value.length > 0 || adds.value || props.said === null)
+const keptPart = (): Part => partOfCheck(fields.value, drawsRows.value)
 const entries = computed<StoredEntry[]>(() => stray.value.map((key) => ({ path: [key], value: options.value[key] })))
 
 /** The nodes as the choice lists them: the output nodes first, each part by id. */
@@ -57,21 +62,24 @@ const context = computed<OptionContext>(() => ({
   places: { stored: 'Stored in this case', lacking: CASES.notNodeOf(props.number), outputsFirst: true },
 }))
 
-const send = (next: Record<string, unknown>): void => emit('update', { ...props.check, options: next })
+const made = changesOf(() => props.check.options)
+const send = (change: Change<Record<string, unknown>>): void => emit('update', { ...props.check, options: made(change) })
 
 function set(field: Field, value: unknown): void {
   const read = props.check.read
   const was = has(read, field.key) && drawsStored(field.kind, read[field.key]) ? { set: true, value: read[field.key] } : { set: false, value: undefined }
 
-  send(withField(options.value, field, value, was))
+  send((now) => withField(now, field, value, was))
 }
 
 function setRows(next: OptionRow[]): void {
-  send(written(options.value, next, owned.value))
+  const taken = owned.value
+
+  send((now) => written(now, next, taken))
 }
 
 function removeStored(path: string[]): void {
-  send(withoutAt(options.value, path))
+  send((now) => withoutAt(now, path))
 }
 
 const refusalOf = (key: string): string | null => (props.faults[key] === undefined ? null : props.faults[key]!.join(' '))
@@ -83,6 +91,15 @@ const unfinished = ref(false)
 const holder = useFaults((invalid) => {
   unfinished.value = invalid
 })
+
+// The fields of the check before go with it, and every fault of theirs: the new check's fields report their own.
+watch(
+  () => props.check.use,
+  () => {
+    holder.keep((key) => key === ROWS)
+  },
+)
+
 const waiting = computed(() => waitingPorts(props.check, props.said, props.graph))
 const waits = computed(() => waiting.value.length > 0)
 
@@ -106,7 +123,7 @@ reportInvalid(() => unfinished.value || waits.value, (invalid) => emit('invalid'
       />
     </div>
     <OptionRows
-      v-if="rows.length > 0 || adds || said === null"
+      v-if="drawsRows"
       :key="said?.name ?? ''"
       :rows="rows"
       :requires="requires"
@@ -122,5 +139,6 @@ reportInvalid(() => unfinished.value || waits.value, (invalid) => emit('invalid'
     />
     <p v-else-if="said !== null && fields.length === 0" :class="[noteClass, 'text-muted']">{{ CASES.noOptions }}</p>
     <AlsoStored v-if="entries.length > 0" :id="`${id}-also`" :label="CASES.alsoInCheck" :help="null" :entries="entries" @remove="removeStored" />
+    <KeptTexts :key="check.use" :id="`${id}-kept`" :stem="`${id}-`" :part="keptPart" :owner="() => check.use" @invalid="holder.mark(KEPT_FAULT, $event)" />
   </div>
 </template>

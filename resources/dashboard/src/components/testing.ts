@@ -1,7 +1,10 @@
+import { h, type VNode } from 'vue'
 import registryFile from '../../../../tests/fixtures/forms/registry.json?raw'
 import newsFile from '../../../../tests/fixtures/forms/news-answer.json?raw'
 import type { Graph } from '../graph/edit'
 import type { GraphNode, GuardDetail, Registry } from '../types'
+import type { Unsent } from './fields/unsent'
+import NodeForm from './NodeForm.vue'
 
 type Config = Record<string, unknown>
 
@@ -21,6 +24,13 @@ export function graphNode(id: string, type: string, config: Config, edges: Graph
     config,
   }
 }
+
+/** A node's form drawn alone, the texts of its boxes held in `unsent`; `more` gives it its fields, a registry and its listeners. */
+export const nodeForm = (node: GraphNode, unsent: Unsent | undefined, more: Record<string, unknown>): VNode =>
+  h(NodeForm, {
+    key: node.id, node, slug: 'f', form: [], stored: { nodes: [], edges: [] }, was: null, versionNumber: 1, registry: null, knowledge: [], skills: [], heldSkills: [], heldKnowledge: [],
+    graph: { nodes: [node], edges: [] }, problems: [], unsent, ...more,
+  })
 
 /** The news answer: a list of groups, each holding a link and two groups of a title and a text. */
 export const news = JSON.parse(newsFile) as { schema: Record<string, unknown>; lines: { path: string; words: string }[] }

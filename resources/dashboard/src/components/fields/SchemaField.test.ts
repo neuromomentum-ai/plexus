@@ -1,39 +1,46 @@
 import { describe, expect, it } from 'vitest'
-import { h, nextTick, reactive } from 'vue'
+import { defineComponent, h, nextTick, reactive, ref, type Ref } from 'vue'
 import type { Field } from '../../types'
 import SchemaField from './SchemaField.vue'
-import { button, buttons, choose, labelled, press, type, mountsApps } from '../../testing'
+import { button, buttons, choose, labelled, mountsApps, press, type } from '../../testing'
 import type { Step } from './testing'
+import { provideUnsent, type Unsent } from './unsent'
 
 const OUTPUT: Field = { key: 'output', label: 'Structured answer', kind: 'schema', help: 'What the model must answer, as named fields. A condition and a text after this node can read each of them.' }
 
 const SEEDED = { type: 'object', properties: { kind: { type: 'string', enum: ['answer', 'decline'] }, text: { type: 'string' } }, required: ['kind', 'text'] }
 const KEPT = { type: 'object', additionalProperties: false, properties: { kind: { type: 'string' }, fit: { type: 'integer', minimum: 0 } }, required: ['kind'] }
 
-const { mount } = mountsApps()
+const { mount, unmount } = mountsApps()
 
-/** The field as a node's form holds it: what it emits becomes the value it is given. */
-async function shown(value: unknown): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[]; held: { value: unknown } }> {
+/** The field as a node's form holds it: what it emits becomes the value it is given, what it cannot send stays in `unsent`. */
+async function shown(value: unknown, unsent: Ref<Unsent> = ref(new Map())): Promise<{ root: HTMLElement; sent: unknown[]; invalid: boolean[]; held: { value: unknown } }> {
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
   const invalid: boolean[] = []
-  const { root } = mount({
-    render: () =>
-      h(SchemaField, {
-        field: OUTPUT,
-        value: held.value,
-        id: 'output',
-        describedBy: 'output-help',
-        nodeId: 'answer',
-        help: OUTPUT.help!,
-        changed: null,
-        onUpdate: (next: unknown) => {
-          sent.push(next)
-          held.value = next
-        },
-        onInvalid: (is: boolean) => invalid.push(is),
-      }),
-  })
+  const { root } = mount(
+    defineComponent({
+      setup() {
+        provideUnsent(unsent)
+
+        return () =>
+          h(SchemaField, {
+            field: OUTPUT,
+            value: held.value,
+            id: 'output',
+            describedBy: 'output-help',
+            nodeId: 'answer',
+            help: OUTPUT.help!,
+            changed: null,
+            onUpdate: (next: unknown) => {
+              sent.push(next)
+              held.value = next
+            },
+            onInvalid: (is: boolean) => invalid.push(is),
+          })
+      },
+    }),
+  )
   await nextTick()
 
   return { root, sent, invalid, held }
@@ -79,6 +86,53 @@ describe('SchemaField', () => {
     await type(labelled(root, 'Name')[0]!, 'tone')
 
     expect(sent).toEqual([{ additionalProperties: false, type: 'object', properties: { tone: { type: 'string' }, fit: { minimum: 0, type: 'integer' } }, required: ['tone'] }])
+  })
+
+  // Fails without: what the rows do not tell apart held beside them through an edit and sent as it was stored.
+  it('keeps an empty required, an empty description and a repeated value through an edit of another field', async () => {
+    const stored = { type: 'object', properties: { fit: { type: 'integer', description: '', enum: [1, 1] }, tone: { type: 'string' } }, required: [] }
+    const { root, sent } = await shown(stored)
+
+    await type(labelled(root, 'Name')[1]!, 'voice')
+
+    expect(sent).toStrictEqual([{ type: 'object', properties: { fit: { type: 'integer', description: '', enum: [1, 1] }, voice: { type: 'string' } }, required: [] }])
+  })
+
+  // Fails without: a schema read in written as any edit is, not as a stored one.
+  it('writes a schema read in without the empty shapes it was pasted with', async () => {
+    const { root, sent } = await shown(SEEDED)
+
+    await paste(root, { type: 'object', properties: { fit: { type: 'integer', description: '', enum: [1, 1] } }, required: [] })
+
+    expect(sent).toStrictEqual([{ type: 'object', properties: { fit: { type: 'integer', enum: [1] } } }])
+  })
+
+  // Fails without: the empty required of the stored answer let go for the rows of a schema read in that were left at fault.
+  it('writes a schema read in, left at fault and returned to, without the empty required of the stored answer', async () => {
+    const stored = { type: 'object', properties: { tone: { type: 'string' } }, required: [] }
+    const unsent = ref<Unsent>(new Map())
+    const left = await shown(stored, unsent)
+    await paste(left.root, { type: 'object', properties: { fit: { type: 'object', properties: {} } } })
+    expect(left.sent).toEqual([])
+    unmount()
+
+    const { root, sent } = await shown(stored, unsent)
+    await choose(labelled<HTMLSelectElement>(root, 'Type')[0]!, 'string')
+
+    expect(sent).toStrictEqual([{ type: 'object', properties: { fit: { type: 'string' } } }])
+  })
+
+  // Fails without: the empty required of the stored answer held with its rows that were left at fault.
+  it('keeps the empty required of the stored answer through an edit left at fault and returned to', async () => {
+    const stored = { type: 'object', properties: { tone: { type: 'string' } }, required: [] }
+    const unsent = ref<Unsent>(new Map())
+    await type(labelled((await shown(stored, unsent)).root, 'Name')[0]!, '')
+    unmount()
+
+    const { root, sent } = await shown(stored, unsent)
+    await type(labelled(root, 'Name')[0]!, 'voice')
+
+    expect(sent).toStrictEqual([{ type: 'object', properties: { voice: { type: 'string' } }, required: [] }])
   })
 
   // Fails without: the rows of the first level drawn with the help under the label, Add a field and the order's sentence.

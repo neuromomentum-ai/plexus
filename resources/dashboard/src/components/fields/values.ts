@@ -15,6 +15,12 @@ type Config = Record<string, unknown>
 /** The key a form reports a JSON field by when it holds the keys no field covers (or the whole config): it is no field's key. */
 export const OTHER_KEY = '\u0000other'
 
+/** The label of that JSON field beside the fields of a form. */
+export const OTHERS_LABEL = 'Other settings'
+
+/** Its label by the form it stands in: beside no field it is the whole of the settings. */
+export const othersLabel = (form: readonly Field[]): string => (form.length > 0 ? OTHERS_LABEL : 'Settings')
+
 /** Whether the object holds the key itself. */
 /** Nothing, or an empty list or object: what a config leaves out. */
 function blank(value: unknown): boolean {
@@ -689,6 +695,8 @@ export interface StoredEntry {
   path: string[]
   value: unknown
   why?: string
+  /** Shown in the place of the path and the value: a text as it was typed, if there is one, and what its "Remove" is called. */
+  typed?: { text: string | null; remove: string }
 }
 
 /** The words of the list of what a node stores that no field draws. */

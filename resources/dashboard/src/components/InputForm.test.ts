@@ -3,7 +3,7 @@ import { h, nextTick, reactive } from 'vue'
 import { inputFrom, stateFrom, type FormState } from '../runInputForm'
 import type { InputField } from './fields/inputFields'
 import InputForm from './InputForm.vue'
-import { button, control, type, mountsApps } from '../testing'
+import { button, control, mountsApps, type } from '../testing'
 import { TENDERS, inputField } from './fields/testing'
 
 /** A list of groups. */

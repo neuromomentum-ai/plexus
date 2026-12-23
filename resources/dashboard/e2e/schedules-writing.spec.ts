@@ -1,8 +1,9 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { STARTED_LINE } from './canvas'
 import { VIEWER } from './demo'
-import { applied, changed, DECIDE_READ, type Row, recordsDialogs, scan, sideways, SKETCH_READ } from './page'
+import { applied, changed, DECIDE_READ, type Row, recordsDialogs, scan, sideways, SKETCH_READ, timesOf } from './page'
 import { STALE_BOX, STALE_FORM, STAMP } from './scheduler'
+import { DISCARD, servedAs } from './kept'
 
 // The form of a time, on the flow's page: "Add a time" and each entry's "Edit" in the box that says how the flow is started,
 // and the dialog behind them. A save changes a flow's settings, so no request of this file reaches the demo's PUT: every
@@ -192,7 +193,7 @@ test('Add a time: the form opens on its name, says what is typed in words and it
   await atOf(dialog).fill('08:00')
   await zoneOf(dialog).selectOption('Europe/Vilnius')
 
-  const status = dialog.getByRole('status')
+  const status = timesOf(dialog)
   await expect(status).toContainText('Every Monday at 08:00.')
   await expect(status).toContainText('Kept as')
   await expect(status).toContainText('0 8 * * 1')
@@ -230,7 +231,7 @@ test('Edit: a time opens as its pickers say it, one the pickers cannot say opens
   await expect(atOf(dialog)).toHaveValue('08:00')
   await expect(zoneOf(dialog)).toHaveValue('Europe/Vilnius')
   await expect(inputOf(dialog)).toHaveValue("Summarise last week's conversations.")
-  await expect(dialog.getByRole('status')).toContainText('Every Monday at 08:00.')
+  await expect(timesOf(dialog)).toContainText('Every Monday at 08:00.')
 
   // Saved untouched: the list is the stored one, byte for byte.
   await saveTimeOf(dialog).click()
@@ -253,7 +254,7 @@ test('Edit: a time opens as its pickers say it, one the pickers cannot say opens
   dialog = await editing(page, 'odd')
   await expect(repeatsOf(dialog)).toHaveValue('cron')
   await expect(cronOf(dialog)).toHaveValue('0 9-17 * * *')
-  const status = dialog.getByRole('status')
+  const status = timesOf(dialog)
   await expect(status).toContainText('Kept as')
   await expect(status).toContainText('0 9-17 * * *')
   await expect(status).not.toContainText('Every')
@@ -285,11 +286,11 @@ test('a typed expression that is wrong says so under its field, and a week with 
 
   // Typed right, it is said in words.
   await cronOf(dialog).fill('0 8 * * 1,4')
-  await expect(dialog.getByRole('status')).toContainText('Kept as')
+  await expect(timesOf(dialog)).toContainText('Kept as')
   await expect(dialog.getByText('cron must be five fields')).toHaveCount(0)
 
   await repeatsOf(dialog).selectOption({ label: 'Every week' })
-  await expect(dialog.getByRole('status')).toContainText('0 8 * * 1,4')
+  await expect(timesOf(dialog)).toContainText('0 8 * * 1,4')
   await daysOf(dialog).getByRole('checkbox', { name: 'Mon' }).uncheck()
   await daysOf(dialog).getByRole('checkbox', { name: 'Thu' }).uncheck()
   await expect(dialog.getByText('Choose at least one day.')).toBeVisible()
@@ -493,6 +494,7 @@ test('while a save is in flight a second press sends nothing, and Cancel and Esc
 })
 
 test('closing or leaving the form with edits asks first, and with none asks nothing', async ({ page }) => {
+  await servedAs(page, null)
   await opened(page)
   const { asked, answerWith } = recordsDialogs(page)
 
@@ -507,7 +509,7 @@ test('closing or leaving the form with edits asks first, and with none asks noth
   await nameOf(dialog).fill('draft')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeVisible()
-  expect(asked).toEqual(['Close without saving? Your edits to this time are not stored.'])
+  expect(asked).toEqual([DISCARD])
   await expect(nameOf(dialog)).toHaveValue('draft')
 
   answerWith('accept')
@@ -522,7 +524,7 @@ test('closing or leaving the form with edits asks first, and with none asks noth
   await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
   expect(asked).toHaveLength(3)
-  expect(asked[2]).toBe('Close without saving? Your edits to this time are not stored.')
+  expect(asked[2]).toEqual(DISCARD)
 
   // A link of the page's head followed with the edits: the other question, and the page stays unless it is accepted.
   const head = page.locator('nav[aria-label="Breadcrumb"] a[href$="/plexus/flows"]')
@@ -576,10 +578,10 @@ test('the box with its buttons and the form in each state hold under axe, and no
 
   // A new time, a week, the cron choice with its fault, a field's fault, then a stale save.
   const dialog = await adding(page)
-  await expect(dialog.getByRole('status')).toContainText('Its next three')
+  await expect(timesOf(dialog)).toContainText('Its next three')
   await scan(page)
   await repeatsOf(dialog).selectOption({ label: 'Every week' })
-  await expect(dialog.getByRole('status')).toContainText('Kept as')
+  await expect(timesOf(dialog)).toContainText('Kept as')
   await scan(page)
   await repeatsOf(dialog).selectOption({ label: 'As a cron expression' })
   await cronOf(dialog).fill('0 8 * *')
@@ -611,7 +613,7 @@ test('the box with its buttons and the form in each state hold under axe, and no
         await expect(form.getByRole('alert')).toBeVisible()
       }
 
-      await expect(form.getByRole('status')).toBeAttached()
+      await expect(timesOf(form)).toBeAttached()
       expect(await sideways(page), `${width}px, ${state}`).toBeLessThanOrEqual(0)
       expect(await form.evaluate((node) => node.scrollWidth - node.clientWidth), `${width}px, ${state}, the dialog`).toBeLessThanOrEqual(0)
 

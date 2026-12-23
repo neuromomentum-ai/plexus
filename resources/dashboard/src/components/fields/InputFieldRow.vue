@@ -31,7 +31,6 @@ const emit = defineEmits<{ name: [name: string]; type: [choice: string]; require
 
 const controlId = (part: string): string => rowControlId(props.id, props.row.key, part)
 
-
 /** A text that is no list can be one of values; the box opens on a press or an edit, and stays while the panel is drawn. */
 const valued = computed(() => props.row.type === 'string' && !props.row.list)
 const valuesOpen = ref(false)

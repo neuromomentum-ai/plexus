@@ -5,6 +5,7 @@ import { chooseShownAndRead } from './canvas'
 import { HARBOUR_OFFICE, INFORMED_VERSIONS, KNOWLEDGE_PAGE, LONG, NO_BASE } from './knowledge'
 import { entryOf, termOf } from './library'
 import { articleNamed, panelOf, scan, sideways } from './page'
+import { servedAs } from './kept'
 
 // Reading the library of knowledge and one base, against the demo's seed (workbench/database/seeders/DemoSeeder.php):
 // six bases. `harbour-office` (three documents of 1, 9 and 2 KiB, saved by ada@example.com on 3 Dec 2026 at 11:05 UTC)
@@ -999,6 +1000,7 @@ test.describe('"Read the base" on the form', () => {
   })
 
   test('with edits not saved the leaving question is asked, and answered no it stays', async ({ page }) => {
+    await servedAs(page, null)
     const asked: string[] = []
     page.on('dialog', (dialog) => {
       asked.push(dialog.message())

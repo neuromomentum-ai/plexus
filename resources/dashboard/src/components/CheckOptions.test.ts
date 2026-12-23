@@ -3,8 +3,9 @@ import { h, reactive } from 'vue'
 import { checkForm, writeCheck, type CheckForm, type CheckSaid } from '../cases/checks'
 import type { Graph } from '../graph/edit'
 import CheckOptions from './CheckOptions.vue'
-import { button, choicesOf, choose, control, settle, type, mountsApps } from '../testing'
+import { button, choicesOf, choose, control, mountsApps, settle, type } from '../testing'
 import { portedNode } from '../graph/testing'
+import { LEFT_BY } from '../cases/testing'
 
 const GRAPH = { nodes: [portedNode('ask', 'agent', ['yes', 'no']), portedNode('plain', 'agent', []), portedNode('done', 'output', []), portedNode('declined', 'output', [])], edges: [] } as Graph
 
@@ -12,15 +13,6 @@ const phrases: CheckSaid = { name: 'contains_any', requires: ['phrases'], valida
 const patterns: CheckSaid = { name: 'matches_none', requires: ['patterns'], validates: true, fields: [{ key: 'patterns', label: 'Patterns', kind: 'list', of: 'pattern', add: 'Add a pattern' }] }
 const equals: CheckSaid = { name: 'equals', requires: ['text'], validates: true, fields: [{ key: 'text', label: 'Text', kind: 'long_text' }] }
 const endsAt: CheckSaid = { name: 'ends_at', requires: ['node'], validates: true, fields: [{ key: 'node', label: 'Node', kind: 'node' }] }
-const leftBy: CheckSaid = {
-  name: 'left_by',
-  requires: ['node', 'port'],
-  validates: true,
-  fields: [
-    { key: 'node', label: 'Node', kind: 'node' },
-    { key: 'port', label: 'Port', kind: 'port', of: 'node' },
-  ],
-}
 const isFixed: CheckSaid = { name: 'is_fixed', requires: [], validates: false, fields: [] }
 const host: CheckSaid = { name: 'host', requires: ['limit'], validates: true, fields: [] }
 const hostStrict: CheckSaid = { name: 'host_strict', requires: ['limit'], validates: false, fields: [] }
@@ -120,7 +112,7 @@ describe('CheckOptions: the package checks', () => {
 describe('CheckOptions: left_by', () => {
   // Fails without: the port left when its node changes, naming a port the new node may not have.
   it('empties the port when the node changes, and waits for another', async () => {
-    const { root, written, invalid } = await drawn({ use: 'left_by', node: 'ask', port: 'yes' }, leftBy)
+    const { root, written, invalid } = await drawn({ use: 'left_by', node: 'ask', port: 'yes' }, LEFT_BY)
 
     expect(choicesOf(control(root, 'Port'))).toEqual(['Choose a port', 'yes', 'no'])
     await choose(control(root, 'Node'), 'declined')
@@ -135,7 +127,7 @@ describe('CheckOptions: left_by', () => {
 
   // Fails without: a stored port its node lacks dropped or shown as a port of the node.
   it('keeps a stored port the node lacks, said under "Stored in this case"', async () => {
-    const { root, written } = await drawn({ use: 'left_by', node: 'ask', port: 'maybe' }, leftBy)
+    const { root, written } = await drawn({ use: 'left_by', node: 'ask', port: 'maybe' }, LEFT_BY)
     const select = control(root, 'Port')
 
     expect(choicesOf(select)).toEqual(['Choose a port', 'Stored in this case: maybe (not a port of ask)', 'Ports of ask: yes', 'Ports of ask: no'])
@@ -145,7 +137,7 @@ describe('CheckOptions: left_by', () => {
 
   // Fails without: a stored node of an older version dropped, or offered as one of the newest.
   it('keeps a stored node the version lacks and says so', async () => {
-    const { root, written } = await drawn({ use: 'left_by', node: 'old', port: 'x' }, leftBy)
+    const { root, written } = await drawn({ use: 'left_by', node: 'old', port: 'x' }, LEFT_BY)
 
     expect(choicesOf(control(root, 'Node'))).toContain('Stored in this case: old (gone from version 3)')
     expect((control(root, 'Node') as HTMLSelectElement).value).toBe('old')
@@ -239,7 +231,7 @@ describe('CheckOptions: every route to an option', () => {
 
   // Fails without: a node chosen with no port written as complete.
   it('waits when a node with ports is chosen and no port', async () => {
-    const { root, written, invalid } = await drawn({ use: 'left_by' }, leftBy)
+    const { root, written, invalid } = await drawn({ use: 'left_by' }, LEFT_BY)
 
     await choose(control(root, 'Node'), 'ask')
 
@@ -249,7 +241,7 @@ describe('CheckOptions: every route to an option', () => {
 
   // Fails without: a held save would have no faulty port to move focus to, and the port would not look unfinished.
   it('marks the port faulty while it waits, and not once it is chosen', async () => {
-    const { root } = await drawn({ use: 'left_by' }, leftBy)
+    const { root } = await drawn({ use: 'left_by' }, LEFT_BY)
 
     await choose(control(root, 'Node'), 'ask')
     expect(control(root, 'Port').getAttribute('aria-invalid')).toBe('true')
@@ -259,7 +251,7 @@ describe('CheckOptions: every route to an option', () => {
 
   // Fails without: a node with no ports waiting for a port it cannot have.
   it('does not wait for the port of a node that has none', async () => {
-    const { root, invalid } = await drawn({ use: 'left_by' }, leftBy)
+    const { root, invalid } = await drawn({ use: 'left_by' }, LEFT_BY)
 
     await choose(control(root, 'Node'), 'plain')
 

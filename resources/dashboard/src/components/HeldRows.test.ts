@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, reactive } from 'vue'
 import type { Held } from '../cases/examples'
 import HeldRows from './HeldRows.vue'
-import { button, choicesOf, choose, settle, type, mountsApps } from '../testing'
+import { button, choicesOf, choose, mountsApps, settle, type } from '../testing'
 
 const { mount } = mountsApps()
 

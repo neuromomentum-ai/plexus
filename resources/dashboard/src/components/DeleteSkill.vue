@@ -8,7 +8,7 @@ import { useDialogRun } from './dialogRun'
 import DialogAlert from './DialogAlert.vue'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
-import { useDialogFoot } from './cancelButton'
+import { useDialogFoot } from './dialogFoot'
 import DialogForm from './DialogForm.vue'
 
 /**

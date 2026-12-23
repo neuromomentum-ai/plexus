@@ -3,7 +3,7 @@ import { h, nextTick } from 'vue'
 import { ApiError } from '../api'
 import type { PlexusSettings, Registry } from '../types'
 import AddModelHere from './AddModelHere.vue'
-import { settleTimers, mountsApps } from '../testing'
+import { mountsApps, settleTimers } from '../testing'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 

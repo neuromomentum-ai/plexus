@@ -1,10 +1,11 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { VIEWER } from './demo'
 import { changed, field, regionOf, type Row, recordsDialogs, scan, sideways } from './page'
+import { DISCARD, pressLine, servedAs } from './kept'
 
 // A flow's fences: the box "Its fences" on the flow's page, the form behind
 // "Edit the fences", a save it refuses and the changes of the flow's settings. They read the demo's flow
-// `fenced` (workbench/database/seeders/DemoSeeder.php), which no other test names: three limits, a budget of 1.00 EUR a
+// `fenced` (workbench/database/seeders/DemoSeeder.php), which no other test on this demo writes to: three limits, a budget of 1.00 EUR a
 // day and 10.00 a month, of which a run of its chat started at seeding spent 0.46, a breaker, a time limit of 30 seconds,
 // three refused words and a time switched off, and the three changes that led there. The states the demo has no row for
 // (resting, no fences, settings that no longer validate, a stale save, the application's refusal, a session ended, a
@@ -23,7 +24,6 @@ const CHANGES = /\/plexus\/api\/flows\/fenced\/settings-changes(\?.*)?$/
 
 const NO_FENCES = 'This flow has no fences: every run asked for is played, and nothing it spends is counted against a budget.'
 const STALE = 'The fences of this flow have been changed since the page read them: read them again.'
-const LEAVE = 'Leave without saving? Your changes to the fences are not stored.'
 const APPLICATION = 'Fenced needs a limit that counts runs tagged question, or it stops answering questions.'
 
 /** The flow's answer with its fences changed as `change` says. */
@@ -239,7 +239,7 @@ test.describe('the form', () => {
 
       await expect(field(page, 'When a limit is reached')).toHaveValue('You have asked a lot today. Please try again tomorrow.')
       await expect(field(page, 'When a model has no price')).toHaveValue('')
-      await expect(page.getByText('Leaving with changes unsaved asks first.', { exact: true })).toBeVisible()
+      await expect(page.getByText('Leaving with changes unsaved asks first.', { exact: true })).toHaveCount(0)
       await scan(page)
     })
 
@@ -336,7 +336,8 @@ test.describe('the form', () => {
     await scan(page)
   })
 
-  test('a stale save says so with Read them again, which reads the fences anew and keeps nothing typed', async ({ page }) => {
+  // Fails without: the edits offered again once their page has been read anew.
+  test('a stale save says so with Read them again, which reads the fences anew and offers what was typed', async ({ page }) => {
     await form(page)
     answered(page, { status: 409, body: { message: STALE } })
     await field(page, 'A day').fill('2')
@@ -350,17 +351,13 @@ test.describe('the form', () => {
 
     await again.click()
     await expect(field(page, 'A day')).toHaveValue('1')
+    await expect(field(page, 'A day')).toBeDisabled()
+    await expect(saveFencesOf(page)).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled()
     await expect(refusedOf(page)).toHaveCount(0)
 
-    // Nothing typed is left: leaving asks nothing.
-    let asked = 0
-    page.on('dialog', (question) => {
-      asked += 1
-      void question.dismiss()
-    })
-    await page.getByRole('link', { name: 'Cancel', exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
-    expect(asked).toBe(0)
+    await pressLine(page, 'Continue')
+    await expect(field(page, 'A day')).toHaveValue('2')
   })
 
   test('after Read them again, the next save is sent with the stamp read anew', async ({ page }) => {
@@ -382,6 +379,7 @@ test.describe('the form', () => {
     })
     await refusedOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()
     await expect(field(page, 'A day')).toHaveValue('1')
+    await pressLine(page, 'Continue')
     await saveFencesOf(page).click()
 
     await expect.poll(() => sent.length).toBe(2)
@@ -430,21 +428,34 @@ test.describe('the form', () => {
     await scan(page)
   })
 
-  test('leaving with changes unsaved asks first, and dismissed keeps the form as typed', async ({ page }) => {
+  // Fails without: the question "Cancel" asks over edits, and the form as typed on a no.
+  test('Cancel with changes unsaved asks first, and dismissed keeps the form as typed', async ({ page }) => {
     await form(page)
     const { asked, answerWith } = recordsDialogs(page)
 
     await field(page, 'Failures').fill('7')
-    await page.getByRole('link', { name: 'Cancel', exact: true }).click()
-    await expect.poll(() => asked).toEqual([LEAVE])
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect.poll(() => asked).toEqual([DISCARD])
     await expect(page).toHaveURL(new RegExp(`${FORM}$`))
     await expect(field(page, 'Failures')).toHaveValue('7')
 
     answerWith('accept')
-    await page.getByRole('link', { name: 'Cancel', exact: true }).click()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
-    expect(asked).toEqual([LEAVE, LEAVE])
+    expect(asked).toEqual([DISCARD, DISCARD])
   })
+})
+
+// Fails without: the line that leaving asks, and the question, where the host keeps no edits.
+test('where the edits are not kept, the form says that leaving asks, and a link asks', async ({ page }) => {
+  await servedAs(page, null)
+  const { asked } = recordsDialogs(page)
+  await form(page)
+  await field(page, 'Failures').fill('7')
+  await expect(page.getByText('Leaving with changes unsaved asks first.', { exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Flows', exact: true }).click()
+  await expect.poll(() => asked).toEqual(['Leave without saving? Your changes to the fences are not stored.'])
+  await expect(page).toHaveURL(new RegExp(`${FORM}$`))
 })
 
 test.describe('the changes of its settings', () => {

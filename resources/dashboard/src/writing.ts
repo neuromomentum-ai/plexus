@@ -1,4 +1,4 @@
-import { sentences } from './plain'
+import { sentence, sentences } from './plain'
 
 /** What the pages that save a named thing share: the refusal of the name `new`, the page a name has, and what is said after a save or a delete. */
 
@@ -8,6 +8,9 @@ export const NAME_IS_ADDRESS = '"new" is the address of this form: choose anothe
 export function nameRefusal(name: string): string | null {
   return name === 'new' ? NAME_IS_ADDRESS : null
 }
+
+/** The id the edits of a library thing's form are kept under: `new` for a new one; null for a thing named `new`, which has no form. */
+export const keptName = (name: string | undefined): string | null => (name === undefined ? 'new' : hasPage(name) ? name : null)
 
 /** Whether the library's page may link a thing by its name: `new` is the form's address, and no thing's page. */
 export function hasPage(name: string): boolean {
@@ -19,7 +22,9 @@ export const deletedSentence = (name: string): string => `${name} is deleted.`
 
 /** Who a save is credited to; `saved` is what is said to be saved without a name when none can be read. */
 export function whoseName(actor: string | null | undefined, saved: string): string {
-  return typeof actor === 'string' && actor !== '' ? `It is saved under your name, ${actor}.` : `Your name could not be read: ${saved} is saved without one.`
+  const name = sentence(actor)
+
+  return name !== null ? `It is saved under your name, ${name}.` : `Your name could not be read: ${saved} is saved without one.`
 }
 
 /** Gives each problem of a field to `put` and returns the sentences of every other key, in key order. */

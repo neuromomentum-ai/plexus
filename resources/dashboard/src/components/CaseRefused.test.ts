@@ -40,8 +40,16 @@ describe('CaseRefused', () => {
     expect(root.querySelector('div')).toBeNull()
   })
 
-  // Fails without: a fault's link taking the focus to its field and not following the hash.
-  it('takes the focus to the field of a fault link, and offers reading again only when stale', async () => {
+  // Fails without: the button to read again held back while what refused is not a stale read.
+  it('offers no reading again while the refusal is not of a stale read', async () => {
+    const { root } = mount({ render: () => h(CaseRefused, { ids: 'f', summary, items, idOf }) })
+    await nextTick()
+
+    expect(root.querySelector('button')).toBeNull()
+  })
+
+  // Fails without: a fault's link taking the focus to its field and not following the hash, or "read again" not said on.
+  it('takes the focus to the field of a fault link, and says to read again when stale', async () => {
     document.body.innerHTML = '<div id="x-name"><input /></div>'
     const input = document.querySelector('input')!
     let again = 0

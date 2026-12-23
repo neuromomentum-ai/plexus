@@ -253,6 +253,7 @@ export const REFUSED = {
   unreadable: 'This version cannot be edited here: this application cannot run it.',
   reading: 'The node types are still being read: try again in a moment.',
   unread: 'The node types could not be read, so nothing can be edited here.',
+  kept: 'Continue or discard first.',
 }
 
 /** What the pointer shows and the status line says while a port is dragged, and where a choice is made without dragging. */

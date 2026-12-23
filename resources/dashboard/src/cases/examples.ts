@@ -148,7 +148,10 @@ export function storedSteps(output: OutputForm): Step[] {
   return isSteps(route) ? route : []
 }
 
-/** The places the example waits on: a step with no node, or no port where its node has ports and the stored route holds no such step left over, counted by equal steps (`route.N`), a value with no name (`holds.N`). */
+/**
+ * The places the example waits on. A step (`route.N`) with no node, or with no port where its node has ports, unless up
+ * to it there are no more equal steps than the stored route holds. A value (`holds.N`) with no name.
+ */
 export function exampleWaits(example: Pick<OutputForm, 'route' | 'holds'>, graph: Graph | null, stored: Step[] = []): string[] {
   const steps = Array.isArray(example.route) ? example.route : []
   const asStored = (step: Step, index: number): boolean => {

@@ -4,7 +4,7 @@ import { nextTick, ref, type Ref } from 'vue'
 export const DIALOG_CLASS = 'm-auto box-border max-h-[calc(100dvh-2rem)] max-w-none overflow-y-auto rounded-xl border border-solid border-line-strong bg-surface p-0 text-ink backdrop:bg-[rgb(24_24_27/0.6)]'
 /** The width of most: the window less 1rem each side, up to 480 px. */
 export const DIALOG_WIDTH = 'w-[min(calc(100vw-2rem),480px)]'
-/** The width of the wider two: up to 496 px. */
+/** The width of the wider two, MakeToken's and a schedule's form: up to 496 px. */
 export const DIALOG_WIDTH_WIDE = 'w-[min(calc(100vw-2rem),496px)]'
 
 export interface ModalOptions {

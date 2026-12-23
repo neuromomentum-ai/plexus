@@ -1,11 +1,12 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { VIEWER } from './demo'
 import { changed, field, fileText, groupOf, regionOf, type Row, recordsDialogs, said, saveCase, scan, sideways } from './page'
+import { DISCARD, pressLine, servedAs } from './kept'
 
 // A flow's cases: the box "Its cases" on the flow's page, the cases' page (at a
 // phone's width too), a case read, edited and tried, the set's runs, groups and judge, a save refused and the
 // changes of the cases. They read the demo's flow `cased` (workbench/database/seeders/DemoSeeder.php), which no
-// other file writes to: four cases in two groups, each played five times, a judge, and the two changes that led there. The
+// other file on their demo writes to (unsaved.spec.ts saves a case of its own on another): four cases in two groups, each played five times, a judge, and the two changes that led there. The
 // states the demo has no row for (a reader who may export but not change, no set, a set that no longer reads here, a
 // check that threw, a stale save, a session ended, a second page of changes) are the real answer changed, or a made
 // answer of a write, never the HTML. A try reaches the demo, which stores nothing; so does a save the rules refuse. The
@@ -34,8 +35,6 @@ const STALE = 'The cases of this flow have been changed since the page read them
 const UNREADABLE =
   "The flow's stored cases no longer read here, so none can be saved from this page: register the checks they use again, or set them right with php artisan plexus:cases."
 const THREW = "The check sent_nothing_earlier could not be asked: it failed on the application's side."
-const LEAVE_CASE = 'Leave without saving? Your changes to the case are not stored.'
-const LEAVE_SET = 'Leave without saving? Your changes to the runs, groups and judge are not stored.'
 const OLD_CHECK = 'answering-2: check 2 uses old_check, which is not registered'
 
 interface Answer {
@@ -352,8 +351,11 @@ test.describe("a case's page", () => {
     await expect(tryOf(page)).toBeVisible()
     await expect(saveCase(page)).toHaveClass(/\bbg-accent\b/)
     await expect(deleteCaseOf(page)).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Cancel', exact: true })).toHaveAttribute('href', CASES)
     await scan(page)
+
+    // With nothing edited it asks nothing and leads to the flow's cases.
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`${CASES}$`))
   })
 
   test("says no lead while the cases are being read, then the changer's", async ({ page }) => {
@@ -595,19 +597,39 @@ test.describe("a case's page", () => {
     expect(sent[0]!.postDataJSON()).toEqual({ stamp: read.stamp })
   })
 
-  test('leaving with changes unsaved asks first, and dismissed keeps the form as typed', async ({ page }) => {
+  // Fails without: the question "Cancel" asks over edits, and the form as typed on a no.
+  test('Cancel with changes unsaved asks first, and dismissed keeps the form as typed', async ({ page }) => {
     await opened(page)
     const { asked, answerWith } = recordsDialogs(page)
 
     await field(page, 'Turn 1').fill('Changed.')
-    await page.getByRole('link', { name: 'Cancel', exact: true }).click()
-    await expect.poll(() => asked).toEqual([LEAVE_CASE])
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect.poll(() => asked).toEqual([DISCARD])
     await expect(field(page, 'Turn 1')).toHaveValue('Changed.')
 
     answerWith('accept')
-    await page.getByRole('link', { name: 'Cancel', exact: true }).click()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
   })
+})
+
+// Fails without: a link asked about where the host keeps no edits.
+test('where the edits are not kept, leaving a case or its set by a link asks', async ({ page }) => {
+  await servedAs(page, null)
+  const { asked, answerWith } = recordsDialogs(page)
+  const flows = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Flows', exact: true })
+  await opened(page)
+  await field(page, 'Turn 1').fill('Changed.')
+  await flows.click()
+  await expect.poll(() => asked).toEqual(['Leave without saving? Your changes to the case are not stored.'])
+
+  // Answered yes, the case's page is left for the set.
+  answerWith('accept')
+  await page.goto(SET)
+  answerWith('dismiss')
+  await field(page, 'Each case is played').fill('7')
+  await flows.click()
+  await expect.poll(() => asked.at(-1)).toBe('Leave without saving? Your changes to the runs, groups and judge are not stored.')
 })
 
 test.describe('a save refused, as G4 draws it', () => {
@@ -660,7 +682,8 @@ test.describe('a save refused, as G4 draws it', () => {
     await expect(groupOf(page, 'Good example 2').getByRole('textbox', { name: 'Its text', exact: true })).toBeFocused()
   })
 
-  test('a stale save says so with Read them again, which reads the cases anew and keeps nothing typed', async ({ page }) => {
+  // Fails without: the edits offered again once their page has been read anew.
+  test('a stale save says so with Read them again, which reads the cases anew and offers what was typed', async ({ page }) => {
     await opened(page)
     answered(page, ONE, 'PUT', { status: 409, body: { message: STALE } })
     await field(page, 'Turn 1').fill('Changed.')
@@ -670,8 +693,14 @@ test.describe('a save refused, as G4 draws it', () => {
     await expect(refused.getByText(STALE, { exact: true })).toBeVisible()
     await scan(page)
     await refused.getByRole('button', { name: 'Read them again', exact: true }).click()
-    await expect(field(page, 'Turn 1')).toHaveValue('Can it read my documents?')
     await expect(refusedOf(page)).toHaveCount(0)
+    // Read anew and drawn for reading: the stored turn, not what was typed.
+    await expect(field(page, 'Turn 1')).toHaveCount(0)
+    await expect(page.getByRole('main')).toContainText('Can it read my documents?')
+    await expect(page.getByRole('main')).not.toContainText('Changed.')
+
+    await pressLine(page, 'Continue')
+    await expect(field(page, 'Turn 1')).toHaveValue('Changed.')
   })
 
   test('a read again that fails says so, and keeps the form', async ({ page }) => {
@@ -894,14 +923,15 @@ test.describe('runs, groups and judge', () => {
     await expect(its).toHaveValue('declining')
   })
 
-  test('leaving with changes unsaved asks first', async ({ page }) => {
+  // Fails without: the question "Cancel" asks over edits of the set.
+  test('Cancel with changes unsaved asks first', async ({ page }) => {
     await page.goto(SET)
     const { asked } = recordsDialogs(page, 'accept')
     await field(page, 'Each case is played').fill('7')
-    await page.getByRole('link', { name: 'Cancel', exact: true }).click()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))
-    expect(asked).toEqual([LEAVE_SET])
+    expect(asked).toEqual([DISCARD])
   })
 })
 
@@ -1030,8 +1060,6 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
       expect(await sideways(page), 'a case with its rows').toBeLessThanOrEqual(0)
       await scan(page)
       await page.screenshot({ path: `test-results/cases/checks-${width}.png`, animations: 'disabled', fullPage: true })
-      await groupOf(page, 'Good example 1').scrollIntoViewIfNeeded()
-      await page.screenshot({ path: `test-results/cases/example-${width}.png`, animations: 'disabled', fullPage: true })
 
       await page.goto(SET)
       await expect(field(page, 'Each case is played')).toHaveValue('5')
@@ -1066,7 +1094,7 @@ test.describe('at 375 px, as G5 draws it', () => {
     await scan(page)
 
     await opened(page)
-    const buttons = await Promise.all([tryOf(page), saveCase(page), page.getByRole('link', { name: 'Cancel', exact: true }), deleteCaseOf(page)].map(async (one) => (await one.boundingBox())!))
+    const buttons = await Promise.all([tryOf(page), saveCase(page), page.getByRole('button', { name: 'Cancel', exact: true }), deleteCaseOf(page)].map(async (one) => (await one.boundingBox())!))
     const form = (await page.getByRole('region', { name: 'The case', exact: true }).boundingBox())!
     for (const button of buttons) {
       expect(Math.abs(button.x - form.x)).toBeLessThanOrEqual(1)

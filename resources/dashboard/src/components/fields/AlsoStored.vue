@@ -44,14 +44,14 @@ function remove(entry: StoredEntry, event: MouseEvent): void {
         <p v-if="group.help !== null" :id="`${id}--group-${g}-help`" :class="[noteClass, 'text-muted']">{{ group.help }}</p>
         <ul role="list" class="m-0 flex list-none flex-col gap-2 p-0">
           <li v-for="(entry, at) in group.entries" :key="at" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-solid border-line bg-ground px-2.5 py-2">
-            <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <code class="font-mono text-[13px] leading-5 text-ink" :class="wrapClass">{{ pathWords(entry.path) }}</code>
-              <!-- Text, never markup: the value as JSON on one line, wrapping where it is long. -->
-              <code class="whitespace-pre-wrap font-mono text-[12px] leading-5 text-muted" :class="wrapClass">{{ JSON.stringify(entry.value) }}</code>
+            <span v-if="entry.typed?.text !== null" class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <code v-if="entry.typed === undefined" class="font-mono text-[13px] leading-5 text-ink" :class="wrapClass">{{ pathWords(entry.path) }}</code>
+              <!-- Text, never markup: the value as JSON on one line, or a text as typed, wrapping where it is long. -->
+              <code class="whitespace-pre-wrap font-mono text-[12px] leading-5 text-muted" :class="wrapClass">{{ entry.typed?.text ?? JSON.stringify(entry.value) }}</code>
             </span>
             <p v-if="entry.why !== undefined" :id="`${entryId(g, at)}-why`" :class="[wrapClass, noteClass, 'text-muted']">{{ entry.why }}</p>
             <div v-if="!readOnly">
-              <button type="button" :class="wideButtonClass" :aria-describedby="describedBy(g, at, entry, group.help) || undefined" @click="remove(entry, $event)">Remove {{ pathWords(entry.path) }}</button>
+              <button type="button" :class="wideButtonClass" :aria-describedby="describedBy(g, at, entry, group.help) || undefined" :aria-label="entry.typed?.remove" @click="remove(entry, $event)">{{ entry.typed === undefined ? `Remove ${pathWords(entry.path)}` : 'Remove' }}</button>
             </div>
           </li>
         </ul>

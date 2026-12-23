@@ -30,4 +30,24 @@ describe('CaseChanges: a case as it was', () => {
 
     await vi.waitFor(() => expect(root.textContent).toContain('Phrases to find'))
   })
+
+  // Fails without: the history reading the efforts the registry names, as the case set's own page does.
+  it("names the judge's effort in the set's summary", async () => {
+    const judge = { model: 'm', provider: 'anthropic', instructions: 'i', options: { thinking: { effort: 'low' } } }
+
+    get.mockImplementation(async (path: string) => {
+      if (path.includes('case-changes')) {
+        return { id: 7, hash: null, set: { runs: 1, groups: [{ name: 'g', kind: 'k', threshold: 1 }], judge, cases: [] } }
+      }
+
+      if (path === 'registry') {
+        return { model_efforts: [{ model: 'm', provider: 'anthropic', path: ['thinking', 'effort'], values: ['low', 'high'] }] }
+      }
+
+      return path.endsWith('/cases') ? { set: null, checks: [] } : { flow: { slug: 'x', name: 'X' } }
+    })
+    const { root } = mount({ render: () => h(CaseChanges, { slug: 'x' }) })
+
+    await vi.waitFor(() => expect(root.textContent).toContain('effort low'))
+  })
 })

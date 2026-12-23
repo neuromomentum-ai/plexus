@@ -44,6 +44,9 @@ export const primaryOnClass = 'cursor-pointer border-accent bg-accent text-surfa
 export const inertClass = 'aria-disabled:cursor-not-allowed aria-disabled:bg-badge aria-disabled:text-muted'
 export const inertBorderedClass = `aria-disabled:border-line-strong ${inertClass}`
 
+/** The same look for a button that is `disabled`, and for every control under a fieldset that is (`off:`, styles.css). */
+export const offClass = 'off:cursor-not-allowed off:border-line-strong off:bg-badge off:text-muted'
+
 /** A button of a field's rows (Move up, Remove, Add a field), and the same button while it cannot act. */
 export const rowButtonClass = `h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4 ${buttonOnClass}`
 export const rowButtonOffClass = `h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4 ${buttonOffClass}`

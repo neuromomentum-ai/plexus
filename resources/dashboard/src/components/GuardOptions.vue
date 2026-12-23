@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue'
 import type { OptionContext } from '../registry'
 import type { Field, Registry } from '../types'
+import type { Change } from './fields/changes'
 import { useFaults } from './fields/faults'
 import FieldOf from './fields/FieldOf.vue'
 import OptionRows from './fields/OptionRows.vue'
@@ -27,7 +28,7 @@ const props = defineProps<{
   id: string
   nodeId: string
 }>()
-const emit = defineEmits<{ update: [config: Record<string, unknown>]; invalid: [invalid: boolean] }>()
+const emit = defineEmits<{ update: [change: Change<Record<string, unknown>>]; invalid: [invalid: boolean] }>()
 
 const guard = computed(() => props.registry?.guard_details?.find((detail) => detail.name === props.config.use) ?? null)
 const fields = computed(() => (guard.value === null ? [] : guardFields(guard.value, props.own)))
@@ -50,7 +51,7 @@ const adds = computed(() => guard.value !== null && guard.value.validates && fie
 function set(field: Field, value: unknown): void {
   const was = props.stored !== null && has(props.stored, field.key) && drawsStored(field.kind, props.stored[field.key]) ? { set: true, value: props.stored[field.key] } : { set: false, value: undefined }
 
-  emit('update', withField(props.config, field, value, was))
+  emit('update', (config) => withField(config, field, value, was))
 }
 
 /** The line under a field whose value differs from the version shown; none for a node that version does not hold. */
@@ -60,7 +61,9 @@ const lineOf = (field: Field): string | null =>
     : changedLine(field.label, props.versionNumber, has(props.stored, field.key) ? { set: true, value: props.stored[field.key] } : { set: false, value: undefined }, has(props.config, field.key) ? props.config[field.key] : undefined)
 
 function setRows(next: OptionRow[]): void {
-  emit('update', written(props.config, next, owned.value))
+  const taken = owned.value
+
+  emit('update', (config) => written(config, next, taken))
 }
 
 const ROWS = '\u0000rows'

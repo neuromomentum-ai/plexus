@@ -254,12 +254,14 @@ export interface Outcome {
   stale: boolean
   alert: string | null
   fields: Record<string, string[]>
+  /** The stamp the settings have by that save. */
+  stamp?: string
 }
 
 /** What a save of the values or of a model came to, by its status and its answer. */
 export function outcomeOf(status: number, body: unknown): Outcome {
   if (status === 200 || status === 201) {
-    return { saved: true, stale: false, alert: null, fields: {} }
+    return { saved: true, stale: false, alert: null, fields: {}, ...(isObject(body) && typeof body.stamp === 'string' ? { stamp: body.stamp } : {}) }
   }
 
   const message = messageOf(body)
@@ -287,8 +289,7 @@ export function outcomeOf(status: number, body: unknown): Outcome {
 /** What a save came to, from the call that made it: saved when it resolves, else the outcome of what it was refused with. */
 export async function outcomeOfCall(call: Promise<unknown>): Promise<Outcome> {
   try {
-    await call
-    return outcomeOf(200, null)
+    return outcomeOf(200, await call)
   } catch (error) {
     const fault = failureOf(error)
     return outcomeOf(fault.status, fault.body)
@@ -342,6 +343,21 @@ export function valuesToSend(values: Record<SettingKey, SettingShown>, form: Val
 
   return sent
 }
+
+/** Raised when what is kept of the settings' edits changes its shape. */
+export const SETTINGS_SHAPE = 1
+
+/** The edits of the values that are kept: the fields typed in, and which go back to config. */
+export interface KeptValues {
+  values: Partial<ValuesForm>
+  back: SettingKey[]
+}
+
+/** What the fields hold that differs from `opened`, its keys in one order however the form was filled. */
+export const keptValues = (form: ValuesForm, opened: ValuesForm, back: Partial<Record<SettingKey, boolean>>): KeptValues => ({
+  values: Object.fromEntries(KEYS.filter((key) => back[key] !== true && form[key] !== opened[key]).map((key) => [key, form[key]])),
+  back: KEYS.filter((key) => back[key] === true),
+})
 
 export interface ModelForm {
   model: string

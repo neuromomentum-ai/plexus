@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { ariaDescribedBy } from './ids'
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, type ComponentPublicInstance } from 'vue'
 import { optionsOf, type Option, type OptionContext } from '../../registry'
 import type { OptionLine } from '../../skills/words'
 import type { Field } from '../../types'
+import { wrapClass } from '../../style'
 import Note from './Note.vue'
+import WarnLine from '../WarnLine.vue'
+import { ariaDescribedBy } from './ids'
 import { labelClass } from './style'
 import { labelParts, namesNote, namesRows, nextNames } from './values'
-import WarnLine from '../WarnLine.vue'
-import { wrapClass } from '../../style'
 
 /**
  * A list of names to tick. `lines` says a line or two under each option, tied to its box as its description; a line
@@ -152,23 +152,23 @@ onBeforeUnmount(() => {
         <!-- Each line's words describe the box; a link after them is beside them, reached on its own, not part of the description. -->
         <div v-if="row.lines.length > 0" class="flex min-w-0 flex-col gap-1 pl-6">
           <WarnLine v-for="(line, l) in row.lines" :key="l" :warn="line.warn">
-              <!-- A text that may run long keeps its line breaks and stops after three lines; when it is cut, the way to
-                   the skill's page, where the rest is read, stands under it. -->
-              <template v-if="line.clamp">
-                <span
-                  :id="`${id}-${i}-line-${l}`"
-                  :ref="(element) => watchCut(element, `${i}:${l}`)"
-                  class="line-clamp-3 whitespace-pre-line"
-                >{{ line.parts.map((part) => part.text).join('') }}</span>
-                <RouterLink v-if="cut.has(`${i}:${l}`) && linkTo?.(row.value)" :to="linkTo!(row.value)!" class="font-medium text-ink underline">{{ linkText }}</RouterLink>
-              </template>
-              <span v-else :id="`${id}-${i}-line-${l}`"><template v-for="(part, p) in line.parts" :key="p"
-                ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
-                ><template v-else>{{ part.text }}</template></template
-              ></span>
-              <template v-if="line.link && !line.clamp && linkTo?.(row.value)">
-                {{ ' ' }}<RouterLink :to="linkTo!(row.value)!" class="font-medium text-warn-ink underline">{{ linkText }}</RouterLink>
-              </template>
+            <!-- A text that may run long keeps its line breaks and stops after three lines; when it is cut, the way to
+                 the skill's page, where the rest is read, stands under it. -->
+            <template v-if="line.clamp">
+              <span
+                :id="`${id}-${i}-line-${l}`"
+                :ref="(element) => watchCut(element, `${i}:${l}`)"
+                class="line-clamp-3 whitespace-pre-line"
+              >{{ line.parts.map((part) => part.text).join('') }}</span>
+              <RouterLink v-if="cut.has(`${i}:${l}`) && linkTo?.(row.value)" :to="linkTo!(row.value)!" class="font-medium text-ink underline">{{ linkText }}</RouterLink>
+            </template>
+            <span v-else :id="`${id}-${i}-line-${l}`"><template v-for="(part, p) in line.parts" :key="p"
+              ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
+              ><template v-else>{{ part.text }}</template></template
+            ></span>
+            <template v-if="line.link && !line.clamp && linkTo?.(row.value)">
+              {{ ' ' }}<RouterLink :to="linkTo!(row.value)!" class="font-medium text-warn-ink underline">{{ linkText }}</RouterLink>
+            </template>
           </WarnLine>
         </div>
       </div>

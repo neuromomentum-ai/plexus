@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, ref } from 'vue'
 import NameInput from './NameInput.vue'
-import { words, mountsApps } from '../testing'
+import { mountsApps, words } from '../testing'
 
 const { mount } = mountsApps()
 

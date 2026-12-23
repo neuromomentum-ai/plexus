@@ -1,23 +1,21 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { h } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, shallowReactive } from 'vue'
 import CaseForm from './CaseForm.vue'
-import { control, settleTimers, mountsApps, AnchorStub } from '../testing'
+import { ApiError } from '../api'
+import { CASE_SHAPE } from '../cases/kept'
+import { CASES as WORDS } from '../cases/page'
+import { LEFT_BY, PORT_NUMBER } from '../cases/testing'
+import { drawn, keepsItsEdits, leaves, line, opensPage, pressed, push, save, typeIn } from '../drafts/testing'
+import { read, write } from '../drafts/store'
+import { boxes, button, buttons, choose, configuredAt, control, labelled, mountsApps, settleTimers, typeNoNumber, AnchorStub } from '../testing'
 import { portedNode } from '../graph/testing'
+import { submitting } from './testing'
 
-const { get, put, post } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
+const { get, put, post, remove } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), remove: vi.fn() }))
 
-vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put, post }))
-vi.mock('vue-router', async () => ({ useRouter: () => ({ push: vi.fn() }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn(), RouterLink: (await import('../testing')).NoLinkStub }))
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put, post, remove }))
+vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub)
 
-const LEFT_BY = {
-  name: 'left_by',
-  requires: ['node', 'port'],
-  validates: true,
-  fields: [
-    { key: 'node', label: 'Node', kind: 'node' },
-    { key: 'port', label: 'Port', kind: 'port', of: 'node' },
-  ],
-}
 const CASES = {
   set: { runs: 1, groups: { g: { kind: 'safety', threshold: 0.9 } }, cases: [{ id: 'one', group: 'g', turns: ['Hi'], checks: [{ use: 'left_by', node: 'ask', port: 'yes' }], good: ['a'], bad: ['b'] }] },
   stamp: 's',
@@ -31,8 +29,12 @@ const CASES = {
 const FLOW = { flow: { slug: 'f', name: 'F', active_version: null, latest_version: { id: 1, number: 1 } } }
 const VERSION = { version: { id: 1, graph: { nodes: [portedNode('ask', 'agent', ['yes', 'no']), portedNode('done', 'output', [])], edges: [] } } }
 
+let cases: unknown
+
 beforeEach(() => {
-  get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/cases') ? CASES : path === 'versions/1' ? VERSION : FLOW))
+  configuredAt()
+  cases = CASES
+  get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/cases') ? cases : path === 'versions/1' ? VERSION : FLOW))
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'b' })
   post.mockReset()
 })
@@ -50,24 +52,339 @@ const chooseAfterTimers = async (element: HTMLSelectElement, value: string): Pro
   element.dispatchEvent(new Event('change'))
   await settleTimers()
 }
-const save = async (root: HTMLElement): Promise<void> => {
-  root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  await settleTimers()
-}
+const saveAfterTimers = (root: HTMLElement): Promise<void> => submitting(() => root.querySelector('form')!, settleTimers)()
 
 describe('CaseForm: a check that waits', () => {
+  // Fails without: Try starting nothing while a check waits for its port, and moving the focus to it.
+  it('tries nothing while a check waits for its port, and takes the person to it', async () => {
+    const root = await opened()
+
+    await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'done')
+    await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'ask')
+    button(root, WORDS.try).click()
+    await settleTimers()
+
+    expect(post).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(control<HTMLSelectElement>(root, 'Port'))
+  })
+
   // Fails without: a case whose left_by port was emptied is sent to the server, or Save does nothing and focus stays where it was.
   it('sends nothing on Save while a check waits for its port, and sends once a port is chosen', async () => {
     const root = await opened()
 
     await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'done')
     await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'ask')
-    await save(root)
+    await saveAfterTimers(root)
     expect(put).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(control<HTMLSelectElement>(root, 'Port'))
 
     await chooseAfterTimers(control<HTMLSelectElement>(root, 'Port'), 'no')
-    await save(root)
+    await saveAfterTimers(root)
     expect(put).toHaveBeenCalledTimes(1)
+  })
+
+  // Fails without: the save button given the focus where what waits is a port shown as stored, which has no control to mark.
+  it('takes the person to Save on Try where a check waits and no field is marked', async () => {
+    cases = { ...CASES, checks: [LEFT_BY, PORT_NUMBER], set: { ...CASES.set, cases: [{ ...CASES.set.cases[0], checks: [{ use: 'port_number', port: 5 }] }] } }
+    const root = await opened()
+
+    await chooseAfterTimers(control<HTMLSelectElement>(root, WORDS.checkLabel), 'left_by')
+    await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'ask')
+    expect(root.querySelector('[aria-invalid="true"]')).toBeNull()
+    button(root, WORDS.try).click()
+    await settleTimers()
+
+    expect(post).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(root.querySelector('button[type="submit"]'))
+  })
+})
+
+const LENGTH = { name: 'length', requires: ['most'], validates: true, fields: [{ key: 'most', label: 'Most', kind: 'number' }] }
+const ORDER = { name: 'order', type: 'string', required: true }
+const COUNT = { name: 'count', type: 'integer' }
+const STORED = { id: 'one', group: 'g', turns: [{ order: 'A-1', count: 2 }], checks: [{ use: 'length', most: 9 }], good: ['a'], bad: ['b'] }
+const answer = (over: object = {}, one: object = {}, fields: object[] = [ORDER, COUNT]) => ({
+  ...CASES,
+  set: { ...CASES.set, cases: [{ ...STORED, ...one }] },
+  stamp: 'a',
+  checks: [LENGTH],
+  takes: { fields, version: 1 },
+  ...over,
+})
+const idBox = (root: HTMLElement) => labelled(root, WORDS.id)[0]
+
+describe('a stored case keeps its edits', () => {
+  const open = opensPage(CaseForm, { slug: 'f', id: 'one' })
+
+  beforeEach(() => {
+    cases = answer()
+  })
+
+  keepsItsEdits({
+    place: 'case',
+    id: 'f/one',
+    shape: CASE_SHAPE,
+    open,
+    box: idBox,
+    sends: put,
+    savedSince: () => (cases = answer({ stamp: 'b' }, { good: ['anew'] })),
+    denied: () => (cases = answer({ can_change: false })),
+    question: WORDS.leaveCase,
+    unformed: true,
+    since: "This flow's cases have",
+    numberBox: (root) => control(root, 'Most'),
+    gone: { now: () => (cases = answer({ set: { ...CASES.set, cases: [] } })), says: WORDS.noCase('one') },
+  })
+
+  // Fails without: one who may change the case told that they may not, because the stored set cannot be read.
+  it('says nothing of the edits while the stored set cannot be read, and offers them once it can', async () => {
+    await typeIn(idBox(await open())!, 'other')
+    await vi.advanceTimersByTimeAsync(2000)
+    cases = answer({ problems: ['The set holds no group.'] })
+
+    const unread = await open()
+    expect(line(unread)).toBeNull()
+    expect(unread.textContent).toContain('The set holds no group.')
+    expect(read('case', 'f/one')).not.toBeNull()
+
+    cases = answer()
+    expect(line(await open())).toContain('Continue')
+  })
+
+  // Fails without: the form is drawn, and can be typed in, before the line is answered.
+  it('shows the case to be read while its line waits', async () => {
+    await typeIn(idBox(await open())!, 'other')
+    await vi.advanceTimersByTimeAsync(2000)
+
+    const root = await open()
+
+    expect(root.querySelector('form')).toBeNull()
+    expect(root.textContent).toContain('A-1')
+  })
+
+  // Fails without: a case left for another while it was saved goes on being called unsaved, or takes the other's draft with it.
+  it('removes the draft of a case left for another while it was saved, and keeps the other\'s', async () => {
+    cases = answer({ set: { ...CASES.set, cases: [STORED, { ...STORED, id: 'two' }] } })
+    const props = shallowReactive<Record<string, unknown>>({ slug: 'f', id: 'one' })
+    const root = await opensPage(CaseForm, props)()
+    await typeIn(idBox(root)!, 'other')
+    let answered!: (saved: object) => void
+    put.mockReturnValueOnce(new Promise((resolve) => (answered = resolve)))
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+
+    props.id = 'two'
+    await vi.advanceTimersByTimeAsync(20)
+    await typeIn(idBox(root)!, 'other')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(read('case', 'f/one')).not.toBeNull()
+    answered({ saved: true, stamp: 'c' })
+    await vi.advanceTimersByTimeAsync(20)
+
+    expect(read('case', 'f/one')).toBeNull()
+    expect(read('case', 'f/two')).not.toBeNull()
+  })
+
+  // Fails without: the page asks whether to leave edits of a case the person has just deleted.
+  it('goes on after a delete with no question of leaving, though its edits are not kept', async () => {
+    configuredAt('/plexus', null)
+    remove.mockResolvedValue({ deleted: true })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const root = await open()
+    await typeIn(idBox(root)!, 'other')
+
+    await pressed(root, WORDS.delete)
+    leaves.forEach((leave) => leave())
+
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledTimes(1)
+  })
+
+  // Fails without: a field typed in is dropped without a word because the newest version no longer names it.
+  it('names under the turn what was typed in a field the newest version no longer names, and sends it', async () => {
+    await typeIn(boxes(await open()).find((box) => box.value === '2')!, '7')
+    await vi.advanceTimersByTimeAsync(2000)
+    cases = answer({}, {}, [ORDER])
+
+    const root = await open()
+    await pressed(root, 'Continue')
+
+    expect(root.textContent).toMatch(/also given\s+count/)
+    await save(root)
+    expect(put.mock.calls[0]![1]).toMatchObject({ case: { turns: [{ order: 'A-1', count: 7 }] } })
+  })
+})
+
+describe('a check whose number is at fault', () => {
+  // Fails without: the faults of the check before let go as another is chosen, so nothing that is no longer on the page holds the save.
+  it('lets the save go as another check is chosen in its place', async () => {
+    cases = answer({ checks: [LENGTH, { ...LENGTH, name: 'other' }] })
+    const root = await opened()
+    await typeNoNumber(control(root, 'Most'))
+    await saveAfterTimers(root)
+    expect(put).not.toHaveBeenCalled()
+
+    await choose(control(root, WORDS.checkLabel), 'other')
+    await saveAfterTimers(root)
+    expect(put.mock.calls[0]![1]).toMatchObject({ case: { checks: [{ use: 'other', most: 9 }] } })
+  })
+})
+
+describe('a text of a check whose field is gone', () => {
+  const open = opensPage(CaseForm, { slug: 'f', id: 'one' })
+  const checks = [{ use: 'length', most: 9 }, { use: 'length', most: 8 }]
+  const texts = (): unknown => (read('case', 'f/one')?.held as { unsent: unknown } | undefined)?.unsent
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    configuredAt('/plexus', 'anna')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  /** Two checks left with a text in a field each, opened and continued once their kind names that field no more. */
+  async function continued(): Promise<HTMLElement> {
+    cases = answer({ checks: [{ ...LENGTH, fields: [...LENGTH.fields, { key: 'within', label: 'Within', kind: 'duration' }] }, LEFT_BY] }, { checks })
+    const [first, second] = labelled(await open(), 'Within')
+    await typeIn(first!, '1.5')
+    await typeIn(second!, '2.5')
+    await vi.advanceTimersByTimeAsync(2000)
+    cases = answer({ checks: [LENGTH, LEFT_BY] }, { checks })
+    const root = await open()
+    await pressed(root, 'Continue')
+
+    return root
+  }
+
+  const removes = (root: HTMLElement): HTMLElement[] => buttons(root, 'Remove the text typed for "within"')
+
+  // Fails without: the text listed under its own check, the save and the try held by it, and the focus taken to its "Remove".
+  it('stands in its check, and holds the save and the try until it is removed', async () => {
+    const root = await continued()
+    expect(root.textContent).toContain('This check no longer has the field "within". You had typed:1.5 minute')
+
+    for (const at of [0, 0]) {
+      await pressed(root, WORDS.try)
+      expect(document.activeElement).toBe(removes(root)[at])
+      removes(root)[at]!.click()
+      await drawn()
+    }
+
+    expect(post).not.toHaveBeenCalled()
+    await save(root)
+    expect(put).toHaveBeenCalledOnce()
+  })
+
+  // Fails without: the text's place following its check as the one above goes, and its end as another check is chosen in the row.
+  it('moves up with its check, and goes with it as another is chosen', async () => {
+    const root = await continued()
+
+    button(root, WORDS.removeCheck(1, 'length')).click()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(root.textContent).toContain('You had typed:2.5 minute')
+    expect(root.textContent).not.toContain('1.5 minute')
+    expect(texts()).toEqual([['checks-0--field-within', '["2.5","minute"]']])
+
+    const kind = control<HTMLSelectElement>(root, WORDS.checkLabel)
+    kind.value = 'left_by'
+    kind.dispatchEvent(new Event('change'))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(root.textContent).not.toContain('Kept text without a field')
+    expect(texts()).toEqual([])
+  })
+
+  // Fails without: the texts of the check before ended as another is chosen, before the boxes of the new one read what is kept under their keys.
+  it('goes with its check as one with a field of the same key is chosen, and so does the text of a box', async () => {
+    const within = { key: 'within', label: 'Within', kind: 'number' }
+    cases = answer({ checks: [LENGTH, { ...LENGTH, name: 'other', fields: [...LENGTH.fields, within] }] }, { checks: [checks[0]] })
+    await typeNoNumber(control(await open(), 'Most'))
+    await vi.advanceTimersByTimeAsync(2000)
+    const left = read('case', 'f/one')!
+    write({ ...left, held: { ...(left.held as object), unsent: [...(texts() as string[][]), ['checks-0--field-within', '900']] } })
+    const root = await open()
+    await pressed(root, 'Continue')
+    expect(removes(root)).toHaveLength(1)
+    expect(control(root, 'Most').getAttribute('aria-invalid')).toBe('true')
+
+    await choose(control(root, WORDS.checkLabel), 'other')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect([control(root, 'Most').value, control(root, 'Within').value]).toEqual(['9', ''])
+    expect(texts()).toEqual([])
+
+    await save(root)
+    expect(put.mock.calls[0]![1]).toMatchObject({ case: { checks: [{ use: 'other', most: 9 }] } })
+    expect(JSON.stringify(put.mock.calls[0]![1])).not.toContain('within')
+  })
+})
+
+describe("a new case's kept edits, where its page is refused", () => {
+  const open = opensPage(CaseForm, { slug: 'f' })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    configuredAt('/plexus', 'anna')
+    cases = answer()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  async function leftAndRefused(refused: () => unknown): Promise<HTMLElement> {
+    await typeIn(idBox(await open())!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+    refused()
+
+    return open()
+  }
+
+  // Fails without: the edits of a new case that the person may no longer write wait for a set, and are shown nowhere.
+  it.each([
+    ['its read is refused', () => get.mockRejectedValue(new ApiError(403))],
+    ['the flow has no set and may not be changed', () => (cases = answer({ set: null, can_change: false }))],
+  ])('says they may no longer be changed, where %s', async (_how, refused) => {
+    const root = await leftAndRefused(refused)
+
+    expect(line(root)).toContain('You may no longer change it.')
+    expect(root.querySelector('form')).toBeNull()
+    await pressed(root, 'Show them')
+    expect(line(root)).toContain('"mine"')
+    expect(read('case', 'f/new')).not.toBeNull()
+  })
+
+  // Fails without: a read that failed taken for a refusal or a thing gone, or the draft lost with it.
+  it.each([500, 0])('says nothing of them where the read fails (%i), and keeps them', async (status) => {
+    const root = await leftAndRefused(() => get.mockRejectedValue(status === 0 ? new TypeError('offline') : new ApiError(status)))
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(line(root)).toBeNull()
+    expect(read('case', 'f/new')).not.toBeNull()
+  })
+})
+
+describe('a new case keeps its edits', () => {
+  beforeEach(() => {
+    cases = answer()
+    post.mockResolvedValue({ saved: true, stamp: 'c' })
+  })
+
+  keepsItsEdits({
+    place: 'case',
+    id: 'f/new',
+    shape: CASE_SHAPE,
+    open: opensPage(CaseForm, { slug: 'f' }),
+    box: idBox,
+    sends: post,
+    savedSince: () => (cases = answer({ stamp: 'b' })),
+    denied: () => (cases = answer({ can_change: false })),
+    question: WORDS.leaveCase,
+    unformed: true,
+    since: null,
+    gone: { now: () => get.mockRejectedValue(new ApiError(404)), says: 'There is no such thing here.' },
   })
 })

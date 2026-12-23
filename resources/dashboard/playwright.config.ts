@@ -1,11 +1,12 @@
 import { defineConfig } from '@playwright/test'
 
 // BASE_URL is the demo service as the browser service reaches it inside the Compose network (see docker-compose.yml).
-// The `dashboard` project, which is most of the suite, and `docs-shots` run on that demo. Sixteen files write rows that
+// The `dashboard` project, which is most of the suite, and `docs-shots` run on that demo. Seventeen files write rows that
 // lists of flows, versions, runs, skills, bases, models, tokens or times show beside every other, so they stand in
 // thirteen projects, each with a demo of its own (`demo-<project>`: its own server, its own queue worker and its own
 // freshly seeded database), whose `baseURL` is BASE_URL with the host `demo` changed to `demo-<project>`: one file
-// each, but for the three of `triggers-writing` and the four of `values`, which write no row of each other's. No file
+// each, but for the two of `documents`, the three of `triggers-writing` and the four of `values`, which write no row of
+// each other's. No file
 // but untouched.spec.ts reads a list while another changes it; that one reads every flow of `values` and writes only
 // `shapable`, and a flow saved meanwhile does it no harm. So the projects have no `dependencies` and the order does
 // not matter; each file needs nothing that another left. What each writes:
@@ -13,6 +14,7 @@ import { defineConfig } from '@playwright/test'
 // evaluate.spec.ts (evaluating) plays evaluations on the demo's queue, and every play is a run; it has a demo of its own
 // also so that its plays, which are slow, are not slowed by the pages of other files.
 // documents.spec.ts (documents) drafts a version of the flow `documented` with the documents its source gives.
+// unsaved.spec.ts (documents) saves versions of the flows `editable` and `paid-order-thanks`, a case of `cased` and the time of `order-note`.
 // skills.spec.ts (skills) saves a version of the flow `skilled`.
 // skills-writing.spec.ts (writing) makes, edits and deletes skills of the library, which the library's page counts, and
 // deletes every skill it made (`e2e-…`), also when a test fails.
@@ -63,7 +65,7 @@ const ci = !!process.env.CI
 // no `//demo:` in it is left as it is, so every project gets that one address.
 const demoOf = (project: string) => process.env.BASE_URL?.replace('//demo:', `//demo-${project}:`)
 if (process.env.BASE_URL && !process.env.BASE_URL.includes('//demo:')) {
-  console.warn(`BASE_URL (${process.env.BASE_URL}) holds no //demo:, so the sixteen files that write rows share that one address and its database: run them one file at a time.`)
+  console.warn(`BASE_URL (${process.env.BASE_URL}) holds no //demo:, so the seventeen files that write rows share that one address and its database: run them one file at a time.`)
 }
 const ownDemo = (project: string, testMatch: string | string[]) => ({ name: project, testMatch, use: { baseURL: demoOf(project) } })
 
@@ -85,10 +87,10 @@ export default defineConfig({
   // there to look.
   reporter: ci ? [['list'], ['html', { open: 'never' }]] : [['list']],
   projects: [
-    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'waiting.spec.ts', 'values.spec.ts', 'values-webkit.spec.ts', 'rows.spec.ts', 'untouched.spec.ts', 'forms.spec.ts', 'docs-shots.spec.ts', 'forms-shots.spec.ts'] },
+    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'waiting.spec.ts', 'values.spec.ts', 'values-webkit.spec.ts', 'rows.spec.ts', 'untouched.spec.ts', 'forms.spec.ts', 'unsaved.spec.ts', 'docs-shots.spec.ts', 'forms-shots.spec.ts'] },
     ownDemo('overruling', 'overrule.spec.ts'),
     ownDemo('evaluating', 'evaluate.spec.ts'),
-    ownDemo('documents', 'documents.spec.ts'),
+    ownDemo('documents', ['documents.spec.ts', 'unsaved.spec.ts']),
     ownDemo('skills', 'skills.spec.ts'),
     ownDemo('writing', 'skills-writing.spec.ts'),
     ownDemo('knowledge', 'knowledge.spec.ts'),

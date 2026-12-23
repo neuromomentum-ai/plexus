@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { patch, put, remove } from '../api'
 import AddModel from '../components/AddModel.vue'
 import AddressRows from '../components/AddressRows.vue'
 import FieldFaults from '../components/FieldFaults.vue'
-import PageState from '../components/PageState.vue'
+import KeptFoot from '../components/KeptFoot.vue'
+import KeptPage from '../components/KeptPage.vue'
 import { borderOf } from '../components/fields/style'
+import { useKeptForm } from '../drafts/form'
 import { spoken } from '../format'
-import { useLeaving } from '../leaving'
-import { focusDrawn, focusDrawnId, focusFirstInvalid, focusHeading } from '../navigation'
+import { focusDrawn, focusDrawnId, focusFell, focusFirstInvalid, focusHeading } from '../navigation'
 import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import {
@@ -18,6 +20,7 @@ import {
   CEILING,
   highestText,
   KEEPING,
+  keptValues,
   LABELS,
   LIMITS,
   modelBackLabel,
@@ -29,6 +32,7 @@ import {
   priceText,
   providerModelsWords,
   SETTINGS,
+  SETTINGS_SHAPE,
   spentWords,
   toForm,
   usedByLine,
@@ -37,23 +41,25 @@ import {
   valuesToSend,
   valueText,
   wiringWords,
+  type KeptValues,
   type Outcome,
   type ValuesForm,
 } from '../settings/page'
 import type { CatalogEntry, PlexusSettings, SettingKey } from '../types'
-import { same, withoutSaidAt } from '../plain'
+import { withoutSaidAt } from '../plain'
 import { ariaInvalid, faultAria, pathId } from '../components/fields/ids'
 import { accentButton38Class, formLabelClass, headingClass, monoClass } from '../style'
 
 /**
  * The application's settings, at `/settings`. The values are saved with the stamp the page read; each catalog action
- * is saved at once. A stale save is said with "Read them again", which keeps nothing typed. Without the
- * configurePlexus gate the page only reads.
+ * is saved at once. A stale save is said with "Read them again". Edits not saved are kept in the browser. Without the
+ * configurePlexus gate, and while kept edits wait for an answer, the page only reads.
  */
 const ids = useId()
+const router = useRouter()
 const { data, state, reload } = useResource<PlexusSettings>(() => 'settings')
 
-const editable = computed(() => data.value !== null && data.value.can.configure && data.value.migrated)
+const mayChange = computed(() => data.value !== null && data.value.can.configure && data.value.migrated)
 
 const blank: ValuesForm = { max_prompt_bytes: '', max_steps: '', 'evaluations.monthly_limit_usd': '', retention_days: '', abandoned_minutes: '', 'digest.to': '', 'waits.to': '' }
 const opened = ref<ValuesForm>({ ...blank })
@@ -63,10 +69,50 @@ const outcome = ref<Outcome | null>(null)
 const said = ref('')
 const busy = ref(false)
 let fresh = true
+/** The address lists that hold a row not yet an address: the save waits for them. */
+const refusing = ref<Partial<Record<SettingKey, boolean>>>({})
+
+/** The stamp the edits stand on: that of the reading they were begun on, and of the person's own writes since. */
+const standsOn = ref('')
+
+const kept = useKeptForm<KeptValues>({
+  place: 'settings',
+  shape: SETTINGS_SHAPE,
+  id: () => 'settings',
+  state: () => state.value,
+  mayChange: () => mayChange.value,
+  name: () => SETTINGS.heading,
+  of: () => null,
+  to: () => router.resolve({ name: 'settings' }).fullPath,
+  against: () => standsOn.value,
+  opened: () => keptValues(opened.value, opened.value, {}),
+  now: () => keptValues(form.value, opened.value, back.value),
+  put: (held) => {
+    // Over the values as read now: one that nobody typed may have changed since.
+    form.value = { ...form.value, ...held.values, ...Object.fromEntries(held.back.map((key) => [key, configText(key)])) }
+    back.value = Object.fromEntries(held.back.map((key) => [key, true]))
+  },
+  question: SETTINGS.leaveQuestion,
+  ids,
+  redrawn: () => (refusing.value = {}),
+  stays: true,
+})
+// With no edit, whatever is read is what the next one stands on.
+watch(
+  () => (kept.held.value === null ? data.value?.stamp : undefined),
+  (stamp) => {
+    if (stamp !== undefined) {
+      standsOn.value = stamp
+    }
+  },
+  { immediate: true, flush: 'sync' },
+)
+
+const editable = computed(() => mayChange.value && !kept.waits.value)
 
 /**
- * The fields start from the values as read. Read again after an action of the catalog, a field not typed in follows the
- * value read and one typed in is kept; read again after a save or "Read them again", every field starts anew.
+ * The fields start from the values as read. Read again after a save or an action of the catalog, a field not typed in
+ * follows the value read and one typed in is kept; after "Read them again", every field starts anew.
  */
 watch(
   data,
@@ -90,16 +136,17 @@ watch(
     }
 
     opened.value = { ...next }
-    fresh = false
+
+    if (fresh) {
+      fresh = false
+      kept.begun()
+    }
   },
   // At once, so that what a read sets is in the fields when the read's caller goes on.
   { immediate: true, flush: 'sync' },
 )
 
-const edited = computed(() => Object.values(back.value).some(Boolean) || !same(form.value, opened.value))
-
-useLeaving(() => (editable.value && edited.value && !busy.value ? SETTINGS.leaveQuestion : null))
-
+const configText = (key: SettingKey): string => valueText(key, data.value!.values[key].config)
 const idOf = (key: SettingKey) => pathId(ids, key)
 const errorsOf = (key: SettingKey): string[] => outcome.value?.fields[key] ?? []
 const helpOf = (key: SettingKey): string => {
@@ -145,14 +192,11 @@ function typed(key: SettingKey): void {
 }
 
 async function goBack(key: SettingKey): Promise<void> {
-  const config = data.value!.values[key].config
   back.value = { ...back.value, [key]: true }
-  form.value[key] = valueText(key, config)
+  form.value[key] = configText(key)
   await focusDrawnId(idOf(key))
 }
 
-/** The address lists that hold a row not yet an address: the save waits for them. */
-const refusing = ref<Partial<Record<SettingKey, boolean>>>({})
 const unsendable = computed(() => Object.values(refusing.value).some(Boolean))
 
 const alertBox = ref<HTMLElement | null>(null)
@@ -164,6 +208,20 @@ const unplaced = computed(() =>
     .filter(([key]) => !([...LIMITS, ...KEEPING] as string[]).includes(key))
     .flatMap(([, lines]) => lines),
 )
+
+/**
+ * Reads again after a write of the person's own, answered with `stamp`. The edits stand on that write where the reading
+ * has the same stamp; with another, somebody else saved in between, and the edits go on standing on what they stood on.
+ */
+async function readWritten(stamp: string | undefined): Promise<void> {
+  const stood = standsOn.value === data.value?.stamp
+  await reload(true)
+
+  if (stood && stamp !== undefined && data.value?.stamp === stamp) {
+    standsOn.value = stamp
+    kept.kept.restamp()
+  }
+}
 
 async function save(): Promise<void> {
   if (busy.value || data.value === null || !editable.value) {
@@ -178,14 +236,19 @@ async function save(): Promise<void> {
 
   busy.value = true
   said.value = ''
+  const sent = { kept: kept.sending(), form: { ...form.value }, back: { ...back.value } }
   const result = await outcomeOfCall(put('settings', { stamp: data.value.stamp, values: valuesToSend(data.value.values, form.value, back.value) }))
 
   busy.value = false
 
   if (result.saved) {
-    fresh = true
+    kept.saved(sent.kept)
+    // What was sent is stored: what was typed since is all that is left of the edits.
+    opened.value = sent.form
+    back.value = Object.fromEntries(Object.entries(back.value).filter(([key]) => sent.back[key as SettingKey] !== true))
     outcome.value = null
-    await reload(true)
+    await readWritten(result.stamp)
+    await beginAfterSave()
     said.value = SETTINGS.saved
 
     return
@@ -195,7 +258,21 @@ async function save(): Promise<void> {
   await focusDrawn(alertBox)
 }
 
-/** After a stale save: the page as it is now, and nothing typed kept. A read that fails says so and keeps the button. */
+/** After a save the form begins again, unless edits were typed since: they stand. */
+async function beginAfterSave(): Promise<void> {
+  if (kept.held.value !== null) {
+    return
+  }
+
+  kept.begun()
+  await nextTick()
+
+  if (focusFell()) {
+    saveButton.value?.focus()
+  }
+}
+
+/** After a stale save: the page as it is now, its form begun anew. A read that fails says so and keeps the button. */
 async function readAgain(): Promise<void> {
   const before = data.value
   fresh = true
@@ -223,9 +300,9 @@ const modelSaid = ref('')
 const modelBusy = ref(false)
 const modelAlert = ref<HTMLElement | null>(null)
 
-async function modelDone(words: string): Promise<void> {
+async function modelDone(words: string, stamp: string | undefined): Promise<void> {
   modelOutcome.value = null
-  await reload(true)
+  await readWritten(stamp)
   modelSaid.value = words
 }
 
@@ -249,7 +326,7 @@ async function act(model: CatalogEntry, action: 'on' | 'back' | 'remove'): Promi
   modelBusy.value = false
 
   if (result.saved) {
-    await modelDone(action === 'remove' ? SETTINGS.modelRemoved(model.model) : action === 'back' ? SETTINGS.modelBack(model.model) : SETTINGS.modelSaved(model.model))
+    await modelDone(action === 'remove' ? SETTINGS.modelRemoved(model.model) : action === 'back' ? SETTINGS.modelBack(model.model) : SETTINGS.modelSaved(model.model), result.stamp)
   } else {
     await modelRefused(result)
   }
@@ -296,7 +373,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
       </RouterLink>
     </div>
 
-    <PageState :state="state">
+    <KeptPage :form="kept" :state="state">
       <template v-if="data">
         <p v-if="!data.migrated" class="m-0 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">{{ SETTINGS.unmigrated }}</p>
         <p v-else-if="!data.can.configure" class="m-0 text-muted">{{ SETTINGS.readOnly }}</p>
@@ -363,7 +440,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
           <p role="status" class="m-0 font-medium text-pass-ink [overflow-wrap:anywhere]" :class="modelSaid === '' ? 'sr-only' : ''">{{ modelSaid }}</p>
           <div v-if="modelOutcome !== null" ref="modelAlert" role="alert" tabindex="-1" :class="refusalClass">
             <p class="m-0 [overflow-wrap:anywhere]">{{ modelOutcome.alert }}</p>
-            <button v-if="modelOutcome.stale" type="button" :class="buttonClass" @click="readAgain">{{ SETTINGS.readAgain }}</button>
+            <button v-if="modelOutcome.stale" type="button" :class="buttonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
           </div>
 
           <p v-if="data.models.length === 0" class="m-0 text-muted">{{ SETTINGS.noModel }}</p>
@@ -453,10 +530,12 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                 <div class="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
                   <AddressRows
                     v-if="ADDRESS_KEYS.includes(key)"
+                    :key="kept.drawn.value"
                     :id="idOf(key)"
                     :label="LABELS[key]"
                     :value="form[key]"
                     :read-only="!editable"
+                    :put-back="back[key] === true"
                     :aria-describedby="described(key)"
                     class="w-full min-w-0"
                     @update="form[key] = $event; typed(key)"
@@ -492,7 +571,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
             <div v-if="outcome !== null" ref="alertBox" role="alert" tabindex="-1" :class="refusalClass">
               <p class="m-0 [overflow-wrap:anywhere]">{{ outcome.alert }}</p>
               <p v-for="(line, at) in unplaced" :key="at" class="m-0 [overflow-wrap:anywhere]">{{ line }}</p>
-              <button v-if="outcome.stale" type="button" :class="buttonClass" @click="readAgain">{{ SETTINGS.readAgain }}</button>
+              <button v-if="outcome.stale" type="button" :class="buttonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
             </div>
             <div class="flex min-w-0 flex-wrap items-center gap-2.5">
               <button
@@ -505,6 +584,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
               </button>
               <span class="min-w-0 text-muted">{{ SETTINGS.saveNote }}</span>
             </div>
+            <KeptFoot :form="kept" />
           </template>
           <p role="status" class="m-0 font-medium text-pass-ink" :class="said === '' ? 'sr-only' : ''">{{ said }}</p>
         </form>
@@ -528,8 +608,8 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
           </dl>
         </section>
 
-        <AddModel v-if="editable" ref="dialog" :providers="data.providers" :stamp="data.stamp" @saved="modelDone" @stale="stale" />
+        <AddModel v-if="mayChange" ref="dialog" :providers="data.providers" :stamp="data.stamp" @saved="(words, _model, _provider, stamp) => modelDone(words, stamp)" @stale="stale" />
       </template>
-    </PageState>
+    </KeptPage>
   </div>
 </template>

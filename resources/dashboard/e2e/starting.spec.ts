@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { STARTED_LINE } from './canvas'
-import { changed, DECIDE_READ, NO_HOOK_ADDRESS, type Row, scan, sideways, SKETCH_READ } from './page'
+import { type Box, changed, DECIDE_READ, NO_HOOK_ADDRESS, type Row, scan, sideways, SKETCH_READ } from './page'
 import { STAMP } from './scheduler'
 
 // How a flow is started, on the flow's page (the Versions page): the box and the flow's latest runs, read only. The
@@ -622,10 +622,8 @@ async function canvas(
   return sent
 }
 
-type Rect = { x: number; y: number; width: number; height: number }
-
 /** Whether two boxes share an area (touching is not): read from the page, so zoom and panning count as they are shown. */
-function overlaps(a: Rect, b: Rect): boolean {
+function overlaps(a: Box, b: Box): boolean {
   return a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5
 }
 

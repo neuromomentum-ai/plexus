@@ -4,6 +4,7 @@ import { MARKUP, NAME, VIEWER } from './demo'
 import { FAIL_INK, watched, writes } from './library'
 import { closesOf, countCloses, field, scan, sideways } from './page'
 import { DRAFT_MESSAGE, NAME_RULE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, REACHES, SKILLS_PAGE } from './skills'
+import { DISCARD, servedAs } from './kept'
 
 // Writing the library of skills: a skill made, opened, edited and deleted in the dashboard, against the demo's seed
 // (workbench/database/seeders/DemoSeeder.php): the file `draft-message`, which brings `send_message` (one of the two tools
@@ -390,6 +391,7 @@ test.describe('leaving the form', () => {
   })
 
   test('with edits, by a link, by Cancel and by the browser\'s back, asks first; no keeps the text', async ({ page }) => {
+    await servedAs(page, null)
     await page.goto(SKILLS_PAGE)
     await page.getByRole('link', { name: 'New skill', exact: true }).click()
     await expect(field(page, 'Name')).toBeVisible()
@@ -414,10 +416,11 @@ test.describe('leaving the form', () => {
 
     await page.goBack()
     await expect(page).toHaveURL(/\/plexus\/skills$/)
-    expect(asked).toEqual([LEAVE, LEAVE, LEAVE, LEAVE])
+    expect(asked).toEqual([LEAVE, DISCARD, LEAVE, LEAVE])
   })
 
   test('with edits, closing the tab asks; without, it does not', async ({ page, context }) => {
+    await servedAs(page, null)
     await newForm(page)
     await field(page, 'Instructions').fill('Not saved yet.')
     const kinds: string[] = []
@@ -429,6 +432,7 @@ test.describe('leaving the form', () => {
     await expect.poll(() => kinds).toEqual(['beforeunload'])
 
     const other = await context.newPage()
+    await servedAs(other, null)
     await newForm(other)
     const none: string[] = []
     other.on('dialog', (dialog) => {
@@ -739,6 +743,7 @@ test.describe('after the review of the form and the dialog', () => {
   })
 
   test('leaving after a save that was refused asks first: the edits are still not stored', async ({ page }) => {
+    await servedAs(page, null)
     await newForm(page)
     await field(page, 'Name').fill('office-hours')
     await field(page, 'What it is for, and when to load it').fill('A line.')
@@ -1000,6 +1005,7 @@ test.describe('after the review of the whole slice', () => {
   })
 
   test('leaving an edited form for another skill\'s form asks first; no keeps the text', async ({ page, request }) => {
+    await servedAs(page, null)
     await made(request, 'e2e-first')
     await made(request, 'e2e-second')
     // Both forms reached inside the page, so the step between them is the form's own address changing.

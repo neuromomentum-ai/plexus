@@ -13,6 +13,7 @@ import { drawsStored, EMPTY_LIST, groupFrom, INNER_KINDS, itemsFrom, nestedId, r
 import { has, keyMaker } from '../../plain'
 import { focusControlAfter } from '../../navigation'
 import { useStored } from './stored'
+import { heldFrom, heldText, provideRowPlaces, rowsWith, useUnsent } from './unsent'
 
 /**
  * A row an item, each with the fields named in `fields`, stored as a list of objects. An item is written as stored until
@@ -40,6 +41,19 @@ const { stored, restart } = useStored(!drawsStored('rows', props.value), () => {
 const rows = ref<Row[]>(rowsOf(props.value))
 
 const faults = useFaults((invalid) => emit('invalid', invalid))
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), rowsWith<Omit<Row, 'key'>>())
+
+if (was !== null && !stored.value) {
+  rows.value = was.map(({ item, start, added }) => ({ key: nextKey(), item, start: start ?? {}, added: added === true }))
+}
+
+const typedIn = provideRowPlaces(() => `${props.id}--row-`, () => rows.value.map((row) => row.key))
+const typedFault = ({ key, item, start, added }: Row): boolean =>
+  faults.any((fault) => fault.startsWith(`${key}\u0000`)) && typedIn(key, { item, start, added }, blank())
+
+unsent.hold(() => (faults.said.value && rows.value.some(typedFault) ? heldText(rows.value.map(({ item, start, added }) => ({ item, start, added }))) : null))
 const faultOf = (row: Row, key: string): string => `${row.key}\u0000${key}`
 /** Only the faults of rows still drawn stay. */
 const keepDrawn = (): void => faults.keep((fault) => rows.value.some((row) => fault.startsWith(`${row.key}\u0000`)))
@@ -74,13 +88,18 @@ function edit(next: Row[]): void {
 }
 
 function set(row: Row, one: Field, value: unknown): void {
-  const item = withField(groupFrom(row.item) ?? {}, one, value, { set: has(row.start, one.key), value: row.start[one.key] })
+  const was = { set: has(row.start, one.key), value: row.start[one.key] }
 
-  edit(rows.value.map((other) => (other.key === row.key ? { ...other, item } : other)))
+  edit(rows.value.map((now) => (now.key === row.key ? { ...now, item: withField(groupFrom(now.item) ?? {}, one, value, was) } : now)))
+}
+
+/** What a row added now starts with. */
+function blank(): Omit<Row, 'key'> {
+  return { item: {}, start: {}, added: true }
 }
 
 function add(): void {
-  const row: Row = { key: nextKey(), item: {}, start: {}, added: true }
+  const row: Row = { key: nextKey(), ...blank() }
 
   rows.value = [...rows.value, row]
   focusControlAfter(rowId(props.id, row.key))

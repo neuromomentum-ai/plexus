@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -32,8 +33,66 @@ class ShellTest extends TestCase
     {
         foreach (['/plexus', '/plexus/runs/12'] as $uri) {
             $response = $this->get($uri)->assertOk()->assertSee('id="plexus"', false);
-            $this->assertSame(['path' => '/plexus'], $this->pageConfig($response));
+            $this->assertSame(['path' => '/plexus'], $this->pageWithoutPerson($response));
         }
+    }
+
+    // Fails without: the person in the page's data block, the same for one user on two visits and another for another user
+    public function test_the_page_says_a_person_that_is_the_same_for_one_user_and_another_for_another(): void
+    {
+        $this->actingAs(new GenericUser(['id' => 7]));
+        $first = $this->pageConfig($this->get('/plexus')->assertOk())['person'];
+        $again = $this->pageConfig($this->get('/plexus/runs/12')->assertOk())['person'];
+
+        $this->actingAs(new GenericUser(['id' => 8]));
+        $other = $this->pageConfig($this->get('/plexus')->assertOk())['person'];
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $first);
+        $this->assertSame($first, $again);
+        $this->assertNotSame($first, $other);
+    }
+
+    // Fails without: the person being a hash, so the block carries neither the user's id nor the email
+    public function test_the_person_names_nobody(): void
+    {
+        $this->actingAs(new GenericUser(['id' => 7123, 'email' => 'ada@example.com']));
+
+        $content = $this->get('/plexus')->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('ada@example.com', $content);
+        $this->assertStringNotContainsString('7123', $content);
+    }
+
+    // Fails without: a person for a visitor with no user, the same for every such visitor
+    public function test_with_no_user_the_person_is_one_for_everyone(): void
+    {
+        $first = $this->pageConfig($this->get('/plexus')->assertOk())['person'];
+        $second = $this->pageConfig($this->get('/plexus')->assertOk())['person'];
+
+        $this->actingAs(new GenericUser(['id' => 7]));
+        $someone = $this->pageConfig($this->get('/plexus')->assertOk())['person'];
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $first);
+        $this->assertSame($first, $second);
+        $this->assertNotSame($first, $someone);
+    }
+
+    // Fails without: leaving the person out of the block where the setting is off
+    public function test_with_unsaved_edits_off_the_page_says_no_person(): void
+    {
+        config(['plexus.unsaved_edits' => false]);
+        $this->actingAs(new GenericUser(['id' => 7]));
+
+        $this->assertArrayNotHasKey('person', $this->pageConfig($this->get('/plexus')->assertOk()));
+    }
+
+    // Fails without: the page's Cache-Control header, so a shared cache could hand one person's key to another
+    public function test_the_page_is_not_stored_by_a_cache(): void
+    {
+        $response = $this->get('/plexus')->assertOk();
+
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
 
     public function test_an_unknown_api_address_is_a_json_404_and_not_the_page(): void
@@ -55,7 +114,7 @@ class ShellTest extends TestCase
     {
         $response = $this->get('/plexus')->assertOk();
 
-        $this->assertSame(['path' => '/plexus'], $this->pageConfig($response));
+        $this->assertSame(['path', 'person'], array_keys($this->pageConfig($response)));
         $this->assertStringNotContainsString('window.Plexus', $response->getContent());
         $this->assertSame(1, preg_match_all('/<script(?![^>]*type="module")/', $response->getContent()));
     }
@@ -67,7 +126,7 @@ class ShellTest extends TestCase
             'SCRIPT_FILENAME' => '/var/www/app/index.php',
         ]);
 
-        $this->assertSame(['path' => '/app/plexus'], $this->pageConfig($response->assertOk()));
+        $this->assertSame(['path' => '/app/plexus'], $this->pageWithoutPerson($response->assertOk()));
     }
 
     public function test_a_way_back_the_host_names_is_carried_with_its_label_and_address(): void
@@ -76,7 +135,7 @@ class ShellTest extends TestCase
 
         $this->assertSame(
             ['path' => '/plexus', 'back' => ['label' => 'Admin panel', 'url' => '/admin']],
-            $this->pageConfig($this->get('/plexus')->assertOk()),
+            $this->pageWithoutPerson($this->get('/plexus')->assertOk()),
         );
     }
 
@@ -126,7 +185,7 @@ class ShellTest extends TestCase
         foreach ($unusable as $back) {
             config(['plexus.back' => $back]);
 
-            $this->assertSame(['path' => '/plexus'], $this->pageConfig($this->get('/plexus')->assertOk()), json_encode($back));
+            $this->assertSame(['path' => '/plexus'], $this->pageWithoutPerson($this->get('/plexus')->assertOk()), json_encode($back));
         }
     }
 

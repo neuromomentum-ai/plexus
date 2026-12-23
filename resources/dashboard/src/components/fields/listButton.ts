@@ -6,7 +6,7 @@ import { nextTick, ref } from 'vue'
  */
 export function useListButton(listId: string, chosen: (path: string) => void) {
   const open = ref(false)
-  const button = ref<HTMLButtonElement | null>(null)
+  const button = ref<{ focus(): void } | null>(null)
 
   /** Whether the list was open at the press: the press closes it by taking the focus, and the click must not open it. */
   let pressedOpen: boolean | null = null

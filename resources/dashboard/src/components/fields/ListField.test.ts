@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import ListField from './ListField.vue'
-import { boxes, press, mountsApps } from '../../testing'
+import { boxes, mountsApps, press } from '../../testing'
 
 const PHRASES: Field = { key: 'phrases', label: 'Phrases', kind: 'list', add: 'Add a phrase' }
 const TEXTS: Field = { key: 'texts', label: 'Texts', kind: 'list' }

@@ -47,6 +47,13 @@ describe('CaseRead: a check', () => {
     expect(text).toContain('extra')
     expect(text).toContain('{"a":1}')
   })
+
+  // Fails without: an empty list said as such, and a stored null as stored, where no line would be drawn.
+  it('says an empty list and a stored null, and leaves no option blank', () => {
+    const { root } = mount({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [], checks: [{ use: 'contains', phrases: [], left_by: null }], good: [], bad: [] } as unknown as CaseData, checks: REGISTRY }) })
+
+    expect([...root.querySelectorAll('dd')].slice(-2).map((value) => value.textContent)).toEqual(['An empty list.', 'null'])
+  })
 })
 
 describe('CaseRead: an example', () => {
@@ -79,4 +86,5 @@ describe('CaseRead: an example', () => {
     expect(text).not.toContain('["a","b"]')
     expect(text).not.toContain('by')
   })
+
 })

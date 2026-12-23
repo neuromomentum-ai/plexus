@@ -1,9 +1,11 @@
+import { sentences } from '../../plain'
+
 /** The id of the field at a dotted path of a form whose ids begin with `ids`: every dot is a dash, so it is no selector. */
 export const pathId = (ids: string, path: string): string => `${ids}-${path.replace(/\./g, '-')}`
 
 /** What a control is described by: the ids that are set, as one string, and none when none is. */
 export function ariaDescribedBy(...ids: (string | null | undefined)[]): string | undefined {
-  return ids.filter((id): id is string => typeof id === 'string' && id !== '').join(' ') || undefined
+  return sentences(ids).join(' ') || undefined
 }
 
 /** A control is marked invalid while sentences stand under it. */

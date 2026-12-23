@@ -2,7 +2,7 @@ import { date } from '../format'
 import type { Change, SpendPartial } from '../types'
 import { FENCE_WORDS } from './form'
 import { REASON_LABELS } from './words'
-import { oneShot, same } from '../plain'
+import { oneShot } from '../plain'
 
 /** What the pages of a flow's fences say: the box on the flow's page, the form and the changes of its settings. */
 export const FENCES = {
@@ -62,7 +62,6 @@ export const FENCES = {
   save: 'Save the fences',
   saving: 'Saving…',
   cancel: 'Cancel',
-  leaving: 'Leaving with changes unsaved asks first.',
   notSaved: 'The fences were not saved',
   setThese: 'Nothing was changed. Set these right and save again:',
   applicationSays: 'The application says:',
@@ -216,10 +215,6 @@ export function summarySentence(path: string, sentence: string): string {
   const said = rest(path, sentence)
 
   return said === null ? sentence : `${said}.`
-}
-
-export function edited(opened: unknown, now: unknown): boolean {
-  return !same(opened, now)
 }
 
 // The flow's page says a save was made once, when it is opened by the save: carried here, as a skill's save is.

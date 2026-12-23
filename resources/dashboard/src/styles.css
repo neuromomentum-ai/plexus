@@ -52,6 +52,9 @@
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 }
 
+/* A control that is off: itself `disabled`, or a field under a fieldset that is. */
+@custom-variant off (&:is(button:disabled), &:disabled :is(input, select, textarea, button));
+
 @layer base {
   body {
     margin: 0;

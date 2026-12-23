@@ -1,0 +1,921 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, nextTick, ref } from 'vue'
+import Canvas from './Canvas.vue'
+import { ApiError } from '../api'
+import { read, remove, write, type Entry } from '../drafts/store'
+import { writtenElsewhere, writtenWhileAsked } from '../drafts/testing'
+import type { KeptVersion } from '../graph/keptEdits'
+import { canvasPlace } from '../navigation'
+import { AnchorStub, button, choose as select, configuredAt, control, mountsApps, settleTimers, type, typeNoNumber, words } from '../testing'
+import { portedNode } from '../graph/testing'
+import { stubLayout } from '../values/fixture'
+
+const { get, put, post } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
+/** The drawing's `select`, as the stand-in hands it to a test. */
+const drawn = vi.hoisted(() => ({ select: (_id: string): void => {}, attrs: {} as Record<string, unknown> }))
+/** The router's stand-in: where the page went, and what it registered for a move to another version and to another page. */
+const router = vi.hoisted(() => ({ push: vi.fn(), update: [] as (() => unknown)[], leave: [] as (() => unknown)[] }))
+
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put, post }))
+vi.mock('vue-router', async () => ({ useRouter: () => ({ push: router.push, resolve: (place: unknown) => ({ fullPath: `address of ${JSON.stringify(place)}` }) }), useRoute: () => ({ name: 'canvas', params: { slug: 'f', number: '1' }, query: {} }), onBeforeRouteLeave: (guard: () => unknown) => router.leave.push(guard), onBeforeRouteUpdate: (guard: () => unknown) => router.update.push(guard), RouterLink: (await import('../testing')).NoLinkStub }))
+vi.mock('../components/GraphCanvas.vue', async () => {
+  const { defineComponent } = await import('vue')
+
+  return {
+    default: defineComponent({
+      name: 'GraphCanvas',
+      inheritAttrs: false,
+      setup(_, { attrs, expose }) {
+        expose({ focusDrawing: () => {} })
+        drawn.attrs = attrs
+        drawn.select = (id) => (attrs.onSelect as (id: string, add: boolean) => void)(id, false)
+
+        return () => null
+      },
+    }),
+  }
+})
+
+const node = (id: string) => ({ ...portedNode(id, 'agent', ['out']), config: { extra: { a: 1 } } })
+const GRAPH = { nodes: [node('Classify'), node('Reply')], edges: [] }
+const VERSION = { id: 1, number: 1, state: 'draft', hash: 'abc', note: null, author: null, readable: true, problems: [], graph: GRAPH, positions: { Classify: { x: 0, y: 0 }, Reply: { x: 300, y: 0 } }, knowledge: [], skills: [], held_skills: [], held_knowledge: [], flow: { slug: 'f', name: 'F', active_version: null }, can: { change: true, export: true, edit: true, activate: false, evaluate: false }, evaluation: null, latest_evaluation: null, evaluation_checked: true, components_changed: null, calls_model: false, why_not_activatable: null, passed_by: null, nodes: 2, created_at: null, passed_at: null }
+const REGISTRY = { nodes: [{ type: 'agent', label: 'Agent', trigger: false, form: [{ key: 'extra', label: 'Extra', kind: 'json' }, { key: 'cases', label: 'Cases', kind: 'cases' }] }], tools: [], guards: [], histories: [], sources: [], models: [], default_model: null, skills: [], tool_details: [], records: [], events: [] }
+
+/** What the page reads; a test changes it before it opens the page. */
+let version: typeof VERSION
+let versions: { id: number; number: number }[]
+
+beforeEach(() => {
+  localStorage.clear()
+  configuredAt('/plexus', 'anna')
+  version = VERSION
+  versions = [VERSION]
+  router.push.mockReset()
+  router.update.length = 0
+  router.leave.length = 0
+  stubLayout()
+  get.mockReset().mockImplementation(async (path: string) => {
+    if (path === 'registry') {
+      return REGISTRY
+    }
+
+    if (path === 'versions/1') {
+      return { version: JSON.parse(JSON.stringify(version)) }
+    }
+
+    if (path === 'versions/2') {
+      return { version: JSON.parse(JSON.stringify(NEWER)) }
+    }
+
+    return path.endsWith('/versions') ? { flow: { slug: 'f', name: 'F' }, versions } : { flow: { slug: 'f', name: 'F', active_version: null, latest_version: { id: 1, number: 1 } }, can: {} }
+  })
+  put.mockReset().mockResolvedValue({})
+  post.mockReset().mockResolvedValue({ valid: true, problems: [], nodes: {} })
+})
+
+const { mount, unmount } = mountsApps()
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+async function opened(): Promise<HTMLElement> {
+  const { root } = mount({ render: () => h(Canvas, { slug: 'f', number: '1' }) }, { tag: 'main', before: (app) => app.component('RouterLink', AnchorStub) })
+  await settleTimers()
+
+  return root
+}
+
+const save = (root: HTMLElement): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => one.textContent?.trim().startsWith('Save as version'))!
+const reason = (root: HTMLElement): string | undefined => document.getElementById(save(root).getAttribute('aria-describedby') ?? '')?.textContent?.trim()
+const boxOf = (root: HTMLElement): HTMLTextAreaElement => root.querySelector('textarea')!
+const press = async (root: HTMLElement, name: string): Promise<void> => {
+  ;[...root.querySelectorAll('button')].find((one) => one.textContent?.trim() === name)!.click()
+  await settleTimers()
+}
+const choose = async (id: string): Promise<void> => {
+  drawn.select(id)
+  await settleTimers()
+}
+
+describe('Canvas: a text that cannot be sent', () => {
+  // Fails without: the save going on once another node is chosen, so the version is stored without what the box shows.
+  it('keeps the save off, naming the node, until the text is mended', async () => {
+    const root = await opened()
+
+    await choose('Classify')
+    await type(boxOf(root), '{"a":')
+    expect(reason(root)).toBe('A field holds what cannot be sent: mend it to save.')
+
+    await choose('Reply')
+    expect(save(root).getAttribute('aria-disabled')).toBe('true')
+    expect(reason(root)).toBe('A field of "Classify" holds what cannot be sent: mend it to save.')
+
+    await choose('Classify')
+    expect(boxOf(root).value).toBe('{"a":')
+    await type(boxOf(root), '{"a":2}')
+    expect(save(root).getAttribute('aria-disabled')).toBeNull()
+
+    await choose('Reply')
+    expect(save(root).getAttribute('aria-disabled')).toBeNull()
+  })
+
+  // Fails without: the entry of a removed node kept, so a node that comes back under its id shows the text and holds the save.
+  it('lets the save go once the node is removed, and keeps nothing of its text', async () => {
+    const root = await opened()
+
+    await choose('Classify')
+    await type(boxOf(root), '{"a":')
+    await press(root, 'Delete this node')
+    expect(save(root).getAttribute('aria-disabled')).toBeNull()
+
+    await press(root, 'Undo')
+    await choose('Classify')
+    expect(boxOf(root).value).not.toBe('{"a":')
+  })
+
+  // Fails without: a rename leaving the text under the old id, so the renamed node shows the stored setting.
+  it('keeps the text of a node that is renamed', async () => {
+    const root = await opened()
+
+    await choose('Classify')
+    await type(boxOf(root), '{"a":')
+    const id = [...root.querySelectorAll('input')].find((one) => one.value === 'Classify')!
+    await type(id, 'Sort')
+    await press(root, 'Rename')
+    expect(boxOf(root).value).toBe('{"a":')
+
+    await choose('Reply')
+    expect(reason(root)).toBe('A field of "Sort" holds what cannot be sent: mend it to save.')
+  })
+
+  // Fails without: another node's text following the rename as its setting does; an edit beside it would write the old id back, which another node may have by then.
+  it('follows a rename of the node it reads, with its undo and redo', async () => {
+    const root = await opened()
+    const text = (id: string) => `{"a":"{{ nodes.${id}.text }}`
+
+    await choose('Reply')
+    await type(boxOf(root), text('Classify'))
+    await choose('Classify')
+    await rename(root, 'Classify', 'Sort')
+    pageHidden()
+    expect(draft()!.held.unsent).toEqual([['Reply extra', text('Sort')]])
+
+    await choose('Reply')
+    expect(boxOf(root).value).toBe(text('Sort'))
+    await press(root, 'Undo')
+    await choose('Reply')
+    expect(boxOf(root).value).toBe(text('Classify'))
+    await press(root, 'Redo')
+    await choose('Reply')
+    expect(boxOf(root).value).toBe(text('Sort'))
+  })
+
+  // Fails without: the texts of before a rename put back by its Undo; read again backwards, one that named the new id before it would name the old one.
+  it('gives back by Undo and Redo of a rename the very texts of before and after it, and keeps what was typed between', async () => {
+    const root = await opened()
+    const text = (id: string) => `{"a":"{{ nodes.${id}.text }}`
+
+    await choose('Reply')
+    await type(boxOf(root), text('Sort'))
+    await choose('Classify')
+    await rename(root, 'Classify', 'Sort')
+    await press(root, 'Undo')
+    await choose('Reply')
+    expect(boxOf(root).value).toBe(text('Sort'))
+    await press(root, 'Redo')
+    await choose('Reply')
+    expect(boxOf(root).value).toBe(text('Sort'))
+
+    await type(boxOf(root), `${text('Sort')} typed since`)
+    await press(root, 'Undo')
+    await choose('Reply')
+    expect(boxOf(root).value).toBe(`${text('Classify')} typed since`)
+    await press(root, 'Redo')
+    await choose('Reply')
+    expect(boxOf(root).value).toBe(`${text('Sort')} typed since`)
+  })
+
+  // Fails without: Undo and Redo of a rename choosing the renamed node; the form of another one, its settings rewritten while it is drawn, forgets its texts.
+  it('keeps a text beside settings that a rename, its Undo and its Redo rewrite', async () => {
+    const root = await opened()
+
+    await choose('Reply')
+    await type(boxOf(root), '{"a":"{{ nodes.Classify.text }}"}')
+    await choose('Classify')
+    await rename(root, 'Classify', 'Sort')
+    await choose('Reply')
+    await type(boxOf(root), '{"plain":')
+
+    for (const way of ['Undo', 'Redo']) {
+      await press(root, way)
+      await choose('Reply')
+      expect(boxOf(root).value).toBe('{"plain":')
+      await press(root, way === 'Undo' ? 'Redo' : 'Undo')
+      await choose('Reply')
+      expect(boxOf(root).value).toBe('{"plain":')
+    }
+  })
+
+  // Fails without: an Undo of a node's settings, made while another node is chosen, leaving the newer text over the undone value.
+  it('drops the text of a node whose settings an Undo takes back', async () => {
+    const root = await opened()
+
+    await choose('Classify')
+    await type(boxOf(root), '{"a":2}')
+    await type(boxOf(root), '{"a":')
+    await choose('Reply')
+    await press(root, 'Undo')
+    await choose('Classify')
+    expect(boxOf(root).value).not.toBe('{"a":')
+
+    await choose('Reply')
+    expect(reason(root)).toBe('Nothing is edited.')
+  })
+
+  // Fails without: the check that a row still is as a new one starts, so another node's save waits for an empty case.
+  it('is not kept off by a row added and left empty in another node', async () => {
+    const root = await opened()
+
+    await choose('Classify')
+    await press(root, 'Add a case')
+    await choose('Reply')
+    expect(reason(root)).toBeUndefined()
+  })
+
+  // Fails without: the move made in the map the drawn rows hold, so they write their text back under the old id.
+  it('keeps a mended case mended when the node is renamed and renamed back', async () => {
+    const root = await opened()
+
+    await choose('Classify')
+    await faultyCase(root)
+    await rename(root, 'Classify', 'Sort')
+    expect(document.activeElement).toBe(idBox(root, 'Sort'))
+    expect(valueBox(root).value).toBe('abc')
+    await type(valueBox(root), '5')
+    expect(save(root).getAttribute('aria-disabled')).toBeNull()
+
+    await rename(root, 'Sort', 'Classify')
+    expect(valueBox(root).value).toBe('5')
+    expect(save(root).getAttribute('aria-disabled')).toBeNull()
+  })
+
+  // Fails without: the removal made in the map the drawn rows hold, so a node that comes back under its id shows the value.
+  it('keeps nothing of a faulty value once its node is removed', async () => {
+    const root = await opened()
+    const compare = (): HTMLSelectElement => root.querySelector<HTMLSelectElement>('[id$="-compare"]')!
+
+    await choose('Classify')
+    await press(root, 'Add a case')
+    await type(root.querySelector<HTMLInputElement>('[id$="-port"]')!, 'yes')
+    await select(compare(), 'in')
+    await press(root, 'Add a value')
+    await select(root.querySelector<HTMLSelectElement>('[id$="-kind"]')!, 'number')
+    await type(valueBox(root), 'abc')
+    await press(root, 'Delete this node')
+    expect(save(root).getAttribute('aria-disabled')).toBeNull()
+
+    await press(root, 'Undo')
+    await choose('Classify')
+    expect(compare().value).toBe('equals')
+  })
+})
+
+const valueBox = (root: HTMLElement): HTMLInputElement => root.querySelector<HTMLInputElement>('[id$="-value"]')!
+const idBox = (root: HTMLElement, id: string): HTMLInputElement => [...root.querySelectorAll('input')].find((one) => one.value === id)!
+
+/** A case added to the chosen node, its port "yes" and its value "abc" where a number is asked. */
+async function faultyCase(root: HTMLElement): Promise<void> {
+  await press(root, 'Add a case')
+  await type(root.querySelector<HTMLInputElement>('[id$="-port"]')!, 'yes')
+  await select(root.querySelector<HTMLSelectElement>('[id$="-kind"]')!, 'number')
+  await type(valueBox(root), 'abc')
+  await settleTimers()
+}
+
+async function rename(root: HTMLElement, from: string, to: string): Promise<void> {
+  await type(idBox(root, from), to)
+  await press(root, 'Rename')
+}
+
+/** Each line of kept edits: its sentences, then its buttons. */
+const lines = (root: HTMLElement): string[] => [...root.querySelectorAll('section[aria-label="Unsaved edits"]')].map((line) => [line.querySelector('p'), ...line.querySelectorAll('button')].map(words).join(' '))
+const draft = (id = 'f/1'): Entry<KeptVersion> | null => read('version', id) as Entry<KeptVersion> | null
+const keptState = (root: HTMLElement): string[] => [...root.querySelectorAll('[role="status"]')].map((one) => words(one)).filter((said) => said.includes('kept') || said.includes('Kept') || said.includes('keep'))
+const pageHidden = (): void => {
+  window.dispatchEvent(new Event('pagehide'))
+}
+
+/** Leaves the page for another version or for another page, as the router asks the page's guards: in turn, until one says no. */
+function moves(guards: (() => unknown)[]): boolean {
+  return guards.every((guard) => guard() !== false)
+}
+
+const asked = (): boolean => {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+
+  return event.defaultPrevented
+}
+
+const setting = async (root: HTMLElement, text: string): Promise<void> => {
+  await choose('Classify')
+  await type(boxOf(root), text)
+}
+
+/** The page opened, edited and closed: what it leaves is the draft another opening finds. */
+async function left(text = '{"a":2}'): Promise<void> {
+  const root = await opened()
+  await setting(root, text)
+  unmount()
+}
+
+const NEWER = { ...VERSION, id: 2, number: 2 }
+
+describe('Canvas: edits kept in the browser', () => {
+  // Fails without: the page opened over a draft offers nothing, or is edited before the person has answered.
+  it('offers them and is drawn for reading until they are answered', async () => {
+    await left()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const root = await opened()
+
+    expect(lines(root)).toEqual([expect.stringMatching(/^There are unsaved edits to this version from today, \d\d:\d\d, kept in this browser\. Continue Discard$/)])
+    expect(save(root)).toBeUndefined()
+    expect(drawn.attrs).toMatchObject({ movable: false, connectable: false })
+
+    await press(root, 'Discard')
+    expect(lines(root)).toEqual([])
+    expect(draft()).toBeNull()
+    expect(reason(root)).toBe('Nothing is edited.')
+    expect(drawn.attrs).toMatchObject({ movable: true, connectable: true })
+  })
+
+  // Fails without: a key that edits is refused with what is untrue of one who may edit the version.
+  it('say why a key does nothing until they are answered', async () => {
+    await left()
+    const root = await opened()
+
+    root.querySelector('section[aria-label="The graph"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+    await settleTimers()
+
+    expect(root.textContent).toContain('Continue or discard first.')
+  })
+
+  // Fails without: Continue leaves out an edit or the note, or the page does not say that it holds edits and keeps them.
+  it('stand on the page as they were left after Continue', async () => {
+    const first = await opened()
+    await setting(first, '{"a":2}')
+    await press(first, 'Add a note')
+    await type(first.querySelector<HTMLInputElement>('input[maxlength]')!, 'why')
+    unmount()
+
+    const root = await opened()
+    await press(root, 'Continue')
+    await choose('Classify')
+
+    expect(lines(root)).toEqual([])
+    expect(JSON.parse(boxOf(root).value)).toEqual({ a: 2 })
+    expect(root.querySelector<HTMLInputElement>('input[maxlength]')?.value).toBe('why')
+    expect(root.textContent).toContain('Edited, not saved.')
+    expect(save(root).getAttribute('aria-disabled')).toBeNull()
+
+    pageHidden()
+    await nextTick()
+    expect(keptState(root)).toEqual([expect.stringMatching(/^Kept in this browser at \d\d:\d\d\.$/)])
+  })
+
+  // Fails without: a text that cannot be sent is lost with the page, or Continue leaves it out of its box and lets the save go.
+  it('hold the text a box cannot send, back in its box after Continue', async () => {
+    await left('{"a":')
+    const root = await opened()
+
+    await press(root, 'Continue')
+    await choose('Reply')
+    expect(reason(root)).toBe('A field of "Classify" holds what cannot be sent: mend it to save.')
+
+    await choose('Classify')
+    expect(boxOf(root).value).toBe('{"a":')
+  })
+
+  // Fails without: Continue pressed while the node types are read puts nothing back, or puts it back into a page that cannot be edited.
+  it('wait for the node types after Continue', async () => {
+    await left()
+    let arrive!: (registry: unknown) => void
+    const answers = get.getMockImplementation()!
+    get.mockImplementation((path: string) => (path === 'registry' ? new Promise((resolve) => (arrive = resolve)) : answers(path)))
+    const root = await opened()
+
+    await press(root, 'Continue')
+    expect(lines(root)).toHaveLength(1)
+
+    arrive(REGISTRY)
+    await settleTimers()
+    expect(lines(root)).toEqual([])
+    expect(root.textContent).toContain('Edited, not saved.')
+  })
+
+  // Fails without: the text of a field the application no longer describes shown under the node's fields; opening the node lost it, or it held the save unseen.
+  it('hold a text whose field is gone, under the fields of its node, until it is removed', async () => {
+    await left('{"a":')
+    const answers = get.getMockImplementation()!
+    get.mockImplementation((path: string) => (path === 'registry' ? Promise.resolve({ ...REGISTRY, nodes: [{ ...REGISTRY.nodes[0], form: [{ key: 'cases', label: 'Cases', kind: 'cases' }] }] }) : answers(path)))
+
+    const root = await opened()
+    await choose('Classify')
+    await press(root, 'Continue')
+    expect(root.textContent).toContain('This node no longer has the field "extra". You had typed:')
+    expect(reason(root)).toBe('A field of "Classify" holds what cannot be sent: mend it to save.')
+    pageHidden()
+    expect(draft()!.held.unsent).toEqual([['Classify extra', '{"a":']])
+
+    await press(root, 'Add a case')
+    await press(root, 'Undo')
+    await choose('Classify')
+    expect(root.textContent).toContain('Kept text without a field')
+
+    button(root, 'Remove the text typed for "extra"').click()
+    await settleTimers()
+    expect(root.textContent).not.toContain('Kept text without a field')
+    expect(document.activeElement?.textContent).toBe('The text typed for "extra" is removed.')
+    expect(reason(root)).not.toContain('Classify')
+    pageHidden()
+    expect(draft()?.held.unsent ?? []).toEqual([])
+  })
+
+  // Fails without: an Undo or a Redo leaving a text that is listed because its box does not take it, in the form drawn and after another node is chosen.
+  it.each([['its own', 'Classify'], ['another', 'Reply']])('keep a text its field does not show, through Undo and Redo of the node with %s settings open', async (_, open) => {
+    await left('{"a":')
+    write({ ...draft()!, held: { ...draft()!.held, unsent: [['Classify cases', '{"kept":']] } })
+    const root = await opened()
+
+    await press(root, 'Continue')
+    await choose('Classify')
+    await type(boxOf(root), '{"a":3}')
+    await choose(open)
+
+    for (const way of ['Undo', 'Redo']) {
+      await press(root, way)
+      await choose('Classify')
+      expect(button(root, 'Remove the text typed for "Cases"').isConnected).toBe(true)
+      await choose(open)
+    }
+
+    pageHidden()
+    expect(draft()!.held.unsent).toEqual([['Classify cases', '{"kept":']])
+  })
+
+  const number = (key: string, label: string) => ({ key, label, kind: 'number' })
+
+  /** The names of the listed texts, by their "Remove" buttons. */
+  const removals = (root: HTMLElement): string[] => [...root.querySelectorAll('[data-kept-texts] button')].map((one) => /"(.+)"/.exec(one.getAttribute('aria-label') ?? one.textContent!)![1]!)
+
+  /** The flow with a guard node "Check" of the guard `one`: `own` is its field beside the guard's choice, `guards` the fields of each guard. */
+  function withGuards(own: object, guards: Record<'one' | 'two', object[]>, config: object = {}): void {
+    const form = [{ key: 'use', label: 'Guard', kind: 'choice', options: 'guards' }, own]
+    const details = Object.entries(guards).map(([name, fields]) => ({ name, requires: [], validates: false, fields }))
+    const answers = get.getMockImplementation()!
+    get.mockImplementation((path: string) => (path === 'registry' ? Promise.resolve({ ...REGISTRY, nodes: [...REGISTRY.nodes, { type: 'guard', label: 'Guard', trigger: false, form }], guards: Object.keys(guards), guard_details: details }) : answers(path)))
+    version = { ...VERSION, graph: { ...GRAPH, nodes: [...GRAPH.nodes, { ...portedNode('Check', 'guard', ['out']), config: { use: 'one', ...config } } as never] } }
+  }
+
+  // Fails without: the texts of the guard before ended as another is chosen, before the boxes of the new one read what is kept under their keys; or one of the node's own field ended with them.
+  it("go with a node's guard as another is chosen, those listed as those of its boxes, and stay gone after Undo", async () => {
+    withGuards({ key: 'size', label: 'Size', kind: 'duration' }, { one: [number('most', 'Most')], two: [number('most', 'Most'), number('within', 'Within')] }, { most: 3 })
+    const first = await opened()
+    await choose('Check')
+    await typeNoNumber(control(first, 'Most'))
+    unmount()
+    write({ ...draft()!, held: { ...draft()!.held, unsent: [...(draft()!.held.unsent as string[][]), ['Check within', '900'], ['Check size', '900']] } })
+    const root = await opened()
+    await press(root, 'Continue')
+    await choose('Check')
+    expect(control(root, 'Most').getAttribute('aria-invalid')).toBe('true')
+    expect(button(root, 'Remove the text typed for "within"').isConnected).toBe(true)
+
+    await select(control(root, 'Guard'), 'two')
+    await settleTimers()
+    expect([control(root, 'Most').value, control(root, 'Within').value]).toEqual(['3', ''])
+
+    for (const way of ['Undo', 'Redo']) {
+      await press(root, way)
+      await choose('Check')
+      expect(control(root, 'Most').value).toBe('3')
+    }
+
+    pageHidden()
+    expect(draft()!.held.unsent).toEqual([['Check size', '900']])
+    expect(JSON.stringify(draft()!.held)).not.toContain('within')
+  })
+
+  // Fails without: a guard's option told from the node's own field whose key it begins with, so its listed text enters a field of the guard chosen, or stays; or the own field's text kept.
+  it("go with a node's guard where the keys of its options begin with the key of a field of the node", async () => {
+    const group = (key: string, label: string, fields: object[]) => ({ key, label, kind: 'group', fields })
+    const least = number('least', 'Least')
+    withGuards(group('text', 'Text', [least]), { one: [group('text-limit', 'Limit', [least])], two: [group('text-limit', 'Limit', [least, number('most', 'Most')])] })
+    await left()
+    const own = ['Check text--field-gone', '900']
+    write({ ...draft()!, held: { ...draft()!.held, unsent: [own, ['Check text-limit--field-most', '900'], ['Check text-other', '900']] } })
+    const root = await opened()
+    await press(root, 'Continue')
+    await choose('Check')
+    expect(removals(root)).toEqual(['Text › gone', 'Limit › most', 'text-other'])
+
+    await select(control(root, 'Guard'), 'two')
+    await settleTimers()
+    expect(control(root, 'Most').value).toBe('')
+    expect(removals(root)).toEqual(['Text › gone'])
+
+    pageHidden()
+    expect(draft()!.held.unsent).toEqual([own])
+  })
+
+  // Fails without: Continue does nothing, and says nothing, where the node types could not be read.
+  it('stay offered, with the reason said, where the node types cannot be read', async () => {
+    await left()
+    const answers = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => {
+      if (path === 'registry') {
+        throw new ApiError(500, null)
+      }
+
+      return answers(path)
+    })
+    const root = await opened()
+
+    await press(root, 'Continue')
+    expect(lines(root)).toHaveLength(1)
+    expect(root.textContent).toContain('The node types could not be read, so nothing can be edited here.')
+  })
+
+  // Fails without: edits of another version are found only by opening it, or keep this one from being edited.
+  it('of another version are named, and hold nothing back', async () => {
+    await left()
+    write({ ...draft()!, id: 'f/2' })
+    remove('version', 'f/1')
+    versions = [NEWER, VERSION]
+    const root = await opened()
+
+    expect(lines(root)).toEqual([expect.stringMatching(/^Version 2 has unsaved edits from today, \d\d:\d\d\. Open version 2 Discard$/)])
+    expect(save(root)).toBeDefined()
+
+    await press(root, 'Open version 2')
+    expect(router.push).toHaveBeenCalledWith(canvasPlace('f', 2))
+  })
+
+  // Fails without: the person is not told that a version came after their edits, and what a save of them makes.
+  it('say that a newer version has been saved since', async () => {
+    await left()
+    versions = [NEWER, VERSION]
+
+    expect(lines(await opened())[0]).toContain('Version 2 has been saved since. Saving these edits makes version 3.')
+  })
+
+  // Fails without: one who may no longer edit the version is offered to go on with the edits.
+  it('are shown and discarded alone where the version may no longer be edited', async () => {
+    await left()
+    version = { ...VERSION, can: { ...VERSION.can, edit: false } }
+
+    expect(lines(await opened())[0]).toMatch(/You may no longer change it\. Show them Discard$/)
+  })
+
+  // Fails without: the edits of a flow, or of a version, that is gone are behind "not found" and cannot be read or given up.
+  it.each([
+    ['the flow', () => get.mockRejectedValue(new ApiError(404))],
+    ['the version', () => (versions = [NEWER])],
+    ['the version, its number now another\'s', () => (versions = [{ ...VERSION, id: 7 }])],
+  ])('say that %s is no longer there, are shown, and are discarded', async (_what, gone) => {
+    await left()
+    gone()
+    const root = await opened()
+
+    expect(lines(root)).toEqual([expect.stringMatching(/^Unsaved edits from today, \d\d:\d\d to a version no longer there\. Show them Discard$/)])
+    expect(root.textContent).not.toContain('There is no such thing here.')
+    await press(root, 'Show them')
+    expect(root.textContent).toContain('"extra"')
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await press(root, 'Discard')
+
+    expect(draft()).toBeNull()
+    expect(lines(root)).toEqual([])
+  })
+
+  // Fails without: the edits of a version the person may no longer read are behind the refusal and cannot be read or given up.
+  it.each([
+    ["the flow's versions are", () => get.mockRejectedValue(new ApiError(403))],
+    ['the version is', () => {
+      const answered = get.getMockImplementation()!
+      get.mockImplementation(async (path: string) => {
+        if (path === 'versions/1') {
+          throw new ApiError(403)
+        }
+
+        return answered(path)
+      })
+    }],
+  ])('say they may no longer be changed where %s refused, and draw no canvas', async (_what, refused) => {
+    await left()
+    refused()
+    const root = await opened()
+
+    expect(lines(root)).toEqual([expect.stringMatching(/You may no longer change it\. Show them Discard$/)])
+    expect(root.textContent).not.toContain('You may not view this.')
+    expect(root.querySelector('#graph-panel, [aria-label="Nodes"]')).toBeNull()
+    await press(root, 'Show them')
+    expect(root.textContent).toContain('"extra"')
+  })
+
+  // Fails without: a read that failed said to be a refusal or a thing gone, or the draft lost with it.
+  it.each([500, 0])('are not spoken of where the read fails (%i), and stay', async (status) => {
+    await left()
+    get.mockRejectedValue(status === 0 ? new TypeError('offline') : new ApiError(status))
+    const root = await opened()
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    await settleTimers()
+
+    expect(lines(root)).toEqual([])
+    expect(root.textContent).toContain('could not read this')
+    expect(draft()).not.toBeNull()
+  })
+
+  // Fails without: a draft of another shape takes the place of "not found", which then nothing says.
+  it('leave "not found" beside the line where they are of another shape', async () => {
+    await left()
+    write({ ...draft()!, shape: 0 })
+    versions = [NEWER]
+
+    const root = await opened()
+
+    expect(lines(root)[0]).toContain('cannot be continued here. Show them Discard')
+    expect(root.textContent).toContain('There is no such thing here.')
+  })
+
+  // Fails without: edits given up on the page are offered again at its next opening.
+  it('go with "Discard edits"', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const root = await opened()
+    await setting(root, '{"a":2}')
+    pageHidden()
+    expect(draft()).not.toBeNull()
+
+    await press(root, 'Discard edits')
+    expect(draft()).toBeNull()
+    expect(lines(root)).toEqual([])
+  })
+
+  // Fails without: "Discard edits", or the "Discard" of another version's line, takes the edits another tab wrote while it asked.
+  it.each([
+    ['1', 'Discard edits'],
+    ['2', 'Discard'],
+  ])('of version 1 stay where another tab wrote them again while version %s asked by "%s"', async (number, button) => {
+    versions = [NEWER, VERSION]
+    await left()
+    const { root } = mount({ render: () => h(Canvas, { slug: 'f', number }) }, { tag: 'main', before: (app) => app.component('RouterLink', AnchorStub) })
+    await settleTimers()
+
+    if (number === '1') {
+      await press(root, 'Continue')
+    }
+
+    const { written } = draft()!
+    writtenWhileAsked('version', 'f/1')
+    await press(root, button)
+
+    expect(draft()!.written > written).toBe(true)
+    expect(lines(root)).toHaveLength(1)
+  })
+
+  // Fails without: opening another version removes the edits of this one, asks about edits that are kept, or leaves them with an address the router does not give.
+  it('stay when another version is opened, which asks nothing', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    const root = await opened()
+    await setting(root, '{"a":2}')
+
+    expect(moves(router.update)).toBe(true)
+    await settleTimers()
+
+    expect(confirm).not.toHaveBeenCalled()
+    expect(draft()?.held.graph.nodes[0]!.config).toEqual({ extra: { a: 2 } })
+    expect(draft()?.to).toBe(`address of ${JSON.stringify(canvasPlace('f', 1))}`)
+    expect(save(root)).toBeUndefined()
+  })
+
+  // Fails without: the version read again offers nothing, or Discard leaves the text given up in its box.
+  it('are offered over the version read again', async () => {
+    version = { ...VERSION, state: 'passed', can: { ...VERSION.can, activate: true } }
+    versions = [version]
+    const root = await opened()
+    await setting(root, '{"a":')
+    await press(root, 'Activate')
+
+    expect(lines(root)).toHaveLength(1)
+    expect(draft()?.held.unsent).toHaveLength(1)
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await press(root, 'Discard')
+    await choose('Classify')
+    expect(JSON.parse(boxOf(root).value)).toEqual(VERSION.graph.nodes[0]!.config.extra)
+  })
+})
+
+describe('Canvas: a save and the edits kept', () => {
+  const edited = async (): Promise<HTMLElement> => {
+    const root = await opened()
+    await setting(root, '{"a":2}')
+    pageHidden()
+
+    return root
+  }
+
+  const answersSave = (answer: () => Promise<unknown>): void => {
+    const checked = post.getMockImplementation()!
+    post.mockImplementation((path: string, body: unknown) => (path === 'flows/f/versions' ? answer() : checked(path, body)))
+  }
+
+  // Fails without: edits that are now a version are offered again.
+  it('removes them where the page then holds none', async () => {
+    const root = await edited()
+    answersSave(async () => {
+      versions = [NEWER, VERSION]
+
+      return { created: true, version: NEWER }
+    })
+    await press(root, 'Save as version 2')
+
+    expect(router.push).toHaveBeenCalledWith(canvasPlace('f', 2))
+    expect(draft()).toBeNull()
+  })
+
+  // Fails without: the edits another tab wrote last go with a save of this one's, unseen by anybody.
+  it('leaves those another tab wrote last', async () => {
+    const root = await edited()
+    writtenElsewhere('version', 'f/1', { ...draft()!.held, note: 'From another tab.' })
+    answersSave(async () => {
+      versions = [NEWER, VERSION]
+
+      return { created: true, version: NEWER }
+    })
+    await press(root, 'Save as version 2')
+
+    expect(router.push).toHaveBeenCalledWith(canvasPlace('f', 2))
+    expect(draft()?.held.note).toBe('From another tab.')
+  })
+
+  // Fails without: a note typed while the save was on its way, which goes with the page, is left behind as unsaved edits.
+  it('removes them with a note typed since', async () => {
+    const root = await edited()
+    await press(root, 'Add a note')
+    const answer = await pressedSave(root)
+    await type(root.querySelector<HTMLInputElement>('input[maxlength]')!, 'Softer.')
+    versions = [{ ...VERSION, id: 3, number: 3 }, VERSION]
+    await answer()
+
+    expect(router.push).toHaveBeenCalledWith(canvasPlace('f', 3))
+    expect(draft()).toBeNull()
+  })
+
+  // Fails without: a save that made no version removes them, as one that made a version does.
+  it.each(['', 'Softer.'])('leaves them where no version was made, with the note "%s"', async (note) => {
+    const root = await edited()
+
+    if (note !== '') {
+      await press(root, 'Add a note')
+      await type(root.querySelector<HTMLInputElement>('input[maxlength]')!, note)
+    }
+
+    answersSave(async () => ({ created: false, version: { ...NEWER } }))
+    await press(root, 'Save as version 2')
+
+    expect(draft()).not.toBeNull()
+  })
+
+  /** Presses the save, and gives the function that answers it with version 3. */
+  const pressedSave = async (root: HTMLElement): Promise<(created?: boolean) => Promise<void>> => {
+    let arrive!: (answer: unknown) => void
+    answersSave(() => new Promise((resolve) => (arrive = resolve)))
+    save(root).click()
+    await settleTimers()
+
+    return async (created = true) => {
+      arrive({ created, version: { ...VERSION, id: 3, number: 3 } })
+      await settleTimers()
+    }
+  }
+
+  // Fails without: edits saved after the page was left go on being called unsaved, or go though no version was made.
+  it.each([
+    [true, false],
+    [false, true],
+  ])('with the page left while saving, and a version made: %s, keeps them: %s', async (created, stays) => {
+    const answer = await pressedSave(await edited())
+    unmount()
+    expect(draft()).not.toBeNull()
+
+    await answer(created)
+
+    expect(draft() !== null).toBe(stays)
+  })
+
+  // Fails without: an edit made after the press, on a page left before the answer, goes with what was sent.
+  it('leaves an edit made after the press, though the page was left while saving', async () => {
+    const root = await edited()
+    const answer = await pressedSave(root)
+    await type(boxOf(root), '{"a":3}')
+    unmount()
+
+    await answer()
+
+    expect(draft()?.held.graph.nodes[0]!.config).toEqual({ extra: { a: 3 } })
+  })
+
+  // Fails without: the save of the version left goes unheard, or takes the draft of the version open now.
+  it('removes them though the page went to another version while saving, whose own draft stays', async () => {
+    versions = [NEWER, VERSION]
+    await left()
+    write({ ...draft()!, id: 'f/2' })
+    const number = ref('1')
+    const { root } = mount({ render: () => h(Canvas, { slug: 'f', number: number.value }) }, { tag: 'main', before: (app) => app.component('RouterLink', AnchorStub) })
+    await settleTimers()
+    await press(root, 'Continue')
+    const answer = await pressedSave(root)
+
+    moves(router.update)
+    number.value = '2'
+    await settleTimers()
+    expect(draft()).not.toBeNull()
+    await answer()
+
+    expect(draft()).toBeNull()
+    expect(draft('f/2')).not.toBeNull()
+    expect(lines(root)[0]).toContain('There are unsaved edits to this version')
+  })
+
+  // Fails without: a save the server refuses takes the edits it did not store with it.
+  it.each([
+    [403, null, 'You may not save a version.'],
+    [409, null, 'Another version was saved at the same moment: save again.'],
+    [422, { problems: ['The graph has a loop.'], nodes: {} }, 'The graph has problems: they are listed under the graph.'],
+  ])('leaves them where the server answers %i', async (status, body, said) => {
+    const root = await edited()
+    answersSave(() => Promise.reject(new ApiError(status, null, body)))
+    await press(root, 'Save as version 2')
+
+    expect(root.textContent).toContain(said)
+    expect(draft()).not.toBeNull()
+  })
+
+  // Fails without: what was changed or typed while the save was on its way is lost, since the version does not hold it.
+  it.each(['{"a":3}', '{"a":'])('leaves them where %s was typed since', async (text) => {
+    const root = await edited()
+    let arrive!: (answer: unknown) => void
+    answersSave(() => new Promise((resolve) => (arrive = resolve)))
+    await press(root, 'Save as version 2')
+    await type(boxOf(root), text)
+    arrive({ created: true, version: { ...NEWER } })
+    await settleTimers()
+
+    expect(router.push).not.toHaveBeenCalled()
+    expect(draft()).not.toBeNull()
+  })
+})
+
+describe('Canvas: leaving', () => {
+  // Fails without: a page whose edits are kept still asks whether to leave them.
+  it('asks nothing where the edits are kept, and keeps them', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    const root = await opened()
+    await setting(root, '{"a":2}')
+
+    expect(moves(router.leave)).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(asked()).toBe(false)
+    expect(draft()).not.toBeNull()
+  })
+
+  // Fails without: edits the browser refuses to keep are lost with no question, or the page does not say so.
+  it('asks where the storage refuses them, and says so', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const root = await opened()
+    await setting(root, '{"a":2}')
+
+    expect(asked()).toBe(true)
+    await nextTick()
+    expect(moves(router.update)).toBe(false)
+    expect(confirm).toHaveBeenCalledWith('Leave without saving? Your edits to version 1 are not stored.')
+    expect(root.textContent).toContain('Edited, not saved.')
+    expect(keptState(root)).toEqual([expect.stringContaining('This browser could not keep these edits')])
+  })
+
+  // Fails without: a host that keeps no edits loses them with no question.
+  it('asks where the page keeps none', async () => {
+    configuredAt()
+    const root = await opened()
+    expect(asked()).toBe(false)
+
+    await setting(root, '{"a":2}')
+    expect(asked()).toBe(true)
+  })
+})

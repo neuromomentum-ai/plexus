@@ -5,7 +5,7 @@ import type { Graph } from '../../graph/edit'
 import type { Field, Registry, ToolArgument } from '../../types'
 import { stubLayout } from '../../values/fixture'
 import ArgumentsField from './ArgumentsField.vue'
-import { press, mountsApps } from '../../testing'
+import { mountsApps, press } from '../../testing'
 import { nodeOfType } from '../../graph/testing'
 
 const ARGUMENTS: Field = { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.' }

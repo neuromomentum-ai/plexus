@@ -1,5 +1,6 @@
 /** How the dashboard words what it reads: one place, so a number reads the same on every page. */
 
+import { sentence } from './plain'
 import { RUN_STATUS, unended } from './runs/names'
 
 export function money(usd: string | number | null): string {
@@ -67,6 +68,10 @@ const two = (n: number) => String(n).padStart(2, '0')
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+const dayWords = (date: number, month: number, year: number): string => `${date} ${MONTHS[month]} ${year}`
+
+const shortWords = (date: number, month: number, time: string, comma = true): string => `${date} ${MONTHS[month]}${comma ? ',' : ''} ${time}`
+
 /** An instant in UTC whatever the browser's zone, so two readers see the same words; with `seconds`, down to the second. */
 export function date(iso: string | null, seconds = false): string {
   if (iso === null) {
@@ -90,8 +95,29 @@ export function shortDate(iso: string | null, comma = true): string {
     return ''
   }
 
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}${comma ? ',' : ''} ${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`
+  return shortWords(at.getUTCDate(), at.getUTCMonth(), `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`, comma)
 }
+
+/** When a kept draft was written, by the browser's day and clock at `at`: `today, 14:32`, `yesterday, 16:05`, else `6 Dec, 09:12`. Empty for no instant. */
+export function when(written: string, at: Date): string {
+  const then = new Date(written)
+
+  if (Number.isNaN(then.getTime())) {
+    return ''
+  }
+
+  // The two calendar days are counted as days of UTC, which are all of one length.
+  const daysAgo = (Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(then.getFullYear(), then.getMonth(), then.getDate())) / 86_400_000
+
+  if (daysAgo === 0 || daysAgo === 1) {
+    return `${daysAgo === 0 ? 'today' : 'yesterday'}, ${clock(then)}`
+  }
+
+  return shortWords(then.getDate(), then.getMonth(), clock(then))
+}
+
+/** The day of an instant on the browser's own calendar, as `day` writes it. */
+export const localDay = (at: Date): string => dayWords(at.getDate(), at.getMonth(), at.getFullYear())
 
 /** How long until `iso` from `now` (milliseconds), in the largest whole unit, rounded down; null once it has passed, and for no instant. */
 export function timeLeft(iso: string | null, now: number): string | null {
@@ -122,7 +148,7 @@ export function day(iso: string | null): string {
 
   const at = new Date(iso)
 
-  return Number.isNaN(at.getTime()) ? '' : `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`
+  return Number.isNaN(at.getTime()) ? '' : dayWords(at.getUTCDate(), at.getUTCMonth(), at.getUTCFullYear())
 }
 
 /** Rounded down, so 0.899 is never shown as passing a 90% threshold. The small term absorbs 0.29 * 100 = 28.999…. */
@@ -221,7 +247,7 @@ export function budgetWords(budget: unknown): string {
     amount(month) === null ? null : `${amount(month)} a month`,
   ].filter((part) => part !== null)
 
-  if (typeof currency !== 'string' || currency === '' || parts.length === 0) {
+  if (sentence(currency) === null || parts.length === 0) {
     return 'A budget is set.'
   }
 

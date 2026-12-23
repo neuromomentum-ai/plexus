@@ -34,7 +34,7 @@ export const runLink = 'whitespace-nowrap font-medium text-ink underline'
 export const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'
 export const tallInputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-solid bg-surface px-3 text-ink'
 /** The tall box of a name, set in the monospace face. */
-export const tallNameInputClass = `${tallInputClass} font-mono text-[13px]`
+export const tallNameInputClass = `${tallInputClass} ${monoClass}`
 /** A text box of a form page, as wide as its column. */
 export const boxedAreaClass = 'box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-2.5 py-2 text-ink'
 
@@ -42,6 +42,8 @@ export const boxedAreaClass = 'box-border block w-full min-w-0 resize-y rounded-
 export const formButtonClass = 'h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink'
 /** A secondary button, 32 px high. */
 export const secondaryButtonClass = 'h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink'
+/** A secondary button, 28 px high, its words a size smaller. */
+export const secondaryButton28Class = 'h-7 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-[13px] font-medium leading-[18px] text-ink'
 /** A secondary button, 30 px high. */
 export const secondaryButton30Class = 'h-[30px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink'
 /** A secondary button, 34 px high. */
@@ -76,7 +78,6 @@ export const listCellClass = 'px-2 py-2.5'
 /** A cell of a table that reads as columns, top-aligned, wrapping long words, flush at both ends, and the same with more room. */
 export const cellClass = 'px-3 py-2 align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
 export const looseCellClass = 'px-3 py-[9px] align-top [overflow-wrap:anywhere] first:pl-0 last:pr-0'
-
 
 /** A control of a list's filter. */
 export const filterControlClass = 'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'

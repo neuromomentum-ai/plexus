@@ -3,7 +3,7 @@ import { h, nextTick, reactive } from 'vue'
 import type { StartSource } from '../../startFields'
 import type { TypedName } from '../../types'
 import ConditionsField from './ConditionsField.vue'
-import { choose, invalidSentences, press, type, mountsApps } from '../../testing'
+import { choose, invalidSentences, mountsApps, press, type } from '../../testing'
 import { COMPARE_SENTENCES, ORDER, type Step, WHEN, compareOf, fieldsetAt, fieldsets, valueAdded, valueRowOf } from './testing'
 
 const RECORD: StartSource = { kind: 'record', name: 'order', named: ORDER, on: ['created', 'updated'] }

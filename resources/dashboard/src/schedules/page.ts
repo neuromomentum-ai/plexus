@@ -10,7 +10,7 @@ export const LATE_MS = 180_000
 /** The page reads again this often while it is open and no form is. */
 export const REREAD_MS = 60_000
 
-const SCHEDULE_TRIGGER = 'trigger.schedule'
+export const SCHEDULE_TRIGGER = 'trigger.schedule'
 
 export type Sign =
   | { kind: 'unknown' }

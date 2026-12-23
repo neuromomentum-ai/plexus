@@ -3,7 +3,7 @@ import { h, nextTick, shallowReactive } from 'vue'
 import newsFile from '../../../../../tests/fixtures/forms/news-answer.json?raw'
 import { faults, listed, newField, type AnswerField } from './answer'
 import AnswerRow, { rowsOf, type Row } from './AnswerRow.vue'
-import { button, buttons, labelled, press, type, mountsApps } from '../../testing'
+import { button, buttons, labelled, mountsApps, press, type } from '../../testing'
 
 const news = JSON.parse(newsFile) as { schema: unknown }
 

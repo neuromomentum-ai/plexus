@@ -34,7 +34,6 @@ describe('the words of a time', () => {
     expect(TIME.cancel).toBe('Cancel')
     expect(TIME.notAllowed).toBe("You may not set this flow's times.")
     expect(TIME.stale).toBe(STALE)
-    expect(TIME.closeQuestion).toBe('Close without saving? Your edits to this time are not stored.')
     expect(TIME.leaveQuestion).toBe('Leave without saving? Your edits to this time are not stored.')
     expect(TIME.saved('weekly')).toBe('weekly is saved.')
     expect(TIME.unknownZone('Europe/Kiev')).toBe('Europe/Kiev (not known on this host)')

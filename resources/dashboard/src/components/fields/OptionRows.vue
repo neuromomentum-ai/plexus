@@ -15,6 +15,7 @@ import { has, keyMaker, patched } from '../../plain'
 import { prettyJson } from '../../json'
 import { focusAfter, typedValue } from '../../navigation'
 import ErrorLine from '../ErrorLine.vue'
+import { heldFrom, heldText, provideRowPlaces, rowsWith, useUnsent } from './unsent'
 import WarnLine from '../WarnLine.vue'
 import { wrapClass } from '../../style'
 
@@ -103,8 +104,13 @@ function choose(row: OptionRow, chosen: string): void {
   change(withRow(row, { kind, value: emptyOf(kind) }))
 }
 
+/** What an option added now starts with. */
+function blank(): Omit<OptionRow, 'key'> {
+  return { name: '', kind: 'Text', value: undefined, added: true }
+}
+
 function add(): void {
-  const row: OptionRow = { key: nextKey(), name: '', kind: 'Text', value: undefined, added: true }
+  const row: OptionRow = { key: nextKey(), ...blank() }
 
   held.value = [...held.value, row]
   focusAfter(`${rowId(row)}-name`)
@@ -122,6 +128,19 @@ const said = computed(() => new Map(held.value.flatMap((row) => {
   return fault === null ? [] : [[`${row.key}/name`, fault] as const]
 })))
 const holder = useFaults((invalid) => emit('invalid', invalid))
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), rowsWith<OptionRow>('name'))
+
+if (was !== null) {
+  held.value = fresh(was)
+}
+
+const typedIn = provideRowPlaces(() => `${props.id}--option-`, () => held.value.map((row) => row.key))
+const typedFault = ({ key, ...row }: OptionRow): boolean =>
+  (said.value.has(`${key}/name`) || badNumbers.value.has(key)) && typedIn(key, row, blank())
+
+unsent.hold(() => (holder.said.value && held.value.some(typedFault) ? heldText(held.value) : null))
 
 /** The faults are those said now and the numbers that cannot be one: one of a row that is gone leaves with it. */
 function report(): void {

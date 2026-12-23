@@ -29,6 +29,9 @@ export interface LimitForm {
   rest: Rest
 }
 
+/** Raised when `FencesForm` changes, so a draft of the shape before is shown and not opened. */
+export const FENCES_SHAPE = 1
+
 export interface FencesForm {
   limits: LimitForm[]
   budget: { on: boolean; day: string; month: string; currency: string; usd_rate: string; rest: Rest }

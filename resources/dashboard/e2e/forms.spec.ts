@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page, type Route } from '@pl
 import { tokenOfPage } from './api'
 import { added, alsoOf, choose, fieldOf, leadsTo, problemsOf, saveOf, typesUnread } from './canvas'
 import { VIEWER } from './demo'
-import { panelOf, type Row, scan, sideways, WIDTHS } from './page'
+import { atEveryWidth, panelOf, type Row, scan } from './page'
 import { PATH } from './editable'
 
 // A node's panel walked as a person walks it, on the seeded flows `editable`, `reviewed` and `paused`, and the models
@@ -23,16 +23,6 @@ async function labelHolding(page: Page, name: string) {
   expect(at, `a label holds ${name}`).toBeGreaterThanOrEqual(0)
 
   return labelsOf(page).nth(at)
-}
-
-/** The state shown, at each of the five widths: no sideways scroll of the page, and no finding of axe. Back at 1920 px after. */
-async function atEveryWidth(page: Page, state: string): Promise<void> {
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: 1080 })
-    await expect.poll(() => sideways(page), `${state} at ${width} px`).toBeLessThanOrEqual(0)
-    await scan(page)
-  }
-  await page.setViewportSize({ width: 1920, height: 1080 })
 }
 
 /** Opens a version of a flow, once the list of node types holds its types (until then one who may edit reads as one who may only arrange). */

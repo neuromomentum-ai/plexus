@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import type { Field } from '../../types'
 import FieldsField from './FieldsField.vue'
-import { button, buttons, choose, labelled, press, type, mountsApps } from '../../testing'
+import { button, buttons, choose, labelled, mountsApps, press, type } from '../../testing'
 
 const INPUT: Field = { key: 'input', label: 'Input', kind: 'fields', help: 'What a run of this flow is given, as named fields.' }
 

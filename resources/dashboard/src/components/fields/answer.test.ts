@@ -364,11 +364,39 @@ describe('schemaOf', () => {
     expect(schemaOf(answerOf(value))).toEqual(value)
   })
 
-  // Fails without: required left out when none is required, description left out when empty, and a group of no field written as an object
-  it('writes required: [], an empty description and properties: [] otherwise, the shapes it does not give back', () => {
-    const value = object({ a: { type: 'string', description: '' }, g: { type: 'object', properties: [], required: [] } }, { required: [] })
+  // Fails without: the marks of an empty required, an empty description and a repeated number, read and written back.
+  it('writes an empty required, an empty description and a repeated number back as stored', () => {
+    const value = object(
+      {
+        g: object({ x: { type: 'string', description: '' } }, { required: [] }),
+        l: { type: 'array', items: object({ y: text }, { required: [] }) },
+        n: { type: 'number', description: '', enum: [1, 1, 2] },
+      },
+      { required: [] },
+    )
 
-    expect(schemaOf(answerOf(value))).toEqual(object({ a: text, g: object({}) }))
+    expect(schemaOf(answerOf(value))).toStrictEqual(value)
+  })
+
+  // Fails without: a group stored with properties [] read, and written as an object.
+  it('writes a group of no field stored with properties [] as an object', () => {
+    expect(schemaOf(answerOf(object({ g: { type: 'object', properties: [] } })))).toStrictEqual(object({ g: object({}) }))
+  })
+
+  // Fails without: an edited part written as ever, whatever shape the stored one had.
+  it('writes an edited One of without its repeats', () => {
+    const answer = answerOf(object({ n: { type: 'integer', enum: [1, 1] } }))
+    const [n] = answer.fields
+
+    expect(schemaOf({ ...answer, fields: [{ ...n!, values: ['1', '1', '3'] }] })).toEqual(object({ n: { type: 'integer', enum: [1, 3] } }))
+  })
+
+  // Fails without: withType dropping the mark of an empty required with the fields it stood for.
+  it('gives a group made anew no empty required of the one before it', () => {
+    const [group] = answerOf(object({ g: object({ x: text }, { required: [] }) })).fields
+    const again = withType(withType(group!, 'string'), 'group')
+
+    expect(schemaOf({ fields: [{ ...again, fields: [field('x', { required: false })] }], also: {} })).toEqual(object({ g: object({ x: text }) }))
   })
 
   // Fails without: a number's values written as numbers, and a text's as One of keeps them, trimmed, without empties or repeats
@@ -557,7 +585,7 @@ describe('stored and withoutStored', () => {
     ])
   })
 
-  // Fails without: without taking out the one key its entry stands for
+  // Fails without: withoutStored() taking out the one key its entry stands for
   it('takes out the key an entry stands for, and nothing else', () => {
     const answer = answerOf(value)
     const [top, , , inGroup] = stored(answer)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ariaDescribedBy } from './fields/ids'
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, toRef, useId, watch, type Ref } from 'vue'
 import { fieldWas, otherSettings, withoutAt, withSetting, type Graph } from '../graph/edit'
 import { count, pathWords } from '../format'
 import { fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, type OptionContext } from '../registry'
@@ -16,6 +16,7 @@ import AddModelHere from './AddModelHere.vue'
 import { useAddedModels } from './fields/addedModels'
 import ArgumentsField from './fields/ArgumentsField.vue'
 import CasesField from './fields/CasesField.vue'
+import { changesOf, type Change } from './fields/changes'
 import ClassesField from './fields/ClassesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
@@ -43,6 +44,9 @@ import { fieldsFrom } from './fields/inputFields'
 import { casesFrom } from '../values/cases'
 import { conditionsFrom } from '../values/conditions'
 import { labelClass } from './fields/style'
+import { partOfNode, type Part } from './fields/keptText'
+import { modelTakesTemperature } from './fields/model'
+import { fieldAt, nodePath, pagePath, provideUnsent, type Unsent } from './fields/unsent'
 import { inEventOrder, noneRegistered, startSource, writesEventsInOrder } from './fields/registered'
 import {
   ALSO_STORED,
@@ -58,6 +62,7 @@ import {
   keepIfSame,
   namedTexts,
   OTHER_KEY,
+  othersLabel,
   refuseOthers,
   saysNoSettings,
   takesTemperature,
@@ -68,6 +73,7 @@ import {
   withOthers,
 } from './fields/values'
 import { has, isObject } from '../plain'
+import KeptTexts from './KeptTexts.vue'
 import WarnLine from './WarnLine.vue'
 import { wrapClass } from '../style'
 
@@ -97,6 +103,8 @@ const props = defineProps<{
   problems: string[]
   /** Whether the provider was set by following a model while this node's panel is open; the form keeps its own when not given. */
   following?: { followed: boolean }
+  /** Where the page holds the texts its nodes' boxes cannot send; none where nothing holds them. */
+  unsent?: Unsent
 }>()
 
 const emit = defineEmits<{
@@ -114,9 +122,26 @@ const emit = defineEmits<{
 
 const ids = useId()
 
+/** A box's key in the page's map: the node, the own key of the field or of the guard's option, then the box's path inside it. */
+function unsentKey(id: string): string {
+  const path = pagePath(ids)(id).replace(/^field-(\d+)/, (slotted: string, index: string) => props.form[Number(index)]?.key ?? slotted)
+
+  return nodePath(props.node.id, path.replace(/^guard-options--field-/, ''))
+}
+
+if (props.unsent !== undefined) {
+  provideUnsent(toRef(props, 'unsent') as Ref<Unsent>, unsentKey)
+}
+
+/** The node as the list of its kept texts asks for it. */
+const keptPart = (): Part => partOfNode(props.node, withAdded.value)
+/** A guard node's guard: a text of none of the node's own fields is one of its options'. */
+const guardChosen = (): unknown => (props.node.type === 'guard' ? props.node.config.use : null)
+const isOfGuard = (path: string): boolean => path !== 'others' && fieldAt(path, props.form) === undefined
+
 /** Whether the form set the provider by following a model; a provider chosen by hand ends it. */
 const following = props.following ?? { followed: false }
-const { heldModels, withAdded, hold, withProvider, modelTakesTemperature } = useAddedModels(() => props.registry, following)
+const { heldModels, withAdded, hold, withProvider } = useAddedModels(() => props.registry, following)
 
 const context = computed<OptionContext>(() => ({ registry: withAdded.value, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph, config: props.node.config }))
 const rows = computed(() => fieldRows(props.form))
@@ -239,9 +264,7 @@ const blockAfter = computed(() => rows.value.reduce((last, row, at) => (row.some
 
 /** The model chosen, with the provider that follows it (`providerFor`), in one change. */
 function setModel(field: Field, value: unknown): void {
-  const next = withField(config.value, field, value, emptiedTo(field))
-
-  send(withProvider(config.value, next, value))
+  send((now) => withProvider(now, withField(now, field, value, emptiedTo(field)), value))
 }
 
 /** A model added beside the choice is chosen, held with the provider it was added under until the registry holds it. */
@@ -278,7 +301,7 @@ const alsoGroups = computed(() =>
 const blockSaysTemperature = computed(() => {
   const model = config.value.model
 
-  return readsTemperature.value && typeof model === 'string' && modelTakesTemperature(model)
+  return readsTemperature.value && typeof model === 'string' && modelTakesTemperature(model, withAdded.value)
 })
 
 /**
@@ -305,7 +328,7 @@ const alsoBox = ref<HTMLElement | null>(null)
 function removeStored(path: string[]): void {
   const last = also.value !== null && also.value.temperature.length + also.value.node.length + also.value.options.length === 1
 
-  send(withoutAt(config.value, path))
+  send((now) => withoutAt(now, path))
   if (last) {
     void nextTick(() => [...(alsoBox.value?.querySelectorAll<HTMLElement>(':scope > p') ?? [])].at(-1)?.focus())
   }
@@ -318,7 +341,7 @@ const others = computed(() => {
 
   return heldOthers
 })
-const othersField = computed<Field>(() => ({ key: OTHER_KEY, label: props.form.length > 0 ? 'Other settings' : 'Settings', kind: 'json' }))
+const othersField = computed<Field>(() => ({ key: OTHER_KEY, label: othersLabel(props.form), kind: 'json' }))
 const othersSlot = computed(() => {
   const id = `${ids}-others`
   const was = props.was === null ? null : (props.stored.nodes.find((node) => node.id === props.was)?.config ?? {})
@@ -333,9 +356,11 @@ const othersSlot = computed(() => {
 let own = false
 const epoch = ref(0)
 
-function send(config: Record<string, unknown>, ports?: { from: string; to: string }[]): void {
+const made = changesOf(() => props.node.config)
+
+function send(change: Change<Record<string, unknown>>, ports?: { from: string; to: string }[]): void {
   own = true
-  emit('change', config, ports)
+  emit('change', made(change), ports)
   void nextTick(() => {
     own = false
   })
@@ -374,11 +399,13 @@ function set(field: Field, value: unknown): void {
     following.followed = false
   }
 
-  const next = withField(config.value, field, writesEventsInOrder(props.node, field) ? inEventOrder(value) : value, emptiedTo(field))
+  send((now) => {
+    const next = withField(now, field, writesEventsInOrder(props.node, field) ? inEventOrder(value) : value, emptiedTo(field))
 
-  // A skill left unticked is dropped from what is given at once, in the same edit.
-  // What is given at once is written in the order of the skills, so two agents set alike are one version.
-  send(field.key === 'skills' ? withGivenKept(next) : isGiven(field) ? withGivenInOrder(next) : next)
+    // A skill left unticked is dropped from what is given at once, in the same edit.
+    // What is given at once is written in the order of the skills, so two agents set alike are one version.
+    return field.key === 'skills' ? withGivenKept(next) : isGiven(field) ? withGivenInOrder(next) : next
+  })
 }
 
 /** The class whose labels are the node's ports, as the server reads it: the stored `route`, else the only class. */
@@ -411,22 +438,25 @@ let heldNamed: { from: string; to: string | null }[] = []
 /** The classes changed: a label of the routing class renamed takes its edge, and a class renamed or removed its route. */
 function setClasses(field: Field, value: unknown): void {
   const ports = heldPorts
-  const route = config.value.route
-  const named = heldNamed.find((one) => typeof route === 'string' && one.from === route)
-  const next = withField(config.value, field, value, emptiedTo(field))
+  const moves = heldNamed
 
   heldPorts = undefined
   heldNamed = []
-  send(named === undefined ? next : withSetting(next, 'route', named.to ?? undefined), ports)
+  send((now) => {
+    const named = moves.find((one) => typeof now.route === 'string' && one.from === now.route)
+    const next = withField(now, field, value, emptiedTo(field))
+
+    return named === undefined ? next : withSetting(next, 'route', named.to ?? undefined)
+  }, ports)
 }
 
 function setOthers(value: unknown): void {
-  send(withOthers(config.value, props.form, value, held.value))
+  send((now) => withOthers(now, props.form, value, held.value))
 }
 
 const refuse = (value: unknown): string | null => refuseOthers(value, props.form, held.value)
 
-// A JSON field that is left (another node was chosen) takes its text with it: its refusal is no more.
+// The keys said invalid, taken back as the form goes: the page holds the boxes' texts apart from these.
 const unparsed = new Set<string>()
 
 function flag(key: string, invalid: boolean): void {
@@ -786,5 +816,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
       />
       <WarnLine v-if="othersSlot.line !== null" warn :id="othersSlot.changed!">{{ othersSlot.line }}</WarnLine>
     </div>
+
+    <KeptTexts v-if="unsent !== undefined" :id="`${ids}-kept`" :stem="`${ids}-`" :part="keptPart" :owner="guardChosen" :owns="isOfGuard" />
   </div>
 </template>

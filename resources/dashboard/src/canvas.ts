@@ -15,7 +15,8 @@ import { WAIT } from './runs/waits'
 import { heldSkillsLines } from './skills/words'
 import type { DocumentsAgainst, Field, GraphEdge, GraphNode, HeldSkill, Registry } from './types'
 import { documentsLines } from './versions/documents'
-import { compare, isObject, isStrings } from './plain'
+import { compare, isObject, isStrings, sentence } from './plain'
+import { ofNode } from './components/fields/unsent'
 
 /** Below this width the page opens as the list, which reads better than a drawing on a phone. */
 export const NARROW = '(max-width: 767.98px)'
@@ -89,8 +90,12 @@ export function nextNumber(versions: readonly { number: number }[]): number {
 export interface SaveBar {
   edited: boolean
   saving: boolean
-  /** A field holds what cannot be sent. */
+  /** A field of the chosen node holds what cannot be sent. */
   unsendable: boolean
+  /** The texts kept that cannot be sent, of the chosen node and of the others. */
+  unsent: ReadonlyMap<string, string>
+  /** The graph's nodes, in its order. */
+  nodes: readonly { id: string }[]
   /** The last check, or the last refusal of a save, found problems in the graph as it is. */
   problems: boolean
   /** The form could not be read ({@see formUnread}): nothing can be edited. */
@@ -106,6 +111,13 @@ export function saveReason(bar: SaveBar): string | null {
   // Text that does not parse is not an edit, so the field comes before "Nothing is edited."
   if (bar.unsendable) {
     return 'A field holds what cannot be sent: mend it to save.'
+  }
+
+  const held = [...bar.unsent.keys()]
+  const elsewhere = bar.nodes.find((node) => held.some((key) => ofNode(key, node.id)))
+
+  if (elsewhere !== undefined) {
+    return `A field of "${elsewhere.id}" holds what cannot be sent: mend it to save.`
   }
 
   if (bar.problems) {
@@ -411,7 +423,7 @@ function modelRow(config: Record<string, unknown>, fields: readonly Field[], mod
  * thinking that holds it back on a model the registry lists, the thinking's; null for any other.
  */
 function temperatureNote(config: Record<string, unknown>, fields: readonly Field[], models: ModelsRead, type: string): string | null {
-  if (takesTemperature(type, fields) && (typeof config.model !== 'string' || config.model === '')) {
+  if (takesTemperature(type, fields) && sentence(config.model) === null) {
     return MODEL_WORDS.noModel
   }
 

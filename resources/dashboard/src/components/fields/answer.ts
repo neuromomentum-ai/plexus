@@ -6,6 +6,7 @@
 import { FIELD_FAULTS, TYPE_WORDS, typeWords, type InputType } from './inputFields'
 import { pathWords } from '../../format'
 import { numberFrom } from './values'
+import { sameConfig } from '../../graph/edit'
 import { compare, has, isObject, isStrings, removedAt, swapped, without } from '../../plain'
 
 export type SimpleType = 'string' | 'number' | 'integer' | 'boolean'
@@ -26,11 +27,24 @@ export interface AnswerField {
   also: Record<string, unknown>
   /** The same of a list's `items`. */
   each: Record<string, unknown>
+  kept?: AsStored
+}
+
+/** What was stored in a shape the rows do not tell apart, written back while what it stands for is the same. */
+export interface AsStored {
+  /** An empty "What it is". */
+  what?: true
+  /** An empty `required` of a group or of a list's items. */
+  required?: true
+  /** A number's One of that repeats a value, as rows. */
+  values?: string[]
 }
 
 export interface Answer {
   fields: AnswerField[]
   also: Record<string, unknown>
+  /** An empty `required` of the top was stored. */
+  noneRequired?: true
 }
 
 /** A key the rows do not draw, by its path as the list says it and by where it stands: the places of its fields, down. */
@@ -89,6 +103,7 @@ export const ANSWER = {
   cancel: 'Cancel',
   readIn: 'Read it into the list',
   notJson: 'This is not valid JSON.',
+  noFields: 'This schema names no fields.',
   cannotHold: (reason: string): string => `The list cannot hold this: ${reason}. Nothing was changed.`,
 }
 
@@ -172,6 +187,8 @@ function groupOf(schema: Record<string, unknown>, path: string[], level: number)
 
 const refusedKey = (schema: Record<string, unknown>): string | undefined => REFUSED.find((key) => has(schema, key))
 
+const emptyRequired = (schema: Record<string, unknown>): boolean => Array.isArray(schema.required) && schema.required.length === 0
+
 /** One property as a field, or the first reason it cannot be one. */
 function fieldOf(name: string, schema: unknown, required: boolean, path: string[], level: number): Read<AnswerField> {
   if (!isObject(schema)) {
@@ -191,13 +208,16 @@ function fieldOf(name: string, schema: unknown, required: boolean, path: string[
   const type = schema.type
   const described = typeof schema.description === 'string'
   const what = described ? (schema.description as string) : ''
-  const field = (made: Pick<AnswerField, 'type' | 'values' | 'fields' | 'each'>, taken: string[]): AnswerField => ({
-    name,
-    required,
-    what,
-    ...made,
-    also: without(schema, ['type', ...(described ? ['description'] : []), ...taken]),
-  })
+  const field = (made: Pick<AnswerField, 'type' | 'values' | 'fields' | 'each'>, taken: string[]): AnswerField => {
+    const group = made.type === 'group' ? schema : made.type === 'group[]' ? (schema.items as Record<string, unknown>) : null
+    const kept: AsStored = {
+      ...(schema.description === '' ? { what: true as const } : {}),
+      ...(group !== null && emptyRequired(group) ? { required: true as const } : {}),
+      ...(new Set(made.values).size < made.values.length ? { values: made.values } : {}),
+    }
+
+    return { name, required, what, ...made, also: without(schema, ['type', ...(described ? ['description'] : []), ...taken]), ...(Object.keys(kept).length > 0 ? { kept } : {}) }
+  }
 
   if (Array.isArray(type)) {
     return { reason: `the property ${pathWords(path)} is of more than one type` }
@@ -289,7 +309,7 @@ export function listed(value: unknown): Answer | { reason: string } {
 
   const fields = fieldsOf(properties, required, [], 1)
 
-  return failed(fields) ? fields : { fields, also: without(value, ['type', 'properties', 'required']) }
+  return failed(fields) ? fields : { fields, also: without(value, ['type', 'properties', 'required']), ...(emptyRequired(value) ? { noneRequired: true as const } : {}) }
 }
 
 /** What a row of One of holds that the field's type does not take, as said under the row; null where it fits. */
@@ -311,32 +331,34 @@ function enumOf(field: AnswerField): unknown[] {
   }
 
   if (field.type === 'number' || field.type === 'integer') {
-    return [...new Set(field.values.filter((value) => valueFault(field.type, value) === null).map((value) => Number(value.trim())))]
+    const numbers = field.values.filter((value) => valueFault(field.type, value) === null).map((value) => Number(value.trim()))
+
+    return sameConfig(field.values, field.kept?.values) ? numbers : [...new Set(numbers)]
   }
 
   return []
 }
 
-/** A level's `properties` and `required`, the required in the rows' order and left out when none is. */
-function propertiesOf(fields: readonly AnswerField[]): [string, unknown][] {
+/** A level's `properties` and `required`, the required in the rows' order and left out when none is, unless it was stored empty. */
+function propertiesOf(fields: readonly AnswerField[], noneRequired?: boolean): [string, unknown][] {
   const required = fields.filter((field) => field.required).map((field) => field.name)
 
-  return [['properties', Object.fromEntries(fields.map((field) => [field.name, propertyOf(field)]))], ...(required.length > 0 ? ([['required', required]] as [string, unknown][]) : [])]
+  return [['properties', Object.fromEntries(fields.map((field) => [field.name, propertyOf(field)]))], ...(required.length > 0 || noneRequired === true ? ([['required', required]] as [string, unknown][]) : [])]
 }
 
 function propertyOf(field: AnswerField): Record<string, unknown> {
   const list = field.type.endsWith('[]')
   const type = list ? field.type.slice(0, -2) : field.type
   const values = enumOf(field)
-  const items = list ? Object.fromEntries([...Object.entries(field.each), ['type', type === 'group' ? 'object' : type], ...(type === 'group' ? propertiesOf(field.fields) : [])]) : null
+  const items = list ? Object.fromEntries([...Object.entries(field.each), ['type', type === 'group' ? 'object' : type], ...(type === 'group' ? propertiesOf(field.fields, field.kept?.required) : [])]) : null
 
   return Object.fromEntries([
     ...Object.entries(field.also),
     ['type', list ? 'array' : type === 'group' ? 'object' : type],
-    ...(field.what === '' ? [] : [['description', field.what]]),
+    ...(field.what === '' && field.kept?.what !== true ? [] : [['description', field.what]]),
     ...(values.length > 0 ? [['enum', values]] : []),
     ...(items === null ? [] : [['items', items]]),
-    ...(type === 'group' && !list ? propertiesOf(field.fields) : []),
+    ...(type === 'group' && !list ? propertiesOf(field.fields, field.kept?.required) : []),
   ])
 }
 
@@ -349,7 +371,7 @@ export function schemaOf(answer: Answer): Record<string, unknown> | undefined {
     return undefined
   }
 
-  return Object.fromEntries([...Object.entries(answer.also), ['type', 'object'], ...propertiesOf(answer.fields)])
+  return Object.fromEntries([...Object.entries(answer.also), ['type', 'object'], ...propertiesOf(answer.fields, answer.noneRequired)])
 }
 
 /**
@@ -444,10 +466,15 @@ export function withType<T extends AnswerField>(field: T, type: FieldType): T {
   }
 
   const values = TAKES_VALUES.includes(type) && TAKES_VALUES.includes(field.type) && field.values.every((value) => valueFault(type, value) === null) ? field.values : []
-  const fields = GROUPS.includes(type) && GROUPS.includes(field.type) ? field.fields : []
+  const bothGroups = GROUPS.includes(type) && GROUPS.includes(field.type)
+  const fields = bothGroups ? field.fields : []
+  const kept = field.kept === undefined ? {} : { kept: { ...field.kept, required: bothGroups ? field.kept.required : undefined } }
 
-  return { ...field, type, values, fields, also: {}, each: {} }
+  return { ...field, type, values, fields, also: {}, each: {}, ...kept }
 }
+
+/** Fields as an edit writes them, with no mark of how they were stored. */
+export const unmarked = (fields: readonly AnswerField[]): AnswerField[] => fields.map(({ kept: _, ...field }) => ({ ...field, fields: unmarked(field.fields) }))
 
 /** The keys the rows do not draw, the top's first, then each field's, its items' and its fields', in the rows' order. */
 export function stored(answer: Answer): StoredKey[] {

@@ -4,7 +4,7 @@ import type { Graph } from '../graph/edit'
 import type { Given, GraphNode } from '../types'
 import { sourcesFor, type Source } from '../values/offered'
 import ValueList from './ValueList.vue'
-import { button, type, mountsApps } from '../testing'
+import { button, mountsApps, type } from '../testing'
 import { AGENT } from '../values/testing'
 import { givingNode, link } from '../graph/testing'
 

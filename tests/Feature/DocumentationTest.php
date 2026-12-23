@@ -883,8 +883,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_config_table_says_what_the_queued_key_holds_and_the_count_of_keys_is_right()
     {
-        $this->assertCount(24, config('plexus'));
-        $this->assertStringContainsString('`config/plexus.php` holds twenty-four keys:', $this->page('docs/reference/configuration.md'));
+        $this->assertCount(25, config('plexus'));
+        $this->assertStringContainsString('`config/plexus.php` holds twenty-five keys:', $this->page('docs/reference/configuration.md'));
 
         preg_match('/^\| `queued` \| `([^|]*)` \| `([^|]*)` \| (.+) \|$/m', $this->page('docs/reference/configuration.md'), $row);
         $this->assertNotEmpty($row, 'The config table has no row for queued.');
@@ -1507,6 +1507,7 @@ class DocumentationTest extends TestCase
             'Add what it is',
             'Add values',
             'Paste a schema',
+            'This schema names no fields.',
             'Also stored in this answer',
             'The model is asked for the required fields in this order; the others follow by name.',
             'No structured answer: the model answers in text.',
@@ -8081,6 +8082,90 @@ class DocumentationTest extends TestCase
             }
         }
         $this->assertStringNotContainsString('which the dashboard edits as JSON', $this->page('CHANGELOG.md'));
+    }
+
+    // Fails without: the guide's part "Edits you have not saved" and the other guides' links to it.
+    public function test_the_dashboards_guide_says_what_is_kept_where_for_whom_and_for_how_long(): void
+    {
+        $part = $this->between('### Edits you have not saved', "\n### ", 'docs/guides/dashboard.md');
+        $src = __DIR__.'/../../resources/dashboard/src/drafts/';
+        $this->assertSame(1, preg_match('/^export const DAYS = (\d+)$/m', file_get_contents($src.'store.ts'), $days));
+
+        foreach (['`localStorage`', 'in clear', 'signed-in user', "{$days[1]} days", '`plexus.unsaved_edits`', '`APP_KEY`'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+
+        $source = file_get_contents($src.'offer.ts');
+        foreach ([
+            'Continue' => '"Continue"',
+            'Discard' => '"Discard"',
+            'Show them' => '"Show them"',
+            'Discard the unsaved edits from ${written}? They cannot be brought back.' => '`Discard the unsaved edits from today, 14:32? They cannot be brought back.`',
+            'Saving these edits makes version ${offer.since.next}.' => 'Saving these edits makes version 6.',
+            'Continuing shows it as you left it, and saving that puts it in the place of what was saved since.' => 'Continuing shows it as you left it, and saving that puts it in the place of what was saved since.',
+            'They were made before the dashboard was updated and cannot be continued here.' => 'They were made before the dashboard was updated and cannot be continued here.',
+            'You may no longer change it.' => 'You may no longer change it.',
+            'The edits, as they were kept' => '"The edits, as they were kept"',
+            'Shown to be read and copied. Nothing here is typed.' => '"Shown to be read and copied. Nothing here is typed."',
+            'Kept in this browser at ${time}.' => '"Kept in this browser at 14:32."',
+            'This browser could not keep these edits: its storage is full or turned off. They are held only while this page is open.' => '"This browser could not keep these edits: its storage is full or turned off. They are held only while this page is open."',
+            'Another tab changed the kept edits of ${THIS_THING[place]} at ${time}. What is kept is that tab\'s.' => '"Another tab changed the kept edits of this skill at 14:40. What is kept is that tab\'s."',
+            'The kept edits of ${THIS_THING[place]} were removed in another tab. This page still holds them.' => '"The kept edits of this skill were removed in another tab. This page still holds them."',
+            'Leaving with changes unsaved asks first.' => '"Leaving with changes unsaved asks first."',
+            'No unsaved edits are kept in this browser.' => '"No unsaved edits are kept in this browser."',
+            'There are unsaved edits to ${THIS_THING[entry.place]} from ${written}, kept in this browser.' => '"There are unsaved edits to this skill from today, 14:32, kept in this browser."',
+            'There is an unsaved new ${THING[entry.place]} from ${written}, kept in this browser.' => '"There is an unsaved new skill from today, 14:32, kept in this browser."',
+            'Version ${offer.number} has unsaved edits from ${when(entry.written, at)}.' => '"Version 4 has unsaved edits from today, 14:32."',
+            'no longer there.' => '"Unsaved edits from today, 14:32 to a skill no longer there."',
+        ] as $written => $quoted) {
+            $this->assertStringContainsString($written, $source, "The dashboard no longer says: {$written}");
+            $this->assertStringContainsString($quoted, $part);
+        }
+
+        // When a save removes a draft, and when it does not.
+        $this->assertStringContainsString('A draft goes sooner when a save has stored exactly what it holds, even if you have left the page by then', $part);
+        $this->assertStringContainsString('What the page does by itself removes none: another version chosen in the picker, a thing read again, or a save that makes no version.', $part);
+
+        // How soon a change is written, and the sentences of the other files that the guides quote.
+        $this->assertStringContainsString('const WRITE_AFTER_MS = 2000', file_get_contents($src.'kept.ts'));
+        $this->assertStringContainsString('two seconds after a change', $part);
+        foreach ([
+            'components/fields/NumberField.vue' => ['This is not a number.', $part],
+            'schedules/write.ts' => ['Choose another flow.', $part],
+            'graph/editWords.ts' => ['Continue or discard first.', $this->page('docs/guides/building-a-flow.md')],
+            'components/fields/keptText.ts' => ['Kept text without a field', $part],
+        ] as $file => [$sentence, $page]) {
+            $this->assertStringContainsString($sentence, file_get_contents($src.'../'.$file));
+            $this->assertStringContainsString("\"{$sentence}\"", $page);
+        }
+        $keptText = file_get_contents($src.'../components/fields/keptText.ts');
+        $this->assertStringContainsString('`${whose} no longer has the field "${name}".`', $keptText);
+        $this->assertStringContainsString('You had typed:', $keptText);
+        foreach (['This node' => 'temperature', 'This check' => 'most', 'The judge' => 'top_k'] as $whose => $field) {
+            $this->assertStringContainsString("whose: '{$whose}',", $keptText);
+            $this->assertStringContainsString("`{$whose} no longer has the field \"{$field}\". You had typed:`", $part);
+        }
+        $this->assertStringContainsString('Ctrl+V and Ctrl+Z say "Continue or discard', $this->page('docs/guides/building-a-flow.md'));
+
+        foreach (['building-a-flow', 'evaluating', 'fences', 'knowledge', 'schedules', 'settings'] as $guide) {
+            $this->assertStringContainsString('(dashboard.md#edits-you-have-not-saved)', $this->page("docs/guides/{$guide}.md"), $guide);
+        }
+        foreach (['building-a-flow', 'dashboard', 'settings'] as $guide) {
+            $page = $this->page("docs/guides/{$guide}.md");
+            foreach (['keeps nothing typed', 'Nothing is kept in the browser across a reload', 'nothing is kept across one', 'Close without saving'] as $gone) {
+                $this->assertStringNotContainsString($gone, $page, $guide);
+            }
+        }
+    }
+
+    // Fails without: the changelog's upgrade note on the browser's storage and the key that turns it off.
+    public function test_the_changelog_says_unsaved_text_is_written_to_the_browsers_storage(): void
+    {
+        $unreleased = $this->between('## [Unreleased]', '## [0.5.3]', 'CHANGELOG.md');
+
+        foreach (["browser's storage, in clear", '30 days from its last write', "`config('plexus.unsaved_edits')` to false"] as $said) {
+            $this->assertStringContainsString($said, $unreleased);
+        }
     }
 
     /** The words the dashboard says of a failure, as resources/dashboard/src/runs/failures.ts has them. */

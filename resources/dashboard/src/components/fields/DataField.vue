@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { Field, TypedName } from '../../types'
 import FieldGroup from './FieldGroup.vue'
@@ -10,9 +10,10 @@ import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
 import { keyMaker, patched } from '../../plain'
 import { focusAfter, removeRow } from '../../navigation'
-import { invalidOnce } from './faults'
+import { invalidSaid } from './faults'
 import { useStored } from './stored'
 import ErrorLine from '../ErrorLine.vue'
+import { heldFrom, heldText, rowsWith, useUnsent } from './unsent'
 
 /**
  * An output's named values, a row a value with its name and its text. Nothing is sent until a row is changed; a row
@@ -56,7 +57,17 @@ const twice = (index: number): boolean => rows.value[index]!.name !== '' && rows
 /** The server's sentences of the row's name, as `data.{name} …`. */
 const lines = (row: Row): string[] => (row.name === '' ? [] : props.problems.filter((problem) => problem.startsWith(`${props.field.key}.${row.name} `)))
 
-const say = invalidOnce((invalid) => emit('invalid', invalid))
+const { say, said } = invalidSaid((invalid) => emit('invalid', invalid))
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), rowsWith<Omit<Row, 'key'>>('name', 'text'))
+
+if (was !== null && !stored.value) {
+  rows.value = was.map(({ name, text }) => ({ key: nextKey(), name, text }))
+}
+
+unsent.hold(() => (said.value ? heldText(rows.value.map(({ name, text }) => ({ name, text }))) : null))
+onMounted(() => say(was !== null && rows.value.some((_, index) => twice(index))))
 
 function edit(next: Row[]): void {
   rows.value = next
@@ -96,7 +107,6 @@ const valueField = (row: Row): Field => ({
   <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
-
     <fieldset v-for="(row, index) in rows" :key="row.key" class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
       <legend class="max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">
         <template v-if="row.name !== ''">{{ row.name }}</template><span v-else class="font-sans">New value</span>

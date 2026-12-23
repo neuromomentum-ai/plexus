@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
+import { changesOf } from './changes'
 import { useFaults } from './faults'
 import FieldOf from './FieldOf.vue'
 import FieldGroup from './FieldGroup.vue'
@@ -29,8 +30,10 @@ let start = group.value
 const inner = computed(() => props.field.fields ?? [])
 const drawable = (one: Field): boolean => INNER_KINDS.includes(one.kind)
 
+const made = changesOf(() => group.value)
+
 function set(one: Field, value: unknown): void {
-  emit('update', withField(group.value, one, value, { set: has(start, one.key), value: start[one.key] }))
+  emit('update', made((now) => withField(now, one, value, { set: has(start, one.key), value: start[one.key] })))
 }
 
 const { mark } = useFaults((invalid) => emit('invalid', invalid))

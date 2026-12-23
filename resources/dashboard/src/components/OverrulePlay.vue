@@ -11,7 +11,7 @@ import { areaClass, labelClass, noteClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
-import { useDialogFoot } from './cancelButton'
+import { useDialogFoot } from './dialogFoot'
 import { newest } from '../plain'
 import { accentButtonClass, subheadClass, wrapClass } from '../style'
 

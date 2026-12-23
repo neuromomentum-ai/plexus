@@ -71,12 +71,40 @@ export async function noScrollOfThePage(page: Page): Promise<void> {
 
 export const dialogOf = (page: Page) => page.getByRole('dialog')
 
+/**
+ * The state shown at each of the five widths: no sideways scroll of the page or of a dialog, and no finding of axe. The
+ * window is `height` high meanwhile and `back` after; `also` looks at more, once a width is scanned.
+ */
+export async function atEveryWidth(
+  page: Page,
+  state: string,
+  { back = { width: 1920, height: 1080 }, height = back.height, also = async () => {} }: { back?: { width: number; height: number }; height?: number; also?: (width: number) => Promise<void> } = {},
+): Promise<void> {
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => sideways(page), `${state} at ${width} px`).toBeLessThanOrEqual(0)
+    const dialog = dialogOf(page)
+
+    if (await dialog.count()) {
+      await expect.poll(() => dialog.evaluate((shown) => shown.scrollWidth - shown.clientWidth), `${state}, the dialog at ${width} px`).toBeLessThanOrEqual(0)
+    }
+
+    await scan(page)
+    await also(width)
+  }
+
+  await page.setViewportSize(back)
+}
+
 export const dialogNamed = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
 
 /** The status line that holds this sentence. */
 export const said = (page: Page, sentence: string) => page.getByRole('status').filter({ hasText: sentence })
 
-export async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+/** Where an element stands and how large it is drawn. */
+export type Box = { x: number; y: number; width: number; height: number }
+
+export async function box(locator: Locator): Promise<Box> {
   const found = await locator.boundingBox()
   expect(found, 'the element is drawn').not.toBeNull()
 
@@ -134,6 +162,9 @@ export const FLOW_UNREAD = 'The flow could not be read again: try once more, or 
 export const regionOf = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 
 export const routeMapOf = (page: Page) => page.getByRole('region', { name: 'The route on the graph' })
+
+/** What the form of a time says its time means: the status inside its fields, not the one of the kept edits below them. */
+export const timesOf = (dialog: Locator) => dialog.locator('fieldset').getByRole('status')
 
 /** The page's first status line for a screen reader: the others come after it. */
 export const srStatusOf = (page: Page) => page.locator('p.sr-only[role="status"]').first()

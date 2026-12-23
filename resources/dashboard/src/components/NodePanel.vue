@@ -423,13 +423,13 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                       <template v-if="held.aside !== null">{{ ' ' }}<span class="text-muted">{{ held.aside }}</span></template>
                     </span>
                     <WarnLine v-for="(line, l) in held.lines" :key="l" :warn="line.warn">
-                        <template v-for="(part, p) in line.parts" :key="p"
-                          ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
-                          ><template v-else>{{ part.text }}</template></template
-                        >
-                        <template v-if="line.link && storedUnder(setting.key)!.page(held.name) !== null">
-                          {{ ' ' }}<RouterLink :to="storedUnder(setting.key)!.page(held.name)!" class="font-medium text-warn-ink underline">{{ storedUnder(setting.key)!.read }}</RouterLink>
-                        </template>
+                      <template v-for="(part, p) in line.parts" :key="p"
+                        ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
+                        ><template v-else>{{ part.text }}</template></template
+                      >
+                      <template v-if="line.link && storedUnder(setting.key)!.page(held.name) !== null">
+                        {{ ' ' }}<RouterLink :to="storedUnder(setting.key)!.page(held.name)!" class="font-medium text-warn-ink underline">{{ storedUnder(setting.key)!.read }}</RouterLink>
+                      </template>
                     </WarnLine>
                   </li>
                 </ul>

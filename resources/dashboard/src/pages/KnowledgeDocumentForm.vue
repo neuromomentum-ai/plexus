@@ -6,13 +6,15 @@ import CrumbSlash from '../components/CrumbSlash.vue'
 import AlertLine from '../components/AlertLine.vue'
 import ErrorLine from '../components/ErrorLine.vue'
 import FieldFaults from '../components/FieldFaults.vue'
-import PageState from '../components/PageState.vue'
+import KeptFields from '../components/KeptFields.vue'
+import KeptFoot from '../components/KeptFoot.vue'
+import KeptPage from '../components/KeptPage.vue'
 import StaleRow from '../components/StaleRow.vue'
 import SaveFoot from '../components/SaveFoot.vue'
 import LibraryBack from '../components/LibraryBack.vue'
 import WideEditor from '../components/fields/WideEditor.vue'
 import { borderOf } from '../components/fields/style'
-import { useLeaving } from '../leaving'
+import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusDrawn, focusFirstProblem } from '../navigation'
 import { boxed, FILE_REFUSALS, type FileRefusal, phpTrim, readFile } from '../knowledge/files'
@@ -20,12 +22,11 @@ import { basePageRoute } from '../knowledge/library'
 import {
   brokenFields,
   DOCUMENT,
+  DOCUMENT_SHAPE,
   documentBody,
   fillOfFile,
   formPlace,
   goneOf,
-  isEdited,
-  leaveQuestion,
   NOT_HERE,
   overName,
   saveFailure,
@@ -44,9 +45,9 @@ import { newest, sentence, withoutSaid } from '../plain'
 import { formLabelClass, helpClass, tallNameInputClass, wrapClass } from '../style'
 
 /**
- * The form of a document of a base: a new one at `/knowledge/:name/documents/new`, an edit at
- * `/knowledge/:name/documents/:id/edit`, which reads that one document, not the whole base. Both fields are sent as
- * typed; the server says each problem under its field. "Fill from a file" reads a file in the browser into the box.
+ * The form of a new document at `/knowledge/:name/documents/new`, and of a stored one, read without the rest of its base,
+ * at `/knowledge/:name/documents/:id/edit`. The server says each problem under its field. "Fill from a file" reads a file
+ * in the browser into the box. Edits not saved are kept in the browser.
  */
 const props = defineProps<{ name: string; id?: string }>()
 
@@ -89,29 +90,49 @@ const blocked = computed(() => place.value.sentence !== null)
 const none = (): Record<Field, string[]> => ({ name: [], text: [] })
 const problems = ref<Record<Field, string[]>>(none())
 const { alert, busy, stale, overwriting, readRefused, settled } = useSaveState()
-// The form goes on to the base it saved: leaving then asks nothing.
-let own = false
-
 const opened = ref({ name: '', text: '' })
 const draft = ref({ name: '', text: '' })
 const stamp = ref<number | null>(null)
 
-// An edit's form starts from the document as read; another document's address starts it again.
+// An edit address whose id names no document has no form, and keeps nothing under the new document's id.
+const keptId = computed(() => (named.value && (props.id === undefined || validId.value) ? `${props.name}/${props.id ?? 'new'}` : null))
+
+const kept = useKeptForm<typeof draft.value>({
+  place: 'document',
+  shape: DOCUMENT_SHAPE,
+  id: () => keptId.value,
+  // A document the read says is gone has no form, though the page words it as it words a refusal. The refusal of the
+  // address before stands until the next is read.
+  state: () => (place.value.state === 'forbidden' && goneOf(one.refusal.value) === 'document' ? 'missing' : place.value.state),
+  name: () => sentence(draft.value.name) ?? sentence(opened.value.name),
+  of: () => props.name,
+  to: () => router.resolve(props.id === undefined ? { name: 'knowledge-document-new', params: { name: props.name } } : { name: 'knowledge-document-edit', params: { name: props.name, id: props.id } }).fullPath,
+  against: () => stamp.value,
+  opened: () => opened.value,
+  now: () => draft.value,
+  put: (held) => (draft.value = held),
+  question: DOCUMENT.leaveQuestion,
+  ids,
+})
+
+// The form starts from the document as read, or empty for a new one; another document's address starts it again.
 watch(
-  document,
-  (read) => {
-    if (read === null || !editing.value) {
+  [document, () => props.name, () => props.id],
+  ([read]) => {
+    if (editing.value && read === null) {
       return
     }
 
     // A text that begins with a mark is boxed with one more, as a save is sent: the server drops one, and an unedited form
     // stores what it opened with. Both the opened text and the draft, so that nothing is said to be edited.
-    opened.value = { name: read.name, text: boxed(read.text) }
-    draft.value = { name: read.name, text: boxed(read.text) }
-    stamp.value = read.stamp
+    const start = editing.value && read !== null ? { name: read.name, text: boxed(read.text) } : { name: '', text: '' }
+    opened.value = { ...start }
+    draft.value = { ...start }
+    stamp.value = editing.value ? (read?.stamp ?? null) : null
     problems.value = none()
     alert.value = null
     stale.value = false
+    kept.begun()
   },
   { immediate: true },
 )
@@ -260,6 +281,7 @@ async function submit(over = false, overSaid: string | null = null): Promise<voi
 
   busy.value = true
   overwriting.value = over
+  const sent = kept.sending()
   const body = documentBody(draft.value, editing.value ? { stamp: stamp.value } : null)
   const what = editing.value ? 'document' : 'new-document'
   const address = `knowledge/${encodeURIComponent(props.name)}/documents`
@@ -281,7 +303,7 @@ async function submit(over = false, overSaid: string | null = null): Promise<voi
     const stored = editing.value ? saved?.document?.name : saved?.documents?.[0]?.name
     const name = sentence(stored) ?? phpTrim(draft.value.name)
 
-    own = true
+    kept.saved(sent)
     stale.value = false
     announceSkill(`base:${props.name}`, overSaid ?? savedSentence(name))
     await router.push(basePageRoute(props.name))
@@ -295,8 +317,6 @@ async function submit(over = false, overSaid: string | null = null): Promise<voi
 function cancel(): void {
   void router.push(named.value ? basePageRoute(props.name) : { name: 'knowledge' })
 }
-
-useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draft.value), own }))
 
 </script>
 
@@ -320,110 +340,116 @@ useLeaving(() => leaveQuestion('document', { edited: isEdited(opened.value, draf
       <p v-if="!blocked" class="m-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ DOCUMENT.lead(name) }}</p>
     </div>
 
-    <PageState :state="place.state" :missing="place.sentence" :forbidden="place.sentence" :done="filled">
-      <form class="m-0 flex min-w-0 flex-col gap-5" novalidate @submit.prevent="submit()">
-        <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
-          <div class="flex min-w-0 max-w-[560px] flex-col gap-1.5">
-            <label :for="idOf('name')" :class="formLabelClass">{{ DOCUMENT.nameLabel }}</label>
-            <input
-              :id="idOf('name')"
-              ref="nameInput"
-              v-model="draft.name"
-              type="text"
-              aria-required="true"
-              spellcheck="false"
-              autocomplete="off"
-              :aria-describedby="described('name')"
-              :aria-invalid="invalid('name')"
-              :class="[tallNameInputClass, borderOf(problems.name.length > 0)]"
-              @input="typed('name')"
-            />
-            <p :id="idOf('name-help')" :class="helpClass">{{ DOCUMENT.nameHelp }}</p>
-            <FieldFaults :id="idOf('name-error')" :lines="problems.name" />
-          </div>
-
-          <div class="flex min-w-0 flex-col gap-1.5">
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <label :for="idOf('text')" :class="[formLabelClass, 'flex-[1_1_200px]']">{{ DOCUMENT.textLabel }}</label>
-              <!-- A file input kept out of sight: the button presses it. It is chosen from, and never sent. -->
+    <KeptPage :form="kept" :state="place.state" :missing="place.sentence" :forbidden="place.sentence" :done="filled">
+      <form v-if="!kept.alone.value" :key="kept.drawn.value" class="m-0 min-w-0" novalidate @submit.prevent="submit()">
+        <KeptFields :form="kept">
+          <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
+            <div class="flex min-w-0 max-w-[560px] flex-col gap-1.5">
+              <label :for="idOf('name')" :class="formLabelClass">{{ DOCUMENT.nameLabel }}</label>
               <input
-                ref="fileInput"
-                type="file"
-                hidden
-                accept=".txt,.md,text/plain,text/markdown"
-                :aria-label="DOCUMENT.fill"
-                tabindex="-1"
-                @change="chosen"
+                :id="idOf('name')"
+                ref="nameInput"
+                v-model="draft.name"
+                type="text"
+                aria-required="true"
+                spellcheck="false"
+                autocomplete="off"
+                :aria-describedby="described('name')"
+                :aria-invalid="invalid('name')"
+                :class="[tallNameInputClass, borderOf(problems.name.length > 0)]"
+                @input="typed('name')"
               />
-              <button
-                type="button"
-                class="h-[34px] flex-none cursor-pointer rounded-lg border border-solid border-ink bg-ink px-3 text-[13px] font-semibold text-surface"
-                @click="fileInput?.click()"
-              >
-                {{ DOCUMENT.fill }}
-              </button>
-              <!-- Named by its visible words first, then by the field: "Open wide, Text". -->
-              <button
-                type="button"
-                :aria-label="`${DOCUMENT.openWide}, ${DOCUMENT.textLabel}`"
-                class="h-[34px] flex-none cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 text-[13px] font-semibold text-ink"
-                @click="wide?.open()"
-              >
-                {{ DOCUMENT.openWide }}
-              </button>
+              <p :id="idOf('name-help')" :class="helpClass">{{ DOCUMENT.nameHelp }}</p>
+              <FieldFaults :id="idOf('name-error')" :lines="problems.name" />
             </div>
-            <textarea
-              :id="idOf('text')"
-              ref="textArea"
-              v-model="draft.text"
-              rows="16"
-              aria-required="true"
-              spellcheck="false"
-              :aria-describedby="described('text')"
-              :aria-invalid="invalid('text')"
-              :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-3.5 py-3 font-mono text-[13px] leading-5 text-ink', borderOf(problems.text.length > 0 || fileProblem !== null)]"
-              @input="typed('text')"
-            ></textarea>
-            <div class="flex flex-wrap gap-x-6 gap-y-1">
-              <p :id="idOf('text-help')" :class="[helpClass, 'max-w-[80ch] flex-[1_1_420px]']">{{ DOCUMENT.textHelp }}</p>
-              <!-- Past 256 KiB it is said in the failing ink, its number saying it too. -->
-              <p :id="idOf('text-count')" :class="['m-0 whitespace-nowrap', count.over ? 'font-medium text-fail-ink' : 'text-muted']">{{ count.text }}</p>
+
+            <div class="flex min-w-0 flex-col gap-1.5">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <label :for="idOf('text')" :class="[formLabelClass, 'flex-[1_1_200px]']">{{ DOCUMENT.textLabel }}</label>
+                <!-- A file input kept out of sight: the button presses it. It is chosen from, and never sent. -->
+                <input
+                  ref="fileInput"
+                  type="file"
+                  hidden
+                  accept=".txt,.md,text/plain,text/markdown"
+                  :aria-label="DOCUMENT.fill"
+                  tabindex="-1"
+                  @change="chosen"
+                />
+                <button
+                  type="button"
+                  class="h-[34px] flex-none cursor-pointer rounded-lg border border-solid border-ink bg-ink px-3 text-[13px] font-semibold text-surface"
+                  @click="fileInput?.click()"
+                >
+                  {{ DOCUMENT.fill }}
+                </button>
+                <!-- Named by its visible words first, then by the field: "Open wide, Text". -->
+                <button
+                  type="button"
+                  :aria-label="`${DOCUMENT.openWide}, ${DOCUMENT.textLabel}`"
+                  class="h-[34px] flex-none cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 text-[13px] font-semibold text-ink"
+                  @click="wide?.open()"
+                >
+                  {{ DOCUMENT.openWide }}
+                </button>
+              </div>
+              <textarea
+                :id="idOf('text')"
+                ref="textArea"
+                v-model="draft.text"
+                rows="16"
+                aria-required="true"
+                spellcheck="false"
+                :aria-describedby="described('text')"
+                :aria-invalid="invalid('text')"
+                :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-3.5 py-3 font-mono text-[13px] leading-5 text-ink', borderOf(problems.text.length > 0 || fileProblem !== null)]"
+                @input="typed('text')"
+              ></textarea>
+              <div class="flex flex-wrap gap-x-6 gap-y-1">
+                <p :id="idOf('text-help')" :class="[helpClass, 'max-w-[80ch] flex-[1_1_420px]']">{{ DOCUMENT.textHelp }}</p>
+                <!-- Past 256 KiB it is said in the failing ink, its number saying it too. -->
+                <p :id="idOf('text-count')" :class="['m-0 whitespace-nowrap', count.over ? 'font-medium text-fail-ink' : 'text-muted']">{{ count.text }}</p>
+              </div>
+              <ErrorLine v-if="fileProblem !== null" :id="idOf('file')" role="alert">{{ fileProblem }}</ErrorLine>
+              <FieldFaults :id="idOf('text-error')" :lines="problems.text" />
+              <WideEditor
+                ref="wide"
+                :heading="DOCUMENT.textLabel"
+                :help="DOCUMENT.textHelp"
+                :changed="null"
+                mono
+                :error="problems.text[0] ?? fileProblem"
+                :text="draft.text"
+                :count="textCount"
+                @input="(text: string) => { draft.text = text; typed('text') }"
+              />
             </div>
-            <ErrorLine v-if="fileProblem !== null" :id="idOf('file')" role="alert">{{ fileProblem }}</ErrorLine>
-            <FieldFaults :id="idOf('text-error')" :lines="problems.text" />
-            <WideEditor
-              ref="wide"
-              :heading="DOCUMENT.textLabel"
-              :help="DOCUMENT.textHelp"
-              :changed="null"
-              mono
-              :error="problems.text[0] ?? fileProblem"
-              :text="draft.text"
-              :count="textCount"
-              @input="(text: string) => { draft.text = text; typed('text') }"
-            />
           </div>
-        </div>
 
-        <AlertLine v-if="alert !== null" ref="alertBox">{{ alert }}</AlertLine>
+          <AlertLine v-if="alert !== null" ref="alertBox">{{ alert }}</AlertLine>
 
-        <!-- After a save refused because another saved meanwhile: the base as it is now, in a new tab, and the way to save
-             this text over it. Beside the alert, not in it: the alert is said once, these stay to be used. -->
-        <StaleRow v-if="stale" :href="pageHref" :busy="busy" :overwriting="overwriting" :words="STALE_WORDS" @overwrite="overwrite" />
+          <!-- After a save refused because another saved meanwhile: the base as it is now, in a new tab, and the way to save
+               this text over it. Beside the alert, not in it: the alert is said once, these stay to be used. -->
+          <StaleRow v-if="stale" :href="pageHref" :busy="busy" :overwriting="overwriting" :words="STALE_WORDS" @overwrite="overwrite" />
 
-        <SaveFoot :busy="busy" :overwriting="overwriting" :whose="whose" :words="SAVE_WORDS" @cancel="cancel" />
+          <template #foot>
+            <SaveFoot :off="kept.waits.value" :busy="busy" :overwriting="overwriting" :whose="whose" :words="SAVE_WORDS" @cancel="kept.cancel(cancel)">
+              <KeptFoot :form="kept" />
+            </SaveFoot>
 
-        <!-- What a node is sent of this document, once the form holds a name and a text. -->
-        <div role="note" class="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface px-5 py-4">
-          <h2 class="m-0 text-sm font-semibold leading-5">{{ DOCUMENT.noteHeading }}</h2>
-          <p class="m-0 max-w-[80ch] text-muted">{{ DOCUMENT.noteLead }}</p>
-          <pre
-            v-if="preview !== null"
-            class="m-0 mt-1 whitespace-pre-wrap rounded-lg border border-line bg-ground px-3.5 py-3 font-mono text-[13px] leading-5 [overflow-wrap:anywhere]"
-          >{{ preview }}</pre>
-        </div>
+            <!-- What a node is sent of this document, once the form holds a name and a text. -->
+            <div role="note" class="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface px-5 py-4">
+              <h2 class="m-0 text-sm font-semibold leading-5">{{ DOCUMENT.noteHeading }}</h2>
+              <p class="m-0 max-w-[80ch] text-muted">{{ DOCUMENT.noteLead }}</p>
+              <pre
+                v-if="preview !== null"
+                class="m-0 mt-1 whitespace-pre-wrap rounded-lg border border-line bg-ground px-3.5 py-3 font-mono text-[13px] leading-5 [overflow-wrap:anywhere]"
+              >{{ preview }}</pre>
+            </div>
+          </template>
+        </KeptFields>
       </form>
-    </PageState>
+    </KeptPage>
 
     <LibraryBack v-if="blocked" to="/knowledge" :text="WRITE.backToLibrary" />
   </div>

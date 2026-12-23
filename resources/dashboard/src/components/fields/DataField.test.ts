@@ -4,7 +4,7 @@ import type { Graph } from '../../graph/edit'
 import type { Field } from '../../types'
 import { stubLayout } from '../../values/fixture'
 import DataField from './DataField.vue'
-import { press, mountsApps } from '../../testing'
+import { mountsApps, press } from '../../testing'
 import { nodeOfType } from '../../graph/testing'
 
 const DATA: Field = { key: 'data', label: 'Data', kind: 'values', help: "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used." }

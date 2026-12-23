@@ -10,6 +10,7 @@ import { drawsStored } from './values'
 import { invalidOnce } from './faults'
 import { useStored } from './stored'
 import ErrorLine from '../ErrorLine.vue'
+import { BAD_INPUT, heldFrom, heldText, useUnsent } from './unsent'
 
 /**
  * A length of time, a number and its unit. A stored text is written back as it is until the number or the unit changes;
@@ -69,6 +70,19 @@ const fault = computed(() => !stored.value && (count.value === '' ? props.field.
 
 const say = invalidOnce((invalid) => emit('invalid', invalid))
 
+const isShown = (held: unknown): held is [string, string] => Array.isArray(held) && typeof held[0] === 'string' && typeof held[1] === 'string'
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), isShown)
+
+if (was !== null && !stored.value) {
+  count.value = was[0]
+  unit.value = UNITS.find((one) => one === was[1]) ?? unit.value
+}
+
+// An empty box holds no text, whether or not the field must be filled.
+unsent.hold(() => (fault.value && count.value !== '' ? heldText([count.value, unit.value]) : null))
+
 const report = (): void => say(fault.value)
 
 onMounted(report)
@@ -98,7 +112,7 @@ function typed(event: Event): void {
   const input = event.target as HTMLInputElement
 
   // A browser answers an empty text for what is no number: it is kept as a fault, not read as emptied.
-  count.value = input.validity.badInput ? '\u0000' : input.value
+  count.value = input.validity.badInput ? BAD_INPUT : input.value
   changed()
 }
 
@@ -121,7 +135,7 @@ const described = computed(() => ariaDescribedBy(props.describedBy, fault.value 
         min="1"
         step="1"
         inputmode="numeric"
-        :value="count === '\u0000' ? '' : count"
+        :value="count === BAD_INPUT ? '' : count"
         :aria-describedby="described"
         :aria-invalid="fault || refused === true ? 'true' : undefined"
         autocomplete="off"

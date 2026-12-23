@@ -6,6 +6,7 @@ import { keyMaker } from '../../plain'
 import { removeRow } from '../../navigation'
 import { invalidOnce } from './faults'
 import { rowButtonClass, rowButtonOffClass } from './style'
+import { heldFrom, heldText, provideRowPlaces, rowsWith, useUnsent } from './unsent'
 
 /**
  * Values compared with, a row a value in its kind. Every row that holds a value is sent, an emptied text box as "";
@@ -36,6 +37,24 @@ const rows = ref<Row[]>(props.values.map((value) => ({ key: nextKey(), first: va
 
 let last = JSON.stringify(props.values)
 const say = invalidOnce((invalid) => emit('invalid', invalid))
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), rowsWith<Omit<Row, 'key' | 'bad'>>())
+
+if (was !== null) {
+  rows.value = was.map(({ first, held }) => ({ key: nextKey(), first, held: held ?? null, bad: false }))
+}
+
+const typedIn = provideRowPlaces(() => `${props.id}-`, () => rows.value.map((row) => row.key))
+
+/** What a row added now starts with. */
+function blank(): Pick<Row, 'first' | 'held'> {
+  return { first: undefined, held: (props.fixed ?? props.kinds[0]!.value) === 'null' ? { value: null } : null }
+}
+
+const typedBad = (row: Row): boolean => row.bad && typedIn(row.key, { first: row.first, held: row.held }, blank())
+
+unsent.hold(() => (rows.value.some(typedBad) ? heldText(rows.value.map(({ first, held }) => ({ first, held }))) : null))
 
 function sent(): void {
   say(rows.value.some((row) => row.bad))
@@ -73,8 +92,7 @@ function add(): void {
     return
   }
 
-  const kind = props.fixed ?? props.kinds[0]!.value
-  const row: Row = { key: nextKey(), first: undefined, held: kind === 'null' ? { value: null } : null, bad: false }
+  const row: Row = { key: nextKey(), ...blank(), bad: false }
 
   rows.value = [...rows.value, row]
   sent()

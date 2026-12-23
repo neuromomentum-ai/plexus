@@ -22,7 +22,13 @@ const emit = defineEmits<{ update: [steps: Step[]]; invalid: [invalid: boolean] 
 const nodes = computed(() => nodesOf(props.graph))
 const waiting = computed(() => exampleWaits({ route: props.steps, holds: [] }, props.graph, props.stored))
 const portsOfStep = (step: Step): string[] => portsOf(props.graph, step.node)
-const halfOf = (step: Step, at: number): string[] => (!waiting.value.includes(`route.${at}`) ? [] : step.node === '' ? [CASES.noNodeStep(at + 1)] : [CASES.halfStep(step.node)])
+function halfOf(step: Step, at: number): string[] {
+  if (!waiting.value.includes(`route.${at}`)) {
+    return []
+  }
+
+  return step.node === '' ? [CASES.noNodeStep(at + 1)] : [CASES.halfStep(step.node)]
+}
 const lacksPort = (step: Step): boolean => step.port !== '' && !portsOfStep(step).includes(step.port)
 
 /** The sentences under a row that the node select names: the port's too where no port select is drawn to name it. */
@@ -55,7 +61,19 @@ reportInvalid(() => waiting.value.length > 0, (invalid) => emit('invalid', inval
     <div v-for="(step, at) in steps" :key="at" role="group" :aria-label="`Step ${at + 1}`" class="flex min-w-0 flex-col gap-1">
       <div class="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
         <div class="min-w-0 sm:w-[140px] sm:flex-none">
-          <NodeSelect :id="`${id}-${at}-node`" :value="step.node" :nodes="nodes" :none="CASES.notSaid" :stored="CASES.inThisExample" :lacking="CASES.notNodeOf(number)" :refused="step.node === ''" :aria-label="CASES.stepNode(at + 1)" :aria-describedby="describedNode(step, at)" bare @update="chooseNode(at, $event)" />
+          <NodeSelect
+            :id="`${id}-${at}-node`"
+            :value="step.node"
+            :nodes="nodes"
+            :none="CASES.notSaid"
+            :stored="CASES.inThisExample"
+            :lacking="CASES.notNodeOf(number)"
+            :refused="step.node === ''"
+            :aria-label="CASES.stepNode(at + 1)"
+            :aria-describedby="describedNode(step, at)"
+            bare
+            @update="chooseNode(at, $event)"
+          />
         </div>
         <select
           v-if="portsOfStep(step).length > 0"

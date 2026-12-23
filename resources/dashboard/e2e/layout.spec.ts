@@ -606,7 +606,7 @@ for (const width of [2560]) {
           await expect(page.getByRole('note')).toBeVisible()
           const heading = await box(page.getByRole('heading', { level: 1 }))
           const parts = await Promise.all(
-            [page.locator('main form > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the skill' })].map((part) => box(part)),
+            [page.locator('main form > fieldset > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the skill' })].map((part) => box(part)),
           )
           expect(Math.abs(Math.min(...parts.map((one) => one.x)) - heading.x)).toBeLessThanOrEqual(1)
           for (const part of parts) {
@@ -682,7 +682,7 @@ for (const width of [2560]) {
           await page.goto(address)
           await expect(page.getByRole('note')).toBeVisible()
           const heading = await box(page.getByRole('heading', { level: 1 }))
-          const parts = await Promise.all([page.locator('main form > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the knowledge base' })].map((part) => box(part)))
+          const parts = await Promise.all([page.locator('main form > fieldset > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the knowledge base' })].map((part) => box(part)))
           expect(Math.abs(Math.min(...parts.map((one) => one.x)) - heading.x)).toBeLessThanOrEqual(1)
           for (const part of parts) {
             expect(part.x + part.width - heading.x).toBeLessThanOrEqual(880)
@@ -695,7 +695,7 @@ for (const width of [2560]) {
         await page.goto('/plexus/knowledge/harbour-office/documents/new')
         await expect(page.getByRole('note')).toBeVisible()
         const heading = await box(page.getByRole('heading', { level: 1 }))
-        const parts = await Promise.all([page.locator('main form > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the document' })].map((part) => box(part)))
+        const parts = await Promise.all([page.locator('main form > fieldset > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the document' })].map((part) => box(part)))
         expect(Math.abs(Math.min(...parts.map((one) => one.x)) - heading.x)).toBeLessThanOrEqual(1)
         for (const part of parts) {
           expect(part.x + part.width - heading.x).toBeLessThanOrEqual(880)

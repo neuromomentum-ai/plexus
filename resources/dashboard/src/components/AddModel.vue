@@ -33,8 +33,8 @@ import ErrorLine from './ErrorLine.vue'
  * temperature's under its field. It stays open while a request is in flight. A save closes it; the page reads again.
  */
 const props = defineProps<{ providers: ProviderStatus[]; stamp: string }>()
-/** `saved` says what was done, the model's id and its provider. */
-const emit = defineEmits<{ saved: [words: string, model: string, provider: string]; stale: [sentence: string] }>()
+/** `saved` says what was done, the model's id, its provider and the stamp the settings have by it. */
+const emit = defineEmits<{ saved: [words: string, model: string, provider: string, stamp: string | undefined]; stale: [sentence: string] }>()
 
 const ids = useId()
 const modal = useModal()
@@ -112,7 +112,7 @@ async function submit(): Promise<void> {
 
   if (result.saved) {
     modal.close()
-    emit('saved', model === null ? SETTINGS.modelAdded(form.value.model.trim()) : SETTINGS.modelSaved(model.model), model === null ? form.value.model.trim() : model.model, form.value.provider)
+    emit('saved', model === null ? SETTINGS.modelAdded(form.value.model.trim()) : SETTINGS.modelSaved(model.model), model === null ? form.value.model.trim() : model.model, form.value.provider, result.stamp)
 
     return
   }

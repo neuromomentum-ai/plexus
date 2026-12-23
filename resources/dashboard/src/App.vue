@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { iconClass, wrapClass } from './style'
+import { iconClass, monoClass, wrapClass } from './style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WaitMark from './components/WaitMark.vue'
 import WaitNotice from './components/WaitNotice.vue'
 import { config } from './config'
+import { useListed } from './drafts/listing'
+import { KEPT } from './drafts/offer'
 import { useHeadMenu } from './headMenu'
 import { frameOf, markOf } from './navigation'
 import { RUN_STATUS } from './runs/names'
@@ -92,27 +94,55 @@ useWaitPace()
 watch(() => (route.name === 'run' ? Number(route.params.id) : null), lookAt, { immediate: true })
 watch(() => route.path, () => void refresh(), { immediate: true })
 
+// The drafts kept in this browser: their mark stands after the sections while there are any.
+const drafts = useListed()
+
+/** A link that counts goes with the last of what it counts: what stands beside it takes the focus it had. */
+function handsOnAtNone(number: () => number | null, links: () => (Element | null | undefined)[], beside: (link: Element) => Element | null | undefined): void {
+  watch(number, async (now) => {
+    const link = document.activeElement
+
+    if (now || link === null || !links().includes(link)) {
+      return
+    }
+
+    const next = beside(link)
+    await nextTick()
+
+    if (next instanceof HTMLElement) {
+      next.focus({ preventScroll: true })
+    }
+  })
+}
+
 // The count stands beside Runs and, under the fold while the sections are folded, beside the button: one of the two is shown.
-// Its link goes when nothing waits any more: what it stands beside takes the focus it had.
 const countLink = ref<HTMLElement[]>([])
 const rowCountLink = ref<HTMLElement | null>(null)
-watch(count, async (now) => {
-  const link = document.activeElement
+handsOnAtNone(
+  () => count.value,
+  () => [countLink.value[0], rowCountLink.value],
+  (link) => (link === rowCountLink.value ? menuButton.value : link.previousElementSibling),
+)
 
-  if (now || link === null || (link !== countLink.value[0] && link !== rowCountLink.value)) {
-    return
-  }
+// The mark follows the sections: the last of them takes its focus.
+const draftsLink = ref<HTMLElement | null>(null)
+handsOnAtNone(
+  () => drafts.value.length,
+  () => [draftsLink.value],
+  (link) => [...(link.previousElementSibling?.querySelectorAll('a') ?? [])].at(-1),
+)
 
-  const beside = link === rowCountLink.value ? menuButton.value : link.previousElementSibling
-  await nextTick()
+// The pill of a count: warn-toned for the runs that wait, neutral for the drafts, whose words stand in it too.
+const pillShape = 'box-border flex items-center justify-center rounded-full border'
+const pillClass = `${pillShape} h-[22px] min-w-[22px] gap-1 border-warn-ink bg-wait-tint px-[7px] text-xs font-semibold text-warn-ink`
+// Under the fold the drafts' mark is a row of the menu, with no border of its own.
+const draftsPillClass = `${pillShape} gap-1.5 border-transparent head:border-line-strong head:px-2.5 head:py-[3px] head:font-medium`
 
-  if (beside instanceof HTMLElement) {
-    beside.focus({ preventScroll: true })
-  }
-})
-
-const pillClass =
-  'box-border flex h-[22px] min-w-[22px] items-center justify-center gap-1 rounded-full border border-warn-ink bg-wait-tint px-[7px] text-xs font-semibold text-warn-ink'
+/** What marks the current page or place in the head. */
+const currentRowClass = 'font-semibold text-ink shadow-[inset_3px_0_0_var(--color-accent)]'
+const currentClass = `${currentRowClass} head:shadow-[inset_0_-2px_0_var(--color-accent)]`
+/** The mark of the unsaved edits takes no line under it in the head, being a pill there. */
+const currentDraftsClass = `${currentRowClass} head:shadow-none`
 </script>
 
 <template>
@@ -177,9 +207,7 @@ const pillClass =
                     :aria-current="marked(item.to)"
                     class="flex min-h-11 items-center no-underline max-head:pl-gutter max-head:-outline-offset-2 head:min-h-12"
                     :class="[
-                      marked(item.to)
-                        ? 'font-semibold text-ink shadow-[inset_3px_0_0_var(--color-accent)] head:shadow-[inset_0_-2px_0_var(--color-accent)]'
-                        : 'text-muted',
+                      marked(item.to) ? currentClass : 'text-muted',
                       item.to === '/runs' && count ? 'pr-1.5 max-head:after:absolute max-head:after:inset-0 max-head:after:-outline-offset-2 max-head:after:outline-ink max-head:focus-visible:outline-none max-head:focus-visible:after:outline-2 head:pl-2 xl:pl-2.5' : 'max-head:grow max-head:pr-gutter head:px-2 xl:px-2.5',
                     ]"
                     @click="navigate($event); choose($event, menuButton)"
@@ -201,11 +229,25 @@ const pillClass =
                 </RouterLink>
               </div>
             </nav>
+            <RouterLink v-if="drafts.length" v-slot="{ href, navigate }" to="/unsaved" custom>
+              <a
+                ref="draftsLink"
+                :href="href"
+                :aria-current="marked('/unsaved')"
+                :style="{ '--row': sections.length + 1 }"
+                class="flex min-h-11 items-center no-underline max-head:border-t max-head:border-line max-head:px-gutter max-head:-outline-offset-2 head:ml-auto head:min-h-12"
+                :class="marked('/unsaved') ? currentDraftsClass : 'text-muted head:text-ink'"
+                @click="navigate($event); choose($event, menuButton)"
+              >
+                <span :class="draftsPillClass">{{ KEPT.head }} <span :class="monoClass">{{ figure(drafts.length) }}</span></span>
+              </a>
+            </RouterLink>
             <a
               v-if="back"
               :href="back.url"
-              :style="{ '--row': sections.length + 1 }"
-              class="flex min-h-[45px] min-w-0 items-center gap-1.5 text-muted no-underline hover:text-ink max-head:border-t max-head:border-line max-head:px-gutter max-head:-outline-offset-2 head:ml-auto head:min-h-12"
+              :style="{ '--row': sections.length + (drafts.length ? 2 : 1) }"
+              class="flex min-h-[45px] min-w-0 items-center gap-1.5 text-muted no-underline hover:text-ink max-head:border-t max-head:border-line max-head:px-gutter max-head:-outline-offset-2 head:min-h-12"
+              :class="{ 'head:ml-auto': !drafts.length }"
             >
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="iconClass">
                 <path d="M6.5 3.5 2 8l4.5 4.5M2 8h12" />

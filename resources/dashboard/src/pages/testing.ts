@@ -21,7 +21,7 @@ export const pressing =
     await settled()
   }
 
-/** Submits the form of the open dialog and lets the page settle. */
+/** Submits the form, the page's own or the open dialog's, and lets the page settle. */
 export const submitting =
   (formOf: () => Element, settled: () => Promise<unknown>) =>
   async (): Promise<void> => {

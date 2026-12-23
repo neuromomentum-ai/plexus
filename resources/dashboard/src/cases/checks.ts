@@ -22,7 +22,6 @@ export function checkForm(read: Rest): CheckForm {
 /** The check chosen anew; every option stays under its name. */
 export const setCheck = (check: CheckForm, use: string): CheckForm => ({ ...check, use })
 
-
 /** The check as stored: `read` itself where nothing changed. An option the form holds as undefined is left out. */
 export function writeCheck(check: CheckForm): Rest {
   const { use, ...read } = check.read

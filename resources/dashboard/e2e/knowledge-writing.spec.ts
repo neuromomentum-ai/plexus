@@ -4,6 +4,7 @@ import { MARKUP, NAME, VIEWER } from './demo'
 import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE, NO_BASE } from './knowledge'
 import { FAIL_INK, watched, writes } from './library'
 import { closesOf, countCloses, field, scan, sideways } from './page'
+import { DISCARD, servedAs } from './kept'
 
 // Writing the library of knowledge, a base at a time: a base made, its description edited and a base deleted in the
 // dashboard, against the demo's seed (workbench/database/seeders/DemoSeeder.php): `harbour-office` (three documents, held by
@@ -61,6 +62,8 @@ test.afterEach(async ({ request }) => {
   await removeMade(request)
 })
 
+/** The line that says a file was read: the other status of the page is what says the edits are kept. */
+const fileStatus = (page: Page) => page.getByRole('main').getByRole('status').and(page.locator('p'))
 const save = (page: Page) => page.getByRole('button', { name: 'Save the knowledge base', exact: true })
 
 async function newForm(page: Page): Promise<void> {
@@ -143,6 +146,7 @@ test.describe('a new base', () => {
   })
 
   test('the name "new" is refused by the form, nothing is sent, and the refused save leaves the edits as they were: leaving still asks', async ({ page }) => {
+    await servedAs(page, null)
     await newForm(page)
     const requests = watched(page)
 
@@ -545,7 +549,7 @@ test.describe('an edit', () => {
 
   test('the edit address of a base the library does not have says so, with the way back', async ({ page }) => {
     await page.goto('/plexus/knowledge/e2e-nothing/edit')
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('There is no knowledge base of that name in the library.')
+    await expect(fileStatus(page)).toHaveText('There is no knowledge base of that name in the library.')
     await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true })).toBeVisible()
     await expect(field(page, 'Description')).toHaveCount(0)
   })
@@ -584,6 +588,7 @@ test.describe('leaving the form', () => {
   })
 
   test("with edits, by a link, by Cancel and by the browser's back, asks first; no keeps the text", async ({ page }) => {
+    await servedAs(page, null)
     await page.goto(KNOWLEDGE_PAGE)
     await page.getByRole('link', { name: 'New knowledge base', exact: true }).click()
     await expect(field(page, 'Name')).toBeVisible()
@@ -608,10 +613,11 @@ test.describe('leaving the form', () => {
 
     await page.goBack()
     await expect(page).toHaveURL(/\/plexus\/knowledge$/)
-    expect(asked).toEqual([LEAVE, LEAVE, LEAVE, LEAVE])
+    expect(asked).toEqual([LEAVE, DISCARD, LEAVE, LEAVE])
   })
 
   test('with edits, closing the tab asks; without, it does not', async ({ page, context }) => {
+    await servedAs(page, null)
     await newForm(page)
     await field(page, 'Description').fill('Not saved yet.')
     const kinds: string[] = []
@@ -623,6 +629,7 @@ test.describe('leaving the form', () => {
     await expect.poll(() => kinds).toEqual(['beforeunload'])
 
     const other = await context.newPage()
+    await servedAs(other, null)
     await newForm(other)
     const none: string[] = []
     other.on('dialog', (dialog) => {
@@ -857,7 +864,7 @@ test.describe('what is offered', () => {
 
     for (const address of [NEW_KNOWLEDGE, HARBOUR_OFFICE_EDIT]) {
       await page.goto(address)
-      await expect(page.getByRole('main').getByRole('status')).toHaveText(NOT_ALLOWED)
+      await expect(fileStatus(page)).toHaveText(NOT_ALLOWED)
       await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true })).toBeVisible()
       await expect(page.getByRole('textbox')).toHaveCount(0)
     }
@@ -887,7 +894,7 @@ test.describe('what is offered', () => {
     await expect(card.getByRole('link')).toHaveCount(0)
 
     await page.goto('/plexus/knowledge/new/edit')
-    await expect(page.getByRole('main').getByRole('status')).toHaveText(
+    await expect(fileStatus(page)).toHaveText(
       '"new" is the address of the form for a new knowledge base: a base of that name is not written here.',
     )
     await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true })).toBeVisible()
@@ -1649,7 +1656,7 @@ test.describe('an edit of a document', () => {
 
     for (const id of ['999999999', '0', '01', 'x', '1e3', '1234567890123456789']) {
       await page.goto(`/plexus/knowledge/e2e-ids/documents/${id}/edit`)
-      await expect(page.getByRole('main').getByRole('status'), id).toHaveText(NO_SUCH_DOCUMENT)
+      await expect(fileStatus(page), id).toHaveText(NO_SUCH_DOCUMENT)
       await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true }), id).toBeVisible()
       await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'e2e-ids', exact: true }), id).toBeVisible()
       await expect(text(page), id).toHaveCount(0)
@@ -1657,7 +1664,7 @@ test.describe('an edit of a document', () => {
 
     for (const address of ['/plexus/knowledge/e2e-nothing/documents/new', '/plexus/knowledge/e2e-nothing/documents/5/edit']) {
       await page.goto(address)
-      await expect(page.getByRole('main').getByRole('status')).toHaveText('There is no knowledge base of that name in the library.')
+      await expect(fileStatus(page)).toHaveText('There is no knowledge base of that name in the library.')
       await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true })).toBeVisible()
       await expect(text(page)).toHaveCount(0)
     }
@@ -1671,7 +1678,7 @@ test.describe('an edit of a document', () => {
     await addedDocuments(request, 'e2e-theirs', [{ name: 'Theirs.md', text: 'y' }])
     const [theirs] = await documentsOf(request, 'e2e-theirs')
     await page.goto(`/plexus/knowledge/e2e-mine/documents/${theirs!.id}/edit`)
-    await expect(page.getByRole('main').getByRole('status')).toHaveText(NO_SUCH_DOCUMENT)
+    await expect(fileStatus(page)).toHaveText(NO_SUCH_DOCUMENT)
     await expect(text(page)).toHaveCount(0)
   })
 
@@ -1692,6 +1699,7 @@ test.describe('leaving a document\'s form', () => {
   })
 
   test('without edits asks nothing; with edits, by a link, by Cancel and by the browser\'s back, asks first, and no keeps the text', async ({ page, request }) => {
+    await servedAs(page, null)
     await made(request, 'e2e-leave-doc')
     await addedDocuments(request, 'e2e-leave-doc', [{ name: 'Contact.txt', text: 'Ring.' }])
     const [document] = await documentsOf(request, 'e2e-leave-doc')
@@ -1714,7 +1722,7 @@ test.describe('leaving a document\'s form', () => {
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Knowledge', exact: true }).click()
     await expect(text(page)).toHaveValue('Edited.')
-    expect(asked).toEqual([LEAVE_DOCUMENT, LEAVE_DOCUMENT])
+    expect(asked).toEqual([DISCARD, LEAVE_DOCUMENT])
 
     // The browser's back asks too, and no keeps the form where it is.
     await page.goBack()
@@ -1725,7 +1733,7 @@ test.describe('leaving a document\'s form', () => {
     answer = true
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page).toHaveURL(/\/plexus\/knowledge\/e2e-leave-doc$/)
-    expect(asked).toEqual([LEAVE_DOCUMENT, LEAVE_DOCUMENT, LEAVE_DOCUMENT, LEAVE_DOCUMENT])
+    expect(asked).toEqual([DISCARD, LEAVE_DOCUMENT, LEAVE_DOCUMENT, DISCARD])
 
     // A form of a new document, not edited, is left without a question; edited, closing the tab asks.
     await newDocument(page, 'e2e-leave-doc')
@@ -1796,7 +1804,7 @@ test.describe('what is offered of a document\'s form', () => {
 
     for (const address of ['/plexus/knowledge/e2e-viewed/documents/new', `/plexus/knowledge/e2e-viewed/documents/${document!.id}/edit`]) {
       await page.goto(address)
-      await expect(page.getByRole('main').getByRole('status')).toHaveText(NOT_ALLOWED)
+      await expect(fileStatus(page)).toHaveText(NOT_ALLOWED)
       await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true })).toBeVisible()
       await expect(page.getByRole('textbox')).toHaveCount(0)
     }
@@ -1810,7 +1818,7 @@ test.describe('what is offered of a document\'s form', () => {
 
     for (const address of ['/plexus/knowledge/new/documents/new', '/plexus/knowledge/new/documents/5/edit']) {
       await page.goto(address)
-      await expect(page.getByRole('main').getByRole('status')).toHaveText(NOT_WRITTEN_UNDER_NEW)
+      await expect(fileStatus(page)).toHaveText(NOT_WRITTEN_UNDER_NEW)
       await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'new' })).toHaveCount(0)
       await expect(page.getByRole('link', { name: 'Back to the knowledge bases', exact: true })).toBeVisible()
       await expect(text(page)).toHaveCount(0)
@@ -1865,7 +1873,7 @@ test.describe('Fill from a file', () => {
     await expect(text(page)).toHaveValue('Day:\nFree.\nNight: paid.\n')
     await expect(field(page, 'Name')).toHaveValue('Parking.txt')
     await expect(text(page)).toBeFocused()
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Parking.txt is read into the text.')
+    await expect(fileStatus(page)).toHaveText('Parking.txt is read into the text.')
     await expect(textCount(page)).toHaveText('1 of 256 KiB')
     await expect(page.getByRole('note').locator('pre')).toHaveText('=== Parking.txt ===\nDay:\nFree.\nNight: paid.')
   })
@@ -1902,7 +1910,7 @@ test.describe('Fill from a file', () => {
     await newDocument(page, 'e2e-fill-twice')
     await fillFrom(page, 'Same.md', bytes('First.'))
     await expect(text(page)).toHaveValue('First.')
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Same.md is read into the text.')
+    await expect(fileStatus(page)).toHaveText('Same.md is read into the text.')
     await text(page).fill('Typed over it.')
     await watchStatus(page)
     await fillFrom(page, 'Same.md', bytes('First.'))
@@ -1965,7 +1973,7 @@ test.describe('Fill from a file', () => {
   test('a file refused after one was read empties the status line: it no longer says a file is in the text', async ({ page, request }) => {
     await made(request, 'e2e-fill-status')
     await newDocument(page, 'e2e-fill-status')
-    const status = page.getByRole('main').getByRole('status')
+    const status = fileStatus(page)
     await fillFrom(page, 'Good.md', bytes('Good.'))
     await expect(status).toHaveText('Good.md is read into the text.')
     await fillFrom(page, 'Plan.pdf', bytes('%PDF-1.4'))
@@ -1978,7 +1986,7 @@ test.describe('Fill from a file', () => {
     await made(request, 'e2e-fill-saved')
     await addedDocuments(request, 'e2e-fill-saved', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     await newDocument(page, 'e2e-fill-saved')
-    const status = page.getByRole('main').getByRole('status')
+    const status = fileStatus(page)
     await fillFrom(page, 'Contact.txt', bytes('Another.'))
     await expect(status).toHaveText('Contact.txt is read into the text.')
     await saveDocument(page).click()
@@ -2021,7 +2029,7 @@ test.describe('Fill from a file', () => {
     await page.evaluate(() => (window as unknown as { letRead: () => Promise<void> }).letRead())
     await expect(text(page)).toHaveValue('Fast.')
     await expect(field(page, 'Name')).toHaveValue('Fast.txt')
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Fast.txt is read into the text.')
+    await expect(fileStatus(page)).toHaveText('Fast.txt is read into the text.')
   })
 
   test('a file that cannot be read says so in words of its own, under the text, and leaves the box as it was', async ({ page, request }) => {
@@ -2239,7 +2247,7 @@ test.describe('Upload files', () => {
 
     await expect(dialog).toBeHidden()
     await expect.poll(() => documentNames(page)).toEqual(['Contact.txt', 'Parking.md', 'Fees 2027.txt'])
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('2 documents are added.')
+    await expect(fileStatus(page)).toHaveText('2 documents are added.')
     await expect(uploadButton(page)).toBeFocused()
     expect((await documentsOf(request, 'e2e-up-add')).map((one) => one.name)).toEqual(['Contact.txt', 'Parking.md', 'Fees 2027.txt'])
 
@@ -2250,7 +2258,7 @@ test.describe('Upload files', () => {
     await dialog.getByRole('button', { name: 'Add 1 document', exact: true }).click()
     // The dialog's own status (how many files are listed) is out of the way once it is closed.
     await expect(dialog).toBeHidden()
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('1 document is added.')
+    await expect(fileStatus(page)).toHaveText('1 document is added.')
   })
 
   test('a file that was read is listed with the size it will store, and one that was not with its size on disk', async ({ page, request }) => {
@@ -2693,7 +2701,7 @@ test.describe('Upload files', () => {
 const ORDER_STALE = 'The documents of this base have changed since you opened it. They are read again as they are now: nothing was moved.'
 const moveUp = (page: Page, name: string) => page.getByRole('button', { name: `Move up ${name}`, exact: true })
 const moveDown = (page: Page, name: string) => page.getByRole('button', { name: `Move down ${name}`, exact: true })
-const statusLine = (page: Page) => page.getByRole('main').getByRole('status')
+const statusLine = (page: Page) => fileStatus(page)
 
 /**
  * Watches the page's status line from now on and returns what it was changed to, in order: a status that holds a sentence

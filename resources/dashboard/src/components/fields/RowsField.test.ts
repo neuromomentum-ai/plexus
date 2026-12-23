@@ -3,7 +3,7 @@ import { h, nextTick, reactive } from 'vue'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
 import RowsField from './RowsField.vue'
-import { duplicateIds, press, type, mountsApps } from '../../testing'
+import { duplicateIds, mountsApps, press, type } from '../../testing'
 
 const CONTEXT: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: [] } }
 

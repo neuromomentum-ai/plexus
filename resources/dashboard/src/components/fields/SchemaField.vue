@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { sameConfig } from '../../graph/edit'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import type { Field } from '../../types'
 import AlsoStored from './AlsoStored.vue'
-import { ANSWER, added, faults, listed, moved, reasonSentence, schemaOf, stored, withoutStored, type Answer, type StoredKey } from './answer'
+import { ANSWER, added, faults, listed, moved, reasonSentence, schemaOf, stored, withoutStored, type Answer, type StoredKey, newField, unmarked } from './answer'
 import AnswerRow, { newRow, rowsOf, withEdited, type Row } from './AnswerRow.vue'
 import PasteSchema from './PasteSchema.vue'
 import StoredOnly from './StoredOnly.vue'
@@ -10,7 +11,9 @@ import { labelClass, noteClass, rowButtonClass } from './style'
 import { useRereads } from './rereads'
 import type { StoredEntry } from './values'
 import { focusAfter, removeRow } from '../../navigation'
-import { invalidOnce } from './faults'
+import { invalidSaid } from './faults'
+import { heldFrom, heldText, rowsWith, useUnsent, withoutUntouched } from './unsent'
+import { isObject } from '../../plain'
 
 /**
  * An agent's structured answer as rows of fields three levels deep, the keys they do not draw listed under them. It sends
@@ -35,9 +38,35 @@ const reason = ref<string | null>('reason' in first ? first.reason : null)
 // Held whole and replaced on each edit, so the faults are keyed by the very rows drawn.
 const rows = shallowRef<Row[]>('reason' in first ? [] : rowsOf(first.fields))
 const also = shallowRef<Record<string, unknown>>('reason' in first ? {} : first.also)
+const noneRequired = shallowRef('reason' in first ? undefined : first.noneRequired)
+
+/** The rows and what is held beside them, as an answer. */
+const answerWith = (fields: Row[], kept: Record<string, unknown>): Answer => ({ fields, also: kept, noneRequired: noneRequired.value })
 
 const said = computed(() => faults(rows.value))
-const report = invalidOnce((invalid) => emit('invalid', invalid))
+const { say: report, said: faulty } = invalidSaid((invalid) => emit('invalid', invalid))
+
+/** The rows, the keys kept beside them, and whether the answer lists none as required. */
+const isHeld = (held: unknown): held is [Row[], Record<string, unknown>, unknown] => Array.isArray(held) && rowsWith<Row>('name', 'type')(held[0]) && isObject(held[1])
+
+const unsent = useUnsent(() => props.id)
+const was = heldFrom(unsent.was(), isHeld)
+
+if (was !== null && reason.value === null) {
+  rows.value = rowsOf(was[0])
+  also.value = was[1]
+  noneRequired.value = was[2] === true ? true : undefined
+}
+
+/** Whether the rows hold something the value has not: a fault or an edit beside the fields still as added. */
+function typed(): boolean {
+  const rest = withoutUntouched(rows.value, newField())
+
+  return faults(rest).size > 0 || !sameConfig(schemaOf(answerWith(rest, also.value)), props.value)
+}
+
+unsent.hold(() => (faulty.value && typed() ? heldText([rows.value, also.value, noneRequired.value === true]) : null))
+onMounted(() => report(was !== null && faults(rows.value).size > 0))
 
 /** Another value than the one this field sent (an undone edit) is drawn again, as rows or as stored. */
 const sent = useRereads(
@@ -48,6 +77,7 @@ const sent = useRereads(
     reason.value = 'reason' in read ? read.reason : null
     rows.value = 'reason' in read ? [] : rowsOf(read.fields)
     also.value = 'reason' in read ? {} : read.also
+    noneRequired.value = 'reason' in read ? undefined : read.noneRequired
     report(faults(rows.value).size > 0)
   },
 )
@@ -57,13 +87,17 @@ function edit(next: Row[], kept: Record<string, unknown> = also.value): void {
   rows.value = next
   also.value = next.length === 0 ? {} : kept
 
+  if (next.length === 0) {
+    noneRequired.value = undefined
+  }
+
   if (faults(next).size > 0) {
     report(true)
 
     return
   }
 
-  const value = schemaOf({ fields: next, also: also.value })
+  const value = schemaOf(answerWith(next, also.value))
 
   report(false)
   sent(value)
@@ -93,7 +127,7 @@ function remove(index: number): void {
 const keys = computed(() => stored({ fields: rows.value, also: also.value }))
 
 function removeKey(_path: string[], entry: StoredEntry): void {
-  const next = withoutStored({ fields: rows.value, also: also.value }, entry as StoredKey)
+  const next = withoutStored(answerWith(rows.value, also.value), entry as StoredKey)
 
   // withoutStored() keeps each field it does not open as it is, its key with it.
   edit(next.fields as Row[], next.also)
@@ -103,7 +137,8 @@ const pasteDialog = ref<InstanceType<typeof PasteSchema> | null>(null)
 
 /** A schema read takes the place of the rows and of the keys kept beside them in one edit, so one Undo takes it back. */
 function pasted(answer: Answer): void {
-  edit(rowsOf(answer.fields), answer.also)
+  noneRequired.value = undefined
+  edit(rowsOf(unmarked(answer.fields)), answer.also)
 }
 
 /** The stored answer is emptied in one edit, so one Undo brings it back. */

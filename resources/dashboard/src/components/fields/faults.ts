@@ -1,27 +1,24 @@
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, shallowRef, watch, type Ref, shallowReactive } from 'vue'
 
-/** Says a state of fault only when it differs from the one said last, and takes it back with `leave`. */
-function reporter(emit: (invalid: boolean) => void): { say: (invalid: boolean) => void; leave: () => void } {
-  let reported = false
+/** Says a state of fault only when it differs from the one said last, which `said` holds, and takes it back with `leave`. */
+function reporter(emit: (invalid: boolean) => void): { say: (invalid: boolean) => void; leave: () => void; said: Readonly<Ref<boolean>> } {
+  const said = shallowRef(false)
 
-  return {
-    say(invalid) {
-      if (invalid !== reported) {
-        reported = invalid
-        emit(invalid)
-      }
-    },
-    leave() {
-      if (reported) {
-        reported = false
-        emit(false)
-      }
-    },
+  function say(invalid: boolean): void {
+    if (invalid !== said.value) {
+      said.value = invalid
+      emit(invalid)
+    }
   }
+
+  return { say, leave: () => say(false), said }
 }
 
 /** The state of fault a holder reports by hand after each edit: said when it differs from the last one said, never taken back. */
 export const invalidOnce = (emit: (invalid: boolean) => void): ((invalid: boolean) => void) => reporter(emit).say
+
+/** {@see invalidOnce}, for a holder that also reads the state it said last. */
+export const invalidSaid = (emit: (invalid: boolean) => void): { say: (invalid: boolean) => void; said: Readonly<Ref<boolean>> } => reporter(emit)
 
 /** Whether `source` holds a fault, said at once and on each change, and said false when the holder goes while at fault. */
 export function reportInvalid(source: () => boolean, emit: (invalid: boolean) => void): void {
@@ -35,9 +32,9 @@ export function reportInvalid(source: () => boolean, emit: (invalid: boolean) =>
  * The faults of the fields a holder draws, by a key of each, said to `report` as one: true while any is at fault, and
  * false once none is, or when the holder goes.
  */
-export function useFaults(report: (invalid: boolean) => void): { mark: (key: string, bad: boolean) => void; keep: (kept: (key: string) => boolean) => void } {
-  const faults = new Set<string>()
-  const { say, leave } = reporter(report)
+export function useFaults(report: (invalid: boolean) => void): { mark: (key: string, bad: boolean) => void; keep: (kept: (key: string) => boolean) => void; any: (test: (key: string) => boolean) => boolean; said: Readonly<Ref<boolean>> } {
+  const faults = shallowReactive(new Set<string>())
+  const { say, leave, said } = reporter(report)
 
   const settle = (): void => say(faults.size > 0)
 
@@ -60,7 +57,9 @@ export function useFaults(report: (invalid: boolean) => void): { mark: (key: str
     settle()
   }
 
+  const any = (test: (key: string) => boolean): boolean => [...faults].some(test)
+
   onBeforeUnmount(leave)
 
-  return { mark, keep }
+  return { mark, keep, any, said }
 }

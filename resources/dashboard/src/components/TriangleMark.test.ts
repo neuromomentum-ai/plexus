@@ -5,7 +5,7 @@ import { mountsApps } from '../testing'
 
 const { mount } = mountsApps()
 
-async function drawn(props: { size: number; drawing: 14 | 16; split?: boolean }): Promise<SVGElement> {
+async function drawn(props: { size: number } & ({ drawing: 14; split?: boolean } | { drawing: 16 })): Promise<SVGElement> {
   const { root } = mount({ render: () => h(TriangleMark, { ...props, class: 'mark' }) })
   await nextTick()
 

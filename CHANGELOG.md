@@ -58,6 +58,7 @@ Some of this changes what an application sees with nothing changed on its side:
 - A set whose group has no threshold can be saved from the dashboard again, without one being asked for.
 - A `temperature` stored on a node or on a case set's judge was never read. It is now sent where the model takes one.
 - A text with values typed in and emptied no longer writes its default into the node.
+- A note typed after "Save as version" was pressed is kept for the next save while the page stays open. It was cleared as the page opened the new version.
 
 ## [0.5.3] - 2026-12-20
 

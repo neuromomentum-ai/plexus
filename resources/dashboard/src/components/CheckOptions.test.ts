@@ -249,6 +249,23 @@ describe('CheckOptions: every route to an option', () => {
     expect(control(root, 'Port').hasAttribute('aria-invalid')).toBe(false)
   })
 
+  // Fails without: a check changed to one whose port is stored as a number holding the save with nothing said at the port.
+  it('says why it waits where the port is stored as no text, until it starts with rows', async () => {
+    const says = 'Press "Start with rows" and choose a port of ask, or remove the check.'
+    const { root, invalid, held } = await drawn({ use: 'left_by', port: 5 }, LEFT_BY)
+    expect(root.textContent).not.toContain(says)
+
+    held.check = { ...held.check, options: { ...held.check.options, node: 'ask' } }
+    await settle()
+    expect(root.querySelector('#check-port')?.textContent).toContain(says)
+    expect(invalid.at(-1)).toBe(true)
+
+    button(root, 'Start with rows').click()
+    await settle()
+    expect(root.textContent).not.toContain(says)
+    expect(control(root, 'Port').getAttribute('aria-invalid')).toBe('true')
+  })
+
   // Fails without: a node with no ports waiting for a port it cannot have.
   it('does not wait for the port of a node that has none', async () => {
     const { root, invalid } = await drawn({ use: 'left_by' }, LEFT_BY)

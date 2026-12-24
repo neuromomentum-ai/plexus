@@ -1,8 +1,9 @@
 import { effortOf, heldPath, valueAt } from '../components/fields/values'
-import type { CaseChange, CaseData, CaseGroup, CasesBox, ModelEffort } from '../types'
+import { heldBackWords, notSentWords } from '../components/fields/model'
+import type { CaseChange, CaseData, CaseGroup, CasesBox, Registry } from '../types'
 import { plural, rate } from '../format'
 import { byWords, whenWho } from '../fences/page'
-import { isObject, list, sentence } from '../plain'
+import { isObject, jsonOf, list, sentence } from '../plain'
 
 /** What the dashboard says of a flow's cases and of the changes of them, in words: the flow's box, the cases page and the history. */
 
@@ -49,30 +50,45 @@ function leftToChecks(notAsked: unknown): string[] {
   })
 }
 
-/** What the judge is shown as each turn, where `asked` is stored. */
+/** What the judge is shown as each turn, where `asked` is stored: a path as the server's rule takes it, anything else as stored. */
 function shownLine(asked: unknown): string[] {
-  const place = sentence(asked)
-
-  if (place === null) {
+  if (asked === undefined) {
     return []
   }
 
-  const path = /^nodes\.([^.]+)\.(.+)$/.exec(place)
+  const path = typeof asked === 'string' ? /^nodes\.([^.\s*]+)\.([^.\s*]+(?:\.[^.\s*]+)*)$/.exec(asked) : null
 
-  return [path === null ? `It is shown what ${place} gives.` : `It is shown what ${path[1]} gives as ${path[2]}.`]
+  return [path === null ? `What it is shown is stored as ${jsonOf(asked)}, which is not a path into a node's output.` : `It is shown what ${path[1]} gives as ${path[2]}.`]
 }
 
-/** The model's settings the judge stores, in the words of the model's block: max tokens, timeout, the effort, temperature. */
-function settingsLine(judge: Rest, efforts: readonly ModelEffort[]): string[] {
-  const effort = effortOf(judge, efforts)
-  const said = (label: string, value: unknown): string[] => (typeof value === 'number' || sentence(value) !== null ? [`${label} ${value}`] : [])
-  const parts = [...said('max tokens', judge.max_tokens), ...said('timeout', judge.timeout), ...(effort === null ? [] : said('effort', valueAt(judge, heldPath(effort)))), ...said('temperature', judge.temperature)]
+/** What the registry says of the models, which the judge's effort and temperature are said by. */
+export type ModelsSaid = Pick<Registry, 'model_efforts' | 'model_details'>
 
-  return parts.length === 0 ? [] : [`Its settings: ${parts.join(', ')}.`]
+/** Why the temperature the judge stores is not sent, in the words of the model's block; nothing where it is sent or the models are not read. */
+function notSentLine(judge: Rest, details: ModelsSaid['model_details']): string[] {
+  if (details === undefined) {
+    return []
+  }
+
+  const model = sentence(judge.model)
+  const thinking = valueAt(judge, ['options', 'thinking'])
+  const why = heldBackWords(judge.temperature, model, details, thinking) ?? notSentWords(judge.temperature, model, details, thinking)
+
+  return why === undefined ? [] : [why]
+}
+
+/** The model's settings the judge stores, in the words of the model's block: max tokens, timeout, the effort, and the temperature with why it is not sent. */
+function settingsLine(judge: Rest, models: ModelsSaid | null): string[] {
+  const effort = effortOf(judge, models?.model_efforts ?? [])
+  const said = (label: string, value: unknown): string[] => (typeof value === 'number' || sentence(value) !== null ? [`${label} ${value}`] : [])
+  const temperature = said('temperature', judge.temperature)
+  const parts = [...said('max tokens', judge.max_tokens), ...said('timeout', judge.timeout), ...(effort === null ? [] : said('effort', valueAt(judge, heldPath(effort)))), ...temperature]
+
+  return parts.length === 0 ? [] : [`Its settings: ${parts.join(', ')}.`, ...(temperature.length === 0 ? [] : notSentLine(judge, models?.model_details))]
 }
 
 /** The judge as "The set" says it, without its instructions, which the page shows whole. */
-export function judgeLine(judge: Rest, efforts: readonly ModelEffort[] = []): string {
+export function judgeLine(judge: Rest, models: ModelsSaid | null = null): string {
   const asks = `Asks ${sentence(judge.model) ?? 'its model'} whether each answer meets the instructions below`
   const clauses = leftToChecks(judge.not_asked)
   const said = clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(', ')}, and ${clauses[clauses.length - 1]}`
@@ -80,7 +96,7 @@ export function judgeLine(judge: Rest, efforts: readonly ModelEffort[] = []): st
   const providerName = sentence(judge.provider)
   const provider = providerName === null ? [] : [`Its provider is ${providerName}.`]
 
-  return [first, ...shownLine(judge.asked), ...provider, ...settingsLine(judge, efforts)].join(' ')
+  return [first, ...shownLine(judge.asked), ...provider, ...settingsLine(judge, models)].join(' ')
 }
 
 /** A hash as the pages show it: its first six characters and its last four; none for no hash. */

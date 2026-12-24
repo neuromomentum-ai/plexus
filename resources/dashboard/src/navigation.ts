@@ -198,11 +198,20 @@ export const controlIn = (place: HTMLElement | null): HTMLElement | null =>
 /** An element, or a component that exposes `focus`. */
 type Focusable = { focus: () => void }
 
-/** The first control inside `root` that says it is faulty, or removes a text no field shows, else `fallback`. */
-export const firstInvalid = (root: ParentNode | null, fallback: Focusable | null): Focusable | null => root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-kept-texts] button') ?? fallback
+/**
+ * The first control inside `root` that says it is faulty, or removes a text no field shows, else `fallback`. Those at
+ * the places the server refused, by the ids of these, come last, since such a one may be sent again as it is: of them,
+ * first a box whose own check fails or a kept text.
+ */
+export function firstInvalid(root: ParentNode | null, fallback: Focusable | null, refused: readonly string[] = []): Focusable | null {
+  const faulty = [...(root?.querySelectorAll<HTMLElement>('[aria-invalid="true"], [data-kept-texts] button') ?? [])]
+  const places = refused.map((id) => document.getElementById(id))
 
-/** Where a save that is held goes: the first faulty control inside `root`, else `fallback`. */
-export const focusFirstInvalid = (root: ParentNode | null, fallback: Focusable | null): void => firstInvalid(root, fallback)?.focus()
+  return faulty.find((control) => !places.some((place) => place?.contains(control))) ?? faulty.find((control) => control.matches(':invalid, [data-kept-texts] button')) ?? faulty[0] ?? fallback
+}
+
+/** Where a save that is held goes: what `firstInvalid` finds. */
+export const focusFirstInvalid = (root: ParentNode | null, fallback: Focusable | null, refused?: readonly string[]): void => firstInvalid(root, fallback, refused)?.focus()
 
 /** The arrows, Home and End move between the buttons of a toolbar, round past either end; any other key is the page's. */
 export function walkToolbar(toolbar: ParentNode | null, event: KeyboardEvent): void {

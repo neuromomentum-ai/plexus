@@ -21,13 +21,15 @@ import KeptTexts from './KeptTexts.vue'
 
 /**
  * A check's options under its name: the fields the check says, then a row for each option no field describes. A check
- * that says no fields draws every stored option as a row. `faults` are the server's sentences by the option's key.
+ * that says no fields draws every stored option as a row. `faults` are the server's sentences by the option's key,
+ * and `row` is the check's number among those of its case.
  */
 const props = defineProps<{
   check: CheckForm
   said: CheckSaid | null
   graph: Graph | null
   number: number | null
+  row?: number
   id: string
   faults: Record<string, string[]>
 }>()
@@ -103,6 +105,10 @@ watch(
 const waiting = computed(() => waitingPorts(props.check, props.said, props.graph))
 const waits = computed(() => waiting.value.length > 0)
 
+/** Why a port waits where it is stored as no text, so that no choice is drawn to be marked. */
+const storedPort = (field: Field): string | null =>
+  waiting.value.includes(field.key) && !drawsStored(field.kind, options.value[field.key]) ? CASES.portStored(String(options.value[field.of ?? ''])) : null
+
 /** Said to the page: a field or a row half made, or a port still to choose. */
 reportInvalid(() => unfinished.value || waits.value, (invalid) => emit('invalid', invalid))
 </script>
@@ -116,7 +122,7 @@ reportInvalid(() => unfinished.value || waits.value, (invalid) => emit('invalid'
         :id="nestedId(id, at)"
         :context="context"
         :siblings="options"
-        :refusal="refusalOf(field.key)"
+        :refusal="refusalOf(field.key) ?? storedPort(field)"
         :waiting="waiting.includes(field.key)"
         @update="set(field, $event)"
         @invalid="holder.mark(field.key, $event)"
@@ -139,6 +145,6 @@ reportInvalid(() => unfinished.value || waits.value, (invalid) => emit('invalid'
     />
     <p v-else-if="said !== null && fields.length === 0" :class="[noteClass, 'text-muted']">{{ CASES.noOptions }}</p>
     <AlsoStored v-if="entries.length > 0" :id="`${id}-also`" :label="CASES.alsoInCheck" :help="null" :entries="entries" @remove="removeStored" />
-    <KeptTexts :key="check.use" :id="`${id}-kept`" :stem="`${id}-`" :part="keptPart" :owner="() => check.use" @invalid="holder.mark(KEPT_FAULT, $event)" />
+    <KeptTexts :key="check.use" :id="`${id}-kept`" :stem="`${id}-`" :part="keptPart" :owner="() => check.use" :check="row" @invalid="holder.mark(KEPT_FAULT, $event)" />
   </div>
 </template>

@@ -58,6 +58,7 @@ export const CASES = {
   chooseCheck: 'Choose a check',
   notRegistered: (use: string): string => `${use}, not registered`,
   noOptions: 'This check asks for no options.',
+  portStored: (node: string): string => `Press "Start with rows" and choose a port of ${node}, or remove the check.`,
   alsoInCheck: 'Also stored in this check',
   removeCheck: (number: number, use: string): string => (use === '' ? `Remove check ${number}` : `Remove check ${number}, ${use}`),
   addCheck: 'Add a check',
@@ -87,7 +88,7 @@ export const CASES = {
   holdsHelp: 'The values the output node it ended at names in its data. A check of your application may read them.',
   addValue: 'Add a value',
   valueName: (number: number): string => `Name of value ${number}`,
-  valueText: (number: number): string => `Value ${number}`,
+  valueText: (number: number): string => `Text of value ${number}`,
   chooseName: 'Choose a name',
   notNamedBy: (node: string): string => `not named by ${node === '' ? 'any output node' : node}`,
   nameLack: (name: string, node: string): string => `${name} is ${CASES.notNamedBy(node)}.`,
@@ -280,6 +281,9 @@ export function placed(fields: Record<string, string[]>, drawn: (at: number) => 
 
   return { items, byField }
 }
+
+/** The ids of the places the form says a fault under, as `placed` gives them. */
+export const refusedIds = (byField: Record<string, string[]>, idOf: (path: string) => string): string[] => Object.keys(byField).map(idOf)
 
 /** The refusal's own sentence above the list: not that the case or the set has problems while the list says which. */
 export function alertShown(alert: string | null, listed: number): string | null {

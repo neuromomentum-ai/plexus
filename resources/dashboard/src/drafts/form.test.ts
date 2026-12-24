@@ -9,7 +9,7 @@ import { draftEntry, leaves, writtenElsewhere, writtenWhileAsked } from './testi
 
 vi.mock('vue-router', async () => (await import('./testing')).routerStub)
 
-const { mount } = mountsApps()
+const { mount, unmount } = mountsApps()
 
 interface Held {
   text: string
@@ -301,6 +301,43 @@ describe('closing and leaving', () => {
 
     expect(draft()?.form).toEqual({ text: 'theirs' })
     expect(form.line.value).not.toBeNull()
+  })
+
+  // Fails without: Cancel between a save and the page going on asks about the edits another tab wrote, and a yes removes them; or edits typed since the save go with no question.
+  it('asks nothing on Cancel right after a save, and asks of what was typed since', async () => {
+    const { page, form } = opened()
+    await settle()
+    await typed(page, 'mine')
+    vi.advanceTimersByTime(2000)
+    const sent = form.sending()
+    writtenElsewhere('case', 'news/7', { form: { text: 'theirs' }, unsent: [] })
+    form.saved(sent)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+    expect(form.cancel(vi.fn())).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(draft()?.form).toEqual({ text: 'theirs' })
+
+    await typed(page, 'later')
+    expect(form.cancel(vi.fn())).toBe(false)
+  })
+
+  // Fails without: Cancel leaves edits typed after a save and taken back in the browser, and the next opening offers what is stored already.
+  it.each([0, 2000])('leaves no draft on Cancel where what was typed since a save is taken back after %i ms', async (wait) => {
+    const { page, form } = opened()
+    await settle()
+    await typed(page, 'mine')
+    form.saved(form.sending())
+    const confirm = vi.spyOn(window, 'confirm')
+
+    await typed(page, 'later')
+    vi.advanceTimersByTime(wait)
+    await typed(page, 'mine')
+    expect(form.cancel(vi.fn())).toBe(true)
+    unmount()
+
+    expect(confirm).not.toHaveBeenCalled()
+    expect(draft()).toBeUndefined()
   })
 
   // Fails without: leaving the thing open now asks nothing of its edits, since one saved before it went on.

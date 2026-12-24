@@ -9,7 +9,7 @@ import ErrorLine from './ErrorLine.vue'
 import { heldFrom, heldText, rowsWith, useUnsent, untouched } from './fields/unsent'
 import { wrapClass } from '../style'
 
-/** A list of e-mail addresses, a row an address, stored as one text. An empty row is not sent and, like a row with no "@", is said; once edited, it holds the save. */
+/** A list of e-mail addresses, a row an address, stored as one text. An empty row is not sent and, like a row with a comma or no "@", is said; once edited, it holds the save. */
 const props = defineProps<{ id: string; label: string; value: string; readOnly: boolean; putBack?: boolean }>()
 const emit = defineEmits<{ update: [value: string]; invalid: [invalid: boolean] }>()
 
@@ -41,7 +41,7 @@ watch(
   },
 )
 
-const faultOf = (row: Row): string | null => (row.text.trim() === '' ? 'Type an address, or remove the row.' : row.text.includes('@') ? null : 'This is not an e-mail address.')
+const faultOf = (row: Row): string | null => (row.text.trim() === '' ? 'Type an address, or remove the row.' : row.text.includes('@') && !row.text.includes(',') ? null : 'This is not an e-mail address.')
 const boxId = (row: Row): string => `${props.id}-address-${row.key}`
 
 function edit(next: Row[]): void {

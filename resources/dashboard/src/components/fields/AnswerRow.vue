@@ -112,6 +112,12 @@ function openValues(): void {
   void nextTick(() => document.getElementById(controlId('values'))?.querySelector('input')?.focus())
 }
 
+/** One of is folded again where the new type keeps no value. */
+function setType(type: FieldType): void {
+  valuesOpen.value = false
+  emit('update', withType(props.field, type))
+}
+
 function setRequired(required: boolean): void {
   set({ required })
   focusAfter(controlId('required'))
@@ -168,7 +174,7 @@ function addField(): void {
         </div>
         <div class="flex min-w-0 flex-col gap-1">
           <label :for="controlId('type')" :class="labelClass">{{ ANSWER.type }}</label>
-          <select :id="controlId('type')" :disabled="disabled" :class="[controlClass, borderOf(false), 'cursor-pointer']" @change="emit('update', withType(field, ($event.target as HTMLSelectElement).value as FieldType))">
+          <select :id="controlId('type')" :disabled="disabled" :class="[controlClass, borderOf(false), 'cursor-pointer']" @change="setType(($event.target as HTMLSelectElement).value as FieldType)">
             <option v-for="choice in types" :key="choice.value" :value="choice.value" :selected="choice.value === field.type">{{ typeWords(choice) }}</option>
           </select>
         </div>

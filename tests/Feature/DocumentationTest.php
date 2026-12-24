@@ -8130,7 +8130,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('const WRITE_AFTER_MS = 2000', file_get_contents($src.'kept.ts'));
         $this->assertStringContainsString('two seconds after a change', $part);
         foreach ([
-            'components/fields/NumberField.vue' => ['This is not a number.', $part],
+            'components/fields/values.ts' => ['This is not a number.', $part],
             'schedules/write.ts' => ['Choose another flow.', $part],
             'graph/editWords.ts' => ['Continue or discard first.', $this->page('docs/guides/building-a-flow.md')],
             'components/fields/keptText.ts' => ['Kept text without a field', $part],

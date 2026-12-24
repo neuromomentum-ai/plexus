@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CASES } from '../cases/page'
-import { groupLine, hashLine, hashShort, judgeLine } from '../cases/words'
-import type { CaseSetData, ModelEffort } from '../types'
+import { groupLine, hashLine, hashShort, judgeLine, type ModelsSaid } from '../cases/words'
+import type { CaseSetData } from '../types'
 import { isObject } from '../plain'
 import { smallHeadingClass } from '../style'
 
@@ -11,7 +11,7 @@ import { smallHeadingClass } from '../style'
  * its instructions folded) and the set's hash, with which set the active version's passing evaluation was made on when that is known.
  * Three columns where each has 300 px, one under that.
  */
-const props = defineProps<{ set: CaseSetData; stamp: string | null; active?: { version: number; on_this_set: boolean | null } | null; efforts?: ModelEffort[] }>()
+const props = defineProps<{ set: CaseSetData; stamp: string | null; active?: { version: number; on_this_set: boolean | null } | null; models?: ModelsSaid | null }>()
 
 const groups = computed(() =>
   Object.entries(isObject(props.set.groups) ? props.set.groups : {}).map(([name, group]) => {
@@ -35,7 +35,7 @@ const madeOn = computed(() => hashLine(props.active?.version ?? null, props.acti
     <div class="flex min-w-0 flex-col gap-1.5">
       <h3 :class="smallHeadingClass">{{ CASES.judge }}</h3>
       <template v-if="judge !== null">
-        <p class="m-0 [overflow-wrap:anywhere]">{{ judgeLine(judge, efforts) }}</p>
+        <p class="m-0 [overflow-wrap:anywhere]">{{ judgeLine(judge, models) }}</p>
         <details v-if="instructions !== ''" class="min-w-0">
           <summary class="min-h-7 cursor-pointer">{{ CASES.instructions }}</summary>
           <p class="m-0 whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{{ instructions }}</p>

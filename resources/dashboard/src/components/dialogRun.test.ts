@@ -65,6 +65,15 @@ describe('useDialogRun', () => {
     expect(modal.busy.value).toBe(false)
   })
 
+  // Fails without: a request that throws leaves the dialog busy for good.
+  it('frees the dialog where the request throws', async () => {
+    const { modal, run } = mounted()
+
+    await expect(run.run(async () => { throw new Error('broken') }, vi.fn())).rejects.toThrow('broken')
+
+    expect(modal.busy.value).toBe(false)
+  })
+
   // Fails without: an earlier refusal stays on the dialog while the next request runs.
   it('clears the alert when a request starts', async () => {
     const { run } = mounted()

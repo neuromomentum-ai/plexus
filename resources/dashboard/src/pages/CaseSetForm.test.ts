@@ -87,33 +87,37 @@ describe('the case set keeps its edits', () => {
     expect(read('case-set', 'news')).not.toBeNull()
   })
 
-  // Fails without: Save held while a check of the first case waits for its port, or Try sending it and leaving the person where they were.
-  it('holds Save and Try while a check of the first case waits for its port, and Try takes the person to it', async () => {
+  // Fails without: Save or Try sending a first case whose check waits for its port or said to be ready then, or taking the person to a field refused last time that stands before it.
+  it('holds Save and Try while a check of the first case waits for its port, and both take the person to it', async () => {
     cases = answer('a', '', { ...NONE, checks: [LEFT_BY] })
     const root = await open()
     const save = root.querySelector<HTMLButtonElement>('button[type="submit"]')!
 
-    // A refused field above the first case is not the one that waits.
+    // A refused field is not the one that waits.
     await typeIn(labelled(root, CASES.id)[0]!, 'mine')
-    put.mockRejectedValueOnce(new ApiError(422, null, { problems: { runs: ['Too many.'] } }))
+    put.mockRejectedValueOnce(new ApiError(422, null, { problems: { runs: ['Too many.'], id: ['Taken.'] } }))
     await pressed(root, save.textContent!.trim())
     put.mockClear()
-    expect(root.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1)
+    expect(root.querySelectorAll('[aria-invalid="true"]')).toHaveLength(2)
 
     await pressed(root, CASES.addCheck)
     await choose(control<HTMLSelectElement>(root, CASES.checkLabel), 'left_by')
     await choose(control<HTMLSelectElement>(root, 'Node'), 'ask')
 
     expect(save.getAttribute('aria-disabled')).toBe('true')
+    expect(button(root, CASES.try).getAttribute('aria-disabled')).toBe('true')
     await pressed(root, save.textContent!.trim())
     expect(put).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(control(root, 'Port'))
 
+    save.focus()
     await pressed(root, CASES.try)
     expect(post).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(control(root, 'Port'))
 
     await choose(control<HTMLSelectElement>(root, 'Port'), 'yes')
     expect(save.hasAttribute('aria-disabled')).toBe(false)
+    expect(button(root, CASES.try).hasAttribute('aria-disabled')).toBe(false)
   })
 
   // Fails without: the save button given the focus where what waits is a port shown as stored, which has no control to mark.

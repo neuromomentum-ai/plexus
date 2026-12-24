@@ -68,7 +68,7 @@ describe('OutputParts', () => {
 
     expect(root.textContent).toContain('Also stored in this example')
     expect(root.textContent).toContain('count')
-    expect((root.querySelector('input[aria-label="Value 1"]') as HTMLInputElement).value).toBe('x')
+    expect((root.querySelector('input[aria-label="Text of value 1"]') as HTMLInputElement).value).toBe('x')
     button(root, 'Remove count').click()
     await settle()
     expect(state.output.also).toEqual({})

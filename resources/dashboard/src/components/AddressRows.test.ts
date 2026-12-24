@@ -100,6 +100,19 @@ describe('AddressRows: every route to an address', () => {
     expect(invalid.at(-1)).toBe(true)
   })
 
+  // Fails without: two addresses typed in one row are saved as two while the row shows them as one.
+  it('says a row with a comma in it is not an e-mail address, and holds the save', async () => {
+    const { root, invalid } = await drawn('')
+
+    button(root, 'Add an address').click()
+    await nextTick()
+    await type(boxes(root)[0]!, 'a@x.io, b@x.io')
+
+    expect(boxes(root)).toHaveLength(1)
+    expect(root.textContent).toContain('This is not an e-mail address.')
+    expect(invalid.at(-1)).toBe(true)
+  })
+
   // Fails without: the row typed empty keeping the first sentence and the lock.
   it('says an address typed and deleted by typing needs an address, and drops it from what is sent', async () => {
     const { root, sent, invalid } = await drawn('a@x.io')

@@ -10,9 +10,15 @@ import { clock } from '../format'
 const props = defineProps<{
   kept: Pick<Kept<unknown>, 'keptAt' | 'failed' | 'elsewhere' | 'asks'>
   place: Place
+  /** The edits are undone and may come back by Redo: only the line's place is held. */
+  undone?: boolean
 }>()
 
 const said = computed((): { text: string; warn: boolean } | null => {
+  if (props.undone) {
+    return null
+  }
+
   const elsewhere = props.kept.elsewhere.value
 
   if (elsewhere !== null) {
@@ -26,7 +32,7 @@ const said = computed((): { text: string; warn: boolean } | null => {
   return props.kept.keptAt.value === null ? null : { text: KEPT.keptAt(props.kept.keptAt.value), warn: false }
 })
 
-/** The line as it would read now, for edits that will be kept and are not yet: it holds the line's place, so nothing moves as it comes. */
+/** The line as it would read now, for edits that will be kept and are not yet, or are undone: it holds the line's place, so nothing moves as it comes or goes. */
 const awaited = computed((): string | null => (said.value === null && !props.kept.asks() ? KEPT.keptAt(clock(new Date())) : null))
 </script>
 

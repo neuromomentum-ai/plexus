@@ -1,10 +1,16 @@
 import { effectScope, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nodeForm } from '../components/testing'
+import type { Unsent } from '../components/fields/unsent'
 import { clone } from '../plain'
+import { mountsApps, settle, type } from '../testing'
+import type { Registry } from '../types'
 import { useCanvasEdits } from './canvasEdits'
 import type { Graph } from './edit'
-import { keptOf, resumed, type KeptVersion } from './keptEdits'
+import { keptOf, resumed, withTaken, type KeptVersion } from './keptEdits'
 import { portedNode } from './testing'
+
+const { mount } = mountsApps()
 
 const stored = (): Graph => ({
   nodes: [
@@ -73,6 +79,34 @@ describe('keptOf', () => {
     expect(graph.nodes[0]).toEqual({ id: 'start', type: 'start', config: {} })
     expect(held).toEqual({ agent: { x: 40, y: 50 } })
     expect(gone).toEqual({ decline: { x: 600, y: 200 } })
+  })
+})
+
+describe('withTaken', () => {
+  // Fails without: the form holds a number by another key than the one "Continue" reads, and a number its box takes by now is not taken.
+  it('takes the numbers typed in the boxes the form draws for the model, once those boxes take them', async () => {
+    const form = [{ key: 'model', label: 'Model', kind: 'choice', options: 'models' }]
+    const upTo = (max: number): Registry =>
+      ({
+        nodes: [{ type: 'agent', form }],
+        models: ['m'],
+        providers: [],
+        model_details: [{ model: 'm', provider: null, temperature: max, by_sdk: false, off: false }],
+        model_settings: [{ key: 'seed', label: 'Seed', kind: 'number', path: ['seed'], models: ['m'], max }],
+      }) as unknown as Registry
+    const node = { ...portedNode('reply', 'agent', ['out']), config: { model: 'm' } }
+    const unsent: Unsent = new Map()
+    const { root } = mount({ render: () => nodeForm(node, unsent, { form, registry: upTo(1) }) })
+    await settle()
+    const [temperature, seed] = root.querySelectorAll<HTMLInputElement>('input[type="number"]')
+    await type(temperature!, '2')
+    await type(seed!, '3')
+
+    const left: KeptVersion = { graph: { nodes: [node], edges: [] }, origins: [], places: {}, gone: {}, note: '', unsent: [...unsent] }
+    const taken = withTaken(left, upTo(5))
+
+    expect(taken.graph.nodes[0]!.config).toEqual({ model: 'm', temperature: 2, options: { seed: 3 } })
+    expect(taken.unsent).toEqual([])
   })
 })
 

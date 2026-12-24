@@ -16,7 +16,7 @@ import { useNewest } from '../cases/newest'
 import { caseBody, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
 import { CASE_SHAPE, keptCase, resumedCase, type KeptCase } from '../cases/kept'
 import { afterReadAgain, CASE_WORDS, forgetSaid, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, waitsUnread } from '../cases/page'
+import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, refusedIds, waitsUnread } from '../cases/page'
 import { sendTry, triedAbove } from '../cases/try'
 import { confirmDelete, savedWords } from '../cases/words'
 import { useKeptForm } from '../drafts/form'
@@ -204,7 +204,7 @@ const saveButton = ref<HTMLButtonElement | null>(null)
 /** Whether a field still waits, so nothing is sent; the person is taken to it. */
 function held(): boolean {
   if (waiting.value) {
-    focusFirstInvalid(formBox.value, saveButton.value)
+    focusFirstInvalid(formBox.value, saveButton.value, refusedIds(said.value.byField, idOf))
   }
 
   return waiting.value
@@ -351,7 +351,7 @@ async function readAgain(): Promise<void> {
           />
 
           <div class="flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
-            <button type="button" :aria-disabled="busy !== null ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="tryChecks">
+            <button type="button" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="tryChecks">
               {{ busy === 'try' ? CASES.trying : CASES.try }}
             </button>
             <button ref="saveButton" type="submit" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-accent bg-accent px-4 text-surface']">

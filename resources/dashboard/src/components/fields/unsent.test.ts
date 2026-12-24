@@ -353,6 +353,22 @@ describe('a box hands the page what it cannot send', () => {
     expect(numbers().map((one) => one.value)).toEqual(['', '9'])
   })
 
+  // Fails without: a box written for a moment under the key of a setting drawn before it as another model is chosen, over the text kept for that setting.
+  it('leaves the text of a setting that is not drawn as it is, until a model with that setting is chosen', async () => {
+    const map = ref<Unsent>(new Map([['a model-settings--setting-seed', '12'], ['a model-settings--setting-top_k', '9']]))
+    const node = reactive({ ...portedNode('a', 'agent', []), config: { model: 'm' } as Record<string, unknown> })
+    const setting = (key: string, models: string[]) => ({ key, label: key, kind: 'number', path: [key], models, max: 5 })
+    const more = { form: [field('choice', { key: 'model', options: 'models' })], registry: { nodes: [], models: ['m', 'n'], model_settings: [setting('seed', ['n']), setting('top_k', ['m', 'n'])] }, onChange: (config: Record<string, unknown>) => (node.config = config) }
+    const { root } = mount({ render: () => nodeForm(node, map.value, more) })
+    await settle()
+    expect(root.textContent).toContain('Kept text without a field')
+
+    await choose(root.querySelector('select')!, 'n')
+    await settle()
+    expect([...root.querySelectorAll<HTMLInputElement>('input[type="number"]')].map((one) => one.value)).toEqual(['12', '9'])
+    expect(Object.fromEntries(map.value)).toEqual({ 'a model-settings--setting-seed': '12', 'a model-settings--setting-top_k': '9' })
+  })
+
   // Fails without: a field inside a group held by its place, so its text is shown in the field that stands there now.
   it('holds the text of a field of a group by its key', async () => {
     const map = ref<Unsent>(new Map())
@@ -386,6 +402,24 @@ describe('a box hands the page what it cannot send', () => {
     expect(map.value.size).toBe(3)
   })
 
+  // Fails without: the text of a list listed too, though its rows are drawn from it, once the field of a row that held the text is gone.
+  it('lists the text of a field gone from the rows of a list, and not the list drawn', async () => {
+    const map = ref<Unsent>(new Map())
+    const fields = ref([field('text', { key: 'name', label: 'Name' }), field('number', { key: 'price', label: 'Price' })])
+    const draw = () => nodeForm({ ...portedNode('a', 't', []), config: {} }, map.value, { form: [field('rows', { key: 'steps', label: 'Steps', fields: fields.value })] })
+    const first = mount({ render: draw }).root
+    await press(first, 'Add an item')
+    await typeNoNumber(box(first, 1))
+    expect([...map.value.keys()]).toEqual(expect.arrayContaining(['a steps', 'a steps--row-0--field-price']))
+    unmount()
+
+    fields.value = fields.value.slice(0, 1)
+    const { root } = mount({ render: draw })
+    await settle()
+    expect([...root.querySelectorAll('[aria-label^="Remove the text typed for"]')].map((one) => one.getAttribute('aria-label'))).toEqual(['Remove the text typed for "steps › item 1 › price"'])
+    expect([...map.value.keys()]).toEqual(['a steps--row-0--field-price'])
+  })
+
   // Fails without: "Remove" taking the one text alone, the focus on the button of the text that is left, and the removal said by a line that was there before it.
   it('removes one of two texts and leaves the other, with the focus on its button', async () => {
     const map = ref<Unsent>(new Map([['a first', '{"f":'], ['a second', '{"s":']]))
@@ -399,6 +433,24 @@ describe('a box hands the page what it cannot send', () => {
     expect([...map.value]).toEqual([['a second', '{"s":']])
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove the text typed for "second"')
     expect(said.textContent).toBe('The text typed for "first" is removed.')
+  })
+
+  // Fails without: two texts of one name with one "Remove" between them, and the removal of the second said by the sentence that already stands there.
+  it('tells two texts of one name apart, and says each removal', async () => {
+    const map = ref<Unsent>(new Map([['a guard-options--options', heldText([{ key: 0, name: 'most', kind: 'Number', added: true }])], ['a guard-options--options--option-0-value', '1'], ['a most', '2'], ['a wait', '3']]))
+    const { root } = mount({ render: () => nodeForm(portedNode('a', 't', []), map.value, { form: [field('json', { key: 'extra' })] }) })
+    await settle()
+    const removals = () => [...root.querySelectorAll('[aria-label^="Remove the text typed for"]')].map((one) => one.getAttribute('aria-label')!.replace('Remove the text typed for ', ''))
+    expect(removals()).toEqual(['"options"', '"most" (1 of 2)', '"most" (2 of 2)', '"wait"'])
+
+    const said: string[] = []
+    for (const name of ['"most" (1 of 2)', '"most"']) {
+      root.querySelector<HTMLElement>(`[aria-label='Remove the text typed for ${name}']`)!.click()
+      await settle()
+      said.push(root.querySelector('[role="status"]')!.textContent!)
+    }
+    expect(said).toEqual(['The text typed for "most" (1 of 2) is removed.', 'The text typed for "most" is removed.'])
+    expect(removals()).toEqual(['"options"', '"wait"'])
   })
 
   for (const kind of ['number', 'json', 'duration', 'schema', 'fields', 'cases', 'conditions', 'rows', 'classes', 'values'] as const) {

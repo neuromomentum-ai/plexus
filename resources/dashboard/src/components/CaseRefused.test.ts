@@ -40,7 +40,7 @@ describe('CaseRefused', () => {
     expect(root.querySelector('div')).toBeNull()
   })
 
-  // Fails without: the button to read again held back while what refused is not a stale read.
+  // Fails without: the button to read again drawn under a refusal that is not of a stale read.
   it('offers no reading again while the refusal is not of a stale read', async () => {
     const { root } = mount({ render: () => h(CaseRefused, { ids: 'f', summary, items, idOf }) })
     await nextTick()

@@ -11,9 +11,6 @@ type Config = Record<string, unknown>
 /** The temperature as the model's block draws it. */
 export const TEMPERATURE: Field = { key: 'temperature', label: 'Temperature', kind: 'number' }
 
-/** Whether a model takes a temperature, as its details of the registry say. */
-export const modelTakesTemperature = (model: unknown, registry: Registry | null): boolean => (registry?.model_details?.find((one) => one.model === model)?.temperature ?? null) !== null
-
 /** Whether a thinking the options hold is on, as the server reads it: any object or list whose `type` is not `disabled`. */
 export function thinkingOn(thinking: unknown): boolean {
   return typeof thinking === 'object' && thinking !== null && (thinking as Config).type !== 'disabled'
@@ -43,6 +40,16 @@ export function temperatureSent(stored: unknown, highest: number | null, thinkin
 
   return sdk && thinkingOn(thinking) ? { sent: null, why: 'thinking' } : { sent: stored, why: null }
 }
+
+/** The highest temperature a model of Settings takes, and whether a thinking of the options leaves it off; null where the model takes none. */
+export function temperatureBox(model: unknown, options: unknown, registry: Registry | null): { highest: number; off: boolean } | null {
+  const detail = registry?.model_details?.find((one) => one.model === model)
+
+  return detail === undefined || detail.temperature === null ? null : { highest: detail.temperature, off: detail.by_sdk && thinkingOn(isObject(options) ? options.thinking : undefined) }
+}
+
+/** Whether a model takes a temperature, as its details of the registry say. */
+export const modelTakesTemperature = (model: unknown, registry: Registry | null): boolean => temperatureBox(model, undefined, registry) !== null
 
 /** The ids of Anthropic's models the SDK sends a temperature, as the server's ModelCatalog::SDK_SENDS reads them. */
 const SDK_SENDS = /^claude-(3-|(opus|sonnet|haiku)-4(-[0-6])?(-\d{8})?$)/
@@ -169,6 +176,13 @@ export const MODEL_WORDS = {
   noNumber: 'This is not a number, so it is not sent.',
   notKnown: (model: string): string => `${model} is not among the models of Settings, so whether it is sent is not known here.`,
   noModel: 'No model is chosen, so it is not sent.',
+}
+
+/** The sentence of a stored temperature that a thinking turned on holds back, on a model of Settings; undefined for any other. */
+export function heldBackWords(stored: unknown, model: unknown, details: readonly ModelDetail[], thinking: unknown): string | undefined {
+  const detail = details.find((one) => one.model === model)
+
+  return detail !== undefined && temperatureSent(stored, detail.temperature, thinking, detail.by_sdk).why === 'thinking' ? MODEL_WORDS.thinking(detail.model) : undefined
 }
 
 /**

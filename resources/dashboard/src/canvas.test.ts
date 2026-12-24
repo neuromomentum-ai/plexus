@@ -499,15 +499,10 @@ describe('afterSave', () => {
 })
 
 describe('noteAfterSave', () => {
-  it('clears the note when the page goes to the version it was saved with', () => {
-    // Fails without: the `go` arm of noteAfterSave().
-    expect(noteAfterSave('go', 'Softer decline.', 'Softer decline.')).toBe('')
-  })
-
-  it('clears it when the page stays only if it still says what was sent, and keeps a note typed since', () => {
-    // Fails without: `now === sent` in the `stay` arm of noteAfterSave().
-    expect(noteAfterSave('stay', 'Softer decline.', 'Softer decline.')).toBe('')
-    expect(noteAfterSave('stay', 'Softer decline.', 'Softer decline, and shorter.')).toBe('Softer decline, and shorter.')
+  it.each(['go', 'stay'] as const)('clears it on %s only if it still says what was sent, and keeps a note typed since', (next) => {
+    // Fails without: `now === sent` in noteAfterSave().
+    expect(noteAfterSave(next, 'Softer decline.', 'Softer decline.')).toBe('')
+    expect(noteAfterSave(next, 'Softer decline.', 'Softer decline, and shorter.')).toBe('Softer decline, and shorter.')
   })
 
   it('keeps it when no version was made', () => {

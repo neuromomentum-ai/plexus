@@ -13,7 +13,7 @@ import ModelSettings from './fields/ModelSettings.vue'
 import { useAddedModels } from './fields/addedModels'
 import NumberField from './fields/NumberField.vue'
 import { noteClass } from './fields/style'
-import { withField } from './fields/values'
+import { JUDGE_BLOCK, withField } from './fields/values'
 import FieldFaults from './FieldFaults.vue'
 import { has, sentence } from '../plain'
 import ErrorLine from './ErrorLine.vue'
@@ -105,7 +105,7 @@ function modelAdded(field: Field, model: string, provider: string): void {
         <FieldFaults :id="errorId(field.key)" :lines="said(field.key)" />
       </div>
     </div>
-    <ModelSettings :model="model.model" :provider="model.provider" :config="model" :registry="withAdded" temperature :stored="null" :version-number="0" :id="`${id}-settings`" :faults="faults" :temperature-id="`${id}-temperature`" @update="send" @invalid="mark('\u0000settings', $event)" />
+    <ModelSettings :model="model.model" :provider="model.provider" :config="model" :registry="withAdded" temperature :stored="null" :version-number="0" :id="`${id}-${JUDGE_BLOCK}`" :faults="faults" :temperature-id="`${id}-temperature`" @update="send" @invalid="mark('\u0000settings', $event)" />
     <KeptTexts :id="`${id}-kept`" :stem="`${id}-`" :part="keptPart" @invalid="mark(KEPT_FAULT, $event)" />
     <div :id="`${id}-options`" tabindex="-1">
       <FieldFaults :id="errorId('options')" :lines="[...(temperatureDrawn ? [] : said('temperature')), ...said('options')]" />

@@ -6,6 +6,7 @@ import type { PieceLook } from '../../values/editor'
 import { pieceState, sourcesFor } from '../../values/offered'
 import { drawable, inWords, pathWords, piecesOf, sourceOf } from '../../values/path'
 import { askedFrom, changedAt, takenBack, type Place } from '../../values/refocus'
+import { ariaDescribedBy } from './ids'
 import Note from './Note.vue'
 import { labelClass, noteClass, wideButtonClass } from './style'
 import { textFrom, textNote, textShown } from './values'
@@ -95,7 +96,7 @@ const notes = computed(() => {
   return [...new Set(read)].map((id) => `Not every run passes ${id} before this node; where it has not run, this is empty.`)
 })
 
-const described = computed(() => [...new Set([...props.describedBy.split(' '), props.inRow === true && props.help === null ? '' : helpId, underId, note.value === null ? '' : noteId])].filter((id) => id !== '').join(' '))
+const described = computed(() => ariaDescribedBy(...new Set([...props.describedBy.split(' '), props.inRow === true && props.help === null ? '' : helpId, underId, note.value === null ? '' : noteId])) ?? '')
 
 const fieldBox = ref<InstanceType<typeof ValueTextBox> | null>(null)
 const wideBox = ref<InstanceType<typeof ValueTextBox> | null>(null)

@@ -55,13 +55,38 @@ describe('G1', () => {
     const efforts = [{ model: 'm', provider: 'anthropic', path: ['thinking', 'effort'], values: ['low', 'high'] }]
     const stored = { model: 'm', provider: 'anthropic', instructions: 'i', asked: 'nodes.draft.text', max_tokens: 400, timeout: 30, temperature: 0.2, options: { thinking: { effort: 'low' } } }
 
-    expect(judgeLine(stored, efforts)).toBe(
+    expect(judgeLine(stored, { model_efforts: efforts })).toBe(
       'Asks m whether each answer meets the instructions below. It is shown what draft gives as text. Its provider is anthropic. Its settings: max tokens 400, timeout 30, effort low, temperature 0.2.',
     )
     expect(judgeLine({ model: 'm', instructions: 'i', timeout: 30 })).toBe('Asks m whether each answer meets the instructions below. Its settings: timeout 30.')
     expect(judgeLine({ model: 'm', instructions: 'i', asked: 'nodes.a.b.c', not_asked: { text: ['x'] } })).toBe(
       'Asks m whether each answer meets the instructions below; outputs whose text is x are left to the checks. It is shown what a gives as b.c.',
     )
+  })
+
+  // Fails without: a stored value that is no path would be said to give what the judge is shown, or be left out without a word.
+  it.each(['hello', 'nodes.draft', 'nodes.*.text', '', 5])('says a stored place that is no path as stored: %j', (asked) => {
+    expect(judgeLine({ model: 'm', instructions: 'i', asked })).toBe(
+      `Asks m whether each answer meets the instructions below. What it is shown is stored as ${JSON.stringify(asked)}, which is not a path into a node's output.`,
+    )
+  })
+
+  // Fails without: a temperature the judge's call is not given would be named among its settings as if it were sent.
+  it('says why a stored temperature is not sent, and nothing more of one that is or whose models are not read', () => {
+    const models = {
+      model_details: [
+        { model: 'm', provider: 'anthropic', temperature: 1, by_sdk: true, off: false },
+        { model: 'none', provider: 'anthropic', temperature: null, by_sdk: true, off: false },
+      ],
+    }
+    const after = (judge: Record<string, unknown>, read: typeof models | null = models): string => judgeLine({ instructions: 'i', ...judge }, read).split('instructions below. ')[1]!
+
+    expect(after({ model: 'm', temperature: 0.2 })).toBe('Its settings: temperature 0.2.')
+    expect(after({ model: 'none', temperature: 0.2 }, null)).toBe('Its settings: temperature 0.2.')
+    expect(after({ model: 'm', temperature: 0.2, options: { thinking: { type: 'enabled' } } })).toBe('Its settings: temperature 0.2. With thinking on, m takes no temperature, so none is sent.')
+    expect(after({ model: 'none', temperature: 0.2 })).toBe('Its settings: temperature 0.2. none takes no temperature, so it is not sent.')
+    expect(after({ model: 'm', temperature: 1.5 })).toBe('Its settings: temperature 1.5. m takes a temperature up to 1, so 1.5 is not sent.')
+    expect(after({ model: 'none', timeout: 30 })).toBe('Its settings: timeout 30.')
   })
 
   it('shortens a hash, and says which set the active version passed on', () => {

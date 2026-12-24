@@ -3,7 +3,7 @@ import { isObject } from '../../plain'
 import type { Field, GraphNode, Registry } from '../../types'
 import { modelTakesTemperature, settingsOf, TEMPERATURE } from './model'
 import { fieldAt, heldFrom, insideAt, isList, rowsWith, BAD_INPUT, type Unsent } from './unsent'
-import { alsoStored, fieldsOfNode, OTHERS_LABEL, othersLabel, takesTemperature } from './values'
+import { alsoStored, fieldsOfNode, JUDGE_BLOCK, MODEL_BLOCK, OTHERS_LABEL, othersLabel, settingId, takesTemperature, temperatureId } from './values'
 
 /** The words of the texts that no box of a form shows. */
 export const KEPT_TEXT = {
@@ -12,8 +12,11 @@ export const KEPT_TEXT = {
   stands: (name: string): string => `The field "${name}" does not show this text now.`,
   typed: 'You had typed:',
   noNumber: 'You had typed something that is not a number.',
-  remove: (name: string): string => `Remove the text typed for "${name}"`,
-  removed: (name: string): string => `The text typed for "${name}" is removed.`,
+  /** `check` is the number of the check the text stands under, null under anything else. */
+  remove: (name: string, order: string, check: number | null): string => `Remove the text typed for "${name}"${order}${check === null ? '' : ` in check ${check}`}`,
+  removed: (name: string, order: string): string => `The text typed for "${name}"${order} is removed.`,
+  /** Which of the texts of one name it is; nothing for the only one. */
+  order: (at: number, count: number): string => (count > 1 ? ` (${at} of ${count})` : ''),
 }
 
 /** The key a form marks the fault of these texts by: it is no field's key. */
@@ -63,7 +66,7 @@ export const partOfCheck = (form: readonly Field[], options: boolean): Part => (
 /** The model of a case set's judge, which takes a temperature by itself. */
 export const partOfJudge = (form: readonly Field[], model: unknown, registry: Registry | null): Part => ({
   whose: 'The judge',
-  read: (path) => path.replace(/^settings--/, 'model-settings--').replace(/^temperature$/, 'model-settings--setting-temperature'),
+  read: (path) => (path === TEMPERATURE.key ? temperatureId(MODEL_BLOCK) : path.replace(settingId(JUDGE_BLOCK, ''), settingId(MODEL_BLOCK, ''))),
   form,
   model: registry === null ? null : [...(modelTakesTemperature(model, registry) ? [TEMPERATURE] : []), ...settingsOf(model, registry)],
   options: false,
@@ -86,10 +89,14 @@ function placeOf(path: string, form: readonly Field[]): Place {
     return { block: 'others', key: OTHERS_LABEL, ...whole }
   }
 
-  const setting = /^model-settings--(?:setting-(.+)|field-\d+)$/.exec(path)
+  if (path === temperatureId(MODEL_BLOCK)) {
+    return { block: 'model', key: TEMPERATURE.key, ...whole }
+  }
 
-  if (setting !== null) {
-    return { block: 'model', key: setting[1] ?? 'temperature', ...whole }
+  const setting = settingId(MODEL_BLOCK, '')
+
+  if (path.startsWith(setting)) {
+    return { block: 'model', key: path.slice(setting.length), ...whole }
   }
 
   const option = /^guard-options--options(?:--option-(\d+)-.*)?$/.exec(path)
@@ -98,8 +105,9 @@ function placeOf(path: string, form: readonly Field[]): Place {
     return { block: 'options', key: 'options', row: option[1] === undefined ? null : Number(option[1]), inner: null }
   }
 
-  // Of a field nobody describes any more, the key ends where a box inside it begins.
-  const key = fieldAt(path, form)?.key ?? (insideAt(path) > 0 ? path.slice(0, insideAt(path)) : path)
+  // Of a field nobody describes any more, the key ends where a box inside it begins, unless a field with no such box has that key.
+  const outer = insideAt(path) > 0 ? path.slice(0, insideAt(path)) : path
+  const key = fieldAt(path, form)?.key ?? (form.some((field) => field.key === outer) ? path : outer)
   const rest = path.slice(key.length)
   const row = /^-(?:-row-)?(\d+)-/.exec(rest)?.[1]
 

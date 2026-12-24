@@ -62,11 +62,12 @@ describe('checkWaits', () => {
     expect(checkWaits(form({ node: 'ask', port: '' }), registered, graph)).toBe(true)
   })
 
-  // Fails without: a check with a port chosen, a node without ports, no node or no registered check would be held back from saving.
-  it('does not wait with a port chosen, a node without ports, no node or no registered check', () => {
+  // Fails without: a case held back from saving by a check with its port chosen, or by one with no port to choose: its node has none, is not chosen or is gone from the version, the check is not registered, or the flow has no version.
+  it('does not wait with a port chosen, or where there is none to choose', () => {
     expect(checkWaits(form({ node: 'ask', port: 'yes' }), registered, graph)).toBe(false)
     expect(checkWaits(form({ node: 'plain' }), registered, graph)).toBe(false)
     expect(checkWaits(form({}), registered, graph)).toBe(false)
+    expect(checkWaits(form({ node: 'gone' }), registered, graph)).toBe(false)
     expect(checkWaits(form({ node: 'ask' }), null, graph)).toBe(false)
     expect(checkWaits(form({ node: 'ask' }), registered, null)).toBe(false)
   })

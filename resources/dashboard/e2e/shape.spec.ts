@@ -87,7 +87,7 @@ test('a port set to another node and back: the page says it is edited, then no l
 
   await declined.selectOption({ label: 'declined' })
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-  await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
+  await expect(page.getByText('Edited, not saved.')).toBeHidden()
   await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
 
   // Leading nowhere is an edit too, and so is leading back.
@@ -145,7 +145,7 @@ test('a rename: the heading and the stored name; a refused id changes nothing; r
   await expect(editsOf(page)).toHaveText('Renamed from writer. 2 settings that read writer now read answer.')
   await expect(panel.getByText(/^Named /)).toHaveCount(0)
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-  await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
+  await expect(page.getByText('Edited, not saved.')).toBeHidden()
 })
 
 test('the words of a rename go when the edits are given up, though the node stands under that id', async ({ page }) => {
@@ -213,7 +213,7 @@ test("a rename's status line says the setting that follows, the case and the cas
   await chooseByRowOrFitted(page, 'reply')
   await expect(piece).toHaveAttribute('data-path', 'nodes.sort.text')
   await expect(piece.locator('span').first()).toHaveText('sort › text')
-  await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
+  await expect(page.getByText('Edited, not saved.')).toBeHidden()
 })
 
 test('each port that leads to a node has a button that goes to it, and nowhere has none', async ({ page }) => {
@@ -455,7 +455,7 @@ test('a type pressed in the list of types adds a node of it, chosen and in view;
   }
 
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-  await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
+  await expect(page.getByText('Edited, not saved.')).toBeHidden()
   expect(sent).toEqual([])
 })
 
@@ -899,7 +899,7 @@ test.describe('on shapable', () => {
     await panel.getByRole('button', { name: 'Delete this node', exact: true }).click()
     await expect(cardOf(page, 'output')).toHaveCount(0)
     await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
-    await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
+    await expect(page.getByText('Edited, not saved.')).toBeHidden()
     await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
     expect(await settled(sent)).toEqual([])
   })

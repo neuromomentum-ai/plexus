@@ -71,7 +71,7 @@ import {
   RENAME_ONE,
   sourceWords,
 } from '../graph/editWords'
-import { keptOf, VERSION_SHAPE, type KeptVersion } from '../graph/keptEdits'
+import { keptOf, VERSION_SHAPE, withTaken, type KeptVersion } from '../graph/keptEdits'
 import { keyCommand, keyTargetOf } from '../graph/keys'
 import type { Entry } from '../graph/history'
 import { menuName, nodeMenu, type CanvasAction, type CloseHow, type MenuRequest, type NodeAction, type Reader } from '../graph/menus'
@@ -177,6 +177,12 @@ const selected = computed(() => (edits.chosen.value.length === 1 ? edits.chosen.
 
 // The edited copy is sent to be checked after each edit; for one who may not edit there is no edit, so nothing is sent.
 const isEdited = computed(() => mayEdit.value && edits.isEdited.value)
+/** Whether the version shown has been edited since it was opened: what is said of the edits then keeps its place after an Undo back to it. */
+const wasEdited = ref(false)
+watch(isEdited, (edited) => {
+  wasEdited.value ||= edited
+})
+const undone = computed(() => wasEdited.value && !isEdited.value)
 const check = useGraphCheck({ graph: () => edits.graph.value, from: () => version.value?.id ?? null, edited: () => isEdited.value })
 /** The state of the check: what the line under the graph says, and whether the save may go on. */
 const checkState = check.state
@@ -196,9 +202,10 @@ async function openNote(): Promise<void> {
   await focusDrawn(noteInput)
 }
 
-function closeNote(): void {
-  note.value = ''
-  noteOpen.value = false
+/** Puts the text in the note's row, which an empty one closes. */
+function putNote(text: string): void {
+  note.value = text
+  noteOpen.value = text !== ''
 }
 
 // A save the server refused with problems speaks for the graph that was sent, until the next edit; then the check does.
@@ -406,13 +413,18 @@ watch([continuing, () => registry.state.value], ([asked, state]) => {
 
 /** The kept edits stand on the page again, with the note and the texts of the boxes; they stay kept. */
 function continueKept(): void {
-  const back = kept.take()
+  const back = withTaken(kept.take(), registry.data.value)
 
   edits.resume(back)
   renamed.value = null
-  note.value = back.note
-  noteOpen.value = back.note !== ''
+  putNote(back.note)
   resetTexts(new Map(back.unsent))
+
+  // A number taken may be the stored one: with no edit left the draft goes, unless a note would go with it.
+  if (held.value === null && back.note === '') {
+    kept.drop()
+  }
+
   void focusHeading()
 }
 
@@ -550,9 +562,11 @@ async function saveNow(): Promise<void> {
       editedSince.value = true
     }
 
-    // On `go` the note goes with the copy (`giveUp`), and so does a draft that holds one typed since the click; `stay` and a save that made no version here keep it.
+    // A note typed since the click is in no version: it waits for the next save, on `go` after the copy it stood by is given up.
+    const noteLeft = noteAfterSave(next, sentNote, note.value)
+
     if (next !== 'go') {
-      note.value = noteAfterSave(next, sentNote, note.value)
+      note.value = noteLeft
 
       return
     }
@@ -561,6 +575,7 @@ async function saveNow(): Promise<void> {
       // The version is made and cannot be opened from here yet: what was edited is in it, so the copy and the record of
       // fields that held what could not be sent are given up, and the form is drawn again from the stored settings.
       forgetEdits()
+      putNote(noteLeft)
 
       return
     }
@@ -572,6 +587,7 @@ async function saveNow(): Promise<void> {
     announce(props.slug, made.version.number)
     const failure = await router.push(canvasPlace(props.slug, made.version.number))
     going = false
+    putNote(noteLeft)
 
     if (failure) {
       takeAnnouncement('', '')
@@ -610,8 +626,9 @@ const drawing = ref<InstanceType<typeof GraphCanvas> | null>(null)
 /** Before the copy is given up: the places are the stored graph's again, both lists are empty, the panel's rename note goes, and so does the save's note with its row. It saves nothing. */
 function giveUp(): void {
   edits.discard()
+  wasEdited.value = false
   renamed.value = null
-  closeNote()
+  putNote('')
 }
 
 /** The copy and the record of fields that held what could not be sent are given up, and the form is drawn again from the stored settings. */
@@ -629,6 +646,7 @@ watch(version, (opened) => {
 
   const placed = place(opened.graph.nodes, opened.graph.edges, opened.positions)
   edits.arrive(placed, firstSelected(opened.graph.nodes))
+  wasEdited.value = false
   renamed.value = null
   kept.again()
 
@@ -1530,11 +1548,20 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
 
     <!-- Where the flow stands; the dot beside it, when it is edited, only repeats the words. -->
     <div v-if="version" class="flex min-w-0 flex-[1_1_280px] flex-wrap items-center gap-x-2 gap-y-0.5">
-      <p class="m-0 flex min-w-0 items-center gap-2 text-muted">
-        <span v-if="isEdited" aria-hidden="true" class="size-2 flex-none rounded-full bg-warn" />
-        <span class="min-w-0 break-words">{{ standing(version, isEdited) }}</span>
-      </p>
-      <KeptState v-if="held !== null" :kept="kept" place="version" />
+      <!-- Once the edits are undone, the edited sentence lies unseen under the other, so the place of the line after it wraps as the line did. -->
+      <div class="grid min-w-0">
+        <p
+          v-for="edited in undone ? [false, true] : [isEdited]"
+          :key="String(edited)"
+          :aria-hidden="undone && edited ? 'true' : undefined"
+          class="m-0 flex min-w-0 items-center gap-2 text-muted [grid-area:1/1]"
+          :class="undone && edited ? 'invisible' : ''"
+        >
+          <span v-if="edited" aria-hidden="true" class="size-2 flex-none rounded-full bg-warn" />
+          <span class="min-w-0 break-words">{{ standing(version, edited) }}</span>
+        </p>
+      </div>
+      <KeptState v-if="held !== null || undone" :kept="kept" place="version" :undone="held === null" />
     </div>
 
     <VersionActions

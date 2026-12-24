@@ -315,6 +315,33 @@ describe('the settings', () => {
     })
   })
 
+  describe('what a save sends and says', () => {
+    // Fails without: a call that throws before it answers leaves the save held as under way, with no word of it.
+    it('says a save failed where its call throws', async () => {
+      put.mockImplementationOnce(() => {
+        throw new Error('broken')
+      })
+      const root = await open()
+      await typeIn(box(root, 'max_steps'), '25')
+
+      await save(root)
+
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain(WORDS.failed)
+      expect(root.querySelector('button[type="submit"]')!.getAttribute('aria-disabled')).toBeNull()
+    })
+
+    // Fails without: an address list nobody touched is sent with the save, and the setting stops following the config.
+    it('leaves an address list nobody touched out of what is saved', async () => {
+      get.mockResolvedValue(settings('a', { 'digest.to': shown(['a@x.io', 'b@x.io']), 'waits.to': shown(['c@x.io'], 'here', []) }))
+      const root = await open()
+      await typeIn(box(root, 'max_steps'), '25')
+
+      await save(root)
+
+      expect(put.mock.calls.at(-1)).toEqual(['settings', { stamp: 'a', values: { max_steps: 25 } }])
+    })
+  })
+
   describe('a save that waits', () => {
     // Fails without: a held Save does nothing and focus stays where it was, instead of moving to the address that holds it.
     it('moves focus to the faulty address and sends nothing', async () => {

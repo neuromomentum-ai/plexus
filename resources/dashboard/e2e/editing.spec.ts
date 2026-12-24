@@ -191,7 +191,7 @@ test('an edit changed back by hand is not an edit', async ({ page }) => {
   await expect(page.getByText(standing(true), { exact: true })).toBeVisible()
 
   await instructions(page).fill(ORIGINAL)
-  await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
+  await expect(page.getByText('Edited, not saved.')).toBeHidden()
   await expect(page.getByText(standing(false), { exact: true })).toBeVisible()
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
@@ -387,7 +387,7 @@ test('a save refused with problems stops saying so once the edit is changed back
   await expect(page.getByText('The graph has problems: they are listed under the graph.', { exact: true })).toBeVisible()
 
   await instructions(page).fill(ORIGINAL)
-  await expect(page.getByText('Edited, not saved.')).toHaveCount(0)
+  await expect(page.getByText('Edited, not saved.')).toBeHidden()
   await expect(page.getByText('The graph has problems: they are listed under the graph.')).toHaveCount(0)
   await expect(problemsOf(page)).toHaveCount(0)
 })

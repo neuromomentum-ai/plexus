@@ -366,6 +366,10 @@ const ROUTES: Route[] = [
     sentence: null,
     invalid: false,
   },
+  // Fails without: an opened One of with no value folded at a change of type, so no fault is said of a row that is not held.
+  { name: 'a text with Add values pressed made a number', start: FIT('string'), steps: [valuesOpened, typed('number')], sent: FIT('number'), sentence: null, invalid: false },
+  // Fails without: the same fold for a number whose empty value the change of type drops.
+  { name: 'a number with a row of One of left empty made a whole number', start: FIT('number'), steps: [valuesOpened, typed('integer')], sent: FIT('integer'), sentence: null, invalid: false },
   // Fails without: a group's fields kept as the fields of each item when it is made a list of groups.
   {
     name: 'a group made a list of groups',

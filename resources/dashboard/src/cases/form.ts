@@ -6,7 +6,7 @@ import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
 import { checkForm, writeCheck, type CheckForm } from './checks'
 import { exampleForm, writeExample, type ExampleForm } from './examples'
-import { has, isObject, isStrings, keyMaker, list, sentence, shownText, typedNumber, without } from '../plain'
+import { has, isObject, isStrings, keyMaker, list, sentence, shownText, textOrStored, typedNumber, without } from '../plain'
 
 /**
  * The form of a case and of the set's own fields (runs, groups, judge), read from the stored shapes and written back.
@@ -74,13 +74,11 @@ function turnForm(turn: unknown, fields: readonly InputField[] | null): TurnForm
     return filledTurn(turn, fields)
   }
 
-  const text = shownText(turn)
-
-  return fields === null ? { ...newTurn(), text } : { ...filledTurn(text === '' ? {} : { text }, fields), object: false, stored: turn }
+  return fields === null ? { ...newTurn(), text: shownText(turn), stored: turn } : { ...filledTurn(givenOf(turn), fields), object: false, stored: turn }
 }
 
-/** What a turn gives by name: a turn written as text gives its `text`. */
-export const givenOf = (turn: unknown): Rest => (isObject(turn) ? turn : sentence(turn) !== null ? { text: turn } : {})
+/** What a turn gives by name: a turn that is no object gives its `text`, as a box shows it. */
+export const givenOf = (turn: unknown): Rest => (isObject(turn) ? turn : shownText(turn) === '' ? {} : { text: shownText(turn) })
 
 /** The turn with the fields' new state, each path whose state changed marked as the person's. */
 export function turnEdited(turn: TurnForm, state: FormState): TurnForm {
@@ -94,7 +92,7 @@ export function turnEdited(turn: TurnForm, state: FormState): TurnForm {
  */
 export function writeTurn(turn: TurnForm, fields: readonly InputField[] | null, source: StartSource | null): unknown {
   if (fields === null) {
-    return turn.object ? { ...turn.rest, ...(turn.text === '' && !turn.texted ? {} : { text: turn.text }) } : turn.text
+    return turn.object ? { ...turn.rest, ...(turn.text === '' && !turn.texted ? {} : { text: turn.text }) } : textOrStored(turn.text, turn.stored)
   }
 
   if (turn.stored !== undefined && turn.touched.length === 0) {
@@ -352,9 +350,12 @@ export const groupsOf = (groups: GroupForm[]): Record<string, Rest> => Object.fr
 /** The values a rule sends: each text but an empty one. */
 export const sentOf = (rule: Rule): string[] => rule.values.filter((value) => value !== '')
 
+/** The judge's rules without the keys their rows are drawn by, or what is stored where it is no list of rules. */
+export const plainRules = (rules: JudgeForm['rules']): [string, string[]][] | { stored: unknown } => (Array.isArray(rules) ? rules.map(({ of, values }) => [of, values]) : rules)
+
 /** The judge as its parts hold it, for telling whether any was changed. */
 const partsOf = (judge: JudgeForm): string =>
-  JSON.stringify([judge.model, judge.instructions, judge.asked, Array.isArray(judge.rules) ? judge.rules.map(({ of, values }) => [of, values]) : judge.rules, judge.also])
+  JSON.stringify([judge.model, judge.instructions, judge.asked, plainRules(judge.rules), judge.also])
 
 function buildJudge(judge: JudgeForm): Rest {
   const written: Rest = { ...judge.also }

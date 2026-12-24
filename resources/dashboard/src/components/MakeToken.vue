@@ -11,7 +11,7 @@ import { DIALOG_WIDTH_WIDE, useModal } from './modal'
 import DialogAlert from './DialogAlert.vue'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
-import { ariaInvalid, pathId } from './fields/ids'
+import { ariaDescribedBy, ariaInvalid, pathId } from './fields/ids'
 import ErrorLine from './ErrorLine.vue'
 
 /**
@@ -154,7 +154,7 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
-          :aria-describedby="problems.length > 0 ? `${idOf('help')} ${idOf('error')}` : idOf('help')"
+          :aria-describedby="ariaDescribedBy(idOf('help'), problems.length > 0 ? idOf('error') : '')"
           :aria-invalid="ariaInvalid(problems)"
           :class="[controlClass, 'box-border', borderOf(problems.length > 0), 'font-mono text-[13px]']"
         />

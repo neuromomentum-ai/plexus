@@ -11,7 +11,7 @@ import DialogAlert from './DialogAlert.vue'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
 import DialogForm from './DialogForm.vue'
-import { ariaInvalid } from './fields/ids'
+import { ariaDescribedBy, ariaInvalid } from './fields/ids'
 import FieldFaults from './FieldFaults.vue'
 
 /**
@@ -33,7 +33,7 @@ const problems = ref<string[]>([])
 const name = ref('')
 const row = ref<{ id: number; name: string; stamp: number | null }>({ id: 0, name: '', stamp: null })
 
-const described = computed(() => (problems.value.length > 0 ? `${ids}-help ${ids}-error` : `${ids}-help`))
+const described = computed(() => ariaDescribedBy(`${ids}-help`, problems.value.length > 0 ? `${ids}-error` : ''))
 
 async function open(what: { id: number; name: string; stamp: number | null }): Promise<void> {
   row.value = what

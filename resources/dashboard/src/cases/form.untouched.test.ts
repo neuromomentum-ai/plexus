@@ -4,7 +4,7 @@ import news from '../../../../examples/news.json'
 import classifyCases from '../../../../tests/fixtures/classify.cases.json'
 import decideCases from '../../../../tests/fixtures/decide.cases.json'
 import type { CaseData, CaseSetData } from '../types'
-import { setBody, toCase, toForm, toSetForm, toSetPayload } from './form'
+import { newTurn, setBody, toCase, toForm, toSetForm, toSetPayload } from './form'
 
 /** The JSON of a value with the keys of every object sorted, so that two writings of one thing compare equal. */
 const canonical = (value: unknown): string =>
@@ -133,6 +133,25 @@ describe('a case read and written with nothing touched', () => {
     const stored: CaseData = { id: 'a', group: 'g', turns: [{ text: 'a', lang: 'lt' }], checks: [], good: [{ text: 'x', earlier: [{ text: 'before' }] }], bad: [] }
 
     expect(canonical(toCase(toForm(stored)))).toBe(canonical(stored))
+  })
+
+  // Fails without: an example that is a number, a null or a list would be written back as a text, untouched, once another is edited.
+  it('writes back an example that is neither a text nor an object while another is edited', () => {
+    const form = toForm({ id: 'a', group: 'g', turns: ['Hi'], checks: [], good: [5, null, [1], 'a'], bad: [true] } as unknown as CaseData)
+
+    form.good[3]!.text = 'b'
+
+    expect(toCase(form)).toMatchObject({ good: [5, null, [1], 'b'], bad: [true] })
+  })
+
+  // Fails without: a turn that is a number, a null or a list would be written back as a text, untouched, once another is edited.
+  it('writes back a turn that is neither a text nor an object while another is edited', () => {
+    const form = toForm({ id: 'a', group: 'g', turns: [5, null, [1], 'Hi'], checks: [], good: ['a'], bad: ['b'] } as unknown as CaseData)
+    form.turns.push(newTurn())
+
+    form.turns[3]!.text = 'Hello'
+
+    expect(toCase(form).turns).toEqual([5, null, [1], 'Hello', ''])
   })
 })
 

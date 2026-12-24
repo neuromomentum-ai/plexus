@@ -24,8 +24,13 @@ export function useDialogRun(modal: Pick<Modal, 'busy' | 'leave'>) {
 
     modal.busy.value = true
     alert.value = null
-    const answer = await send()
-    modal.busy.value = false
+    let answer: DialogAnswer
+
+    try {
+      answer = await send()
+    } finally {
+      modal.busy.value = false
+    }
 
     if (answer.done) {
       modal.leave()

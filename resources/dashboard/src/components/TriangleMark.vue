@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** The warning triangle on a 14 or 16 unit drawing, `size` px wide; `split` draws the sign inside it as a second path. */
-defineProps<{ size: number; drawing: 14 | 16; split?: boolean }>()
+/** The warning triangle on a 14 or 16 unit drawing, `size` px wide; `split` draws the sign inside the 14 unit one as a second path. */
+defineProps<{ size: number } & ({ drawing: 14; split?: boolean } | { drawing: 16; split?: false })>()
 </script>
 
 <template>

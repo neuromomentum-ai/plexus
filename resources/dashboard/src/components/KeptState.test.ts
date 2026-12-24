@@ -55,6 +55,15 @@ describe('KeptState', () => {
     expect([...line.classList, 'invisible'].sort()).toEqual([...place.classList].sort())
   })
 
+  // Fails without: what another tab did to the edits said on of a page that has undone them.
+  it('holds only the place of the line once the edits are undone', () => {
+    const kept = { ...keeping(), elsewhere: ref({ did: 'removed' as const, at: '14:36' }) }
+    const { root } = mount({ render: () => h(KeptState, { kept, place: 'version', undone: true }) })
+
+    expect(words(root.querySelector('[role="status"]'))).toBe('')
+    expect(words(placeIn(root))).toMatch(/^Kept in this browser at \d\d:\d\d\.$/)
+  })
+
   // Fails without: no place held where none of the edits will be kept, or where a warning stands.
   it('holds no place where no line of kept edits will come', () => {
     const drawn = (kept: ReturnType<typeof keeping>) => mount({ render: () => h(KeptState, { kept, place: 'version' }) }).root

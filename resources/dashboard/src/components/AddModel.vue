@@ -102,7 +102,7 @@ async function submit(): Promise<void> {
 
   busy.value = true
   const model = editing.value
-  const result = await outcomeOfCall(
+  const result = await outcomeOfCall(() =>
     model === null
       ? post('settings/models', { ...addBody(form.value), stamp: props.stamp })
       : patch(modelPath(model.model), { ...changeBody(model, form.value), stamp: props.stamp }),

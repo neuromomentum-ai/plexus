@@ -26,7 +26,7 @@ import { versionLine } from '../cases/graph'
 import { firstGroup, JUDGE_MODEL_KEYS, judgeWaits, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, withoutStored, type CaseForm, type Rule } from '../cases/form'
 import { keptSet, resumedSet, SET_SHAPE, type KeptSet, type SetWithFirst } from '../cases/kept'
 import { afterReadAgain, CASE_WORDS, forgetSaid, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
-import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, usedBy, waitsUnread } from '../cases/page'
+import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, refusedIds, usedBy, waitsUnread } from '../cases/page'
 import { sendTry, triedAbove } from '../cases/try'
 import { savedWords, setLegend } from '../cases/words'
 import { useKeptForm } from '../drafts/form'
@@ -245,7 +245,7 @@ async function save(): Promise<void> {
   }
 
   if (blocked.value) {
-    focusFirstInvalid(formBox.value, saveButton.value)
+    focusFirstInvalid(formBox.value, saveButton.value, refusedIds(said.value.byField, idOf))
 
     return
   }
@@ -301,7 +301,7 @@ async function tryFirst(): Promise<void> {
   }
 
   if (waiting.value) {
-    focusFirstInvalid(firstFields.value, saveButton.value)
+    focusFirstInvalid(firstFields.value, saveButton.value, refusedIds(said.value.byField, idOf))
 
     return
   }
@@ -525,7 +525,7 @@ function judgeStoredRemoved(path: string[]): void {
 
             <template #foot>
               <div class="flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
-                <button v-if="form.first !== null" type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryFirst">
+                <button v-if="form.first !== null" type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryFirst">
                   {{ busy === 'try' ? CASES.trying : CASES.try }}
                 </button>
                 <button ref="saveButton" type="submit" :disabled="kept.waits.value" :aria-disabled="busy !== null || blocked ? 'true' : undefined" :class="[actionClass, 'border-accent bg-accent px-4 text-surface', offClass]">

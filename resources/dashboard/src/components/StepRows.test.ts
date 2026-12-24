@@ -34,7 +34,7 @@ describe('StepRows: a step\'s port, every way into the state', () => {
     expect(invalid.at(-1)).toBe(true)
   })
 
-  // Fails without: an output, which leaves by no port, would ask for one.
+  // Fails without: an output or a node with no ports would ask for a port, and hold the save.
   it('draws no port for an output or a node with none, and is whole', async () => {
     const { root, invalid } = await drawn([{ node: 'plain', port: '' }, { node: 'done', port: '' }])
 
@@ -55,7 +55,7 @@ describe('StepRows: a step\'s port, every way into the state', () => {
     expect(invalid.at(-1)).toBe(true)
   })
 
-  // Fails without: a node the newest version lacks would be dropped from the choice, or its port asked for.
+  // Fails without: a node the newest version lacks would be dropped from the choice or its port asked for, or the select would not name both sentences.
   it('keeps a stored node the version lacks, as stored, with no port to choose', async () => {
     const { root, held, invalid } = await drawn([{ node: 'ghost', port: 'x' }])
     const node = selectByAriaLabel(root, 'Node of step 1')
@@ -69,7 +69,7 @@ describe('StepRows: a step\'s port, every way into the state', () => {
     expect(invalid.at(-1) ?? false).toBe(false)
   })
 
-  // Fails without: a stored node of no version drawn with the words inside its option, or its sentence not tied to the select.
+  // Fails without: a stored node of a flow with no version said to be gone from one, or its sentence not tied to the select.
   it('says under the row that a stored node is in no version when the flow has none', async () => {
     const { root } = await drawn([{ node: 'ghost', port: '' }], null, null)
     const node = selectByAriaLabel(root, 'Node of step 1')
@@ -77,7 +77,7 @@ describe('StepRows: a step\'s port, every way into the state', () => {
     expect(root.querySelector(`#${node.getAttribute('aria-describedby')}`)!.textContent).toBe('ghost is in no version.')
   })
 
-  // Fails without: a node the version holds given a sentence it does not need.
+  // Fails without: a node the version holds, or a port that node has, given a sentence it does not need.
   it('says nothing under the row of a node the version holds', async () => {
     const { root } = await drawn([{ node: 'ask', port: 'yes' }])
 
@@ -108,7 +108,7 @@ describe('StepRows: a step\'s port, every way into the state', () => {
 })
 
 describe('StepRows: rows', () => {
-  // Fails without: a step could not be added, or would hold a port before a node is chosen.
+  // Fails without: a step could not be added or removed, or would hold a port before a node is chosen.
   it('adds a step with nothing chosen, and removes one', async () => {
     const { root, held } = await drawn([{ node: 'done', port: '' }])
 
@@ -133,7 +133,7 @@ describe('StepRows: rows', () => {
     expect(invalid.at(-1)).toBe(false)
   })
 
-  // Fails without: the nodes drawn without the output nodes first, or the version said wrong.
+  // Fails without: the nodes drawn without the output nodes first.
   it('lists the output nodes first', async () => {
     const { root } = await drawn([{ node: '', port: '' }])
 
@@ -169,7 +169,7 @@ describe('StepRows: a step with no node', () => {
 })
 
 describe('StepRows: a step stored with no port', () => {
-  // Fails without: an untouched stored step with no port would lock the save and draw the half-step line.
+  // Fails without: an untouched stored step with no port would lock the save and draw the half-step line, or the same step added by hand would draw none.
   it('is whole while it is the stored step, and half made where it was added by hand', async () => {
     const stored = [{ node: 'ask', port: '' }]
     const { root, invalid } = await drawn([{ node: 'ask', port: '' }], GRAPH, 3, stored)

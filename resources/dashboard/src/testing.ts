@@ -123,7 +123,7 @@ export const choicesOf = (select: HTMLElement): string[] =>
 export const describedLines = (root: ParentNode, control: Element): string[] =>
   (control.getAttribute('aria-describedby') ?? '')
     .split(' ')
-    .map((id) => root.querySelector(`[id="${id}"]`)?.textContent?.trim() ?? '')
+    .map((id) => root.querySelector(`[id="${id}"]`)?.textContent ?? '')
 
 export const describing = (root: ParentNode, control: Element): string => describedLines(root, control).join(' ')
 

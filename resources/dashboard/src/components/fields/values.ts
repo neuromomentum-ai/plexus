@@ -5,8 +5,8 @@ import { listed } from './classes'
 import { parsed } from './duration'
 import { fieldsOf, type Option } from '../../registry'
 import { isBuiltInType } from '../../graph/builtIn'
-import type { Field, GraphNode, GuardDetail, ModelEffort, Registry } from '../../types'
-import { MODEL_WORDS, notSentWords, settingsOf, unnamed } from './model'
+import type { Field, GraphNode, GuardDetail, ModelEffort, ModelSetting, Registry } from '../../types'
+import { MODEL_WORDS, notSentWords, settingsOf, TEMPERATURE, temperatureBox, unnamed } from './model'
 import { has, isObject, isStrings, replacedAt, sentence } from '../../plain'
 import { pathWords } from '../../format'
 
@@ -209,6 +209,17 @@ export function numberNote(value: unknown): string | null {
 /** What a number field says of a number typed outside its range. */
 export function rangeWords(min: number | undefined, max: number | undefined): string {
   return min !== undefined && max !== undefined ? `This is not a number from ${min} to ${max}.` : min !== undefined ? `This is not a number of ${min} or more.` : `This is not a number of ${max} or less.`
+}
+
+/** What is wrong with a number input's text, read as `numberFrom` reads it, in a sentence; none where it can be sent. */
+export function numberFault(read: ReturnType<typeof numberFrom>, min?: number, max?: number): string | null {
+  if (!read.ok) {
+    return 'This is not a number.'
+  }
+
+  const outside = read.value !== undefined && ((min !== undefined && read.value < min) || (max !== undefined && read.value > max))
+
+  return outside ? rangeWords(min, max) : null
 }
 
 /** The list of a `names` field after a name is ticked (appended) or unticked (taken out where it is); an empty list is nothing. */
@@ -688,6 +699,41 @@ export function fieldsOfNode(registry: Registry | null, type: string, config: Co
 /** Whether the model's block draws a temperature: on the package's three types that call a model, where the block is drawn. */
 export function takesTemperature(type: string, form: readonly Field[]): boolean {
   return ['agent', 'classify', 'judge'].includes(type) && drawsModelBlock(form)
+}
+
+/** The id of the model's block, after the id of the node's form. */
+export const MODEL_BLOCK = 'model-settings'
+
+/** The id of the model's block of a judge, after the id of the judge's form. */
+export const JUDGE_BLOCK = 'settings'
+
+/** The id of the temperature's box in the model's block. */
+export const temperatureId = (block: string): string => nestedId(block, 1)
+
+/** The id the text of a setting's box is held by: by its key, as the application may name another setting before it. */
+export const settingId = (block: string, key: string): string => `${block}--setting-${key}`
+
+/** A box of the model's block: the id its text is held by, where it writes, and the range of a number. */
+export interface ModelBox {
+  id: string
+  path: string[]
+  min?: number
+  max?: number
+}
+
+/**
+ * The boxes of the model's block `block` under its effort: the temperature, where `temperature` says that it is read and
+ * the model takes one, and the settings whose path the config can hold.
+ */
+export function modelBoxes(block: string, model: string | null, config: Config, registry: Registry | null, temperature: boolean): { temperature: (ModelBox & { max: number; off: boolean }) | null; settings: (ModelBox & { setting: ModelSetting })[] } {
+  const heat = temperature ? temperatureBox(model, config.options, registry) : null
+
+  return {
+    temperature: heat === null ? null : { id: temperatureId(block), path: [TEMPERATURE.key], min: 0, max: heat.highest, off: heat.off },
+    settings: settingsOf(model, registry)
+      .map((setting) => ({ setting, id: settingId(block, setting.key), path: ['options', ...setting.path], min: setting.min, max: setting.max }))
+      .filter(({ path }) => reaches(config, path)),
+  }
 }
 
 /** A key the list "Also stored in this node" shows: its path, its value, and why it is not sent where one is said. */

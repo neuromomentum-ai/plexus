@@ -7,7 +7,7 @@ import CaseRead from '../components/CaseRead.vue'
 import CaseSetSummary from '../components/CaseSetSummary.vue'
 import CasesTable from '../components/CasesTable.vue'
 import PageState from '../components/PageState.vue'
-import { useEfforts } from '../cases/efforts'
+import { useModels } from '../cases/models'
 import { CASES } from '../cases/page'
 import { byWords, changeTable, NO_READ } from '../cases/words'
 import { footerWords, noChangeWords } from '../fences/page'
@@ -44,7 +44,7 @@ const { data: before, state: beforeState } = useResource<CaseBefore>(() => (chan
 // The checks the application registers say what a stored check's options are called.
 const { data: said } = useResource<CasesAnswer>(() => (change.value === null ? null : `flows/${encodeURIComponent(props.slug)}/cases`))
 const registry = computed(() => said.value?.checks ?? [])
-const efforts = useEfforts(() => change.value !== null)
+const models = useModels(() => change.value !== null)
 // The flow is read for its name.
 const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 const name = computed(() => flow.value?.flow.name ?? props.slug)
@@ -80,7 +80,7 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ change: 
           <p v-if="before.set === null" class="m-0 text-muted">{{ CASES.noBefore }}</p>
           <template v-else>
             <div :class="sectionClass">
-              <CaseSetSummary :set="before.set" :stamp="before.hash" :efforts="efforts" />
+              <CaseSetSummary :set="before.set" :stamp="before.hash" :models="models" />
             </div>
             <div :class="sectionClass">
               <h3 :id="`${ids}-before-cases`" :class="headingClass">{{ plural(before.set.cases.length, 'case') }}</h3>

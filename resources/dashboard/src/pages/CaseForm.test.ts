@@ -55,12 +55,14 @@ const chooseAfterTimers = async (element: HTMLSelectElement, value: string): Pro
 const saveAfterTimers = (root: HTMLElement): Promise<void> => submitting(() => root.querySelector('form')!, settleTimers)()
 
 describe('CaseForm: a check that waits', () => {
-  // Fails without: Try starting nothing while a check waits for its port, and moving the focus to it.
+  // Fails without: Try starting nothing while a check waits for its port, saying that it is held, and moving the focus to it.
   it('tries nothing while a check waits for its port, and takes the person to it', async () => {
     const root = await opened()
+    expect(button(root, WORDS.try).hasAttribute('aria-disabled')).toBe(false)
 
     await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'done')
     await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'ask')
+    expect(button(root, WORDS.try).getAttribute('aria-disabled')).toBe('true')
     button(root, WORDS.try).click()
     await settleTimers()
 
@@ -68,9 +70,13 @@ describe('CaseForm: a check that waits', () => {
     expect(document.activeElement).toBe(control<HTMLSelectElement>(root, 'Port'))
   })
 
-  // Fails without: a case whose left_by port was emptied is sent to the server, or Save does nothing and focus stays where it was.
+  // Fails without: a case whose left_by port was emptied is sent to the server, or Save takes the person to a field refused last time that stands before the port.
   it('sends nothing on Save while a check waits for its port, and sends once a port is chosen', async () => {
     const root = await opened()
+    put.mockRejectedValueOnce(new ApiError(422, null, { problems: { id: ['Taken.'] } }))
+    await saveAfterTimers(root)
+    expect(control(root, WORDS.id).getAttribute('aria-invalid')).toBe('true')
+    put.mockClear()
 
     await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'done')
     await chooseAfterTimers(control<HTMLSelectElement>(root, 'Node'), 'ask')
@@ -259,9 +265,9 @@ describe('a text of a check whose field is gone', () => {
     return root
   }
 
-  const removes = (root: HTMLElement): HTMLElement[] => buttons(root, 'Remove the text typed for "within"')
+  const removes = (root: HTMLElement): HTMLElement[] => [1, 2].flatMap((check) => buttons(root, `Remove the text typed for "within" in check ${check}`))
 
-  // Fails without: the text listed under its own check, the save and the try held by it, and the focus taken to its "Remove".
+  // Fails without: the text listed under its own check, its "Remove" saying which check, the save and the try held by it, and the focus taken to its "Remove".
   it('stands in its check, and holds the save and the try until it is removed', async () => {
     const root = await continued()
     expect(root.textContent).toContain('This check no longer has the field "within". You had typed:1.5 minute')

@@ -390,8 +390,8 @@ test.describe("a case's page", () => {
     await first.getByRole('button', { name: 'Add a step', exact: true }).click()
     await first.getByRole('combobox', { name: 'Node of step 1', exact: true }).selectOption('start')
     await first.getByRole('combobox', { name: 'Port of step 1', exact: true }).selectOption('out')
-    await expect(first.getByRole('textbox', { name: 'Value 1', exact: true })).toHaveValue('draft')
-    await first.getByRole('textbox', { name: 'Value 1', exact: true }).fill('send')
+    await expect(first.getByRole('textbox', { name: 'Text of value 1', exact: true })).toHaveValue('draft')
+    await first.getByRole('textbox', { name: 'Text of value 1', exact: true }).fill('send')
     await saveCase(page).click()
 
     await expect(page).toHaveURL(new RegExp(`${CASES}$`))

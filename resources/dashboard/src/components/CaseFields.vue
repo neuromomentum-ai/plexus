@@ -373,7 +373,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
           <FieldFaults :id="errorId(`checks.${at}.use`)" :lines="errorsOf(`checks.${at}.use`)" />
         </div>
       </div>
-      <CheckOptions v-if="check.use !== ''" :check="check" :said="saidOf(registry, check.use)" :graph="graph" :number="number" :id="idOf(`checks.${at}`)" :faults="faultsOfCheck(at)" @update="changeCheck(at, $event)" @invalid="markCheck(check, $event)" />
+      <CheckOptions v-if="check.use !== ''" :check="check" :said="saidOf(registry, check.use)" :graph="graph" :number="number" :row="at + 1" :id="idOf(`checks.${at}`)" :faults="faultsOfCheck(at)" @update="changeCheck(at, $event)" @invalid="markCheck(check, $event)" />
       <p v-if="check.use !== '' && asksPort(check.use)" :class="[helpClass]">{{ versionLine(number) }}</p>
       <div>
         <button type="button" :aria-label="CASES.removeCheck(at + 1, check.use)" :class="formButtonClass" @click="removeCheck(at)">{{ CASES.remove }}</button>

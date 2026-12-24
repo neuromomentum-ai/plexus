@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { sameConfig } from '../../graph/edit'
 import type { OptionContext } from '../../registry'
 import type { Field } from '../../types'
@@ -44,8 +44,10 @@ const faults = useFaults((invalid) => emit('invalid', invalid))
 
 const unsent = useUnsent(() => props.id)
 const was = heldFrom(unsent.was(), rowsWith<Omit<Row, 'key'>>())
+/** Until the rows are mounted: they are drawn from the kept text, which no field of theirs may hold by now. */
+const taken = ref(was !== null && !stored.value)
 
-if (was !== null && !stored.value) {
+if (was !== null && taken.value) {
   rows.value = was.map(({ item, start, added }) => ({ key: nextKey(), item, start: start ?? {}, added: added === true }))
 }
 
@@ -53,7 +55,8 @@ const typedIn = provideRowPlaces(() => `${props.id}--row-`, () => rows.value.map
 const typedFault = ({ key, item, start, added }: Row): boolean =>
   faults.any((fault) => fault.startsWith(`${key}\u0000`)) && typedIn(key, { item, start, added }, blank())
 
-unsent.hold(() => (faults.said.value && rows.value.some(typedFault) ? heldText(rows.value.map(({ item, start, added }) => ({ item, start, added }))) : null))
+unsent.hold(() => (taken.value || (faults.said.value && rows.value.some(typedFault)) ? heldText(rows.value.map(({ item, start, added }) => ({ item, start, added }))) : null))
+onMounted(() => (taken.value = false))
 const faultOf = (row: Row, key: string): string => `${row.key}\u0000${key}`
 /** Only the faults of rows still drawn stay. */
 const keepDrawn = (): void => faults.keep((fault) => rows.value.some((row) => fault.startsWith(`${row.key}\u0000`)))

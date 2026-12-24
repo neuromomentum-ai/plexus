@@ -287,9 +287,9 @@ export function outcomeOf(status: number, body: unknown): Outcome {
 }
 
 /** What a save came to, from the call that made it: saved when it resolves, else the outcome of what it was refused with. */
-export async function outcomeOfCall(call: Promise<unknown>): Promise<Outcome> {
+export async function outcomeOfCall(call: () => Promise<unknown>): Promise<Outcome> {
   try {
-    return outcomeOf(200, await call)
+    return outcomeOf(200, await call())
   } catch (error) {
     const fault = failureOf(error)
     return outcomeOf(fault.status, fault.body)

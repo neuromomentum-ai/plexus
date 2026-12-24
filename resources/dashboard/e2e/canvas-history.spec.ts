@@ -23,7 +23,7 @@ import {
 } from './canvas'
 import { layoutsOf, ORIGINAL, PATH, SEEDED, sentOf } from './editable'
 import { ARRANGER, VIEWER } from './demo'
-import { staysAsKept } from './kept'
+import { kept, staysAsKept } from './kept'
 import { panelOf, scan, settled, sideways, still } from './page'
 
 // Undo and Redo of every edit of the canvas, on the edit bar above the drawing, against the demo's seeded flow
@@ -363,6 +363,25 @@ for (const width of [320, 375, 1024, 1920]) {
         await expect(stateOf(page)).not.toHaveText(/Checking/)
       },
     )
+  })
+}
+
+for (const width of [1156, 1920]) {
+  // Fails without: the places of the edited sentence and of "Kept in this browser at …" held after an Undo back to the version shown, so Undo and Redo move the bar under the pointer.
+  test(`at ${width} px the bar stays where it is through Undo of the only edit and its Redo`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await opened(page)
+    await edited(page, () => rename(page, 'start', 'begin'))
+    await kept(page)
+    const before = (await undoOf(page).boundingBox())!.y
+
+    await undoOf(page).click()
+    await expect(nothingEdited(page)).toBeVisible()
+    expect((await undoOf(page).boundingBox())!.y).toBe(before)
+
+    await redoOf(page).click()
+    await expect(nothingEdited(page)).toHaveCount(0)
+    expect((await undoOf(page).boundingBox())!.y).toBe(before)
   })
 }
 

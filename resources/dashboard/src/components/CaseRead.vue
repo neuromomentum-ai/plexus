@@ -35,9 +35,9 @@ const turns = computed(() =>
 
 const approvals = computed(() => answersRead(props.read.approvals))
 
-/** A stored value as lines: a list of scalars one line each, a yes or no, a text as it is; an empty list said so; anything else as stored. */
+/** A stored value as lines: a list of scalars one line each, a yes or no, a text as it is; an empty list and an empty text said so; anything else as stored. */
 function linesOf(value: unknown): string[] {
-  if (value === null || (Array.isArray(value) && value.length === 0)) {
+  if (value === null || value === '' || (Array.isArray(value) && value.length === 0)) {
     return [readWords(value)]
   }
 
@@ -74,9 +74,20 @@ interface OutputRead {
 
 const stepLine = (node: string, port: string): string => (port === '' ? node : `${node}, by ${port}`)
 
-/** A stored way as step lines: steps, or a list of texts as the names; null for any other thing. */
+/** A stored step as a line: a node's name, or a node and its port; null for one that holds anything more. */
+function lineOf(step: unknown): string | null {
+  if (typeof step === 'string') {
+    return step
+  }
+
+  const { node, port = '', ...more } = isObject(step) ? step : {}
+
+  return typeof node === 'string' && typeof port === 'string' && Object.keys(more).length === 0 ? stepLine(node, port) : null
+}
+
+/** A stored way as step lines; null for a thing the lines cannot say whole. */
 function wayOf(stored: unknown): string[] | null {
-  const lines = Array.isArray(stored) ? stored.map((step) => (typeof step === 'string' ? step : isObject(step) && typeof step.node === 'string' ? stepLine(step.node, typeof step.port === 'string' ? step.port : '') : null)) : []
+  const lines = list(stored).map(lineOf)
 
   return Array.isArray(stored) && lines.every((line): line is string => line !== null) ? lines : null
 }

@@ -130,6 +130,9 @@ export const shown = (value: unknown): string => (typeof value === 'string' ? va
 /** A value as a field of plain text shows it: nothing (an absent or null value) as empty. */
 export const shownText = (value: unknown): string => (value === undefined || value === null ? '' : shown(value))
 
+/** What a box of plain text writes: the stored value itself while its text is as that shows, else the text. */
+export const textOrStored = (text: string, stored: unknown): unknown => (stored !== undefined && text === shownText(stored) ? stored : text)
+
 /** The lists of sentences of an object, by key; what is no list of texts, or holds none, is left out. */
 export function sentencesByKey(object: unknown): Record<string, string[]> {
   return isObject(object)

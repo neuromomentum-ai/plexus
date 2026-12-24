@@ -69,7 +69,7 @@ export interface KeptForm<T> {
   resume: () => void
   /** "Discard", once the draft is gone. */
   discard: () => void
-  /** "Cancel" and Escape: closes, after the question where the form holds edits. False when the answer was no. */
+  /** "Cancel" and Escape: closes, after the question where the form holds edits that no save has stored. False when the answer was no. */
   cancel: (close: () => unknown) => boolean
   /** "Read them again": reads, after the question where the form holds edits that are not kept. On a no the page stays as it is. */
   readAgain: (reread: () => Promise<unknown>) => Promise<void>
@@ -88,6 +88,8 @@ export function useKeptForm<T>(keeping: FormKeeping<T>): KeptForm<T> {
   /** The id the form was last begun for. */
   const begunFor = ref<string | null>(null)
   let going = false
+  /** What the last save stored of the form, until the form begins again. */
+  let stored: unknown = null
   /** False from a reading until its form is drawn: an edit that goes meanwhile goes by the reading. */
   let settled = false
   let round = 0
@@ -186,6 +188,7 @@ export function useKeptForm<T>(keeping: FormKeeping<T>): KeptForm<T> {
     drawn,
     begun: () => {
       going = false
+      stored = null
       begunFor.value = keeping.id()
       settle()
       redraw(new Map())
@@ -206,7 +209,12 @@ export function useKeptForm<T>(keeping: FormKeeping<T>): KeptForm<T> {
     },
     discard: answered,
     cancel: (close) => {
-      if (held.value !== null && !kept.giveUp()) {
+      if (held.value !== null && same(held.value, stored)) {
+        // What the form holds is stored; a draft that waits for an answer is another tab's.
+        if (kept.answered.value) {
+          kept.drop()
+        }
+      } else if (held.value !== null && !kept.giveUp()) {
         return false
       }
 
@@ -240,6 +248,7 @@ export function useKeptForm<T>(keeping: FormKeeping<T>): KeptForm<T> {
 
       if (sent.id === keeping.id()) {
         going = keeping.stays !== true
+        stored = sent.held
       }
     },
     leave: () => {

@@ -2,7 +2,9 @@ import { sameConfig } from '../graph/edit'
 import { clone, isObject, same } from '../plain'
 import { changedStill, leftOrSent } from '../runInputForm'
 import { approvalsForm, writeApprovals } from './approvals'
-import { filledTurn, givenOf, nextRuleKey, nextTurnKey, writeTurn, type CaseForm, type JudgeForm, type Rule, type SetForm, type TurnForm } from './form'
+import { writeCheck } from './checks'
+import { writeExample, type ExampleForm } from './examples'
+import { filledTurn, givenOf, nextRuleKey, nextTurnKey, plainRules, toSetPayload, writeTurn, type CaseForm, type JudgeForm, type Rule, type SetForm, type TurnForm } from './form'
 
 /** The forms of a case and of the case set as the browser keeps them: without what the server says of them, and without the keys their rows are drawn by. */
 
@@ -27,6 +29,13 @@ function keptTurn(turn: TurnForm, { fields, source }: CaseForm): KeptTurn {
 
   return { ...held, touched: changedStill(held.touched, written, writeTurn({ ...turn, touched: [] }, fields, source)), written }
 }
+
+/** The part of a form as it was `left`, or the one `read` now where that writes and shows the same: it is no edit then. */
+const leftOrRead = <T>(left: T, read: T | undefined, written: (part: T) => unknown, shown: (part: T) => unknown = written): T =>
+  read !== undefined && sameConfig(written(left), written(read)) && sameConfig(shown(left), shown(read)) ? clone(read) : left
+
+/** How many values each output of an example holds: one without a name, or named as another, is not written. */
+const heldCounts = (example: ExampleForm): number[] => [example, ...(Array.isArray(example.earlier) ? example.earlier : [])].map((output) => output.holds.length)
 
 /** The keys stand in one order, however the form was made: forms are compared as JSON. */
 export function keptCase(form: CaseForm): KeptCase {
@@ -74,14 +83,22 @@ function resumedTurn({ written, ...held }: KeptTurn, at: number, now: CaseForm):
   )
 }
 
-/** The kept case in the form as it is read `now`: its turns by the fields read now, its answers at the approvals asked for now. */
-export function resumedCase({ turns, approvals, ...held }: KeptCase, now: CaseForm): CaseForm {
+/**
+ * The kept case in the form as it is read `now`: its turns by the fields read now, its answers at the approvals asked for
+ * now. A check, an example or the answers that are by now what they were left as are those read.
+ */
+export function resumedCase({ turns, approvals: answers, ...held }: KeptCase, now: CaseForm): CaseForm {
   const nodes = now.approvals.nodes.map((node) => node.id)
+  const approvals = same(nodes, answers.nodes.map((node) => node.id)) ? answers : approvalsForm(writeApprovals(answers), nodes)
+  const examples = (kind: 'good' | 'bad'): ExampleForm[] => held[kind].map((example, at) => leftOrRead(example, now[kind][at], writeExample, heldCounts))
 
   return {
     ...held,
     turns: turns.map((turn, at) => resumedTurn(turn, at, now)),
-    approvals: same(nodes, approvals.nodes.map((node) => node.id)) ? approvals : approvalsForm(writeApprovals(approvals), nodes),
+    approvals: leftOrRead(approvals, now.approvals, writeApprovals),
+    checks: held.checks.map((check, at) => leftOrRead(check, now.checks[at], writeCheck)),
+    good: examples('good'),
+    bad: examples('bad'),
     fields: now.fields,
     source: now.source,
   }
@@ -101,15 +118,20 @@ export function keptSet({ set, first }: SetWithFirst): KeptSet {
   }
 }
 
-/**
- * The kept set in the form as it is read `now`, its first case drawn as the case `made` for a flow with no set. A first
- * case stays though a set is stored by now: the save then says that the flow takes none.
- */
-export function resumedSet({ set, first }: KeptSet, now: SetWithFirst, made: CaseForm): SetWithFirst {
-  const { rules, ...judge } = set.judge
+/** What the set's form shows, without what it was read from. */
+const shownOf = ({ runs, groups, judge }: SetForm) => ({
+  runs,
+  groups: groups.map(({ name, kind, threshold }) => [name, kind, threshold]),
+  judge: { ...judge, read: null, rules: plainRules(judge.rules) },
+})
 
-  return {
-    set: { ...set, judge: { ...judge, rules: Array.isArray(rules) ? rules.map((rule) => ({ ...rule, key: nextRuleKey() })) : rules } },
-    first: first === null ? now.first : resumedCase(first, made),
-  }
+/**
+ * The kept set in the form as it is read `now`, or the set read where it shows and sends the same. A first case, drawn
+ * as the case `made` for a flow with no set, stays though a set is stored by now: the save then says the flow takes none.
+ */
+export function resumedSet({ set: kept, first }: KeptSet, now: SetWithFirst, made: CaseForm): SetWithFirst {
+  const { rules, ...judge } = kept.judge
+  const set: SetForm = { ...kept, judge: { ...judge, rules: Array.isArray(rules) ? rules.map((rule) => ({ ...rule, key: nextRuleKey() })) : rules } }
+
+  return { set: leftOrRead(set, now.set, toSetPayload, shownOf), first: first === null ? now.first : resumedCase(first, made) }
 }

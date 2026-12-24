@@ -4,7 +4,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { Field } from '../../types'
 import FieldBox from './FieldBox.vue'
 import { borderOf, controlOf, offControlOf, shortClass } from './style'
-import { numberFrom, numberNote, rangeWords } from './values'
+import { numberFault, numberFrom, numberNote } from './values'
 import ErrorLine from '../ErrorLine.vue'
 import { BAD_INPUT, useUnsent } from './unsent'
 
@@ -69,15 +69,7 @@ function typed(event: Event): void {
 }
 
 /** The sentence of a text that cannot be sent, or none. */
-function faultOf(read: ReturnType<typeof numberFrom>): string | null {
-  if (!read.ok) {
-    return 'This is not a number.'
-  }
-
-  const outside = read.value !== undefined && ((props.min !== undefined && read.value < props.min) || (props.max !== undefined && read.value > props.max))
-
-  return outside ? rangeWords(props.min, props.max) : null
-}
+const faultOf = (read: ReturnType<typeof numberFrom>): string | null => numberFault(read, props.min, props.max)
 
 /** Until the box is mounted: the kept text is a number the field takes by now, and is sent. */
 const taken = ref(false)

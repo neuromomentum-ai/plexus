@@ -18,9 +18,16 @@ async function drawn(held: Held[], names: string[] = ['topic', 'reason'], ended 
 }
 
 const name = (root: HTMLElement, at: number): HTMLSelectElement => root.querySelector(`select[aria-label="Name of value ${at}"]`) as HTMLSelectElement
-const value = (root: HTMLElement, at: number): HTMLInputElement => root.querySelector(`input[aria-label="Value ${at}"]`) as HTMLInputElement
+const value = (root: HTMLElement, at: number): HTMLInputElement => root.querySelector(`input[aria-label="Text of value ${at}"]`) as HTMLInputElement
 
 describe('HeldRows: a value, every way into the state', () => {
+  // Fails without: a screen reader would say the row and the box of its text by one name.
+  it('names a row, its name, its text and its button each otherwise', async () => {
+    const { root } = await drawn([{ key: 0, name: 'topic', value: 'a' }])
+
+    expect([...root.querySelectorAll('[role="group"], [role="group"] [aria-label]')].map((one) => one.getAttribute('aria-label'))).toEqual(['Value 1', 'Name of value 1', 'Text of value 1', 'Remove value 1'])
+  })
+
   // Fails without: a value added and left would be saved with no name, and silently dropped.
   it('holds the save for a value added and left, and lets it go once named', async () => {
     const { root, state, invalid } = await drawn([])

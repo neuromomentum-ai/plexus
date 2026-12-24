@@ -60,6 +60,7 @@ import {
   givenOffer,
   heldPath,
   keepIfSame,
+  MODEL_BLOCK,
   namedTexts,
   OTHER_KEY,
   othersLabel,
@@ -770,7 +771,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
         :temperature="readsTemperature"
         :stored="wasConfig"
         :version-number="versionNumber"
-        :id="`${ids}-model-settings`"
+        :id="`${ids}-${MODEL_BLOCK}`"
         @update="send"
         @invalid="flag(MODEL_SETTINGS_KEY, $event)"
       />

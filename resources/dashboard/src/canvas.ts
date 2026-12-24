@@ -1,6 +1,6 @@
 /** The canvas page's words and first choices, apart from the page so each is tested alone. */
 import { endedWords } from './api'
-import { MODEL_WORDS, settingsOf, temperatureSent, unnamed } from './components/fields/model'
+import { heldBackWords, MODEL_WORDS, settingsOf, unnamed } from './components/fields/model'
 import { drawsModelBlock, EMPTY_LIST, effortOf, takesTemperature, valueAt, wordsOf } from './components/fields/values'
 import { overruledWords, STILL_ACTIVE } from './evaluation'
 import { EVALUATION_STATUS } from './evaluations/names'
@@ -65,16 +65,11 @@ export function afterSave(saved: { created: boolean; sent: object | null; curren
 }
 
 /**
- * What the note says after a save was answered, given what `afterSave()` chose: empty for `go` (the page opens the
- * version the note was saved with); for `stay` empty only when it still says what was sent, so a note typed since is
- * kept; and as it is for `none`, when no version was made.
+ * What the note says after a save was answered, given what `afterSave()` chose: empty where a version was made and it
+ * still says what was sent, so a note typed since is kept; and as it is for `none`, when no version was made.
  */
 export function noteAfterSave(next: 'go' | 'stay' | 'none', sent: string, now: string): string {
-  if (next === 'go') {
-    return ''
-  }
-
-  return next === 'stay' && now === sent ? '' : now
+  return next !== 'none' && now === sent ? '' : now
 }
 
 /** What a save that made version N says when the graph has been edited since it was sent. */
@@ -427,16 +422,7 @@ function temperatureNote(config: Record<string, unknown>, fields: readonly Field
     return MODEL_WORDS.noModel
   }
 
-  const detail = drawsModelBlock(fields) && typeof config.model === 'string' ? models?.model_details?.find((one) => one.model === config.model) : undefined
-
-  if (detail === undefined) {
-    return null
-  }
-
-  const options = config.options
-  const thinking = isObject(options) ? options.thinking : undefined
-
-  return temperatureSent(config.temperature, detail.temperature, thinking, detail.by_sdk).why === 'thinking' ? MODEL_WORDS.thinking(detail.model) : null
+  return drawsModelBlock(fields) ? (heldBackWords(config.temperature, config.model, models?.model_details ?? [], valueAt(config, ['options', 'thinking'])) ?? null) : null
 }
 
 /** What the registry says of the models that a stored model's options are read by. */

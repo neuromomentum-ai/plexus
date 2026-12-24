@@ -1,6 +1,8 @@
-import type { Unsent } from '../components/fields/unsent'
-import { clone, has } from '../plain'
-import type { GraphEdge } from '../types'
+import { nodePath, type Unsent } from '../components/fields/unsent'
+import { drawsModelBlock, MODEL_BLOCK, modelBoxes, numberFault, numberFrom, takesTemperature, withValueAt } from '../components/fields/values'
+import { clone, has, sentence } from '../plain'
+import { fieldsOf } from '../registry'
+import type { GraphEdge, Registry } from '../types'
 import type { CanvasEdits } from './canvasEdits'
 import { graphToSend, type Graph } from './edit'
 import type { Positions } from './shape'
@@ -41,6 +43,36 @@ export function keptOf(edits: Pick<CanvasEdits, 'graph' | 'isEdited' | 'origin' 
     note,
     unsent: [...unsent],
   }
+}
+
+/** The kept edits with each number that the box of its model's setting takes by now in the settings, as the box sends it. */
+export function withTaken(kept: KeptVersion, registry: Registry | null): KeptVersion {
+  const unsent = new Map(kept.unsent)
+
+  const nodes = kept.graph.nodes.map((node) => {
+    const form = fieldsOf(registry, node.type)
+
+    if (!drawsModelBlock(form)) {
+      return node
+    }
+
+    const { temperature, settings } = modelBoxes(nodePath(node.id, MODEL_BLOCK), sentence(node.config.model), node.config, registry, takesTemperature(node.type, form))
+    const boxes = [...(temperature === null || temperature.off ? [] : [temperature]), ...settings.filter(({ setting }) => setting.kind === 'number')]
+
+    return boxes.reduce((now, { id, path, min, max }) => {
+      const read = numberFrom(unsent.get(id) ?? '', false)
+
+      if (!read.ok || read.value === undefined || numberFault(read, min, max) !== null) {
+        return now
+      }
+
+      unsent.delete(id)
+
+      return { ...now, config: withValueAt(now.config, path, read.value, null) }
+    }, node)
+  })
+
+  return { ...kept, graph: { ...kept.graph, nodes }, unsent: [...unsent] }
 }
 
 /**

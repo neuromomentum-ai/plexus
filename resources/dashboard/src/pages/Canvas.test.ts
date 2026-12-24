@@ -79,8 +79,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function opened(): Promise<HTMLElement> {
-  const { root } = mount({ render: () => h(Canvas, { slug: 'f', number: '1' }) }, { tag: 'main', before: (app) => app.component('RouterLink', AnchorStub) })
+async function opened(number = ref('1')): Promise<HTMLElement> {
+  const { root } = mount({ render: () => h(Canvas, { slug: 'f', number: number.value }) }, { tag: 'main', before: (app) => app.component('RouterLink', AnchorStub) })
   await settleTimers()
 
   return root
@@ -384,6 +384,49 @@ describe('Canvas: edits kept in the browser', () => {
     expect(keptState(root)).toEqual([expect.stringMatching(/^Kept in this browser at \d\d:\d\d\.$/)])
   })
 
+  // Fails without: the places of the edited sentence and of the line of kept edits held after an Undo back to the version shown, held on a page never edited, or held on after Discard edits.
+  it('hold the places of their two lines through Undo and Redo, unseen, until they are discarded', async () => {
+    const root = await opened()
+    const unseen = (): string[] => [...root.querySelectorAll('p.invisible[aria-hidden="true"]')].map(words)
+    const kept = expect.stringMatching(/^Kept in this browser at \d\d:\d\d\.$/)
+    await choose('Classify')
+    expect(unseen()).toEqual([])
+
+    await setting(root, '{"a":2}')
+    pageHidden()
+    await nextTick()
+    expect(unseen()).toEqual([])
+
+    await press(root, 'Undo')
+    expect(unseen()).toEqual(['Edited, not saved. No version is active yet.', kept])
+    expect(keptState(root)).toEqual([])
+
+    await press(root, 'Redo')
+    expect(unseen()).toEqual([kept])
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await press(root, 'Discard edits')
+    expect(unseen()).toEqual([])
+  })
+
+  // Fails without: edits that a taken number makes equal to the stored version offered again at every opening, or a note or a text lost with them.
+  it.each<[string, string, [string, string][], boolean]>([
+    ['nothing else', '', [], false],
+    ['a note', 'why', [], true],
+    ['a text its box cannot send', '', [['Classify extra', '{"a":']], true],
+    ['a text without a field', '', [['Classify gone', 'x']], true],
+  ])('go on Continue where the number taken is the stored one and they hold %s, else stay', async (_, note, unsent, stays) => {
+    storedWithModel({ temperature: 1.5 })
+    await left('{"a":')
+    write({ ...draft()!, held: { ...draft()!.held, note, unsent: [['Classify model-settings--field-1', '1.5'], ...unsent] } })
+    const root = await opened()
+    await press(root, 'Continue')
+    unmount()
+
+    expect(draft() !== null).toBe(stays)
+    expect(lines(await opened())).toHaveLength(stays ? 1 : 0)
+  })
+
   // Fails without: a text that cannot be sent is lost with the page, or Continue leaves it out of its box and lets the save go.
   it('hold the text a box cannot send, back in its box after Continue', async () => {
     await left('{"a":')
@@ -395,6 +438,37 @@ describe('Canvas: edits kept in the browser', () => {
 
     await choose('Classify')
     expect(boxOf(root).value).toBe('{"a":')
+  })
+
+  /** The version read has a model in "Classify", with `config` beside it; the model takes a temperature up to 2 and a seed up to 9. */
+  const storedWithModel = (config: Record<string, unknown>): void => {
+    const answers = get.getMockImplementation()!
+    const setting = { key: 'seed', label: 'Seed', kind: 'number', path: ['seed'], models: ['m'], max: 9 }
+    const form = [{ key: 'model', label: 'Model', kind: 'choice', options: 'models' }, ...REGISTRY.nodes[0]!.form]
+    const registry = { ...REGISTRY, models: ['m'], nodes: [{ ...REGISTRY.nodes[0], form }], model_details: [{ model: 'm', provider: null, temperature: 2, by_sdk: false, off: false }], model_settings: [setting] }
+    get.mockImplementation((path: string) => (path === 'registry' ? Promise.resolve(registry) : answers(path)))
+    version = { ...VERSION, graph: { ...GRAPH, nodes: [{ ...node('Classify'), config: { extra: { a: 1 }, model: 'm', ...config } }, node('Reply')] } } as never
+  }
+
+  // Fails without: a kept number that its field takes by now is an edit of its own as its node is opened, and empties the Redo list.
+  it('put a number its field takes by now in the settings on Continue, so that opening its node leaves Redo as it is', async () => {
+    storedWithModel({})
+    await left()
+    const unsent = [['Classify model-settings--field-1', '1.5'], ['Classify model-settings--setting-seed', '7'], ['Classify cases', '{"kept":']]
+    write({ ...draft()!, held: { ...draft()!.held, unsent } })
+    const root = await opened()
+    await choose('Reply')
+    await press(root, 'Continue')
+    await type(boxOf(root), '{"a":4}')
+    await press(root, 'Undo')
+
+    await choose('Classify')
+    expect([control(root, 'Temperature').value, control(root, 'Seed').value]).toEqual(['1.5', '7'])
+    await press(root, 'Redo')
+    pageHidden()
+
+    expect(draft()!.held.graph.nodes.map((one) => one.config)).toEqual([{ extra: { a: 2 }, model: 'm', temperature: 1.5, options: { seed: 7 } }, { extra: { a: 4 } }])
+    expect(draft()!.held.unsent).toEqual([['Classify cases', '{"kept":']])
   })
 
   // Fails without: Continue pressed while the node types are read puts nothing back, or puts it back into a page that cannot be edited.
@@ -527,6 +601,21 @@ describe('Canvas: edits kept in the browser', () => {
 
     pageHidden()
     expect(draft()!.held.unsent).toEqual([own])
+  })
+
+  // Fails without: the text of an option whose key goes on from the key of a field of the node's own with a number, taken for a row's of that field: it stays as another guard is chosen.
+  it("go with a node's guard where an option is named as a row of a field of the node's own", async () => {
+    withGuards({ key: 'text', label: 'Text', kind: 'long_text' }, { one: [], two: [] })
+    await left()
+    write({ ...draft()!, held: { ...draft()!.held, unsent: [['Check text-2-most', '900']] } })
+    const root = await opened()
+    await press(root, 'Continue')
+    await choose('Check')
+    expect(removals(root)).toEqual(['text-2-most'])
+
+    await select(control(root, 'Guard'), 'two')
+    await settleTimers()
+    expect(removals(root)).toEqual([])
   })
 
   // Fails without: Continue does nothing, and says nothing, where the node types could not be read.
@@ -761,7 +850,7 @@ describe('Canvas: a save and the edits kept', () => {
     expect(draft()?.held.note).toBe('From another tab.')
   })
 
-  // Fails without: a note typed while the save was on its way, which goes with the page, is left behind as unsaved edits.
+  // Fails without: edits that are now a version are left behind as unsaved where a note was typed while the save was on its way.
   it('removes them with a note typed since', async () => {
     const root = await edited()
     await press(root, 'Add a note')
@@ -772,6 +861,32 @@ describe('Canvas: a save and the edits kept', () => {
 
     expect(router.push).toHaveBeenCalledWith(canvasPlace('f', 3))
     expect(draft()).toBeNull()
+  })
+
+  // Fails without: a note typed after the press goes with the edits that were saved, though no version holds it.
+  it.each([true, false])('gives a note typed since to the next save, the new version in the list: %s', async (known) => {
+    const number = ref('1')
+    router.push.mockImplementation(async () => {
+      router.update.forEach((guard) => guard())
+      number.value = '3'
+    })
+    const answers = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => (path === 'versions/3' ? { version: { ...VERSION, id: 3, number: 3 } } : answers(path)))
+    const root = await opened(number)
+    await setting(root, '{"a":2}')
+    await press(root, 'Add a note')
+    const note = (): HTMLInputElement | null => root.querySelector('input[maxlength]')
+    await type(note()!, 'Softer.')
+    const answer = await pressedSave(root)
+    await type(note()!, 'Softer, and shorter.')
+    versions = known ? [{ ...VERSION, id: 3, number: 3 }, VERSION] : [VERSION]
+    await answer()
+    expect(root.textContent).toContain(known ? 'Version 3' : 'Version 1')
+    expect(note()).toBeNull()
+
+    await choose('Classify')
+    await type(boxOf(root), '{"a":5}')
+    expect(note()?.value).toBe('Softer, and shorter.')
   })
 
   // Fails without: a save that made no version removes them, as one that made a version does.

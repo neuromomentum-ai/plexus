@@ -237,7 +237,7 @@ async function save(): Promise<void> {
   busy.value = true
   said.value = ''
   const sent = { kept: kept.sending(), form: { ...form.value }, back: { ...back.value } }
-  const result = await outcomeOfCall(put('settings', { stamp: data.value.stamp, values: valuesToSend(data.value.values, form.value, back.value) }))
+  const result = await outcomeOfCall(() => put('settings', { stamp: data.value!.stamp, values: valuesToSend(data.value!.values, form.value, back.value) }))
 
   busy.value = false
 
@@ -321,7 +321,7 @@ async function act(model: CatalogEntry, action: 'on' | 'back' | 'remove'): Promi
   modelSaid.value = ''
   const path = modelPath(model.model)
   const stamp = data.value.stamp
-  const result = await outcomeOfCall(action === 'remove' ? remove(path, { stamp }) : patch(path, action === 'on' ? { off: false, stamp } : { back: true, stamp }))
+  const result = await outcomeOfCall(() => action === 'remove' ? remove(path, { stamp }) : patch(path, action === 'on' ? { off: false, stamp } : { back: true, stamp }))
 
   modelBusy.value = false
 

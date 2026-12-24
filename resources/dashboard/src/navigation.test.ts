@@ -301,6 +301,27 @@ describe('focusFirstInvalid', () => {
     expect(firstInvalid(null, save)).toBe(save)
     expect(() => focusFirstInvalid(null, null)).not.toThrow()
   })
+
+  // Fails without: a held save taking the person to a field refused last time, or to the fallback where the refused field itself holds it.
+  it('passes over the refused places while another control is faulty', () => {
+    document.body.innerHTML = '<form id="root"><input id="own" aria-invalid="true"><div id="box"><input aria-invalid="true"></div><input id="holds" aria-invalid="true"></form>'
+    const root = document.getElementById('root')
+    const holds = document.getElementById('holds')!
+
+    expect(firstInvalid(root, null, ['own', 'box', 'gone'])).toBe(holds)
+    holds.remove()
+    expect(firstInvalid(root, null, ['own', 'box'])).toBe(document.getElementById('own'))
+  })
+
+  // Fails without: a held save taking the person to the first refused field where a later one, refused as well, holds it by its number or its kept text.
+  it.each([
+    ['a number its box refuses', '<input id="holds" type="number" max="1" value="5" aria-invalid="true">'],
+    ['a kept text', '<div data-kept-texts><button id="holds">Remove</button></div>'],
+  ])('goes to %s where every faulty control was refused', (_name, holding) => {
+    document.body.innerHTML = `<form id="root"><input id="own" aria-invalid="true"><div id="box">${holding}</div></form>`
+
+    expect(firstInvalid(document.getElementById('root'), null, ['own', 'box'])).toBe(document.getElementById('holds'))
+  })
 })
 
 describe('readAgainAfterStale', () => {

@@ -10,13 +10,13 @@ import ChoiceField from './ChoiceField.vue'
 import EffortField from './EffortField.vue'
 import type { Change } from './changes'
 import { useFaults } from './faults'
-import { MODEL_WORDS, settingsOf, TEMPERATURE, temperatureSent, thinkingOn } from './model'
+import { MODEL_WORDS, TEMPERATURE, temperatureSent } from './model'
 import NumberField from './NumberField.vue'
 import { labelClass, noteClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
 import { provideNamed } from './unsent'
-import { changedLine, effortHelp, effortOf, heldPath, nestedId, reaches, valueAt, withValueAt } from './values'
+import { changedLine, effortHelp, effortOf, heldPath, modelBoxes, nestedId, settingId, valueAt, withValueAt } from './values'
 import WarnLine from '../WarnLine.vue'
 
 type Config = Record<string, unknown>
@@ -43,30 +43,24 @@ const emit = defineEmits<{ update: [change: Change<Config>]; invalid: [invalid: 
 
 const model = computed(() => sentence(props.model))
 const effort = computed(() => (model.value === null ? null : effortOf({ ...props.config, model: props.model, provider: props.provider }, props.registry?.model_efforts ?? [])))
-const detail = computed(() => (model.value === null ? null : (props.registry?.model_details?.find((one) => one.model === model.value) ?? null)))
+
+const boxes = computed(() => modelBoxes(props.id, model.value, props.config, props.registry, props.temperature))
 
 /** The temperature's field, for a model Settings holds that takes one: what it shows, and whether it is off for thinking. */
 const temperatureField = computed(() => {
-  const highest = detail.value?.temperature ?? null
+  const box = boxes.value.temperature
 
-  if (!props.temperature || detail.value === null || highest === null) {
+  if (box === null) {
     return null
   }
 
   const stored = props.config.temperature
-  const thinking = valueAt(props.config, ['options', 'thinking'])
-  const { why } = temperatureSent(stored, highest, thinking, detail.value.by_sdk)
-  const off = detail.value.by_sdk && thinkingOn(thinking)
 
-  return { highest, off, shown: why === null || why === 'thinking' ? stored : undefined }
+  return { ...box, shown: temperatureSent(stored, box.max, undefined, false).why === null ? stored : undefined }
 })
 
 /** The settings named for the model whose path the config can hold, each with the field that draws it. */
-const named = computed(() =>
-  settingsOf(model.value, props.registry)
-    .map((setting) => ({ setting, path: ['options', ...setting.path], field: fieldOf(setting) }))
-    .filter((one) => reaches(props.config, one.path)),
-)
+const named = computed(() => boxes.value.settings.map((box) => ({ ...box, field: fieldOf(box.setting) })))
 
 function fieldOf(setting: ModelSetting): Field {
   return { key: setting.key, label: setting.label, kind: setting.kind, help: setting.help, options: setting.options }
@@ -75,32 +69,43 @@ function fieldOf(setting: ModelSetting): Field {
 const nothing = computed(() => effort.value === null && temperatureField.value === null && named.value.length === 0)
 const context = computed<OptionContext>(() => ({ registry: props.registry, knowledge: [], skills: [], graph: { nodes: [] } }))
 
-/** The ids of a control of the block, its help and its changed line, by its place. */
-function slot(at: number, label: string, path: readonly string[], help: string | null, given?: string): { id: string; help: string | null; line: string | null; changed: string; described: string } {
-  const id = given ?? nestedId(props.id, at)
+/** The ids of a control of the block, its help and its changed line, by the control's own. */
+function slot(id: string, label: string, path: readonly string[], help: string | null): { id: string; help: string | null; line: string | null; changed: string; described: string } {
   const was = props.stored === null ? null : valueAt(props.stored, path)
   const line = props.stored === null ? null : changedLine(label, props.versionNumber, { set: was !== undefined, value: was }, valueAt(props.config, path))
 
   return { id, help: help === null ? null : `${id}-help`, line, changed: `${id}-changed`, described: ariaDescribedBy(help === null ? '' : `${id}-help`, line === null ? '' : `${id}-changed`) ?? '' }
 }
 
-const effortSlot = computed(() => (effort.value === null ? null : slot(0, 'Effort', heldPath(effort.value), effortHelp(effort.value))))
-const temperatureHelp = computed(() => (temperatureField.value === null ? null : temperatureField.value.off ? MODEL_WORDS.thinking(model.value!) : MODEL_WORDS.temperatureHelp(temperatureField.value.highest)))
-const temperatureSlot = computed(() => (temperatureField.value === null ? null : slot(1, TEMPERATURE.label, [TEMPERATURE.key], temperatureHelp.value, props.temperatureId)))
+const effortSlot = computed(() => (effort.value === null ? null : slot(nestedId(props.id, 0), 'Effort', heldPath(effort.value), effortHelp(effort.value))))
+const temperatureHelp = computed(() => (temperatureField.value === null ? null : temperatureField.value.off ? MODEL_WORDS.thinking(model.value!) : MODEL_WORDS.temperatureHelp(temperatureField.value.max)))
+const temperatureSlot = computed(() => (temperatureField.value === null ? null : slot(props.temperatureId ?? temperatureField.value.id, TEMPERATURE.label, temperatureField.value.path, temperatureHelp.value)))
 const temperatureFaults = computed(() => props.faults?.temperature ?? [])
-const namedSlots = computed(() => named.value.map((one, at) => slot(at + 2, one.setting.label, one.path, one.setting.help ?? null)))
+
+/** The keys of the settings drawn so far, each in a place it keeps: another model may name a setting before this one. */
+const places: string[] = []
+
+function placeOf(key: string): number {
+  if (!places.includes(key)) {
+    places.push(key)
+  }
+
+  return places.indexOf(key) + 2
+}
+
+const namedSlots = computed(() => named.value.map((one) => slot(nestedId(props.id, placeOf(one.setting.key)), one.setting.label, one.path, one.setting.help ?? null)))
 
 // The application may name another setting before this one, so a text is held by its setting's key.
 provideNamed((id) => {
-  const at = namedSlots.value.findIndex((one) => one.id === id)
+  const key = places.find((one) => nestedId(props.id, placeOf(one)) === id)
 
-  return at < 0 ? id : `${props.id}--setting-${named.value[at]!.setting.key}`
+  return key === undefined ? id : settingId(props.id, key)
 })
 
 const { mark, keep } = useFaults((invalid) => emit('invalid', invalid))
 
 /** The Temperature field's own key, by its highest: another highest draws it again, with no fault of the earlier one. */
-const temperatureKey = computed(() => (temperatureField.value === null ? null : temperatureField.value.off ? 'temperature/off' : `temperature/${temperatureField.value.highest}`))
+const temperatureKey = computed(() => (temperatureField.value === null ? null : temperatureField.value.off ? 'temperature/off' : `temperature/${temperatureField.value.max}`))
 
 // A field that goes (another model, another highest, the thinking turned on) takes its fault with it.
 watch([temperatureKey, named], () => keep((key) => key === temperatureKey.value || named.value.some((one) => one.setting.key === key)))
@@ -145,8 +150,8 @@ function setNamed(path: string[], value: unknown): void {
           :id="temperatureSlot.id"
           :described-by="ariaDescribedBy(temperatureSlot.described, temperatureFaults.length > 0 ? `${temperatureSlot.id}-error` : '') ?? ''"
           :refused="temperatureFaults.length > 0"
-          :min="0"
-          :max="temperatureField.highest"
+          :min="temperatureField.min"
+          :max="temperatureField.max"
           :off="temperatureField.off"
           short
           @update="setTemperature"
@@ -164,8 +169,8 @@ function setNamed(path: string[], value: unknown): void {
           :value="valueAt(config, one.path)"
           :id="namedSlots[at]!.id"
           :described-by="namedSlots[at]!.described"
-          :min="one.setting.min"
-          :max="one.setting.max"
+          :min="one.min"
+          :max="one.max"
           @update="setNamed(one.path, $event)"
           @invalid="mark(one.setting.key, $event)"
         />

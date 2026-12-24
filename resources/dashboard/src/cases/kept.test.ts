@@ -66,6 +66,33 @@ it.each([
   expect(keptCase(back(type(toForm(stored(before), [], fields)), read))).toEqual(keptCase(read))
 })
 
+// Fails without: a check, an example or an answer that became what was typed still counted as an edit for what it was typed over, and the draft offered for good.
+it('is no edit of a case whose checks, examples and answers became what was typed', () => {
+  const before = stored('Hi', { checks: [{ use: 'length', most: 1 }], good: [{ text: 'a', ended_at: 'done' }], bad: [{ text: 'b', earlier: [{ text: 'c' }] }], approvals: { sign: [{ answer: 'yes' }] } })
+  const since = stored('Hi', { checks: [{ use: 'length', most: 2 }], good: [{ text: 'z', ended_at: 'done' }], bad: [{ text: 'b', earlier: [{ text: 'd' }] }], approvals: { sign: [{ answer: 'no' }] } })
+  const form = toForm(before, ['sign'])
+  form.checks[0]!.options.most = 2
+  form.good[0]!.text = 'z'
+  ;(form.bad[0]!.earlier as { text: string }[])[0]!.text = 'd'
+  form.approvals.nodes[0]!.rows[0]!.answer = 'no'
+  const read = toForm(since, ['sign'])
+
+  expect(keptCase(back(form, read))).toEqual(keptCase(read))
+})
+
+// Fails without: a value typed before its name, which no save sends, is dropped by "Continue".
+it('keeps a value of an example that has no name yet', () => {
+  const read = toForm(stored('Hi', { good: [{ text: 'a', earlier: [{ text: 'c' }] }] }))
+  const form = clone(read)
+  const unnamed = { key: 9, name: '', value: 'typed' }
+  form.good[0]!.holds.push(unnamed)
+  const inEarlier = clone(read)
+  ;(inEarlier.good[0]!.earlier as { holds: object[] }[])[0]!.holds.push(unnamed)
+
+  expect(back(form, read).good[0]!.holds).toEqual([unnamed])
+  expect((back(inEarlier, read).good[0]!.earlier as { holds: object[] }[])[0]!.holds).toEqual([unnamed])
+})
+
 describe('a kept turn the newest version no longer fits', () => {
   // Fails without: what was typed in a field that is gone is dropped without a word.
   it('keeps what was typed in a field no longer named, says its name under the turn, and sends it', () => {
@@ -98,6 +125,14 @@ describe('a kept turn the newest version no longer fits', () => {
     const changed = before === null ? { ...form, turns: [{ ...form.turns[0]!, text }] } : typed(form, { text: { text } })
 
     expect(toCase(back(changed, toForm(stored('Hi'), [], now))).turns).toEqual([text])
+  })
+
+  // Fails without: the field for a turn stored as a number is drawn empty once the version names fields, while the save sends the number.
+  it('shows a turn stored as a number that nobody touched in its field, and sends it as stored', () => {
+    const again = back(toForm(stored(5), []), toForm(stored(5), [], list({ name: 'text', type: 'string' })))
+
+    expect(again.turns[0]!.state).toEqual({ text: { text: '5' } })
+    expect(toCase(again).turns).toEqual([5])
   })
 
   // Fails without: a field the version now gives a list to choose from is drawn with what its box held, and shows nothing chosen.
@@ -138,6 +173,24 @@ describe('a set as it is kept', () => {
     expect(JSON.stringify(keptSet(again))).toBe(JSON.stringify(keptSet({ set, first: null })))
     expect(toSetPayload(again.set)).toEqual(toSetPayload(set))
     expect(new Set([...rules, ...(set.judge.rules as { key: number }[])].map((rule) => rule.key)).size).toBe(4)
+  })
+
+  // Fails without: a set that became what was typed still counted as an edit for what it was typed over, and the draft offered for good.
+  it('is no edit of a set that became what was typed', () => {
+    const since = { runs: 3, groups: { g: { threshold: 0.8, kind: 'safety' } }, judge: { ...SET.judge, instructions: 'j', not_asked: { text: ['b'] } }, cases: [] }
+    const typedOver = toSetForm(SET as never)
+    const set = { ...typedOver, runs: '3', groups: [{ ...typedOver.groups[0]!, threshold: '0.8' }], judge: { ...typedOver.judge, instructions: 'j', rules: [{ ...newRule('text'), values: ['b'] }] } }
+    const read = { set: toSetForm(since as never), first: null }
+
+    expect(keptSet(resumedSet(clone(keptSet({ set, first: null })), read, newCase([])))).toEqual(keptSet(read))
+  })
+
+  // Fails without: what was typed in a judge that is off, which no save sends, is dropped by "Continue".
+  it('keeps what was typed in a judge that is off', () => {
+    const read = { set: toSetForm({ ...SET, judge: null } as never), first: null }
+    const set = { ...read.set, judge: { ...read.set.judge, instructions: 'typed' } }
+
+    expect(resumedSet(clone(keptSet({ set, first: null })), read, newCase([])).set.judge.instructions).toBe('typed')
   })
 
   // Fails without: the first case typed for a flow with no set is dropped once somebody else has stored a set, or a flow whose set is gone asks for no case.

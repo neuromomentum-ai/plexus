@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
             :id="`${id}-${i}`"
             type="checkbox"
             :checked="row.ticked"
-            :aria-describedby="row.lines.length > 0 ? row.lines.map((_, l) => `${id}-${i}-line-${l}`).join(' ') : undefined"
+            :aria-describedby="ariaDescribedBy(...row.lines.map((_, l) => `${id}-${i}-line-${l}`))"
             class="mt-0.5 size-4 flex-none cursor-pointer accent-ink"
             @change="emit('update', nextNames(value, row.value, ($event.target as HTMLInputElement).checked))"
           />

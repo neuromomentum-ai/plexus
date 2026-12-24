@@ -308,9 +308,13 @@ export function moveNode(map: Unsent, from: string, to: string | null): void {
 /** Where a path goes on from a field's key to a box inside the field: a row's, or an inner field's; -1 for a path that does not. */
 export const insideAt = (path: string): number => path.search(/--(?:row|field)-|-\d+-/)
 
+/** Whether a path goes on from the field's key to a box inside it: only cases and conditions number their rows with no `--`. */
+const isInside = (path: string, { key, kind }: Field): boolean =>
+  path.startsWith(key) && insideAt(path.slice(key.length)) === 0 && (path.startsWith('--', key.length) || kind === 'cases' || kind === 'conditions')
+
 /** The field whose box, or a box inside it, has the path in its node; none for a box no field of the form draws. */
 export const fieldAt = (path: string, form: readonly Field[]): Field | undefined =>
-  form.filter(({ key }) => path === key || (path.startsWith(key) && insideAt(path.slice(key.length)) === 0)).sort((one, other) => other.key.length - one.key.length)[0]
+  form.filter((field) => path === field.key || isInside(path, field)).sort((one, other) => other.key.length - one.key.length)[0]
 
 /**
  * A kept text with its readings of nodes given new `ids` rewritten as those of its setting are. A list a box holds is read

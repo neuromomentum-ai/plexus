@@ -1,5 +1,5 @@
 import type { Graph } from '../graph/edit'
-import { has, isObject, same, shownText } from '../plain'
+import { has, isObject, same, shownText, textOrStored } from '../plain'
 import type { Rest } from './form'
 import { portsOf } from './graph'
 
@@ -22,6 +22,8 @@ export interface OutputForm {
 export interface ExampleForm extends OutputForm {
   /** Whether it was read as a text: written as one while only its text is said. */
   shape: 'string' | 'object'
+  /** What was read where it is no object: an example whose text is as read is written as this. */
+  stored?: unknown
   /** The earlier outputs, or the stored thing where it is no list of objects. */
   earlier: OutputForm[] | { stored: unknown }
   read: Rest
@@ -54,7 +56,7 @@ export const newOutput = (): OutputForm => outputForm({}, false)
 
 export function exampleForm(read: unknown): ExampleForm {
   if (!isObject(read)) {
-    return { ...outputForm({}, true), shape: 'string', text: shownText(read), earlier: [], read: {} }
+    return { ...outputForm({}, true), shape: 'string', text: shownText(read), stored: read, earlier: [], read: {} }
   }
 
   const earlier = !has(read, 'earlier') ? [] : Array.isArray(read.earlier) && read.earlier.every(isObject) ? read.earlier.map((output) => ({ ...outputForm(output, false), read: output })) : { stored: read.earlier }
@@ -135,7 +137,7 @@ export function writeExample(example: ExampleForm): unknown {
   }
 
   if (example.shape === 'string' && Object.keys(written).every((key) => key === 'text')) {
-    return example.text
+    return textOrStored(example.text, example.stored)
   }
 
   return written

@@ -54,6 +54,23 @@ describe('CaseRead: a check', () => {
 
     expect([...root.querySelectorAll('dd')].slice(-2).map((value) => value.textContent)).toEqual(['An empty list.', 'null'])
   })
+
+  // Fails without: an option stored as an empty text would leave its line blank.
+  it('says an empty text as two quotes, alone and in a list', () => {
+    const { root } = mount({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [], checks: [{ use: 'contains', phrases: ['red', ''], left_by: '' }], good: [], bad: [] } as unknown as CaseData, checks: REGISTRY }) })
+
+    expect([...root.querySelectorAll('dd')].slice(-2).map((value) => [...value.children].map((line) => line.textContent))).toEqual([['red', '""'], ['""']])
+  })
+})
+
+describe('CaseRead: a case read with no registry', () => {
+  // Fails without: where the checks the application registers are not read, a check's options would go unsaid or be listed as ones it does not read.
+  it('reads every option under its stored name, a yes or no in words', () => {
+    const text = drawn({ checks: [{ use: 'contains', phrases: ['red'], strict: true, loose: false }] }, [])
+
+    expect(text).toContain('Check 1: containsphrasesredstrictyeslooseno')
+    expect(text).not.toContain('Also stored in this check')
+  })
 })
 
 describe('CaseRead: an example', () => {
@@ -87,4 +104,24 @@ describe('CaseRead: an example', () => {
     expect(text).not.toContain('by')
   })
 
+  // Fails without: a step's other keys, or a port that is no text, would be left out of the way without a word.
+  it.each([
+    [[{ node: 'a', port: 'ok', took: 3 }, 'b']],
+    [[{ node: 'a', port: 5 }]],
+    [[{ node: 'a', port: null }]],
+  ])('lists a way whose steps hold more than a node and a port as stored: %j', (route) => {
+    const text = drawn({ good: [{ text: 'x', route }] } as unknown as Partial<CaseData>)
+
+    expect(text).toContain('Also stored in this example')
+    expect(text).toContain(JSON.stringify(route))
+    expect(text).not.toContain('The way the run went')
+  })
+
+  // Fails without: a step stored with no port at all would be shown as JSON.
+  it('reads a step stored with its node alone as the node', () => {
+    const text = drawn({ good: [{ text: 'x', route: [{ node: 'a' }] }] })
+
+    expect(text).toContain('The way the run went')
+    expect(text).not.toContain('Also stored in this example')
+  })
 })

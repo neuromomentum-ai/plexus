@@ -13,13 +13,17 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
-/** Every flow that starts at a record or an event: its listener as its own page has it, its last run and its day. */
+/**
+ * Every flow that starts at a record, an event or the end of a flow's run: its listener as its own page has it, its
+ * last run and its day.
+ */
 final class TriggersResource
 {
-    public const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the request that raised the event.';
+    public const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the process that asked for it.';
 
     public function __construct(private readonly Registry $registry, private readonly ListenerResource $listener) {}
 
@@ -51,6 +55,9 @@ final class TriggersResource
             return [];
         }
 
+        $named = array_filter($listening, fn (array $one) => $one[1]->kind === StartedBy::FLOW);
+        app(NamedFlows::class)->know(array_values(array_map(fn (array $one) => $one[1]->source, $named)));
+
         $ids = array_keys($listening);
         $windows = array_keys(array_filter($listening, fn (array $one) => $one[1]->coalesce !== null));
         $waiting = Pending::waitingOf($windows);
@@ -81,7 +88,7 @@ final class TriggersResource
     }
 
     /**
-     * Each flow whose active version starts at a record or an event, by its id, in the order of their names lowered
+     * Each flow whose active version starts at one of Trigger::KINDS, by its id, in the order of their names lowered
      * and then of their slugs: the database's own order is another on each driver.
      *
      * @return array<int, array{Flow, Trigger, Listener}>
@@ -150,7 +157,7 @@ final class TriggersResource
             // Grouped by the whole of an index, of which MariaDB and MySQL then read the last entry of each group.
             // MySQL does so only where the values are written into the statement: for bound ones it reads every entry.
             $groups = Run::query()->whereIntegerInRaw('flow_id', $quiet)
-                ->whereRaw("triggered_by in ('".StartedBy::RECORD."', '".StartedBy::EVENT."')")
+                ->whereRaw("triggered_by in ('".implode("', '", Trigger::KINDS)."')")
                 ->groupBy('flow_id', 'triggered_by', 'status')->selectRaw('flow_id, max(id) as newest')
                 ->toBase()->get();
             foreach ($groups as $group) {

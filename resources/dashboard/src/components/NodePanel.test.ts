@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
+import { fieldsOf } from '../registry'
 import type { Field, GraphNode, Registry } from '../types'
 import NodePanel from './NodePanel.vue'
 import { stepNode, triggerNode } from '../graph/testing'
-import { linesOf, mountsApps, NoLinkStub } from '../testing'
+import { linesOf, mountsApps, NoLinkStub, settleTimers } from '../testing'
+import { REGISTRY } from './testing'
 import { MODEL } from './fields/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
@@ -287,6 +289,38 @@ describe("NodePanel: what a stored trigger's run is given", () => {
 
     await vi.waitFor(() => expect(linesOf(given(root))).toEqual(['event Text, always order-shipped', 'fields › total Number']))
     expect(get).toHaveBeenCalledWith('flows/order-note/event-fields/order-shipped')
+  })
+})
+
+describe('NodePanel: a stored flow trigger', () => {
+  const start = (fields: unknown): GraphNode => triggerNode('trigger.flow', { flow: 'order-follow-up', on: ['done', 'failed', 'refused'], fields, when: [{ field: 'order.id', equals: 7 }] })
+
+  async function panel(node: GraphNode): Promise<HTMLElement> {
+    get.mockResolvedValue({ version: 5, active: 5, endings: [], rows: [{ path: 'order.id', type: 'integer', list: false, ends: ['reply'], refused: null }] })
+    const { root } = mount({ render: () => h(NodePanel, { graph: { nodes: [node], edges: [] }, node, scrolls: false, form: fieldsOf(REGISTRY, 'trigger.flow'), registry: REGISTRY, slug: 'order-note' }) }, { before: (app) => app.component('RouterLink', NoLinkStub) })
+    await settleTimers()
+
+    return root
+  }
+
+  const under = (root: HTMLElement, key: string): HTMLElement => [...root.querySelectorAll('dt')].find((dt) => dt.textContent === key)!.nextElementSibling as HTMLElement
+
+  // Fails without: the ticked fields listed with their types and notes, and what a run is given, read from what the flow returns.
+  it('lists the ticked fields, the conditions and what a run is given, with nothing to press', async () => {
+    const root = await panel(start(['order.id', 'gone']))
+
+    expect(linesOf(under(root, 'fields'))).toEqual(['order.id Whole number Only where the run ends at reply.', 'gone Version 5 does not return it.'])
+    expect(linesOf(under(root, 'when'))).toEqual(['order.id is 7 (Number)'])
+    expect(linesOf([...root.querySelectorAll<HTMLElement>('[role="group"]')].find((group) => group.textContent!.includes('What a run is given'))!)).toContain('fields › order › id Whole number')
+    expect(root.querySelector('input, select, button')).toBeNull()
+  })
+
+  // Fails without: an empty list said so, and a value that is no list of texts shown as it is stored.
+  it('says an empty list, and shows what is no list of texts as stored', async () => {
+    expect(under(await panel(start([])), 'fields').textContent!.trim()).toBe('An empty list.')
+    unmount()
+    document.body.innerHTML = ''
+    expect(under(await panel(start({ id: true })), 'fields').querySelector('pre')).not.toBeNull()
   })
 })
 

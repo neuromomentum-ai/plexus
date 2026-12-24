@@ -4,7 +4,7 @@ import { toForm, toCase, type CaseForm } from '../cases/form'
 import { formOfTakes } from '../startFields'
 import type { CheckDetail, FlowStart, InputTakes } from '../types'
 import CaseFields from './CaseFields.vue'
-import { button, mountsApps, settle } from '../testing'
+import { button, controlNamed, mountsApps, settle } from '../testing'
 import { caseOf, LEFT_BY } from '../cases/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
@@ -135,7 +135,7 @@ describe('CaseFields: a turn', () => {
     const { root } = await drawn([{ items: [{ title: 'A', link: 'x' }, { title: 'B' }] }], takesOf('trigger.manual', NEWS), {
       'turns.0': ['a: turn 1 does not fit the input of version 5: items.1.link is required'],
     })
-    const link = [...turnsOf(root).querySelectorAll('textarea')].filter((box) => box.id.endsWith('-link'))[1]!
+    const link = [...turnsOf(root).querySelectorAll('textarea')].filter((box) => box.id.endsWith('.link'))[1]!
 
     expect(link.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById(`${link.id}--problem`)?.textContent?.trim()).toBe('items.1.link is required')
@@ -243,6 +243,28 @@ describe('CaseFields: Fill it from a firing', () => {
 
     expect(turnsOf(root).textContent).not.toContain('The run is also given')
     expect(toCase(form).turns).toEqual([FIRING.input])
+  })
+})
+
+describe("CaseFields: a turn of a flow that starts at the end of a flow's run", () => {
+  // Fails without: such a turn drawn as the form of what the end of a flow gives, which writes the flow's name and does not list it as a key it does not show.
+  it('is the form of the run, how it ended and the ticked fields, and keeps the flow its firing named', async () => {
+    const input = { flow: 'order-follow-up', run: 3, status: 'done', failure: null, fields: { order: { id: 1042 } } }
+    get.mockResolvedValue({ starts: [{ ...START, by: 'flow', version: null, source: 'order-follow-up', event: 'done', subject: '3', input }] })
+    const { root, form } = await drawn([''], { version: 5, trigger: 'trigger.flow', source: 'order-follow-up', on: ['done'], named: [{ name: 'order.id', type: 'integer', list: false }], fields: null })
+    await vi.waitFor(() => expect(turnsOf(root).querySelector('label')?.textContent).toBe('Fill it from a firing'))
+    const choice = turnsOf(root).querySelector('select')!
+
+    choice.value = '0'
+    choice.dispatchEvent(new Event('change'))
+    await nextTick()
+    const id = controlNamed(turnsOf(root), 'id') as HTMLInputElement
+    id.value = '7'
+    id.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    expect(turnsOf(root).textContent).not.toContain('The run is also given')
+    expect(toCase(form).turns).toEqual([{ ...input, fields: { order: { id: 7 } } }])
   })
 })
 

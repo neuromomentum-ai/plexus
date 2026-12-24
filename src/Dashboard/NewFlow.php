@@ -21,7 +21,7 @@ final class NewFlow
 
         if (! is_string($slug) || $slug === '') {
             $problems['slug'] = 'slug must be a non-empty string';
-        } elseif (strlen($slug) > 64 || ! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) {
+        } elseif (! self::isSlug($slug)) {
             $problems['slug'] = 'slug must be lower-case letters and digits in words joined by single hyphens, at most 64 characters';
         }
         if (! is_string($name) || $name === '') {
@@ -32,5 +32,11 @@ final class NewFlow
         }
 
         return $problems;
+    }
+
+    /** Whether a value is a slug a flow can have. */
+    public static function isSlug(mixed $slug): bool
+    {
+        return is_string($slug) && strlen($slug) <= 64 && preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug) === 1;
     }
 }

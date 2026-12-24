@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { focusDrawn } from '../navigation'
-import { wrapClass } from '../style'
+import { monoClass, wrapClass } from '../style'
 import { computed, ref, useId } from 'vue'
 import { useModal } from './modal'
 import DialogAlert from './DialogAlert.vue'
+import LineParts from './LineParts.vue'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
 import { useDialogFoot } from './dialogFoot'
@@ -105,10 +106,7 @@ defineExpose({ open, leave, isOpen: computed(() => shown.value) })
   >
     <DialogForm :ids="ids" :heading="words.heading" wrap @submit="submit">
       <p :id="`${ids}-text`" class="m-0" :class="wrapClass">
-        <template v-for="(part, i) in parts" :key="i"
-          ><code v-if="typeof part !== 'string'" class="font-mono text-[13px]">{{ part.code }}</code
-          ><template v-else>{{ part }}</template></template
-        >
+        <LineParts :parts="parts" :code="monoClass" />
       </p>
 
       <DialogAlert v-if="alert !== null" ref="alertBox">{{ alert }}</DialogAlert>

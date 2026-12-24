@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode } from '../types'
 import { BUILT_IN_TYPES } from './builtIn'
-import { compare, sentence } from '../plain'
+import { compare, sentence, strings } from '../plain'
 
 export type { GraphEdge, GraphNode }
 
@@ -32,17 +32,49 @@ export function modelOf(node: Pick<GraphNode, 'calls_model' | 'config'>): string
 /** What stands in the place of a source that a trigger node does not name. */
 export const NOT_SET = 'Not set'
 
-/** What a record trigger or an event trigger listens to: its source, null where none is named, and a record's events, none without a record. Null for any other type. */
+/** The names a trigger's `on` may hold, by the trigger's type, in the order a version stores them. */
+const ON_ORDER: Record<string, readonly string[]> = {
+  'trigger.record': ['created', 'updated', 'deleted'],
+  'trigger.flow': ['done', 'failed', 'refused'],
+}
+
+/**
+ * The `on` of a node of the type in that order, so two people who tick alike make one version, a name outside it after
+ * them in its place; a value that is no list, and that of a type with no order, as it is.
+ */
+export function inEventOrder(type: string, value: unknown): unknown {
+  const order = ON_ORDER[type]
+
+  if (order === undefined || !Array.isArray(value)) {
+    return value
+  }
+
+  const rank = (name: unknown): number => (typeof name === 'string' && order.includes(name) ? order.indexOf(name) : order.length)
+
+  return [...value].sort((a, b) => rank(a) - rank(b))
+}
+
+/** What a trigger that listens names as its source. */
+export type SourceKind = 'record' | 'event' | 'flow'
+
+/** The key under which each trigger that listens names its source, by the trigger's type. */
+export const SOURCE_KEY: Record<string, SourceKind> = { 'trigger.record': 'record', 'trigger.event': 'event', 'trigger.flow': 'flow' }
+
+/**
+ * What a record, an event or a flow trigger listens to: its source, null where none is named, and a record's events as
+ * stored or the endings of a flow's run in their order, none without a source. Null for any other type.
+ */
 export function listensTo(type: string, config: GraphNode['config']): { source: string | null; events: string[] } | null {
-  if (type !== 'trigger.record' && type !== 'trigger.event') {
+  const key = SOURCE_KEY[type]
+
+  if (key === undefined) {
     return null
   }
 
-  const stored = type === 'trigger.record' ? config.record : config.event
-  const source = sentence(stored)
-  const events = type === 'trigger.record' && source !== null && Array.isArray(config.on) ? config.on.filter((name): name is string => typeof name === 'string') : []
+  const source = sentence(config[key])
+  const on = type === 'trigger.flow' ? inEventOrder(type, config.on) : config.on
 
-  return { source, events }
+  return { source, events: source === null || type === 'trigger.event' ? [] : strings(on) }
 }
 
 function triggerLine(type: string, config: GraphNode['config']): string | null {

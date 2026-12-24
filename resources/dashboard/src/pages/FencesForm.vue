@@ -22,7 +22,7 @@ import { ariaDescribedBy, faultAria, pathId } from '../components/fields/ids'
 import { accentButton38Class, formButtonClass, formLabelClass, helpClass, inputClass } from '../style'
 
 /**
- * The form of a flow's fences, at `/flows/:slug/fences`: its limits as rows, its budget, its breaker and time, and its
+ * The form of a flow's fences, at `/flows/:slug/fences`: its limits as rows, its budgets, its breaker and time, and its
  * refused words, saved together with the stamp the page read. The server's refusal is said above the form and under
  * each field; a stale save is said with "Read them again". Edits not saved are kept in the browser.
  */
@@ -352,6 +352,24 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
             <p v-if="form.budget.on" class="m-0 max-w-[80ch] text-muted">
               <template v-if="data?.fences.spend">{{ FENCES.spentSoFar(data.fences.spend.day, data.fences.spend.month, budgetCurrency, data.fences.spend.partial) }}{{ ' ' }}</template>{{ FENCES.unpriced }}
             </p>
+            <div class="flex min-w-0 flex-col gap-1.5 border-t border-line pt-3.5">
+              <div class="flex w-full max-w-[320px] min-w-0 flex-col gap-1">
+                <label :for="idOf('chain_budget')" :class="formLabelClass">{{ FENCES.chainBudget }}</label>
+                <input
+                  :id="idOf('chain_budget')"
+                  v-model="form.chain_budget"
+                  type="text"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  :aria-invalid="invalid('chain_budget')"
+                  :aria-describedby="described('chain_budget', `${ids}-chain-help`)"
+                  :class="[inputClass, borderOf(errorsOf('chain_budget').length > 0)]"
+                  @input="typed('chain_budget')"
+                />
+                <FieldFaults :id="`${idOf('chain_budget')}-error`" :lines="said('chain_budget')" />
+              </div>
+              <p :id="`${ids}-chain-help`" :class="helpClass">{{ FENCES.chainHelp(data?.fences.chain_default ?? null) }}</p>
+            </div>
           </FormSection>
 
           <FormSection :id="`${ids}-breaker`" :heading="FENCES.breakerAndTime">

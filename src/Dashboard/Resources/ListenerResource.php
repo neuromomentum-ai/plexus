@@ -17,14 +17,15 @@ use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
- * A flow's trigger at a record or an event, as the dashboard reads it: what it listens to, its mode, why it watches
- * again, what it recorded since its counter last started, how many of its firings wait, and when the scheduler that asks
- * for their runs last ran. A read: it sends selects alone.
+ * A flow's trigger at a record, an event or a flow's end, as the dashboard reads it: what it listens to, its mode, why
+ * it watches again, what it recorded since its counter last started, how many of its firings wait, and when the scheduler
+ * that asks for their runs last ran. A read: it sends selects alone.
  */
 final class ListenerResource
 {
@@ -79,9 +80,10 @@ final class ListenerResource
         return [
             'kind' => $trigger->kind,
             'source' => $trigger->source,
+            'flow' => $trigger->kind === StartedBy::FLOW ? app(NamedFlows::class)->of($trigger->source) : null,
             'config' => $trigger->config,
             'events' => self::events($trigger),
-            'fields' => $trigger->kind === StartedBy::RECORD ? self::fields($trigger) : null,
+            'fields' => $trigger->kind === StartedBy::EVENT ? null : self::fields($trigger),
             'when' => Conditions::read($trigger->when),
             'coalesce' => $trigger->coalesce === null ? null : ['seconds' => $trigger->coalesce, 'subject' => $this->givesSubject($trigger)],
             'mode' => $mode,
@@ -121,7 +123,7 @@ final class ListenerResource
         return ['firings' => array_map(self::firing(...), array_slice($rows, 0, self::PAGE)), 'more' => count($rows) > self::PAGE];
     }
 
-    /** The trigger of the flow's active version, when it is a record's or an event's. */
+    /** The trigger of the flow's active version, when it is a record's, an event's or a flow's end. */
     public static function trigger(Flow $flow): ?Trigger
     {
         $version = $flow->active_version_id === null ? null : $flow->activeVersion;
@@ -146,6 +148,8 @@ final class ListenerResource
     /** Since when the recorded firings are this watch's; null while it does not watch or the source differs. */
     private function watchedSince(Flow $flow, Trigger $trigger, ?Listener $row): ?CarbonInterface
     {
+        // Asked for here and by the callers after: a flow that is gone is remembered so too.
+        app(NamedFlows::class)->know($trigger->kind === StartedBy::FLOW ? [$trigger->source] : []);
         $watches = Mode::of($flow, $trigger, $this->registry) === Mode::TRIAL && ! $trigger->differs($this->registry);
 
         return $watches ? $row?->watched_since : null;
@@ -248,33 +252,45 @@ final class ListenerResource
         };
     }
 
-    /** @return list<string> a record's events in their one order; [] for an event */
+    /** @return list<string> a record's events, or a flow's endings, in their one order; [] for an event */
     private static function events(Trigger $trigger): array
     {
-        return array_values(array_intersect(RecordTrigger::EVENTS, $trigger->on));
-    }
-
-    /** @return list<string> the record's fields as the version holds them; [] where it holds none that can be read */
-    private static function fields(Trigger $trigger): array
-    {
-        return $trigger->kind === StartedBy::RECORD && $trigger->held !== null ? RecordSource::fieldsOf($trigger->held) : [];
-    }
-
-    /** Whether a window has what to gather the events by: a record's key, or the subject the application gives now. */
-    private function givesSubject(Trigger $trigger): bool
-    {
-        return $trigger->kind === StartedBy::RECORD
-            || ($this->registry->hasEvent($trigger->source) && $this->registry->eventSource($trigger->source)->subject !== null);
+        return $trigger->kind === StartedBy::FLOW ? $trigger->on : array_values(array_intersect(RecordTrigger::EVENTS, $trigger->on));
     }
 
     /**
-     * What the application gives now in the place of what the version was made with, and what that does to the trigger.
+     * The record's fields as the version holds them, or the paths of a flow's output that may go; [] where there is none
+     * that can be read.
+     *
+     * @return list<string>
+     */
+    private static function fields(Trigger $trigger): array
+    {
+        return match ($trigger->kind) {
+            StartedBy::RECORD => $trigger->held === null ? [] : RecordSource::fieldsOf($trigger->held),
+            default => $trigger->paths,
+        };
+    }
+
+    /** Whether a window has what to gather the events by: a record's key, or the subject the application gives an event now. */
+    private function givesSubject(Trigger $trigger): bool
+    {
+        return $trigger->kind === StartedBy::RECORD
+            || ($trigger->kind === StartedBy::EVENT && $this->registry->hasEvent($trigger->source) && $this->registry->eventSource($trigger->source)->subject !== null);
+    }
+
+    /**
+     * What the application gives now in the place of what the version was made with, or that no flow has the slug, and
+     * what that does to the trigger.
      * `names` are the names in the words that the page sets apart, here and in every note.
      *
      * @return array{words: string, names: list<string>}
      */
     private function differs(Trigger $trigger, string $mode): array
     {
+        if ($trigger->kind === StartedBy::FLOW) {
+            return ['words' => "No flow is named {$trigger->source} here any more, so nothing starts this flow.", 'names' => [$trigger->source]];
+        }
         $record = $trigger->kind === StartedBy::RECORD;
         if (! ($record ? $this->registry->hasRecord($trigger->source) : $this->registry->hasEvent($trigger->source))) {
             return ['words' => "The application no longer registers {$trigger->source}, so nothing starts this flow.", 'names' => [$trigger->source]];
@@ -347,7 +363,7 @@ final class ListenerResource
 
     /**
      * What a trigger listens to in the place of an earlier one, a clause for each change, as changes() gives them; null
-     * where no event, field, source, condition or window tells them apart.
+     * where no event, ending, field, source, condition or window tells them apart.
      *
      * @return array{clauses: list<string>, names: list<string>, only: ?string}|null
      */

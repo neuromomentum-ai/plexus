@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -38,6 +39,13 @@ class Run extends Model
 
     /** What a run says whose job a rollback kept from the queue as it waited for the commits, or took out of it. */
     public const ROLLED_BACK = 'The run was not handed to the queue: a transaction open when it was asked for was rolled back.';
+
+    /**
+     * Whether the play that began this run wrote its ending, as this object alone remembers it: no column of the row.
+     *
+     * @internal set by the Interpreter, read by Plexus::run().
+     */
+    public bool $endedByItsPlay = false;
 
     public $timestamps = false;
 
@@ -146,10 +154,22 @@ class Run extends Model
             && ($resumed === null || $this->asDateTime($resumed)->lessThanOrEqualTo($edge));
     }
 
-    /** Runs a schedule, a webhook, a record or an event asked for, that no one was watching. */
+    /** Runs a schedule, a webhook, a record, an event or a flow's end asked for, that no one was watching. */
     public function scopeUnattended(Builder $query): void
     {
         $query->whereIn('triggered_by', StartedBy::UNATTENDED);
+    }
+
+    /** The runs of the chain that run $first began: that run, and every one whose chain_run_id it is. */
+    public function scopeOfChain(Builder $query, int $first): void
+    {
+        $query->where(fn (Builder $of) => $of->whereKey($first)->orWhere('chain_run_id', $first));
+    }
+
+    /** With `called_model`: whether a step of the run called a model. Asked after select(), which would drop it. */
+    public function scopeWithCalledModel(Builder $query): void
+    {
+        $query->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')]);
     }
 
     /**
@@ -161,6 +181,12 @@ class Run extends Model
         $query->where(fn (Builder $at) => $at
             ->whereIn('status', RunStatus::UNWELL)
             ->orWhere(fn (Builder $waited) => $waited->expired()));
+    }
+
+    /** When the run was asked for: queued_at, which taking it from the queue leaves, or the start of one never queued. */
+    public function askedAt(): ?CarbonInterface
+    {
+        return $this->queued_at ?? $this->started_at;
     }
 
     /**

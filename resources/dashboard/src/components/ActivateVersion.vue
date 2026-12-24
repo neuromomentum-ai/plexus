@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { focusDrawn } from '../navigation'
-import { accentButtonClass, wrapClass } from '../style'
+import { accentButtonClass, monoClass, wrapClass } from '../style'
 import { computed, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
 import { activateQuestion, documentsParagraph, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
 import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
 import { useModal } from './modal'
+import LineParts from './LineParts.vue'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
 import { useDialogFoot } from './dialogFoot'
@@ -98,7 +99,7 @@ defineExpose({ open })
       <p v-if="triggerOn !== null" :id="`${ids}-trigger`" class="m-0 text-warn-ink" :class="wrapClass">{{ triggerOn }}</p>
       <!-- A line more, marked by the red bar, the time and each field in code type. -->
       <p v-for="(line, at) in timesMisfit" :id="`${ids}-misfit-${at}`" :key="at" class="m-0 border-l-2 border-solid border-fail pl-3 text-ink" :class="wrapClass">
-        <template v-for="(part, place) in misfitParts(line, target.number)" :key="place"><code v-if="part.code" class="font-mono text-[13px]">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+        <LineParts :parts="misfitParts(line, target.number)" :code="monoClass" />
       </p>
 
       <div v-if="overrules !== null" class="flex min-w-0 flex-col gap-1">

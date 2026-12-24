@@ -112,8 +112,11 @@ return [
     // How deep a chain of runs may be, where one run starts another: a run started by another run is one deeper than
     // its starter, and a start deeper than `max_depth` is refused with the reason `chain`. A whole number from 1 to 20:
     // one outside them is read as the nearest of them, and a value that is no whole number, such as 5.5 or '7.0', as 5.
+    // `budget` is what a chain a run begins may spend in US dollars, for a flow that sets no `chain_budget` of its own;
+    // null for no bound.
     'chain' => [
         'max_depth' => 5,
+        'budget' => null,
     ],
 
     // The public address another service starts a flow at (POST {path}/{slug}, with a token the flow's owner made): it

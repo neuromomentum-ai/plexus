@@ -13,6 +13,7 @@ use Workbench\App\DemoNoteNode;
 use Workbench\App\DemoOrder;
 use Workbench\App\DemoOrderPaid;
 use Workbench\App\DemoPlainNode;
+use Workbench\App\DemoProduct;
 use Workbench\App\LookUpTool;
 use Workbench\App\SendMessageTool;
 
@@ -133,6 +134,7 @@ class DemoServiceProvider extends ServiceProvider
     public static function sources(Plexus $plexus): void
     {
         $plexus->record('orders', DemoOrder::class, fields: ['id' => 'integer', 'status' => 'string', 'total']);
+        $plexus->record('products', DemoProduct::class, fields: ['id' => 'integer', 'stock' => 'integer']);
         $plexus->event('order-paid', DemoOrderPaid::class, fn (DemoOrderPaid $event) => ['order' => $event->order, 'total' => $event->total], version: '1');
     }
 }

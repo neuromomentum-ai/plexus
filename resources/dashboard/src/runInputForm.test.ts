@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InputField } from './components/fields/inputFields'
+import { wordsOf } from './lineParts'
 import { alsoGivenParts, changedPaths, formFieldsOf, inputFrom, itemAdded, itemMoved, itemRemoved, stateFrom, unshown, untouchedAsRead, type FormState, type ItemsState } from './runInputForm'
 import { TENDERS, inputField } from './components/fields/testing'
 
@@ -241,7 +242,7 @@ describe('unshown', () => {
 })
 
 describe('alsoGivenParts', () => {
-  const words = (keys: string[], place: 'box' | 'form'): string => (alsoGivenParts(keys, place) ?? []).map((part) => part.text).join('')
+  const words = (keys: string[], place: 'box' | 'form'): string => wordsOf(alsoGivenParts(keys, place) ?? [])
 
   // Fails without: the other keys' line, so a key the box or the form does not draw goes with the run unnamed.
   it('names the keys a box or a form does not show, each key in the code face', () => {
@@ -251,7 +252,7 @@ describe('alsoGivenParts', () => {
     expect(words(['a', 'b', 'c'], 'box')).toBe('The run is also given a, b and c, which this box does not show.')
 
     const parts = alsoGivenParts(['a', 'b', 'c'], 'form')!
-    expect(parts.filter((part) => part.code).map((part) => part.text)).toEqual(['a', 'b', 'c'])
+    expect(parts.filter((part) => typeof part !== 'string')).toEqual([{ code: 'a' }, { code: 'b' }, { code: 'c' }])
   })
 })
 

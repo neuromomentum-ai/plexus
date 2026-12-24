@@ -1,5 +1,5 @@
 import { EVALUATION_STATUS, VERSION_STATE } from './evaluations/names'
-import { centsText, count, figure, spoken } from './format'
+import { centsText, count, figure, leastSpent, spoken } from './format'
 import { gateSentence } from './gate'
 import { progress } from './output'
 import type { EvaluationDetail, EvaluationSummary, FlowSummary, VersionSummary } from './types'
@@ -271,13 +271,13 @@ export function spentLine(evaluation: Pick<EvaluationSummary, 'cost_usd' | 'cost
   const limit = micros(evaluation.limit_usd)
   const under = cost !== null && limit !== null && cost < limit && amount === cents(evaluation.limit_usd)
 
+  const { least, why } = leastSpent(evaluation.cost_partial)
+
   if (under) {
-    return evaluation.cost_partial
-      ? `Spent just under ${amount}${of} USD, and more: some calls have no price.`
-      : `Spent just under ${amount}${of} USD.`
+    return `Spent just under ${amount}${of} USD${evaluation.cost_partial ? ', and more' : ''}${why}.`
   }
 
-  return evaluation.cost_partial ? `Spent at least ${amount}${of} USD: some calls have no price.` : `Spent ${amount}${of} USD.`
+  return `Spent ${least}${amount}${of} USD${why}.`
 }
 
 /** Why an evaluation ended, when that was said; for one still marked running that stores nothing, that it is abandoned. */

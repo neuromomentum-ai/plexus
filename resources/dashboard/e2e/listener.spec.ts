@@ -1,24 +1,16 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
-import { cardOf } from './canvas'
-import { regionOf, type Row } from './page'
+import { cardOf, dashedOf } from './canvas'
+import { ALL_WIDTHS, recordedOf, regionOf, triggerPartOf, type Row } from './page'
 import { flowReadWithScheduler, OTHER_FIELDS_NOTE, ranAgo } from './scheduler'
 import { fits } from './tables'
 
-// The trigger of a flow that starts at a record or at a Laravel event, as it is read: the box on the flow's page, the
-// canvas, the list of runs and the page of a refused run. They read three flows of listened() in workbench/database/
-// seeders/DemoSeeder.php: `order-follow-up`, whose trigger only watches the record `orders` and has kept the newest 100
-// of the 4,012 firings it counted; `paid-thanks`, which is on for the event `order-paid` and has two done runs and one
-// refused; and `paid-order-thanks`, which is on for an order that comes to be paid, makes one run of an order's events
-// within 30 seconds, and has four done runs, one refused and two that wait. What the demo has no row for (fields the
-// application changed, a value of 5,000 characters, a scheduler that runs) is the real answer changed, never the HTML.
-// It writes nothing: listener-setting.spec.ts sets the mode, on a demo of its own.
+// The trigger of a flow that starts at a record or at a Laravel event, as it is read, over the flows of `listened` in
+// workbench/database/seeders/DemoSeeder.php: `order-follow-up` watches a record, `paid-thanks` is on for an event and
+// `paid-order-thanks` for a record. What the demo has no row for is the real answer changed; it writes nothing.
 
 const RECORD = "How this flow is started: by a record's event"
 const EVENT = 'How this flow is started: by an event'
 const FLOW = /\/plexus\/api\/flows\/(order-follow-up|paid-order-thanks)$/
-
-/** From a phone to a very wide screen. */
-const LISTENER_WIDTHS = [375, 768, 1024, 1280, 1920, 2560]
 
 /** From this window on, what was recorded stands beside the trigger. */
 const TWO_FROM = 1024
@@ -26,15 +18,10 @@ const TWO_FROM = 1024
 /** Answers the flow's read with the real answer beside a scheduler that runs, its trigger and the number of its active version changed. */
 const flowChanged = (page: Page, change?: Parameters<typeof flowReadWithScheduler>[2]): Promise<void> => flowReadWithScheduler(page, FLOW, change)
 
-const partOf = (box: Locator) => box.getByRole('group', { name: 'The trigger', exact: true })
-const recordedOf = (box: Locator) => box.getByRole('list', { name: 'What it would have started, newest first', exact: true })
-/** The dashed box under a trigger's card: the one link of the drawing is its way to the flow's page. */
-const dashedOf = (page: Page) => page.locator('.vue-flow').locator('.border-dashed').filter({ hasText: "Set on the flow's page" })
-
 async function shown(page: Page, slug: string, name: string): Promise<Locator> {
   await page.goto(`/plexus/flows/${slug}/versions`)
   const box = regionOf(page, name)
-  await expect(partOf(box)).toBeVisible()
+  await expect(triggerPartOf(box)).toBeVisible()
 
   return box
 }
@@ -58,7 +45,7 @@ test.describe('on a window of 1280 px', () => {
     await expect(box.getByRole('term')).toHaveText(['Record', 'Events', 'Fields that may go'])
     await expect(box.getByRole('definition')).toHaveText(['orders', 'created, updated', 'id, status, total'])
 
-    const part = partOf(box)
+    const part = triggerPartOf(box)
     await expect(part.getByText('Watching only', { exact: true })).toBeVisible()
     await expect(part.getByText('It starts nothing. It records what it would have started: 4,012 runs since 9 Dec 2026, 14:20 UTC.', { exact: true })).toBeVisible()
     await expect(part.getByRole('button')).toHaveText(['Turn on', 'Turn off'])
@@ -97,7 +84,7 @@ test.describe('on a window of 1280 px', () => {
     await expect(box.getByRole('term')).toHaveText(['Event', 'Fields that may go'])
     await expect(box.getByRole('definition')).toHaveText(['order-paid', "what the application's code answers for this event"])
 
-    const part = partOf(box)
+    const part = triggerPartOf(box)
     await expect(part.getByText('On', { exact: true })).toBeVisible()
     await expect(part.getByText('It starts a run for each event it listens to. Its runs are in the list of runs.', { exact: true })).toBeVisible()
     await expect(part.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
@@ -112,7 +99,7 @@ test.describe('on a window of 1280 px', () => {
     await expect(box.getByRole('term')).toHaveText(['Record', 'Events', 'Fields that may go', 'Only when', 'One run for'])
     await expect(box.getByRole('definition')).toHaveText(['orders', 'created, updated', 'id, status, total', 'status changed', 'status is "paid"', 'the events of one record within 30 seconds'])
 
-    const part = partOf(box)
+    const part = triggerPartOf(box)
     await expect(part.getByText('On', { exact: true })).toBeVisible()
     await expect(part.getByText('It starts one run for the events of one record that meet its conditions within 30 seconds, within a minute after them. Its runs are in the list of runs.', { exact: true })).toBeVisible()
     await expect(part.getByText('2 runs wait for their time.', { exact: true })).toBeVisible()
@@ -128,7 +115,7 @@ test.describe('on a window of 1280 px', () => {
     test(`a trigger with a window says that nothing asks for its runs where the scheduler ${name}`, async ({ page }) => {
       await flowChanged(page, (listener) => ranAgo(listener, seconds))
       const box = await shown(page, 'paid-order-thanks', RECORD)
-      const part = partOf(box)
+      const part = triggerPartOf(box)
       const warning = part.locator('p').filter({ hasText: sentence })
 
       await expect(warning).toHaveCSS('color', 'rgb(146, 64, 14)')
@@ -326,15 +313,13 @@ test("an event's runs and a record's are found by who triggered them, and the re
   await rows.nth(0).getByRole('link', { name: /^Run \d+$/ }).click()
   await expect(page.getByRole('heading', { name: 'Refused: the chain of runs reached its depth (chain)' })).toBeVisible()
   await expect(page.getByText('A chain of runs may be 5 deep here, and this run would be at depth 6. The bound is plexus.chain.max_depth.')).toBeVisible()
-  await expect(page.getByText(/by the event order-paid/)).toBeVisible()
+  await expect(page.getByText(/^Asked for on .* by the event order-paid/)).toBeVisible()
 
-  await page.goto('/plexus/runs?triggered_by=record')
+  await page.goto('/plexus/runs?triggered_by=record&flow=paid-order-thanks')
   await expect(rows).toHaveCount(5)
-  for (const [words, found] of [['Done', 4], ['Refused', 1]] as const) {
-    const those = rows.filter({ has: page.getByText(words, { exact: true }) })
-      .filter({ has: page.getByRole('cell', { name: 'record', exact: true }) }).filter({ hasText: 'Paid order, thanks' })
-    await expect(those).toHaveCount(found)
-  }
+  await expect(rows.filter({ has: page.getByRole('cell', { name: 'record', exact: true }) })).toHaveCount(5)
+  await expect(rows.getByText('Done', { exact: true })).toHaveCount(4)
+  await expect(rows.getByText('Refused', { exact: true })).toHaveCount(1)
 })
 
 /** The box and the page hold what they draw: nothing beyond an edge, nothing that scrolls, no element smaller than what is in it. */
@@ -351,14 +336,14 @@ async function holds(page: Page, box: Locator): Promise<void> {
   expect(cut).toEqual([])
 }
 
-for (const width of LISTENER_WIDTHS) {
+for (const width of ALL_WIDTHS) {
   // Fails without: the width of the box from which the two columns stand beside each other, and facts and fields that wrap below it.
   test(`at ${width} px nothing is cut or scrolls sideways, and what was recorded stands ${width < TWO_FROM ? 'under' : 'beside'} the trigger`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })
     const box = await shown(page, 'order-follow-up', RECORD)
     await holds(page, box)
 
-    const part = (await partOf(box).boundingBox())!
+    const part = (await triggerPartOf(box).boundingBox())!
     const heading = (await box.getByText('What it would have started, newest first', { exact: true }).boundingBox())!
     const lead = (await box.getByText(/^A run starts when a record of /).boundingBox())!
     if (width < TWO_FROM) {
@@ -373,7 +358,7 @@ for (const width of LISTENER_WIDTHS) {
   })
 }
 
-for (const width of LISTENER_WIDTHS) {
+for (const width of ALL_WIDTHS) {
   // Fails without: what the box says wrapped within it, and the rows of the conditions within the panel.
   test(`at ${width} px the conditions and the window are not cut, on the flow's page and on the canvas`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1040 })

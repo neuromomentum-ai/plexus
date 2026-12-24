@@ -9,6 +9,7 @@ import { canvasPlace } from '../navigation'
 import { AnchorStub, button, choose as select, configuredAt, control, mountsApps, settleTimers, type, typeNoNumber, words } from '../testing'
 import { portedNode } from '../graph/testing'
 import { stubLayout } from '../values/fixture'
+import { REGISTRY as FORMS } from '../components/testing'
 
 const { get, put, post } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
 /** The drawing's `select`, as the stand-in hands it to a test. */
@@ -331,6 +332,73 @@ async function left(text = '{"a":2}'): Promise<void> {
 }
 
 const NEWER = { ...VERSION, id: 2, number: 2 }
+
+describe('Canvas: the ticks of a flow trigger', () => {
+  const START = { ...portedNode('start', 'trigger.flow', ['out']), trigger: true, config: { flow: 'orders', on: ['done'], fields: ['order_id', 'category'], when: [{ field: 'order_id', equals: 5 }] } }
+  const FLOW_NODE = FORMS.nodes.find((one) => one.type === 'trigger.flow')!
+  const row = (path: string, type: string) => ({ path, type, list: false, ends: null, refused: null })
+  const ticks = (root: HTMLElement): Record<string, boolean> =>
+    Object.fromEntries(['order_id', 'total', 'category'].map((path) => [path, root.querySelector<HTMLInputElement>(`input[aria-label="${path}"]`)!.checked]))
+  const tick = async (root: HTMLElement, path: string): Promise<void> => {
+    root.querySelector<HTMLInputElement>(`input[aria-label="${path}"]`)!.click()
+    await settleTimers()
+  }
+  const reads = (): number => get.mock.calls.filter(([path]) => path === 'flows/orders/returns').length
+
+  beforeEach(() => {
+    const answers = get.getMockImplementation()!
+    version = { ...VERSION, graph: { nodes: [START, ...GRAPH.nodes], edges: [] }, positions: { ...VERSION.positions, start: { x: 0, y: 300 } } } as unknown as typeof VERSION
+    get.mockImplementation(async (path: string) =>
+      path === 'registry'
+        ? { ...REGISTRY, nodes: [...REGISTRY.nodes, FLOW_NODE], flows: [{ slug: 'orders', name: 'Orders' }] }
+        : path === 'flows/orders/returns'
+          ? { version: 4, active: 4, endings: [], rows: [row('order_id', 'integer'), row('total', 'number'), row('category', 'string')] }
+          : answers(path),
+    )
+  })
+
+  // Fails without: the ticks and a condition's half typed value kept in the draft and drawn from it by the page opened again.
+  it('come back whole with a value half typed after the page is opened again', async () => {
+    const root = await opened()
+    await choose('start')
+    await tick(root, 'total')
+    await tick(root, 'category')
+    await type(valueBox(root), '12a')
+    unmount()
+
+    const again = await opened()
+    await press(again, 'Continue')
+    await choose('start')
+
+    expect(ticks(again)).toEqual({ order_id: true, total: true, category: false })
+    expect(valueBox(again).value).toBe('12a')
+    expect(reason(again)).toBe('A field holds what cannot be sent: mend it to save.')
+  })
+
+  // Fails without: the ticks drawn from the settings alone, so an Undo takes one back and asks the server nothing.
+  it('are taken back by Undo with no other read of what the flow returns', async () => {
+    const root = await opened()
+    await choose('start')
+    await tick(root, 'total')
+    expect([ticks(root).total, reads()]).toEqual([true, 1])
+
+    await press(root, 'Undo')
+
+    expect([ticks(root).total, reads()]).toEqual([false, 1])
+  })
+
+  // Fails without: the tick put back in the settings the form is drawn from again, and what the flow returns held by the page meanwhile.
+  it('are given back by Redo with no other read of what the flow returns', async () => {
+    const root = await opened()
+    await choose('start')
+    await tick(root, 'total')
+    await press(root, 'Undo')
+
+    await press(root, 'Redo')
+
+    expect([ticks(root), reads()]).toEqual([{ order_id: true, total: true, category: true }, 1])
+  })
+})
 
 describe('Canvas: edits kept in the browser', () => {
   // Fails without: the page opened over a draft offers nothing, or is edited before the person has answered.

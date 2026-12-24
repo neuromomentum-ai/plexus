@@ -9,7 +9,10 @@ use NeuroMomentum\Plexus\Dashboard\Resources\ListenerResource;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
 use NeuroMomentum\Plexus\Models\Flow;
 
-/** The trigger of a flow that starts at a record or an event: the firings it recorded, and the save of its mode. */
+/**
+ * The trigger of a flow that starts at a record, an event or the end of a flow's run: the firings it recorded, and the
+ * save of its mode.
+ */
 class ListenerController
 {
     /** Twenty of the kept firings, the newest first: those older than the id `before`, or the newest with none. */

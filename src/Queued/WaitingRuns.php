@@ -25,6 +25,7 @@ use NeuroMomentum\Plexus\Runs\WaitAnswer;
 use NeuroMomentum\Plexus\Runs\WaitKind;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
+use NeuroMomentum\Plexus\Triggers\Firings;
 
 /**
  * The taking on of runs that wait. A conditional write on the wait and one on its run make one taker the only one,
@@ -401,11 +402,13 @@ class WaitingRuns
     }
 
     /**
-     * Raises the event once the writes that ended the run have committed; with $reporting, a listener that throws is
-     * reported and the call that ended the run answers it as ended.
+     * Tells the triggers, then raises the event, once the writes that ended the run have committed; with $reporting, a
+     * listener that throws is reported and the call that ended the run answers it as ended.
      */
     private function ended(Run $run, bool $reporting = false): void
     {
+        // Outside the closure: whether triggers are heard is asked now, and the firing waits for the commit itself.
+        app(Firings::class)->ofRun($run);
         DB::connection($run->getConnectionName())->afterCommit(function () use ($run, $reporting) {
             try {
                 app(Playing::class)->during($run, fn () => event(new RunEnded($run)));

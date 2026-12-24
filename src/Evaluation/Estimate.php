@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Evaluation;
 
 use Carbon\CarbonInterface;
 use NeuroMomentum\Plexus\Engine\Prices;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
@@ -82,7 +83,7 @@ class Estimate
         }
 
         // In half millionths: 1.5 times the estimate is then a whole number.
-        $halves = 2 * (int) round((float) $spent * 1_000_000) + 3 * (int) round($estimate['usd'] * 1_000_000);
+        $halves = 2 * (int) Chain::millionths((float) $spent) + 3 * (int) Chain::millionths($estimate['usd']);
         $cents = intdiv($halves + 19_999, 20_000);
 
         return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);

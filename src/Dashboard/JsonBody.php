@@ -15,7 +15,7 @@ final class JsonBody
     /** json_decode()'s depth: the top object is a level, and 33 reads 32 of them. */
     public const DEPTH = 33;
 
-    /** Fifty times with inputs, or the five fences: a fixed bound, of a save and of the check of a typed time. */
+    /** Fifty times with inputs, or a flow's fences: a fixed bound, of a save and of the check of a typed time. */
     public const MAX_BYTES = 262144;
 
     /** The answer to a body not sent as JSON or over the bound; null for one that may be read. */

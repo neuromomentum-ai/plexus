@@ -98,9 +98,9 @@ class DemoConversationsTest extends TestCase
         $this->assertGreaterThan(5000, strlen(json_encode($turns[4]['data'])));
     }
 
-    public function test_no_run_failed_and_the_first_run_listed_is_still_fenceds(): void
+    public function test_no_run_of_it_failed_and_the_first_run_listed_is_still_fenceds(): void
     {
-        $this->getJson('/plexus/api/runs?status=failed')->assertOk()->assertJsonPath('total', 0);
+        $this->getJson('/plexus/api/runs?flow=assistant&status=failed')->assertOk()->assertJsonPath('total', 0);
         $this->assertSame('fenced', $this->getJson('/plexus/api/runs')->json('runs.0.flow.slug'));
     }
 

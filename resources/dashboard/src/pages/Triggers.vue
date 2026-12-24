@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import AskFirst, { type AskSend } from '../components/AskFirst.vue'
+import LineParts from '../components/LineParts.vue'
 import PageState from '../components/PageState.vue'
 import StaleLine from '../components/StaleLine.vue'
 import TriggersOfFlows from '../components/TriggersOfFlows.vue'
@@ -266,13 +267,8 @@ watch(data, async () => {
     </template>
     <div v-else-if="sign !== 'tables'" class="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-5 py-4">
       <p class="m-0 font-semibold">{{ NOTHING.strong }}</p>
-      <p v-if="registered !== null" class="m-0 max-w-[70ch] text-muted">{{ NOTHING.how }}</p>
-      <p class="m-0 max-w-[70ch] text-muted [overflow-wrap:anywhere]">
-        <template v-for="(part, i) in (registered ?? NOTHING.none).parts" :key="i"
-          ><code v-if="typeof part !== 'string'" :class="codeClass">{{ part.code }}</code
-          ><template v-else>{{ part }}</template></template
-        >
-      </p>
+      <p class="m-0 max-w-[70ch] text-muted">{{ NOTHING.how }}</p>
+      <p class="m-0 max-w-[70ch] text-muted [overflow-wrap:anywhere]"><LineParts :parts="(registered ?? NOTHING.none).parts" /></p>
     </div>
   </PageState>
 

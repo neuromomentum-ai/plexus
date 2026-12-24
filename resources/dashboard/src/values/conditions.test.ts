@@ -50,5 +50,6 @@ describe('compares', () => {
     expect(compares('trigger.record', ['created', 'updated'])).toEqual(['equals', 'not_equals', 'in', 'changed'])
     expect(compares('trigger.record', ['created'])).toEqual(['equals', 'not_equals', 'in'])
     expect(compares('trigger.event', [])).toEqual(['equals', 'not_equals', 'in'])
+    expect(compares('trigger.flow', ['updated'])).toEqual(['equals', 'not_equals', 'in'])
   })
 })

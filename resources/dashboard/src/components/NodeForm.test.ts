@@ -4,12 +4,13 @@ import { h, nextTick, reactive } from 'vue'
 import { ApiError } from '../api'
 import { BUILT_IN_TYPES } from '../graph/builtIn'
 import type { Graph } from '../graph/edit'
-import type { Field, GraphNode, GuardDetail, Registry, TypedName } from '../types'
+import { fieldsOf } from '../registry'
+import type { Field, GraphNode, GuardDetail, Registry, ReturnedField, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
-import { NO_FALLBACK, button, choose, control, describing, linesOf, mountsApps, press, type, typeNoNumber, NoLinkStub } from '../testing'
+import { NO_FALLBACK, button, choose, control, describing, linesOf, mountsApps, press, settle, settleTimers, type, typeNoNumber, NoLinkStub } from '../testing'
 import { stepNode, triggerNode } from '../graph/testing'
-import { GUARD_LIMIT, WITHHOLD, classBox } from './testing'
+import { GUARD_LIMIT, REGISTRY, WITHHOLD, classBox } from './testing'
 import { DURATION_LIMIT, WHEN } from './fields/testing'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
@@ -60,8 +61,8 @@ async function shown(
   others: Graph = { nodes: [], edges: [] },
   following?: { followed: boolean },
   problems: string[] = [],
-): Promise<{ root: HTMLElement; node: GraphNode; changes: Record<string, unknown>[]; ports: unknown[]; added: string[]; invalid: [string, boolean][]; give: (config: Record<string, unknown>) => Promise<void>; remount: () => Promise<void> }> {
-  const held = reactive({ node: start, epoch: 0 })
+): Promise<{ root: HTMLElement; node: GraphNode; changes: Record<string, unknown>[]; ports: unknown[]; added: string[]; invalid: [string, boolean][]; give: (config: Record<string, unknown>) => Promise<void>; remount: () => Promise<void>; save: () => void }> {
+  const held = reactive({ node: start, epoch: 0, version: 1 })
   const changes: Record<string, unknown>[] = []
   const ports: unknown[] = []
   const added: string[] = []
@@ -77,7 +78,7 @@ async function shown(
         form,
         stored: { nodes: [start], edges: [] },
         was: start.id,
-        versionNumber: 1,
+        versionNumber: held.version,
         registry: registered,
         knowledge: [],
         skills: [],
@@ -109,7 +110,12 @@ async function shown(
     await nextTick()
   }
 
-  return { root, get node() { return held.node }, changes, ports, added, invalid, give, remount }
+  /** The page after a save: it shows the next version. */
+  const save = (): void => {
+    held.version++
+  }
+
+  return { root, get node() { return held.node }, changes, ports, added, invalid, give, remount, save }
 }
 
 const group = (root: HTMLElement, label: string): HTMLElement | null =>
@@ -353,6 +359,111 @@ describe('an event trigger', () => {
     expect(sentence.querySelector('code, .font-mono')!.textContent).toBe('Plexus::event()')
     expect(describing(root, select(root))).toContain('No event is registered.')
     expect(group(root, GIVEN)).toBeNull()
+  })
+})
+
+describe('a flow trigger', () => {
+  const FORM = fieldsOf(REGISTRY, 'trigger.flow')
+  const flows = registry({ flows: [{ slug: 'order-follow-up', name: 'Order follow-up' }, { slug: 'supplier-mail', name: 'Supplier mail' }] })
+  const row = (path: string, type: ReturnedField['type'] = 'string'): ReturnedField => ({ path, type, list: false, ends: null, refused: null })
+  const START = { flow: 'supplier-mail', on: ['done'], fields: ['order_id', 'category'], when: [{ field: 'category', equals: 'complaint' }] }
+
+  beforeEach(() => {
+    get.mockResolvedValue({ version: 4, active: 4, endings: [{ node: 'reply', type: 'output', says: true }], rows: [row('order_id'), row('total', 'number'), row('category')] })
+  })
+
+  const opened = async (config: Record<string, unknown>) => {
+    const form = await shown(triggerNode('trigger.flow', config), FORM, flows)
+    await settleTimers()
+
+    return form
+  }
+  const boxOf = (root: HTMLElement, path: string): HTMLInputElement => root.querySelector<HTMLInputElement>(`input[aria-label="${path}"]`)!
+  const offered = (root: HTMLElement): string[] => [...(control(root, 'Field') as HTMLSelectElement).options].map((option) => option.text)
+
+  // Fails without: each setting drawn by its field, with its help once, and what a run is given under them.
+  it('draws the flow, the endings, the fields to tick, the conditions and what a run is given', async () => {
+    const { root, changes } = await opened(START)
+
+    expect([...(control(root, 'Flow') as HTMLSelectElement).options].map((option) => option.value)).toEqual(['', 'order-follow-up', 'supplier-mail'])
+    expect([...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')].map((box) => box.checked)).toEqual([true, false, false, true, false, true])
+    expect(offered(root)).toEqual(['order_id (Text)', 'category (Text)'])
+    expect(linesOf(group(root, GIVEN)!)).toEqual(['flow Text, always supplier-mail', 'run Whole number', 'status Text, one of done', 'failure Text', 'fields › order_id Text', 'fields › category Text'])
+    expect(root.querySelector('textarea')).toBeNull()
+    expect(FORM.map((field) => root.textContent!.split(field.help!).length)).toEqual([2, 2, 2, 2])
+    expect(changes).toEqual([])
+  })
+
+  // Fails without: a tick written in the order of the rows and read at once by the conditions and by what a run is given, and an Undo that asks nothing again.
+  it('offers a field to the conditions as it is ticked, and gives it back with one Undo and no other read', async () => {
+    const form = await opened(START)
+
+    boxOf(form.root, 'total').click()
+    await settle()
+    expect(form.node.config).toEqual({ ...START, fields: ['order_id', 'total', 'category'] })
+    expect(offered(form.root)).toContain('total (Number)')
+    expect(form.root.textContent).toContain('fields › total')
+
+    await form.give(START)
+    expect(boxOf(form.root, 'total').checked).toBe(false)
+    expect(offered(form.root)).not.toContain('total (Number)')
+    expect(get.mock.calls).toEqual([['flows/supplier-mail/returns']])
+  })
+
+  // Fails without: the button under a read that failed, which reads the flow once more and leaves the focus on the field it stood in.
+  it('reads what the flow returns again where it could not be read', async () => {
+    get.mockRejectedValueOnce(new TypeError('network'))
+    const form = await opened(START)
+    expect(form.root.textContent).toContain('What the flow returns could not be read.')
+
+    button(form.root, 'Read again')!.focus()
+    await press(form.root, 'Read again')
+    await settle()
+
+    expect(form.root.textContent).not.toContain('could not be read')
+    expect(boxOf(form.root, 'total').checked).toBe(false)
+    expect((document.activeElement as HTMLElement).tagName).toBe('FIELDSET')
+    expect(form.node.config).toEqual(START)
+  })
+
+  // Fails without: the live region that is empty while the flow is read, so that the same sentence is told anew after a second read that failed.
+  it('tells a screen reader that a second read could not be read either', async () => {
+    get.mockRejectedValueOnce(new TypeError('network'))
+    const form = await opened(START)
+    const told = [...form.root.querySelectorAll('[role=status]')].find((one) => one.textContent === 'What the flow returns could not be read.')!
+
+    let fail = (): void => {}
+    get.mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(new TypeError('network')))))
+    await press(form.root, 'Read again')
+    await settle()
+    expect(told.textContent).toBe('')
+
+    fail()
+    await settleTimers()
+    expect(told.isConnected).toBe(true)
+    expect(told.textContent).toBe('What the flow returns could not be read.')
+  })
+
+  // Fails without: the endings written in their own order, whichever is ticked first.
+  it('writes the endings in their order', async () => {
+    const form = await opened({ flow: 'supplier-mail' })
+
+    await tick(form.root, 'Refused')
+    await tick(form.root, 'Done')
+
+    expect(form.node.config.on).toEqual(['done', 'refused'])
+  })
+
+  // Fails without: the sentence in the help's place where the flow is the one being edited, and its returns read once more after a save.
+  it('says that a flow listens to its own end, and reads what it returns again after a save', async () => {
+    const form = await opened({ flow: 'order-follow-up', on: ['done'] })
+
+    expect(describing(form.root, control(form.root, 'Flow'))).toBe('This flow itself. Each of its runs starts the next, until the chain is as deep as it may be (plexus.chain.max_depth).')
+    expect(form.root.textContent).not.toContain(FORM[0]!.help)
+
+    form.save()
+    await settleTimers()
+    expect(get.mock.calls).toEqual([['flows/order-follow-up/returns'], ['flows/order-follow-up/returns']])
   })
 })
 

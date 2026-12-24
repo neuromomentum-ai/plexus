@@ -16,6 +16,9 @@ export const sentence = (value: unknown): string | null => (typeof value === 'st
 /** A list whose items are all texts (an empty list is one). */
 export const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string')
 
+/** The strings of a list, an empty one too; anything but a list gives none. */
+export const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [])
+
 /** The strings with something in them of a list; anything but a list gives none. */
 export const sentences = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
 
@@ -56,11 +59,27 @@ export function swapped<T>(list: readonly T[], index: number, by: -1 | 1): T[] {
  * from -1, nothing yet, forward gives the first and back the last. */
 export const wrappedStep = (at: number, count: number, forward: boolean): number => (forward ? (at + 1) % count : (at <= 0 ? count : at) - 1)
 
-/** A number when the text is one, otherwise the text as typed, so that the server's sentence names it. */
+/** A number in plain digits, with no exponent whatever its size. */
+export function plainDigits(value: number): string {
+  const [digits, exponent] = String(value).split('e')
+
+  if (exponent === undefined) {
+    return digits!
+  }
+
+  const [, sign, whole, part] = /^(-?)(\d)\.?(\d*)$/.exec(digits!)!
+  const all = `${whole}${part}`
+  const places = Number(exponent)
+
+  return `${sign}${places < 0 ? `0.${'0'.repeat(-places - 1)}${all}` : all.padEnd(places + 1, '0')}`
+}
+
+/** A number when the text is one that a number can hold, otherwise the text as typed, so that the server's sentence names it. */
 export const typedNumber = (typed: string, whole: boolean): number | string => {
   const trimmed = typed.trim()
+  const read = (whole ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(trimmed) ? Number(trimmed) : NaN
 
-  return (whole ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(trimmed) ? Number(trimmed) : typed
+  return Number.isFinite(read) ? read : typed
 }
 
 /** The items of a list; none for anything else. */

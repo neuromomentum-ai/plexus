@@ -2,13 +2,14 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { buttons, facts, lead, LISTENER, mayNotWords, modeWords, noteParts, pendingWords, schedulerWords } from '../listener'
 import type { FlowListener, KeptFiring } from '../types'
+import LineParts from './LineParts.vue'
 import ModePill from './ModePill.vue'
 import StartedFirings from './StartedFirings.vue'
 import WarningLine from './WarningLine.vue'
 import { codeClass, wrapClass } from '../style'
 import { ariaDescribedBy } from './fields/ids'
 
-/** A record's or an event's trigger in the box that says how a flow is started: what it listens to, its mode and what it recorded. */
+/** A trigger at a record, an event or a flow's end in the box that says how a flow is started: what it listens to, its mode and what it recorded. */
 const props = defineProps<{ listener: FlowListener; slug: string; may: boolean; queue: string | null; busy?: boolean; firings: KeptFiring[]; more: boolean; loading?: boolean }>()
 const emit = defineEmits<{ set: [mode: FlowListener['mode']]; more: [] }>()
 
@@ -63,12 +64,12 @@ const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-s
     <!-- Stored text is interpolated only, and wraps anywhere. What was recorded stands beside the rest where the box is wide enough for both. -->
     <div class="flex flex-col gap-x-8 gap-y-3.5 @min-[900px]:flex-row @min-[900px]:items-start">
       <div class="flex min-w-0 flex-col gap-2.5 @min-[900px]:flex-[1_1_420px]">
-        <p class="m-0 max-w-[80ch] text-muted">{{ opening.before }}<code :class="codeClass">{{ opening.code }}</code>{{ opening.after }}</p>
+        <p class="m-0 max-w-[80ch] text-muted"><LineParts :parts="opening" /></p>
 
         <dl class="m-0 flex flex-wrap gap-x-7 gap-y-1.5">
           <div v-for="fact in facts(listener)" :key="fact.label" class="flex min-w-0 flex-col">
             <dt class="text-[13px] leading-[18px] text-muted">{{ fact.label }}</dt>
-            <dd v-for="(line, l) in fact.lines" :key="l" class="m-0"><template v-for="(piece, p) in line" :key="p"><code v-if="typeof piece !== 'string'" :class="[codeClass, 'whitespace-pre-wrap']">{{ piece.code }}</code><template v-else>{{ piece }}</template></template></dd>
+            <dd v-for="(line, l) in fact.lines" :key="l" class="m-0"><LineParts :parts="line" :code="`${codeClass} whitespace-pre-wrap`" /></dd>
             <dd v-if="fact.lines === undefined" class="m-0"><template v-for="(name, i) in fact.code" :key="name"><template v-if="i > 0">, </template><code :class="codeClass">{{ name }}</code></template>{{ fact.words }}</dd>
           </div>
         </dl>

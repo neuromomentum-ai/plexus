@@ -172,6 +172,18 @@ final class PlexusConfig
         return is_int($written) ? max(1, min(self::CHAIN_DEEPEST, $written)) : self::CHAIN_DEPTH;
     }
 
+    /** config('plexus.chain.budget') in US dollars: a number above 0, also written as a string; anything else is none. */
+    public static function chainBudget(): ?float
+    {
+        $written = config('plexus.chain.budget');
+        if (! is_numeric($written)) {
+            return null;
+        }
+        $budget = (float) $written;
+
+        return is_finite($budget) && $budget > 0 ? $budget : null;
+    }
+
     /** config("plexus.{$key}") as written, for a key of Options::OVERRIDABLE: what Options falls back to and the settings page shows. */
     public static function configured(string $key): mixed
     {

@@ -56,6 +56,20 @@ describe('InputForm', () => {
     expect(held.state.notice).toEqual({ group: { title: { text: 'Road maintenance, lot 3' }, value: { text: '184000,50' }, above_threshold: { choice: 'true' } } })
   })
 
+  // Fails without: a group with no field left out, as `fields` of a flow trigger that ticks none: an empty box is drawn.
+  it('draws no box for a group with no field', async () => {
+    const { root } = await shown([inputField('run', { type: 'integer' }), inputField('fields', { type: 'group' })], {})
+
+    expect(labels(root)).toEqual(['run Whole number'])
+  })
+
+  // Fails without: ids that tell a field `order-id` from the `id` inside a group `order`: the second label leads to the first box.
+  it('leads each label to its own box where a name reads like a path', async () => {
+    const { root } = await shown([inputField('order-id'), inputField('order', { type: 'group', fields: [inputField('id')] })], { 'order-id': 'first', order: { id: 'second' } })
+
+    expect([...root.querySelectorAll('label')].map((label) => (label.control as HTMLTextAreaElement).value)).toEqual(['first', 'second'])
+  })
+
   // Fails without: a problem of a field inside a group read by its path, so it stands nowhere or under the group.
   it("stands a problem under its box inside a group, and the box says it", async () => {
     const { root } = await shown(TENDERS, {}, { 'notice.title': ['notice.title is required'] })
@@ -114,7 +128,7 @@ describe('InputForm', () => {
 
 describe('InputForm: a list of groups', () => {
   const stored = { items: [{ title: 'A' }, { title: 'B' }] }
-  const titles = (root: Element): string[] => [...root.querySelectorAll<HTMLTextAreaElement>('textarea')].filter((box) => box.id.endsWith('-title')).map((box) => box.value)
+  const titles = (root: Element): string[] => [...root.querySelectorAll<HTMLTextAreaElement>('textarea')].filter((box) => box.id.endsWith('.title')).map((box) => box.value)
 
   // Fails without: the items drawn as one item, or "Add an item" leaving the caret where it was.
   it('draws an item a box, and adds an empty one with the caret in its first box', async () => {

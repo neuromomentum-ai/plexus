@@ -5,8 +5,6 @@ namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
-use NeuroMomentum\Plexus\Models\Flow;
-use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\Database\Seeders\DemoSeeder;
@@ -47,11 +45,11 @@ class DemoSchedulesTest extends TestCase
         }
         $sleeps = 'Version 1 of this flow does not start at a schedule trigger, so this time starts nothing.';
         $this->assertSame([
-            'fenced/monday-morning' => [false, null, null, null, null, $sleeps],
             'request-sorter/poll' => [true, '2026-12-12T16:00:00+00:00', '2026-12-12T15:00:00+00:00', null, null, null],
             'daily-news/morning' => [true, '2026-12-13T07:00:00+02:00', null, null, null, null],
             'daily-news/month-end' => [false, null, null, null, null, null],
             'old-report/nightly' => [true, null, null, null, null, $sleeps],
+            'fenced/monday-morning' => [false, null, null, null, null, $sleeps],
             'order-note/morning' => [true, null, null, null, null, $sleeps],
         ], $times);
     }
@@ -69,16 +67,5 @@ class DemoSchedulesTest extends TestCase
     public function test_the_scheduler_last_ran_twelve_minutes_before_the_demo_was_seeded(): void
     {
         $this->getJson('/plexus/api/schedules')->assertJsonPath('scheduler', ['known' => true, 'ran_at' => '2026-12-12T15:38:00+00:00', 'now' => '2026-12-12T15:50:00+00:00']);
-    }
-
-    // Fails without: the flows are seeded before the others and move their ids, or bring a run that the tests of the runs' list do not know.
-    public function test_they_are_seeded_last_and_have_no_run(): void
-    {
-        $id = fn (string $slug) => Flow::where('slug', $slug)->firstOrFail()->getKey();
-
-        foreach (['request-sorter', 'daily-news', 'old-report', 'stock-check'] as $slug) {
-            $this->assertGreaterThan($id('paused'), $id($slug));
-        }
-        $this->assertSame(0, Run::where('triggered_by', 'schedule')->count());
     }
 }

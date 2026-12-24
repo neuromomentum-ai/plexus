@@ -1,5 +1,6 @@
 import type { AskWords } from '../components/AskFirst.vue'
 import { count, date, figure } from '../format'
+import { joinedParts, namesInCode, type LinePart } from '../lineParts'
 import { askWords, atMost, buttons, pendingWords, windowWords } from '../listener'
 import { labelsOf } from '../schedules/page'
 import type { FlowListener, TriggersFlow, TriggersRead } from '../types'
@@ -7,7 +8,6 @@ import type { FlowListener, TriggersFlow, TriggersRead } from '../types'
 /** The words of the Triggers page: pure functions of what `GET api/triggers` answers. */
 
 type Mode = FlowListener['mode']
-type Part = string | { code: string }
 
 export const TRIGGERS = {
   caption: "Triggers of every flow, by the flow's name",
@@ -31,16 +31,18 @@ export function toldApart(flows: TriggersFlow[]): TriggersFlow[] {
   return flows.map((flow) => ({ ...flow, name: labels.get(flow.slug) ?? flow.name }))
 }
 
-/** What a trigger listens to: its kind, its source, a record's `: created, updated`, and its conditions and window. */
-export function listensWords(listener: FlowListener): { kind: 'Record' | 'Event'; source: string; events: string; line: string | null } {
+const KINDS = { record: 'Record', event: 'Event', flow: 'Flow' } as const
+
+/** What a trigger listens to: its kind, its source, a record's `: created, updated` or a flow's `: done, failed`, and its conditions and window. */
+export function listensWords(listener: FlowListener): { kind: (typeof KINDS)[FlowListener['kind']]; source: string; events: string; line: string | null } {
   const conditions = (listener.when ?? []).length
   const window = windowWords(listener)
   const parts = [conditions > 0 ? count(conditions, 'condition') : null, window === null ? null : `one run for ${window}`].filter((part) => part !== null)
 
   return {
-    kind: listener.kind === 'record' ? 'Record' : 'Event',
+    kind: KINDS[listener.kind],
     source: listener.source,
-    events: listener.kind === 'record' && listener.events.length > 0 ? `: ${listener.events.join(', ')}` : '',
+    events: listener.events.length > 0 ? `: ${listener.events.join(', ')}` : '',
     line: parts.length === 0 ? null : capital(parts.join(' · ')),
   }
 }
@@ -130,16 +132,11 @@ export function readerWords(): { before: string; code: string; after: string } {
   return { before: "A trigger is turned on by someone who may set a flow's times, or with ", code: 'php artisan plexus:settings {flow} --trigger=on', after: '.' }
 }
 
-/** `a`, `a and b`, `a, b and c`, each a name in code. */
-function namesOf(names: string[]): Part[] {
-  return names.flatMap((name, i): Part[] => [i === 0 ? '' : i === names.length - 1 ? ' and ' : ', ', { code: name }]).filter((part) => part !== '')
-}
-
 /**
  * Which records and events the application registers, in parts where a part with `code` is drawn in the mono face; null
  * where it registers none.
  */
-export function emptyWords(registered: TriggersRead['registered']): { parts: Part[] } | null {
+export function emptyWords(registered: TriggersRead['registered']): { parts: LinePart[] } | null {
   const { records, events } = registered
 
   if (records.length + events.length === 0) {
@@ -147,26 +144,19 @@ export function emptyWords(registered: TriggersRead['registered']): { parts: Par
   }
 
   const kinds = [
-    records.length === 0 ? [] : [records.length === 1 ? 'the record ' : 'the records ', ...namesOf(records)],
-    events.length === 0 ? [] : [events.length === 1 ? 'the event ' : 'the events ', ...namesOf(events)],
+    records.length === 0 ? [] : [records.length === 1 ? 'the record ' : 'the records ', ...namesInCode(records)],
+    events.length === 0 ? [] : [events.length === 1 ? 'the event ' : 'the events ', ...namesInCode(events)],
   ].filter((kind) => kind.length > 0)
 
-  return { parts: ['Your application registers ', ...kinds.flatMap((kind, i): Part[] => (i === 0 ? kind : [' and ', ...kind])), '.'].reduce<Part[]>(joined, []) }
-}
-
-/** Puts a string after a string as one. */
-function joined(parts: Part[], part: Part): Part[] {
-  const last = parts.at(-1)
-
-  return typeof last === 'string' && typeof part === 'string' ? [...parts.slice(0, -1), last + part] : [...parts, part]
+  return { parts: joinedParts(['Your application registers ', ...kinds.flatMap((kind, i): LinePart[] => (i === 0 ? kind : [' and ', ...kind])), '.']) }
 }
 
 export const NOTHING = {
-  strong: 'No flow starts at a record or an event yet.',
-  how: 'Give a flow a version that starts at a record trigger or an event trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.',
-  none: { parts: ['Your application registers no record and no event. It names them in its code with ', { code: 'Plexus::record()' }, ' and ', { code: 'Plexus::event()' }, '; then a flow can start at one.'] as Part[] },
+  strong: "No flow starts at a record, an event or the end of a flow's run yet.",
+  how: 'Give a flow a version that starts at a record trigger, an event trigger or a flow trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.',
+  none: { parts: ['Your application registers no record and no event. It names them in its code with ', { code: 'Plexus::record()' }, ' and ', { code: 'Plexus::event()' }, '; then a flow can start at one. A flow trigger needs neither.'] as LinePart[] },
 }
 
 export const QUEUE_NEXT = 'A trigger that watches still records. Set a queue connection that a worker plays.'
 
-export const NOT_MIGRATED = { strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: '. Until then no record and no event starts a flow.' }
+export const NOT_MIGRATED = { strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: ". Until then no record, no event and no flow's end starts a flow." }

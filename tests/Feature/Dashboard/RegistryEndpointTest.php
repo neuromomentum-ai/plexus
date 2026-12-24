@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Guards;
 use NeuroMomentum\Plexus\Models\CatalogModel;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\KnowledgeBase;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Models\Skill;
@@ -199,11 +200,31 @@ class RegistryEndpointTest extends TestCase
         $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('models', ['4', 'a-model', 'b-model', ...$catalog]);
     }
 
+    // Fails without: the key flows, every flow by slug and name in the order of the slugs, read in one statement.
+    public function test_the_registry_lists_the_flows_in_the_order_of_their_slugs(): void
+    {
+        foreach (['zeta' => 'Alpha', 'orders' => 'Orders', 'alpha' => 'Zeta'] as $slug => $name) {
+            Flow::create(['slug' => $slug, 'name' => $name]);
+        }
+
+        $connection = DB::connection();
+        $connection->enableQueryLog();
+        $answer = $this->getJson('/plexus/api/registry')->assertOk();
+
+        $this->assertSame([
+            ['slug' => 'alpha', 'name' => 'Zeta'],
+            ['slug' => 'orders', 'name' => 'Orders'],
+            ['slug' => 'zeta', 'name' => 'Alpha'],
+        ], $answer->json('flows'));
+        $reads = array_filter(array_column($connection->getQueryLog(), 'query'), fn (string $sql) => preg_match('/\bfrom\s+[`"]?plexus_flows\b/i', $sql) === 1);
+        $this->assertCount(1, $reads);
+    }
+
     public function test_the_answer_holds_these_keys_and_no_other(): void
     {
         $response = $this->getJson('/plexus/api/registry')->assertOk();
 
-        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events', 'event_details', 'guard_details', 'providers', 'model_details', 'model_settings', 'can'], array_keys($response->json()));
+        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events', 'event_details', 'flows', 'guard_details', 'providers', 'model_details', 'model_settings', 'can'], array_keys($response->json()));
     }
 
     public function test_the_skills_are_the_usable_ones_of_the_library_sorted_and_without_their_instructions(): void

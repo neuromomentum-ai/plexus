@@ -8,7 +8,9 @@ import { basePageOf } from '../knowledge/library'
 import { knowledgeOptionLines, READ_THE_BASE } from '../knowledge/words'
 import { READ_THE_SKILL, skillOptionLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
-import { givenLines, GIVEN, keptFields, type KeptRead } from '../startFields'
+import { OWN_FLOW, useReturns, type HeldReturns } from '../returns'
+import { givenLines, GIVEN, useKeptOf } from '../startFields'
+import { inEventOrder } from '../graph/shape'
 import type { Field, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
 import ChoiceField from './fields/ChoiceField.vue'
 import ModelSettings from './fields/ModelSettings.vue'
@@ -31,6 +33,7 @@ import NodeField from './fields/NodeField.vue'
 import NumberField from './fields/NumberField.vue'
 import PatternField from './fields/PatternField.vue'
 import PortField from './fields/PortField.vue'
+import ReturnsField from './fields/ReturnsField.vue'
 import RowsField from './fields/RowsField.vue'
 import SchemaField from './fields/SchemaField.vue'
 import TextField from './fields/TextField.vue'
@@ -47,7 +50,7 @@ import { labelClass } from './fields/style'
 import { partOfNode, type Part } from './fields/keptText'
 import { modelTakesTemperature } from './fields/model'
 import { fieldAt, nodePath, pagePath, provideUnsent, type Unsent } from './fields/unsent'
-import { inEventOrder, noneRegistered, startSource, writesEventsInOrder } from './fields/registered'
+import { chosenFlow, noneRegistered, startSource } from './fields/registered'
 import {
   ALSO_STORED,
   alsoStored,
@@ -73,10 +76,10 @@ import {
   withGivenKept,
   withOthers,
 } from './fields/values'
-import { has, isObject } from '../plain'
+import { has, isObject, strings } from '../plain'
 import KeptTexts from './KeptTexts.vue'
 import WarnLine from './WarnLine.vue'
-import { wrapClass } from '../style'
+import { noteCodeClass, wrapClass } from '../style'
 
 /**
  * A node's settings as a form: the node's problems, one field for each of its type's settings (a guard's options under
@@ -85,7 +88,7 @@ import { wrapClass } from '../style'
  */
 const props = defineProps<{
   node: GraphNode
-  /** The flow's slug: an event trigger's fields are read from the flow's newest kept start where the registration names none. */
+  /** The flow's slug: an event trigger's fields are read from the flow's newest kept start where the registration names none, and a flow trigger may name the flow itself. */
   slug: string
   form: Field[]
   stored: Graph
@@ -104,6 +107,8 @@ const props = defineProps<{
   problems: string[]
   /** Whether the provider was set by following a model while this node's panel is open; the form keeps its own when not given. */
   following?: { followed: boolean }
+  /** What the chosen flow returns, as this node's panel last read it; the form keeps its own when not given. */
+  returnsHeld?: HeldReturns
   /** Where the page holds the texts its nodes' boxes cannot send; none where nothing holds them. */
   unsent?: Unsent
 }>()
@@ -146,7 +151,10 @@ const { heldModels, withAdded, hold, withProvider } = useAddedModels(() => props
 
 const context = computed<OptionContext>(() => ({ registry: withAdded.value, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph, config: props.node.config }))
 const rows = computed(() => fieldRows(props.form))
-const source = computed(() => startSource(props.node, props.form, props.registry))
+/** The flow whose returns the form ticks among, and what they are, read again after a save where it is this one. */
+const flow = computed(() => chosenFlow(props.node, props.form))
+const { read: returned, again: readReturnsAgain } = useReturns(() => flow.value, () => props.slug, () => props.versionNumber, props.returnsHeld)
+const source = computed(() => startSource(props.node, props.form, props.registry, returned.value))
 /** What the graph's trigger starts from: the panel's own node where it is one, else the first node that starts runs. */
 const start = computed(() => {
   const trigger = props.graph.nodes.find((one) => one.trigger === true)
@@ -154,29 +162,9 @@ const start = computed(() => {
   return source.value ?? (trigger === undefined ? null : startSource(trigger, fieldsOf(props.registry, trigger.type), props.registry))
 })
 /** What the newest kept start of the trigger's event names, read where its registration names none; null while read. */
-const kept = ref<KeptRead | null>(null)
-const keptOf = computed(() => (start.value?.kind === 'event' && start.value.named.length === 0 ? start.value.name : null))
+const kept = useKeptOf(() => props.slug, () => start.value)
 /** The same fields, for the values a field offers: none while they are read or where they could not be. */
 const keptNames = computed(() => (Array.isArray(kept.value) ? kept.value : []))
-
-watch(
-  keptOf,
-  async (event) => {
-    kept.value = null
-
-    if (event === null) {
-      return
-    }
-
-    const fields = await keptFields(props.slug, event)
-
-    // An answer for an event chosen before this one is not this one's.
-    if (keptOf.value === event) {
-      kept.value = fields
-    }
-  },
-  { immediate: true },
-)
 
 const given = computed(() => (source.value === null ? null : givenLines(source.value, kept.value)))
 const config = computed(() => props.node.config)
@@ -240,8 +228,10 @@ const ticked = computed(() => givenOffer(config.value, skillsField.value === und
 // A skill named `new` has no page: its address is the form of a new skill, so it is not linked.
 const skillPage = (name: string) => skillPageOf(name)
 
-/** A field's help, or none when it has none. */
-const helpOf = (field: Field): string | null => (field.help === undefined || field.help === '' ? null : field.help)
+/** A flow trigger's choice of a flow, where the flow chosen is the one the trigger starts. */
+const choosesOwn = (field: Field): boolean => props.node.type === 'trigger.flow' && field.options === 'flows' && valueOf(field.key) === props.slug
+/** A field's help, or none when it has none; under a flow trigger's choice of its own flow, what that does. */
+const helpOf = (field: Field): string | null => (choosesOwn(field) ? OWN_FLOW : field.help === undefined || field.help === '' ? null : field.help)
 
 const slots = computed(() => new Map(props.form.map((field, index) => [field, slot(field, index)])))
 
@@ -401,7 +391,7 @@ function set(field: Field, value: unknown): void {
   }
 
   send((now) => {
-    const next = withField(now, field, writesEventsInOrder(props.node, field) ? inEventOrder(value) : value, emptiedTo(field))
+    const next = withField(now, field, field.key === 'on' ? inEventOrder(props.node.type, value) : value, emptiedTo(field))
 
     // A skill left unticked is dropped from what is given at once, in the same edit.
     // What is given at once is written in the order of the skills, so two agents set alike are one version.
@@ -674,12 +664,26 @@ const note = 'm-0 text-[13px] leading-[18px]'
             :described-by="slots.get(field)!.described"
             :help="helpOf(field)"
             :trigger="node.type"
-            :on="Array.isArray(config.on) ? config.on.filter((one): one is string => typeof one === 'string') : []"
+            :on="strings(config.on)"
             :source="source"
             :kept="keptNames"
             :problems="problems"
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
+          />
+          <ReturnsField
+            v-else-if="field.kind === 'returns'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :help="helpOf(field)"
+            :read="returned"
+            :chosen="flow !== null"
+            :on="strings(config.on)"
+            :problems="problems"
+            @update="set(field, $event)"
+            @again="readReturnsAgain"
           />
           <ListField v-else-if="field.kind === 'list'" :field="field" :value="valueOf(field.key)" :id="slots.get(field)!.id" :described-by="slots.get(field)!.described" @update="set(field, $event)" />
           <DurationField
@@ -754,10 +758,10 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @invalid="flag(field.key, $event)"
           />
           <AddModelHere v-if="field === modelField" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
-          <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label, as the boards draw it; the arguments and a text with values, their own. -->
-          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[wrapClass, note, 'text-muted']">
-            <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code class="font-mono text-[12px] text-ink">{{ slots.get(field)!.none!.code }}</code>.</template>
-            <template v-else>{{ field.help }}</template>
+          <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label, as the boards draw it; the arguments, a text with values and the fields a flow returns, their own. -->
+          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && field.kind !== 'returns' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[wrapClass, note, 'text-muted']">
+            <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code :class="noteCodeClass">{{ slots.get(field)!.none!.code }}</code>.</template>
+            <template v-else>{{ helpOf(field) }}</template>
           </p>
           <WarnLine v-if="slots.get(field)!.line !== null" warn :id="slots.get(field)!.changed!">{{ slots.get(field)!.line }}</WarnLine>
         </div>
@@ -791,7 +795,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
       />
     </template>
 
-    <!-- What a run of the chosen record or event is given, as its registration or a kept start names it: read, never edited here. -->
+    <!-- What a run of the chosen record, event or flow is given, as its registration, a kept start or the flow's returns name it: read, never edited here. -->
     <TakenFields v-if="given !== null" :heading="GIVEN.heading" :note="given.note" :lines="given.lines" />
 
     <p v-if="noSettings" :class="[note, 'text-muted']">A trigger has no settings.</p>

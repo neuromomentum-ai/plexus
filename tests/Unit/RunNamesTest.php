@@ -32,6 +32,7 @@ final class RunNamesTest extends TestCase
         $this->assertSame('queue', RunFailure::QUEUE);
         $this->assertSame('stopped', RunFailure::STOPPED);
         $this->assertSame('chain', RunFailure::CHAIN);
+        $this->assertSame('chain_budget', RunFailure::CHAIN_BUDGET);
         $this->assertSame('input', RunFailure::INPUT);
     }
 
@@ -44,9 +45,10 @@ final class RunNamesTest extends TestCase
         $this->assertSame('evaluation', StartedBy::EVALUATION);
         $this->assertSame('record', StartedBy::RECORD);
         $this->assertSame('event', StartedBy::EVENT);
-        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event'], StartedBy::ALL);
-        $this->assertSame(['manual', 'schedule', 'webhook', 'record', 'event'], StartedBy::QUEUED);
-        $this->assertSame(['schedule', 'webhook', 'record', 'event'], StartedBy::UNATTENDED);
+        $this->assertSame('flow', StartedBy::FLOW);
+        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow'], StartedBy::ALL);
+        $this->assertSame(['manual', 'schedule', 'webhook', 'record', 'event', 'flow'], StartedBy::QUEUED);
+        $this->assertSame(['schedule', 'webhook', 'record', 'event', 'flow'], StartedBy::UNATTENDED);
     }
 
     // Fails without: a wait's kind and answer equal to the words its row holds, and the answers after which the run goes on.

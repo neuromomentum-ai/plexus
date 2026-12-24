@@ -37,20 +37,28 @@ final class Spend
         return (float) $played->select($cost)->unionAll(self::resumed($flow, $from)->select($cost))->sum('cost_usd');
     }
 
-    /**
-     * Whether the sum of() gives for the same steps is short: true when one of them called a model and has no
-     * cost, since that model had no price. A step that called no model (a tool, an output) does not count.
-     */
+    /** Whether the sum of() gives for the same steps is short: true when one of them is {@see unpriced()}. */
     public static function partial(Flow $flow, CarbonInterface $from): bool
     {
-        $steps = (new Step)->getTable();
-        $unpriced = fn (Builder $query) => $query->whereNotNull("{$steps}.model")->whereNull("{$steps}.cost_usd");
-        $played = $unpriced(self::played($flow, $from));
+        $id = (new Step)->getTable().'.id';
+        $played = self::unpriced(self::played($flow, $from));
         if (! Wait::migrated()) {
             return $played->exists();
         }
 
-        return $played->select("{$steps}.id")->unionAll($unpriced(self::resumed($flow, $from))->select("{$steps}.id"))->exists();
+        return $played->select($id)->unionAll(self::unpriced(self::resumed($flow, $from))->select($id))->exists();
+    }
+
+    /**
+     * Those of the steps that called a model and have no cost, since the model had no price: a sum they are in is short.
+     * A step that called no model (a tool, an output) is none of them.
+     *
+     * @param  Builder<Step>  $steps
+     * @return Builder<Step>
+     */
+    public static function unpriced(Builder $steps): Builder
+    {
+        return $steps->whereNotNull($steps->qualifyColumn('model'))->whereNull($steps->qualifyColumn('cost_usd'));
     }
 
     /**

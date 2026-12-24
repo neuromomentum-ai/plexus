@@ -46,7 +46,7 @@ class RecordTrigger extends Node
             $problems[] = 'no record is registered as "'.$record.'"';
         }
 
-        if (! $this->listsEvents($config['on'] ?? null)) {
+        if (! Trigger::listsSome($config['on'] ?? null, self::EVENTS)) {
             $problems[] = 'on must list one to three of created, updated and deleted, each once';
         }
 
@@ -101,20 +101,5 @@ class RecordTrigger extends Node
     public function run(array $config, RunContext $context): Outcome
     {
         return new Outcome('out', $context->get('input', []));
-    }
-
-    private function listsEvents(mixed $on): bool
-    {
-        if (! is_array($on) || ! array_is_list($on) || $on === [] || count($on) > count(self::EVENTS)) {
-            return false;
-        }
-
-        foreach ($on as $event) {
-            if (! is_string($event) || ! in_array($event, self::EVENTS, true)) {
-                return false;
-            }
-        }
-
-        return count(array_unique($on)) === count($on);
     }
 }

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
-import { tokenOfPage } from './api'
+import { newestRun, tokenOfPage } from './api'
 import { layoutLine, nodesOf, pullCard } from './canvas'
 import { VIEWER } from './demo'
 import type { Positions } from './editable'
@@ -557,16 +557,12 @@ test.describe('as one who may only view', () => {
 
 /** The runs of the seeded flows: `decide` has one by hand (answered) and the runs of an evaluation, `sketch` one by hand. */
 async function runIds(request: APIRequestContext): Promise<{ answered: number; declined: number; sketched: number }> {
-  const listed = (await (await request.get('/plexus/api/runs')).json()) as {
-    runs: { id: number; flow: { slug: string }; triggered_by: string; ended_at: string | null }[]
-  }
-  const found = (slug: string, by: (run: { triggered_by: string; ended_at: string | null }) => boolean) =>
-    listed.runs.find((run) => run.flow.slug === slug && by(run))!.id
+  const { runs } = (await (await request.get('/plexus/api/runs?flow=decide')).json()) as { runs: { id: number; ended_at: string | null }[] }
 
   return {
-    answered: found('decide', (run) => run.triggered_by === 'manual'),
-    declined: found('decide', (run) => run.ended_at === 'declined'),
-    sketched: found('sketch', (run) => run.triggered_by === 'manual'),
+    answered: await newestRun(request, 'flow=decide&triggered_by=manual'),
+    declined: runs.find((run) => run.ended_at === 'declined')!.id,
+    sketched: await newestRun(request, 'flow=sketch'),
   }
 }
 

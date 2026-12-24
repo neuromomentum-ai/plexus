@@ -10,6 +10,8 @@ use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
+use NeuroMomentum\Plexus\Fences\Chain;
+use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
@@ -502,17 +504,10 @@ class Evaluator
             ->update(['status' => EvaluationStatus::ERROR, 'finished_at' => now(), 'ended_because' => self::cut($because)]) === 1;
     }
 
-    /**
-     * Whether the evaluation's cost is at or over its limit; never, with no limit. Compared in millionths of a dollar,
-     * the columns' own precision, so a float's noise (0.1 + 0.2) can neither reach a limit nor miss one.
-     */
+    /** Whether the evaluation's cost is at or over its limit; never, with no limit. */
     private static function reached(Evaluation $evaluation): bool
     {
-        if ($evaluation->limit_usd === null) {
-            return false;
-        }
-
-        return (int) round((float) $evaluation->cost_usd * 1_000_000) >= (int) round((float) $evaluation->limit_usd * 1_000_000);
+        return $evaluation->limit_usd !== null && Chain::reached((float) $evaluation->cost_usd, (float) $evaluation->limit_usd);
     }
 
     private static function stoppedOn(\Throwable $error): string
@@ -695,7 +690,7 @@ class Evaluator
     /** Whether a step of the run called a model that answered and has no price: its cost is in no sum. */
     private function unpriced(Run $run): bool
     {
-        return $run->steps()->whereNotNull('model')->whereNull('cost_usd')->exists();
+        return Spend::unpriced($run->steps()->getQuery())->exists();
     }
 
     /** Each result in its own insert, as soon as it is known, so an interrupted evaluation keeps what it finished. */

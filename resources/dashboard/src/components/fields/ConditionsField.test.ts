@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
-import type { StartSource } from '../../startFields'
+import type { FlowSource, PanelSource, RegisteredSource } from '../../startFields'
 import type { TypedName } from '../../types'
 import ConditionsField from './ConditionsField.vue'
-import { choose, invalidSentences, mountsApps, press, type } from '../../testing'
+import { button, choose, invalidSentences, mountsApps, press, type, words } from '../../testing'
 import { COMPARE_SENTENCES, ORDER, type Step, WHEN, compareOf, fieldsetAt, fieldsets, valueAdded, valueRowOf } from './testing'
 
-const RECORD: StartSource = { kind: 'record', name: 'order', named: ORDER, on: ['created', 'updated'] }
+const RECORD: RegisteredSource = { kind: 'record', name: 'order', named: ORDER, on: ['created', 'updated'] }
 
 const PAID = { field: 'status', equals: 'paid' }
 const CHANGED = { field: 'total', changed: true }
@@ -21,7 +21,7 @@ interface Drawn {
 
 async function drawn(
   value: unknown,
-  more: { trigger?: string; on?: string[]; source?: StartSource | null; kept?: TypedName[]; problems?: string[]; readOnly?: boolean } = {},
+  more: { trigger?: string; on?: string[]; source?: PanelSource | null; kept?: TypedName[]; problems?: string[]; readOnly?: boolean } = {},
 ): Promise<Drawn> {
   const held = reactive<{ value: unknown }>({ value })
   const sent: unknown[] = []
@@ -57,6 +57,8 @@ const fieldOf = (within: ParentNode): HTMLSelectElement | HTMLInputElement => {
 
   return document.getElementById(label.htmlFor) as HTMLSelectElement | HTMLInputElement
 }
+/** The sentences a row tells at once. */
+const problemsIn = (row: ParentNode): string[] => [...row.querySelectorAll('p[role="alert"] > span')].map(words)
 const valueOf = (within: ParentNode): HTMLInputElement | null => within.querySelector<HTMLInputElement>('input[aria-label="What it is compared with"]')
 const kindOf = (within: ParentNode): HTMLSelectElement | null => within.querySelector<HTMLSelectElement>('select[aria-label="Kind of the compared value"]')
 
@@ -178,8 +180,8 @@ describe('ConditionsField', () => {
 
   // Fails without: an event's fields offered from its registration, else from its newest kept start, else typed.
   it("offers an event's named fields, else the kept ones, else a box for the name", async () => {
-    const holds: StartSource = { kind: 'event', name: 'paid', named: [{ name: 'amount', type: 'number', list: false }], on: [] }
-    const bare: StartSource = { ...holds, named: [] }
+    const holds: RegisteredSource = { kind: 'event', name: 'paid', named: [{ name: 'amount', type: 'number', list: false }], on: [] }
+    const bare: RegisteredSource = { ...holds, named: [] }
     const options = (root: HTMLElement): string[] => [...(fieldOf(root) as HTMLSelectElement).options].map((option) => option.value)
 
     let { root } = await drawn([{ field: 'amount', equals: 5 }], { trigger: 'trigger.event', on: [], source: holds })
@@ -205,13 +207,13 @@ describe('ConditionsField', () => {
     expect((fieldOf(root) as HTMLInputElement).maxLength).toBe(64)
   })
 
-  // Fails without: a server's sentence of condition n under row n, condition 10 not under row 1, a stored field kept.
+  // Fails without: a server's sentence of condition n under row n, without its number and ended by a full stop, condition 10 not under row 1, a stored field kept.
   it('says each problem under the condition it names', async () => {
     const { root } = await drawn([{ field: 'x', equals: 'a' }, PAID], { problems: ['condition 1: "x" is not among the record\'s registered fields', 'condition 10 needs a field'] })
 
-    expect(fieldsets(root)[0]!.textContent).toContain('condition 1: "x" is not among the record\'s registered fields')
+    expect(problemsIn(fieldsets(root)[0]!)).toEqual(['"x" is not among the record\'s registered fields.'])
     expect(fieldOf(fieldsets(root)[0]!).value).toBe('x')
-    expect(root.textContent).not.toContain('condition 10')
+    expect(root.textContent).not.toContain('needs a field')
   })
 
   // Fails without: a condition whose value was never given, a text too, written with no way of comparing, which the server refuses aloud.
@@ -234,7 +236,7 @@ describe('ConditionsField', () => {
 
     expect(fieldOf(fieldsets(root)[0]!).value).toBe('id')
     expect(valueOf(fieldsets(root)[0]!)!.value).toBe('')
-    expect(fieldsets(root)[0]!.textContent).toContain('condition 1 needs exactly one')
+    expect(problemsIn(fieldsets(root)[0]!)).toContain('The condition needs exactly one of changed, equals, not_equals and in.')
     expect(fieldsets(root)[0]!.textContent).not.toContain('never equal')
     expect(sent).toEqual([])
 
@@ -276,6 +278,73 @@ describe('ConditionsField', () => {
 
     expect(sent).toEqual([undefined])
     expect(root.textContent).toContain('Add a condition')
+  })
+})
+
+describe('ConditionsField of a flow trigger', () => {
+  const LONG = 'a'.repeat(65)
+  const FLOW: FlowSource = {
+    kind: 'flow',
+    name: 'order-follow-up',
+    named: [
+      { name: 'order', type: 'group', list: false },
+      { name: 'order.id', type: 'integer', list: false },
+      { name: 'category', type: 'string', list: false },
+      { name: 'gone', type: 'any', list: false },
+      { name: LONG, type: 'string', list: false },
+    ],
+    on: ['done'],
+    reading: false,
+  }
+  const flow = (value: unknown, source: FlowSource | null, problems: string[] = []) => drawn(value, { trigger: 'trigger.flow', on: ['done'], source, problems })
+  const adds = (root: HTMLElement): HTMLButtonElement => button(root, 'Add a condition')
+  const labels = (select: HTMLElement): string[] => [...(select as HTMLSelectElement).options].map((option) => option.text)
+
+  // Fails without: the ticked fields alone offered, neither a group nor a path longer than the server compares, and no "changed".
+  it('offers the ticked fields that can be compared, and draws the value for their type', async () => {
+    const { root, sent } = await flow(undefined, FLOW)
+
+    await press(root, 'Add a condition')
+    expect(labels(fieldOf(root))).toEqual(['Choose', 'order.id (Whole number)', 'category (Text)', 'gone (Any value)'])
+    expect(labels(compareOf(root))).toEqual(['is', 'is not', 'is one of'])
+
+    await choose(fieldOf(root), 'gone')
+    expect(kindOf(root)).not.toBeNull()
+    await choose(fieldOf(root), 'order.id')
+    expect(kindOf(root)).toBeNull()
+    await type(valueOf(root)!, '7')
+
+    expect(sent.at(-1)).toEqual([{ field: 'order.id', equals: 7 }])
+  })
+
+  // Fails without: no box to type a path in and no row to add where nothing can be compared, the stored rows still drawn.
+  it.each<[string, FlowSource | null]>([
+    ['no field is ticked', { ...FLOW, named: [] }],
+    ['only a group is ticked', { ...FLOW, named: [{ name: 'order', type: 'group', list: false }] }],
+    ['no flow is chosen', null],
+  ])('adds no condition while %s, and keeps the stored ones', async (_, source) => {
+    const { root, sent } = await flow([PAID], source)
+
+    expect(adds(root).getAttribute('aria-disabled')).toBe('true')
+    await press(root, 'Add a condition')
+    expect(fieldsets(root)).toHaveLength(1)
+    expect(sent).toEqual([])
+    expect(labels(fieldOf(root))).toEqual(['status'])
+  })
+
+  // Fails without: a type said of a field only once it is read.
+  it('names no type while the flow is read', async () => {
+    const { root } = await flow([PAID], { ...FLOW, named: [{ name: 'status', type: 'any', list: false }], reading: true })
+
+    expect(labels(fieldOf(root))).toEqual(['status'])
+  })
+
+  // Fails without: a field that is no longer ticked kept in its row, under the sentence that says so.
+  it("says an unticked field's problem at its row", async () => {
+    const { root } = await flow([{ field: 'category', equals: 'complaint' }, PAID], FLOW, ['condition 2: "status" is not among the fields that may go'])
+
+    expect(fieldsets(root).map(problemsIn)).toEqual([[], ['"status" is not among the fields that may go.']])
+    expect(fieldOf(fieldsets(root)[1]!).value).toBe('status')
   })
 })
 
@@ -321,7 +390,7 @@ const valueTyped =
     type(valueRowOf(fieldsetAt(root, -1), at).querySelector<HTMLInputElement>('input')!, text)
 
 /** Fields of two text fields, so a field chosen again may keep its kind. */
-const MORE: StartSource = { ...RECORD, named: [...ORDER, { name: 'state', type: 'string', list: false }] }
+const MORE: RegisteredSource = { ...RECORD, named: [...ORDER, { name: 'state', type: 'string', list: false }] }
 
 /**
  * A route to a condition's compared value: where it starts, what is done, and then the setting sent last ('nothing'
@@ -330,7 +399,7 @@ const MORE: StartSource = { ...RECORD, named: [...ORDER, { name: 'state', type: 
 interface Route {
   name: string
   start?: unknown
-  source?: StartSource
+  source?: RegisteredSource
   steps: Step[]
   sent: unknown
   sentence: string | null

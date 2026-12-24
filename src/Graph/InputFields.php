@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
@@ -188,12 +189,13 @@ final class InputFields
     {
         $versions = $flow->versions()->orderByDesc('number');
 
-        return ($forSave ? $versions->useWritePdo() : $versions)->first(['id', 'number', 'graph']);
+        return ($forSave ? $versions->useWritePdo() : $versions)->first(['id', 'number', 'graph', 'host']);
     }
 
     /**
-     * What a form of this version's input draws, for a page that reads no registry. A record's or an event's trigger
-     * gives its source, the record's events and the fields the application registered; the four give the list.
+     * What a form of this version's input draws, for a page that reads no registry: the four give the list; the others
+     * their source, what they listen to of it, and the fields the application registered or ticked() says. At
+     * most two statements for a flow trigger that names a path, once a request for each flow; none for another.
      *
      * @return array{version: int, trigger: ?string, source: ?string, on: list<string>, named: list<array{name: string, type: string, list: bool}>, fields: ?list<array<string, mixed>>}
      */
@@ -210,7 +212,7 @@ final class InputFields
         }
 
         $source = $kind !== null && is_string($config[$kind] ?? null) ? $config[$kind] : null;
-        $on = $config['on'] ?? null;
+        $on = $kind === StartedBy::RECORD ? $config['on'] ?? null : null;
         $named = [];
         if ($source !== null && $kind === StartedBy::RECORD && $registry->hasRecord($source)) {
             $record = $registry->recordSource($source);
@@ -218,16 +220,87 @@ final class InputFields
         } elseif ($source !== null && $kind === StartedBy::EVENT && $registry->hasEvent($source)) {
             $holds = $registry->eventSource($source)->holds;
             $named = RecordSource::typedAll(array_keys($holds), $holds);
+        } elseif ($kind === StartedBy::FLOW && ($starts = Trigger::of($version)) !== null) {
+            $on = $starts->on;
+            $named = $starts->paths === [] ? [] : self::ticked($starts->paths, app(NamedFlows::class)->returns($starts->source, $registry));
         }
 
         return [
             'version' => (int) $version->number,
             'trigger' => $trigger,
             'source' => $source,
-            'on' => $kind === StartedBy::RECORD && is_array($on) && array_is_list($on) ? array_values(array_filter($on, is_string(...))) : [],
+            'on' => is_array($on) && array_is_list($on) ? array_values(array_filter($on, is_string(...))) : [],
             'named' => $named,
             'fields' => self::of($graph),
         ];
+    }
+
+    /**
+     * A form's fields for the ticked paths of a flow's output, each once, with its type. A group stands as the fields
+     * under it; one that is empty, a list or holds a name no path can is `any`. So is a path no row has, left out where a
+     * ticked one above or under it has a row.
+     *
+     * @param  list<string>  $paths
+     * @param  list<array{path: string, type: string, list: bool, refused: ?string, ...}>  $rows  as Returns::of() gives them
+     * @return list<array{name: string, type: string, list: bool}>
+     */
+    public static function ticked(array $paths, array $rows): array
+    {
+        $types = array_column($rows, 'type', 'path');
+        $opened = [];
+        $whole = [];
+        foreach ($rows as $row) {
+            $unnamed = $row['refused'] === 'name';
+            for ($above = $row['path']; ($dot = strrpos($above, '.')) !== false;) {
+                $above = substr($above, 0, $dot);
+                $opened[$above] = true;
+                if ($unnamed && ($types[$above] ?? null) === 'group') {
+                    $whole[$above] = true;
+                    $unnamed = false;
+                }
+            }
+        }
+
+        $named = [];
+        foreach ($paths as $path) {
+            if (! isset($types[$path])) {
+                // Stale beside a ticked path the flow does return: a run is given that one, and nothing here.
+                foreach ($paths as $other) {
+                    if (isset($types[$other]) && (str_starts_with($path, "{$other}.") || str_starts_with($other, "{$path}."))) {
+                        continue 2;
+                    }
+                }
+                $named[$path] = ['name' => $path, 'type' => 'any', 'list' => false];
+
+                continue;
+            }
+            // The rows under a group follow it, so what stands whole is passed before anything under it.
+            $last = null;
+            foreach ($rows as $row) {
+                $at = $row['path'];
+                $group = $row['type'] === 'group';
+                if (($at !== $path && ! str_starts_with($at, "{$path}."))
+                    || ($last !== null && str_starts_with($at, "{$last}."))
+                    || ($group && ! $row['list'] && isset($opened[$at]) && ! isset($whole[$at]))) {
+                    continue;
+                }
+                $last = $at;
+                $named[$at] = ['name' => $at, 'type' => $group ? 'any' : $row['type'], 'list' => ! $group && $row['list']];
+            }
+        }
+
+        // One name is no value and a group at once: `any` holds what is under it, and another type gives way to that,
+        // as it does in a run's input.
+        return array_values(array_filter($named, function (array $field) use ($named) {
+            foreach ($named as $other) {
+                if (($other['type'] === 'any' && str_starts_with($field['name'], "{$other['name']}."))
+                    || ($field['type'] !== 'any' && str_starts_with($other['name'], "{$field['name']}."))) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
     }
 
     /** @throws InputDoesNotFit where the version names fields and the input does not fit them */

@@ -32,6 +32,8 @@ class RawSqlIsBuiltFromCodeTest extends TestCase
         'Dashboard/Resources/SkillResource.php::heldByName' => 2,
         // $column() and $order: the evaluations' column names the grammar wraps, with desc and asc the code writes.
         'Dashboard/Resources/VersionResource.php::firstOf' => 1,
+        // Trigger::KINDS, the words the code writes for its kinds; MySQL reads each group's last entry alone only with them in the statement.
+        'Dashboard/Resources/TriggersResource.php::last' => 1,
         // A cache store's lock (a LockProvider), not SQL.
         'Fences/Breaker.php::count' => 1,
     ];

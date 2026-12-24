@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords, when } from './format'
+import { chainSum, budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, spentSum, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords, when } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -362,9 +362,9 @@ describe('clock', () => {
 describe('unattendedWords', () => {
   it('says how many unattended runs did not end well since the window\'s first day, as day() writes it', () => {
     // Fails without: unattendedWords() in format.ts.
-    expect(unattendedWords(1, '2026-12-02')).toBe('Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record or an event did not end well.')
-    expect(unattendedWords(3, '2026-12-02')).toBe('Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record or an event did not end well.')
-    expect(unattendedWords(1000, '2026-12-02')).toBe('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record or an event did not end well.')
+    expect(unattendedWords(1, '2026-12-02')).toBe("Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event or a flow's end did not end well.")
+    expect(unattendedWords(3, '2026-12-02')).toBe("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event or a flow's end did not end well.")
+    expect(unattendedWords(1000, '2026-12-02')).toBe("Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event or a flow's end did not end well.")
   })
 })
 
@@ -475,5 +475,31 @@ describe('pathWords', () => {
 
   it('keeps a key that holds a dot as one segment', () => {
     expect(pathWords(['a.b', 'c'])).toBe('a.b › c')
+  })
+})
+
+describe('chainSum', () => {
+  // Fails without: a bound rounded to cents, or written with other zeros than the server's Chain::usd().
+  it.each<[string | number, string]>([
+    [0.5, '0.50'],
+    [0.125, '0.125'],
+    [2, '2.00'],
+    ['0.0142', '0.0142'],
+    [0.5021, '0.5021'],
+  ])('writes %s as %s', (usd, text) => {
+    expect(chainSum(usd)).toBe(text)
+  })
+})
+
+describe('spentSum', () => {
+  // Fails without: five decimals always, and a sum rounded down, so that it is never said to have reached a budget it has not.
+  it.each<[string, string]>([
+    ['0.0142', '0.01420'],
+    ['0.5', '0.50000'],
+    ['0', '0.00000'],
+    ['12.345678', '12.34567'],
+    ['0.499999', '0.49999'],
+  ])('writes %s as %s', (usd, text) => {
+    expect(spentSum(usd)).toBe(text)
   })
 })

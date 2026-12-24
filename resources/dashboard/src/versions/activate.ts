@@ -4,8 +4,8 @@ import { VERSION_STATE } from '../evaluations/names'
 import { day, figure } from '../format'
 import { sameConfig } from '../graph/edit'
 import { pageWordsOf } from '../graph/words'
+import { joinedParts, type LinePart } from '../lineParts'
 import { focusHeading } from '../navigation'
-import type { NotePart } from '../skills/words'
 import type { ActivatedVersion, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
 import { endedWords, isSessionEnded, messageOf } from '../api'
@@ -98,38 +98,25 @@ const PATH = /^[A-Za-z_]\w*(?:\.\w+)*$/
  * A sentence of times_misfit in pieces, the time's name and the field each of its problems begins with in code type,
  * read by the server's fixed frame for version `number`; a sentence of another frame stays one piece of words.
  */
-export function misfitParts(line: string, number: number): NotePart[] {
+export function misfitParts(line: string, number: number): LinePart[] {
   const frame = new RegExp(`^The time (.+?) gives an input that version ${number} does not take: (.+)(\\. Its runs are refused until the time is changed\\.)$`, 's')
   const found = frame.exec(line)
 
   if (found === null) {
-    return [{ text: line, code: false }]
+    return [line]
   }
 
   const [name, problems, end] = [found[1]!, found[2]!.split('; '), found[3]!]
-  const parts: NotePart[] = [{ text: 'The time ', code: false }, { text: name, code: true }, { text: ` gives an input that version ${number} does not take: `, code: false }]
 
-  problems.forEach((problem, at) => {
+  const said = problems.flatMap((problem, at): LinePart[] => {
     const space = problem.indexOf(' ')
     const first = space === -1 ? problem : problem.slice(0, space)
     const path = PATH.test(first) ? first : ''
 
-    parts.push(...(path === '' ? [] : [{ text: path, code: true }]), { text: `${problem.slice(path.length)}${at < problems.length - 1 ? '; ' : ''}`, code: false })
+    return [...(path === '' ? [] : [{ code: path }]), `${problem.slice(path.length)}${at < problems.length - 1 ? '; ' : ''}`]
   })
-  parts.push({ text: end, code: false })
 
-  // Words that stand side by side are one piece.
-  return parts.reduce<NotePart[]>((joined, part) => {
-    const last = joined[joined.length - 1]
-
-    if (last !== undefined && !last.code && !part.code) {
-      last.text += part.text
-    } else if (part.text !== '') {
-      joined.push({ ...part })
-    }
-
-    return joined
-  }, [])
+  return joinedParts(['The time ', { code: name }, ` gives an input that version ${number} does not take: `, ...said, end])
 }
 
 /** Whether the node is the version's trigger as it stores it, by whatever id: its type and its settings. */

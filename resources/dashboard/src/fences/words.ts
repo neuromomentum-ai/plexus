@@ -1,13 +1,15 @@
 import type { Change, Fences, FlowListener } from '../types'
 import { REASONS, type Reason } from './form'
 import { isObject, list, sentence, shown, without } from '../plain'
-import { plural } from '../format'
+import { chainSum, plural } from '../format'
 import { lineJson } from '../json'
 
 /** What the dashboard says of a flow's fences and of the changes of its settings, in words. */
 
 const NO_WORDS = 'No words: the run answers with an empty text.'
 const NO_FENCES = 'This flow has no fences: every run asked for is played, and nothing it spends is counted against a budget.'
+/** The same where the application sets a chain budget for every flow, which may refuse a run of this one. */
+const NONE_OF_ITS_OWN = 'This flow has no fences of its own: the budget or the depth of the chain a run is in can still refuse it.'
 
 /** What a refused run answers for, by reason, as the form and the page label it. */
 export const REASON_LABELS: Record<Reason, string> = {
@@ -58,7 +60,8 @@ function breakerSentence(breaker: Rest): string | null {
   return `${plural(breaker.failures, 'failure')} of the provider within ${plural(breaker.window_minutes, 'minute')} rest it for ${plural(breaker.rest_minutes, 'minute')}.`
 }
 
-export function fenceSentences(fences: Fences): {
+/** A flow's fences in words; `chainDefault` is the chain budget that the application sets for every flow. */
+export function fenceSentences(fences: Fences, chainDefault: number | null = null): {
   limits: string[]
   budget: string | null
   breaker: string | null
@@ -72,9 +75,9 @@ export function fenceSentences(fences: Fences): {
   const time = isNumber(fences.time_limit) ? `A run on a thread may take ${plural(fences.time_limit, 'second')}.` : null
   const words = isObject(fences.refused) ? fences.refused : {}
   const refused = Object.fromEntries(REASONS.map((reason) => [reason, sentence(words[reason]) ?? NO_WORDS])) as Record<Reason, string>
-  const none = limits.length === 0 && fences.budget === undefined && fences.breaker === undefined && fences.time_limit === undefined ? NO_FENCES : null
+  const fenced = limits.length > 0 || fences.budget !== undefined || (fences.chain_budget !== undefined && fences.chain_budget !== null) || fences.breaker !== undefined || fences.time_limit !== undefined
 
-  return { limits, budget, breaker, time, refused, none }
+  return { limits, budget, breaker, time, refused, none: fenced ? null : chainDefault === null ? NO_FENCES : NONE_OF_ITS_OWN }
 }
 
 /** Whether two values are alike when one that is undefined counts as null. */
@@ -249,6 +252,17 @@ function timeLimitRows(was: unknown, became: unknown): Said[] | null {
   return [{ setting: 'The time a run may take', was: said(was), became: said(became), short: `the time a run may take, ${said(was)} → ${said(became)}` }]
 }
 
+function chainBudgetRows(was: unknown, became: unknown): Said[] | null {
+  if ((was !== null && !isNumber(was)) || (became !== null && !isNumber(became)) || was === became) {
+    return null
+  }
+
+  const said = (value: number | null): string => (value === null ? NONE : `${chainSum(value)} USD`)
+  const short = was === null ? 'set the chain budget' : became === null ? 'removed the chain budget' : `the chain budget, ${chainSum(was)} → ${said(became)}`
+
+  return [{ setting: 'Chain budget', was: said(was), became: said(became), short }]
+}
+
 function refusedRows(was: unknown, became: unknown): Said[] | null {
   if ((was !== null && !isObject(was)) || (became !== null && !isObject(became))) {
     return null
@@ -339,17 +353,19 @@ function rowsOf({ key, was, became }: Change['changes'][number], currency: strin
       ? limitRows(was, became)
       : key === 'budget'
         ? budgetRows(was, became, currency)
-        : key === 'breaker'
-          ? breakerRows(was, became)
-          : key === 'time_limit'
-            ? timeLimitRows(was, became)
-            : key === 'refused'
-              ? refusedRows(was, became)
-              : key === 'schedules'
-                ? timeRows(was, became)
-                : key === 'trigger'
-                  ? triggerRows(was, became)
-                  : null
+        : key === 'chain_budget'
+          ? chainBudgetRows(was, became)
+          : key === 'breaker'
+            ? breakerRows(was, became)
+            : key === 'time_limit'
+              ? timeLimitRows(was, became)
+              : key === 'refused'
+                ? refusedRows(was, became)
+                : key === 'schedules'
+                  ? timeRows(was, became)
+                  : key === 'trigger'
+                    ? triggerRows(was, became)
+                    : null
 
   return said !== null && said.length > 0 ? said : [{ setting: key, was: lineJson(was), became: lineJson(became), short: `${key} changed` }]
 }

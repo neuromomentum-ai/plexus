@@ -193,6 +193,7 @@ describe('settingRows', () => {
   it('reads a list by its field as its lines', () => {
     expect(settingRows({ phrases: ['refund', 'chargeback'] }, FORM)).toEqual([{ key: 'phrases', as: 'lines', text: '', value: ['refund', 'chargeback'], lines: ['refund', 'chargeback'] }])
     expect(settingRows({ phrases: [] }, FORM)[0]).toMatchObject({ as: 'lines', lines: [] })
+    expect(settingRows({ fields: ['order.id'] }, [{ key: 'fields', label: 'Fields', kind: 'returns' }])[0]).toMatchObject({ as: 'lines', lines: ['order.id'] })
   })
 
   /** A word of a field the group names, said as text. */

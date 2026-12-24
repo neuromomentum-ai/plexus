@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\ModelSettings;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Knowledge\LibraryBase;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
@@ -66,6 +67,7 @@ class RegistryController
 
                 return ['name' => $name, 'holds' => RecordSource::typedAll(array_keys($holds), $holds)];
             }, $registry->events()),
+            'flows' => Flow::query()->orderBy('slug')->get(['slug', 'name'])->toArray(),
             'guard_details' => self::guardDetails($registry),
             'providers' => $keys->providers(),
             'model_details' => self::modelDetails($catalog),

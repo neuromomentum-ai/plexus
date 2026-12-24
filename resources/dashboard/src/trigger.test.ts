@@ -19,10 +19,11 @@ describe('startedHeading', () => {
     expect(startedHeading('trigger.custom', 3)).toEqual({ text: `${P}: at its trigger`, code: 'trigger.custom' })
   })
 
-  it("says a record's event and an event", () => {
-    // Fails without: the two kinds in startedHeading()'s map.
+  it("says a record's event, an event and the end of a flow's run", () => {
+    // Fails without: the three kinds in startedHeading()'s map.
     expect(startedHeading('trigger.record', 4)).toEqual({ text: `${P}: by a record's event`, code: null })
     expect(startedHeading('trigger.event', 4)).toEqual({ text: `${P}: by an event`, code: null })
+    expect(startedHeading('trigger.flow', 4)).toEqual({ text: `${P}: by the end of a flow's run`, code: null })
     expect(leadWords('trigger.record', 4)).toBeNull()
     expect(leadWords('trigger.event', 4)).toBeNull()
   })
@@ -570,5 +571,14 @@ describe('canvasLine of a record trigger and an event trigger', () => {
     })
     expect(canvasLine(flow({ kind: 'trigger.record' }), 'trigger.event', 4, EVENT)?.notes).toEqual(['Asleep: the active version does not start at an event.'])
     expect(canvasLine(flow({ kind: null }), 'trigger.event', null, EVENT)?.notes).toEqual(['Asleep: the flow has no active version.'])
+  })
+
+  // Fails without: canvasLine() answering for a flow trigger as for a record's: its flow and endings, the mode, and its own words asleep.
+  it("says a flow trigger's flow and endings, the mode, and that the flow is started otherwise", () => {
+    const ENDED = { flow: 'order-follow-up', on: ['failed', 'done'] }
+    const waiting = flow({ kind: 'trigger.flow', schedules: [], listener: listenerOf({ source: 'order-follow-up', events: ['done', 'failed'], config: ENDED, mode: 'on' }) })
+
+    expect(canvasLine(waiting, 'trigger.flow', 4, ENDED)).toMatchObject({ strong: 'order-follow-up', rest: ': done, failed, on', word: null, said: ': done, failed. On.' })
+    expect(canvasLine(flow({ kind: 'trigger.chat' }), 'trigger.flow', 4, ENDED)?.notes).toEqual(["Asleep: the active version does not start at the end of a flow's run."])
   })
 })

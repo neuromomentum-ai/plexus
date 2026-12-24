@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
-import { eventFields, formOfTakes, keptFields, recordFields, startForm, startOf, withSource } from './startFields'
+import { eventFields, type FlowSource, formOfTakes, givenLines, keptFields, recordFields, startForm, startOf, withSource } from './startFields'
 import type { InputTakes, TypedName } from './types'
 import { ORDER } from './components/fields/testing'
 
@@ -56,10 +56,67 @@ describe('startOf and startForm', () => {
     expect([startOf(takes({})), startOf(takes({ trigger: 'trigger.record' })), startOf(null)]).toEqual([null, null, null])
   })
 
+  // Fails without: a flow trigger read as no start, whose run would be given a text; and a path of the output drawn as one name, not nested as a firing holds it.
+  it("reads a flow trigger, whose form asks for the run, how it ended and the ticked fields, a path as groups", () => {
+    const named: TypedName[] = [
+      { name: 'order.id', type: 'integer', list: false },
+      { name: 'summary', type: 'string', list: false },
+      { name: 'order.tags', type: 'string', list: true },
+    ]
+    const flow = startOf(takes({ trigger: 'trigger.flow', source: 'order-follow-up', on: ['done', 'failed'], named }))!
+
+    expect(flow).toEqual({ kind: 'flow', name: 'order-follow-up', named, on: ['done', 'failed'] })
+    expect(startForm(flow, [])).toEqual([
+      field('run', { type: 'integer' }),
+      field('status', { values: ['done', 'failed'] }),
+      field('failure'),
+      field('fields', {
+        type: 'group',
+        fields: [field('order', { type: 'group', fields: [field('id', { type: 'integer' }), field('tags', { list: true })] }), field('summary')],
+      }),
+    ])
+    expect(withSource(flow, { run: 3 })).toEqual({ flow: 'order-follow-up', run: 3 })
+  })
+
   // Fails without: the record's or the event's name left out of what is given, or a name the form holds put in its place.
   it("writes the record's or the event's name first, over one the input holds", () => {
     expect(withSource({ kind: 'record', name: 'orders', named: [], on: [] }, { key: '1042', record: 'carts' })).toEqual({ record: 'orders', key: '1042' })
     expect(Object.keys(withSource({ kind: 'event', name: 'order-paid', named: [], on: [] }, { fields: {} }))).toEqual(['event', 'fields'])
+  })
+})
+
+describe('givenLines', () => {
+  const flow: FlowSource = {
+    kind: 'flow',
+    name: 'order-follow-up',
+    named: [
+      { name: 'order', type: 'group', list: false },
+      { name: 'order.id', type: 'integer', list: false },
+      { name: 'gone', type: 'any', list: false },
+    ],
+    on: ['done', 'failed'],
+    reading: false,
+  }
+
+  // Fails without: what the end of a flow's run gives, its fields by their whole path, and no note.
+  it('says what a run started at the end of a flow is given', () => {
+    expect(givenLines(flow, null)).toEqual({
+      note: undefined,
+      lines: [
+        { path: 'flow', words: 'Text, always order-follow-up' },
+        { path: 'run', words: 'Whole number' },
+        { path: 'status', words: 'Text, one of done, failed' },
+        { path: 'failure', words: 'Text' },
+        { path: 'fields › order', words: 'Group of fields' },
+        { path: 'fields › order › id', words: 'Whole number' },
+        { path: 'fields › gone', words: 'any value: its type is not named' },
+      ],
+    })
+  })
+
+  // Fails without: the ticked fields left out while their types are not read yet.
+  it('names no ticked field while the flow is read', () => {
+    expect(givenLines({ ...flow, reading: true }, null).lines.map((line) => line.path)).toEqual(['flow', 'run', 'status', 'failure'])
   })
 })
 

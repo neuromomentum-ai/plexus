@@ -11,16 +11,17 @@ final class Conditions
 
     public const OPERATORS = ['changed', 'equals', 'not_equals', 'in'];
 
-    private const FIELD_LENGTH = 64;
+    public const FIELD_LENGTH = 64;
 
     private const VALUE = 'a string, a number, true, false or null';
 
     /**
-     * @param  list<string>|null  $fields  a record's registered fields; null for an event, whose fields are code
+     * @param  list<string>|null  $fields  the names a condition may be on; null where they are not known, as for an event
      * @param  list<string>|null  $on  a record's events; null for an event
+     * @param  string  $fieldsAre  what a sentence calls $fields, after "is not among"
      * @return list<string>
      */
-    public static function problems(mixed $when, ?array $fields, ?array $on): array
+    public static function problems(mixed $when, ?array $fields, ?array $on, string $fieldsAre = "the record's registered fields"): array
     {
         if (! is_array($when) || ! array_is_list($when) || $when === [] || count($when) > self::MOST) {
             return ['when must list one to ten conditions, or be left out'];
@@ -28,7 +29,7 @@ final class Conditions
 
         $problems = [];
         foreach ($when as $index => $condition) {
-            array_push($problems, ...self::problemsOf($condition, $index + 1, $fields, $on));
+            array_push($problems, ...self::problemsOf($condition, $index + 1, $fields, $on, $fieldsAre));
         }
 
         return $problems;
@@ -76,7 +77,7 @@ final class Conditions
      * @param  list<string>|null  $on
      * @return list<string>
      */
-    private static function problemsOf(mixed $condition, int $number, ?array $fields, ?array $on): array
+    private static function problemsOf(mixed $condition, int $number, ?array $fields, ?array $on, string $fieldsAre = ''): array
     {
         $label = "condition {$number}";
         if (! is_array($condition)) {
@@ -95,7 +96,7 @@ final class Conditions
             }
         }
         if ($named && $fields !== null && ! in_array($field, $fields, true)) {
-            $problems[] = "{$label}: \"{$field}\" is not among the record's registered fields";
+            $problems[] = "{$label}: \"{$field}\" is not among {$fieldsAre}";
         }
 
         $given = self::operatorsOf($condition);

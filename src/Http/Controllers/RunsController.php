@@ -8,10 +8,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
+use NeuroMomentum\Plexus\Dashboard\Resources\ChainResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Runs\RunFailure;
@@ -28,7 +30,7 @@ class RunsController
         $query = Run::query();
         $page = 1;
 
-        $refused = ListParameters::walk($request, ['flow', 'version', 'status', 'triggered_by', 'thread', 'evaluation', 'from', 'to', 'page'], function (string $name, string $value) use ($query, &$page) {
+        $refused = ListParameters::walk($request, ['flow', 'version', 'status', 'triggered_by', 'thread', 'evaluation', 'chain', 'from', 'to', 'page'], function (string $name, string $value) use ($query, &$page) {
             return $this->apply($query, $name, $value, $page);
         });
         if ($refused !== null) {
@@ -39,7 +41,7 @@ class RunsController
         $runs = $query
             ->select(['id', 'flow_id', 'version_id', 'status', 'failure', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'input', 'output'])
             ->with(['flow:id,slug,name', 'version:id,number,hash'])
-            ->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')])
+            ->withCalledModel()
             ->orderByDesc('id')
             ->forPage($page, self::PER_PAGE)
             ->get();
@@ -54,7 +56,7 @@ class RunsController
         ]);
     }
 
-    public function show(Request $request, string $id, RunResource $resource): JsonResponse
+    public function show(Request $request, string $id, RunResource $resource, ChainResource $chains): JsonResponse
     {
         $run = AddressId::reads($id)
             ? Run::query()->with(['flow', 'version', 'steps'])->find((int) $id)
@@ -62,7 +64,11 @@ class RunsController
 
         return $run === null
             ? response()->json(['message' => 'Not found.'], 404)
-            : response()->json(['run' => $resource->detail($run), 'can' => ['approve' => Abilities::allows($request, 'approvePlexus')]]);
+            : response()->json([
+                'run' => $resource->detail($run),
+                'can' => ['approve' => Abilities::allows($request, 'approvePlexus')],
+                'chain' => $chains->of($run),
+            ]);
     }
 
     /**
@@ -126,6 +132,19 @@ class RunsController
                     ->orWhere('meta->evaluation', $id)));
 
                 return true;
+            case 'chain':
+                $id = ltrim($value, '0');
+                if (! ctype_digit($value) || $id === '') {
+                    return false;
+                }
+                // The run that began it and those that hold its id; before the migration no run holds one.
+                match (true) {
+                    strlen($id) > 18 => $query->whereRaw('1 = 0'),
+                    Listener::migrated() => $query->ofChain((int) $id),
+                    default => $query->whereKey((int) $id),
+                };
+
+                return true;
             case 'status':
                 $allowed = in_array($value, [...RunStatus::ALL, 'expired', 'unwell'], true);
                 if ($allowed) {
@@ -169,9 +188,10 @@ class RunsController
         return match ($name) {
             'flow' => 'flow must be a slug.',
             'evaluation' => 'evaluation must be a whole number.',
+            'chain' => 'chain must be a whole number.',
             'thread' => 'thread must be a thread id.',
             'status' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event or unattended.',
+            'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow or unattended.',
             'from', 'to', 'page' => ListParameters::sentence($name),
             default => 'version must be a whole number.',
         };

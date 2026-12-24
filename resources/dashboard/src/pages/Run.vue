@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import ChainPlace from '../components/ChainPlace.vue'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import GraphMap from '../components/GraphMap.vue'
 import { canvasPlace } from '../navigation'
@@ -8,6 +9,7 @@ import OutputFields from '../components/OutputFields.vue'
 import ReplyText from '../components/ReplyText.vue'
 import PageState from '../components/PageState.vue'
 import StaleLine from '../components/StaleLine.vue'
+import RunChain from '../components/RunChain.vue'
 import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
 import VersionHash from '../components/VersionHash.vue'
@@ -38,16 +40,27 @@ const props = defineProps<{ id: string }>()
 const { data, state, quietFailedAt, readAt: readOn, reload } = useResource<RunAnswer>(() => `runs/${encodeURIComponent(props.id)}`)
 
 const run = computed(() => data.value?.run ?? null)
+const chain = computed(() => data.value?.chain ?? null)
 
-// A run that waits or runs is read again, quietly, as an evaluation's page is: every 2 seconds while it is played, every 10
-// while it waits. A wait at a node can last for days, so it is read in a visible tab alone. The page stays as it is while it
-// reads, and a tick is skipped while the last read has not come back. It stops when the run ends or expires (the answer
-// says so) and when the page is left.
+/** Whether a run is still played or waits, or a run of its chain does. */
+const goesOn = ({ run, chain }: RunAnswer): boolean => readsAgain(run) || (chain?.unended ?? null) !== null
+
+/** Whether a run of the chain ended under a minute before the server read it. */
+const justEnded = ({ chain }: RunAnswer): boolean => chain?.rows.some((row) => Date.parse(chain.read_at ?? '') - Date.parse(row.finished_at ?? '') < 60_000) ?? false
+
+// The page is read again, quietly, while its run or the chain goes on; a wait can last for days, so it is read in a visible
+// tab alone. A run's end is stored before the runs that it starts: the page looks once more after it finds that nothing
+// goes on, and after it is opened on a chain that has just ended.
+const lastLook = ref(false)
+watch(data, (read, before) => {
+  lastLook.value = read !== null && !goesOn(read) && (before?.run.id === read.run.id ? goesOn(before) : justEnded(read))
+})
+const played = computed(() => run.value !== null && readsAgain(run.value))
 usePoll(
-  () => run.value !== null && readsAgain(run.value),
+  () => data.value !== null && (goesOn(data.value) || lastLook.value),
   () => reload(true),
   () => (run.value === null ? 0 : pollMs(run.value)),
-  () => run.value?.status === RUN_STATUS.waiting,
+  () => run.value?.status === RUN_STATUS.waiting || (!played.value && chain.value?.unended === RUN_STATUS.waiting),
 )
 
 // What a screen reader is told when a read finds the run in another status than the one shown, at another wait, or its wait
@@ -163,16 +176,15 @@ const waitingStep = computed(() => {
 /** The wait while nobody has answered it; an answered one still holds its run until a worker takes the run on. */
 const openWait = computed(() => (wait.value?.answer === null ? wait.value : null))
 
-// The times the server gave count on between reads, by this page's own clock from when the read came: once a second, and
-// only while a step is at work, and not while the last read failed: the times are then those of a read that may be out of
-// date, and are not counted on until a read gets an answer (which sets `run` and starts the count again from it).
+// The times the server gave count on between reads, once a second by this page's own clock, while a step is at work or the
+// chain goes on. After a read that failed they stand still until the next answer, since they may be out of date.
 const readAt = ref(Date.now())
 const now = ref(Date.now())
 watch(run, () => {
   readAt.value = Date.now()
   now.value = readAt.value
 })
-useTicker(() => working.value !== null && quietFailedAt.value === null, () => {
+useTicker(() => (working.value !== null || (chain.value?.unended ?? null) !== null) && quietFailedAt.value === null, () => {
   now.value = Date.now()
 }, 1000)
 
@@ -180,6 +192,9 @@ useTicker(() => working.value !== null && quietFailedAt.value === null, () => {
 function counted(ms: number | null | undefined): number | null {
   return ms === null || ms === undefined ? null : ms + Math.max(0, now.value - readAt.value)
 }
+
+/** The server's clock now: when it read the chain, counted on since. */
+const chainNow = computed(() => counted(Date.parse(chain.value?.read_at ?? '')) || now.value)
 
 // The server counts a step's time from its start, a wait included: of a step that waited no time is said while it is at work.
 const workingMs = computed(() => (working.value === null || waitOfStep(run.value?.waits ?? [], working.value.sequence) !== null ? null : counted(working.value.running_ms)))
@@ -395,6 +410,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         <RouterLink v-if="run.thread" :to="{ name: 'runs', query: { thread: run.thread.id } }" class="font-medium text-ink underline">The runs of this thread</RouterLink>
       </nav>
 
+      <ChainPlace v-if="chain" :chain="chain" :own="run.id" />
+
       <section
         :aria-label="waiting ? WAIT.sectionLabel : 'What was asked and what was answered'"
         class="flex flex-col rounded-xl border border-line bg-surface"
@@ -490,6 +507,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           </ol>
         </section>
       </section>
+
+      <RunChain v-if="chain" :chain="chain" :own="run.id" :now="chainNow" />
 
       <section
         aria-labelledby="route-heading"

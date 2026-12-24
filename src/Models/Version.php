@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Agents\FlowAgent;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
@@ -343,10 +344,8 @@ class Version extends Model
      */
     private static function classNameProblems(array $nodes): array
     {
-        $held = [
-            'route' => 'the way the run went',
-            'ended_at' => 'the node that ended the run',
-        ];
+        [$endedAt, $route] = Interpreter::RUNS_OWN;
+        $held = [$route => 'the way the run went', $endedAt => 'the node that ended the run'];
         $problems = [];
         foreach ($nodes as $node) {
             $classes = is_array($node) && ($node['type'] ?? null) === 'classify' && is_array($node['config'] ?? null) ? ($node['config']['classes'] ?? null) : null;

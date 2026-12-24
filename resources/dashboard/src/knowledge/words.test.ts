@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { wordsOf } from '../lineParts'
 import { FROM_LIBRARY, GONE_FROM_LIBRARY, holdsWords, knowledgeOptionLines, READ_THE_BASE, storedKnowledgeLines } from './words'
 
 describe('READ_THE_BASE', () => {
@@ -10,7 +11,7 @@ describe('READ_THE_BASE', () => {
 describe('storedKnowledgeLines', () => {
   const copy = (name: string, library: 'same' | 'behind' | 'gone' | null, documents = 3, bytes = 12288) => ({ name, documents, bytes, library })
   const said = (rows: ReturnType<typeof storedKnowledgeLines>) =>
-    rows.map((row) => ({ name: row.name, aside: row.aside, lines: row.lines.map((line) => ({ text: line.parts.map((part) => part.text).join(''), warn: line.warn, link: line.link })) }))
+    rows.map((row) => ({ name: row.name, aside: row.aside, lines: row.lines.map((line) => ({ text: wordsOf(line.parts), warn: line.warn, link: line.link })) }))
 
   it('says what a copy of the library holds, as the library has it', () => {
     expect(said(storedKnowledgeLines(['faq'], [copy('faq', 'same')], 2))).toEqual([{ name: 'faq', aside: null, lines: [{ text: '3 documents, 12 KiB.', warn: false, link: false }] }])
@@ -77,7 +78,7 @@ describe('holdsWords', () => {
 })
 
 describe('knowledgeOptionLines', () => {
-  const said = (lines: ReturnType<typeof knowledgeOptionLines>) => lines.map((line) => ({ text: line.parts.map((part) => part.text).join(''), warn: line.warn, link: line.link }))
+  const said = (lines: ReturnType<typeof knowledgeOptionLines>) => lines.map((line) => ({ text: wordsOf(line.parts), warn: line.warn, link: line.link }))
   const held = (library: 'same' | 'behind' | 'gone' | null, documents = 3, bytes = 12288) => ({ name: 'faq', documents, bytes, library })
   const offered = (documents = 1, bytes = 2048) => ({ name: 'faq', description: null, documents, bytes })
   const LEFT_OUT = 'A save that leaves it unticked leaves it out of the version.'
@@ -106,7 +107,7 @@ describe('knowledgeOptionLines', () => {
         for (const offer of [offered(), null]) {
           for (const line of knowledgeOptionLines({ held: held(library), offered: offer, number: 2, ticked, namedElsewhere })) {
             if (line.link) {
-              linked.push(`${library}: ${line.parts.map((part) => part.text).join('')}`)
+              linked.push(`${library}: ${wordsOf(line.parts)}`)
             }
           }
         }
@@ -147,7 +148,7 @@ describe('knowledgeOptionLines', () => {
   it('draws no part in the monospaced face and cuts no line', () => {
     const lines = knowledgeOptionLines({ held: held('behind'), offered: offered(), number: 2, ticked: false, namedElsewhere: false })
 
-    expect(lines.every((line) => !line.clamp && line.parts.every((part) => !part.code))).toBe(true)
+    expect(lines.every((line) => !line.clamp && line.parts.every((part) => typeof part === 'string'))).toBe(true)
   })
 
   describe('a copy of the library that a save would leave out', () => {

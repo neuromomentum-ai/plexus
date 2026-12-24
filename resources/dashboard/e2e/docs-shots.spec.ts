@@ -1,12 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
+import { newestRun } from './api'
+import { regionOf } from './page'
 
 // The pictures of the documentation (docs/images/), taken from the seeded demo (workbench/database/seeders/DemoSeeder.php).
 // The viewport is 1440 x 900; run.png is the whole page, taller than that, waiting.png ends under the box it shows, and
-// schedules.png is the clip of one box.
+// schedules.png and run-chain.png are each the clip of one box.
 // This file is not part of `make ui-e2e`: the project `docs-shots` of playwright.config.ts exists only when DOCS_SHOTS
 // is set, which `make docs-shots` does. It writes no row of the demo: the pages are only read. The front page's
 // banner.png is drawn by hand and not taken here. Two pictures, flows.png and evaluation.png, print the time the demo
-// was seeded, so they differ from one demo to the next: take all nine in one run, so that their times agree.
+// was seeded, so they differ from one demo to the next: take all ten in one run, so that their times agree.
 // Animations are disabled, and every picture waits for a heading or a line of its page, then for the network to be
 // idle, before it is taken. The pictures are re-taken by hand when the dashboard changes.
 // Relative on purpose: tsconfig has no node types, so no node:path here. Playwright resolves a relative `path` against the
@@ -121,11 +123,20 @@ test('triggers-page.png', async ({ page }) => {
     await route.fulfill({ response: answer, json: body })
   })
   await page.goto('/plexus/triggers')
-  await expect(page.getByText('5 triggers: 2 on, 1 watching only, 2 off.', { exact: true })).toBeVisible()
+  await expect(page.getByText('10 triggers: 5 on, 3 watching only, 2 off.', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Run 5131', exact: true })).toBeVisible()
   await page.waitForLoadState('networkidle')
-  await page.screenshot({ path: `${DIR}/triggers-page.png`, animations: 'disabled', caret: 'hide' })
+  await page.screenshot({ path: `${DIR}/triggers-page.png`, animations: 'disabled', caret: 'hide', fullPage: true })
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+// The box of a run in the demo's chain of seven, wide enough for its bars in time.
+test('run-chain.png', async ({ page }) => {
+  await page.goto(`/plexus/runs/${await newestRun(page.request, 'flow=daily-digest')}`)
+  const box = regionOf(page, 'Its chain')
+  await expect(box.getByRole('listitem')).toHaveCount(7)
+  await page.waitForLoadState('networkidle')
+  await box.screenshot({ path: `${DIR}/run-chain.png`, animations: 'disabled', caret: 'hide' })
 })
 
 test('settings.png', async ({ page }) => {

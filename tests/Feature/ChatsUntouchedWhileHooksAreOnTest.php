@@ -20,7 +20,7 @@ class ChatsUntouchedWhileHooksAreOnTest extends TestCase
     use RefreshDatabase;
     use TellsChatStatementsApart;
 
-    // Fails without: a chat turn with the hooks' route on that names only these eight tables, asks the schema once whether plexus_waits is there, sums its budget in two statements and leaves its row and its version as before
+    // Fails without: a chat turn with the hooks' route on that names only these nine tables, asks the schema once whether plexus_waits is there, sums its budget in two statements and leaves its row and its version as before
     public function test_a_threads_run_names_these_tables_and_leaves_this_row()
     {
         $this->assertTrue(collect(Route::getRoutes()->getRoutes())->contains(fn ($route) => str_starts_with($route->uri(), 'hooks/')), 'The hooks route exists.');
@@ -42,8 +42,9 @@ class ChatsUntouchedWhileHooksAreOnTest extends TestCase
 
         [$waits, $names, $budget] = $this->apart($statements);
         // plexus_options: the settings set in the dashboard, read once per request. plexus_catalog_models: the models
-        // set there with their prices, read once per request. Every other statement names only these eight tables.
-        $this->assertSame(['plexus_catalog_models', 'plexus_flows', 'plexus_messages', 'plexus_options', 'plexus_runs', 'plexus_steps', 'plexus_threads', 'plexus_versions'], $names);
+        // set there with their prices, read once per request. plexus_listeners: who listens to the flow, asked as the
+        // run ends. Every other statement names only these nine tables.
+        $this->assertSame(['plexus_catalog_models', 'plexus_flows', 'plexus_listeners', 'plexus_messages', 'plexus_options', 'plexus_runs', 'plexus_steps', 'plexus_threads', 'plexus_versions'], $names);
         // plexus_waits: exactly one statement names it, the budget's apart, and it is the schema's question whether the
         // table is there (the limit counts by resumed_at only then), never a read or a write of the table.
         $this->assertCount(1, $waits);

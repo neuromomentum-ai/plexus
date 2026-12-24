@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Nodes;
 
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Template;
 
@@ -38,7 +39,7 @@ class OutputNode extends Node
                     }
                 }
                 // The output writes these itself: a data value under one of them would be dropped or would override it.
-                foreach (['text', 'fixed', 'ended_at', 'route'] as $reserved) {
+                foreach (['text', 'fixed', ...Interpreter::RUNS_OWN] as $reserved) {
                     if (array_key_exists($reserved, $config['data'])) {
                         $problems[] = "data.{$reserved} is a name the output writes itself";
                     }

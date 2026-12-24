@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Graph;
 
+use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
 
@@ -112,8 +113,8 @@ final class Pieces
     }
 
     /**
-     * A key of a trigger's input. The four that pass their input on never refuse one; a record's firing is judged
-     * whole, an event's by its event and fields alone; a host's own trigger says nothing of it.
+     * A key of a trigger's input. The four that pass their input on never refuse one; a record's firing and a flow's
+     * end are judged whole, an event's by its event and fields alone; a host's own trigger says nothing of it.
      *
      * @param  array{type: mixed, config: array<string, mixed>, node: ?Node}  $trigger
      * @param  ?list<array{path: string, type: string, list?: true}>  $given
@@ -135,6 +136,7 @@ final class Pieces
         $judged = match ($type) {
             'trigger.record' => in_array($first, self::FIRING, true),
             'trigger.event' => in_array($first, ['event', 'fields'], true),
+            'trigger.flow' => isset(FlowTrigger::GIVEN[$first]),
             default => false,
         };
         $record = $type === 'trigger.record' && is_string($trigger['config']['record'] ?? null) ? $trigger['config']['record'] : null;
@@ -236,7 +238,7 @@ final class Pieces
      * @param  array<string, mixed>  $config
      * @return ?list<array{path: string, type: string, list?: true}>
      */
-    private static function given(?Node $node, array $config): ?array
+    public static function given(?Node $node, array $config): ?array
     {
         try {
             $rows = $node?->gives($config);

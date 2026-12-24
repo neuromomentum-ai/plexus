@@ -1,14 +1,16 @@
 # Triggers
 
-This page describes how a flow is started by something that happens in your application: a record is created, updated or deleted, or a Laravel event is raised. It covers how your code names what a flow may start at, what goes into the run, which events count and which of them make one run together, how a new trigger watches before it starts anything, and what is not heard. It is for the developer who connects a flow to the application and for the person who turns its trigger on.
+This page describes how a flow is started by something that happens in your application: a record is created, updated or deleted, a Laravel event is raised, or a run of a flow ends. It covers how your code names what a flow may start at, what goes into the run, which events count and which of them make one run together, how a new trigger watches before it starts anything, and what is not heard. It is for the developer who connects a flow to the application and for the person who turns its trigger on.
 
-## A flow started by a record or an event
+## A flow started by a record, an event or a flow's end
 
 A record is an Eloquent model. Plexus calls it a record, since a node's `model` is the AI model it calls. Your code names the record, or the Laravel event, and the fields that may go into a run. A flow's trigger picks that name, and each event then asks for one run of the flow on the queue. A trigger may also hold [conditions](#only-some-events-start-a-run), so that only some events count, and a [window](#one-run-for-several-events), so that the events of one record within a few seconds make one run.
 
+The end of a flow's run can start a flow too. Your code names nothing for it: the trigger names the flow it listens to and the fields of its output that may go into a run (see [When a flow's run ends](#when-a-flows-run-ends)). Such an ending is an event like the others on this page, except that it has no window.
+
 A new trigger only watches. It records what it would have started, and starts nothing until a person turns it on (see [A new trigger only watches](#a-new-trigger-only-watches)).
 
-You need a queue with a worker (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)) and the migration `2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs` (see [Installing](../reference/installation.md#installing)). Until it has run, no event is heard, and a version that starts at one is not activated: `A version that starts at a record or an event cannot be activated here yet: run the migrations.` A trigger with a window also needs your application's scheduler to run `plexus:schedule` every minute (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
+You need a queue with a worker (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)) and the migration `2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs` (see [Installing](../reference/installation.md#installing)). Until it has run, no event is heard, and a version that starts at one is not activated: `A version that starts at a record, an event or the end of a flow's run cannot be activated here yet: run the migrations.` A trigger with a window also needs your application's scheduler to run `plexus:schedule` every minute (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
 
 ### Naming a record and an event
 
@@ -119,7 +121,7 @@ Such a version goes live as any other does, evaluated first when it calls a mode
  "fields": {"id": 4711, "status": "paid", "total": 129.5}, "changed": ["status"]}
 ```
 
-Every turn must have a `text`. Leave it empty, since no run that a trigger starts has one, and the evaluation then asks what the live run will ask.
+Every turn must have a `text`. Leave it empty, since no run that a trigger starts has one, and the evaluation then asks what the live run will ask. For a flow trigger the rest of the turn is the input shown under [When a flow's run ends](#when-a-flows-run-ends).
 
 ### When a run starts
 
@@ -129,7 +131,7 @@ Each event asks for one run of every flow whose active version listens to it and
 
 An update is an event whichever column it changed. When it changed only columns you did not name, `changed` is empty, and a trigger without conditions starts a run all the same.
 
-The run is a queued run, so everything said of one in [Running a flow in the background](background-runs.md#running-a-flow-in-the-background) holds. Its `triggered_by` is `record` or `event`. Its `caller` names the source, `record:orders` or `event:order-paid`. The run of a trigger without a window has no key, so two events are two runs. A run that a window gathered events for has the key `firing:{id}`, and a run refused as the trigger asked for it has a key too (see [What a run records](../reference/run-records.md#what-a-run-records)).
+The run is a queued run, so everything said of one in [Running a flow in the background](background-runs.md#running-a-flow-in-the-background) holds. Its `triggered_by` is `record`, `event` or `flow`. Its `caller` names the source: `record:orders`, `event:order-paid` or, by the slug of the flow whose run ended, `flow:orders`. The run of a trigger without a window has no key, so two events are two runs. A run that a window gathered events for has the key `firing:{id}`, and a run refused as the trigger asked for it has a key too (see [What a run records](../reference/run-records.md#what-a-run-records)).
 
 On a queue connection that no worker plays, such as `sync`, which would play the run inside your request, a trigger that is on starts nothing and stores nothing. [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus) names the drivers. A trigger that only watches records its events there too.
 
@@ -139,8 +141,8 @@ Plexus does its part in the process that saved the record or raised the event, s
 
 - One that is off costs nothing more. In any mode an event that does not meet the trigger's conditions costs nothing more either.
 - One that only watches sends four or five statements more, on SQLite three or four. With a window it sends one more, which looks for an event of the same record recorded within the window. When it finds one it sends two in all.
-- One that is on asks the fences, stores the run and hands its job to the queue. Where the flow has `limits`, it may first wait for that flow's lock, at most one second. After that it goes on without the lock, and the fault is reported.
-- One that is on and has a window keeps the event until the window ends. The first event of a window sends three statements, on SQLite two, and a later one two. On MariaDB and MySQL an event that is equal to the one that waits sends seven. The fences and the queue are asked later, by `plexus:schedule`.
+- One that is on asks the fences, stores the run and hands its job to the queue. Where the flow has `limits`, it may first wait for that flow's lock, at most one second. After that it goes on without the lock, and the fault is reported. A start that joins a chain also reads the chain's budget, and its sum where there is one.
+- One that is on and has a window keeps the event until the window ends. The first event of a window sends three statements, on SQLite two, and a later one two. On MariaDB and MySQL an event that is equal to the one that waits sends seven. For an event whose run would join a chain, Plexus also reads the chain's budget, and its sum where there is one, before it keeps the event. The fences and the queue are asked later, by `plexus:schedule`.
 
 Plexus reads the fields at every event it hears, before it looks for the flows. It calls the closure of an event's subject then too, where you gave one. So an accessor or a closure that sends a query costs that query also when no flow listens, when the trigger is off and before the migration has run.
 
@@ -164,7 +166,7 @@ A trigger has one of three modes. One that nobody has set is in `trial`. An even
 
 The newest 100 recorded events of each flow are kept. Other pages, and what `plexus:prune` prints, call such an event a firing. The count says how many there were since the trigger was last set to watch or, where nobody has set it, since the flow went over to this trigger. A new version with the same trigger goes on with the count.
 
-The flow's page in the dashboard shows the count and the recorded events, the newest first. It shows both only while the trigger watches and your code names the record or the event as it did when the version was made (see "What a watching trigger recorded" in [The dashboard](dashboard.md)). Read them before you turn the trigger on, to see what would go out and how often.
+The flow's page in the dashboard shows the count and the recorded events, the newest first. It shows both only while the trigger watches and your code names the record or the event as it did when the version was made (see "What a watching trigger recorded" in [The dashboard](dashboard.md)). For a flow trigger it shows them while the flow it names is there. Read them before you turn the trigger on, to see what would go out and how often.
 
 A trigger that is on spends money with nobody pressing anything. Its events then start runs, and a run that calls a model costs money. Set a limit and a budget on the flow first (see [The fences and the chain](#the-fences-and-the-chain)).
 
@@ -179,7 +181,8 @@ The mode is kept in the flow's settings, under `settings.trigger` (see [The flow
 
 A mode belongs to the trigger it was given to. A new version with the same trigger keeps it, so a trigger that is on stays on when you change an agent's instructions, and an earlier version whose trigger was on turns it on again as it goes live, which the dialog that activates it says. A new version whose trigger differs watches until a person turns it on, also when the earlier one was off. A trigger differs when:
 
-- the node names another record or event, or lists other events in `on` (the same ones in another order too);
+- the node names another record, event or flow, or lists other events or endings in `on` (the same ones in another order too);
+- the node of a flow trigger lists other `fields` (the same ones in another order too);
 - the node has other conditions (the same ones in another order too), or another window, or has gained or lost either;
 - your code names the record with another class, other fields or another `version`;
 - your code names the event with another `version`.
@@ -191,6 +194,8 @@ An event is compared by its `version` alone. Plexus cannot see that you changed 
 The same goes for a record whose accessor or cast you rewrite. Its fields are compared by their names, so give `Plexus::record()` another `version`.
 
 A version whose conditions name a field needs your code to go on naming it. When `Plexus::record()` no longer does, that version can no longer be played at all: "Run now" fails, an evaluation is refused, and a run of it that waits at a node fails when it goes on. Make a version without that condition and activate it before you deploy such a change.
+
+A flow trigger is compared by its settings alone. A new version of the flow it names does not send it back to watching, and a field that flow no longer returns is left out of the input. While no flow has the slug it names, a trigger that was on counts as watching, and turning it on is refused: `The flow this trigger listens to is no longer here, so it cannot be turned on.` Once a flow with that slug is made again, a trigger that was on is on again by itself.
 
 When you activate an earlier version again, its trigger has the mode it was given, unless another trigger of the flow has been set since.
 
@@ -256,19 +261,67 @@ An event that comes after an activation, under another trigger that is on, takes
 
 When the queue cannot take the job, the run is stored as `failed` with the failure `queue`, and it is not asked for again. Where the queue's connection has become one that no worker plays, the events go on waiting and the command fails (see [The console](../reference/console.md)).
 
-A gathered run belongs to the chain of the run that raised its latest event. An event whose run would be too deep there does not wait: its run is refused at once, and an event of the same record that waits already keeps its place.
+A gathered run belongs to the chain of the run that raised its latest event. An event whose run would be too deep there, or would join a chain that has spent its budget, does not wait: its run is refused at once, and an event of the same record that waits already keeps its place.
 
 While a trigger with a window only watches, its count is the most runs it would have started, and the flow's page says "at most". When it is on, an event that comes after the window, and before the scheduler's next minute, joins the same run, while a trigger that watches counts that event apart.
 
+### When a flow's run ends
+
+A flow trigger starts a flow when a run of the flow it names ends. This one listens to the flow `orders`:
+
+<!-- node: flow -->
+```json
+{"id": "start", "type": "trigger.flow", "config": {
+  "flow": "orders", "on": ["done"], "fields": ["summary", "order.id"]
+}}
+```
+
+`flow` is the slug of the flow it listens to. `on` lists one to three endings: `done`, `failed` and `refused`. A run that was stopped, or that waited on the queue past its minutes, has ended `failed`. `fields` lists what may go of the ended run's output, at most 20 paths. [Node types](../reference/node-types.md#triggerflow) has every setting.
+
+This is the input of the run it starts:
+
+<!-- input: flow -->
+```json
+{ "flow": "orders", "run": 812, "status": "done", "failure": null,
+  "fields": { "summary": "Two items are late.", "order": { "id": 4711 } } }
+```
+
+`run` is the id of the run that ended, and `failure` says why it failed or was refused. `fields` holds the paths the trigger names, nested as they are written, so a later node reads `{{ input.fields.order.id }}`. Nothing else of the output goes into the run. A path the output does not hold is left out, and the run starts all the same. A failed run holds no output, so its `fields` is empty. A refused run holds only `text`, the words of its refusal. This input has no `text` of its own either, so write the prompts of the nodes as [the trigger in a flow](#the-trigger-in-a-flow) says.
+
+On the canvas you tick these fields. The panel lists what the newest version of the named flow returns, also when an older one is active. The fields of a node type of your own are listed when the type says them with `gives()` (see [Extending](../reference/extending.md#extending)).
+
+A condition of a flow trigger compares a path that `fields` lists, as `{"field": "order.id", "equals": 4711}` does. It takes `equals`, `not_equals` or `in`. A run that ended without that field does not meet it, whichever of the three it is, so a trigger with a condition starts nothing at a failed run.
+
+Every stored run of the named flow counts when it ends, whatever started it: your code, a chat, a schedule, a webhook or another trigger. A run that waits at a node has not ended. These start nothing and are not recorded:
+
+- a run that an evaluation plays;
+- a refusal that was not stored, such as that of a chat's turn (see [A refused run](fences.md#a-refused-run));
+- a run of `Plexus::run()` that never waited and that `plexus:prune` closes as abandoned;
+- a run that ends inside `Plexus::withoutTriggers()`.
+
+The other runs that `plexus:prune` closes, those of a queue and those taken on after a wait, count as `failed`. The command can therefore start runs of a flow that listens to that ending.
+
+A new flow trigger only watches until a person turns it on, as any trigger does (see [A new trigger only watches](#a-new-trigger-only-watches)). It may name a flow that is not here yet. A version with such a trigger can be activated, and its trigger can be turned on once a flow has that slug.
+
+The run that ended is the one that started the new run, so both stand in one chain, and the bounds of a chain hold for them (see [The fences and the chain](#the-fences-and-the-chain)). A flow may listen to its own end. Each of its runs then starts the next, until the chain is as deep as it may be. With the bound as shipped, one start then plays up to six runs, each of which may be paid for. A chain budget bounds what they spend together (see [A chain's budget](fences.md#a-chains-budget)).
+
+### What a flow's end costs a chat flow
+
+The turn of a chat is a run that ends inside the request, and so is any run your code plays there with `Plexus::run()`. At its end Plexus looks for the flows that listen. That takes one read of the cache key `plexus:listeners-table` in a request, which is a statement where the default cache store is the database, and one statement for each run that ends. Where no flow listens, nothing more is asked.
+
+Where one does, the rest happens inside the request too, before the person has the answer. Plexus reads the listening flow and its active version, and asks the trigger's conditions. A trigger that only watches records the ending there. One that is on asks the fences of its flow, stores the run and hands its job to the queue. The person may then wait for the lock of each listening flow that has `limits`, at most one second each, and for as long as the queue's connection takes. While another process holds a listening flow's row, as an activation or a change of its settings does for a moment, the person waits for that too, also when the trigger only watches. [What an event costs](#what-an-event-costs) counts the statements of each mode and names the other waits.
+
+The answer to the person stays the same, and so does what is stored of the turn. When something goes wrong on the way it is reported, and the turn goes on. A worker plays the run that was started.
+
 ### The fences and the chain
 
-A run that a trigger asks for meets [the flow's fences](fences.md) as every queued run does. All the runs of one named record or event have the same `caller`, so a limit `by: caller` counts all orders together: with `max` 20 and `per_hours` 1, the next order within the hour starts nothing once 20 runs are counted, whichever orders they are for. A run that failed is not counted, though the model calls it made were paid for, so set a budget beside the limit.
+A run that a trigger asks for meets [the flow's fences](fences.md) as every queued run does. All the runs that one named record, one event or the ends of one flow's runs start have the same `caller`, so a limit `by: caller` counts all orders together: with `max` 20 and `per_hours` 1, the next order within the hour starts nothing once 20 runs are counted, whichever orders they are for. A run that failed is not counted, though the model calls it made were paid for, so set a budget beside the limit.
 
 A start that a fence refuses is stored as a run with the status `refused` and its reason in `failure`, at most one for each flow, reason and minute. `RunEnded` is raised for each one stored. Five hundred saves in a minute, all refused by a spent budget, leave one row, so the refused runs do not tell how many events were refused. A run that was queued and is refused as its job takes it is a row of its own each time.
 
-A flow whose tool saves the record it listens to sets itself off again, unless the save does not meet the trigger's conditions: with `changed` on the field `status`, an update that leaves the status alone starts nothing. The run it starts belongs to the same chain, and a chain may be 5 deep unless you set another bound. The start that would go deeper is stored as refused too, with the reason `chain`, at most once a minute. Only the depth is bounded: a run whose tool saves three records starts three runs. See [A tool that starts a flow](../reference/extending.md#a-tool-that-starts-a-flow) for the bound and [What a run records](../reference/run-records.md#what-a-run-records) for what a run stores of its chain.
+A flow whose tool saves the record it listens to sets itself off again, unless the save does not meet the trigger's conditions: with `changed` on the field `status`, an update that leaves the status alone starts nothing. The run it starts belongs to the same chain, and a chain may be 5 deep unless you set another bound. The start that would go deeper is stored as refused too, with the reason `chain`, at most once a minute. A chain may have a budget too: what its first run and every run in it may spend together, set by the `chain_budget` of the first run's flow or by `plexus.chain.budget` (see [A chain's budget](fences.md#a-chains-budget)). A start that would join a chain once that is spent is stored as refused with the reason `chain_budget`, at most once a minute. Neither bound counts runs: a run whose tool saves three records starts three runs. See [A tool that starts a flow](../reference/extending.md#a-tool-that-starts-a-flow) for the bound and [What a run records](../reference/run-records.md#what-a-run-records) for what a run stores of its chain.
 
-A chain is followed only in the process that plays the run. A job that a tool or a listener puts on the queue, and that saves the record later in another process, begins a chain of its own at depth 0. The bound does not see a flow that sets itself off that way. Its limits and its budget still do.
+A chain is followed only in the process that plays the run. A job that a tool or a listener puts on the queue, and that saves the record later in another process, begins a chain of its own at depth 0. Neither the depth bound nor a chain's budget sees a flow that sets itself off that way. The flow's limits and its own budget still do. The end of a flow's run needs no such process: what it starts joins the chain of the run that ended, whichever process ended it.
 
 Do not name the events that Laravel raises as it works, such as `QueryExecuted`, `MessageLogged`, `JobProcessing` or `JobProcessed`. The worker that plays the run raises them again, outside the run, so each run starts the next one in a chain of its own that no bound stops. The count of a trigger that only watches shows how often an event comes.
 
@@ -300,7 +353,7 @@ When Plexus hears an event:
 - When a `DB::afterCommit()` callback of yours throws, Laravel calls none of the callbacks after it, Plexus's included.
 - With several database connections, a record waits for the transaction on its own connection and then for one open on the connection Plexus uses. When that second one rolls back, the event is dropped, though the record stays saved. An event waits for every transaction that was open when it was raised, and a rollback of any of them drops it. Once all of them have committed, it waits for one open on the connection Plexus uses, as a record does. Without a window the run's job is then handed over at once, also on a queue connection with `after_commit`. On a `database` queue it goes into a transaction that is still open on that queue's database connection. When that one rolls back the job is gone, and the run is closed at once as `failed`, with the failure `queue` and the error `The run was not handed to the queue: a transaction open when it was asked for was rolled back.`
 - An event marked `ShouldDispatchAfterCommit` is raised by Laravel at the commit. What counts for Plexus is then the moment of the commit. When it comes after the closure of `Plexus::withoutTriggers()` has ended, the event is heard, though it was raised inside. When it comes after the run that raised the event was played, the event belongs to no chain. When it comes after an evaluation has played the run, or after a check has answered, the event is heard and may start a real run. This happens to a check with no transaction of yours too, since Plexus calls the checks inside one of its own when your code changes a flow's cases, for example, or when a result is overruled. When the dashboard saves a case or a version is activated, they are called outside one, so such an event is raised while the check is called and starts nothing. [Playing an evaluation](evaluating.md#playing-an-evaluation) has the whole list.
-- What Plexus saves or raises as it handles an event is not heard. What a listener of yours saves at `RunEnded` is heard, and belongs to the chain of the run that ended.
+- What Plexus saves or raises as it handles an event is not heard, except the end of a run. When a trigger's start is refused and that refusal is stored, a flow that listens to `refused` hears it. What a listener of yours saves at `RunEnded` is heard, and belongs to the chain of the run that ended.
 - Under Laravel Octane, a source named while a request is handled, and not in a service provider, may get one more listener at each such request, and each listener asks for a run.
 
 ### What it does not do

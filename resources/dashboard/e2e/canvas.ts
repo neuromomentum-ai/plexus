@@ -178,9 +178,9 @@ export async function choose(page: Page, id: string): Promise<void> {
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
 }
 
-/** The agent node `id` chosen from the list a narrow window opens or from the drawing, whichever is shown. */
-export async function chooseShown(page: Page, id = 'answer'): Promise<void> {
-  const list = page.getByRole('button', { name: `${id} Agent` })
+/** The node `id`, an agent unless `type` says another, chosen from the list a narrow window opens or from the drawing, whichever is shown. */
+export async function chooseShown(page: Page, id = 'answer', type = 'Agent'): Promise<void> {
+  const list = page.getByRole('button', { name: `${id} ${type}` })
   const card = page.locator(`.vue-flow__node[data-id="${id}"]`)
   await expect(list.or(card)).toBeVisible()
   await ((await list.isVisible()) ? list : card).click()
@@ -202,6 +202,9 @@ export async function added(page: Page, words: string, id: string): Promise<void
 export const alsoOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Also stored in this node', exact: true })
 
 export const STARTED_LINE = '.vue-flow__node-started'
+
+/** The dashed box under a trigger's card: the one link of the drawing is its way to the flow's page. */
+export const dashedOf = (page: Page) => page.locator('.vue-flow').locator('.border-dashed').filter({ hasText: "Set on the flow's page" })
 
 export const itemsOf = (page: Page, name: string) =>
   menuOf(page, name)

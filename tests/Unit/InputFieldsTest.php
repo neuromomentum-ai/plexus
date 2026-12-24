@@ -71,6 +71,48 @@ class InputFieldsTest extends TestCase
         $this->assertSame(InputFields::read($items, true), InputFields::of($this->graph('trigger.chat', ['input' => $items])));
     }
 
+    /** @return array<string, array{0: list<string>, 1: list<array{name: string, type: string, list: bool}>}> */
+    public static function ticked(): array
+    {
+        $any = fn (string $path) => ['name' => $path, 'type' => 'any', 'list' => false];
+        $id = ['name' => 'order.id', 'type' => 'integer', 'list' => false];
+        $tags = ['name' => 'order.tags', 'type' => 'string', 'list' => true];
+
+        return [
+            'the type and the list the returns give, in the order they were ticked' => [['order.tags', 'text'], [$tags, ['name' => 'text', 'type' => 'string', 'list' => false]]],
+            'a path of digits' => [['2024'], [['name' => '2024', 'type' => 'number', 'list' => false]]],
+            'a group as the fields under it, one with nothing under it and a list of groups as any' => [['order'], [$id, $tags, ['name' => 'order.buyer.name', 'type' => 'string', 'list' => false], $any('order.extra'), $any('order.lines')]],
+            'a field once, ticked before its group and after it' => [['order.id', 'order', 'order.tags'], [$id, $tags, ['name' => 'order.buyer.name', 'type' => 'string', 'list' => false], $any('order.extra'), $any('order.lines')]],
+            'a group that holds a field with a name no path can hold' => [['odd'], [['name' => 'odd.a', 'type' => 'string', 'list' => false], $any('odd.inner')]],
+            'endings that differ, whole though a field under it is ticked too' => [['mixed.id', 'mixed'], [$any('mixed')]],
+            'a text beside a key written with a dot, which gives way to it' => [['note', 'note.by'], [['name' => 'note.by', 'type' => 'string', 'list' => false]]],
+            'a path not returned under a text' => [['note', 'note.gone'], [['name' => 'note', 'type' => 'string', 'list' => false]]],
+            'a path not returned under a number, ticked first' => [['2024.id', '2024'], [['name' => '2024', 'type' => 'number', 'list' => false]]],
+            'a path not returned under a list' => [['order.tags', 'order.tags.id'], [$tags]],
+            'a path not returned under a group' => [['order.buyer', 'order.buyer.gone'], [['name' => 'order.buyer.name', 'type' => 'string', 'list' => false]]],
+            'a path not returned above a key written with a dot' => [['lost', 'lost.id'], [['name' => 'lost.id', 'type' => 'integer', 'list' => false]]],
+            'a path that is not returned' => [['gone.deep'], [$any('gone.deep')]],
+        ];
+    }
+
+    // Fails without: InputFields::ticked() giving each ticked path its type, and a group as the fields under it, and a path no row has giving way to one that has.
+    #[DataProvider('ticked')]
+    public function test_a_flow_triggers_fields_are_what_a_form_of_its_input_asks_for(array $paths, array $named): void
+    {
+        $row = fn (string $path, string $type, bool $list = false, ?string $refused = null) => ['path' => $path, 'type' => $type, 'list' => $list, 'ends' => null, 'refused' => $refused];
+        $rows = [
+            $row('text', 'string'), $row('2024', 'number'),
+            $row('order', 'group'), $row('order.id', 'integer'), $row('order.tags', 'string', true), $row('order.buyer', 'group'), $row('order.buyer.name', 'string'),
+            $row('order.extra', 'group'), $row('order.lines', 'group', true),
+            $row('odd', 'group'), $row('odd.a', 'string'), $row('odd.inner', 'group'), $row('odd.inner.b', 'string'), $row('odd.inner.two words', 'string', refused: 'name'),
+            $row('mixed', 'any'), $row('mixed.id', 'integer'),
+            $row('note', 'string'), $row('note.by', 'string', refused: 'name'),
+            $row('lost.id', 'integer'),
+        ];
+
+        $this->assertSame($named, InputFields::ticked($paths, $rows));
+    }
+
     /** @return list<array<string, mixed>> as many sound fields as asked, named f1 and on */
     private function many(int $count): array
     {

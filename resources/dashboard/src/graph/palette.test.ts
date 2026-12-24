@@ -6,8 +6,8 @@ function registered(...types: string[]): { nodes: RegistryNode[] } {
   return { nodes: types.map((type) => ({ type, trigger: type.startsWith('trigger.'), calls_model: false, form: [] })) }
 }
 
-/** What the registry of this application answers: the fifteen built-in types, in an order of its own, and two of a host. */
-const ALL = registered('trigger.chat', 'acme.state', 'output', 'delay', 'agent', 'tool', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'judge', 'condition', 'acme.ask', 'classify', 'guard', 'approval')
+/** What the registry of this application answers: the sixteen built-in types, in an order of its own, and two of a host. */
+const ALL = registered('trigger.chat', 'acme.state', 'output', 'delay', 'agent', 'tool', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'judge', 'condition', 'acme.ask', 'classify', 'guard', 'approval')
 
 /** Each group's name and its types' names, which is what the order is about. */
 const names = (list: PaletteGroup[]) => list.map((group) => [group.name, group.types.map((type) => type.type)])
@@ -17,7 +17,7 @@ describe('groups', () => {
     expect(names(groups(ALL))).toEqual([
       ['A model decides', ['agent', 'classify', 'judge']],
       ['Code decides', ['condition', 'guard', 'tool']],
-      ['Start and end', ['trigger.chat', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'output']],
+      ['Start and end', ['trigger.chat', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'output']],
       ['People and time', ['approval', 'delay']],
       ['From your app', ['acme.state', 'acme.ask']],
     ])
@@ -39,6 +39,7 @@ describe('groups', () => {
       ['trigger.webhook', 'Webhook trigger', 'A call from another service starts a run'],
       ['trigger.record', 'Record trigger', "A record's event starts a run"],
       ['trigger.event', 'Event trigger', 'A Laravel event starts a run'],
+      ['trigger.flow', 'Flow trigger', "The end of a flow's run starts a run"],
       ['output', 'Output', 'Ends with a reply'],
       ['approval', 'Approval', "Waits for a person's yes or no"],
       ['delay', 'Delay', 'Waits a set time'],
@@ -87,7 +88,7 @@ describe('found', () => {
   })
 
   it('finds by its words or its name, whatever the letter case', () => {
-    expect(names(found(all, 'TRIGGER'))).toEqual([['Start and end', ['trigger.chat', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event']]])
+    expect(names(found(all, 'TRIGGER'))).toEqual([['Start and end', ['trigger.chat', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow']]])
     expect(names(found(all, 'acme.'))).toEqual([['From your app', ['acme.state', 'acme.ask']]])
     expect(names(found(all, 'Chat'))).toEqual([['Start and end', ['trigger.chat']]])
     expect(names(found(all, 'times'))).toEqual([['Start and end', ['trigger.schedule']]])

@@ -11,14 +11,14 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Triggers\Mode;
 
 /**
- * Sets the mode of a flow's trigger at a record or an event, and nothing else of the flow: in one transaction that
- * reads the flow's row again for update, compares the stamp the page read and saves through the model.
+ * Sets the mode of a flow's trigger at a record, an event or the end of a flow's run, and nothing else of the flow: in one
+ * transaction that reads the flow's row again for update, compares the stamp the page read and saves through the model.
  */
 final class TriggerModeWriting
 {
     public const STALE = 'The trigger of this flow has been changed since the page read it: read it again.';
 
-    public const NONE = "This flow's active version does not start at a record or an event.";
+    public const NONE = "This flow's active version does not start at a record, an event or the end of a flow's run.";
 
     public const APPLICATION = 'The application refused this mode.';
 

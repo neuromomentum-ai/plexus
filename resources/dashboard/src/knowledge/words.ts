@@ -24,7 +24,7 @@ export function holdsWords(documents: number, bytes: number): string {
   return `${count(documents, 'document')}, ${size(bytes)}`
 }
 
-const line = (text: string, warn = false, link = false): OptionLine => ({ parts: [{ text, code: false }], warn, link, clamp: false })
+const line = (text: string, warn = false, link = false): OptionLine => ({ parts: [text], warn, link, clamp: false })
 
 export const READ_THE_BASE = 'Read the base'
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive, ref } from 'vue'
-import { eventListenerOf, listenerOf } from '../listener/fixture'
+import { eventListenerOf, flowListenerOf, goneFlowListenerOf, listenerOf } from '../listener/fixture'
 import type { FlowListener } from '../types'
 import StartedListener from './StartedListener.vue'
-import { SCHEDULE_NEVER_RAN, TRIGGER_QUEUE, mountsApps } from '../testing'
+import { PlaceStub, SCHEDULE_NEVER_RAN, TRIGGER_QUEUE, mountsApps } from '../testing'
 import { groupOf } from './testing'
 
 interface Props {
@@ -31,7 +31,7 @@ function draw(over: Partial<Props> = {}) {
         onSet: (mode: string) => emitted.push(['set', mode]),
         onMore: () => emitted.push('more'),
       }),
-  })
+  }, { before: (app) => app.component('RouterLink', PlaceStub) })
 
   return { root, props, emitted, part }
 }
@@ -93,6 +93,28 @@ describe('StartedListener', () => {
 
     expect(factsOf(root)).toEqual([['Event', 'order-paid'], ['Fields that may go', "what the application's code answers for this event"]])
     expect(root.querySelectorAll('li')).toHaveLength(2)
+  })
+
+  // Fails without: the parts of the lead, the fact and the row that lead somewhere drawn as links, the flow's name in semibold and its slug in code.
+  it("draws a flow's trigger with links to the flow's page and to the run that ended", () => {
+    const { root } = draw({ listener: flowListenerOf() })
+    const page = JSON.stringify({ name: 'versions', params: { slug: 'order-follow-up' } })
+
+    expect(trimmedWords(root.querySelector('p')!)).toBe("A run starts when a run of Order follow-up ends done or failed, however that run was started. Each run is queued and meets this flow's fences.")
+    expect(factsOf(root)).toEqual([['Flow', 'order-follow-up'], ['When its run ends', 'done, failed'], ['Fields that may go', 'summary, order.id']])
+    expect([...root.querySelectorAll('a')].map((link) => [trimmedWords(link), link.getAttribute('href')])).toEqual([['Order follow-up', page], ['order-follow-up', page], ['Run 4180', '/runs/4180']])
+    expect(root.querySelector('p a')!.classList.contains('font-semibold')).toBe(true)
+    expect(root.querySelector('dd a code')?.textContent).toBe('order-follow-up')
+    expect([...root.querySelectorAll('li span')].map(trimmedWords)).toEqual(['Run 4180 ended done', '13 Dec 2026, 10:42:31 UTC'])
+  })
+
+  // Fails without: a flow that is gone drawn with its note, with no link and no button.
+  it('draws a trigger whose flow is gone with why nothing starts it, no link and no button', () => {
+    const { root } = draw({ listener: goneFlowListenerOf() })
+
+    expect(drawn(root)).toEqual({ pill: 'Watching only', said: ['No flow is named *order-follow-up* here any more, so nothing starts this flow.'], buttons: [], rows: 0 })
+    expect(root.querySelector('a')).toBeNull()
+    expect(root.textContent).not.toContain('php artisan')
   })
 
   // Fails without: the two facts of facts() drawn, a condition a line, with the field and each value in code.

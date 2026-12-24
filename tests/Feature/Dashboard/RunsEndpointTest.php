@@ -21,13 +21,16 @@ use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
+use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutForeignKeys;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -36,6 +39,7 @@ class RunsEndpointTest extends TestCase
 {
     use ApprovalFlow;
     use RefreshDatabase;
+    use WithoutChainMigration;
     use WithoutForeignKeys;
 
     protected function defineEnvironment($app)
@@ -280,6 +284,17 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([$event->getKey()], $this->ids('?triggered_by=event'));
     }
 
+    // Fails without: StartedBy::FLOW in StartedBy::ALL and StartedBy::UNATTENDED, which the filter reads
+    public function test_a_run_a_flows_end_asked_for_is_listed_by_its_word_and_as_unattended(): void
+    {
+        $version = $this->decide();
+        $this->addRun($version, ['triggered_by' => 'manual']);
+        $ended = $this->addRun($version, ['triggered_by' => 'flow']);
+
+        $this->assertSame([$ended->getKey()], $this->ids('?triggered_by=flow'));
+        $this->assertSame([$ended->getKey()], $this->ids('?triggered_by=unattended'));
+    }
+
     public function test_the_filter_and_the_detail_of_an_expired_run_close_nothing(): void
     {
         $version = $this->decide();
@@ -435,8 +450,8 @@ class RunsEndpointTest extends TestCase
             '?status[]=done' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status[]=expired' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status=Unwell' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event or unattended.',
-            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event or unattended.',
+            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow or unattended.',
+            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow or unattended.',
             '?from=yesterday' => 'from must be a date as YYYY-MM-DD.',
             '?from=2026-02-30' => 'from must be a date as YYYY-MM-DD.',
             '?to=2026-13-01' => 'to must be a date as YYYY-MM-DD.',
@@ -449,6 +464,10 @@ class RunsEndpointTest extends TestCase
             '?evaluation=1.5' => 'evaluation must be a whole number.',
             '?evaluation=-1' => 'evaluation must be a whole number.',
             '?evaluation[]=1' => 'evaluation must be a whole number.',
+            '?chain=x' => 'chain must be a whole number.',
+            '?chain=1.5' => 'chain must be a whole number.',
+            '?chain=00' => 'chain must be a whole number.',
+            '?chain[]=1' => 'chain must be a whole number.',
             '?thread[]=a' => 'thread must be a thread id.',
             '?flow[]=a' => 'flow must be a slug.',
             '?status=done&page=0&from=x' => 'from must be a date as YYYY-MM-DD.',
@@ -556,8 +575,9 @@ class RunsEndpointTest extends TestCase
         $version = $this->decide();
         $connection = (new Run)->getConnection();
         $counts = [];
-        // Whether the waits' table is there is asked of the schema once and remembered, so it is asked before counting.
+        // Whether the waits' and the listeners' tables are there is asked of the schema once and remembered, so it is asked before counting.
         Wait::migrated();
+        Listener::migrated();
 
         foreach ([1, 30] as $length) {
             $thread = $this->thread($version);
@@ -572,8 +592,9 @@ class RunsEndpointTest extends TestCase
             $this->assertCount($length, $read->json('run.thread.runs'));
         }
 
-        // The run with its flow, version and steps; its waits; the result naming it; the thread's meta; the thread's runs.
-        $this->assertSame([9, 9], $counts);
+        // The run with its flow, version and steps; its waits; the result naming it; the thread's meta; the thread's runs;
+        // the sums of its chain, which say that it is in none.
+        $this->assertSame([10, 10], $counts);
     }
 
     public function test_runs_are_filtered_by_thread_and_by_evaluation(): void
@@ -603,6 +624,40 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([], $this->ids('?evaluation=70&thread='.$one->getKey()));
         $this->assertSame(3, $this->getJson('/plexus/api/runs?evaluation=7')->json('total'));
         $this->assertSame([$f, $e, $d, $c, $b, $a], $this->ids(''));
+    }
+
+    // Fails without: `chain` among the names the list walks, and the run that began the chain beside those that hold its id
+    public function test_the_list_can_be_narrowed_to_a_chain(): void
+    {
+        $version = $this->decide();
+        $first = $this->addRun($version);
+        $started = $this->addRun($version, ['status' => 'failed'] + Origin::of($first)->columns());
+        $deeper = $this->addRun($version, Origin::of($started)->columns());
+        $other = $this->addRun($version);
+        $this->addRun($version, Origin::of($other)->columns());
+        $chain = $first->getKey();
+
+        $this->assertSame([$deeper->getKey(), $started->getKey(), $chain], $this->ids("?chain={$chain}"));
+        $this->assertSame([$started->getKey()], $this->ids("?chain=00{$chain}&status=failed&flow=decide"));
+        $this->assertSame([], $this->ids('?chain=99999999999999999999'));
+    }
+
+    // Fails without: Listener::migrated() asked before the filter names the column
+    public function test_before_the_migration_a_chain_is_the_run_of_that_id_alone(): void
+    {
+        $version = $this->decide();
+        $run = $this->addRun($version)->getKey();
+        $this->addRun($version);
+
+        $this->withoutChainMigration(function () use ($run) {
+            $connection = (new Run)->getConnection();
+            $connection->flushQueryLog();
+            $connection->enableQueryLog();
+
+            $this->assertSame([$run], $this->ids("?chain={$run}"));
+            // SQLite takes the quoted name of a column that is not there for a text, so the statements are read.
+            $this->assertStringNotContainsString('chain_run_id', implode("\n", array_column($connection->getQueryLog(), 'query')));
+        });
     }
 
     public function test_a_thread_filter_that_is_no_uuid_matches_no_run_on_any_driver(): void
@@ -692,7 +747,7 @@ class RunsEndpointTest extends TestCase
 
         $response = $this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk();
 
-        $this->assertSame(['run', 'can'], array_keys($response->json()));
+        $this->assertSame(['run', 'can', 'chain'], array_keys($response->json()));
         $detail = $response->json('run');
         $this->assertSame([
             'id', 'status', 'failure', 'flow', 'version', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'asked', 'answered', 'ended_at',

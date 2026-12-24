@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Evaluation;
 
 use Illuminate\Database\Eloquent\Builder;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Support\Options;
 
@@ -146,7 +147,7 @@ class Spending
     /** Whole millionths of a USD: the columns hold six decimals, so rounding there only clears a float's noise. */
     private static function micros(string $usd): int
     {
-        return (int) round((float) $usd * 1_000_000);
+        return (int) Chain::millionths((float) $usd);
     }
 
     private static function usd(int $cents): string

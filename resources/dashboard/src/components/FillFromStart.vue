@@ -2,15 +2,17 @@
 import { onMounted, ref } from 'vue'
 import { ApiError, get } from '../api'
 import { shortDate } from '../format'
+import { endedWords } from '../listener'
+import type { StartSource } from '../startFields'
 import type { FlowStart, StartsAnswer } from '../types'
 import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
 
 /**
  * A choice among the starts the flow kept with what they were given, newest first: a chosen one fills the form below.
  * Nothing is drawn where the read answers none, is refused or finds no flow; another failure is said. The slot stands
- * under the help.
+ * under the help. `source` is what the trigger listens to, null where it listens to nothing.
  */
-const props = defineProps<{ id: string; slug: string; kind: 'firing' | 'run' }>()
+const props = defineProps<{ id: string; slug: string; kind: 'firing' | 'run'; source: StartSource | null }>()
 const emit = defineEmits<{ fill: [input: Record<string, unknown>] }>()
 
 const WORDS = {
@@ -26,9 +28,15 @@ const chosen = ref('')
 // The read failed otherwise than by a refusal or a missing flow.
 const unread = ref(false)
 
-/** A firing by what it caught: `{event}, {source} {subject}, {date and time}`, each part it lacks left out. */
-const firingWords = (start: FlowStart): string =>
-  [start.event, [start.source, start.subject].filter((part) => part !== null && part !== '').join(' '), shortDate(start.at, false)].filter((part) => part !== null && part !== '').join(', ')
+/** The flow of a run that ended, where the trigger does not listen to it; null where it does. */
+const otherFlow = (start: FlowStart): string | null => (props.source?.kind === 'flow' && props.source.name === start.source ? null : start.source)
+
+/** What a firing caught: a run that ended, or `{event}, {source} {subject}`. */
+const caught = (start: FlowStart): (string | null)[] =>
+  start.by === 'flow' ? [endedWords(start.subject ?? '', start.event ?? '', otherFlow(start)).join('')] : [start.event, [start.source, start.subject].filter((part) => part !== null && part !== '').join(' ')]
+
+/** A firing by what it caught and its date and time, each part it lacks left out. */
+const firingWords = (start: FlowStart): string => [...caught(start), shortDate(start.at, false)].filter((part) => part !== null && part !== '').join(', ')
 
 const wordsOf = (start: FlowStart): string =>
   props.kind === 'run' ? `${shortDate(start.at, false)}, ${HOW[start.by] ?? start.by}, version ${start.version ?? ''}` : firingWords(start)

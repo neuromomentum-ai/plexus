@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -12,8 +13,11 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
@@ -120,6 +124,59 @@ class RunNowReadTest extends TestCase
             'named' => [['name' => 'order', 'type' => 'integer', 'list' => false], ['name' => 'total', 'type' => 'any', 'list' => false]],
             'fields' => null,
         ], $this->getJson('/plexus/api/flows/paid')->assertOk()->json('run_now.takes'));
+    }
+
+    // Fails without: a flow trigger's flow, its endings in their order and its ticked paths as the newest version returns them
+    public function test_a_flow_that_starts_at_a_flows_end_takes_what_that_flow_returns(): void
+    {
+        $first = $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $graph = $this->version->graph;
+        $graph['nodes'] = [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'keep', 'type' => 'output', 'config' => ['data' => ['summary' => 'x']]]];
+        Version::draft($first, Graph::fromArray($graph, $this->app->make(Registry::class)));
+        $this->listeningToFlow('first', ['failed', 'done'], ['summary', 'fixed', 'gone']);
+        $this->listeningToFlow('nobody', ['done'], ['summary'], slug: 'orphan');
+
+        Model::shouldBeStrict();
+        try {
+            $read = $this->getJson('/plexus/api/flows/after')->assertOk();
+            $orphan = $this->getJson('/plexus/api/flows/orphan')->assertOk()->json('run_now.takes');
+        } finally {
+            Model::shouldBeStrict(false);
+        }
+
+        $takes = [
+            'version' => 1, 'trigger' => 'trigger.flow', 'source' => 'first', 'on' => ['done', 'failed'],
+            'named' => [['name' => 'summary', 'type' => 'string', 'list' => false], ['name' => 'fixed', 'type' => 'boolean', 'list' => false], ['name' => 'gone', 'type' => 'any', 'list' => false]],
+            'fields' => null,
+        ];
+        $this->assertSame([$takes, $takes], [$read->json('run_now.takes'), $read->json('trigger.takes')]);
+        $this->assertSame(['nobody', [['name' => 'summary', 'type' => 'any', 'list' => false]]], [$orphan['source'], $orphan['named']]);
+    }
+
+    // Fails without: the named flow read once and never whole, and its version once, for the two that take them and the listener
+    public function test_the_page_of_a_flow_trigger_reads_what_its_flow_returns_in_one_statement_more(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $this->listeningToFlow('first', ['done'], []);
+        $this->listeningToFlow('first', ['done'], ['text', 'order.id'], slug: 'ticked');
+        // How many statements the read makes, and of each that names the other flow whether it reads the whole row.
+        $read = function (string $slug): array {
+            $this->app->forgetScopedInstances();
+            $made = 0;
+            $named = [];
+            DB::listen(function (QueryExecuted $query) use (&$made, &$named) {
+                $made++;
+                if (in_array('first', $query->bindings, true)) {
+                    $named[] = str_contains($query->sql, '*');
+                }
+            });
+            $this->getJson("/plexus/api/flows/{$slug}")->assertOk();
+
+            return [$made, $named];
+        };
+        $read('after');
+
+        $this->assertSame([$read('after')[0] + 1, [false]], $read('ticked'));
     }
 
     // Fails without: the null `takes` of a flow with no active version

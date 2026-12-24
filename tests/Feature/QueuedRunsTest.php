@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,6 +29,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
@@ -350,12 +352,44 @@ class QueuedRunsTest extends TestCase
                 $runs->ask($this->flow, ['text' => 'Hi'], $by);
                 $this->fail('Another kind of start was accepted.');
             } catch (\InvalidArgumentException $error) {
-                $this->assertSame('A queued run is manual, schedule, webhook, record or event.', $error->getMessage());
+                $this->assertSame('A queued run is manual, schedule, webhook, record, event or flow.', $error->getMessage());
             }
         }
 
         $this->assertSame(0, Run::count());
         Queue::assertNothingPushed();
+    }
+
+    // Fails without: StartedBy::FLOW in StartedBy::QUEUED
+    public function test_a_run_is_asked_by_a_flows_end()
+    {
+        Queue::fake();
+
+        $this->app->make(QueuedRuns::class)->ask($this->flow, ['text' => 'Hi'], StartedBy::FLOW);
+
+        $this->assertSame(['flow', 'queued'], [Run::sole()->triggered_by, Run::sole()->status]);
+    }
+
+    // Fails without: StartedBy::FLOW among the kinds whose reports QueuedRuns::reportable() strips of values
+    public function test_what_is_reported_of_a_run_a_flows_end_asked_for_holds_no_value()
+    {
+        Exceptions::fake();
+        // A connection that is not configured: the hand-over fails and the run is closed, which tells the listener.
+        config(['plexus.queue.connection' => 'missing']);
+        Event::listen(RunEnded::class, function (RunEnded $event) {
+            throw new QueryException('testing', 'insert into "seen" ("input") values (?)', [json_encode($event->run->input)], new \PDOException('No such table.'));
+        });
+
+        try {
+            $this->app->make(QueuedRuns::class)->ask($this->flow, ['fields' => ['note' => 'A secret.']], StartedBy::FLOW);
+            $this->fail('The hand-over did not fail.');
+        } catch (\InvalidArgumentException $error) {
+            $this->assertStringContainsString('missing', $error->getMessage());
+        }
+
+        [$reported] = Exceptions::reported();
+        $this->assertStringContainsString('insert into "seen" ("input") values (?)', $reported->getMessage());
+        $this->assertStringNotContainsString('A secret.', (string) $reported);
     }
 
     public function test_a_key_of_191_characters_is_stored_whole()

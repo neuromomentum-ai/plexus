@@ -130,6 +130,8 @@ const FIXTURE_FILES: [string, string][] = [
 const EXAMPLES = EXAMPLE_FILES.flatMap(([file, text]) => rowsOfFile(file, text))
 const FIXTURES = FIXTURE_FILES.flatMap(([file, text]) => rowsOfFile(file, text))
 
+const COMPARED: Trip = { label: 'Field', away: 'summary' }
+
 /** The shapes the demo's seeder stores (workbench/database/seeders/DemoSeeder.php), each distinct one once. */
 const SEEDED: Row[] = (
   [
@@ -145,6 +147,9 @@ const SEEDED: Row[] = (
     ['an event trigger of an event nobody registered', 'trigger.event', { event: 'order-paid' }],
     ['a record trigger of a record nobody registered', 'trigger.record', { record: 'orders', on: ['created', 'updated'] }],
     ['a record trigger with conditions and a gathering', 'trigger.record', { record: 'orders', on: ['created', 'updated'], when: [{ field: 'status', changed: true }, { field: 'status', equals: 'paid' }], coalesce_seconds: 30 }],
+    ['a flow trigger that ticks nothing', 'trigger.flow', { flow: 'supplier-mail', on: ['done'] }],
+    ['a flow trigger with ticks and a condition', 'trigger.flow', { flow: 'paid-order-thanks', on: ['done', 'failed'], fields: ['order_id', 'summary', 'category'], when: [{ field: 'category', equals: 'complaint' }] }, COMPARED],
+    ['a flow trigger of a flow that is not there', 'trigger.flow', { flow: 'refund-desk', on: ['done'], fields: ['order_id', 'reason'] }],
     ['an agent of steps and a skill', 'agent', { model: 'demo-model', instructions: 'Answer the reader in one short paragraph.', max_steps: 3, skills: ['price-list'] }],
     ['an agent of knowledge the version lacks', 'agent', { instructions: 'Answer in one short paragraph, from the documents.', knowledge: ['notes', 'prices', 'house-rules', 'closed-days'] }],
     ['an agent with a structured answer', 'agent', { model: 'demo-model', instructions: 'Read the review.', output: { type: 'object', properties: { kind: { type: 'string', enum: ['answer', 'decline'] }, text: { type: 'string' } }, required: ['kind', 'text'] } }],
@@ -167,8 +172,16 @@ const typedIn = (label: string): Trip => ({ label, away: 'x', editor: true })
 const TONE: Trip = { label: 'Value', away: 'plain' }
 const TOPIC = { refund: 'Asks for money back.', billing: 'Asks about a bill.' }
 
+const FLOW_ON = { flow: 'order-follow-up', on: ['done', 'failed'] }
+
 /** The shapes written for the table, each named by what it stores. */
 const WRITTEN: Row[] = [
+  // Fails without: the ticked paths left as they are stored by an edit of another setting, their order too.
+  { name: 'a flow trigger whose fields stand in another order, one of them no longer returned', type: 'trigger.flow', config: { ...FLOW_ON, fields: ['summary', 'gone', 'order_id'], when: [{ field: 'order_id', equals: '7' }] }, trip: COMPARED },
+  // Fails without: an empty list of ticked fields left as it is stored, with nothing sent as it is drawn.
+  { name: 'a flow trigger with an empty list of fields', type: 'trigger.flow', config: { ...FLOW_ON, fields: [] } },
+  // Fails without: drawsStored() refusing fields that are no list of texts, so they are shown as stored.
+  { name: 'a flow trigger whose fields are no list of texts', type: 'trigger.flow', config: { ...FLOW_ON, fields: { order_id: true } } },
   // Fails without: listed() refusing a class with a key beside its labels, so it is shown as stored.
   { name: 'a class with a key beside labels', type: 'classify', config: { instructions: 'Sort.', classes: { topic: { labels: TOPIC, note: 'Kept.' }, mood: { labels: { calm: 'Calm.', angry: 'Angry.' } } } }, trip: { label: 'It means', away: 'Very angry.', or: INSTRUCTIONS } },
   // Fails without: withSetting() keeping every other key of the config.

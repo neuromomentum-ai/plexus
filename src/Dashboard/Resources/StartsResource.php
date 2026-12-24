@@ -29,8 +29,8 @@ final class StartsResource
     public function __construct(private readonly Registry $registry) {}
 
     /**
-     * The newest starts of the flow by the trigger of its newest version: runs started at a record or an event and the
-     * firings a trial kept, or runs started by hand, at a time or by a webhook. None for a chat or no version.
+     * The newest starts of the flow by the trigger of its newest version: runs that one of Trigger::KINDS started and
+     * the firings a trial kept, or runs started by hand, at a time or by a webhook. None for a chat or no version.
      *
      * @return list<array<string, mixed>> each {at, by, version, source, event, subject, input}
      */
@@ -46,7 +46,7 @@ final class StartsResource
 
         $firings = Firing::query()->where('flow_id', $flow->getKey())->where('state', Firing::TRIAL)
             ->orderByDesc('id')->limit(self::NEWEST)->get()->map(self::fromFiring(...))->all();
-        $starts = [...$this->runs($flow, [StartedBy::RECORD, StartedBy::EVENT]), ...$firings];
+        $starts = [...$this->runs($flow, array_values(Trigger::KINDS)), ...$firings];
         // Stored dates hold whole seconds, and a tie keeps its order: a run goes before a firing of the same second.
         usort($starts, fn (array $one, array $other) => strcmp((string) $other['at'], (string) $one['at']));
 
@@ -100,12 +100,11 @@ final class StartsResource
     private static function fromRun(Run $run): array
     {
         $input = self::stored($run);
-        $record = $run->triggered_by === StartedBy::RECORD;
-        $event = $run->triggered_by === StartedBy::EVENT;
 
-        return self::start($run->started_at, $run->triggered_by, $run->version === null ? null : (int) $run->version->number, $input, match (true) {
-            $record => [self::text($input, 'record'), self::text($input, 'event'), self::text($input, 'key')],
-            $event => [self::text($input, 'event'), null, null],
+        return self::start($run->started_at, $run->triggered_by, $run->version === null ? null : (int) $run->version->number, $input, match ($run->triggered_by) {
+            StartedBy::RECORD => [self::text($input, 'record'), self::text($input, 'event'), self::text($input, 'key')],
+            StartedBy::EVENT => [self::text($input, 'event'), null, null],
+            StartedBy::FLOW => [self::text($input, 'flow'), self::text($input, 'status'), self::text($input, 'run')],
             default => [null, null, null],
         });
     }
@@ -116,12 +115,12 @@ final class StartsResource
         return self::start($firing->created_at, $firing->kind, null, self::stored($firing), [
             $firing->source,
             $firing->event,
-            $firing->kind === StartedBy::RECORD ? $firing->subject : null,
+            $firing->kind === StartedBy::EVENT ? null : $firing->subject,
         ]);
     }
 
     /**
-     * @param  array{?string, ?string, ?string}  $caught  the source, the record's event and the subject
+     * @param  array{?string, ?string, ?string}  $caught  the source, the record's event or the flow's ending, and the record's key or the ended run's id
      * @return array<string, mixed>
      */
     private static function start(?CarbonInterface $at, string $by, ?int $version, mixed $input, array $caught): array
@@ -145,11 +144,12 @@ final class StartsResource
         return is_string($text) ? json_decode($text) : null;
     }
 
+    /** A text the input holds, or a whole number as a text. */
     private static function text(mixed $input, string $key): ?string
     {
         $value = is_object($input) ? ($input->{$key} ?? null) : null;
 
-        return is_string($value) ? $value : null;
+        return is_string($value) || is_int($value) ? (string) $value : null;
     }
 
     /** @return array{type: string, list: bool} */

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { accentLinkClass, panelClass, wrapClass } from '../style'
+import { accentLinkClass, monoClass, panelClass, wrapClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
+import LineParts from '../components/LineParts.vue'
 import PageState from '../components/PageState.vue'
 import WarningNote from '../components/WarningNote.vue'
 import { focusHeading } from '../navigation'
@@ -142,11 +143,6 @@ async function deleted(name: string): Promise<void> {
       </li>
     </ul>
 
-    <p v-if="note" class="m-0 max-w-[80ch] text-muted">
-      <template v-for="(part, at) in note" :key="at">
-        <span v-if="part.code" class="font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{{ part.text }}</span>
-        <template v-else>{{ part.text }}</template>
-      </template>
-    </p>
+    <p v-if="note" class="m-0 max-w-[80ch] text-muted"><LineParts :parts="note" :code="`${monoClass} text-ink [overflow-wrap:anywhere]`" /></p>
   </PageState>
 </template>

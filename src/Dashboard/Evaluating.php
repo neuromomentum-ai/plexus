@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
@@ -498,7 +499,7 @@ final class Evaluating
     private static function micros(string $usd): int
     {
         if (preg_match('/^(\d+)(?:\.(\d{1,6})\d*)?$/D', $usd, $parts) !== 1) {
-            return (int) round((float) $usd * 1_000_000);
+            return (int) Chain::millionths((float) $usd);
         }
 
         return (int) $parts[1] * 1_000_000 + (int) str_pad($parts[2] ?? '', 6, '0');

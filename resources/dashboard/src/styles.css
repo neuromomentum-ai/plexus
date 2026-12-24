@@ -38,6 +38,11 @@
   --color-grid: #d4d4d8;
   /* What the reader chose in a list: neutral, since a failure's tint would say something went wrong. */
   --color-selected: #f4f4f5;
+  /* The page's own row in a list of others: its tint and edge, and the badge that names it. */
+  --color-own-tint: #fff7ed;
+  --color-own-line: #fed7aa;
+  --color-own-badge: #ffedd5;
+  --color-own-ink: #9a3412;
   --shadow-card: 0 1px 2px rgb(24 24 27 / 0.08);
 
   /* The frame: one side gutter for the header and the page (px-gutter), and the widest a page's frame grows (max-w-frame). */

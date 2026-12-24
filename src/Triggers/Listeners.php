@@ -10,7 +10,7 @@ use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
-/** The one row of each flow whose active version listens to a record or an event. */
+/** The one row of each flow whose active version listens to a record, an event or a flow's end. */
 final class Listeners
 {
     /**

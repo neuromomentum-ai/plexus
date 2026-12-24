@@ -318,6 +318,22 @@ class TriggerModeTest extends TestCase
         $this->assertSame(1, Run::count());
     }
 
+    // Fails without: plexus:activate handing the kind of the version's trigger to Mode::noRuns().
+    public function test_activating_a_flow_trigger_where_the_queue_starts_no_run_says_the_flows_sentence(): void
+    {
+        Flow::create(['slug' => 'first', 'name' => 'First']);
+        $flow = $this->listeningToFlow();
+        Version::draft($flow, Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'end', 'type' => 'output', 'config' => ['text' => 'By hand.']],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'end']]], $this->registry()))->activate();
+        config(['plexus.queue.connection' => 'sync']);
+
+        $this->artisan('plexus:activate', ['flow' => 'after', 'version' => 1])
+            ->expectsOutput('Its trigger is on. '.Mode::NO_RUNS_FLOW)
+            ->assertExitCode(0);
+    }
+
     // Fails without: the old line kept for a queue that works
     public function test_the_console_promises_runs_where_the_queue_starts_them(): void
     {
@@ -710,6 +726,67 @@ class TriggerModeTest extends TestCase
         $this->assertSame(0, Run::query()->count());
     }
 
+    // Fails without: of() answering trial for a flow trigger nobody set, and reading a mode given to it.
+    public function test_a_flow_triggers_mode_is_trial_until_one_is_given(): void
+    {
+        Flow::create(['slug' => 'first', 'name' => 'First']);
+        $flow = $this->listeningToFlow(mode: null);
+        $read = [$this->modes($flow)];
+
+        foreach (Mode::ALL as $mode) {
+            Mode::set($flow->fresh(), $this->trigger($flow), $mode);
+            $read[] = $this->modes($flow);
+        }
+
+        $this->assertSame([[null, 'trial'], ['on', 'on'], ['off', 'off'], ['trial', 'trial']], $read);
+    }
+
+    // Fails without: whyNot() answering GONE for `on`, and for `on` alone, while no flow has the slug.
+    public function test_on_cannot_be_set_while_the_flow_is_gone_and_off_and_trial_can(): void
+    {
+        $trigger = $this->trigger($this->listeningToFlow(mode: null));
+
+        $this->assertSame([Mode::GONE, null, null], array_map(fn (string $mode) => Mode::whyNot($trigger, $mode, $this->registry()), Mode::ALL));
+        $flow = Flow::query()->where('slug', 'after')->sole();
+        foreach (['on' => 'trial', 'off' => 'off'] as $given => $read) {
+            Mode::set($flow->fresh(), $trigger, $given);
+            $this->assertSame([$given, $read], $this->modes($flow));
+        }
+    }
+
+    // Fails without: a flow trigger's difference asked of the flows as they are now.
+    public function test_a_flow_made_again_under_the_slug_lets_it_be_turned_on(): void
+    {
+        $trigger = $this->trigger($this->listeningToFlow(mode: null));
+        $this->assertSame(Mode::GONE, Mode::whyNot($trigger, Mode::ON, $this->registry()));
+
+        Flow::create(['slug' => 'first', 'name' => 'First']);
+        $this->app->forgetScopedInstances();
+
+        $this->assertNull(Mode::whyNot($trigger, Mode::ON, $this->registry()));
+    }
+
+    // Fails without: the command taking a flow trigger as it takes a record's.
+    public function test_the_command_sets_and_says_the_mode_of_a_flow_trigger(): void
+    {
+        Flow::create(['slug' => 'first', 'name' => 'First']);
+        $flow = $this->listeningToFlow(mode: null);
+
+        $this->assertSame([0, 'The trigger of after is on.'], $this->command(['--trigger' => 'on'], 'after'));
+        $this->assertSame(['on', 'on'], $this->modes($flow));
+    }
+
+    // Fails without: the sentence of the flow's kind, which names the process that ended the run.
+    public function test_a_flow_trigger_on_a_queue_that_plays_at_once_says_its_own_sentence(): void
+    {
+        config(['plexus.queue.connection' => 'sync']);
+
+        $this->assertSame([
+            'The trigger cannot start a run on this host: its queue would play the run inside the process that ended the run it listens to.',
+            Mode::NO_RUNS,
+        ], [Mode::noRuns('flow'), Mode::noRuns('record')]);
+    }
+
     // Fails without: each refusal of --trigger ahead of the save.
     public function test_the_command_refuses_what_cannot_be_set_and_changes_nothing(): void
     {
@@ -717,7 +794,7 @@ class TriggerModeTest extends TestCase
         Flow::create(['slug' => 'empty', 'name' => 'Empty']);
         $this->flowAt(['type' => 'trigger.manual'], null, 'by-hand');
         $file = $this->tmp(['time_limit' => 60]);
-        $none = ' has no active version that starts at a record or an event.';
+        $none = " has no active version that starts at a record, an event or the end of a flow's run.";
 
         $this->assertSame([1, 'Give a file or --trigger, not both.'], $this->command(['file' => $file, '--trigger' => 'on']));
         $this->assertSame([1, '--trigger takes on, off or trial.'], $this->command(['--trigger' => 'ON']));
@@ -763,7 +840,7 @@ class TriggerModeTest extends TestCase
         $this->betweenTheReadAndTheSave(fn () => DB::table('plexus_flows')->where('id', $flow->getKey())->update(['active_version_id' => null]));
 
         $this->assertSame(
-            [1, 'follow-up has no active version that starts at a record or an event.'],
+            [1, "follow-up has no active version that starts at a record, an event or the end of a flow's run."],
             $this->command(['--trigger' => 'on']),
         );
 

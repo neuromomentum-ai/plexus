@@ -32,6 +32,9 @@ use NeuroMomentum\Plexus\Support\Reporting;
 
 class Interpreter
 {
+    /** The keys a run writes onto its output itself, over whatever the last node put there. */
+    public const RUNS_OWN = ['ended_at', 'route'];
+
     public function __construct(private readonly Registry $registry) {}
 
     /**
@@ -102,10 +105,11 @@ class Interpreter
     /**
      * The first play of run() and play(), through the loop walk() shares with resume(). $stored: the ending is written
      * only over a row still running, where run() ends its own row unconditionally. False for a run that waits.
+     * The run holds the answer, since run() and proceed() give back the run alone.
      */
     private function execute(Run $run, ?Version $version, array $input, ?Thread $thread, ?float $deadline, bool $budgeted, int $started, bool $stored, ?CaseAnswers $answers = null): bool
     {
-        return app(Playing::class)->during($run, function () use ($run, $version, $input, $thread, $deadline, $budgeted, $started, $stored, $answers): bool {
+        return $run->endedByItsPlay = app(Playing::class)->during($run, function () use ($run, $version, $input, $thread, $deadline, $budgeted, $started, $stored, $answers): bool {
             $costs = [];
 
             try {

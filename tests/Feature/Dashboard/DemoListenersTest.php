@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature\Dashboard;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use NeuroMomentum\Plexus\Models\Firing;
@@ -15,6 +16,7 @@ use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use Workbench\App\DemoOrder;
 use Workbench\App\DemoOrderPaid;
+use Workbench\App\DemoProduct;
 use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\Database\Seeders\DemoSeeder;
 
@@ -63,11 +65,17 @@ class DemoListenersTest extends TestCase
         );
     }
 
+    /** @return Collection<int, Firing> what `order-follow-up` has kept, the oldest first */
+    private function kept(): Collection
+    {
+        return Firing::query()->whereRelation('flow', 'slug', 'order-follow-up')->where('state', Firing::TRIAL)->orderBy('id')->get();
+    }
+
     // Fails without: the older firings kept in the order they happened, each field in `changed` one the order had another value of before.
     public function test_each_firing_kept_is_a_thing_that_could_have_happened_to_its_order(): void
     {
         $orders = $expected = $kept = [];
-        foreach (Firing::query()->where('state', Firing::TRIAL)->orderBy('id')->get() as $firing) {
+        foreach ($this->kept() as $firing) {
             $fields = $firing->input['fields'];
             $before = $orders[$firing->subject] ?? null;
             $expected[] = $before === null
@@ -88,7 +96,7 @@ class DemoListenersTest extends TestCase
         $since = Listener::where('flow_id', $flow->getKey())->sole()->watched_since;
         $dates = array_map(fn (mixed $date) => $date->toDateTimeString(), [
             $flow->created_at, $flow->activeVersion->created_at, $flow->updated_at, $flow->activeVersion->updated_at, $since,
-            ...Firing::query()->where('state', Firing::TRIAL)->orderBy('id')->get()->map(fn (Firing $firing) => $firing->created_at),
+            ...$this->kept()->map(fn (Firing $firing) => $firing->created_at),
         ]);
 
         $sorted = $dates;
@@ -129,13 +137,12 @@ class DemoListenersTest extends TestCase
     public function test_the_flow_with_conditions_and_a_window_has_four_done_runs_one_refused_and_two_firings_that_wait(): void
     {
         $listener = $this->getJson('/plexus/api/flows/paid-order-thanks')->assertOk()->json('trigger.listener');
-        $runs = $this->getJson('/plexus/api/runs?triggered_by=record')->assertOk()->json('runs');
+        $runs = $this->getJson('/plexus/api/runs?flow=paid-order-thanks&triggered_by=record')->assertOk()->json('runs');
 
         $this->assertSameStored(
             ['orders', ['created', 'updated'], 'on', [['field' => 'status', 'is' => 'changed', 'value' => null], ['field' => 'status', 'is' => 'equals', 'value' => 'paid']], ['seconds' => 30, 'subject' => true], 2],
             array_map(fn (string $key) => $listener[$key], ['source', 'events', 'mode', 'when', 'coalesce', 'pending']),
         );
-        $this->assertSame(['paid-order-thanks'], array_values(array_unique(array_column(array_column($runs, 'flow'), 'slug'))));
         $this->assertSame(
             [['done', null], ['refused', 'rate'], ['done', null], ['done', null], ['done', null]],
             array_map(fn (array $run) => [$run['status'], $run['failure']], $runs),
@@ -153,17 +160,22 @@ class DemoListenersTest extends TestCase
         }
     }
 
-    // Fails without: the five flows of the Triggers page: two off, and the runs of each within the day, the last of one with a cost.
-    public function test_the_triggers_page_lists_five_flows_with_their_last_runs_and_their_day(): void
+    // Fails without: the ten flows of the Triggers page: two off, and the runs of each within the day, the last of one with a cost.
+    public function test_the_triggers_page_lists_ten_flows_with_their_last_runs_and_their_day(): void
     {
         $read = $this->getJson('/plexus/api/triggers')->assertOk()->json();
 
         $this->assertNull($read['queue']);
         $this->assertSame([
             ['order-archive', ['deleted'], 'off', null, ['started' => 0, 'refused' => 0]],
-            ['order-follow-up', ['created', 'updated'], 'trial', null, ['started' => 0, 'refused' => 0]],
+            ['order-follow-up', ['created', 'updated'], 'trial', ['done', null, '0.214000'], ['started' => 0, 'refused' => 0]],
             ['paid-order-thanks', ['created', 'updated'], 'on', ['done', null, '0.003000'], ['started' => 4, 'refused' => 1]],
+            ['paid-thanks-digest', ['done', 'failed'], 'trial', null, ['started' => 0, 'refused' => 0]],
             ['paid-thanks', [], 'on', ['refused', 'chain', null], ['started' => 2, 'refused' => 1]],
+            ['product-sync', ['created'], 'on', ['done', null, '0.001100'], ['started' => 0, 'refused' => 0]],
+            ['refund-note', ['done'], 'trial', null, ['started' => 0, 'refused' => 0]],
+            ['restock', ['updated'], 'on', ['done', null, '0.002200'], ['started' => 0, 'refused' => 0]],
+            ['supplier-follow-up', ['done'], 'on', ['refused', 'chain_budget', null], ['started' => 0, 'refused' => 0]],
             ['thanks-note', [], 'off', null, ['started' => 0, 'refused' => 0]],
         ], array_map(fn (array $flow) => [
             $flow['slug'], $flow['listener']['events'], $flow['listener']['mode'],
@@ -187,12 +199,12 @@ class DemoListenersTest extends TestCase
         $this->assertSame(['fenced', 'assistant', 'assistant', 'assistant', 'assistant', 'assistant'], $first);
     }
 
-    // Fails without: the demo's record and event registered by its provider under the names its flows listen to.
+    // Fails without: the demo's records and event registered by its provider under the names its flows listen to.
     public function test_the_sources_are_the_demos_own_classes(): void
     {
         $registry = $this->app->make(Registry::class);
 
-        $this->assertSame(DemoOrder::class, $registry->recordSource('orders')->class);
+        $this->assertSame([DemoOrder::class, DemoProduct::class], [$registry->recordSource('orders')->class, $registry->recordSource('products')?->class]);
         $this->assertSame(['order' => 4711, 'total' => 129.5], ($registry->eventsOf(DemoOrderPaid::class)[0]->fields)(new DemoOrderPaid(4711, 129.5)));
     }
 }

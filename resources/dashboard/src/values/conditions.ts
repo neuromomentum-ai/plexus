@@ -1,4 +1,4 @@
-/** A record's or an event's trigger's conditions as rows, read from and written to the `when` the trigger stores. */
+/** The conditions of a record's, an event's or a flow's trigger as rows, read from and written to the `when` the trigger stores. */
 import type { Compared, Kind } from './cases'
 import { isObject } from '../plain'
 
@@ -78,6 +78,6 @@ export function conditionsToStore(rows: readonly ConditionRow[]): Record<string,
 }
 
 /** The ways a condition may compare: "changed" only for a record trigger whose events list updated. */
-export function compares(trigger: 'trigger.record' | 'trigger.event', on: readonly string[]): Is[] {
+export function compares(trigger: string, on: readonly string[]): Is[] {
   return IS.filter((is) => is !== 'changed' || (trigger === 'trigger.record' && on.includes('updated')))
 }

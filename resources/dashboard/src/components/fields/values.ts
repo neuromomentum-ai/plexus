@@ -7,7 +7,7 @@ import { fieldsOf, type Option } from '../../registry'
 import { isBuiltInType } from '../../graph/builtIn'
 import type { Field, GraphNode, GuardDetail, ModelEffort, ModelSetting, Registry } from '../../types'
 import { MODEL_WORDS, notSentWords, settingsOf, TEMPERATURE, temperatureBox, unnamed } from './model'
-import { has, isObject, isStrings, replacedAt, sentence } from '../../plain'
+import { has, isObject, isStrings, replacedAt, sentence, strings } from '../../plain'
 import { pathWords } from '../../format'
 
 type Config = Record<string, unknown>
@@ -140,6 +140,7 @@ export function itemsFrom(value: unknown): unknown[] | null {
 export function drawsStored(kind: Field['kind'], value: unknown): boolean {
   switch (kind) {
     case 'list':
+    case 'returns':
       return textsFrom(value) !== null
     case 'group':
       return groupFrom(value) !== null
@@ -232,12 +233,12 @@ export function nextNames(current: unknown, name: string, ticked: boolean): unkn
 
 /** The skills a node's `skills` ticks, in its order and once; nothing of what is no name or no list. */
 export function skillsTicked(config: Config): string[] {
-  return Array.isArray(config.skills) ? [...new Set(config.skills.filter((name): name is string => typeof name === 'string'))] : []
+  return [...new Set(strings(config.skills))]
 }
 
 /** The names a node's `preload` holds, as a list of names; nothing when it holds something that is no list. */
 export function givenAtOnce(config: Config): string[] {
-  return Array.isArray(config.preload) ? config.preload.filter((name): name is string => typeof name === 'string') : []
+  return strings(config.preload)
 }
 
 /**
@@ -250,7 +251,7 @@ export function withGivenKept(config: Config): Config {
   }
 
   const ticked = skillsTicked(config)
-  const kept = config.preload.filter((name): name is string => typeof name === 'string' && ticked.includes(name))
+  const kept = strings(config.preload).filter((name) => ticked.includes(name))
 
   if (kept.length === config.preload.length) {
     return config
@@ -295,7 +296,8 @@ export interface NameRow extends Option {
 /**
  * What a value that is not on offer is said to be, by where the options come from: a registered name the registry does
  * not hold, a knowledge name the version does not hold, a skill the library does not have (a version that holds its copy
- * still runs it, and a save keeps it), a value outside a fixed list. A model's choice says it apart, so it has none.
+ * still runs it, and a save keeps it), a flow that is not here, a value outside a fixed list. A model's choice says it
+ * apart, so it has none.
  */
 function notOnOffer(source: Field['options']): string | null {
   switch (source) {
@@ -311,6 +313,8 @@ function notOnOffer(source: Field['options']): string | null {
       return 'not in this version'
     case 'skills':
       return 'not in the library'
+    case 'flows':
+      return 'no flow is named so here'
     default:
       return 'not one of the choices'
   }
@@ -321,7 +325,7 @@ function notOnOffer(source: Field['options']): string | null {
  * said to be what `said` says, or what the source of the options says when `said` is left out.
  */
 export function namesRows(current: unknown, options: Option[], source: Field['options'], said?: string): NameRow[] {
-  const names = Array.isArray(current) ? current.filter((item): item is string => typeof item === 'string') : []
+  const names = strings(current)
   const offered = new Set(options.map((option) => option.value))
   const extra = [...new Set(names)].filter((name) => !offered.has(name))
 

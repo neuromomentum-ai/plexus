@@ -15,7 +15,9 @@ use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
@@ -28,8 +30,8 @@ use Throwable;
 use UnexpectedValueException;
 
 /**
- * From an event of a registered source to its handling after the commit. What is thrown on the way is reported.
- * Its constructor takes nothing: it is made inside the host's save, where no catch would hold what that throws.
+ * From an event of a registered source, or the end of a run, to its handling after the commit. What is thrown on the
+ * way is reported. Its constructor takes nothing: made inside the host's save, no catch would hold what that throws.
  */
 class Firings
 {
@@ -85,6 +87,47 @@ class Firings
         );
     }
 
+    /** A stored run that has ended done, failed or refused. $flow is the run's flow where the caller holds it. Never throws. */
+    public function ofRun(Run $run, ?Flow $flow = null): void
+    {
+        try {
+            // Heard while a firing is handled too: a refusal which that stores is an ending as any.
+            if ($this->silent > 0 || ! $run->exists || $run->triggered_by === StartedBy::EVALUATION
+                || ! in_array($run->status, FlowTrigger::ENDINGS, true) || app(Playing::class)->evaluating()) {
+                return;
+            }
+
+            // The cache and the database it asks may raise events that are registered sources.
+            $fired = $this->whileHandling(fn () => Listener::migrated() ? self::capturedRun($run, $flow) : null);
+            if ($fired !== null) {
+                $this->settle($fired, $run->getConnection()->getName());
+            }
+        } catch (Throwable $failure) {
+            $this->report($failure);
+        }
+    }
+
+    /** What this trigger's run is given for the firing: a flow trigger's named fields are added to what was captured. */
+    public function inputOf(#[\SensitiveParameter] Fired $fired, Trigger $trigger): array
+    {
+        if ($trigger->kind !== StartedBy::FLOW) {
+            return $fired->input;
+        }
+
+        // A path before those under it. An output may hold a text `order` beside a key `order.id`: the text gives way
+        // to the group of what is under it, where the other order would lose each of those.
+        $paths = $trigger->paths;
+        usort($paths, fn (string $one, string $other) => substr_count($one, '.') <=> substr_count($other, '.'));
+        $fields = [];
+        foreach ($paths as $path) {
+            if (Arr::has($fired->output ?? [], $path)) {
+                Arr::set($fields, $path, Arr::get($fired->output, $path));
+            }
+        }
+
+        return $fired->input + ['fields' => $fields];
+    }
+
     /** What becomes of one firing once its event's change is committed: the mode of each listening trigger says. */
     public function handle(#[\SensitiveParameter] Fired $fired): void
     {
@@ -106,9 +149,11 @@ class Firings
         if ($trigger === null || [$trigger->kind, $trigger->source] !== [$fired->kind, $fired->source]) {
             return;
         }
-        if ($fired->kind === StartedBy::RECORD && ! in_array($fired->event, $trigger->on, true)) {
+        // A trigger at a Laravel event lists none.
+        if ($fired->kind !== StartedBy::EVENT && ! in_array($fired->event, $trigger->on, true)) {
             return;
         }
+        $fired = $fired->withInput($this->inputOf($fired, $trigger));
         if (! $trigger->holds($fired->input)) {
             return;
         }
@@ -135,8 +180,9 @@ class Firings
         if (! Worker::works(RunQueued::class)) {
             return;
         }
-        // One whose run would be too deep is refused now, under the minute's key. Kept, it would take the place of one
-        // that waits, and what a listener saves at its refusal's ending would wait and be refused in turn, without end.
+        // A run too deep, or of a chain that spent its budget, is refused now, under the minute's key. Kept, it would
+        // take the place of one that waits, and what a listener saves at its refusal's ending would wait and be refused
+        // in turn, without end.
         if (self::gathers($trigger, $fired) && Chain::refusal($fired->origin) === null) {
             app(Pending::class)->keep($flow, $version, $trigger, $fired);
 
@@ -264,6 +310,28 @@ class Firings
         }
 
         return new Fired(StartedBy::EVENT, $source->name, null, self::subjectOf($source, $event), ['event' => $source->name, 'fields' => $fields], $origin);
+    }
+
+    /**
+     * Null where the run's flow is gone. The run stays as the caller holds it: its relation is read where it was loaded
+     * with the slug, and never loaded.
+     */
+    private static function capturedRun(Run $run, ?Flow $flow): ?Fired
+    {
+        $held = $run->relationLoaded('flow') ? $run->flow : null;
+        $flow ??= $held?->hasAttribute('slug') ? $held : Flow::query()->find($run->flow_id);
+        if ($flow === null) {
+            return null;
+        }
+        app(NamedFlows::class)->seen($flow);
+        $output = $run->output;
+
+        return new Fired(StartedBy::FLOW, $flow->slug, $run->status, (string) $run->getKey(), [
+            'flow' => $flow->slug,
+            'run' => $run->getKey(),
+            'status' => $run->status,
+            'failure' => $run->failure,
+        ], Origin::of($run), is_array($output) ? $output : null);
     }
 
     /** @throws UnexpectedValueException when the subject the application answers is none an event can be gathered by */

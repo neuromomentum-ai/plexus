@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Evaluation;
 
 use NeuroMomentum\Plexus\Agents\AgentSpec;
 use NeuroMomentum\Plexus\Agents\Caller;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
@@ -64,7 +65,7 @@ final class EvaluationJudge
         }
         $text = is_scalar($output['text'] ?? null) ? (string) $output['text'] : '';
         // Whatever else the output carries is part of the reply (the route is the engine's record, not the reply): a draft's subject may say what its text does not.
-        $data = array_diff_key($output, array_flip(['text', 'fixed', 'ended_at', 'route']));
+        $data = array_diff_key($output, array_flip(['text', 'fixed', ...Interpreter::RUNS_OWN]));
         $shown = $data === [] ? '' : "\n\nThe reply's data:\n".json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
         $origin = ($output['fixed'] ?? false) === true
             ? "The reply is the flow's own fixed text, not the model's words."

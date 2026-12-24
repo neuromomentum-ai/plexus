@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Queued\Config as QueuedConfig;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
 
 class SettingsReadersTest extends TestCase
 {
@@ -113,5 +114,22 @@ class SettingsReadersTest extends TestCase
         $this->assertSame(7, PlexusConfig::digestPerMail());
         config(['plexus.retention_days' => 9]);
         $this->assertSame(9, PlexusConfig::configured('retention_days'));
+    }
+
+    // Fails without: PlexusConfig::chainBudget() reading a number above 0, also a string of one, and nothing else
+    #[TestWith([null, null])]
+    #[TestWith([0, null])]
+    #[TestWith([-1, null])]
+    #[TestWith(['abc', null])]
+    #[TestWith([[], null])]
+    #[TestWith([true, null])]
+    #[TestWith([0.5, 0.5])]
+    #[TestWith([2, 2.0])]
+    #[TestWith(['2.50', 2.5])]
+    public function test_the_chain_budget_is_read_from_the_configuration(mixed $written, ?float $read): void
+    {
+        config(['plexus.chain.budget' => $written]);
+
+        $this->assertSame($read, PlexusConfig::chainBudget());
     }
 }

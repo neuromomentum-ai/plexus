@@ -6,6 +6,8 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-24
+
 On the canvas a node of the package's own types has no "Other settings" box, and its settings are fields, rows and choices. A classify node's classes are rows, a model and its provider are chosen from lists, a guard's options are fields or rows, a wait is a number and a unit, and feedback goes to an agent chosen from the graph. A temperature stored on a node is sent where the model takes one, and the Settings page sets the highest temperature each model takes.
 
 The dashboard keeps a person's unsaved edits in their browser and offers them when the page is opened again.
@@ -17,7 +19,7 @@ The migration adds one nullable column, `temperature`, to `plexus_catalog_models
 Some of this changes what an application sees with nothing changed on its side:
 
 - From this release the text a person types on the canvas and the forms and does not save is written to their browser's storage, in clear, and kept 30 days from its last write, where whoever uses that browser profile can read it. One change stores the whole form or graph, what was not typed among it; the Settings page stores only the values changed or set back. The dashboard removes older drafts when it is next opened. Set `config('plexus.unsaved_edits')` to false to keep nothing: only the boolean `false` does, and a published config without the key keeps edits.
-- A `temperature` stored on a node or on a case set's judge was never read. From this release it is sent where the model is said to take one, and not beside a thinking that is on. Look for one in your versions and case sets before you update.
+- A `temperature` stored on a node or on a case set's judge was never read. From this release it is sent where the model is said to take one. For a model of Anthropic it is not sent beside a thinking that is on. Look for one in your versions and case sets before you update.
 - An application that sets Anthropic's API version to `2026-10-21` or later in `config/ai.php` (the provider's `version`) must hold no `temperature`, since every model refuses one from that version, as Anthropic's model deprecations page says.
 - A model's id is no longer typed on a node, also on a node type of your own whose field takes its list from `models`. A model that Settings does not list is added there first, by one whom `configurePlexus` allows.
 - A key that no field describes can no longer be added to a node of the package's types in the dashboard. It is written in code or in a flow file, and the dashboard lists it under "Also stored in this node", where it can be removed.
@@ -28,7 +30,7 @@ Some of this changes what an application sees with nothing changed on its side:
 - Classes, or a `route`, that the rows cannot draw can no longer be edited as JSON. They are shown as they are stored, and are replaced in the form or changed in code.
 - On a node type of your own, a `feedback_for` follows a node given a new id only where `form()` makes it a field of the kind `node`. Held as a text, it keeps the old id.
 - An agent's structured answer can no longer be edited as JSON in the dashboard. A schema the rows cannot draw is shown as it is stored, and is replaced in the rows or changed in code or in a flow file.
-- A draft that reads a name a group of an agent's answer does not hold, as `nodes.pick.structured.en.subtitle`, is refused at its save and named by its live check, and an import notes it. Before, it was saved and read nothing. A stored version runs as it ran.
+- A draft that reads a name a group of an agent's answer does not hold, as `nodes.pick.structured.en.subtitle`, is refused at its save in the dashboard and named by its live check, and an import notes it. Before, it was saved and read nothing. A stored version runs as it ran.
 
 ### Added
 
@@ -41,7 +43,7 @@ Some of this changes what an application sees with nothing changed on its side:
 - `config('plexus.temperatures')`, the highest temperature each model takes, and `config('plexus.model_settings')`, the settings of a model beyond its effort and its temperature, which a node's form draws under "Settings of {model}". Both are empty by default. See [Configuration](docs/reference/configuration.md).
 - A model node's `temperature` is sent from 0 to the highest temperature its model takes: the one set on the Settings page, else the one `plexus.temperatures` names. For a model of Anthropic the SDK's own rule decides, and sends some of them a temperature up to 1 and the others none. A value out of that range or no number is not sent, nor is one beside a thinking that is on for a model the SDK decides for, and the run goes on. A node with no `model` sends none. `AgentSpec` takes `temperature` as a last, optional argument. See [`agent`](docs/reference/node-types.md#agent).
 - The Settings page sets a model's highest temperature, from 0 to 2, in the dialog of a model, and its table of models has a column of it after the prices. For a model the SDK decides for, the dialog says what the SDK sends in the field's place. See [Settings](docs/guides/settings.md).
-- `GET api/settings` gives each model's row `temperature`, `temperature_by_sdk` and `temperature_here`, and a write of a model takes `temperature`, a number from 0 to 2 or null. `GET api/registry` gives `guard_details`, `providers`, `model_details`, `model_settings` and `can` beside the keys it gave.
+- `GET api/settings` gives each model's row `temperature`, `temperature_by_sdk` and `temperature_here`, and a write of a model takes `temperature`, a number from 0 to 2 or null. `GET api/registry` gives `guard_details`, `providers`, `model_details`, `model_settings` and `can` beside the keys it gave. `GET api/flows/{slug}/cases` gives each check's `fields` and `validates`, and `judge_fields`.
 
 ### Changed
 
@@ -402,7 +404,8 @@ After updating, run `php artisan plexus:install` and `php artisan migrate`. The 
 - The library's pages read which versions hold a skill or a knowledge base from a new table, `plexus_version_copies`, which its migration fills from the versions there and `php artisan plexus:copies` writes again; what a source gives is kept for `source_cache_seconds` (60), and the versions list costs the same number of queries whatever its length, and one more only for a version whose pass stands on overrules.
 - A check that throws while a write reads the stored cases of a flow, or while an imported file's own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console's overrule and import and the evaluate dialog say the check's sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation's start, an evaluation's play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.
 
-[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.4
 [0.5.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.3
 [0.5.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.2
 [0.5.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.1

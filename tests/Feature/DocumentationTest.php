@@ -5612,7 +5612,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.3...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.4...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.5.4]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.4\n", $text);
         $this->assertStringContainsString("\n[0.5.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.3\n", $text);
         $this->assertStringContainsString("\n[0.5.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.2\n", $text);
         $this->assertStringContainsString("\n[0.5.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.1\n", $text);
@@ -5656,33 +5657,40 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.5.3's own heading and its first sentence under it, and v0.5.4 alone under the roadmap's Now with v0.5.5 first under Next.
-    public function test_the_changelog_dates_0_5_3_and_the_roadmap_goes_on_from_v0_5_4(): void
+    // Fails without: 0.5.4's own heading and its first sentence under it, and v0.5.5 alone under the roadmap's Now with v0.5.6 first under Next.
+    public function test_the_changelog_dates_0_5_4_and_the_roadmap_goes_on_from_v0_5_5(): void
+    {
+        $this->assertStringContainsString("\n\n## [0.5.4] - 2026-12-24\n\nOn the canvas a node of the package's own types has no \"Other settings\" box, ", $this->page('CHANGELOG.md'));
+        $this->assertStringNotContainsString('### v0.5.4: ', $this->page('ROADMAP.md'));
+        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
+        $this->assertStringStartsWith("## Now\n\n### v0.5.5: Chains\n", $now);
+        $this->assertSame(1, substr_count($now, "\n### "));
+        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.6: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
+    }
+
+    // Fails without: 0.5.3's own heading and its first sentence under it, and the roadmap's part of v0.5.3 taken away.
+    public function test_the_changelog_dates_0_5_3_and_the_roadmap_names_it_no_more(): void
     {
         $this->assertStringContainsString("\n\n## [0.5.3] - 2026-12-20\n\nA flow can say what a run of it is given. ", $this->page('CHANGELOG.md'));
         $this->assertStringNotContainsString('### v0.5.3: ', $this->page('ROADMAP.md'));
-        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
-        $this->assertStringStartsWith("## Now\n\n### v0.5.4: Every setting is a form\n", $now);
-        $this->assertSame(1, substr_count($now, "\n### "));
-        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.5: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
     }
 
-    // Fails without: the unreleased entry's purely additive migration, its upgrade notes, its surface, the line of a temperature that was never read and the line of a text that wrote its default
+    // Fails without: 0.5.4's purely additive migration, its upgrade notes, its surface, the line of a temperature that was never read and the line of a text that wrote its default
     public function test_the_changelog_says_the_migration_and_the_upgrade_notes_of_the_forms(): void
     {
-        $unreleased = $this->between('## [Unreleased]', "\n## [0.5.3]", 'CHANGELOG.md');
+        $part = $this->between('## [0.5.4]', "\n## [0.5.3]", 'CHANGELOG.md');
         foreach ([
             '`php artisan migrate`', '`temperature`, to `plexus_catalog_models`', 'It is purely additive',
-            'is sent where the model is said to take one, and not beside a thinking that is on', '`2026-10-21`',
+            'is sent where the model is said to take one. For a model of Anthropic it is not sent beside a thinking that is on.', '`2026-10-21`',
             'A model\'s id is no longer typed on a node', 'can no longer be added to a node of the package\'s types',
             'can no longer be added to a guard or a check that has no validator', 'An empty fallback can no longer be made',
             'can no longer be edited as JSON', '`temperature_here`', '`Fields::problems($fields, $whose, $taken)`',
             '`config(\'plexus.temperatures\')`', '`config(\'plexus.model_settings\')`', '`AgentSpec`',
             'follows a node given a new id only where', 'as Anthropic\'s model deprecations page says',
         ] as $said) {
-            $this->assertStringContainsString($said, $unreleased, $said);
+            $this->assertStringContainsString($said, $part, $said);
         }
-        $fixed = strstr($unreleased, "\n### Fixed\n") ?: '';
+        $fixed = strstr($part, "\n### Fixed\n") ?: '';
         $this->assertStringContainsString('was never read', $fixed);
         $this->assertStringContainsString('no longer writes its default into the node', $fixed);
         $this->assertSame(['fields', 'whose', 'taken'], array_map(fn (\ReflectionParameter $argument) => $argument->getName(), (new \ReflectionMethod(Fields::class, 'problems'))->getParameters()));
@@ -6855,22 +6863,18 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the roadmap's releases left of the stage, in order, with what was decided of each.
-    public function test_the_roadmap_plans_the_releases_after_values_are_chosen(): void
+    public function test_the_roadmap_plans_the_releases_after_every_setting_is_a_form(): void
     {
-        $stage = $this->between('### v0.5.4: ', '### v0.6.0: ', 'ROADMAP.md');
+        $stage = $this->between('### v0.5.5: ', '### v0.6.0: ', 'ROADMAP.md');
 
-        // Fails without: the four headings, in this order, and none between them.
+        // Fails without: the three headings, in this order, and none between them.
         preg_match_all('/^### (v\d+\.\d+\.\d+): (.+)$/m', $stage, $found);
-        $this->assertSame(['v0.5.4', 'v0.5.5', 'v0.5.6', 'v0.5.7'], $found[1]);
-        $this->assertSame(['Every setting is a form', 'Chains', 'Flows call flows', 'A mail starts a flow'], $found[2]);
+        $this->assertSame(['v0.5.5', 'v0.5.6', 'v0.5.7'], $found[1]);
+        $this->assertSame(['Chains', 'Flows call flows', 'A mail starts a flow'], $found[2]);
 
-        // Fails without: the forms that are left, with nothing typed where rows cannot draw, and the draft of unsaved edits.
-        $forms = $this->between('### v0.5.4: ', '## Next', 'ROADMAP.md');
-        $this->assertStringContainsString('What rows cannot draw is shown as it is stored and is not typed.', $forms);
-        $this->assertStringContainsString('- **Unsaved edits are kept.**', $forms);
         // Fails without: the rules that the triggers still to come keep, as those of 0.5.0 keep them.
-        $rules = $this->between('## Next', '### v0.5.5: ', 'ROADMAP.md');
-        $this->assertStringContainsString('in v0.5.5 below, and an incoming mail, in v0.5.7 below', $rules);
+        $rules = $this->between('## Next', '### v0.5.6: ', 'ROADMAP.md');
+        $this->assertStringContainsString('in v0.5.5 above, and an incoming mail, in v0.5.7 below', $rules);
         $this->assertStringContainsString('- one event makes at most one run of a flow;', $rules);
         $this->assertStringContainsString('- a new trigger only watches until a person turns it on;', $rules);
         // Fails without: the pin, which the earlier text left open, and the called flow's fields drawn as a form.
@@ -8161,10 +8165,10 @@ class DocumentationTest extends TestCase
     // Fails without: the changelog's upgrade note on the browser's storage and the key that turns it off.
     public function test_the_changelog_says_unsaved_text_is_written_to_the_browsers_storage(): void
     {
-        $unreleased = $this->between('## [Unreleased]', '## [0.5.3]', 'CHANGELOG.md');
+        $part = $this->between('## [0.5.4]', '## [0.5.3]', 'CHANGELOG.md');
 
         foreach (["browser's storage, in clear", '30 days from its last write', "`config('plexus.unsaved_edits')` to false"] as $said) {
-            $this->assertStringContainsString($said, $unreleased);
+            $this->assertStringContainsString($said, $part);
         }
     }
 

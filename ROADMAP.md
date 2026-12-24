@@ -8,18 +8,15 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.5.4: Every setting is a form
+### v0.5.5: Chains
 
-- **Forms for the other structured settings.** A classify node's classes, an agent's structured answer, the options of a guard and of a case's checks, a case's examples and the judge's settings are planned to be rows with choices in place of JSON. What rows cannot draw is shown as it is stored and is not typed. A JSON box stays only on a field that your application's own node type declares as JSON.
-- **Choices in place of typed names.** The node that feedback goes to, a classify node's route, a provider, and a check's node and port are planned to be chosen from those there are. A model is chosen from those of Settings, and a new one is added there.
-- **No key kept unread.** The boxes that took any key are planned to go from the package's own nodes, a case's checks and examples and the judge. A stored key that no field describes is shown and can be removed.
-- **A model's temperature.** A temperature is planned as a field of a node that calls a model and of the judge, for the models that take one.
-- **Fields for your own guards and checks.** Your application is planned to say the fields of its own guards and checks, so that the dashboard asks for each by its kind.
-- **Unsaved edits are kept.** Unsaved edits are planned to be kept as a draft in the browser for 30 days, on the canvas and on every form that asks before you leave it. Reopening the page offers to continue them or discard them, and a list in the head shows what is kept.
+- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
+- **A chain on one page.** A run's page shows what started it and what it started.
+- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
 
 ## Next
 
-Two versions add a trigger: the end of another flow's run, in v0.5.5 below, and an incoming mail, in v0.5.7 below. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
+Two versions add a trigger: the end of another flow's run, in v0.5.5 above, and an incoming mail, in v0.5.7 below. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
 
 - one event makes at most one run of a flow;
 - a run starts only after the database transaction that raised the event has committed;
@@ -28,12 +25,6 @@ Two versions add a trigger: the end of another flow's run, in v0.5.5 below, and 
 - a new trigger only watches until a person turns it on;
 - a flow cannot set itself off without end;
 - an evaluation starts no run of another flow.
-
-### v0.5.5: Chains
-
-- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
-- **A chain on one page.** A run's page shows what started it and what it started.
-- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
 
 ### v0.5.6: Flows call flows
 

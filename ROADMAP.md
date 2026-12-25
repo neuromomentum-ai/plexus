@@ -8,15 +8,15 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.5.5: Chains
+### v0.5.6: Flows call flows
 
-- **A flow starts when another flow's run ends,** with the fields of that run's output that you name.
-- **A chain on one page.** A run's page shows what started it and what it started.
-- **A chain budget.** A bound on what a whole chain may spend, beside the bound on its depth.
+- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences apply, and the called run is a run of its own. The node is planned to draw the fields the called flow's trigger names as a form, with no JSON to type.
+- **The called version is pinned.** The caller's version holds the exact version of the called flow and runs only that one. An evaluation of the caller plays the called version too, so the gate proves what runs. A new version of the called flow reaches a caller through a new version of the caller and its evaluation.
+- **Who is affected.** Before a new version of a called flow is activated, the dashboard lists the flows that call it and the version each of them runs.
 
 ## Next
 
-Two versions add a trigger: the end of another flow's run, in v0.5.5 above, and an incoming mail, in v0.5.7 below. Each is planned to keep the rules that the triggers at a record and at a Laravel event keep today:
+v0.5.7 below adds a trigger, an incoming mail. It is planned to keep the rules that the triggers at a record, at a Laravel event and at the end of a flow's run keep today:
 
 - one event makes at most one run of a flow;
 - a run starts only after the database transaction that raised the event has committed;
@@ -25,12 +25,6 @@ Two versions add a trigger: the end of another flow's run, in v0.5.5 above, and 
 - a new trigger only watches until a person turns it on;
 - a flow cannot set itself off without end;
 - an evaluation starts no run of another flow.
-
-### v0.5.6: Flows call flows
-
-- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences apply, and the called run is a run of its own. The node is planned to draw the fields the called flow's trigger names as a form, with no JSON to type.
-- **The called version is pinned.** The caller's version holds the exact version of the called flow and runs only that one. An evaluation of the caller plays the called version too, so the gate proves what runs. A new version of the called flow reaches a caller through a new version of the caller and its evaluation.
-- **Who is affected.** Before a new version of a called flow is activated, the dashboard lists the flows that call it and the version each of them runs.
 
 ### v0.5.7: A mail starts a flow
 

@@ -5787,7 +5787,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.4...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.5...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.5.5]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.5\n", $text);
         $this->assertStringContainsString("\n[0.5.4]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.4\n", $text);
         $this->assertStringContainsString("\n[0.5.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.3\n", $text);
         $this->assertStringContainsString("\n[0.5.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.2\n", $text);
@@ -5832,15 +5833,22 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.5.4's own heading and its first sentence under it, and v0.5.5 alone under the roadmap's Now with v0.5.6 first under Next.
-    public function test_the_changelog_dates_0_5_4_and_the_roadmap_goes_on_from_v0_5_5(): void
+    // Fails without: 0.5.5's own heading and its first sentence under it, and v0.5.6 alone under the roadmap's Now with v0.5.7 first under Next.
+    public function test_the_changelog_dates_0_5_5_and_the_roadmap_goes_on_from_v0_5_6(): void
+    {
+        $this->assertStringContainsString("\n\n## [0.5.5] - 2026-12-25\n\nThe end of one flow's run can start another flow. ", $this->page('CHANGELOG.md'));
+        $this->assertStringNotContainsString('### v0.5.5: ', $this->page('ROADMAP.md'));
+        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
+        $this->assertStringStartsWith("## Now\n\n### v0.5.6: Flows call flows\n", $now);
+        $this->assertSame(1, substr_count($now, "\n### "));
+        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.7: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
+    }
+
+    // Fails without: 0.5.4's own heading and its first sentence under it, and the roadmap's part of v0.5.4 taken away.
+    public function test_the_changelog_dates_0_5_4_and_the_roadmap_names_it_no_more(): void
     {
         $this->assertStringContainsString("\n\n## [0.5.4] - 2026-12-24\n\nOn the canvas a node of the package's own types has no \"Other settings\" box, ", $this->page('CHANGELOG.md'));
         $this->assertStringNotContainsString('### v0.5.4: ', $this->page('ROADMAP.md'));
-        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
-        $this->assertStringStartsWith("## Now\n\n### v0.5.5: Chains\n", $now);
-        $this->assertSame(1, substr_count($now, "\n### "));
-        $this->assertMatchesRegularExpression('/\A## Next\n\n[^#]+\n### v0\.5\.6: /', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
     }
 
     // Fails without: 0.5.3's own heading and its first sentence under it, and the roadmap's part of v0.5.3 taken away.
@@ -7038,22 +7046,22 @@ class DocumentationTest extends TestCase
     }
 
     // Fails without: the roadmap's releases left of the stage, in order, with what was decided of each.
-    public function test_the_roadmap_plans_the_releases_after_every_setting_is_a_form(): void
+    public function test_the_roadmap_plans_the_releases_after_chains(): void
     {
-        $stage = $this->between('### v0.5.5: ', '### v0.6.0: ', 'ROADMAP.md');
+        $stage = $this->between('### v0.5.6: ', '### v0.6.0: ', 'ROADMAP.md');
 
-        // Fails without: the three headings, in this order, and none between them.
+        // Fails without: the two headings, in this order, and none between them.
         preg_match_all('/^### (v\d+\.\d+\.\d+): (.+)$/m', $stage, $found);
-        $this->assertSame(['v0.5.5', 'v0.5.6', 'v0.5.7'], $found[1]);
-        $this->assertSame(['Chains', 'Flows call flows', 'A mail starts a flow'], $found[2]);
+        $this->assertSame(['v0.5.6', 'v0.5.7'], $found[1]);
+        $this->assertSame(['Flows call flows', 'A mail starts a flow'], $found[2]);
 
-        // Fails without: the rules that the triggers still to come keep, as those of 0.5.0 keep them.
-        $rules = $this->between('## Next', '### v0.5.6: ', 'ROADMAP.md');
-        $this->assertStringContainsString('in v0.5.5 above, and an incoming mail, in v0.5.7 below', $rules);
+        // Fails without: the rules that the trigger still to come keeps, as those there are keep them.
+        $rules = $this->between('## Next', '### v0.5.7: ', 'ROADMAP.md');
+        $this->assertStringContainsString('the triggers at a record, at a Laravel event and at the end of a flow\'s run keep today:', $rules);
         $this->assertStringContainsString('- one event makes at most one run of a flow;', $rules);
         $this->assertStringContainsString('- a new trigger only watches until a person turns it on;', $rules);
         // Fails without: the pin, which the earlier text left open, and the called flow's fields drawn as a form.
-        $calls = $this->between('### v0.5.6: ', '### v0.5.7: ', 'ROADMAP.md');
+        $calls = $this->between('### v0.5.6: ', '## Next', 'ROADMAP.md');
         $this->assertStringContainsString('- **The called version is pinned.** The caller\'s version holds the exact version of the called flow and runs only that one.', $calls);
         $this->assertStringContainsString('draw the fields the called flow\'s trigger names as a form', $calls);
         $this->assertStringNotContainsString('still open', $stage);
@@ -8453,15 +8461,15 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: the changelog saying that nothing is migrated, what the end of a stored run asks from this release on, and which runs ask nothing
+    // Fails without: the changelog saying that nothing is migrated, what the end of a stored run asks from this release on, and which runs ask nothing, and where to read on going back
     public function test_the_changelog_says_there_is_no_migration_and_what_a_stored_runs_end_asks(): void
     {
-        $part = $this->between('## [Unreleased]', '## [0.5.4]', 'CHANGELOG.md');
+        $part = $this->between('## [0.5.5]', '## [0.5.4]', 'CHANGELOG.md');
         $this->assertStringContainsString('There is no migration', $part);
 
         $before = strstr($part, '### Before you update');
         $this->assertNotFalse($before);
-        foreach (['`Plexus::run()`', '`plexus_listeners`', "a chat's turn", 'cache store', '`Plexus::withoutTriggers()`', 'the lock of each listening flow', '`'.StartedBy::FLOW.'`', '`'.RunFailure::CHAIN_BUDGET.'`', '`plexus.chain.budget`'] as $said) {
+        foreach (['`Plexus::run()`', '`plexus_listeners`', "a chat's turn", 'cache store', '`Plexus::withoutTriggers()`', 'the lock of each listening flow', '`'.StartedBy::FLOW.'`', '`'.RunFailure::CHAIN_BUDGET.'`', '`plexus.chain.budget`', '(docs/reference/installation.md#going-back-to-054)'] as $said) {
             $this->assertStringContainsString($said, $before);
         }
     }

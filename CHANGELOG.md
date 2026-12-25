@@ -6,6 +6,8 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-25
+
 The end of one flow's run can start another flow. The page of a run shows the chain of runs it belongs to, and a chain can have a budget.
 
 After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. If you cache your routes, run `php artisan route:cache` again too. There is no migration.
@@ -17,6 +19,7 @@ After updating, run `php artisan plexus:install` to copy the dashboard's new fil
 - A run's `triggered_by` can be `flow`, and a refused run's `failure` can be `chain_budget`. Let both through where your code reads these values. Neither is written until a flow has the new trigger or a chain has a budget.
 - A form of a flow's fences that was left open in the dashboard over the update is told once, as it is saved, that the fences have been changed since the page read them. Read them again there and save.
 - What a chain spends has no bound until you set one, in a flow's fences or as `plexus.chain.budget`. In a published `config/plexus.php`, add `'budget'` under `chain` to set it. How deep a chain may be is bounded as before.
+- If you go back to 0.5.4 later, first take the chain budget away from every flow that has one. 0.5.4 refuses every save of such a flow's settings. See [Going back to 0.5.4](docs/reference/installation.md#going-back-to-054).
 
 ### Added
 
@@ -433,7 +436,8 @@ After updating, run `php artisan plexus:install` and `php artisan migrate`. The 
 - The library's pages read which versions hold a skill or a knowledge base from a new table, `plexus_version_copies`, which its migration fills from the versions there and `php artisan plexus:copies` writes again; what a source gives is kept for `source_cache_seconds` (60), and the versions list costs the same number of queries whatever its length, and one more only for a version whose pass stands on overrules.
 - A check that throws while a write reads the stored cases of a flow, or while an imported file's own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console's overrule and import and the evaluate dialog say the check's sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation's start, an evaluation's play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.
 
-[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.5
 [0.5.4]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.4
 [0.5.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.3
 [0.5.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.2

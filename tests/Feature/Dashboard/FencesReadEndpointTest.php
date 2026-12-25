@@ -88,6 +88,19 @@ class FencesReadEndpointTest extends TestCase
         $this->assertNull($fences['spend']);
     }
 
+    // Fails without: `chain_default` in FenceResource::of()
+    public function test_the_read_says_the_applications_default(): void
+    {
+        $this->scheduled([$this->entry()]);
+
+        $fences = $this->fences();
+        $this->assertArrayHasKey('chain_default', $fences);
+        $this->assertNull($fences['chain_default']);
+
+        config(['plexus.chain.budget' => '2']);
+        $this->assertEquals(2.0, $this->fences()['chain_default']);
+    }
+
     public function test_spend_is_the_day_s_and_month_s_in_the_budget_s_currency(): void
     {
         $this->scheduled([$this->entry()], ['budget' => ['day' => 5, 'month' => 50, 'usd_rate' => 0.5, 'currency' => 'EUR']]);

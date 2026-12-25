@@ -45,6 +45,7 @@ use NeuroMomentum\Plexus\Nodes\ClassifyNode;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
 use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\EventTrigger;
+use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
@@ -60,6 +61,7 @@ use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use NeuroMomentum\Plexus\Triggers\Firings;
 use NeuroMomentum\Plexus\Triggers\Listening;
+use NeuroMomentum\Plexus\Triggers\NamedFlows;
 
 class PlexusServiceProvider extends ServiceProvider
 {
@@ -91,6 +93,7 @@ class PlexusServiceProvider extends ServiceProvider
         // Scoped: a request and a queued job each begin with no run being played and with the triggers heard.
         $this->app->scoped(Playing::class);
         $this->app->scoped(Firings::class);
+        $this->app->scoped(NamedFlows::class);
         // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
         $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
         $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
@@ -106,6 +109,7 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new WebhookTrigger);
             $registry->node(new RecordTrigger($registry));
             $registry->node(new EventTrigger($registry));
+            $registry->node(new FlowTrigger);
             $registry->node(new OutputNode);
             $registry->node(new ConditionNode);
             $registry->node(new GuardNode($registry));

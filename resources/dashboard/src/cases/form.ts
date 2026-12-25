@@ -88,7 +88,7 @@ export function turnEdited(turn: TurnForm, state: FormState): TurnForm {
 /**
  * A turn as it is written: by its text, or by its fields, where a field the person has not touched keeps the value it
  * was read with, so that the save's check refuses one the list no longer takes. As an object when it was read as one or
- * holds more than its text; with the record's or the event's name where the flow starts at one.
+ * holds more than its text; with the name of the record, the event or the flow it starts at, where it does.
  */
 export function writeTurn(turn: TurnForm, fields: readonly InputField[] | null, source: StartSource | null): unknown {
   if (fields === null) {
@@ -152,7 +152,7 @@ export function turnFaults(lines: readonly string[], fields: readonly InputField
   return { problems, left }
 }
 
-/** The keys a turn is also given that its box or its fields do not show, as the line under it names them; never the record's or the event's name. */
+/** The keys a turn is also given that its box or its fields do not show, as the line under it names them; never the name of the record, the event or the flow it starts at. */
 export function turnUnshown(turn: TurnForm, fields: readonly InputField[] | null, source: StartSource | null = null): string[] {
   const keys = fields === null ? Object.keys(turn.rest) : unshown(fields, inputFrom(fields, turn.state, turn.rest))
 
@@ -177,7 +177,7 @@ export interface CaseForm {
   rest: Rest
   /** The fields of the newest version its turns are drawn by; null where it names none, and a turn is a text box. */
   fields: InputField[] | null
-  /** The record or the event the flow starts at, whose name a turn written from the fields is given; null for another trigger. */
+  /** The record, the event or the flow's end the flow starts at, whose name a turn written from the fields is given; null for another trigger. */
   source: StartSource | null
 }
 

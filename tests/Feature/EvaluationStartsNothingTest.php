@@ -24,12 +24,17 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
+use NeuroMomentum\Plexus\Tests\Support\ReadsStoredJson;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Firings;
 
 /** A start is refused while an evaluation plays a run or a check is called, and is not while neither happens. */
 class EvaluationStartsNothingTest extends TestCase
 {
     use ClosureFlow;
+    use ListeningFlow;
+    use ReadsStoredJson;
     use RefreshDatabase;
 
     private const REFUSAL = 'An evaluation starts no run: this call was made while an evaluation played a run or a check was called.';
@@ -325,5 +330,23 @@ class EvaluationStartsNothingTest extends TestCase
         $this->assertTrue($inside);
         $this->assertFalse($this->plexus()->evaluating());
         $this->assertSame(RunStatus::DONE, $this->plexus()->run('second', ['text' => 'Hi'])->status);
+    }
+
+    // Fails without: ofRun() leaving out a run that an evaluation played, and no call of it where one ends
+    public function test_an_evaluations_run_fires_nothing_and_asks_nothing(): void
+    {
+        $first = $this->flowThat('first');
+        $after = $this->listeningToFlow();
+        $run = null;
+
+        $statements = $this->statementsOf(function () use ($first, &$run) {
+            $run = $this->evaluated($first);
+            $this->app->make(Firings::class)->ofRun($run);
+        });
+
+        $this->assertSame('done', $run->status);
+        $this->assertNotEmpty($statements);
+        $this->assertSame([], preg_grep('/plexus_listeners/', $statements));
+        $this->assertSame(0, Run::query()->where('flow_id', $after->getKey())->count());
     }
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { StartSource } from '../../startFields'
+import type { PanelSource } from '../../startFields'
 import type { Field, TypedName } from '../../types'
 import { kindFor, kindOf, type Compared, type Kind } from '../../values/cases'
 import { compares, conditionsFrom, conditionsToStore, IS, type ConditionRow, type FieldKind, type Is } from '../../values/conditions'
@@ -17,7 +17,7 @@ import { wrapClass } from '../../style'
 import ErrorLine from '../ErrorLine.vue'
 
 /**
- * A record's or an event's trigger's conditions, a row a condition, all of which must hold. Nothing is sent until a
+ * The conditions of a record's, an event's or a flow's trigger, a row a condition, all of which must hold. Nothing is sent until a
  * row is changed; a stored value rows cannot draw is shown as stored. `readOnly` draws each condition as words.
  */
 const props = defineProps<{
@@ -29,8 +29,8 @@ const props = defineProps<{
   /** The node's type, and the events a record trigger listens to: "changed" is offered only where they list updated. */
   trigger: string
   on: string[]
-  /** The record or the event the trigger has chosen, where it is registered; `kept` what its newest kept start names. */
-  source: StartSource | null
+  /** The record or the event the trigger has chosen, where it is registered, or the flow; `kept` what an event's newest kept start names. */
+  source: PanelSource | null
   kept?: TypedName[]
   problems: string[]
   readOnly?: boolean
@@ -40,6 +40,8 @@ const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean]
 /** The most conditions and the most values of "is one of" the server takes. */
 const MOST = 10
 const MOST_IN = 50
+/** The longest name of a field the server compares. */
+const LONGEST = 64
 
 const IS_WORDS: Record<Is, string> = { equals: 'is', not_equals: 'is not', in: 'is one of', changed: 'changed' }
 const KINDS: { value: FieldKind; label: string }[] = [
@@ -55,17 +57,27 @@ const { rows, stored, restart, newRow, edit, mark, change: changeCondition, noVa
 /** The conditions read only, read again from `value` whenever it changes, as nothing here edits them. */
 const read = computed(() => conditionsFrom(props.value) ?? [])
 
-/** The fields offered: the record's, or those the event's registration names, else those its newest kept start names. */
+/** A flow trigger compares the fields it ticks and no other, so a field is always chosen. */
+const ofFlow = computed(() => props.trigger === 'trigger.flow')
+
+/**
+ * The fields offered: the record's, or those the event's registration names, else those its newest kept start names, or
+ * the ticked ones of a flow that can be compared.
+ */
 const named = computed((): TypedName[] => {
   if (props.source === null) {
     return []
+  }
+
+  if (props.source.kind === 'flow') {
+    return props.source.named.filter((one): one is TypedName => one.type !== 'group' && one.name.length <= LONGEST)
   }
 
   return props.source.kind === 'event' && props.source.named.length === 0 ? (props.kept ?? []) : props.source.named
 })
 const typedOf = (field: string): TypedName | null => named.value.find((one) => one.name === field) ?? null
 const fixedOf = (one: Row): Kind | null => kindFor(typedOf(one.row.field))
-const offered = computed(() => compares(props.trigger === 'trigger.record' ? 'trigger.record' : 'trigger.event', props.on))
+const offered = computed(() => compares(props.trigger, props.on))
 /** The ways the choice offers a row: those the trigger takes, and the one a stored condition has. */
 const isOf = (one: Row): Is[] => IS.filter((is) => offered.value.includes(is) || is === one.row.is)
 
@@ -114,10 +126,11 @@ function compared(one: Row, is: Is): void {
   changeCondition(one.key, { is, value: carried === undefined ? '' : carried, values: [], none: carried === undefined }, { drawn: carried, epoch: one.epoch + 1, bad: false })
 }
 
-const full = (): boolean => rows.value.length >= MOST
+/** No row can be added: there are as many as the server takes, or a flow trigger has no field to compare. */
+const shut = computed(() => rows.value.length >= MOST || (ofFlow.value && named.value.length === 0))
 
 function add(): void {
-  if (full()) {
+  if (shut.value) {
     return
   }
 
@@ -131,12 +144,15 @@ const nameOf = (one: Row): string => (one.row.field === '' ? 'this condition' : 
 
 /** The fields a row's choice offers: those named, and a stored one they do not name in its place. */
 const fieldsOf = (one: Row): { name: string; label: string }[] => {
-  const options = named.value.map((typed) => ({ name: typed.name, label: `${typed.name} (${typeName(typed.type, typed.list)})` }))
+  const untyped = props.source?.kind === 'flow' && props.source.reading
+  const options = named.value.map((typed) => ({ name: typed.name, label: untyped ? typed.name : `${typed.name} (${typeName(typed.type, typed.list)})` }))
 
   return one.row.field === '' || typedOf(one.row.field) !== null ? options : [{ name: one.row.field, label: one.row.field }, ...options]
 }
 
-const conditionLines = (index: number): string[] => rowLines(props.problems, 'condition', index)
+/** The server's sentences of a condition as its row says them: without the number, and ended by a full stop. */
+const conditionLines = (index: number): string[] =>
+  rowLines(props.problems, 'condition', index).map((line) => `${line.replace(/^condition \d+(: )?/, (_, colon?: string) => (colon === undefined ? 'The condition' : ''))}.`)
 
 /**
  * A note for each compared value the field's type can never equal; none while a control holds no value, for a
@@ -185,7 +201,7 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
         <div class="flex min-w-0 flex-col gap-1">
           <label :for="controlId(one, 'field')" :class="fieldSubheadClass">Field</label>
           <select
-            v-if="named.length > 0"
+            v-if="ofFlow || named.length > 0"
             :id="controlId(one, 'field')"
             :class="[controlClass, borderOf(false), 'cursor-pointer font-mono text-[13px]']"
             @change="chosen(one, ($event.target as HTMLSelectElement).value)"
@@ -198,7 +214,7 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
             :id="controlId(one, 'field')"
             type="text"
             :value="one.row.field"
-            maxlength="64"
+            :maxlength="LONGEST"
             spellcheck="false"
             autocomplete="off"
             autocapitalize="off"
@@ -251,7 +267,7 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
     </fieldset>
 
     <div>
-      <button :id="`${id}-add`" type="button" :aria-disabled="full() ? 'true' : undefined" :class="full() ? rowButtonOffClass : rowButtonClass" @click="add">Add a condition</button>
+      <button :id="`${id}-add`" type="button" :aria-disabled="shut ? 'true' : undefined" :class="shut ? rowButtonOffClass : rowButtonClass" @click="add">Add a condition</button>
     </div>
   </FieldGroup>
 </template>

@@ -9,7 +9,7 @@ use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\RememberedTables;
 use Throwable;
 
-/** One row for a flow whose active version listens to a record or an event, and a count of its firings in trial. */
+/** One row for a flow whose active version listens to a record, an event or a flow's end, and a count of its firings in trial. */
 final class Listener extends Model
 {
     use UsesPlexusConnection;
@@ -17,7 +17,7 @@ final class Listener extends Model
     /** The key in the container of what migrated() answers for the request or the queued job. */
     public const MIGRATED = 'plexus.listeners-migrated';
 
-    public const NOT_MIGRATED = 'A version that starts at a record or an event cannot be activated here yet: run the migrations.';
+    public const NOT_MIGRATED = 'A version that starts at a record, an event or the end of a flow\'s run cannot be activated here yet: run the migrations.';
 
     public $timestamps = false;
 

@@ -47,6 +47,7 @@ export function startedHeading(kind: string | null, active: number | null): { te
     'trigger.webhook': 'by a webhook',
     'trigger.record': "by a record's event",
     'trigger.event': 'by an event',
+    'trigger.flow': "by the end of a flow's run",
     'trigger.chat': 'by a chat',
     'trigger.manual': "by hand, from the application's code or the console",
   }
@@ -145,14 +146,14 @@ export interface CanvasLine {
   /** The short word the drawing's second line begins with when there is a warning of a kind that has one; null otherwise. */
   word: string | null
   warn: boolean
-  /** What the panel and the list say after the leading words, where it is not `rest`; given by a record's and an event's line, never by the drawing. */
+  /** What the panel and the list say after the leading words, where it is not `rest`; given by the line of a record, an event and a flow, never by the drawing. */
   said?: string
 }
 
-/** What a record's or an event's line says while its trigger only watches. */
+/** What the line of a record, an event or a flow says while its trigger only watches. */
 export const WATCHING_WORDS = 'Watching only: it starts nothing until it is turned on.'
 const WATCHES_FIRST = 'Not what the flow listens to now: once a version with this trigger is active, it watches until it is turned on, unless it was turned on before.'
-const STARTED_AT: Record<string, string> = { 'trigger.schedule': 'a schedule trigger', 'trigger.webhook': 'a webhook trigger', 'trigger.record': "a record's event", 'trigger.event': 'an event' }
+const STARTED_AT: Record<string, string> = { 'trigger.schedule': 'a schedule trigger', 'trigger.webhook': 'a webhook trigger', 'trigger.record': "a record's event", 'trigger.event': 'an event', 'trigger.flow': "the end of a flow's run" }
 
 export const NO_TOKEN_LINE = 'No token is made, so nothing starts this flow by itself.'
 const NO_ADDRESS = 'No address answers on this host.'
@@ -236,9 +237,9 @@ function listensWith(listener: FlowListener, type: string, config: Record<string
 }
 
 /**
- * The line beside a record trigger or an event trigger: the node's own source and events, and the mode of the flow's
- * listener where the node is the trigger it listens with. Where it is another one the node only watches first, as another
- * version that names the same does while the fields of the active one differ.
+ * The line beside a record, an event or a flow trigger: the node's own source and events or endings, and the mode of the
+ * flow's listener where the node is the trigger it listens with. Where it is another one the node only watches first, as
+ * another version that names the same does while the fields of the active one differ.
  */
 function listenerLine(trigger: FlowTrigger, type: string, active: number | null, config: Record<string, unknown>, drawnIsActive: boolean, onAtOnce: string | null, offAtOnce: string | null): CanvasLine {
   const { source, events } = listensTo(type, config) ?? { source: null, events: [] }
@@ -291,8 +292,8 @@ function listenerLine(trigger: FlowTrigger, type: string, active: number | null,
 }
 
 /**
- * The line beside a schedule, webhook, record or event trigger node; null for any other. `active` is the number of the
- * flow's active version, null with none. The last four are for a record's and an event's line: the node's `config`,
+ * The line beside a schedule, webhook, record, event or flow trigger node; null for any other. `active` is the number of
+ * the flow's active version, null with none. The last four are for a trigger that listens: the node's `config`,
  * whether the version drawn is active, and the sentences of one whose activation turns it on and of one that leaves it off.
  */
 export function canvasLine(
@@ -304,7 +305,7 @@ export function canvasLine(
   onAtOnce: string | null = null,
   offAtOnce: string | null = null,
 ): CanvasLine | null {
-  if (type === 'trigger.record' || type === 'trigger.event') {
+  if (listensTo(type, config) !== null) {
     return listenerLine(trigger, type, active, config, drawnIsActive, onAtOnce, offAtOnce)
   }
 

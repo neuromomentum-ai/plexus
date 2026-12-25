@@ -227,3 +227,35 @@ describe('recentLine', () => {
     expect(recentLine(change([{ key: 'colour', was: 1, became: 2 }]))).toBe('colour changed.')
   })
 })
+
+describe('the chain budget in words', () => {
+  // Fails without: a flow whose one fence is a chain budget said to have no fences.
+  it('is a fence, and a stored null is none', () => {
+    expect(fenceSentences({ chain_budget: 0.5 }).none).toBeNull()
+    expect(fenceSentences({ chain_budget: null }).none).not.toBeNull()
+  })
+
+  // Fails without: a flow with no fences of its own told that every run asked for is played, where the application's default may refuse one.
+  it('does not promise every run where the application sets a chain budget for every flow', () => {
+    expect(fenceSentences({}, 2).none).toBe('This flow has no fences of its own: the budget or the depth of the chain a run is in can still refuse it.')
+    expect(fenceSentences({}, null).none).toBe('This flow has no fences: every run asked for is played, and nothing it spends is counted against a budget.')
+    expect(fenceSentences({ time_limit: 5 }, 2).none).toBeNull()
+  })
+
+  // Fails without: the history showing the setting's key and its JSON.
+  it.each<[string, number | null, number | null, string, string, string]>([
+    ['set', null, 0.5, 'none', '0.50 USD', 'set the chain budget.'],
+    ['removed', 0.125, null, '0.125 USD', 'none', 'removed the chain budget.'],
+    ['changed', 0.5, 2, '0.50 USD', '2.00 USD', 'the chain budget, 0.50 → 2.00 USD.'],
+  ])('says a bound %s', (_, was, became, wasSaid, becameSaid, short) => {
+    const one = change([{ key: 'chain_budget', was, became }])
+
+    expect(changeRows(one)).toEqual([{ setting: 'Chain budget', was: wasSaid, became: becameSaid }])
+    expect(recentLine(one)).toBe(short)
+  })
+
+  // Fails without: a stored value that is no number said as a sum.
+  it('shows what it cannot say as its JSON', () => {
+    expect(rows([{ key: 'chain_budget', was: '9', became: 1 }])).toEqual([{ setting: 'chain_budget', was: '"9"', became: '1' }])
+  })
+})

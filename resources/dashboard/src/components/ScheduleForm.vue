@@ -18,6 +18,7 @@ import InputForm from './InputForm.vue'
 import KeptFields from './KeptFields.vue'
 import KeptFoot from './KeptFoot.vue'
 import KeptOffer from './KeptOffer.vue'
+import LineParts from './LineParts.vue'
 import RunInput from './RunInput.vue'
 import { borderOf, roomyControlClass, roomyLabelClass, roomyNoteClass, offClass } from './fields/style'
 import { DIALOG_WIDTH_WIDE, useModal } from './modal'
@@ -807,7 +808,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
             @update:model-value="stateEdited"
           />
           <p v-if="alsoGiven !== null" :id="idOf('input-more')" :class="roomyHelpClass">
-            <template v-for="(part, at) in alsoGiven" :key="at"><code v-if="part.code" :class="codeClass">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+            <LineParts :parts="alsoGiven" />
           </p>
         </div>
         <RunInput

@@ -20,6 +20,7 @@ use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Triggers\Listeners;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -62,6 +63,12 @@ class ListenersTest extends TestCase
     private function atEvent(): array
     {
         return ['type' => 'trigger.event', 'config' => ['event' => 'order-paid']];
+    }
+
+    /** @return array<string, mixed> */
+    private function atFlow(array $config = []): array
+    {
+        return ['type' => 'trigger.flow', 'config' => $config + ['flow' => 'first', 'on' => ['done']]];
     }
 
     private function theFlow(string $slug = 'follow-up'): Flow
@@ -674,5 +681,156 @@ class ListenersTest extends TestCase
         $this->assertEquals(['trigger' => ['listens' => $mark($event), 'mode' => 'trial']], $event->settings);
         $this->assertSame([['event' => 'updated'], ['event' => 'order-paid']], $this->given);
         $this->assertSame('database', config('plexus.queue.connection'));
+    }
+
+    // Fails without: the flow's kind in Trigger::KINDS, its endings put in one order, and its paths.
+    public function test_a_flow_trigger_is_read_from_a_version(): void
+    {
+        $config = ['on' => ['refused', 'done'], 'fields' => ['order.id', 'summary']];
+
+        $trigger = Trigger::of($this->draft($this->atFlow($config))->fresh());
+
+        $this->assertSame(
+            ['flow', 'first', ['done', 'refused'], ['order.id', 'summary'], null, 'flow:first'],
+            [$trigger->kind, $trigger->source, $trigger->on, $trigger->paths, $trigger->held, $trigger->caller()],
+        );
+    }
+
+    // Fails without: the whole config of a flow trigger in its mark.
+    public function test_its_mark_differs_for_another_flow_other_endings_and_other_fields(): void
+    {
+        $mark = fn (array $config) => Trigger::of($this->draft($this->atFlow($config))->fresh())->mark();
+
+        $marks = [$mark([]), $mark(['flow' => 'second']), $mark(['on' => ['failed']]), $mark(['fields' => ['summary']])];
+
+        $this->assertCount(4, array_unique($marks));
+    }
+
+    // Fails without: the conditions read for a flow trigger, and its window left out whatever the config holds.
+    public function test_a_flow_trigger_reads_its_conditions_and_never_a_window(): void
+    {
+        $when = [['field' => 'summary', 'not_equals' => '']];
+        $config = ['flow' => 'first', 'on' => ['done'], 'fields' => ['summary'], 'when' => $when, 'coalesce_seconds' => 60];
+
+        $trigger = Trigger::of($this->stored(['nodes' => [['id' => 'start', 'type' => 'trigger.flow', 'config' => $config]]]));
+
+        $this->assertSame([$when, null], [$trigger->when, $trigger->coalesce]);
+    }
+
+    // Fails without: the named fields looked up by their paths before the conditions are asked.
+    public function test_its_conditions_are_asked_by_path(): void
+    {
+        $holds = fn (array $condition, array $fields) => Trigger::of($this->draft($this->atFlow(['fields' => ['order.id'], 'when' => [['field' => 'order.id'] + $condition]]))->fresh())
+            ->holds(['fields' => $fields]);
+
+        $this->assertTrue($holds(['equals' => 7], ['order' => ['id' => 7]]));
+        $this->assertFalse($holds(['equals' => 7], ['order' => ['id' => '7']]));
+        $this->assertTrue($holds(['equals' => null], ['order' => ['id' => null]]));
+        foreach ([['equals' => 7], ['not_equals' => 7], ['in' => [7]]] as $condition) {
+            $this->assertFalse($holds($condition, []), array_key_first($condition));
+        }
+    }
+
+    // Fails without: other conditions making another mark for a flow trigger.
+    public function test_other_conditions_are_another_mark(): void
+    {
+        $mark = fn (string $value) => Trigger::of($this->draft($this->atFlow(['fields' => ['summary'], 'when' => [['field' => 'summary', 'equals' => $value]]]))->fresh())->mark();
+
+        $this->assertNotSame($mark('late'), $mark('early'));
+    }
+
+    // Fails without: differs() asking the flows and not the registry for a flow trigger, else `on` reads as trial.
+    public function test_its_mark_stays_as_the_named_flow_returns_other_fields(): void
+    {
+        $first = $this->theFlow('first');
+        $this->draft(['type' => 'trigger.manual'], flow: $first)->activate();
+        $flow = $this->listeningToFlow(fields: ['summary']);
+        $mark = Trigger::of($flow->activeVersion)->mark();
+
+        $this->draft(['type' => 'trigger.manual'], 'Other fields now', $first->fresh())->activate();
+
+        $trigger = Trigger::of($flow->fresh()->activeVersion);
+        $this->assertSame([$mark, 'on'], [$trigger->mark(), Mode::of($flow->fresh(), $trigger, $this->registry())]);
+    }
+
+    // Fails without: a flow trigger's held version left null, whatever a component is spelled.
+    public function test_a_flow_trigger_holds_no_version_of_the_flow_it_names(): void
+    {
+        $graph = ['nodes' => [['id' => 'start'] + $this->atFlow()]];
+
+        $this->assertNull(Trigger::of($this->stored($graph, ['flow:first' => 'v']))->held);
+    }
+
+    // Fails without: Listeners::sync() writing a row for a flow trigger.
+    public function test_activating_a_flow_trigger_writes_its_row(): void
+    {
+        $this->freezeSecond();
+        $flow = $this->listeningToFlow(mode: null);
+
+        $this->assertSame([[$flow->getKey(), 'flow', 'first', 0, now()->toDateTimeString()]], $this->rows());
+    }
+
+    // Fails without: sync() deleting the row of a flow trigger for a version that starts elsewhere.
+    public function test_activating_a_flow_trigger_deletes_it_for_a_version_that_starts_elsewhere(): void
+    {
+        $flow = $this->listeningToFlow();
+
+        $this->draft(['type' => 'trigger.manual'], flow: $flow)->activate();
+
+        $this->assertSame([], $this->rows());
+    }
+
+    // Fails without: differs() asking NamedFlows whether a flow has the slug.
+    public function test_it_differs_when_no_flow_has_the_slug(): void
+    {
+        $trigger = Trigger::of($this->draft($this->atFlow())->fresh());
+        $differs = function () use ($trigger) {
+            $this->app->forgetScopedInstances();
+
+            return $trigger->differs($this->registry());
+        };
+
+        $this->assertTrue($differs());
+        $first = $this->theFlow('first');
+        $this->assertFalse($differs());
+        $first->delete();
+        $this->assertTrue($differs());
+    }
+
+    // Fails without: know() asking once for all, the answer remembered, none found included, and seen().
+    public function test_named_flows_are_read_once_for_many_and_not_at_all_for_one_seen(): void
+    {
+        $first = $this->theFlow('first');
+        $second = $this->theFlow('second');
+        $sent = 0;
+        DB::listen(function () use (&$sent) {
+            $sent++;
+        });
+        $named = $this->app->make(NamedFlows::class);
+
+        $named->seen($second);
+        $this->assertSame(['slug' => 'second', 'name' => 'Follow up'], $named->of('second'));
+        $this->assertSame(0, $sent);
+        $named->know(['first', 'second', 'gone']);
+        $this->assertSame([['slug' => 'first', 'name' => 'Follow up'], null], [$named->of('first'), $named->of('gone')]);
+        $this->assertSame(1, $sent);
+    }
+
+    // Fails without: of() asking again after it found no flow.
+    public function test_a_flow_made_after_none_was_found_is_found(): void
+    {
+        $named = $this->app->make(NamedFlows::class);
+
+        $this->assertNull($named->of('first'));
+        $this->theFlow('first');
+        $this->assertSame(['slug' => 'first', 'name' => 'Follow up'], $named->of('first'));
+    }
+
+    // Fails without: the flow's kind among those that need the migration to be activated.
+    public function test_without_the_migration_a_flow_trigger_cannot_be_activated(): void
+    {
+        $seen = $this->withoutChainMigration(fn () => $this->draft($this->atFlow())->whyNotActivatableAsStored());
+
+        $this->assertSame('A version that starts at a record, an event or the end of a flow\'s run cannot be activated here yet: run the migrations.', $seen);
     }
 }

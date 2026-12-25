@@ -7,7 +7,7 @@ import { isObject, sentence } from '../../plain'
 /** A group with `list` true is a list of groups. */
 export type InputType = 'string' | 'number' | 'integer' | 'boolean' | 'group'
 
-/** `any` is never stored in a list: it is a record's or an event's field whose type nobody named. */
+/** `any` is never stored in a list: it is a field of a record, an event or a flow's output whose type nobody named. */
 export type FormType = InputType | 'any'
 
 export interface InputField {

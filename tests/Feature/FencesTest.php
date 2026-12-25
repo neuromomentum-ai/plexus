@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
 
 class FencesTest extends TestCase
 {
@@ -178,6 +179,20 @@ class FencesTest extends TestCase
         $this->assertContains('settings.time_limit must be an integer from 1 to 600', $problems);
         $this->assertContains('settings.refused.rate must be a string', $problems);
         $this->assertContains('settings.refused.other is not a known reason', $problems);
+    }
+
+    // Fails without: the check of `chain_budget` in Settings
+    #[TestWith([0, false])]
+    #[TestWith([-1, false])]
+    #[TestWith(['0.5', false])]
+    #[TestWith([null, false])]
+    #[TestWith([[], false])]
+    #[TestWith([true, false])]
+    #[TestWith([0.5, true])]
+    #[TestWith([3, true])]
+    public function test_a_chain_budget_is_a_number_above_nothing(mixed $written, bool $sound): void
+    {
+        $this->assertSame($sound ? [] : ['settings.chain_budget must be a number above 0'], Flow::settingsProblems(['chain_budget' => $written]));
     }
 
     public function test_a_valid_settings_object_has_no_problems()

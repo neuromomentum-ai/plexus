@@ -2,7 +2,7 @@ import { sdkRule } from '../components/fields/model'
 import type { CatalogEntry, ModelPrices, PlexusSettingChange, ProviderStatus, SettingKey, SettingShown, Wiring } from '../types'
 import { isObject, sentencesByKey } from '../plain'
 import { endedWords, failureOf, messageOf } from '../api'
-import { MONTHS } from '../format'
+import { leastSpent, MONTHS } from '../format'
 
 /** What the Settings page and its changes say. */
 export const SETTINGS = {
@@ -199,7 +199,9 @@ export function offInConfig(value: Pick<SettingShown, 'config' | 'from'>): boole
 
 /** What evaluations spent this month, at least that when a call had no price. */
 export function spentWords(spent: { usd: string; partial: boolean }): string {
-  return spent.partial ? `At least ${spent.usd} spent this month: some calls have no price.` : `${spent.usd} spent this month.`
+  const { first, why } = leastSpent(spent.partial)
+
+  return `${first}${spent.usd} spent this month${why}.`
 }
 
 /** A size in bytes in the largest unit of which it is at least one: "1 MiB", "1.5 KiB", "500 bytes". */

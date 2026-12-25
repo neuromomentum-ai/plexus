@@ -20,7 +20,7 @@ import type { FlowSummary, RunsPage } from '../types'
 import { captionClass, filterControlClass, monoClass, runLink, tableCellClass, wrapClass } from '../style'
 
 /** What the address may carry. The page reads these and nothing else, so a reload or a shared link shows the same list. */
-const NAMES = ['flow', 'version', 'status', 'triggered_by', 'from', 'to', 'thread', 'evaluation', 'page'] as const
+const NAMES = ['flow', 'version', 'status', 'triggered_by', 'from', 'to', 'thread', 'evaluation', 'chain', 'page'] as const
 
 const route = useRoute()
 const router = useRouter()
@@ -126,8 +126,8 @@ function show(): void {
     ['to', to.value],
   ]
 
-  // What the form does not show is kept: a version, a thread or an evaluation the reader came by.
-  for (const name of ['version', 'thread', 'evaluation']) {
+  // What the form does not show is kept: a version, a thread, an evaluation or a chain the reader came by.
+  for (const name of ['version', 'thread', 'evaluation', 'chain']) {
     if (given(route.query, name) !== '') {
       chosen.push([name, given(route.query, name)])
     }
@@ -150,6 +150,7 @@ const narrowed = computed(() =>
     { name: 'status', words: (value: string) => WAIT.statusLine(statusWords(value)), clear: WAIT.clearStatus },
     { name: 'thread', words: (id: string) => `Runs of thread ${id}.`, clear: "Clear the thread's filter" },
     { name: 'evaluation', words: (id: string) => `Runs played by evaluation ${id}.`, clear: "Clear the evaluation's filter" },
+    { name: 'chain', words: (id: string) => `Runs of the chain that run ${id} began.`, clear: "Clear the chain's filter" },
   ]
     .filter((one) => given(route.query, one.name) !== '')
     .map((one) => {
@@ -195,7 +196,8 @@ const noneAsked = 'No text was asked.'
         <option :value="STARTED_BY.webhook">webhook</option>
         <option :value="STARTED_BY.record">record</option>
         <option :value="STARTED_BY.event">event</option>
-        <option value="unattended">schedule, webhook, record or event</option>
+        <option :value="STARTED_BY.flow">flow</option>
+        <option value="unattended">schedule, webhook, record, event or flow</option>
       </select>
     </label>
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">

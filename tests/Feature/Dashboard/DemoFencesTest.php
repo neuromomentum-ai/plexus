@@ -15,7 +15,7 @@ use Workbench\Database\Seeders\DemoSeeder;
 
 /**
  * The demo's flow `fenced`, which the browser tests of a flow's fences (resources/dashboard/e2e/fences.spec.ts) stand on:
- * its five fences and a time, what it has spent today, and the three changes of its settings that led to them.
+ * its fences and a time, what it has spent today, and the three changes of its settings that led to them.
  */
 class DemoFencesTest extends TestCase
 {
@@ -35,7 +35,7 @@ class DemoFencesTest extends TestCase
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
     }
 
-    public function test_the_flow_holds_its_five_fences_and_a_time_and_they_validate(): void
+    public function test_the_flow_holds_its_fences_and_a_time_and_they_validate(): void
     {
         $settings = Flow::where('slug', 'fenced')->firstOrFail()->settings;
 

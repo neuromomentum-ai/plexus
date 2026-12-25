@@ -112,6 +112,15 @@ describe('optionsOf', () => {
     expect(optionsOf(choice('providers'), context)).toEqual([])
   })
 
+  // Fails without: the `flows` case of namesOf().
+  it('offers the flows of the registry by their slugs, and none when it sends none', () => {
+    expect(optionsOf(choice('flows'), { ...context, registry: { ...registry, flows: [{ slug: 'order-follow-up', name: 'Order follow-up' }, { slug: 'restock', name: 'Restock' }] } })).toEqual([
+      { value: 'order-follow-up', label: 'order-follow-up' },
+      { value: 'restock', label: 'restock' },
+    ])
+    expect(optionsOf(choice('flows'), context)).toEqual([])
+  })
+
   it('offers the names of a source from the registry', () => {
     expect(optionsOf(choice('tools'), context).map((o) => o.value)).toEqual(['lookup', 'search'])
     expect(optionsOf(choice('guards'), context).map((o) => o.value)).toEqual(['pii'])

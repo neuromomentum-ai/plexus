@@ -27,6 +27,8 @@ use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
+use NeuroMomentum\Plexus\Triggers\Firings;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
  * The playing of queued runs. Not a singleton: Fences, Breaker and the interpreter are resolved at each call, so one
@@ -64,7 +66,7 @@ class QueuedRuns
     public function ask(Flow $flow, #[\SensitiveParameter] array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null, ?\Closure $refusedKey = null, bool $atOnce = false): Run
     {
         if (! in_array($by, StartedBy::QUEUED, true)) {
-            throw new \InvalidArgumentException('A queued run is manual, schedule, webhook, record or event.');
+            throw new \InvalidArgumentException('A queued run is manual, schedule, webhook, record, event or flow.');
         }
         self::assertKey($key);
 
@@ -222,10 +224,10 @@ class QueuedRuns
         }
     }
 
-    /** $failure; for a run a firing asked for, without what a statement was given: a record's fields may be in that. */
+    /** $failure; for a run a firing or a flow's end asked for, without what a statement was given: fields may be in that. */
     private static function reportable(Run $run, \Throwable $failure): \Throwable
     {
-        return in_array($run->triggered_by, [StartedBy::RECORD, StartedBy::EVENT], true) ? Reporting::withoutValues($failure) : $failure;
+        return in_array($run->triggered_by, Trigger::KINDS, true) ? Reporting::withoutValues($failure) : $failure;
     }
 
     /** Whether the host's queue connection hands jobs over after the commit, read as the queue's connectors read it. */
@@ -261,7 +263,7 @@ class QueuedRuns
         $held = $this->held($flow, $key);
 
         if ($held !== null && $held->expire()) {
-            $this->ended($held);
+            $this->ended($held, $flow);
         }
 
         return $held;
@@ -289,7 +291,7 @@ class QueuedRuns
             : Run::query()->createOrFirst(['flow_id' => $flow->getKey(), 'request_key' => $key], $attributes);
 
         if ($run->wasRecentlyCreated) {
-            $this->ended($run);
+            $this->ended($run, $flow);
         }
 
         return $run;
@@ -297,8 +299,8 @@ class QueuedRuns
 
     /**
      * Plays the run a job carries, once: closes it as expired when its minutes have passed, by the job's clock or the
-     * row's, leaves a row taken or closed alone, and otherwise takes it, asks the fences that speak of the flow again
-     * and plays it for the flow's seconds or the job's $timeout less the slack, whichever is less.
+     * row's, leaves a row taken or closed alone, and otherwise takes it, asks its chain's budget and the flow's fences
+     * again and plays it for the flow's seconds or the job's $timeout less the slack, whichever is less.
      */
     public function play(int $run, int $asked, int $timeout): void
     {
@@ -336,7 +338,7 @@ class QueuedRuns
             return;
         }
 
-        $refusal = app(Fences::class)->again($flow, $version);
+        $refusal = Chain::again($row) ?? app(Fences::class)->again($flow, $version);
         if ($refusal !== null) {
             if ($row->close(Run::refusal($refusal) + ['finished_at' => now()], RunStatus::RUNNING)) {
                 $this->ended($row);
@@ -371,8 +373,10 @@ class QueuedRuns
         }
     }
 
-    private function ended(Run $run): void
+    /** Tells the triggers, then raises the event: a host's listener that throws loses no firing. */
+    private function ended(Run $run, ?Flow $flow = null): void
     {
+        app(Firings::class)->ofRun($run, $flow);
         app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
     }
 }

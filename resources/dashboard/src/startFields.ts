@@ -1,18 +1,23 @@
-import { ref, watch, type Ref } from 'vue'
+import type { Ref } from 'vue'
 import { ApiError, get } from './api'
 import { takenWords, typeName, type InputField, type TakenLine } from './components/fields/inputFields'
+import { SOURCE_KEY, type SourceKind } from './graph/shape'
+import { useLatest } from './latest'
 import { formFieldsOf } from './runInputForm'
-import type { InputTakes, TypedName } from './types'
+import type { InputTakes, ReturnedType, TypedName } from './types'
 
 /**
- * What a run of a flow that starts at a record or an event is given, as the form of a list draws it. A record's run is
- * given `{record, event, key, fields, changed}`, an event's `{event, fields}`; the record's or the event's name is
- * written, never asked for.
+ * What a run of a flow that starts at a record, an event or the end of a flow's run is given, as the form of a list
+ * draws it: `{record, event, key, fields, changed}`, `{event, fields}` or `{flow, run, status, failure, fields}`. The
+ * name of the record, the event or the flow is written, never asked for.
  */
 
-/** A record's or an event's trigger: its name, the fields its registration names and, for a record, the events it listens to. */
+/**
+ * What a version that starts at a record, an event or a flow's end listens to: its name, the fields that go into a run,
+ * a flow's by their paths, and the record's events or the flow's endings.
+ */
 export interface StartSource {
-  kind: 'record' | 'event'
+  kind: SourceKind
   name: string
   named: TypedName[]
   on: string[]
@@ -20,11 +25,29 @@ export interface StartSource {
   unread?: boolean
 }
 
-const fieldOf = (typed: TypedName): InputField => ({ name: typed.name, type: typed.type, list: typed.list, required: false, values: [], fields: [] })
+/** A record or an event as the application registers it. */
+export type RegisteredSource = StartSource & { kind: 'record' | 'event' }
+
+/** A flow trigger: the flow it names, the ticked fields by their paths, a group among them, and the endings it listens to. */
+export interface FlowSource {
+  kind: 'flow'
+  name: string
+  named: { name: string; type: ReturnedType; list: boolean }[]
+  on: string[]
+  /** What the flow returns is being read: the types of the ticked fields are not known yet. */
+  reading: boolean
+}
+
+/** What a trigger's panel shows as chosen: a record, an event or a flow. */
+export type PanelSource = RegisteredSource | FlowSource
+
+const fieldOf = (typed: FlowSource['named'][number]): InputField => ({ name: typed.name, type: typed.type, list: typed.list, required: false, values: [], fields: [] })
 
 const text = (name: string, values: string[] = []): InputField => ({ name, type: 'string', list: false, required: false, values, fields: [] })
 
-const fieldsGroup = (named: readonly TypedName[]): InputField => ({ name: 'fields', type: 'group', list: false, required: false, values: [], fields: named.map(fieldOf) })
+const group = (name: string, fields: InputField[]): InputField => ({ name, type: 'group', list: false, required: false, values: [], fields })
+
+const fieldsGroup = (named: readonly TypedName[]): InputField => group('fields', named.map(fieldOf))
 
 export function recordFields(named: readonly TypedName[], on: readonly string[]): InputField[] {
   return [
@@ -42,30 +65,65 @@ export function eventFields(holds: readonly TypedName[], kept: readonly TypedNam
   return named.length === 0 ? null : [fieldsGroup(named)]
 }
 
-/** The record's or the event's trigger of what a version takes; null for another trigger, or one that names no source. */
-export function startOf(takes: InputTakes | null | undefined): StartSource | null {
-  const kind = takes?.trigger === 'trigger.record' ? 'record' : takes?.trigger === 'trigger.event' ? 'event' : null
+/** What a run is given of the run that ended, beside its fields. */
+const endedFields = (on: readonly string[]): InputField[] => [{ ...text('run'), type: 'integer' }, text('status', [...on]), text('failure')]
 
-  if (kind === null || typeof takes?.source !== 'string') {
+/** Fields by their paths, as a run holds them: a path's names but the last are groups. */
+function nested(named: readonly TypedName[]): InputField[] {
+  const fields: InputField[] = []
+
+  for (const typed of named) {
+    const names = typed.name.split('.')
+    const last = names.pop()!
+    let among = fields
+
+    for (const name of names) {
+      const held = among.find((field) => field.name === name) ?? group(name, [])
+
+      if (!among.includes(held)) {
+        among.push(held)
+      }
+
+      among = held.fields
+    }
+
+    among.push(fieldOf({ ...typed, name: last }))
+  }
+
+  return fields
+}
+
+/** The record's, the event's or the flow's trigger of what a version takes; null for another trigger, or one that names no source. */
+export function startOf(takes: InputTakes | null | undefined): StartSource | null {
+  const kind = SOURCE_KEY[takes?.trigger ?? '']
+
+  if (kind === undefined || typeof takes?.source !== 'string') {
     return null
   }
 
-  return { kind, name: takes.source, named: takes.named, on: kind === 'record' ? takes.on : [] }
+  return { kind, name: takes.source, named: takes.named, on: kind === 'event' ? [] : takes.on }
 }
 
 /** The form's fields of such a trigger, `kept` being what the newest kept start of an event names; null where nothing does. */
 export function startForm(source: StartSource, kept: readonly TypedName[]): InputField[] | null {
-  return source.kind === 'record' ? recordFields(source.named, source.on) : eventFields(source.named, kept)
+  switch (source.kind) {
+    case 'record':
+      return recordFields(source.named, source.on)
+    case 'event':
+      return eventFields(source.named, kept)
+    case 'flow':
+      return [...endedFields(source.on), group('fields', nested(source.named))]
+  }
 }
 
-/** The input with the record's or the event's name as its first key, over any the input holds. */
+/** The input with the name of the record, the event or the flow as its first key, over any the input holds. */
 export function withSource(source: StartSource, input: Record<string, unknown>): Record<string, unknown> {
   const name = { [source.kind]: source.name }
 
   return { ...name, ...input, ...name }
 }
 
-/** The words of what a run is given in a record trigger's and an event trigger's panel. */
+/** The words of what a run is given in the panel of a record's, an event's or a flow's trigger. */
 export const GIVEN = {
   heading: 'What a run is given',
   record: 'Named where your application registers the record, and read here.',
@@ -78,11 +136,22 @@ export const GIVEN = {
 /** A field's line in such a panel: a list's values are what is ticked among, and not said. */
 const lineOf = (field: InputField, path: string): TakenLine => ({ path, words: field.list ? typeName(field.type, true) : takenWords(field) })
 
+/** What a run started at the end of a flow's run is given: a ticked field by its whole path, none while they are read. */
+const flowLines = ({ name, named, on, reading }: FlowSource): TakenLine[] => [
+  { path: 'flow', words: GIVEN.always(name) },
+  ...endedFields(on).map((field) => lineOf(field, field.name)),
+  ...(reading ? [] : named.map((typed) => lineOf(fieldOf(typed), ['fields', ...typed.name.split('.')].join(' › ')))),
+]
+
 /**
  * What the panel says a run is given, and where that is read: the name first, a group's fields as `fields › {name}`.
  * `kept` is what the flow's newest kept start of an event names, null while it is read; no note is said meanwhile.
  */
-export function givenLines(source: StartSource, kept: KeptRead | null): { note: string | undefined; lines: TakenLine[] } {
+export function givenLines(source: PanelSource, kept: KeptRead | null): { note: string | undefined; lines: TakenLine[] } {
+  if (source.kind === 'flow') {
+    return { note: undefined, lines: flowLines(source) }
+  }
+
   const fields = startForm(source, Array.isArray(kept) ? kept : []) ?? []
   const note =
     source.kind === 'record' ? GIVEN.record : source.named.length > 0 ? GIVEN.event : kept === null ? undefined : kept === UNREAD ? `${KEPT_UNREAD.before}${source.name}${KEPT_UNREAD.after}` : fields.length > 0 ? GIVEN.kept : GIVEN.unknown
@@ -126,8 +195,8 @@ export const NOTHING_NAMED = {
 export const KEPT_UNREAD = { before: 'The fields of the event ', after: ' could not be read: try once more, or reload the page.' }
 
 /**
- * The fields a form of what a version takes draws, null for a text box, and the record or event whose name it writes;
- * the source is marked `unread` where its kept fields could not be read.
+ * The fields a form of what a version takes draws, null for a text box, and the record, event or flow whose name it
+ * writes; the source is marked `unread` where its kept fields could not be read.
  */
 export function formOfTakes(takes: InputTakes | null | undefined, kept: KeptRead): { fields: InputField[] | null; source: StartSource | null } {
   const source = startOf(takes)
@@ -139,29 +208,22 @@ export function formOfTakes(takes: InputTakes | null | undefined, kept: KeptRead
   return kept === UNREAD ? { fields: startForm(source, []), source: { ...source, unread: true } } : { fields: startForm(source, kept), source }
 }
 
+/** The event whose newest kept start is read: one whose registration names no fields; null for any other source. */
+const unnamedEvent = (source: StartSource | FlowSource | null): string | null => (source?.kind === 'event' && source.named.length === 0 ? source.name : null)
+
 /** What the flow's newest kept start of the event names, where the version's trigger is an event's that names nothing; else none. */
 export async function keptFor(slug: string, takes: InputTakes | null | undefined): Promise<KeptRead> {
-  const source = startOf(takes)
+  const event = unnamedEvent(startOf(takes))
 
-  return source?.kind === 'event' && source.named.length === 0 ? keptFields(slug, source.name) : []
+  return event === null ? [] : keptFields(slug, event)
 }
 
-/** keptFor() of what a page reads, read again when that changes: null while it is read, and an earlier read's answer dropped. */
-export function useKept(slug: () => string, takes: () => InputTakes | null | undefined): Ref<KeptRead | null> {
-  const kept = ref<KeptRead | null>(null)
+/** keptFor() of what a page reads, read again when that changes: null while it is read. */
+export const useKept = (slug: () => string, takes: () => InputTakes | null | undefined): Ref<KeptRead | null> => useLatest(takes, (read) => keptFor(slug(), read))
 
-  watch(
-    takes,
-    async (read) => {
-      kept.value = null
-      const fields = await keptFor(slug(), read)
-
-      if (takes() === read) {
-        kept.value = fields
-      }
-    },
-    { immediate: true },
+/** The same of the event a trigger's panel shows as chosen; null for any other source too, and with no slug. */
+export const useKeptOf = (slug: () => string | undefined, source: () => PanelSource | null): Ref<KeptRead | null> =>
+  useLatest(
+    () => (slug() === undefined ? null : unnamedEvent(source())),
+    (event) => (event === null ? null : keptFields(slug()!, event)),
   )
-
-  return kept
-}

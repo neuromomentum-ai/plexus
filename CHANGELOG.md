@@ -6,6 +6,35 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+The end of one flow's run can start another flow. The page of a run shows the chain of runs it belongs to, and a chain can have a budget.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. If you cache your routes, run `php artisan route:cache` again too. There is no migration.
+
+### Before you update
+
+- The end of a stored run now asks which flows listen to it: a run your code plays with `Plexus::run()`, a chat's turn too, and a run on the queue. A run that an evaluation plays, a run that ends inside `Plexus::withoutTriggers()` and a run of `Plexus::run()` that never waited and that `plexus:prune` closes as abandoned ask nothing. Each end that asks sends one statement of `plexus_listeners`, and one more, the read of the run's flow, for a run that something other than its own play closes, such as `plexus:prune`. Before the first, once in a request or a job, Plexus reads from the default cache store whether that table is there, which is a statement too where that store is the database.
+- When you let a flow listen to a chat flow, a chat's turn does more inside its request, before the person has the answer. While the trigger only watches, the turn records its ending. Once the trigger is on, the turn asks the fences of the listening flow, stores the run and hands its job to the queue. The person may then wait for the lock of each listening flow that has `limits`, at most one second each, and for as long as the queue's connection takes. While another process holds a listening flow's row, as an activation or a change of its settings does for a moment, the person waits for that too, also when the trigger only watches. See [What a flow's end costs a chat flow](docs/guides/triggers.md#what-a-flows-end-costs-a-chat-flow).
+- A run's `triggered_by` can be `flow`, and a refused run's `failure` can be `chain_budget`. Let both through where your code reads these values. Neither is written until a flow has the new trigger or a chain has a budget.
+- A form of a flow's fences that was left open in the dashboard over the update is told once, as it is saved, that the fences have been changed since the page read them. Read them again there and save.
+- What a chain spends has no bound until you set one, in a flow's fences or as `plexus.chain.budget`. In a published `config/plexus.php`, add `'budget'` under `chain` to set it. How deep a chain may be is bounded as before.
+
+### Added
+
+- The node `trigger.flow`, "Flow trigger" on the canvas, starts a flow when a run of the flow it names ends `done`, `failed` or `refused`. The new run is given the ended run's flow, id, status and failure, and those fields of its output that the trigger names, at most 20. The trigger takes conditions, only watches until a person turns it on, and is listed on the Triggers page with the others. The runs it starts have the `triggered_by` `flow` and the caller `flow:<slug>`. Runs that `plexus:prune` closes count as `failed`, except those of `Plexus::run()` that never waited, so the command can start runs of a flow that listens to `failed`. See [When a flow's run ends](docs/guides/triggers.md#when-a-flows-run-ends).
+- The page of a run that another run started, or that started one, has the box "Its chain". It draws the chain's runs as a tree and says what the chain has spent and of which budget, "at least" so much where a model call had no price. The list of runs can be narrowed to one chain with `?chain=<run>`, the id of the run that began it. `GET api/runs/{id}` carries the same under `chain`. See [The dashboard](docs/guides/dashboard.md).
+- A chain of runs can have a budget in US dollars: `chain_budget` in a flow's settings and in the form of its fences, for the chains that a run of the flow begins, and `plexus.chain.budget` for every flow that sets none. It is asked when a run is asked for that would join the chain, and again when a worker takes a queued run. A start that comes after it is spent is refused with the reason `chain_budget`. See [A chain's budget](docs/guides/fences.md#a-chains-budget).
+- `GET api/flows/{slug}/returns` answers what a flow returns, read from its newest version: each path of the output with its type and the endings that give it. A node type of your own is read through its `gives()`.
+- A node type's `form()` may use the kind `returns`, ticks of what another flow returns, and a `choice` may take its list from `flows`, which `GET api/registry` now gives. See [Extending](docs/reference/extending.md).
+
+### Changed
+
+- The sentences that name what a trigger starts at now name the end of a flow's run too, as `A version that starts at a record, an event or the end of a flow's run cannot be activated here yet: run the migrations.` and the refusal of `plexus:settings --trigger`. Code of yours that compares them needs the new words.
+- The runs a flow's end asked for count among those of `triggered_by=unattended` in the list of runs, and in the number on a flow's card of runs that did not end well.
+
+### Fixed
+
+- A failure of the provider was counted twice by a flow's breaker when a listener of `RunWaiting` played the waiting run on inside `Plexus::run()`. It counts once.
+
 ## [0.5.4] - 2026-12-24
 
 On the canvas a node of the package's own types has no "Other settings" box, and its settings are fields, rows and choices. A classify node's classes are rows, a model and its provider are chosen from lists, a guard's options are fields or rows, a wait is a number and a unit, and feedback goes to an agent chosen from the graph. A temperature stored on a node is sent where the model takes one, and the Settings page sets the highest temperature each model takes.

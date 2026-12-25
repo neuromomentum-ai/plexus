@@ -1,4 +1,4 @@
-import { centsText, count, day, figure } from '../format'
+import { centsText, count, day, figure, leastSpent } from '../format'
 import type { EvaluationEstimate, EvaluationMonth } from '../types'
 import { isObject } from '../plain'
 import { endedWords, isSessionEnded, messageOf } from '../api'
@@ -73,13 +73,8 @@ export function spentLine(spent: string): string | null {
  */
 export function monthLines(month: EvaluationMonth): string[] {
   const counted = `this month (${count(month.evaluations, 'evaluation')})`
-  const lines = [
-    month.evaluations === 0
-      ? 'No evaluation has been played this month.'
-      : month.partial === true
-        ? `Evaluations have cost at least ${month.usd} USD ${counted}: some calls have no price.`
-        : `Evaluations have cost ${month.usd} USD ${counted}.`,
-  ]
+  const { least, why } = leastSpent(month.partial)
+  const lines = [month.evaluations === 0 ? 'No evaluation has been played this month.' : `Evaluations have cost ${least}${month.usd} USD ${counted}${why}.`]
 
   if (month.ceiling !== null && month.left !== null) {
     const held = (cents(month.reserved) ?? 0) > 0 ? `, with ${month.reserved} USD held for evaluations being played` : ''

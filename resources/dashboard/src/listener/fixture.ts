@@ -31,6 +31,27 @@ export function listenerOf(over: Partial<FlowListener> = {}): FlowListener {
   }
 }
 
+/** A trigger at the end of a flow's run that only watches: its firings name how the run ended and the run. */
+export function flowListenerOf(over: Partial<FlowListener> = {}): FlowListener {
+  const { source = 'order-follow-up' } = over
+
+  return listenerOf({
+    kind: 'flow',
+    source,
+    flow: { slug: source, name: 'Order follow-up' },
+    events: ['done', 'failed'],
+    fields: ['summary', 'order.id'],
+    firings: [recordFiring(9120, '2026-12-13T10:42:31+00:00', 'done', '4180', [], { summary: 'Paid.', order: { id: 1042 } })],
+    kept: 1,
+    more: false,
+    ...over,
+  })
+}
+
+/** Such a trigger whose flow is gone: nothing can start it, in any mode. */
+export const goneFlowListenerOf = (): FlowListener =>
+  flowListenerOf({ flow: null, fixed: true, watched: null, watched_since: null, firings: [], kept: 0, note: { words: 'No flow is named order-follow-up here any more, so nothing starts this flow.', names: ['order-follow-up'] } })
+
 /** An event trigger that only watches: no events of its own and no fields, and its firings name neither an event nor a subject. */
 export function eventListenerOf(over: Partial<FlowListener> = {}): FlowListener {
   const firing = (id: number, at: string, fields: Record<string, unknown>): KeptFiring => ({ id, at, event: null, subject: null, changed: [], fields, cut: false })

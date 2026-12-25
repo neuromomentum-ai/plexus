@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Evaluation;
 
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
@@ -714,7 +715,7 @@ final class CaseSet
             } elseif (is_array($example) && $example !== [] && ! array_is_list($example)) {
                 // An output holds only what its case's checks read: a route alone is an example of left_by. One with
                 // none of the keys a check reads is a misspelling, which a bad example would fail vacuously.
-                if (array_intersect_key($example, array_flip(['text', 'fixed', 'ended_at', 'route'])) === []) {
+                if (array_intersect_key($example, array_flip(['text', 'fixed', ...Interpreter::RUNS_OWN])) === []) {
                     $faults[] = [[...$at, $index], "{$name}: {$kind} example ".($index + 1).' must hold text, fixed, ended_at or route'];
                 } elseif (array_key_exists('earlier', $example) && ! self::outputs($example['earlier'])) {
                     $faults[] = [[...$at, $index], "{$name}: {$kind} example ".($index + 1).': earlier must be a list of outputs'];

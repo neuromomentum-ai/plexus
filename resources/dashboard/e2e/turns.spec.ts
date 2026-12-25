@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { newestRun } from './api'
 import { MARKUP } from './demo'
 import { changed, playPanelOf } from './page'
 
@@ -6,14 +7,8 @@ import { changed, playPanelOf } from './page'
 // seeded database (workbench/database/seeders/DemoSeeder.php): evaluation 1 of `decide` played declining-2, a case of
 // two turns, on a thread of two runs. What the seed holds no row for (a reply with fields beside its text, a thread of
 // three, a play with fewer or more runs than turns) is the real answer changed in the test.
-/** The id of the run of the manual run whose text is markup. */
-async function manualRun(page: Page): Promise<number> {
-  await page.goto('/plexus/runs')
-  const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: MARKUP }) })
-  const link = row.getByRole('link', { name: /^Run \d+$/ })
-
-  return Number((await link.textContent())!.replace('Run ', ''))
-}
+/** The id of the manual run whose text is markup. */
+const manualRun = (page: Page): Promise<number> => newestRun(page.request, 'flow=decide&triggered_by=manual')
 
 test('a play a check missed is read with what the check found, a case of two turns lists each turn with its run, and each run says where it is in its thread', async ({ page }) => {
   await page.goto('/plexus/evaluations/1')
@@ -262,7 +257,8 @@ test('an evaluation leads to its runs, and the runs list says what it is narrowe
   await page.getByRole('link', { name: "Clear the evaluation's filter" }).click()
   await expect(page).toHaveURL(/\/plexus\/runs\?status=done$/)
   await expect(page.getByText('Runs played by evaluation 1.')).toHaveCount(0)
-  await expect(table.getByRole('cell', { name: MARKUP })).toBeVisible()
+  // The header row and a page of fifty.
+  await expect(table.getByRole('row')).toHaveCount(51)
 })
 
 test('the runs of a thread are said with the thread\'s id as text, and a refused filter says why', async ({ page }) => {

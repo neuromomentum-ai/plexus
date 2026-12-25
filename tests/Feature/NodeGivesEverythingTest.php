@@ -174,6 +174,7 @@ class NodeGivesEverythingTest extends TestCase
                 'changed' => ['status'],
             ]],
             ['trigger.event', ['event' => 'paid'], ['event' => 'paid', 'fields' => ['total' => 12.5]]],
+            ['trigger.flow', ['flow' => 'orders', 'on' => ['done'], 'fields' => ['order.id']], ['flow' => 'orders', 'run' => 7, 'status' => 'done', 'failure' => null, 'fields' => ['order' => ['id' => 7]]]],
         ];
 
         foreach ($starts as [$type, $config, $input]) {

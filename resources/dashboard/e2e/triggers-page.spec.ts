@@ -4,14 +4,15 @@ import { changed as changedBody, scan } from './page'
 import { fits as holds, LIST_BUTTONS_FROM, LIST_TABLE_FROM, LIST_TWO_FROM, LIST_WIDTHS } from './tables'
 import type { FlowListener, ScheduleLast, TriggersFlow as Flow, TriggersRead as Read } from '../src/types'
 
-// The Triggers page as it is read: every flow that starts at a record or an event, what its trigger listens to, its mode
-// with the buttons, its last run and its day. The demo's seed (DemoSeeder.php, listened()) holds four such flows, whose
-// runs are asked for as it is seeded, so "the last 24 hours" hold them whatever the hour. What the demo has no row for
-// (a trigger that cannot be set, one that gathers and watches, long names, forty rows, a host without its tables) is the
-// real answer changed. It writes nothing: what the buttons write is listener-setting.spec.ts's, on another demo.
+// The Triggers page as it is read: every flow that starts at a record, an event or the end of a flow's run, what its
+// trigger listens to, its mode with the buttons, its last run and its day. The demo's seed (DemoSeeder.php, listened() and
+// chained()) holds ten such flows. The runs of listened() are asked for as it is seeded, so "the last 24 hours" hold them
+// whatever the hour. What the demo has no row for (a trigger that cannot be set, one that gathers and watches, long names,
+// forty rows, a host without its tables) is the real answer changed. It writes nothing: what the buttons write is
+// listener-setting.spec.ts's, on another demo.
 
 const CAPTION = "Triggers of every flow, by the flow's name"
-const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the request that raised the event.'
+const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the process that asked for it.'
 
 /** What a row is given of its trigger, over what the demo's flow has. */
 type Listener = Partial<FlowListener>
@@ -127,18 +128,23 @@ test('the head leads to the page, after Schedules', async ({ page }) => {
 
 const AT = '\\d{1,2} [A-Z][a-z]{2}, \\d\\d:\\d\\d\\u00a0UTC'
 
-// Fails without: the demo's four triggers, each row with the words of its own trigger, its last run and its day.
+// Fails without: the demo's ten triggers, each row with the words of its own trigger, its last run and its day.
 test('the list holds the trigger of every flow in the order of their names, with what each can do', async ({ page }) => {
   await page.goto('/plexus/triggers')
 
   await expect(table(page).getByRole('columnheader')).toHaveText(['Flow', 'Listens to', 'Mode', 'Last run', 'In the last 24 hours', 'Actions'])
-  await expect(rows(page)).toHaveCount(5)
+  await expect(rows(page)).toHaveCount(10)
   for (const [at, [flow, listens, mode, last, day, buttons]] of (
     [
       ['Order archive', 'Record orders: deleted', 'Off', 'No run yet', 'None', ['Watch only', 'Turn on']],
-      ['Order follow-up', 'Record orders: created, updated', /^Watching only\s*4,012 runs would have started\s*since 9 Dec 2026, 14:20 UTC$/, 'No run yet', 'None', ['Turn on', 'Turn off']],
+      ['Order follow-up', 'Record orders: created, updated', /^Watching only\s*4,012 runs would have started\s*since 9 Dec 2026, 14:20 UTC$/, /^Run \d+\s*Done\s*13 Dec, 10:43\u00a0UTC\s*0\.21 USD$/, 'None', ['Turn on', 'Turn off']],
       ['Paid order, thanks', /^Record orders: created, updated\s*2 conditions · one run for the events of one record within 30 seconds$/, /^On\s*2 runs wait for their time\.$/, new RegExp(`^Run \\d+\\s*Done\\s*${AT}\\s*0\\.00300 USD$`), '4 started, 1 refused', ['Watch only', 'Turn off']],
+      ['Paid thanks digest', /^Flow paid-order-thanks: done, failed\s*1 condition$/, /^Watching only\s*4 runs would have started\s*since 13 Dec 2026, 12:00 UTC$/, 'No run yet', 'None', ['Turn on', 'Turn off']],
       ['Paid, thanks', 'Event order-paid', 'On', new RegExp(`^Run \\d+\\s*Refused\\s*${AT}\\u00a0· the chain of runs reached its depth$`), '2 started, 1 refused', ['Watch only', 'Turn off']],
+      ['Product sync', 'Record products: created', 'On', /^Run \d+\s*Done\s*13 Dec, 03:10\u00a0UTC\s*0\.00110 USD$/, 'None', ['Watch only', 'Turn off']],
+      ['Refund note', /^Flow refund-desk: done\s*No flow is named refund-desk here any more, so nothing starts this flow\.\s*Open the flow$/, 'Watching only', 'No run yet', 'None', []],
+      ['Restock', 'Record products: updated', 'On', /^Run \d+\s*Done\s*13 Dec, 02:00\u00a0UTC\s*0\.00220 USD$/, 'None', ['Watch only', 'Turn off']],
+      ['Supplier follow-up', 'Flow supplier-mail: done', 'On', /^Run \d+\s*Refused\s*13 Dec, 10:44\u00a0UTC\u00a0· the chain's budget was spent$/, 'None', ['Watch only', 'Turn off']],
       ['Thanks note', 'Event order-paid', 'Off', 'No run yet', 'None', ['Watch only', 'Turn on']],
     ] as const
   ).entries()) {
@@ -150,7 +156,7 @@ test('the list holds the trigger of every flow in the order of their names, with
     await expect(cells.nth(4)).toHaveText(day)
     await expect(rows(page).nth(at).getByRole('button')).toHaveText([...buttons])
   }
-  await expect(page.getByText('5 triggers: 2 on, 1 watching only, 2 off.', { exact: true })).toBeVisible()
+  await expect(page.getByText('10 triggers: 5 on, 3 watching only, 2 off.', { exact: true })).toBeVisible()
   await expect(page.getByText(/^What a trigger listens to is part of a flow's version /)).toBeVisible()
 
   const refused = listedRowOf(page, 'Paid, thanks').getByRole('link', { name: /^Run \d+$/ })
@@ -264,7 +270,7 @@ for (const [from, to, name] of [
 for (const width of LIST_WIDTHS) {
   test(`at ${width} px nothing scrolls sideways or is cut, and the triggers are ${width < LIST_TABLE_FROM ? 'cards' : 'a table'}`, async ({ page }) => {
     await open(page, width)
-    await fits(page, width, 5)
+    await fits(page, width, 10)
     await page.screenshot({ path: `test-results/triggers/page-${width}.png`, animations: 'disabled', fullPage: true })
 
     await triggersChanged(page, drawing)
@@ -279,9 +285,10 @@ for (const width of [375, LIST_TWO_FROM - 1, LIST_TWO_FROM, 768]) {
   const two = width >= LIST_TWO_FROM
   test(`at ${width} px the cards stand ${two ? 'two beside each other, as high as each other, with the buttons of the table' : 'one under another, with buttons across the card'}`, async ({ page }) => {
     await open(page, width)
-    await expect(cards(page)).toHaveCount(5)
+    await expect(cards(page)).toHaveCount(10)
 
-    const drawn = await cards(page).evaluateAll((all) => all.map((card) => {
+    // The one whose flow is gone has a link in place of buttons.
+    const drawn = await cards(page).filter({ has: page.getByRole('button') }).evaluateAll((all) => all.map((card) => {
       const { x, y, width, height, right, bottom } = card.getBoundingClientRect()
       const buttons = [...card.querySelectorAll('button')].map((one) => one.getBoundingClientRect())
 
@@ -289,7 +296,7 @@ for (const width of [375, LIST_TWO_FROM - 1, LIST_TWO_FROM, 768]) {
     }))
     const [first, second, third] = drawn as [typeof drawn[0], typeof drawn[0], typeof drawn[0]]
 
-    expect(drawn.map((card) => card.buttons)).toEqual(Array(5).fill(Array(2).fill(two ? 32 : 44)))
+    expect(drawn.map((card) => card.buttons)).toEqual(Array(9).fill(Array(2).fill(two ? 32 : 44)))
     expect(new Set(drawn.map((card) => card.room.toFixed(1))).size).toBe(1)
     if (two) {
       expect([second.y, second.height, third.x]).toEqual([first.y, first.height, first.x])
@@ -426,7 +433,7 @@ for (const width of [375, 1280]) {
     await page.setExtraHTTPHeaders(VIEWER)
     await open(page, width)
 
-    await fits(page, width, 5)
+    await fits(page, width, 10)
     await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
     await expect(page.getByText("A trigger is turned on by someone who may set a flow's times, or with php artisan plexus:settings {flow} --trigger=on.", { exact: true })).toBeVisible()
     await page.screenshot({ path: `test-results/triggers/reader-${width}.png`, animations: 'disabled', fullPage: true })
@@ -434,10 +441,10 @@ for (const width of [375, 1280]) {
   })
 
   for (const [words, change, sentences] of [
-    ['queue', (read: Read) => { read.queue = QUEUE }, [QUEUE, 'A trigger that watches still records. Set a queue connection that a worker plays.', '5 triggers: 2 on, 1 watching only, 2 off.']],
-    ['no-tables', (read: Read) => { Object.assign(read, { migrated: false, flows: [] }) }, ['Triggers need tables that are not in this database yet.', 'Run php artisan migrate. Until then no record and no event starts a flow.']],
-    ['nothing', (read: Read) => { Object.assign(read, { flows: [], registered: { records: ['orders', 'products', 'invoices'], events: ['order-paid'] } }) }, ['No flow starts at a record or an event yet.', 'Give a flow a version that starts at a record trigger or an event trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.', 'Your application registers the records orders, products and invoices and the event order-paid.']],
-    ['nothing-registered', (read: Read) => { Object.assign(read, { flows: [], registered: { records: [], events: [] } }) }, ['No flow starts at a record or an event yet.', 'Your application registers no record and no event. It names them in its code with Plexus::record() and Plexus::event(); then a flow can start at one.']],
+    ['queue', (read: Read) => { read.queue = QUEUE }, [QUEUE, 'A trigger that watches still records. Set a queue connection that a worker plays.', '10 triggers: 5 on, 3 watching only, 2 off.']],
+    ['no-tables', (read: Read) => { Object.assign(read, { migrated: false, flows: [] }) }, ['Triggers need tables that are not in this database yet.', "Run php artisan migrate. Until then no record, no event and no flow's end starts a flow."]],
+    ['nothing', (read: Read) => { Object.assign(read, { flows: [], registered: { records: ['orders', 'products', 'invoices'], events: ['order-paid'] } }) }, ["No flow starts at a record, an event or the end of a flow's run yet.", 'Give a flow a version that starts at a record trigger, an event trigger or a flow trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.', 'Your application registers the records orders, products and invoices and the event order-paid.']],
+    ['nothing-registered', (read: Read) => { Object.assign(read, { flows: [], registered: { records: [], events: [] } }) }, ["No flow starts at a record, an event or the end of a flow's run yet.", 'Your application registers no record and no event. It names them in its code with Plexus::record() and Plexus::event(); then a flow can start at one. A flow trigger needs neither.']],
   ] as const) {
     test(`at ${width} px the page as it stands: ${sentences[0]}${words === 'nothing-registered' ? ' Nothing is registered.' : ''}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1040 })
@@ -467,7 +474,7 @@ for (const width of [375, LIST_TWO_FROM, LIST_TABLE_FROM - 1, LIST_TABLE_FROM, L
       })
     })
     await open(page, width)
-    await fits(page, width, 5)
+    await fits(page, width, 10)
     await page.screenshot({ path: `test-results/triggers/long-${width}.png`, animations: 'disabled', fullPage: true })
   })
 }

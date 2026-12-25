@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { askWords, buttons, conditionParts, eventsWords, facts, firingFacts, firingFields, footWords, lead, mayNotWords, modeWords, noteParts, pendingWords, pill, schedulerWords, windowWords, writeOutcome } from './listener'
-import { eventListenerOf, listenerOf } from './listener/fixture'
+import { eventListenerOf, flowListenerOf, goneFlowListenerOf, listenerOf } from './listener/fixture'
 import type { FlowListener, ListenerCondition } from './types'
 import { SCHEDULE_NEVER_RAN } from './testing'
 
@@ -46,21 +46,30 @@ describe('eventsWords', () => {
 describe('lead', () => {
   // Fails without: lead() putting the events and the source of a record in its sentence.
   it("says a record's events around its source, which is code", () => {
-    expect(lead(listenerOf())).toEqual({
-      before: 'A run starts when a record of ',
-      code: 'orders',
-      after: " is created or updated, once the change is committed. Each run is queued and meets this flow's fences.",
-    })
-    expect(lead(listenerOf({ events: ['created', 'updated', 'deleted'] })).after).toContain(' is created, updated or deleted, once')
+    expect(lead(listenerOf())).toEqual(['A run starts when a record of ', { code: 'orders' }, " is created or updated, once the change is committed. Each run is queued and meets this flow's fences."])
+    expect(lead(listenerOf({ events: ['created', 'updated', 'deleted'] }))[2]).toContain(' is created, updated or deleted, once')
   })
 
   // Fails without: lead() for an event, which has the raising and no events.
   it("says an event's source around the raising of it", () => {
-    expect(lead(eventListenerOf())).toEqual({
-      before: 'A run starts when the application raises ',
-      code: 'order-paid',
-      after: ", once an open transaction is committed. Each run is queued and meets this flow's fences.",
-    })
+    expect(lead(eventListenerOf())).toEqual(['A run starts when the application raises ', { code: 'order-paid' }, ", once an open transaction is committed. Each run is queued and meets this flow's fences."])
+  })
+
+  // Fails without: lead() for a flow, its name a link to its page, and the endings in its sentence.
+  it('says the end of a run of a flow, whose name leads to its page, however that run was started', () => {
+    const page = { name: 'versions', params: { slug: 'order-follow-up' } }
+
+    expect(lead(flowListenerOf())).toEqual([
+      'A run starts when a run of ',
+      { text: 'Order follow-up', strong: true, to: page },
+      " ends done or failed, however that run was started. Each run is queued and meets this flow's fences.",
+    ])
+    expect(lead(flowListenerOf({ events: ['done', 'failed', 'refused'] }))[2]).toContain(' ends done, failed or refused, however')
+  })
+
+  // Fails without: the slug of a flow that is gone in place of its name, with no link to a page that is not there.
+  it('names a flow that is gone by its slug, with no link', () => {
+    expect(lead(goneFlowListenerOf())[1]).toEqual({ text: 'order-follow-up', strong: true, to: undefined })
   })
 })
 
@@ -80,6 +89,17 @@ describe('facts', () => {
       { label: 'Event', code: ['order-paid'], words: null },
       { label: 'Fields that may go', code: [], words: "what the application's code answers for this event" },
     ])
+  })
+
+  // Fails without: facts() giving a flow trigger's three facts, the flow a link, and `None` where no field is ticked.
+  it("gives the flow, how its run ends and the fields by their paths, or none", () => {
+    expect(facts(flowListenerOf())).toEqual([
+      { label: 'Flow', code: [], words: null, lines: [[{ code: 'order-follow-up', to: { name: 'versions', params: { slug: 'order-follow-up' } } }]] },
+      { label: 'When its run ends', code: [], words: 'done, failed' },
+      { label: 'Fields that may go', code: ['summary', 'order.id'], words: null },
+    ])
+    expect(facts(flowListenerOf({ fields: [] })).at(-1)).toEqual({ label: 'Fields that may go', code: [], words: 'None' })
+    expect(facts(goneFlowListenerOf())[0]!.lines).toEqual([[{ code: 'order-follow-up', to: undefined }]])
   })
 })
 
@@ -181,6 +201,12 @@ describe('buttons', () => {
     expect(words(fixed('trial'))).toEqual([['Turn off', 'off', false]])
     expect(buttons(fixed('off'), false)).toEqual([])
   })
+
+  // Fails without: no button for a trigger whose flow is gone; no mode of it starts anything.
+  it('are none where the flow it names is gone', () => {
+    expect(buttons(goneFlowListenerOf(), true)).toEqual([])
+    expect(buttons(flowListenerOf(), true)).toHaveLength(2)
+  })
 })
 
 describe('askWords', () => {
@@ -240,6 +266,14 @@ describe('askWords', () => {
       ', a run of this flow starts, and a run may spend.',
     ])
   })
+
+  // Fails without: askWords() for the end of a flow's run, with the flow's name and the conditions.
+  it("says the end of a flow's run, by the flow's name", () => {
+    expect(askWords(flowListenerOf({ mode: 'off' }), null, now).text).toEqual(['From now on each run of Order follow-up that ends done or failed starts a run of this flow, and a run may spend.'])
+    expect(askWords(flowListenerOf({ mode: 'off', when: [{ field: 'summary', is: 'equals', value: 'Paid.' }] }), null, now).text).toEqual([
+      'From now on each run of Order follow-up that ends done or failed and meets the conditions starts a run of this flow, and a run may spend.',
+    ])
+  })
 })
 
 describe('a trigger with conditions and a window', () => {
@@ -261,10 +295,11 @@ describe('a trigger with conditions and a window', () => {
     expect(conditionParts(condition)).toEqual(parts)
   })
 
-  // Fails without: lead() saying that the conditions are met, for a record and for an event, and nothing of a window.
+  // Fails without: lead() saying that the conditions are met, for each kind, and nothing of a window.
   it('says in the lead that the conditions are met', () => {
-    expect(lead(listenerOf({ ...met, ...gathers })).after).toBe(" is created or updated and meets the conditions, once the change is committed. Each run is queued and meets this flow's fences.")
-    expect(lead(eventListenerOf(met)).after).toBe(" and it meets the conditions, once an open transaction is committed. Each run is queued and meets this flow's fences.")
+    expect(lead(listenerOf({ ...met, ...gathers }))[2]).toBe(" is created or updated and meets the conditions, once the change is committed. Each run is queued and meets this flow's fences.")
+    expect(lead(eventListenerOf(met))[2]).toBe(" and it meets the conditions, once an open transaction is committed. Each run is queued and meets this flow's fences.")
+    expect(lead(flowListenerOf(met))[2]).toBe(" ends done or failed and meets the conditions, however that run was started. Each run is queued and meets this flow's fences.")
     expect(lead(listenerOf(gathers))).toEqual(lead(listenerOf()))
   })
 
@@ -415,20 +450,25 @@ describe('what was recorded', () => {
 
   // Fails without: firingFacts() giving a record's row with the seconds and what changed.
   it("says a record's firing: its date to the second, the event, the record and what changed", () => {
-    expect(firingFacts(listenerOf(), updated!)).toEqual(['13 Dec 2026, 10:42:31 UTC', 'updated', 'orders 4713', 'changed: total'])
-    expect(firingFacts(listenerOf(), refreshed!).at(-1)).toBe('changed: status, total')
+    expect(firingFacts(listenerOf(), updated!)).toEqual([['13 Dec 2026, 10:42:31 UTC'], ['updated'], ['orders 4713'], ['changed: total']])
+    expect(firingFacts(listenerOf(), refreshed!).at(-1)).toEqual(['changed: status, total'])
   })
 
   // Fails without: firingFacts() leaving out `changed` when nothing changed.
   it('leaves out "changed" where nothing changed', () => {
-    expect(firingFacts(listenerOf(), created!)).toEqual(['13 Dec 2026, 10:42:19 UTC', 'created', 'orders 4713'])
+    expect(firingFacts(listenerOf(), created!)).toEqual([['13 Dec 2026, 10:42:19 UTC'], ['created'], ['orders 4713']])
   })
 
   // Fails without: firingFacts() giving an event's row by its date alone.
   it("says an event's firing by its date alone", () => {
-    expect(firingFacts(eventListenerOf(), eventListenerOf().firings[0]!)).toEqual(['13 Dec 2026, 10:42:31 UTC'])
+    expect(firingFacts(eventListenerOf(), eventListenerOf().firings[0]!)).toEqual([['13 Dec 2026, 10:42:31 UTC']])
     // Fails without: an empty part left out for an event too; the row would have a fact with no words.
     expect(firingFacts(eventListenerOf(), { ...eventListenerOf().firings[0]!, at: null })).toEqual([])
+  })
+
+  // Fails without: firingFacts() beginning a flow trigger's row with the run that ended, a link to its page.
+  it('says the run that ended and how, the run a link, then its date', () => {
+    expect(firingFacts(flowListenerOf(), flowListenerOf().firings[0]!)).toEqual([[{ text: 'Run 4180', to: '/runs/4180' }, ' ended done'], ['13 Dec 2026, 10:42:31 UTC']])
   })
 
   // Fails without: firingFields() writing the line as the board draws it, `{}` for none, which PHP may send as an empty list.

@@ -284,7 +284,7 @@ watch(
   },
 )
 
-// A record's or an event's trigger: its mode, written as the times are, and the rows of what it recorded.
+// A trigger at a record, an event or a flow's end: its mode, written as the times are, and the rows of what it recorded.
 const startedBox = ref<InstanceType<typeof StartedBox> | null>(null)
 const { firings, more: moreKept, loading: loadingFirings, setMode, showMore } = useListenerChanges({
   slug: () => props.slug,

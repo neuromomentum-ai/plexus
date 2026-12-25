@@ -35,8 +35,10 @@ const ANY_HELP = 'Its type is not named, so it is given as a number where it rea
 const nested = computed(() => props.path !== undefined)
 const pathOf = (field: InputField): string[] => [...(props.path ?? []), field.name]
 const keyOf = (field: InputField): string => pathOf(field).join('.')
-const controlId = (field: InputField): string => `${props.id}-field-${pathOf(field).join('-')}`
-const itemId = (field: InputField, at: number): string => `${controlId(field)}-${at}`
+// A path's dot, so that `order-id` and `order.id` are two ids. No name in a list, a record or a flow's output holds one;
+// a key kept of an event may.
+const controlId = (field: InputField): string => `${props.id}-field-${keyOf(field)}`
+const itemId = (field: InputField, at: number): string => `${controlId(field)}.${at}`
 
 /** The problems of a field: its own, and for a list of values those of each value. */
 function problemsOf(field: InputField): string[] {
@@ -130,7 +132,7 @@ function setItem(field: InputField, at: number, item: FormState): void {
 /** The control a field is reached by first: its box, its first tick, or a list's "Add a value". */
 function firstControlId(field: InputField, at: number): string {
   const first = field.fields[0]!
-  const id = `${itemId(field, at)}-${first.name}`
+  const id = `${itemId(field, at)}.${first.name}`
   const kind = kindOf(first)
 
   return kind === 'values' ? `${id}-add-value` : kind === 'ticks' ? `${id}--0` : id
@@ -158,6 +160,9 @@ function removeItem(field: InputField, at: number): void {
 
 /** At the top: the problems whose path names no place the form draws, said below it. */
 const elsewhere = computed(() => (nested.value ? [] : Object.entries(props.problems).flatMap(([path, lines]) => (placed(props.fields, props.modelValue, path) ? [] : lines))))
+
+/** The fields drawn: a group with no field of its own is no box, unless a problem is said of it. */
+const drawn = computed(() => props.fields.filter((field) => kindOf(field) !== 'group' || field.fields.length > 0 || problemsOf(field).length > 0))
 
 const headingId = `${props.id}-heading`
 const root = ref<HTMLElement | null>(null)
@@ -213,7 +218,7 @@ const box = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt
   >
     <span v-if="!nested && !bare" :id="headingId" :class="labelClass">{{ heading ?? RUN_INPUT.label }}</span>
 
-    <template v-for="field in fields" :key="field.name">
+    <template v-for="field in drawn" :key="field.name">
       <fieldset v-if="kindOf(field) === 'group'" :aria-describedby="describedBy(field)" :class="box">
         <legend class="max-w-full px-1 [overflow-wrap:anywhere]">
           <code class="font-mono text-[13px] font-semibold text-ink">{{ field.name }}</code>

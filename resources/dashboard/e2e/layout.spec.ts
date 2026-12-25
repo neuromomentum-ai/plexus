@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { newestRun } from './api'
 import { barOf, chooseShown, chooseShownAndRead, checkAnswered, foldOf, graphOf, nodesOf, noteOf, saidOf, typesOf, typesUnread, wordsOf, zoomShown } from './canvas'
 import { MODEL, PATH, sentOf, withEfforts } from './editable'
 import { ARRANGER, MARKUP, VIEWER } from './demo'
@@ -27,11 +28,7 @@ const cardGrid = (page: Page) => firstCard(page).locator('xpath=..')
 const versionList = (page: Page) => page.getByRole('region', { name: /^Versions of / })
 const whatChanged = (page: Page) => page.getByRole('region', { name: 'What changed' })
 
-async function answeredRun(request: APIRequestContext): Promise<number> {
-  const listed = (await (await request.get('/plexus/api/runs')).json()) as { runs: { id: number; flow: { slug: string }; triggered_by: string }[] }
-
-  return listed.runs.find((run) => run.flow.slug === 'decide' && run.triggered_by === 'manual')!.id
-}
+const answeredRun = (request: APIRequestContext): Promise<number> => newestRun(request, 'flow=decide&triggered_by=manual')
 
 /** How far the document scrolls each way: zero or less when it does not. */
 async function overflow(page: Page): Promise<{ sideways: number; down: number }> {
@@ -141,7 +138,7 @@ const PAGES: Shown[] = [
   {
     name: 'Runs',
     open: async (page) => {
-      await page.goto('/plexus/runs')
+      await page.goto('/plexus/runs?flow=decide')
       await expect(page.getByRole('region', { name: 'The runs' }).getByText(MARKUP, { exact: true }).filter({ visible: true })).toBeVisible()
     },
   },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clone, compare, given, has, isObject, isStrings, keyMaker, list, newest, patched, queryPage, removedAt, replacedAt, same, sentence, sentences, swapped, typedNumber, without, withoutSaid, withoutSaidAt, wrappedStep } from './plain'
+import { clone, compare, given, has, isObject, isStrings, keyMaker, list, newest, patched, plainDigits, queryPage, removedAt, replacedAt, same, sentence, sentences, swapped, typedNumber, without, withoutSaid, withoutSaidAt, wrappedStep } from './plain'
 
 describe('plain helpers', () => {
   // Fails without: isObject accepting an array or null, which would read a list as a keyed config.
@@ -76,6 +76,24 @@ describe('plain helpers', () => {
     expect(typedNumber('1.5', false)).toBe(1.5)
     expect(typedNumber('1.5', true)).toBe('1.5')
     expect(typedNumber('abc', false)).toBe('abc')
+  })
+
+  // Fails without: the digits of a number too large for JavaScript, which JSON would send as null, left as typed.
+  it('leaves a number too large to hold as typed', () => {
+    const digits = '9'.repeat(309)
+
+    expect(typedNumber(digits, false)).toBe(digits)
+  })
+
+  // Fails without: String()'s exponent written out, below a millionth and from 1e21 on.
+  it.each([
+    [0.0000001, '0.0000001'],
+    [-0.00000125, '-0.00000125'],
+    [1e21, '1000000000000000000000'],
+    [1.25e22, '12500000000000000000000'],
+    [0.5, '0.5'],
+  ])('writes %d in plain digits', (value, digits) => {
+    expect(plainDigits(value)).toBe(digits)
   })
 
   // Fails without: list passing a non-list through, which a caller would then map over.

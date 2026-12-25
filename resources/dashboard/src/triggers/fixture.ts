@@ -1,7 +1,7 @@
-import { eventListenerOf, listenerOf } from '../listener/fixture'
+import { eventListenerOf, flowListenerOf, listenerOf } from '../listener/fixture'
 import type { ScheduleLast, SchedulesRead, TriggersFlow, TriggersRead } from '../types'
 
-const LISTENER_KEYS: Pick<TriggersFlow['listener'], 'config' | 'when' | 'coalesce' | 'pending'> = { config: {}, when: [], coalesce: null, pending: 0 }
+const LISTENER_KEYS: Pick<TriggersFlow['listener'], 'flow' | 'config' | 'when' | 'coalesce' | 'pending'> = { flow: null, config: {}, when: [], coalesce: null, pending: 0 }
 
 /** A scheduler that ran forty seconds before the read. */
 export const schedulerOf = (over: Partial<SchedulesRead['scheduler']> = {}): SchedulesRead['scheduler'] => ({ known: true, ran_at: '2026-12-13T14:19:20+00:00', now: '2026-12-13T14:20:00+00:00', ...over })
@@ -14,6 +14,9 @@ export const triggerListenerOf = (over: Partial<TriggersFlow['listener']> = {}):
 
 /** An event trigger as `GET api/triggers` gives it. */
 export const triggerEventListenerOf = (over: Partial<TriggersFlow['listener']> = {}): TriggersFlow['listener'] => ({ ...eventListenerOf(), ...LISTENER_KEYS, ...schedulerFor(over), ...over })
+
+/** A trigger at the end of a flow's run as `GET api/triggers` gives it. */
+export const triggerFlowListenerOf = (over: Partial<TriggersFlow['listener']> = {}): TriggersFlow['listener'] => ({ ...listenerOf(), ...LISTENER_KEYS, ...flowListenerOf(), flow: { slug: 'order-follow-up', name: 'Order follow-up' }, scheduler: null, ...over })
 
 export const lastOf = (over: Partial<ScheduleLast> = {}): ScheduleLast => ({ id: 5131, status: 'done', failure: null, expired: false, at: '2026-12-13T10:42:00+00:00', cost_usd: null, called_model: false, ...over })
 

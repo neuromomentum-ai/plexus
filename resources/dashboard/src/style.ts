@@ -23,6 +23,8 @@ export const helpClass = `m-0 ${wrapClass} text-muted`
 export const formLabelClass = 'font-semibold'
 /** Code in the page's own size, with no ligatures. */
 export const codeClass = 'font-mono text-[13px] [font-variant-ligatures:none]'
+/** Code in a note, a size smaller than the page's. */
+export const noteCodeClass = 'font-mono text-[12px] text-ink'
 /** Mono text in a table. */
 export const monoClass = 'font-mono text-[13px]'
 /** The name or id of a row, in mono and medium weight. */

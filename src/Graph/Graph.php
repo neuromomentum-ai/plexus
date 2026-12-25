@@ -227,7 +227,7 @@ final class Graph
         };
         // What a type answers is a list of strings; a tolerant reading drops what is not.
         $strings = fn (mixed $answer) => $tolerant && $answer !== null
-            ? array_values(array_filter(is_array($answer) ? $answer : [], 'is_string'))
+            ? self::strings($answer)
             : $answer;
 
         if (($graph['schema'] ?? null) !== 1) {
@@ -497,6 +497,31 @@ final class Graph
     private static function knows(Registry $registry, array $node): bool
     {
         return is_string($node['type']) && $registry->has($node['type']);
+    }
+
+    /**
+     * The ports of a node as a tolerant reading hears them: null where its type is not registered or ports() throws.
+     *
+     * @param  array{type: mixed, config: array<string, mixed>}  $node
+     * @return ?list<string>
+     */
+    public static function portsRead(Registry $registry, array $node): ?array
+    {
+        if (! self::knows($registry, $node)) {
+            return null;
+        }
+
+        try {
+            return self::strings(self::ports($registry, $node));
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** @return list<string> what a type answers, what is no string dropped */
+    private static function strings(mixed $answer): array
+    {
+        return array_values(array_filter(is_array($answer) ? $answer : [], 'is_string'));
     }
 
     private static function ports(Registry $registry, array $node): array

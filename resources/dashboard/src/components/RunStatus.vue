@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { statusWord } from '../format'
-import { failureWords } from '../runs/failures'
+import { reasonWords } from '../runs/failures'
 import { RUN_STATUS } from '../runs/names'
 import WaitMark from './WaitMark.vue'
 
-defineProps<{ status: string; failure?: string | null; expired?: boolean }>()
+const props = defineProps<{ status: string; failure?: string | null; expired?: boolean }>()
+
+const reason = computed(() => reasonWords(props.status, props.failure, props.expired))
 </script>
 
 <template>
@@ -22,7 +25,6 @@ defineProps<{ status: string; failure?: string | null; expired?: boolean }>()
       <circle cx="7" cy="7" r="5.5" class="fill-none stroke-muted stroke-[1.8]" />
     </svg>
     <span>{{ statusWord(status, expired) }}</span>
-    <span v-if="status === RUN_STATUS.failed && failure && !expired" class="text-[13px] font-normal text-fail-ink">{{ failureWords(failure) }}</span>
-    <span v-else-if="status === RUN_STATUS.refused && failure" class="text-[13px] font-normal text-muted">{{ failureWords(failure) }}</span>
+    <span v-if="reason !== ''" class="text-[13px] font-normal" :class="status === RUN_STATUS.failed ? 'text-fail-ink' : 'text-muted'">{{ reason }}</span>
   </span>
 </template>

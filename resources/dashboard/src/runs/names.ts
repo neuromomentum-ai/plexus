@@ -2,7 +2,7 @@
 export const RUN_STATUS = { queued: 'queued', running: 'running', waiting: 'waiting', done: 'done', failed: 'failed', refused: 'refused' } as const
 
 /** The kinds of start, as a run's row holds them. */
-export const STARTED_BY = { manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation', record: 'record', event: 'event' } as const
+export const STARTED_BY = { manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation', record: 'record', event: 'event', flow: 'flow' } as const
 
 /** The statuses the runs' filter offers, in the order it shows them, each with its word. */
 export const STATUS_OPTIONS: readonly { value: string; words: string }[] = [

@@ -8,7 +8,7 @@ import type { CanvasLine } from '../trigger'
 import { wrapClass } from '../style'
 
 /**
- * How the flow is started, beside a schedule, webhook, record or event trigger. In the drawing each part truncates, whole
+ * How the flow is started, beside a schedule, webhook, record, event or flow trigger. In the drawing each part truncates, whole
  * in its `title`; a warning is never left to a cut or a colour: its `word` begins the second line and is not cut. The
  * drawing is hidden from a screen reader and has no tab stop: the panel and the list hold the link for a keyboard.
  */

@@ -134,6 +134,8 @@ function namesOf(source: string, context: OptionContext): string[] {
       return registry?.models ?? []
     case 'providers':
       return registry?.providers ?? []
+    case 'flows':
+      return (registry?.flows ?? []).map((flow) => flow.slug)
     case 'tools':
       return registry?.tools ?? []
     case 'guards':

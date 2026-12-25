@@ -10,7 +10,7 @@ use NeuroMomentum\Plexus\Triggers\Mode;
 /** The shape of a flow's settings, checked where they enter: the console and a flow file's import. */
 final class Settings
 {
-    private const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'schedules', 'refused', 'trigger'];
+    private const KEYS = ['limits', 'budget', 'chain_budget', 'breaker', 'time_limit', 'schedules', 'refused', 'trigger'];
 
     public const MAX_SCHEDULES = 50;
 
@@ -42,6 +42,9 @@ final class Settings
         }
         if (array_key_exists('budget', $settings)) {
             array_push($problems, ...self::budget($settings['budget']));
+        }
+        if (array_key_exists('chain_budget', $settings) && ! self::aboveNothing($settings['chain_budget'])) {
+            $problems[] = 'settings.chain_budget must be a number above 0';
         }
         if (array_key_exists('breaker', $settings)) {
             array_push($problems, ...self::breaker($settings['breaker']));
@@ -204,6 +207,12 @@ final class Settings
         return $problems;
     }
 
+    /** Whether a value is a number above 0: an int or a float, never a string of one. */
+    public static function aboveNothing(mixed $value): bool
+    {
+        return (is_int($value) || is_float($value)) && $value > 0;
+    }
+
     private static function budget(mixed $budget): array
     {
         if (! is_array($budget)) {
@@ -213,7 +222,7 @@ final class Settings
         $problems = [];
         foreach (['day', 'month', 'usd_rate'] as $key) {
             $value = $budget[$key] ?? null;
-            if ((! is_int($value) && ! is_float($value)) || $value <= 0) {
+            if (! self::aboveNothing($value)) {
                 $problems[] = "settings.budget.{$key} must be a number above 0";
             }
         }

@@ -10,11 +10,12 @@ use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\SettingsChange;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\PlexusConfig;
 
 /**
- * A flow's fences as the dashboard reads them: the five keys as stored with the stamp a save is made from, what the
- * flow has spent, whether it rests, what is wrong with what is stored, and the changes of its settings. A read:
- * nothing is written, and a cache that fails reads as no rest.
+ * A flow's fences as the dashboard reads them: their keys as stored with the stamp a save is made from, what the
+ * flow has spent, the default chain budget, whether it rests, what is wrong with what is stored, and the changes of
+ * its settings. A read: nothing is written, and a cache that fails reads as no rest.
  */
 final class FenceResource
 {
@@ -23,7 +24,7 @@ final class FenceResource
     private const RECENT = 3;
 
     /** The keys a change tells of, in the order it lists them. */
-    private const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'refused', 'schedules', 'trigger'];
+    private const KEYS = ['limits', 'budget', 'chain_budget', 'breaker', 'time_limit', 'refused', 'schedules', 'trigger'];
 
     public function __construct(private readonly Breaker $breaker) {}
 
@@ -43,6 +44,7 @@ final class FenceResource
             'settings' => (object) $fences,
             'stamp' => FenceWriting::stamp($flow),
             'spend' => $this->spend($flow),
+            'chain_default' => PlexusConfig::chainBudget(),
             'resting_until' => $this->breaker->restingUntil($flow)?->utc()->format('Y-m-d\TH:i:s\Z'),
             'problems' => Settings::problems($settings),
             'changes' => $flow->settingsChanges()->limit(self::RECENT)->get()->map(fn (SettingsChange $change) => $this->change($change))->all(),

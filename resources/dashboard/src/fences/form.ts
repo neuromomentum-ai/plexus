@@ -1,5 +1,5 @@
 import type { Fences } from '../types'
-import { isObject, list, typedNumber, without } from '../plain'
+import { isObject, list, plainDigits, typedNumber, without } from '../plain'
 import { endedWords, faultsOf, isSessionEnded, messageOf } from '../api'
 
 /**
@@ -30,11 +30,12 @@ export interface LimitForm {
 }
 
 /** Raised when `FencesForm` changes, so a draft of the shape before is shown and not opened. */
-export const FENCES_SHAPE = 1
+export const FENCES_SHAPE = 2
 
 export interface FencesForm {
   limits: LimitForm[]
   budget: { on: boolean; day: string; month: string; currency: string; usd_rate: string; rest: Rest }
+  chain_budget: string
   breaker: { on: boolean; failures: string; window_minutes: string; rest_minutes: string; rest: Rest }
   time_limit: string
   refused: Record<Reason, string>
@@ -51,8 +52,8 @@ export const FENCE_WORDS = {
   rereadFailed: 'The fences could not be read again: try once more, or reload the page.',
 }
 
-/** A value as the form's field holds it: a number as its digits, text as it is, nothing as empty. */
-const text = (value: unknown): string => (typeof value === 'number' || typeof value === 'string' ? String(value) : '')
+/** A value as the form's field holds it: a number in plain digits, text as it is, nothing as empty. */
+const text = (value: unknown): string => (typeof value === 'number' ? plainDigits(value) : typeof value === 'string' ? value : '')
 
 const LIMIT_KEYS = ['name', 'by', 'tag', 'max', 'per_hours']
 const BUDGET_KEYS = ['day', 'month', 'currency', 'usd_rate']
@@ -92,6 +93,7 @@ export function toForm(settings: Fences): FencesForm {
       rest_minutes: text(breaker?.rest_minutes),
       rest: breaker === null ? {} : without(breaker, BREAKER_KEYS),
     },
+    chain_budget: text(settings.chain_budget),
     time_limit: text(settings.time_limit),
     refused: { rate: text(refused.rate), budget: text(refused.budget), resting: text(refused.resting), unpriced: text(refused.unpriced) },
   }
@@ -101,9 +103,9 @@ export function toForm(settings: Fences): FencesForm {
 export const newLimit = (): LimitForm => ({ name: '', by: 'caller', tag: '', max: '', per_hours: '', emptyTag: false, rest: {} })
 
 /**
- * The fences the form says, as the body of a save: every key it does not show kept as read, an empty text no key, `refused`
- * absent when all four are empty, an absent or unchecked budget or breaker no key. A tag stored empty and an empty list of
- * limits are written back as read, since neither means what no key means to a fence or to the history.
+ * The fences the form says, as the body of a save: every key it does not show kept as read, an empty text no key (an emptied
+ * chain budget null, which alone takes it away), `refused` absent when all four are empty, an unchecked budget or breaker
+ * no key. A tag stored empty and an empty list of limits are written back as read, since no key would mean another thing.
  */
 export function toSettings(form: FencesForm, read: Fences): Fences {
   const settings: Fences = {}
@@ -131,6 +133,13 @@ export function toSettings(form: FencesForm, read: Fences): Fences {
       currency: form.budget.currency,
       usd_rate: typedNumber(form.budget.usd_rate, false),
     }
+  }
+
+  // An emptied field takes a bound that was read away; where none was, no key is sent.
+  if (form.chain_budget.trim() !== '') {
+    settings.chain_budget = typedNumber(form.chain_budget, false)
+  } else if (read.chain_budget !== undefined && read.chain_budget !== null) {
+    settings.chain_budget = null
   }
 
   if (form.breaker.on) {
@@ -164,7 +173,7 @@ export interface FencesOutcome {
   stale: boolean
   alert: string | null
   application: string[]
-  /** The server's sentences, whole, by place: `limits.1.max`, `budget.day`, `breaker.failures`, `time_limit`, `refused.rate`, `fences`, `settings`. */
+  /** The server's sentences, whole, by place: `limits.1.max`, `budget.day`, `chain_budget`, `breaker.failures`, `time_limit`, `refused.rate`, `fences`, `settings`. */
   fields: Record<string, string[]>
 }
 

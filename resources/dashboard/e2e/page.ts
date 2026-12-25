@@ -43,6 +43,9 @@ export type Row = Record<string, unknown>
 
 export const WIDTHS = [375, 768, 1280, 1920, 2560]
 
+/** The same with a small laptop between them. */
+export const ALL_WIDTHS = [375, 768, 1024, 1280, 1920, 2560]
+
 /** The text of a file of the package, read through a file input: the specs have no node types, and so no node:fs. */
 export async function fileText(page: Page, path: string): Promise<string> {
   await page.setContent('<input type="file">')
@@ -72,15 +75,15 @@ export async function noScrollOfThePage(page: Page): Promise<void> {
 export const dialogOf = (page: Page) => page.getByRole('dialog')
 
 /**
- * The state shown at each of the five widths: no sideways scroll of the page or of a dialog, and no finding of axe. The
+ * The state shown at each of `widths`: no sideways scroll of the page or of a dialog, and no finding of axe. The
  * window is `height` high meanwhile and `back` after; `also` looks at more, once a width is scanned.
  */
 export async function atEveryWidth(
   page: Page,
   state: string,
-  { back = { width: 1920, height: 1080 }, height = back.height, also = async () => {} }: { back?: { width: number; height: number }; height?: number; also?: (width: number) => Promise<void> } = {},
+  { back = { width: 1920, height: 1080 }, height = back.height, widths = WIDTHS, also = async () => {} }: { back?: { width: number; height: number }; height?: number; widths?: readonly number[]; also?: (width: number) => Promise<void> } = {},
 ): Promise<void> {
-  for (const width of WIDTHS) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height })
     await expect.poll(() => sideways(page), `${state} at ${width} px`).toBeLessThanOrEqual(0)
     const dialog = dialogOf(page)
@@ -160,6 +163,12 @@ export const NO_HOOK_ADDRESS = 'No address answers on this host: its configurati
 export const FLOW_UNREAD = 'The flow could not be read again: try once more, or reload the page.'
 
 export const regionOf = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+
+/** The part of a flow's box "How this flow is started" that says its trigger's mode and holds the buttons that set it. */
+export const triggerPartOf = (box: Locator) => box.getByRole('group', { name: 'The trigger', exact: true })
+
+/** The list, in that box, of what a trigger that only watches would have started. */
+export const recordedOf = (box: Locator) => box.getByRole('list', { name: 'What it would have started, newest first', exact: true })
 
 export const routeMapOf = (page: Page) => page.getByRole('region', { name: 'The route on the graph' })
 

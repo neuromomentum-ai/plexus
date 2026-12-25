@@ -76,7 +76,7 @@ test('the flow\'s band leads to its evaluation, whose first miss opens with the 
 })
 
 test('the run whose text is markup shows it as text and the page stays as it was', async ({ page }) => {
-  await page.goto('/plexus/runs')
+  await page.goto('/plexus/runs?flow=decide')
   await expect(page.getByRole('cell', { name: MARKUP })).toBeVisible()
   await expect(page.locator('img[src="x"]')).toHaveCount(0)
   await expect(page).toHaveTitle('Runs · Plexus')
@@ -158,8 +158,8 @@ test('the runs list is filtered by status and by who triggered it', async ({ pag
   await page.getByLabel('Triggered by').selectOption('manual')
   await page.getByRole('button', { name: 'Show' }).click()
   await expect(page).toHaveURL(/triggered_by=manual/)
-  // The header row, the run of `decide` whose text is markup, and the run of `sketch`.
-  await expect(table.getByRole('row')).toHaveCount(3)
+  // The header row and the nine runs started by hand, of which one is the run of `decide` whose text is markup.
+  await expect(table.getByRole('row')).toHaveCount(10)
   await expect(table.getByRole('cell', { name: MARKUP })).toBeVisible()
 
   await page.getByRole('link', { name: 'Clear' }).click()
@@ -168,11 +168,16 @@ test('the runs list is filtered by status and by who triggered it', async ({ pag
   await page.getByLabel('Status').selectOption('failed')
   await page.getByRole('button', { name: 'Show' }).click()
   await expect(page).toHaveURL(/status=failed/)
+  await expect(table.getByRole('row')).toHaveCount(2)
+  await expect(table.getByRole('cell', { name: 'Failed' })).toBeVisible()
+
+  await page.getByLabel('Triggered by').selectOption('manual')
+  await page.getByRole('button', { name: 'Show' }).click()
   await expect(page.getByText('No runs match.')).toBeVisible()
 
   await page.getByLabel('Status').selectOption('done')
   await page.getByRole('button', { name: 'Show' }).click()
-  await expect(table.getByRole('row')).toHaveCount(all)
+  await expect(table.getByRole('row')).toHaveCount(10)
 })
 
 test('Evaluations lists the evaluation and opens it', async ({ page }) => {
@@ -223,7 +228,7 @@ test.describe('at the width of a phone', () => {
   })
 
   test('the run\'s page does not scroll sideways', async ({ page }) => {
-    await page.goto('/plexus/runs')
+    await page.goto('/plexus/runs?flow=decide')
     const row = page.getByRole('region', { name: 'The runs' }).getByRole('listitem').filter({ hasText: MARKUP })
     await row.getByRole('link', { name: /^Run \d+$/ }).click()
     await expect(page.getByRole('region', { name: 'Steps of this run' })).toBeVisible()

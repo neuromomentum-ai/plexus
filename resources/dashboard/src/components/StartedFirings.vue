@@ -2,6 +2,7 @@
 import { computed, onBeforeUpdate, onUpdated, ref, useId, watch } from 'vue'
 import { firingFacts, firingFields, footWords, LISTENER } from '../listener'
 import type { FlowListener, KeptFiring } from '../types'
+import LineParts from './LineParts.vue'
 import RowFacts from './RowFacts.vue'
 import { helpClass, wrapClass } from '../style'
 
@@ -70,7 +71,7 @@ onUpdated(() => {
         class="flex min-w-0 flex-col gap-1 border-t border-line py-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       >
         <RowFacts>
-          <span v-for="(fact, i) in firingFacts(listener, firing)" :key="i" :class="wrapClass">{{ fact }}</span>
+          <span v-for="(fact, i) in firingFacts(listener, firing)" :key="i" :class="wrapClass"><LineParts :parts="fact" /></span>
         </RowFacts>
         <code class="block whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [font-variant-ligatures:none] [overflow-wrap:anywhere]">{{ firingFields(firing) }}</code>
         <p v-if="firing.cut === true" :class="helpClass">{{ LISTENER.cut }}</p>

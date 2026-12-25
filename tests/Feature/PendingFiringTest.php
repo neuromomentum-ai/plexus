@@ -193,6 +193,26 @@ class PendingFiringTest extends TestCase
         };
     }
 
+    // Fails without: the budget asked again by QueuedRuns::ask() when a kept firing's window ends
+    public function test_a_kept_firing_whose_chain_spent_its_budget_since_is_refused_when_its_window_ends(): void
+    {
+        config(['plexus.chain.budget' => 0.5]);
+        $flow = $this->listening(coalesce: 30);
+        $maker = $this->flowThat('maker');
+        $starter = Run::create([
+            'flow_id' => $maker->getKey(), 'version_id' => $maker->active_version_id, 'triggered_by' => 'manual',
+            'status' => 'done', 'input' => [], 'cost_usd' => 0.1, 'started_at' => now(), 'finished_at' => now(),
+        ]);
+        $this->app->make(Playing::class)->during($starter, fn () => Order::create(['status' => 'open', 'total' => 129.5]));
+        $this->assertCount(1, $this->firings($flow));
+        $starter->update(['cost_usd' => 0.6]);
+
+        $this->sweepAfterTheWindow();
+
+        $this->assertSame([['refused', 'chain_budget']], Run::query()->where('flow_id', $flow->getKey())->get()->map(fn (Run $run) => [$run->status, $run->failure])->all());
+        $this->assertSame(0, Firing::count());
+    }
+
     // Fails without: handle() giving a gathered firing to Pending::keep(), which updates the row its subject has
     public function test_three_saves_of_one_record_within_the_window_keep_one_firing_and_ask_for_no_run(): void
     {

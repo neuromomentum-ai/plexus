@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { wordsOf, type LinePart } from '../lineParts'
 import {
   bringsWords,
   broughtByWords,
@@ -154,14 +155,14 @@ describe('problemWords', () => {
 })
 
 describe('filesNote', () => {
-  const text = (parts: { text: string; code: boolean }[] | null) => parts?.map((part) => part.text).join('') ?? null
+  const text = (parts: LinePart[] | null) => (parts === null ? null : wordsOf(parts))
 
   it('names the configured directory, and SKILL.md, in code', () => {
     const parts = filesNote(['resources/skills'])
     expect(text(parts)).toBe(
       "A skill also arrives as a file in the application's code: a directory with a SKILL.md in it, under resources/skills. Those are read here and edited in the code.",
     )
-    expect(parts!.filter((part) => part.code).map((part) => part.text)).toEqual(['SKILL.md', 'resources/skills'])
+    expect(parts!.filter((part) => typeof part !== 'string')).toEqual([{ code: 'SKILL.md' }, { code: 'resources/skills' }])
   })
 
   it('joins several directories as names are joined', () => {
@@ -169,7 +170,7 @@ describe('filesNote', () => {
     expect(text(parts)).toBe(
       "A skill also arrives as a file in the application's code: a directory with a SKILL.md in it, under resources/skills and vendor/acme/skills. Those are read here and edited in the code.",
     )
-    expect(parts!.filter((part) => part.code).map((part) => part.text)).toEqual(['SKILL.md', 'resources/skills', 'vendor/acme/skills'])
+    expect(parts!.filter((part) => typeof part !== 'string')).toEqual([{ code: 'SKILL.md' }, { code: 'resources/skills' }, { code: 'vendor/acme/skills' }])
   })
 
   it('joins three directories with commas and "and", each in code', () => {
@@ -177,7 +178,7 @@ describe('filesNote', () => {
     expect(text(parts)).toBe(
       "A skill also arrives as a file in the application's code: a directory with a SKILL.md in it, under a, b and c. Those are read here and edited in the code.",
     )
-    expect(parts!.filter((part) => part.code).map((part) => part.text)).toEqual(['SKILL.md', 'a', 'b', 'c'])
+    expect(parts!.filter((part) => typeof part !== 'string')).toEqual([{ code: 'SKILL.md' }, { code: 'a' }, { code: 'b' }, { code: 'c' }])
   })
 
   it('says nothing when no directory is configured', () => {
@@ -229,23 +230,23 @@ describe('holdsWords', () => {
 })
 
 describe('bringsWords', () => {
-  const text = (tools: string[]) => bringsWords(tools).map((part) => part.text).join('')
+  const text = (tools: string[]) => wordsOf(bringsWords(tools))
 
   it('says the tools a skill brings, each in the monospaced face', () => {
     expect(text(['send_message'])).toBe('Brings send_message.')
     expect(text(['send_message', 'lookup'])).toBe('Brings send_message and lookup.')
     expect(text(['a', 'b', 'c'])).toBe('Brings a, b and c.')
     expect(bringsWords(['send_message', 'lookup'])).toEqual([
-      { text: 'Brings ', code: false },
-      { text: 'send_message', code: true },
-      { text: ' and ', code: false },
-      { text: 'lookup', code: true },
-      { text: '.', code: false },
+      'Brings ',
+      { code: 'send_message' },
+      ' and ',
+      { code: 'lookup' },
+      '.',
     ])
   })
 
   it('says when it brings none', () => {
-    expect(bringsWords([])).toEqual([{ text: 'Brings no tool.', code: false }])
+    expect(bringsWords([])).toEqual(['Brings no tool.'])
   })
 })
 
@@ -263,7 +264,7 @@ describe("the agent's form, of a held copy", () => {
 
 describe('skillOptionLines', () => {
   const library = { description: 'Drafts a message.', tools: ['send_message'] }
-  const said = (lines: ReturnType<typeof skillOptionLines>) => lines.map((line) => ({ text: line.parts.map((part) => part.text).join(''), warn: line.warn, link: line.link }))
+  const said = (lines: ReturnType<typeof skillOptionLines>) => lines.map((line) => ({ text: wordsOf(line.parts), warn: line.warn, link: line.link }))
 
   it('says what a ticked skill of the library brings', () => {
     expect(said(skillOptionLines({ ticked: true, library, held: { tools: ['send_message'], library: 'same' }, number: 8 }))).toEqual([
@@ -305,9 +306,9 @@ describe('skillOptionLines', () => {
       { text: 'Brings no tool. Version 8 holds its copy; a save that leaves it unticked drops it.', warn: false, link: false },
     ])
     expect(skillOptionLines({ ticked: true, library: null, held: { tools: ['lookup'], library: 'missing' }, number: 2 })[0]!.parts).toEqual([
-      { text: 'Brings ', code: false },
-      { text: 'lookup', code: true },
-      { text: '. Version 2 holds its copy, and a save keeps it.', code: false },
+      'Brings ',
+      { code: 'lookup' },
+      '. Version 2 holds its copy, and a save keeps it.',
     ])
   })
 
@@ -372,7 +373,7 @@ describe("the agent's settings as stored, read by one who may not edit", () => {
     storedSkillLines(names, held, number).map((skill) => ({
       name: skill.name,
       aside: skill.aside,
-      lines: skill.lines.map((line) => ({ text: line.parts.map((part) => part.text).join(''), warn: line.warn, link: line.link })),
+      lines: skill.lines.map((line) => ({ text: wordsOf(line.parts), warn: line.warn, link: line.link })),
     }))
 
   it('says the sentences of each', () => {

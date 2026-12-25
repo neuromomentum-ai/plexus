@@ -20,7 +20,7 @@ final class SchedulesResource
     {
         $queue = $this->trigger->scheduleQueue();
         // Two statements whatever the number of flows, and never `cases`, which may be large; then the newest version
-        // of each flow listed, its id, number and graph alone.
+        // of each flow listed, never its knowledge or skills, and what a flow that its trigger names returns.
         $flows = Flow::query()
             ->with(['activeVersion' => fn (BelongsTo $version) => $version->select(['id', 'number', 'graph'])])
             ->orderBy('id')

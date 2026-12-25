@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 
 /** What a flow's trigger does at a firing: a setting of the flow that counts only for the trigger it was given to. */
 final class Mode
@@ -22,7 +23,11 @@ final class Mode
 
     public const FIXED = 'What the application registers now is not what this version was made with, so its trigger cannot be turned on: make a new version.';
 
+    public const GONE = 'The flow this trigger listens to is no longer here, so it cannot be turned on.';
+
     public const NO_RUNS = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.';
+
+    public const NO_RUNS_FLOW = 'The trigger cannot start a run on this host: its queue would play the run inside the process that ended the run it listens to.';
 
     /**
      * The mode a person gave this very trigger, or null: none was given, it was given to another trigger, or what is
@@ -72,16 +77,24 @@ final class Mode
         return $trigger !== null && self::given($flow, $trigger) === self::OFF && Listener::migrated();
     }
 
-    /** Why a trigger that is on starts no run on this host, or null when its queue plays a run elsewhere. */
-    public static function noRuns(): ?string
+    /** Why a trigger of this kind that is on starts no run on this host, or null when its queue plays a run elsewhere. */
+    public static function noRuns(string $kind): ?string
     {
-        return Worker::works(RunQueued::class) ? null : self::NO_RUNS;
+        if (Worker::works(RunQueued::class)) {
+            return null;
+        }
+
+        return $kind === StartedBy::FLOW ? self::NO_RUNS_FLOW : self::NO_RUNS;
     }
 
-    /** Why this mode cannot be set, or null. Only `on` while the source differs is refused, with FIXED. */
+    /** Why this mode cannot be set, or null. Only `on` while the source differs is refused, with GONE for a flow. */
     public static function whyNot(Trigger $trigger, string $mode, Registry $registry): ?string
     {
-        return $mode === self::ON && $trigger->differs($registry) ? self::FIXED : null;
+        if ($mode !== self::ON || ! $trigger->differs($registry)) {
+            return null;
+        }
+
+        return $trigger->kind === StartedBy::FLOW ? self::GONE : self::FIXED;
     }
 
     /**

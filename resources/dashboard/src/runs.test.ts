@@ -44,6 +44,13 @@ describe('askedBy', () => {
     expect(askedBy('event', null)).toBe('')
   })
 
+  // Fails without: the flow kind in both maps of askedBy().
+  it('says which flow ended of a run a flow started, and nothing of a caller of another shape', () => {
+    expect(askedBy('flow', 'flow:order-follow-up')).toBe('by the end of a run of the flow order-follow-up')
+    expect(askedBy('flow', 'event:order-follow-up')).toBe('')
+    expect(askedBy('flow', null)).toBe('')
+  })
+
   it('says a manual run was asked for by code or the console, whatever its caller', () => {
     expect(askedBy('manual', null)).toBe("by the application's code or the console")
     expect(askedBy('manual', '10.0.0.1')).toBe("by the application's code or the console")

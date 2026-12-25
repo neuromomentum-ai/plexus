@@ -445,6 +445,44 @@
             ]
         },
         {
+            "type": "trigger.flow",
+            "trigger": true,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "flow",
+                    "label": "Flow",
+                    "kind": "choice",
+                    "help": "One of the flows here. A run of it that an evaluation plays starts nothing.",
+                    "options": "flows"
+                },
+                {
+                    "key": "on",
+                    "label": "When its run ends",
+                    "kind": "names",
+                    "help": "At least one.",
+                    "options": {
+                        "done": "Done",
+                        "failed": "Failed",
+                        "refused": "Refused"
+                    }
+                },
+                {
+                    "key": "fields",
+                    "label": "Fields of its output that may go",
+                    "kind": "returns",
+                    "of": "flow",
+                    "help": "A run is given the ended run's flow, run, status and failure, and the ticked fields under fields. Nothing else of its output goes into a run. At most 20."
+                },
+                {
+                    "key": "when",
+                    "label": "Conditions",
+                    "kind": "conditions",
+                    "help": "At most ten, all of which must hold. With none, every ending counts."
+                }
+            ]
+        },
+        {
             "type": "trigger.manual",
             "trigger": true,
             "calls_model": false,
@@ -601,6 +639,7 @@
     "records": [],
     "events": [],
     "event_details": [],
+    "flows": [],
     "guard_details": [
         {
             "name": "house_rule",

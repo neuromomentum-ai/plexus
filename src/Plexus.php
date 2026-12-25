@@ -117,8 +117,8 @@ class Plexus
     }
 
     /**
-     * Runs $work, an import or a seeder that touches many rows: no record's or event's firing raised inside it is
-     * heard. Answers what $work answers.
+     * Runs $work, an import or a seeder that touches many rows: no firing of a record, an event or a run's end raised
+     * inside it is heard. Answers what $work answers.
      */
     public function withoutTriggers(Closure $work): mixed
     {
@@ -333,8 +333,12 @@ class Plexus
 
         $run = $limited ? $this->interpreter->proceed($admitted, $version, $input, $thread, $due, $budgeted) : $admitted;
 
-        // A refused run never ran and is not reported: only what the interpreter finished is.
-        app(Breaker::class)->report($flow, $run);
+        // Only of an ending this play wrote: a run that waited may have been ended since, by one who told the breaker and
+        // the triggers.
+        if ($run->endedByItsPlay) {
+            app(Breaker::class)->report($flow, $run);
+            app(Firings::class)->ofRun($run, $flow);
+        }
 
         return $run;
     }

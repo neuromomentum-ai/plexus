@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { askWords } from '../listener'
-import { schedulerOf, triggerEventListenerOf, triggerListenerOf, triggersFlowOf } from './fixture'
+import { schedulerOf, triggerEventListenerOf, triggerFlowListenerOf, triggerListenerOf, triggersFlowOf } from './fixture'
 import { actionsOf, askOf, countsWords, dayWords, emptyWords, listensWords, menuName, NOT_MIGRATED, NOTE, NOTHING, openLabel, QUEUE_NEXT, readerWords, saidOf, TRIGGERS, underWords } from './page'
 import { paid } from './testing'
 
@@ -11,8 +11,9 @@ describe('the fixed words', () => {
   it('are the table', () => {
     expect(TRIGGERS).toEqual({ caption: "Triggers of every flow, by the flow's name", flow: 'Flow', listens: 'Listens to', mode: 'Mode', last: 'Last run', day: 'In the last 24 hours', actions: 'Actions', noRun: 'No run yet', none: 'None', open: 'Open the flow' })
     expect(QUEUE_NEXT).toBe('A trigger that watches still records. Set a queue connection that a worker plays.')
-    expect(NOTHING.strong).toBe('No flow starts at a record or an event yet.')
-    expect(NOT_MIGRATED).toEqual({ strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: '. Until then no record and no event starts a flow.' })
+    expect(NOTHING.strong).toBe("No flow starts at a record, an event or the end of a flow's run yet.")
+    expect(NOTHING.how).toBe('Give a flow a version that starts at a record trigger, an event trigger or a flow trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.')
+    expect(NOT_MIGRATED).toEqual({ strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: ". Until then no record, no event and no flow's end starts a flow." })
   })
 })
 
@@ -32,6 +33,11 @@ describe('listensWords', () => {
   // Fails without: an event has no events of its own.
   it('gives an event its source alone', () => {
     expect(listensWords(triggerEventListenerOf())).toMatchObject({ kind: 'Event', source: 'order-paid', events: '', line: null })
+  })
+
+  // Fails without: a flow trigger's kind, and its endings after the flow's slug.
+  it('gives a flow its slug, its endings and its conditions', () => {
+    expect(listensWords(triggerFlowListenerOf({ when: [paid] }))).toEqual({ kind: 'Flow', source: 'order-follow-up', events: ': done, failed', line: '1 condition' })
   })
 
   // Fails without: the conditions' count, with its singular.
@@ -277,7 +283,7 @@ describe('emptyWords', () => {
   // Fails without: null where nothing is registered, and the two calls to name instead.
   it('is null where nothing is registered, and NOTHING says the calls', () => {
     expect(emptyWords({ records: [], events: [] })).toBeNull()
-    expect(NOTHING.none).toEqual({ parts: ['Your application registers no record and no event. It names them in its code with ', { code: 'Plexus::record()' }, ' and ', { code: 'Plexus::event()' }, '; then a flow can start at one.'] })
+    expect(NOTHING.none).toEqual({ parts: ['Your application registers no record and no event. It names them in its code with ', { code: 'Plexus::record()' }, ' and ', { code: 'Plexus::event()' }, '; then a flow can start at one. A flow trigger needs neither.'] })
   })
 })
 

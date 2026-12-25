@@ -28,6 +28,7 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\PositiveInt;
+use NeuroMomentum\Plexus\Triggers\Firings;
 
 class Prune extends Command
 {
@@ -322,7 +323,8 @@ class Prune extends Command
 
     /**
      * Closes the rows the query lists, one by one, by id in chunks, each by $close: true when this write ended the row,
-     * and then the event is raised. A listener that throws is reported and the sweep goes on. Returns the rows written.
+     * and then the triggers are told and the event is raised. A listener that throws is reported and the sweep goes on.
+     * Returns the rows written.
      */
     private function sweep($query, callable $close): int
     {
@@ -336,6 +338,7 @@ class Prune extends Command
                     continue;
                 }
                 $written++;
+                app(Firings::class)->ofRun($run);
                 try {
                     app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
                 } catch (\Throwable $error) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Change } from '../types'
-import { announceFencesSaved, barLabel, byWords, FENCES, footerWords, fieldSentence, noChangeWords, problemPlace, refusalLine, restingWords, spentOf, summarySentence, takeFencesSaved, whenWho } from './page'
+import { announceFencesSaved, barLabel, byWords, chainLine, FENCES, footerWords, fieldSentence, noChangeWords, problemPlace, refusalLine, restingWords, spentOf, summarySentence, takeFencesSaved, whenWho } from './page'
 
 const change = (actor: string | null, via: string, at: string | null = '2026-12-05T14:02:00Z'): Change => ({ id: 1, at, actor, via, changes: [] })
 
@@ -109,6 +109,8 @@ describe('problemPlace', () => {
     expect(problemPlace('budget.usd_rate')).toEqual({ label: 'One dollar buys', field: 'budget.usd_rate' })
     expect(problemPlace('breaker.window_minutes')).toEqual({ label: 'Within minutes', field: 'breaker.window_minutes' })
     expect(problemPlace('time_limit')).toEqual({ label: 'A run may take, seconds', field: 'time_limit' })
+    // Fails without: the chain budget's fault listed with no link to its field.
+    expect(problemPlace('chain_budget')).toEqual({ label: 'A chain it begins may spend, in US dollars', field: 'chain_budget' })
     expect(problemPlace('refused.rate')).toEqual({ label: 'When a limit is reached', field: 'refused.rate' })
   })
 
@@ -186,5 +188,36 @@ describe('refusalLine', () => {
 describe('FENCES', () => {
   it('says a flow without a budget in the approved words', () => {
     expect(FENCES.noBudget).toBe('No budget: nothing it spends is counted against a budget.')
+  })
+})
+
+describe('chainHelp', () => {
+  const said =
+    "What a run of this flow and every run it starts, directly or through other runs, may spend together, the first run included. In US dollars, as a run's cost is kept: the flows of one chain may have budgets in different currencies. Once it is spent, a start that would join the chain is refused. "
+
+  // Fails without: the help, or a last sentence that hides the application's default.
+  it('ends by what an empty field means', () => {
+    expect(FENCES.chainHelp(null)).toBe(`${said}Empty: no chain budget.`)
+    expect(FENCES.chainHelp(2)).toBe(`${said}Empty: the 2.00 USD the application sets for every flow (plexus.chain.budget).`)
+  })
+})
+
+describe('chainLine', () => {
+  const read = (settings: Parameters<typeof chainLine>[0], applications: number | null) => {
+    const line = chainLine(settings, applications)
+
+    return [line.before, line.strong, line.after]
+  }
+
+  // Fails without: the flow's own bound, the application's, or that neither holds, said on the flow's page.
+  it("says the flow's own, else the application's default, else that depth alone bounds", () => {
+    expect(read({ chain_budget: 0.5 }, 2)).toEqual(['A chain it begins may spend ', '0.50 USD', '.'])
+    expect(read({}, 2)).toEqual(['A chain it begins may spend ', '2.00 USD', ", the application's default."])
+    expect(read({ chain_budget: null }, null)).toEqual(['No chain budget: a chain it begins is bounded by its depth alone.', null, ''])
+  })
+
+  // Fails without: a stored value the engine counts as none, named as the bound that holds.
+  it.each([0, -1, '9'])('counts %s as none, as the engine does', (stored) => {
+    expect(read({ chain_budget: stored }, 2)[2]).toBe(", the application's default.")
   })
 })

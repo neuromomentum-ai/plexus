@@ -234,3 +234,50 @@ describe('afterReadAgain', () => {
     expect(afterReadAgain(stale, false)).toEqual({ ...stale, alert: 'The fences could not be read again: try once more, or reload the page.' })
   })
 })
+
+describe('the chain budget', () => {
+  // Fails without: the field, or a stored number that is not written back.
+  it('shows the stored number as text and sends it as a number', () => {
+    const stored: Fences = { chain_budget: 0.5 }
+
+    expect(toForm(stored).chain_budget).toBe('0.5')
+    expect(toSettings(toForm(stored), stored)).toEqual(stored)
+  })
+
+  // Fails without: an emptied field sends no key, and the server keeps the bound that was taken away.
+  it('sends null for an emptied field where a bound was read', () => {
+    const form = toForm({ chain_budget: 0.5 })
+    form.chain_budget = '  '
+
+    expect(toSettings(form, { chain_budget: 0.5 })).toEqual({ chain_budget: null })
+  })
+
+  // Fails without: a flow that never had a bound, or stores a null, is sent one.
+  it.each<[string, Fences]>([
+    ['no bound', {}],
+    ['a stored null', { chain_budget: null }],
+  ])('sends no key for an empty field where %s was read', (_, stored) => {
+    expect(toSettings(toForm(stored), stored)).toEqual({})
+  })
+
+  // Fails without: what is no number is dropped or coerced, and the server cannot name it.
+  it('sends what is not a number as typed', () => {
+    const form = toForm({})
+    form.chain_budget = 'much'
+
+    expect(toSettings(form, {})).toEqual({ chain_budget: 'much' })
+  })
+
+  // Fails without: a sum of 309 digits becoming Infinity, which JSON writes as null: the bound would be taken away unasked.
+  it('sends a sum too large to hold as typed', () => {
+    const form = toForm({ chain_budget: 0.5 })
+    form.chain_budget = '9'.repeat(309)
+
+    expect(JSON.parse(JSON.stringify(toSettings(form, { chain_budget: 0.5 })))).toEqual({ chain_budget: '9'.repeat(309) })
+  })
+
+  // Fails without: plain digits in the field: its own 1e-7 would go back as text, and every later save be refused.
+  it.each([0.0000001, 1e21])('sends the stored %d back as the number it is', (sum) => {
+    expect(toSettings(toForm({ chain_budget: sum }), { chain_budget: sum })).toEqual({ chain_budget: sum })
+  })
+})

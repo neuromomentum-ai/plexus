@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Field, Registry } from '../../types'
+import { NOTHING_SAID, type ReturnsRead } from '../../returns'
+import type { Field, Registry, ReturnedField } from '../../types'
 import { startSource } from './registered'
 import { triggerNode } from '../../graph/testing'
 
@@ -30,5 +31,41 @@ describe('startSource', () => {
     expect(startSource(triggerNode('trigger.event', { event: 'order-paid' }), [event], registry)!.named).toEqual([{ name: 'total', type: 'number', list: false }])
     expect(startSource(triggerNode('trigger.event', { event: 'order-left' }), [event], registry)!.named).toEqual([])
     expect(startSource(triggerNode('trigger.event', { event: 'cart-left' }), [event], registry)).toBeNull()
+  })
+
+  describe('of a flow trigger', () => {
+    const form = [
+      { key: 'flow', label: 'Flow', kind: 'choice', options: 'flows' },
+      { key: 'fields', label: 'Fields', kind: 'returns', of: 'flow' },
+    ] as Field[]
+    const of = (config: Record<string, unknown>, read: ReturnsRead | null) => startSource(triggerNode('trigger.flow', config), form, null, read)
+    const rows: ReturnedField[] = [
+      { path: 'order', type: 'group', list: false, ends: null, refused: null },
+      { path: 'order.id', type: 'integer', list: false, ends: null, refused: null },
+      { path: 'tags', type: 'string', list: true, ends: null, refused: null },
+    ]
+
+    // Fails without: the ticked paths with the types the flow's version gives them, one it lacks as any value, and the endings in their order.
+    it('is the chosen flow with its ticked fields by type and the endings listened to', () => {
+      expect(of({ flow: 'order-follow-up', on: ['refused', 'done'], fields: ['order', 'order.id', 'gone'] }, { version: 5, active: 5, endings: [], rows })).toEqual({
+        kind: 'flow',
+        name: 'order-follow-up',
+        named: [
+          { name: 'order', type: 'group', list: false },
+          { name: 'order.id', type: 'integer', list: false },
+          { name: 'gone', type: 'any', list: false },
+        ],
+        on: ['done', 'refused'],
+        reading: false,
+      })
+    })
+
+    // Fails without: a flow that is gone kept as the one chosen, told from no flow chosen and from one being read.
+    it('is there for a flow nothing is known of, and null with none chosen', () => {
+      expect(of({ flow: 'gone', fields: ['id'] }, NOTHING_SAID)).toMatchObject({ name: 'gone', named: [{ name: 'id', type: 'any' }], reading: false })
+      expect(of({ flow: 'late', fields: ['id'] }, null)).toMatchObject({ name: 'late', reading: true })
+      expect(of({ fields: ['id'] }, null)).toBeNull()
+      expect(of({ flow: '' }, null)).toBeNull()
+    })
   })
 })

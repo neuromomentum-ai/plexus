@@ -115,7 +115,8 @@ test('the runs of an evaluation are listed from its page, with where each ended'
   await page.getByRole('link', { name: "Clear the evaluation's filter" }).click()
   await expect(page).toHaveURL(/\/plexus\/runs$/)
   await expect(page.getByText('Runs played by evaluation 4.')).toHaveCount(0)
-  await expect(table.getByRole('cell', { name: 'drafted', exact: true })).toHaveCount(6)
+  // The header row and a page of fifty.
+  await expect(table.getByRole('row')).toHaveCount(51)
 })
 
 test('the second evaluation of a version opens against the first, naming the case that got better and the one that got worse, and "Compare" always answers', async ({ page }) => {

@@ -3,8 +3,10 @@ import { computed, onBeforeUnmount, onMounted, onUpdated, ref, type ComponentPub
 import { optionsOf, type Option, type OptionContext } from '../../registry'
 import type { OptionLine } from '../../skills/words'
 import type { Field } from '../../types'
-import { wrapClass } from '../../style'
+import { wordsOf } from '../../lineParts'
+import { noteCodeClass, wrapClass } from '../../style'
 import Note from './Note.vue'
+import LineParts from '../LineParts.vue'
 import WarnLine from '../WarnLine.vue'
 import { ariaDescribedBy } from './ids'
 import { labelClass } from './style'
@@ -159,13 +161,10 @@ onBeforeUnmount(() => {
                 :id="`${id}-${i}-line-${l}`"
                 :ref="(element) => watchCut(element, `${i}:${l}`)"
                 class="line-clamp-3 whitespace-pre-line"
-              >{{ line.parts.map((part) => part.text).join('') }}</span>
+              >{{ wordsOf(line.parts) }}</span>
               <RouterLink v-if="cut.has(`${i}:${l}`) && linkTo?.(row.value)" :to="linkTo!(row.value)!" class="font-medium text-ink underline">{{ linkText }}</RouterLink>
             </template>
-            <span v-else :id="`${id}-${i}-line-${l}`"><template v-for="(part, p) in line.parts" :key="p"
-              ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
-              ><template v-else>{{ part.text }}</template></template
-            ></span>
+            <span v-else :id="`${id}-${i}-line-${l}`"><LineParts :parts="line.parts" :code="noteCodeClass" /></span>
             <template v-if="line.link && !line.clamp && linkTo?.(row.value)">
               {{ ' ' }}<RouterLink :to="linkTo!(row.value)!" class="font-medium text-warn-ink underline">{{ linkText }}</RouterLink>
             </template>

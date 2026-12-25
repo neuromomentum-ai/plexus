@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 class ActivateVersion extends Command
 {
@@ -62,7 +63,7 @@ class ActivateVersion extends Command
 
         $this->line("{$flow->slug} version {$version->number} is active.");
         if ($comesOn) {
-            $noRuns = Mode::noRuns();
+            $noRuns = Mode::noRuns(Trigger::of($version)->kind);
             if ($noRuns === null) {
                 $this->line('Its trigger is on: it starts runs from now on.');
             } else {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick } from 'vue'
 import { ApiError } from '../api'
+import type { StartSource } from '../startFields'
 import type { FlowStart } from '../types'
 import FillFromStart from './FillFromStart.vue'
 import { mountsApps } from '../testing'
@@ -18,7 +19,7 @@ beforeEach(() => {
 const { mount, unmount } = mountsApps()
 
 /** The choice drawn once the read has answered, with each fill it emitted. */
-async function drawn(starts: FlowStart[] | Error, kind: 'firing' | 'run' = 'run'): Promise<{ root: HTMLElement; filled: Record<string, unknown>[] }> {
+async function drawn(starts: FlowStart[] | Error, kind: 'firing' | 'run' = 'run', source: StartSource | null = null): Promise<{ root: HTMLElement; filled: Record<string, unknown>[] }> {
   if (starts instanceof Error) {
     get.mockRejectedValue(starts)
   } else {
@@ -26,7 +27,7 @@ async function drawn(starts: FlowStart[] | Error, kind: 'firing' | 'run' = 'run'
   }
 
   const filled: Record<string, unknown>[] = []
-  const { root } = mount({ render: () => h(FillFromStart, { id: 'fill', slug: 'order-note', kind, onFill: (input: Record<string, unknown>) => filled.push(input) }) })
+  const { root } = mount({ render: () => h(FillFromStart, { id: 'fill', slug: 'order-note', kind, source, onFill: (input: Record<string, unknown>) => filled.push(input) }) })
   await vi.waitFor(() => expect(get).toHaveBeenCalled())
   await nextTick()
   await nextTick()
@@ -80,6 +81,14 @@ describe('FillFromStart', () => {
     choice.dispatchEvent(new Event('change'))
 
     expect(filled).toEqual([{ event: 'order-paid', fields: { order: 7 } }])
+  })
+
+  // Fails without: the end of a flow's run named by its run and how it ended, and by its flow where the trigger does not listen to that flow.
+  it("names the end of a flow's run by the run, its flow where it is another than the trigger's, how it ended and its time", async () => {
+    const start = { at: '2026-12-15T14:20:00Z', by: 'flow', version: null, source: 'order-follow-up', event: 'done', subject: '3', input: { flow: 'order-follow-up', run: 3 } }
+    const { root } = await drawn([start, { ...start, source: 'digest', subject: '2' }], 'firing', { kind: 'flow', name: 'order-follow-up', named: [], on: ['done'] })
+
+    expect([...choiceOf(root)!.options].slice(1).map((option) => option.textContent)).toEqual(['Run 3 ended done, 15 Dec 14:20', 'Run 2 of digest ended done, 15 Dec 14:20'])
   })
 
   // Fails without: nothing drawn where the read answers no start or is refused.

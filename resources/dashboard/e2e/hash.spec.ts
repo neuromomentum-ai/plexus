@@ -94,7 +94,7 @@ test('a run: its page and the runs list say the hash of its version', async ({ p
   await hashSaid(page, run.version.hash)
   await scan(page)
 
-  await page.goto('/plexus/runs')
+  await page.goto('/plexus/runs?flow=decide')
   const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: `Run ${run.id}`, exact: true }) })
   await hashSaid(row, run.version.hash)
   await scan(page)

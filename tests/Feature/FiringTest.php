@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
@@ -163,7 +164,7 @@ class FiringTest extends TestCase
         $this->assertSameStored([$input], $this->given);
     }
 
-    // Fails without: the `on` list asked of a record's firing alone: an event's trigger has none
+    // Fails without: the `on` list left unasked of an event's firing: an event's trigger has none
     public function test_a_raised_event_queues_one_run(): void
     {
         $order = $this->orderUnheard();
@@ -641,6 +642,24 @@ class FiringTest extends TestCase
             ['done', null, [$second, 2, $first]],
             ['refused', 'chain', [$third, 3, $first]],
         ], array_map(fn (Run $run) => [$run->status, $run->failure, $this->originOf($run)], $runs));
+        $this->assertCount(1, $this->refusals);
+    }
+
+    // Fails without: ask() keeping a gathered firing only where Chain::refusal(), the budget's too, answers null
+    public function test_a_gathering_trigger_whose_chain_spent_its_budget_is_refused_at_once(): void
+    {
+        config(['plexus.chain.budget' => 0.5]);
+        $flow = $this->listening(coalesce: 60);
+        $maker = $this->flowThat('maker');
+        $starter = Run::create([
+            'flow_id' => $maker->getKey(), 'version_id' => $maker->active_version_id, 'triggered_by' => 'manual',
+            'status' => 'done', 'input' => [], 'cost_usd' => 1, 'started_at' => now(), 'finished_at' => now(),
+        ]);
+
+        $this->app->make(Playing::class)->during($starter, fn () => [$this->order(), $this->order()]);
+
+        $this->assertSame([['refused', 'chain_budget']], array_map(fn (Run $run) => [$run->status, $run->failure], $this->runs($flow)));
+        $this->assertNothingRecorded($flow);
         $this->assertCount(1, $this->refusals);
     }
 

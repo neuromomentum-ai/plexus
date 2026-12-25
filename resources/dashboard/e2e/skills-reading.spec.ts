@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { newestRun } from './api'
 import { MARKUP, VIEWER } from './demo'
 import { openSections, sectionsOf } from './head'
 import { chooseShown, chooseShownAndRead } from './canvas'
@@ -1058,7 +1059,7 @@ test.describe("a version's card", () => {
 // plays one turn and loads nothing, so what the demo cannot play stays routed below, each with its reason.
 test.describe("a run's step", () => {
   // A seeded manual run, never a run played last: a rerun on a used demo finds journey plays first in the list.
-  const firstRun = async (page: Page): Promise<number> => ((await (await page.request.get('/plexus/api/runs?triggered_by=manual')).json()) as { runs: { id: number }[] }).runs[0]!.id
+  const firstRun = (page: Page): Promise<number> => newestRun(page.request, 'flow=decide&triggered_by=manual')
 
   // Routed, for the demo cannot play it: a step of a played run that loaded a skill has no failure and no error, since
   // the demo's caller answers every turn and never throws, and a step that failed with a load would need the model to

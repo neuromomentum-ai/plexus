@@ -10,10 +10,10 @@ import { DISCARD, pressLine, servedAs } from './kept'
 // three refused words and a time switched off, and the three changes that led there. The states the demo has no row for
 // (resting, no fences, settings that no longer validate, a stale save, the application's refusal, a session ended, a
 // second page of changes) are the real answer changed, or a made answer of a PUT, never the HTML. A save a field refuses
-// reaches the demo, which writes nothing; the one save the demo stores, the day's budget made 1.50, is this file's last
-// test, so that no test before it reads what it changed. The tests of a file run in order, in one worker. What was spent
-// today and this month is read from the flow's answer, never written here: a run that crosses midnight (UTC) after
-// seeding reads 0.00 today.
+// reaches the demo, which writes nothing; the saves the demo stores, the day's budget made 1.50 and a chain's budget set and
+// taken away, are this file's last two tests, so that no test before them reads what they changed. The tests of a file run
+// in order, in one worker. What was spent today and this month is read from the flow's answer, never written here: a run
+// that crosses midnight (UTC) after seeding reads 0.00 today.
 
 const PAGE = '/plexus/flows/fenced/versions'
 const FORM = '/plexus/flows/fenced/fences'
@@ -25,6 +25,7 @@ const CHANGES = /\/plexus\/api\/flows\/fenced\/settings-changes(\?.*)?$/
 const NO_FENCES = 'This flow has no fences: every run asked for is played, and nothing it spends is counted against a budget.'
 const STALE = 'The fences of this flow have been changed since the page read them: read them again.'
 const APPLICATION = 'Fenced needs a limit that counts runs tagged question, or it stops answering questions.'
+const CHAIN_BUDGET = 'A chain it begins may spend, in US dollars'
 
 /** The flow's answer with its fences changed as `change` says. */
 async function fencesSaid(page: Page, change: (fences: Row) => void): Promise<void> {
@@ -307,6 +308,22 @@ test.describe('the form', () => {
     await expect(refused.getByText('The fences have problems.', { exact: true })).toHaveCount(0)
   })
 
+  // Fails without: the chain's budget in the form, or its fault under its own field.
+  test("a chain's budget that is no number above 0 is said under its field, and the day's budget stays as it was", async ({ page }) => {
+    await form(page)
+    const chain = field(page, CHAIN_BUDGET)
+    await expect(chain).toHaveValue('')
+    await expect(chain).toHaveAccessibleDescription("What a run of this flow and every run it starts, directly or through other runs, may spend together, the first run included. In US dollars, as a run's cost is kept: the flows of one chain may have budgets in different currencies. Once it is spent, a start that would join the chain is refused. Empty: no chain budget.")
+    await chain.fill('half')
+    await saveFencesOf(page).click()
+
+    await expect(refusedOf(page).getByRole('listitem')).toHaveText([`${CHAIN_BUDGET}: must be a number above 0.`])
+    await expect(chain).toHaveAttribute('aria-invalid', 'true')
+    await expect(chain).toHaveAccessibleDescription(/Must be a number above 0\./)
+    await expect(field(page, 'A day')).toHaveValue('1')
+    await scan(page)
+  })
+
   test("a fault of a limit as a whole marks its name, which F3's link leads to", async ({ page }) => {
     await form(page)
     answered(page, { status: 422, body: { message: 'The fences have problems.', problems: { limits: { 1: { entry: ['settings.limits.1 must be an object'] } } } } })
@@ -583,7 +600,7 @@ test.describe('at 375 px, as F4 draws it', () => {
   })
 })
 
-// Last, since it is the one save the demo stores: what the tests before it read stays as seeded.
+// Last with the one after it, since they are the saves the demo stores: what the tests before it read stays as seeded.
 test("a save with a changed day's budget returns to the flow's page, which says it is saved, with the new value and a new first change", async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Name': 'e2e@example.com' })
   await form(page)
@@ -599,4 +616,25 @@ test("a save with a changed day's budget returns to the flow's page, which says 
   await expect(changesOf(page)).toHaveCount(3)
   await expect(changesOf(page).first()).toHaveText(/^\d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d, e2e@example\.com: the day's budget, 1\.00 → 1\.50 EUR\.$/)
   await expect(changesOf(page).nth(1)).toHaveText("5 Dec 2026, 14:02, ada@example.com: the day's budget, 0.50 → 1.00 EUR.")
+})
+
+// Fails without: the chain's budget sent by the save, null when its field is emptied, or its line in the box and in the changes.
+test("a chain's budget is saved beside the day's and read back, and an emptied one is gone", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Name': 'e2e@example.com' })
+  const fences = fencesBox(page)
+  for (const [typed, line, change] of [
+    ['0.5', 'A chain it begins may spend 0.50 USD.', 'set the chain budget'],
+    ['', 'No chain budget: a chain it begins is bounded by its depth alone.', 'removed the chain budget'],
+  ] as const) {
+    await page.goto(FORM)
+    await field(page, CHAIN_BUDGET).fill(typed)
+    await saveFencesOf(page).click()
+
+    await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
+    await expect(fences.getByText(line, { exact: true })).toBeVisible()
+    await expect(fences.getByText(/^\d+\.\d\d EUR a day and 10\.00 EUR a month/)).toBeVisible()
+    await expect(changesOf(page).first()).toHaveText(new RegExp(`, e2e@example\\.com: ${change}\\.$`))
+    await editOf(page).click()
+    await expect(field(page, CHAIN_BUDGET)).toHaveValue(typed)
+  }
 })

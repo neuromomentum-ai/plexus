@@ -4,7 +4,7 @@ import { RUN_STATUS, STARTED_BY, STATUS_FILTERS, STATUS_OPTIONS, unended } from 
 describe('the names of a run', () => {
   it('names each status and kind of start by the word the API sends', () => {
     expect(RUN_STATUS).toEqual({ queued: 'queued', running: 'running', waiting: 'waiting', done: 'done', failed: 'failed', refused: 'refused' })
-    expect(STARTED_BY).toEqual({ manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation', record: 'record', event: 'event' })
+    expect(STARTED_BY).toEqual({ manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation', record: 'record', event: 'event', flow: 'flow' })
   })
 
   it('offers the statuses in the order the filter shows them', () => {

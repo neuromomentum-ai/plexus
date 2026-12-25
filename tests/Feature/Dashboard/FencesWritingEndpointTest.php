@@ -15,7 +15,7 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
-/** The five fences of a flow, saved together from the stamp the page read; the times are never written by it. */
+/** The fences of a flow, saved together from the stamp the page read; the times are never written by it. */
 class FencesWritingEndpointTest extends TestCase
 {
     use RefreshDatabase;
@@ -74,19 +74,19 @@ class FencesWritingEndpointTest extends TestCase
         return [$this->entry('monday-morning', '0 8 * * 1')];
     }
 
-    public function test_one_who_may_change_fences_saves_the_five_keys_and_the_times_are_kept(): void
+    public function test_one_who_may_change_fences_saves_their_keys_and_the_times_are_kept(): void
     {
         $this->scheduled($this->times());
 
         $answer = $this->save(['fences' => self::FENCES, 'stamp' => $this->stamp()])->assertOk();
 
-        $this->assertSameStored(['schedules' => $this->times()] + self::FENCES, $this->stored(), 'The times as they were, then the five keys.');
+        $this->assertSameStored(['schedules' => $this->times()] + self::FENCES, $this->stored(), 'The times as they were, then the keys sent.');
         $this->assertSame(['saved' => true, 'stamp' => $this->stamp()], $answer->json());
-        // The stamp is read from the fences as stored, so it is the hash of the five keys as the input wrote them only
+        // The stamp is read from the fences as stored, so it is the hash of the keys as the input wrote them only
         // where the server keeps the keys of an object in order.
         if ($this->storedKeyOrderIsKept()) {
             $this->assertSame(hash('sha256', serialize([
-                self::FENCES['limits'], self::FENCES['budget'], self::FENCES['breaker'], self::FENCES['time_limit'], self::FENCES['refused'],
+                self::FENCES['limits'], self::FENCES['budget'], null, self::FENCES['breaker'], self::FENCES['time_limit'], self::FENCES['refused'],
             ])), $answer->json('stamp'));
         }
     }
@@ -532,6 +532,103 @@ class FencesWritingEndpointTest extends TestCase
         $stored = json_decode($this->rawText(), false);
         $this->assertSame(60, $stored->time_limit);
         $this->assertSame(1.0, $stored->schedules[0]->input->w);
+    }
+
+    // Fails without: `chain_budget` in FenceWriting::KEYS and in FenceResource::KEYS
+    public function test_the_fences_save_takes_a_chain_budget_and_reads_it_back(): void
+    {
+        $this->scheduled($this->times(), ['time_limit' => 30]);
+        $stamp = $this->stamp();
+        $changes = $this->flow->settingsChanges()->count();
+
+        $answer = $this->save(['fences' => ['time_limit' => 30, 'chain_budget' => 0.5], 'stamp' => $stamp])->assertOk();
+
+        $this->assertNotSame($stamp, $answer->json('stamp'));
+        $this->assertSame(0.5, $this->getJson('/plexus/api/flows/decide')->assertOk()->json('fences.settings.chain_budget'));
+        $this->assertSame($changes + 1, $this->flow->settingsChanges()->count());
+        $this->assertSame(['chain_budget'], $this->lastChangeKeys());
+    }
+
+    // Fails without: `chain_budget` in the pattern of FenceWriting::problems() and its sentence put under its own key
+    public function test_an_unsound_chain_budget_is_said_under_its_own_key(): void
+    {
+        $this->scheduled($this->times());
+        $before = $this->stored();
+
+        $this->save(['fences' => ['chain_budget' => 0], 'stamp' => $this->stamp()])
+            ->assertStatus(422)
+            ->assertExactJson(['message' => 'The fences have problems.', 'problems' => ['chain_budget' => ['settings.chain_budget must be a number above 0']]]);
+
+        $this->assertSame($before, $this->stored());
+    }
+
+    // Fails without: the stored chain budget kept in FenceWriting::save() where the body has no such key
+    public function test_a_save_whose_body_leaves_the_chain_budget_out_keeps_it(): void
+    {
+        $this->scheduled($this->times(), ['time_limit' => 30, 'chain_budget' => 0.5]);
+
+        $this->save(['fences' => ['refused' => ['rate' => 'Slow down.']], 'stamp' => $this->stamp()])->assertOk();
+
+        $this->assertSameStored(['chain_budget' => 0.5, 'schedules' => $this->times(), 'refused' => ['rate' => 'Slow down.']], $this->stored());
+    }
+
+    // Fails without: the null taken out before the check in FenceWriting::problems(), and written by neither loop of save()
+    public function test_a_null_in_the_body_takes_the_chain_budget_away(): void
+    {
+        $this->scheduled($this->times(), ['chain_budget' => 0.5]);
+
+        $this->save(['fences' => ['chain_budget' => null], 'stamp' => $this->stamp()])->assertOk();
+
+        $this->assertSameStored(['schedules' => $this->times()], $this->stored());
+        $this->assertSame(['chain_budget'], $this->lastChangeKeys());
+
+        // With none stored, a null is not written either.
+        $this->save(['fences' => ['chain_budget' => null], 'stamp' => $this->stamp()])->assertOk();
+        $this->assertSameStored(['schedules' => $this->times()], $this->stored());
+    }
+
+    // Fails without: `chain_budget` among the keys FenceWriting::stamp() hashes
+    public function test_a_stamp_read_before_the_chain_budget_was_set_is_stale(): void
+    {
+        $this->scheduled($this->times(), ['time_limit' => 30]);
+        $stamp = $this->stamp();
+        $this->flow->update(['settings' => ['time_limit' => 30, 'chain_budget' => 0.5, 'schedules' => $this->times()]]);
+
+        $this->save(['fences' => ['time_limit' => 30], 'stamp' => $stamp])->assertStatus(409)->assertExactJson(['message' => FenceWriting::STALE]);
+    }
+
+    // Fails without: `chain_budget` in FenceWriting::KEYS, through which keep() reads what came back
+    public function test_a_chain_budget_that_came_back_retyped_is_no_change(): void
+    {
+        $this->scheduled($this->times());
+        $this->holdRaw('{"chain_budget":1.0}');
+        $changes = $this->flow->settingsChanges()->count();
+
+        $this->save(['fences' => ['chain_budget' => 1], 'stamp' => $this->stamp()])->assertOk();
+
+        $this->assertSame('{"chain_budget":1.0}', str_replace(' ', '', $this->rawText()));
+        $this->assertSame($changes, $this->flow->settingsChanges()->count());
+    }
+
+    // Fails without: `chain_budget` as a known key of Settings, which the model's check asks at a save of the times
+    public function test_a_save_of_the_times_keeps_the_chain_budget(): void
+    {
+        $this->scheduled($this->times(), ['chain_budget' => 0.5]);
+
+        $this->putJson('/plexus/api/flows/decide/schedules', ['schedules' => [$this->entry(on: false)], 'stamp' => TriggerResource::stamp(Flow::bySlug('decide'))])->assertOk();
+
+        $this->assertSame(0.5, $this->stored()['chain_budget']);
+    }
+
+    // Fails without: a stored null chain budget dropped by a save that leaves the key out
+    public function test_a_null_chain_budget_stored_past_the_check_does_not_block_a_save(): void
+    {
+        $this->scheduled($this->times(), []);
+        $this->holdRaw('{"time_limit":30,"chain_budget":null}');
+
+        $this->save(['fences' => ['time_limit' => 40], 'stamp' => $this->stamp()])->assertOk();
+
+        $this->assertSame(['time_limit' => 40], $this->stored());
     }
 
     public function test_an_unknown_flow_is_404(): void

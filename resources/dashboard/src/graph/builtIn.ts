@@ -21,6 +21,7 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'trigger.webhook', words: 'Webhook trigger', group: 'Start and end', line: 'A call from another service starts a run' },
   { type: 'trigger.record', words: 'Record trigger', group: 'Start and end', line: "A record's event starts a run" },
   { type: 'trigger.event', words: 'Event trigger', group: 'Start and end', line: 'A Laravel event starts a run' },
+  { type: 'trigger.flow', words: 'Flow trigger', group: 'Start and end', line: "The end of a flow's run starts a run" },
   { type: 'output', words: 'Output', group: 'Start and end', line: 'Ends with a reply' },
   { type: 'approval', words: 'Approval', group: 'People and time', line: "Waits for a person's yes or no", waits: true },
   { type: 'delay', words: 'Delay', group: 'People and time', line: 'Waits a set time', waits: true },

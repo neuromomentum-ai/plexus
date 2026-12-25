@@ -266,14 +266,12 @@ class ChainOriginTest extends TestCase
         );
     }
 
-    // Fails without: Listener::migrated() asked only once an origin is there, and no column named where none is
-    public function test_a_chat_turn_that_nothing_started_makes_no_statement_on_the_new_tables_and_none_on_the_schema()
+    // Fails without: no column of the origin named where no run started the turn
+    public function test_a_chat_turn_that_nothing_started_names_no_column_of_an_origin()
     {
         $this->chats('First.', 'Second.');
         $thread = $this->plexus()->thread('kept', 'a');
-        // The first turn asks the schema once for the tables the package remembers; of this one nothing is remembered.
         $this->plexus()->run('kept', ['text' => 'Hi'], $thread);
-        $this->forgetTheListenersTableSeen();
         $sent = [];
         DB::listen(function ($query) use (&$sent) {
             $sent[] = $query->sql;
@@ -283,8 +281,6 @@ class ChainOriginTest extends TestCase
 
         $this->assertSame('done', $run->status, (string) $run->error);
         $this->assertNotEmpty(preg_grep('/^insert into .plexus_runs/', $sent));
-        // What each database's grammar asks of the schema names one of these; PostgreSQL's a table of pg_catalog.
-        $this->assertSame([], array_values(preg_grep('/plexus_listeners|plexus_firings|information_schema|sqlite_master|pg_catalog|pg_class/', $sent)));
         $this->assertSame([], array_values(preg_grep('/origin_run_id|origin_depth|chain_run_id/', $sent)));
     }
 

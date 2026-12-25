@@ -45,11 +45,11 @@ const read = ref<RunNowRead | null>(null)
 const kind = ref<string | null>(null)
 const actor = ref<string | null>(null)
 const typed = ref('')
-// A record's or an event's trigger, whose run is given what it caught; null for another.
+// A trigger at a record, an event or a flow's end, whose run is given what it caught; null for another.
 const source = computed(() => startOf(read.value?.takes))
 // What the flow's newest kept start of the event names, read where its registration names nothing.
 const kept = ref<KeptRead>([])
-// The form of the active version's list, or of what a record or an event gives; the box where it names none.
+// The form of the active version's list, or of what such a trigger gives; the box where it names none.
 const fields = computed(() => (source.value === null ? formFieldsOf(read.value?.takes) : startForm(source.value, kept.value === UNREAD ? [] : kept.value)))
 // Nothing names the fields of the event: there is no form to fill, and the button is off.
 const unknown = computed(() => source.value !== null && fields.value === null)
@@ -114,7 +114,7 @@ function stateEdited(next: FormState): void {
   state.value = next
 }
 
-/** What the run is given: the box's text, the form's input, or what a record or an event gives with its name. */
+/** What the run is given: the box's text, the form's input, or what a record, an event or a flow's end gives with its name. */
 function givenInput(): Record<string, unknown> {
   if (fields.value === null) {
     return inputOf(typed.value)
@@ -218,7 +218,7 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
         </div>
       </dl>
 
-      <FillFromStart v-if="source !== null && fields !== null" :id="`${ids}-fill`" :slug="slug" kind="firing" @fill="fill" />
+      <FillFromStart v-if="source !== null && fields !== null" :id="`${ids}-fill`" :slug="slug" kind="firing" :source="source" @fill="fill" />
       <p v-if="unknown" class="m-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5" :class="wrapClass">
         {{ unsaid.before }}<code class="font-mono text-[13px]">{{ source!.name }}</code>{{ unsaid.after }}
       </p>

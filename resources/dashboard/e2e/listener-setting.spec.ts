@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
-import { token } from './api'
-import { FLOW_UNREAD, said } from './page'
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { setMode, type Mode } from './api'
+import { FLOW_UNREAD, said, triggerPartOf } from './page'
 import { OTHER_FIELDS_NOTE } from './scheduler'
 
 // The mode of a record's trigger, set for real on the flow's page and, at the end of this file, on the Triggers page: the
@@ -13,38 +13,20 @@ import { OTHER_FIELDS_NOTE } from './scheduler'
 // How the box looks is listener.spec.ts's, and how the Triggers page does triggers-page.spec.ts's.
 
 const PAGE = '/plexus/flows/order-follow-up/versions'
-const API = '/plexus/api/flows/order-follow-up'
-const ARCHIVE = '/plexus/api/flows/order-archive'
 const FLOW = /\/plexus\/api\/flows\/order-follow-up$/
 const PUT = /\/plexus\/api\/flows\/order-follow-up\/trigger$/
 const STALE = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
 
-type Mode = 'on' | 'off' | 'trial'
-
-async function listenerOf(api: APIRequestContext, flow = API): Promise<{ mode: Mode; stamp: string }> {
-  return ((await (await api.get(flow)).json()) as { trigger: { listener: { mode: Mode; stamp: string } } }).trigger.listener
-}
-
-async function setTo(api: APIRequestContext, mode: Mode, flow = API): Promise<void> {
-  const { mode: now, stamp } = await listenerOf(api, flow)
-  if (now === mode) {
-    return
-  }
-
-  const answer = await api.put(`${flow}/trigger`, { data: { mode, stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api) } })
-  expect(answer.status(), await answer.text()).toBe(200)
-}
-
 test.afterEach(async ({ page, request }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
-  await setTo(request, 'trial')
-  await setTo(request, 'off', ARCHIVE)
+  await setMode(request, 'order-follow-up', 'trial')
+  await setMode(request, 'order-archive', 'off')
 })
 
 test.use({ viewport: { width: 1280, height: 1040 } })
 
 const boxOf = (page: Page) => page.getByRole('region', { name: "How this flow is started: by a record's event", exact: true })
-const partOf = (page: Page) => boxOf(page).getByRole('group', { name: 'The trigger', exact: true })
+const partOf = (page: Page) => triggerPartOf(boxOf(page))
 const button = (page: Page, name: string) => partOf(page).getByRole('button', { name, exact: true })
 const questionOf = (page: Page) => page.getByRole('dialog', { name: 'Turn the trigger on?', exact: true })
 const rows = (page: Page) => boxOf(page).getByRole('listitem')

@@ -1,5 +1,6 @@
 import { VERSION_STATE } from '../evaluations/names'
 import { count, date, figure } from '../format'
+import { joinedParts, namesInCode, type LinePart } from '../lineParts'
 
 /**
  * What the dashboard says of the library of skills and of one skill: the section's two pages. Names of skills, tools
@@ -95,30 +96,18 @@ export function problemWords(problem: string): string {
   return `This skill cannot be used: ${problem.replace(/\.+$/, '')}. No agent is offered it until it is mended.`
 }
 
-export interface NotePart {
-  text: string
-  /** Drawn in the monospaced face: a file's or a directory's name. */
-  code: boolean
-}
-
 /** What the library says under its list of the skills that arrive as files; null when no directory is configured. */
-export function filesNote(paths: readonly string[]): NotePart[] | null {
+export function filesNote(paths: readonly string[]): LinePart[] | null {
   if (paths.length === 0) {
     return null
   }
 
-  const directories = paths.flatMap((path, index): NotePart[] => {
-    const joint = index === 0 ? [] : [{ text: index === paths.length - 1 ? ' and ' : ', ', code: false }]
-
-    return [...joint, { text: path, code: true }]
-  })
-
   return [
-    { text: "A skill also arrives as a file in the application's code: a directory with a ", code: false },
-    { text: 'SKILL.md', code: true },
-    { text: ' in it, under ', code: false },
-    ...directories,
-    { text: '. Those are read here and edited in the code.', code: false },
+    "A skill also arrives as a file in the application's code: a directory with a ",
+    { code: 'SKILL.md' },
+    ' in it, under ',
+    ...namesInCode(paths),
+    '. Those are read here and edited in the code.',
   ]
 }
 
@@ -135,17 +124,8 @@ export function holderName(version: { number: number; flow: { slug: string; name
   return `${version.flow.name}, version ${version.number}`
 }
 
-/** Names as a sentence joins them, each in the monospaced face. */
-export function joinedCode(names: readonly string[]): NotePart[] {
-  return names.flatMap((name, index): NotePart[] => {
-    const joint = index === 0 ? [] : [{ text: index === names.length - 1 ? ' and ' : ', ', code: false }]
-
-    return [...joint, { text: name, code: true }]
-  })
-}
-
-export function bringsWords(tools: readonly string[]): NotePart[] {
-  return tools.length === 0 ? [{ text: 'Brings no tool.', code: false }] : [{ text: 'Brings ', code: false }, ...joinedCode(tools), { text: '.', code: false }]
+export function bringsWords(tools: readonly string[]): LinePart[] {
+  return tools.length === 0 ? ['Brings no tool.'] : ['Brings ', ...namesInCode(tools), '.']
 }
 
 /**
@@ -174,18 +154,14 @@ export const READ_THE_SKILL = 'Read the skill'
  * the skill's page stands beside it, where the rest is read.
  */
 export interface OptionLine {
-  parts: NotePart[]
+  parts: LinePart[]
   warn: boolean
   link: boolean
   clamp: boolean
 }
 
-/** Joins a last plain part to the parts before it, so a line of parts reads as one sentence after another. */
-function followedBy(parts: NotePart[], text: string): NotePart[] {
-  const last = parts[parts.length - 1]
-
-  return last !== undefined && !last.code ? [...parts.slice(0, -1), { text: `${last.text} ${text}`, code: false }] : [...parts, { text: ` ${text}`, code: false }]
-}
+/** The line with a sentence after it. */
+const followedBy = (parts: LinePart[], text: string): LinePart[] => joinedParts([...parts, ` ${text}`])
 
 /** Said after what a ticked skill brings, when the node is given its instructions with its own. */
 export const GIVEN_AT_ONCE = 'Given at once.'
@@ -213,12 +189,12 @@ export function skillOptionLines(option: {
   }
 
   if (!ticked) {
-    return library.description === '' ? [] : [{ parts: [{ text: library.description, code: false }], warn: false, link: false, clamp: true }]
+    return library.description === '' ? [] : [{ parts: [library.description], warn: false, link: false, clamp: true }]
   }
 
   return [
     { parts: once ? followedBy(bringsWords(library.tools), GIVEN_AT_ONCE) : bringsWords(library.tools), warn: false, link: false, clamp: false },
-    ...(held?.library === 'changed' ? [{ parts: [{ text: changedSinceWords(number), code: false }], warn: true, link: true, clamp: false }] : []),
+    ...(held?.library === 'changed' ? [{ parts: [changedSinceWords(number)], warn: true, link: true, clamp: false }] : []),
   ]
 }
 
@@ -279,7 +255,7 @@ export function storedSkillLines(
         aside: null,
         lines: [
           { parts: brings, warn: false, link: false, clamp: false },
-          ...(copy.library === 'changed' ? [{ parts: [{ text: changedSinceTakenWords(number), code: false }], warn: true, link: true, clamp: false }] : []),
+          ...(copy.library === 'changed' ? [{ parts: [changedSinceTakenWords(number)], warn: true, link: true, clamp: false }] : []),
         ],
       },
     ]

@@ -4,7 +4,7 @@ import { RUN_INPUT } from '../runInput'
 import { alsoGivenParts } from '../runInputForm'
 import { ariaDescribedBy } from './fields/ids'
 import { areaClass, borderOf, errorClass, labelClass, noteClass, roomyAreaClass, roomyLabelClass, roomyNoteClass } from './fields/style'
-import { codeClass } from '../style'
+import LineParts from './LineParts.vue'
 
 /** What a run is given, typed as a text (read as `{"text": …}`), and under it the stored keys the box does not show. */
 const props = defineProps<{
@@ -39,7 +39,7 @@ defineExpose({ focus: () => field.value?.focus() })
     ></textarea>
     <p :id="`${props.id}-help`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted']">{{ RUN_INPUT.asText }}</p>
     <p v-if="more !== null" :id="`${props.id}-more`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted [overflow-wrap:anywhere]']">
-      <template v-for="(part, at) in more" :key="at"><code v-if="part.code" :class="codeClass">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+      <LineParts :parts="more" />
     </p>
     <p v-if="problem !== null" :id="`${props.id}-problem`" :class="errorClass">{{ problem }}</p>
   </div>

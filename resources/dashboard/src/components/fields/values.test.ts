@@ -274,6 +274,11 @@ describe('choiceOptions', () => {
     expect(choiceOptions('orders', [{ value: 'orders', label: 'orders' }], 'records')).toEqual([{ value: 'orders', label: 'orders' }])
   })
 
+  // Fails without: the `flows` case of notOnOffer().
+  it('says that no flow is named as a stored one the choice does not offer', () => {
+    expect(choiceOptions('gone', options, 'flows').at(-1)).toEqual({ value: 'gone', label: 'gone (no flow is named so here)' })
+  })
+
   it('adds no option for a model that is not listed: its choice says it apart', () => {
     expect(choiceOptions('odd', options, 'models')).toEqual(options)
   })

@@ -485,7 +485,7 @@ for (const width of [375, 1280]) {
     const flow = dialog.getByRole('combobox', { name: 'Flow', exact: true })
     await expect(flow).toBeFocused()
     await expect(flow.getByRole('option')).toHaveText(['Request sorter', 'Daily news', 'Stock check'])
-    await expect(flow).toHaveAccessibleDescription('The flows whose active version starts at a schedule trigger. 3 flows are not listed: Fenced, Old report and Order note.')
+    await expect(flow).toHaveAccessibleDescription('The flows whose active version starts at a schedule trigger. 3 flows are not listed: Old report, Fenced and Order note.')
     await flow.selectOption({ label: 'Daily news' })
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('evening')
     await dialog.getByLabel('At', { exact: true }).fill('18:00')

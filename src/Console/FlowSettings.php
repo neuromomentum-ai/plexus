@@ -80,7 +80,7 @@ class FlowSettings extends Command
             $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
             $trigger = $row?->activeVersion === null ? null : Trigger::of($row->activeVersion);
             if ($trigger === null) {
-                return ["{$flow->slug} has no active version that starts at a record or an event."];
+                return ["{$flow->slug} has no active version that starts at a record, an event or the end of a flow's run."];
             }
             $why = Mode::whyNot($trigger, $mode, app(Registry::class));
             if ($why !== null) {

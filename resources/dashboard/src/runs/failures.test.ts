@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bracketedCode, failureWords } from './failures'
+import { bracketedCode, failureWords, reasonWords } from './failures'
 
 describe('failureWords', () => {
   it.each([
@@ -16,6 +16,7 @@ describe('failureWords', () => {
     ['unpriced', 'a model with no price'],
     ['overlap', 'the run before it had not ended'],
     ['chain', 'the chain of runs reached its depth'],
+    ['chain_budget', "the chain's budget was spent"],
     ['input', 'its input did not fit'],
   ])('says %s in words', (code, words) => {
     expect(failureWords(code)).toBe(words)
@@ -40,5 +41,16 @@ describe('a stopped run', () => {
     expect(bracketedCode('stopped')).toBeNull()
     expect(bracketedCode('budget')).toBe('budget')
     expect(bracketedCode(null)).toBeNull()
+  })
+})
+
+describe('reasonWords', () => {
+  // Fails without: a reason beside a failure and a refusal alone, and none beside a run that expired.
+  it('gives the reason of a run that failed or was refused', () => {
+    expect(reasonWords('failed', 'provider')).toBe("the model's provider")
+    expect(reasonWords('refused', 'chain_budget', false)).toBe("the chain's budget was spent")
+    expect(reasonWords('failed', 'expired', true)).toBe('')
+    expect(reasonWords('done', 'provider')).toBe('')
+    expect(reasonWords('failed', null)).toBe('')
   })
 })

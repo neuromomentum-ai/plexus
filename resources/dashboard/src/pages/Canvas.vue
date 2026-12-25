@@ -87,6 +87,7 @@ import { fieldsOfNode } from '../components/fields/values'
 import { boxHeld, heldAsIn, moveNode, ofNode, renamedKey, renamedTexts, type Sides, type Unsent } from '../components/fields/unsent'
 import { NOTE } from '../limits'
 import { useResource, type ResourceState } from '../resource'
+import { noReturnsHeld } from '../returns'
 import { canvasLine, type CanvasLine } from '../trigger'
 import { triggerOffLine, triggerOnLine } from '../versions/activate'
 import { takeDrafted } from '../versions/documents'
@@ -701,9 +702,18 @@ function fitAfterDraw(): void {
 const selectedNode = computed(() => shownGraph.value.nodes.find((node) => node.id === selected.value) ?? null)
 /** Whether the open node's provider was set by following a model: held here, so a redraw of the form keeps it. */
 const followingOf = panelHolder(() => ({ followed: false }))
+/** What the open flow trigger's flow returns, held here for the same. */
+const returnsOf = panelHolder(noReturnsHeld)
 
-// A panel closed or another node opened forgets it.
-watch(selected, (open) => followingOf(open), { immediate: true })
+// A panel closed or another node opened forgets both.
+watch(
+  selected,
+  (open) => {
+    followingOf(open)
+    returnsOf(open)
+  },
+  { immediate: true },
+)
 /** The nodes of a choice of several, in the choice's order: what the panel for several lists. */
 const chosenNodes = computed(() => edits.chosen.value.flatMap((id) => shownGraph.value.nodes.find((node) => node.id === id) ?? []))
 
@@ -1869,6 +1879,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
               :graph="shownGraph"
               :problems="selectedNode.problems ?? []"
               :following="followingOf(selectedNode.id)"
+              :returns-held="returnsOf(selectedNode.id)"
               :unsent="unsent"
               @change="(config: Record<string, unknown>, ports?: { from: string; to: string }[]) => edits.setConfig(id, config, ports)"
               @invalid="(key: string, invalid: boolean) => flag(id, key, invalid)"

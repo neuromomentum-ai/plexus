@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, useId } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { inModelCard, modelCard, settingRows } from '../canvas'
 import { CONNECTING } from '../graph/editWords'
@@ -11,17 +11,20 @@ import { basePageOf } from '../knowledge/library'
 import { READ_THE_BASE, storedKnowledgeLines } from '../knowledge/words'
 import { READ_THE_SKILL, storedSkillLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
-import { GIVEN, givenLines, keptFields, type KeptRead } from '../startFields'
+import { useReturns } from '../returns'
+import { GIVEN, givenLines, useKeptOf } from '../startFields'
 import type { CanvasLine } from '../trigger'
 import type { Field, GraphEdge, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
 import { takenLines, takenOf } from './fields/inputFields'
-import { startSource } from './fields/registered'
+import { chosenFlow, startSource } from './fields/registered'
 import ValueTextRead from './fields/ValueTextRead.vue'
 import AnswerLines from './AnswerLines.vue'
 import ArgumentsField from './fields/ArgumentsField.vue'
 import CasesField from './fields/CasesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
+import LineParts from './LineParts.vue'
+import ReturnsField from './fields/ReturnsField.vue'
 import { EMPTY_LIST, namedTexts } from './fields/values'
 import { casesFrom } from '../values/cases'
 import { conditionsFrom } from '../values/conditions'
@@ -31,8 +34,8 @@ import PortChoice from './PortChoice.vue'
 import PortLeads from './PortLeads.vue'
 import StartedLine from './StartedLine.vue'
 import TakenFields from './TakenFields.vue'
-import { compare } from '../plain'
-import { subheadClass, wrapClass } from '../style'
+import { compare, isStrings, strings } from '../plain'
+import { noteCodeClass, subheadClass, wrapClass } from '../style'
 import WarnLine from './WarnLine.vue'
 import { groupHeadingClass } from './fields/style'
 
@@ -62,7 +65,7 @@ const props = defineProps<{
   unchecked?: boolean
   /** The node type's form, by which a stored text with values is drawn with its pieces; none before the registry is read. */
   form?: Field[]
-  /** The flow's slug, by which an event trigger's kept fields are read. */
+  /** The flow's slug, by which an event trigger's kept fields are read, and a flow trigger that names the flow itself is known. */
   slug?: string
   /** The registry the form was read from, for what a stored setting's pieces name. */
   registry?: Registry | null
@@ -137,30 +140,15 @@ const settings = computed(() => settingRows(shown.value.config, props.form ?? []
 const card = computed(() => modelCard(settings.value, props.form ?? []))
 const cardAt = computed(() => (card.value === null ? -1 : settings.value.findIndex((setting) => inModelCard(setting.key))))
 
-/** A stored record's or event's trigger, read as the editor's form reads it; null for another node, or editing. */
-const source = computed(() => (props.editing === true ? null : startSource(shown.value, props.form ?? [], props.registry ?? null)))
+/** The flow a stored trigger ticks the fields of, and what that flow returns; none while editing, whose form reads its own. */
+const flow = computed(() => (props.editing === true ? null : chosenFlow(shown.value, props.form ?? [])))
+const { read: returned, again: readReturnsAgain } = useReturns(() => flow.value, () => props.slug, () => props.versionNumber)
+
+/** A stored record's, event's or flow's trigger, read as the editor's form reads it; null for another node, or editing. */
+const source = computed(() => (props.editing === true ? null : startSource(shown.value, props.form ?? [], props.registry ?? null, returned.value)))
+
 /** What the flow's newest kept start of the event names, where its registration names none; null while read. */
-const kept = ref<KeptRead | null>(null)
-const keptOf = computed(() => (props.slug !== undefined && source.value?.kind === 'event' && source.value.named.length === 0 ? source.value.name : null))
-
-watch(
-  keptOf,
-  async (event) => {
-    kept.value = null
-
-    if (event === null) {
-      return
-    }
-
-    const fields = await keptFields(props.slug!, event)
-
-    // An answer for an event shown before this one is not this one's.
-    if (keptOf.value === event) {
-      kept.value = fields
-    }
-  },
-  { immediate: true },
-)
+const kept = useKeptOf(() => props.slug, () => source.value)
 
 const given = computed(() => (source.value === null ? null : givenLines(source.value, kept.value)))
 /** Whether a stored setting is a text with values, drawn with its pieces: a string whose field takes values. */
@@ -181,6 +169,13 @@ const conditionsField = (key: string): Field | null => {
   const rows = conditionsFrom(shown.value.config[key])
 
   return field !== undefined && rows !== null && rows.length > 0 ? field : null
+}
+
+/** The field of a stored setting drawn as the ticked fields of a flow: a `returns` field whose value is a list of texts that holds one. */
+const returnsField = (key: string): Field | null => {
+  const field = (props.form ?? []).find((one) => one.key === key && one.kind === 'returns')
+
+  return field !== undefined && isStrings(shown.value.config[key]) && shown.value.config[key].length > 0 ? field : null
 }
 
 /** The field of a stored setting drawn as names and their texts: arguments or data whose value is a map of texts that holds one. */
@@ -322,6 +317,21 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                   class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5"
                 ><ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" /><template v-else>{{ setting.text }}</template></div>
               </dd>
+              <dd v-else-if="returnsField(setting.key) !== null" class="m-0 min-w-0">
+                <ReturnsField
+                  :field="returnsField(setting.key)!"
+                  :value="setting.value"
+                  :id="`${ids}-returns-${i}`"
+                  described-by=""
+                  :help="null"
+                  :read="returned"
+                  :chosen="flow !== null"
+                  :on="strings(shown.config.on)"
+                  :problems="[]"
+                  read-only
+                  @again="readReturnsAgain"
+                />
+              </dd>
               <dd v-else-if="setting.as === 'lines'" class="m-0 min-w-0">
                 <ul v-if="setting.lines!.length > 0" role="list" :aria-labelledby="`${ids}-key-${i}`" class="m-0 flex list-none flex-col gap-0.5 p-0">
                   <li v-for="(line, l) in setting.lines" :key="l" class="min-w-0 whitespace-pre-wrap break-words">{{ line }}</li>
@@ -423,10 +433,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                       <template v-if="held.aside !== null">{{ ' ' }}<span class="text-muted">{{ held.aside }}</span></template>
                     </span>
                     <WarnLine v-for="(line, l) in held.lines" :key="l" :warn="line.warn">
-                      <template v-for="(part, p) in line.parts" :key="p"
-                        ><span v-if="part.code" class="font-mono text-[12px] text-ink">{{ part.text }}</span
-                        ><template v-else>{{ part.text }}</template></template
-                      >
+                      <LineParts :parts="line.parts" :code="noteCodeClass" />
                       <template v-if="line.link && storedUnder(setting.key)!.page(held.name) !== null">
                         {{ ' ' }}<RouterLink :to="storedUnder(setting.key)!.page(held.name)!" class="font-medium text-warn-ink underline">{{ storedUnder(setting.key)!.read }}</RouterLink>
                       </template>

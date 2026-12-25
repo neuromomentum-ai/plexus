@@ -51,6 +51,12 @@ describe('cardLine', () => {
     expect(cardLine(trigger('trigger.event', { event: 'order-paid' }))).toBe('order-paid')
   })
 
+  // Fails without: listensTo() reading a flow trigger's flow and endings, in the order a version stores them, and "Not set" with no flow.
+  it("says a flow trigger's flow and its endings in the one order, and Not set with no flow", () => {
+    expect(cardLine(trigger('trigger.flow', { flow: 'order-follow-up', on: ['failed', 'done'] }))).toBe('order-follow-up: done, failed')
+    expect(cardLine(trigger('trigger.flow', { on: ['done'] }))).toBe('Not set')
+  })
+
   // Fails without: a type not registered here loses its line to the trigger's, or another type gains one.
   it('keeps "not registered here" first and the other types as they were', () => {
     expect(cardLine(node('t', ['out'], { type: 'trigger.record', known: false, trigger: null, calls_model: null, config: { record: 'orders' } }))).toBe('not registered here')

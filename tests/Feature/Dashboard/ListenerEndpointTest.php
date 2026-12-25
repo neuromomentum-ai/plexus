@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use NeuroMomentum\Plexus\Dashboard\Resources\ListenerResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Hooks\Tokens;
@@ -180,6 +181,7 @@ class ListenerEndpointTest extends TestCase
         $this->assertSameStored([
             'kind' => 'record',
             'source' => 'orders',
+            'flow' => null,
             'config' => ['on' => ['updated', 'created'], 'record' => 'orders'],
             'events' => ['created', 'updated'],
             'fields' => ['id', 'status', 'total'],
@@ -252,7 +254,7 @@ class ListenerEndpointTest extends TestCase
         $listener = $this->listener();
 
         $this->assertSame([
-            'kind', 'source', 'config', 'events', 'fields', 'when', 'coalesce', 'mode', 'given', 'note', 'fixed', 'watched', 'watched_since',
+            'kind', 'source', 'flow', 'config', 'events', 'fields', 'when', 'coalesce', 'mode', 'given', 'note', 'fixed', 'watched', 'watched_since',
             'firings', 'more', 'kept', 'pending', 'scheduler', 'stamp',
         ], array_keys($listener));
         $this->assertSame([
@@ -984,6 +986,144 @@ class ListenerEndpointTest extends TestCase
         $this->assertSame(['trigger.record', null, ['firings' => [], 'more' => false]], [$trigger['kind'], $trigger['listener'], $firings]);
     }
 
+    // Fails without: the named flow under `flow`, and its endings, paths and conditions where a record's events and fields stand
+    public function test_a_watching_flow_trigger_answers_the_flow_it_names_its_endings_and_its_paths(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $this->listeningToFlow(on: ['refused', 'done'], fields: ['text', 'order.id'], mode: null, when: [['field' => 'order.id', 'in' => [7, 8]]]);
+
+        $listener = $this->listener('after');
+
+        $this->assertSameStored([
+            'kind' => 'flow',
+            'source' => 'first',
+            'flow' => ['slug' => 'first', 'name' => 'First'],
+            'config' => ['fields' => ['text', 'order.id'], 'flow' => 'first', 'on' => ['refused', 'done'], 'when' => [['field' => 'order.id', 'in' => [7, 8]]]],
+            'events' => ['done', 'refused'],
+            'fields' => ['text', 'order.id'],
+            'when' => [['field' => 'order.id', 'is' => 'in', 'value' => [7, 8]]],
+            'coalesce' => null,
+            'mode' => 'trial',
+            'given' => null,
+            'note' => null,
+            'fixed' => false,
+            'watched' => 0,
+            'watched_since' => '2026-12-13T08:00:20+00:00',
+            'firings' => [],
+            'more' => false,
+            'kept' => 0,
+            'pending' => 0,
+            'scheduler' => null,
+            'stamp' => $listener['stamp'],
+        ], $listener);
+    }
+
+    // Fails without: `fields` a list for a flow trigger that names no path
+    public function test_a_flow_trigger_that_names_no_path_answers_an_empty_list(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $this->listeningToFlow(mode: null);
+
+        $this->assertSame([], $this->listener('after')['fields']);
+    }
+
+    // Fails without: `flow` null for a record and for an event, whatever flow has the slug of its source
+    public function test_the_other_kinds_answer_no_flow(): void
+    {
+        $this->listening(mode: null);
+        $this->listeningToEvent(null);
+        Flow::create(['slug' => 'orders', 'name' => 'Orders']);
+        Flow::create(['slug' => 'order-paid', 'name' => 'Order paid']);
+
+        $this->assertNull($this->listener()['flow']);
+        $this->assertNull($this->listener('paid')['flow']);
+    }
+
+    // Fails without: a kept firing's ending under `event`, the ended run's id under `subject` and its paths under `fields`
+    public function test_a_kept_firing_names_the_run_that_ended(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $flow = $this->listeningToFlow(fields: ['text'], mode: null);
+        $run = $this->app->make(Plexus::class)->run('first', []);
+
+        $this->assertSame([[
+            'id' => $this->ids($flow)[0], 'at' => '2026-12-13T08:00:20+00:00', 'event' => 'done', 'subject' => (string) $run->getKey(), 'changed' => [],
+            'fields' => ['text' => 'Kept.'], 'cut' => false,
+        ]], $this->listener('after')['firings']);
+    }
+
+    // Fails without: the note, `fixed` and a null `flow` where no flow has the slug, and Mode::GONE at the write of `on`
+    #[DataProvider('modesWhileTheFieldsDiffer')]
+    public function test_a_trigger_whose_flow_is_gone_is_fixed_and_says_so(?string $given, string $mode): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $flow = $this->listeningToFlow(mode: $given);
+        $this->keep($flow, 1);
+        Flow::bySlug('first')->update(['slug' => 'renamed']);
+        $this->app->forgetScopedInstances();
+
+        $listener = $this->listener('after');
+
+        $this->assertSame(['No flow is named first here any more, so nothing starts this flow.', ['first'], true, $mode], $this->noted('after'));
+        $this->assertSame([null, null, null, [], 0], [$listener['flow'], $listener['watched'], $listener['watched_since'], $listener['firings'], $listener['kept']]);
+        $this->setMode('on', slug: 'after')->assertUnprocessable()->assertExactJson(['message' => Mode::GONE]);
+        $this->setMode('off', slug: 'after')->assertOk()->assertJson(['mode' => 'off']);
+    }
+
+    // Fails without: know() before the read of a kept firing's page asks twice whether the trigger's source differs
+    public function test_the_page_of_firings_asks_once_for_a_flow_that_is_gone(): void
+    {
+        $this->listeningToFlow('gone');
+        $asked = 0;
+        DB::listen(function (QueryExecuted $query) use (&$asked) {
+            $asked += (int) in_array('gone', $query->bindings, true);
+        });
+
+        $this->assertSame(['firings' => [], 'more' => false], $this->getJson('/plexus/api/flows/after/firings')->assertOk()->json());
+        $this->assertSame(1, $asked);
+    }
+
+    /** @return array<string, array{array<string, mixed>, string, list<string>}> the config now, the changes, the names */
+    public static function nextFlowTriggers(): array
+    {
+        $then = ['flow' => 'first', 'on' => ['done'], 'fields' => ['text'], 'when' => [['field' => 'text', 'equals' => 'a']]];
+
+        return [
+            'other conditions' => [['when' => [['field' => 'text', 'equals' => 'b']]] + $then, 'does not listen as version 1 did: its conditions are not the same', []],
+            'an ending and a path more' => [['on' => ['done', 'failed'], 'fields' => ['text', 'order.id']] + $then, 'listens to more than version 1 did: failed was added and order.id was added', ['failed', 'order.id']],
+            'another flow' => [['flow' => 'second'] + $then, 'does not listen as version 1 did: it listens to second, not first', ['second', 'first']],
+        ];
+    }
+
+    // Fails without: the endings and the paths of two flow triggers set beside each other as events and fields are
+    #[DataProvider('nextFlowTriggers')]
+    public function test_a_new_version_whose_flow_trigger_differs_says_what_changed(array $config, string $changes, array $names): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $this->flowAt(['type' => 'trigger.manual'], null, 'second');
+        $flow = $this->listeningToFlow(fields: ['text'], when: [['field' => 'text', 'equals' => 'a']]);
+        $this->nextVersion($flow, ['type' => 'trigger.flow', 'config' => $config]);
+
+        $this->assertSame(["Version 2 {$changes}.".self::AGAIN, $names, false, 'trial'], $this->noted('after'));
+    }
+
+    // Fails without: the named flow read once for the whole read, one that is gone too
+    public function test_the_read_of_a_flow_trigger_makes_one_statement_more_for_the_flow_it_names(): void
+    {
+        $record = $this->statementsOfTheRead($this->listening(mode: 'on'));
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $flow = $this->listeningToFlow(mode: 'on');
+        $read = function () use ($flow) {
+            $this->app->forgetScopedInstances();
+
+            return $this->statementsOfTheRead($flow);
+        };
+
+        $this->assertSame($record + 1, $read());
+        Flow::bySlug('first')->delete();
+        $this->assertSame($record + 1, $read());
+    }
+
     // Fails without: Trigger::of() asked before Listener::migrated() and before the row is read.
     public function test_the_read_costs_a_flow_that_starts_elsewhere_no_statement_more(): void
     {
@@ -1039,30 +1179,34 @@ class ListenerEndpointTest extends TestCase
         $this->assertSame(['trial' => 4, 'on' => 3, 'off' => 2], $counts($gathers));
     }
 
-    // Fails without: the sentence of a queue that plays in the request for each of the two kinds.
-    public function test_the_queue_sentence_is_given_for_both_kinds_on_a_sync_queue(): void
+    // Fails without: the sentence of a queue that plays where the run is asked for, by the kind of the trigger.
+    public function test_the_queue_sentence_is_given_for_each_kind_on_a_sync_queue(): void
     {
         $this->listening(mode: null);
         $this->listeningToEvent(null);
+        $this->listeningToFlow(mode: null);
         $queue = fn (string $slug) => $this->getJson("/plexus/api/flows/{$slug}")->assertOk()->json('trigger.queue');
-        $this->assertSame([null, null], [$queue('follow-up'), $queue('paid')]);
+        $this->assertSame([null, null, null], array_map($queue, ['follow-up', 'paid', 'after']));
 
         config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
 
-        $sentence = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.';
-        $this->assertSame([$sentence, $sentence], [$queue('follow-up'), $queue('paid')]);
+        $sentence = 'The trigger cannot start a run on this host: its queue would play the run inside the ';
+        $this->assertSame([
+            "{$sentence}request that raised the event.", "{$sentence}request that raised the event.", "{$sentence}process that ended the run it listens to.",
+        ], array_map($queue, ['follow-up', 'paid', 'after']));
     }
 
-    // Fails without: the two kinds among the words of what starts a flow.
-    public function test_tokens_asleep_under_a_record_trigger_are_said_to_be_started_by_a_records_event(): void
+    // Fails without: the three kinds among the words of what starts a flow.
+    public function test_tokens_asleep_say_what_starts_the_flow_in_their_place(): void
     {
         $tokens = $this->app->make(Tokens::class);
         $tokens->make($this->listening(mode: null), 'github', 'tests');
         $tokens->make($this->listeningToEvent(null), 'github', 'tests');
+        $tokens->make($this->listeningToFlow(mode: null), 'github', 'tests');
         $asleep = fn (string $slug) => $this->getJson("/plexus/api/flows/{$slug}")->assertOk()->json('trigger.asleep');
         $says = fn (string $by) => ["This flow holds 1 token, and its address answers nobody: its active version, 1, is started by {$by}, not by a webhook."];
 
-        $this->assertSame([$says("a record's event"), $says('an event')], [$asleep('follow-up'), $asleep('paid')]);
+        $this->assertSame([$says("a record's event"), $says('an event'), $says("the end of a flow's run")], array_map($asleep, ['follow-up', 'paid', 'after']));
     }
 
     // Fails without: a read of the trigger that sends selects alone.
@@ -1189,7 +1333,7 @@ class ListenerEndpointTest extends TestCase
 
         foreach (['by-hand', 'no-version'] as $slug) {
             $this->setMode('on', self::MARK, $slug)->assertStatus(409)
-                ->assertExactJson(['message' => "This flow's active version does not start at a record or an event."]);
+                ->assertExactJson(['message' => "This flow's active version does not start at a record, an event or the end of a flow's run."]);
         }
     }
 
@@ -1408,5 +1552,41 @@ class ListenerEndpointTest extends TestCase
 
         $this->assertCount(3, array_filter(array_column($versions, 'trigger_queue')));
         $this->assertSame(1, $routes->asked);
+    }
+
+    // Fails without: the queue's answer kept by the kind of the trigger, not once for every version of the answer
+    public function test_a_record_trigger_and_a_flow_trigger_that_come_on_each_carry_their_own_sentence_of_the_queue(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $flows = [$this->listening(), $this->listeningToFlow()];
+        $back = array_map(fn (Flow $flow) => $flow->activeVersion, $flows);
+        array_map(fn (Flow $flow) => $this->nextVersion($flow, ['type' => 'trigger.manual']), $flows);
+        config(['plexus.queue.connection' => 'sync']);
+
+        $versions = $this->app->make(VersionResource::class)->summaries($back);
+
+        $this->assertSame([[true, Mode::NO_RUNS], [true, Mode::NO_RUNS_FLOW]], array_map(fn (array $version) => [$version['trigger_on'], $version['trigger_queue']], $versions));
+    }
+
+    // Fails without: the flows that the triggers of the list name read in one statement, those that are gone too, and not the active version's
+    public function test_the_list_of_versions_asks_once_for_the_flows_its_triggers_name(): void
+    {
+        $back = [];
+        foreach (['a', 'b', 'c'] as $slug) {
+            $flow = $this->listeningToFlow("gone-{$slug}", slug: "after-{$slug}");
+            $back[] = $flow->activeVersion;
+            $this->nextVersion($flow, ['type' => 'trigger.manual']);
+        }
+        $back[] = $this->listeningToFlow('gone-active', slug: 'after-active')->activeVersion;
+        $named = [];
+        DB::listen(function (QueryExecuted $query) use (&$named) {
+            if (array_filter($query->bindings, fn (mixed $value) => is_string($value) && str_starts_with($value, 'gone-')) !== []) {
+                $named[] = $query->bindings;
+            }
+        });
+
+        $this->app->make(VersionResource::class)->summaries($back);
+
+        $this->assertSame([['gone-a', 'gone-b', 'gone-c']], $named);
     }
 }

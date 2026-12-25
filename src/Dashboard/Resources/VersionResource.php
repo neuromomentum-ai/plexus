@@ -14,9 +14,11 @@ use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
@@ -45,8 +47,8 @@ final class VersionResource
     /** The flows' stored case sets, each played once for every version and part of the answer that reads it. */
     private readonly StoredCases $cases;
 
-    /** @var array{?string}|null what {@see Mode::noRuns()} answers, asked at the first trigger that comes on and kept */
-    private ?array $noRuns = null;
+    /** @var array<string, array{?string}> what {@see Mode::noRuns()} answers, by the kind of each trigger that came on */
+    private array $noRuns = [];
 
     public function __construct(private readonly Registry $registry)
     {
@@ -192,6 +194,7 @@ final class VersionResource
         }
 
         $followed = $this->followedOf($list);
+        $this->knowNamed($list, $followed);
         $latest = $this->latestOf($list, $followed);
 
         $evaluations = self::evaluationsOf(array_keys($list));
@@ -246,6 +249,27 @@ final class VersionResource
         }
 
         return $followed;
+    }
+
+    /**
+     * Has the flows that the list's flow triggers name read in one statement, where a trigger was given on and its
+     * version is not the active one: whether it comes on asks for that flow.
+     *
+     * @param  array<int, Version>  $list  by id
+     * @param  array<int, array{0: ?int, 1: bool, 2: ?Flow, 3: ?CaseSet}>  $followed  as {@see self::followedOf()} gives it
+     */
+    private function knowNamed(array $list, array $followed): void
+    {
+        $named = [];
+        foreach ($list as $id => $version) {
+            $flow = $followed[$id][2];
+            $trigger = $flow === null || (int) $flow->active_version_id === $id ? null : Trigger::of($version);
+            if ($trigger?->kind === StartedBy::FLOW && Mode::given($flow, $trigger) === Mode::ON) {
+                $named[] = $trigger->source;
+            }
+        }
+
+        app(NamedFlows::class)->know($named);
     }
 
     /**
@@ -367,6 +391,7 @@ final class VersionResource
         $callsModel = null;
         $changed = null;
         $comesOn = false;
+        $kind = null;
         $staysOff = false;
         // What a version this application cannot read is told; one it can read is asked below.
         $why = 'This application cannot run this version.';
@@ -386,7 +411,8 @@ final class VersionResource
                 // Asked as stored: a reading settles no mark.
                 $why = $version->whyNotActivatableAsStoredWith($built, $activeId);
                 // The built graph's trigger first, so a version that starts elsewhere is not read for it.
-                if ($followed[2] !== null && isset(Trigger::KINDS[$built->trigger()['type']])) {
+                $kind = Trigger::KINDS[$built->trigger()['type']] ?? null;
+                if ($followed[2] !== null && $kind !== null) {
                     $comesOn = Mode::comesOn($followed[2], $version, $this->registry);
                     $staysOff = Mode::staysOff($followed[2], $version);
                 }
@@ -418,7 +444,7 @@ final class VersionResource
             'components_changed' => $changed,
             'why_not_activatable' => $why,
             'trigger_on' => $comesOn,
-            'trigger_queue' => $comesOn ? ($this->noRuns ??= [Mode::noRuns()])[0] : null,
+            'trigger_queue' => $comesOn ? ($this->noRuns[$kind] ??= [Mode::noRuns($kind)])[0] : null,
             'trigger_off' => $staysOff,
             'evaluation' => $shown,
             'evaluation_checked' => $checked,

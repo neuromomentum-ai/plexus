@@ -146,7 +146,7 @@ describe('RunNow: a flow whose trigger names no field', () => {
   })
 })
 
-describe('RunNow: a flow that starts at a record or an event', () => {
+describe("RunNow: a flow that starts at a record, an event or the end of a flow's run", () => {
   const ORDER = [
     { name: 'id', type: 'integer' as const, list: false },
     { name: 'status', type: 'string' as const, list: false },
@@ -226,6 +226,27 @@ describe('RunNow: a flow that starts at a record or an event', () => {
     await nextTick()
     await press(root)
     expect(postKeyed.mock.calls[1]![1]).toEqual({ input: { ...firing.input, fields: { id: 7, status: '', total: 184.5 } } })
+  })
+
+  // Fails without: a flow trigger's start drawn as a form, its paths nested, and an untouched field sent as the firing held it, a group whose type is not known among them.
+  it('fills the form of what the end of a flow gives, and sends it with the flow named and the untouched fields as they were', async () => {
+    const input = { flow: 'order-follow-up', run: 3, status: 'done', failure: null, fields: { order: { id: 1042 }, extra: { gift: true } } }
+    const named = [
+      { name: 'order.id', type: 'integer' as const, list: false },
+      { name: 'extra', type: 'any' as const, list: false },
+    ]
+    get.mockImplementation(async (path: string) => (path.endsWith('/starts') ? { starts: [{ ...FIRING, by: 'flow', source: 'order-follow-up', event: 'done', subject: '3', input }] } : { fields: [] }))
+    const { root } = await opened(started('trigger.flow', 'order-follow-up', { on: ['done', 'failed'], named }))
+
+    await filledFrom(root)
+    expect([...root.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['run', 'status', 'failure', 'fields', 'order', 'id', 'extra'])
+
+    const id = controlNamed(root, 'id') as HTMLInputElement
+    id.value = '7'
+    id.dispatchEvent(new Event('input'))
+    await nextTick()
+    await press(root)
+    expect(postKeyed.mock.calls[0]![1]).toEqual({ input: { ...input, fields: { order: { id: 7 }, extra: { gift: true } } } })
   })
 
   // Fails without: an event's fields read from the flow's newest kept start, and its input sent as the trigger gives it.

@@ -65,7 +65,10 @@ class FiringCaptureTest extends TestCase
         config(['database.connections.another' => config('database.connections.'.config('database.default'))]);
     }
 
-    /** Puts a Firings whose handle() is $handle in the place of the one the provider binds, for its lifetime. */
+    /**
+     * Puts a Firings whose handle() is $handle in the place of the one the provider binds, for its lifetime. The end of
+     * a run, which is no source of the host's, is left out.
+     */
     private function handling(Closure $handle): void
     {
         $this->app->extend(Firings::class, fn () => new class($handle) extends Firings
@@ -74,7 +77,9 @@ class FiringCaptureTest extends TestCase
 
             public function handle(Fired $fired): void
             {
-                ($this->handle)($fired);
+                if ($fired->kind !== StartedBy::FLOW) {
+                    ($this->handle)($fired);
+                }
             }
         });
     }

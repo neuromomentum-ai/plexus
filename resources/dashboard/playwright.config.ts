@@ -1,11 +1,11 @@
 import { defineConfig } from '@playwright/test'
 
 // BASE_URL is the demo service as the browser service reaches it inside the Compose network (see docker-compose.yml).
-// The `dashboard` project, which is most of the suite, and `docs-shots` run on that demo. Seventeen files write rows that
+// The `dashboard` project, which is most of the suite, and `docs-shots` run on that demo. Eighteen files write rows that
 // lists of flows, versions, runs, skills, bases, models, tokens or times show beside every other, so they stand in
 // thirteen projects, each with a demo of its own (`demo-<project>`: its own server, its own queue worker and its own
 // freshly seeded database), whose `baseURL` is BASE_URL with the host `demo` changed to `demo-<project>`: one file
-// each, but for the two of `documents`, the three of `triggers-writing` and the four of `values`, which write no row of
+// each, but for the two of `documents`, the four of `triggers-writing` and the four of `values`, which write no row of
 // each other's. No file
 // but untouched.spec.ts reads a list while another changes it; that one reads every flow of `values` and writes only
 // `shapable`, and a flow saved meanwhile does it no harm. So the projects have no `dependencies` and the order does
@@ -29,6 +29,9 @@ import { defineConfig } from '@playwright/test'
 // watch again, and `order-archive`, which it turns off again, also when a test fails; the watch the first was seeded with,
 // its count and its firings, does not come back, and each mode it sets, by a press or in putting it back, leaves a line in
 // the flow's history of settings, which stays.
+// flow-trigger.spec.ts (triggers-writing) saves versions of the flow `audit-trail`, which stay and are never activated, and
+// sets the mode of the trigger of `paid-thanks-digest`, which it has watch again, also when a test fails; the watch it was
+// seeded with does not come back.
 // settings.spec.ts (settings) sets the application's settings and adds a model to the catalog, which every node's Model
 // list offers, and puts back every value and model it changed, also when a test fails.
 // skills-journey.spec.ts (journey) writes a skill, gives it to the agent of the flow `skilled`, saves versions of it,
@@ -65,7 +68,7 @@ const ci = !!process.env.CI
 // no `//demo:` in it is left as it is, so every project gets that one address.
 const demoOf = (project: string) => process.env.BASE_URL?.replace('//demo:', `//demo-${project}:`)
 if (process.env.BASE_URL && !process.env.BASE_URL.includes('//demo:')) {
-  console.warn(`BASE_URL (${process.env.BASE_URL}) holds no //demo:, so the seventeen files that write rows share that one address and its database: run them one file at a time.`)
+  console.warn(`BASE_URL (${process.env.BASE_URL}) holds no //demo:, so the eighteen files that write rows share that one address and its database: run them one file at a time.`)
 }
 const ownDemo = (project: string, testMatch: string | string[]) => ({ name: project, testMatch, use: { baseURL: demoOf(project) } })
 
@@ -87,7 +90,7 @@ export default defineConfig({
   // there to look.
   reporter: ci ? [['list'], ['html', { open: 'never' }]] : [['list']],
   projects: [
-    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'waiting.spec.ts', 'values.spec.ts', 'values-webkit.spec.ts', 'rows.spec.ts', 'untouched.spec.ts', 'forms.spec.ts', 'unsaved.spec.ts', 'docs-shots.spec.ts', 'forms-shots.spec.ts'] },
+    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'flow-trigger.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'waiting.spec.ts', 'values.spec.ts', 'values-webkit.spec.ts', 'rows.spec.ts', 'untouched.spec.ts', 'forms.spec.ts', 'unsaved.spec.ts', 'docs-shots.spec.ts', 'forms-shots.spec.ts'] },
     ownDemo('overruling', 'overrule.spec.ts'),
     ownDemo('evaluating', 'evaluate.spec.ts'),
     ownDemo('documents', ['documents.spec.ts', 'unsaved.spec.ts']),
@@ -95,7 +98,7 @@ export default defineConfig({
     ownDemo('writing', 'skills-writing.spec.ts'),
     ownDemo('knowledge', 'knowledge.spec.ts'),
     ownDemo('knowledge-writing', 'knowledge-writing.spec.ts'),
-    ownDemo('triggers-writing', ['triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts']),
+    ownDemo('triggers-writing', ['triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'flow-trigger.spec.ts']),
     ownDemo('settings', 'settings.spec.ts'),
     ownDemo('journey', 'skills-journey.spec.ts'),
     ownDemo('waiting', 'waiting.spec.ts'),

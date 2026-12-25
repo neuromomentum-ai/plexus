@@ -10,7 +10,7 @@ What Plexus does with a flow:
 
 - It imports the flow from a file, or you make it in the dashboard.
 - It stores each version of the flow, hashed.
-- It runs the flow in the process that calls it, or on the application's queue. A run can be started by a chat, a schedule, a webhook, a record that changes or a Laravel event (see [Triggers](guides/triggers.md)).
+- It runs the flow in the process that calls it, or on the application's queue. A run can be started by a chat, a schedule, a webhook, a record that changes, a Laravel event or the end of a flow's run (see [Triggers](guides/triggers.md)).
 - It records every step of a run, with what its node was given (the step's `input`).
 - It evaluates a version that calls a model, and lets you activate the version that passed.
 - It exports a version to a file again.

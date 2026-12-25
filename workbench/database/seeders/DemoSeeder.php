@@ -5,6 +5,7 @@ namespace Workbench\Database\Seeders;
 use Carbon\Carbon;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Agents\AgentResult;
@@ -14,6 +15,8 @@ use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
+use NeuroMomentum\Plexus\Exceptions\AgentFailed;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
@@ -26,11 +29,14 @@ use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
+use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Triggers\Fired;
+use NeuroMomentum\Plexus\Triggers\Firings;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -198,6 +204,11 @@ class DemoSeeder extends Seeder
         // Before `conversed` and `fenced`: their runs stay the first listed.
         $this->listened($plexus, (new Flow)->getConnection());
 
+        // Before `chained`, which stores runs of its `stock-check`.
+        $this->timed($plexus, (new Flow)->getConnection());
+
+        $this->chained($plexus, (new Flow)->getConnection());
+
         // Before `fenced`, whose chat run must stay the first run listed.
         $this->conversed($plexus, (new Flow)->getConnection());
 
@@ -209,9 +220,7 @@ class DemoSeeder extends Seeder
 
         $this->waited($plexus);
 
-        $this->timed($plexus, (new Flow)->getConnection());
-
-        // After `timed`, so that its flows keep their ids; none of these has a run.
+        // None of these has a run.
         $this->taking($plexus, (new Flow)->getConnection());
 
         // Last, so that every flow before it keeps its id; it has no run.
@@ -374,7 +383,7 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * Four flows for the Schedules page (e2e/schedules-page.spec.ts), seeded late and without a run: a time that was
+     * Four flows for the Schedules page (e2e/schedules-page.spec.ts), with no run that a time started: a time that was
      * missed, one to come, one off, one asleep, and a flow with a schedule trigger and no time. The scheduler's tick is
      * twelve minutes old, so the page warns: no scheduler runs on the demo.
      */
@@ -388,14 +397,7 @@ class DemoSeeder extends Seeder
             ['old-report', 'Old report', 'trigger.manual', [$time('nightly', '0 2 * * *', 'UTC')], now()],
             ['stock-check', 'Stock check', 'trigger.schedule', [], now()],
         ] as [$slug, $name, $trigger, $times, $changed]) {
-            $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
-                'note' => 'Says it is done.',
-                'graph' => ['schema' => 1, 'nodes' => [
-                    ['id' => 'start', 'type' => $trigger, 'position' => ['x' => 0, 'y' => 80]],
-                    ['id' => 'done', 'type' => 'output', 'position' => ['x' => 320, 'y' => 80], 'config' => ['text' => 'Done.']],
-                ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'done']]],
-            ]]);
-            Version::findOrFail($version->getKey())->activate();
+            $this->saysDone($plexus, $slug, $name, ['type' => $trigger]);
             $db->table('plexus_flows')->where('slug', $slug)->update([
                 'settings' => $times === [] ? null : json_encode(['schedules' => $times]),
                 'updated_at' => $changed,
@@ -405,6 +407,34 @@ class DemoSeeder extends Seeder
         Tick::record(Tick::SCHEDULE, now()->subMinutes(12));
     }
 
+    /** A flow whose one version, active, starts at this trigger and ends at an output that says it is done. */
+    private function saysDone(Plexus $plexus, string $slug, string $name, array $trigger): Version
+    {
+        $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
+            'note' => 'Says it is done.',
+            'graph' => ['schema' => 1, 'nodes' => [
+                ['id' => 'start', 'position' => ['x' => 0, 'y' => 80]] + $trigger,
+                ['id' => 'done', 'type' => 'output', 'position' => ['x' => 320, 'y' => 80], 'config' => ['text' => 'Done.']],
+            ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'done']]],
+        ]]);
+        $version = Version::findOrFail($version->getKey());
+        $version->activate();
+
+        return $version;
+    }
+
+    /** What $work answers with the clock at this time (UTC), put back at the end: a test that fixed it before seeding keeps it. */
+    private function at(string $time, \Closure $work): mixed
+    {
+        $clock = Carbon::getTestNow();
+        Carbon::setTestNow(Carbon::parse($time, 'UTC'));
+        try {
+            return $work();
+        } finally {
+            Carbon::setTestNow($clock);
+        }
+    }
+
     /**
      * Three flows for e2e/run-now.spec.ts, seeded after the times and without a run: `order-note`, whose
      * trigger names an order, a tone and tags, with a time `morning`; `tenders`, whose list holds a group; and `thanks-note`,
@@ -412,21 +442,7 @@ class DemoSeeder extends Seeder
      */
     private function taking(Plexus $plexus, Connection $db): void
     {
-        $flow = function (string $slug, string $name, array $trigger) use ($plexus): Version {
-            $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
-                'note' => 'Says it is done.',
-                'graph' => ['schema' => 1, 'nodes' => [
-                    ['id' => 'start', 'position' => ['x' => 0, 'y' => 80]] + $trigger,
-                    ['id' => 'done', 'type' => 'output', 'position' => ['x' => 320, 'y' => 80], 'config' => ['text' => 'Done.']],
-                ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'done']]],
-            ]]);
-            $version = Version::findOrFail($version->getKey());
-            $version->activate();
-
-            return $version;
-        };
-
-        $flow('order-note', 'Order note', ['type' => 'trigger.manual', 'config' => ['input' => [
+        $this->saysDone($plexus, 'order-note', 'Order note', ['type' => 'trigger.manual', 'config' => ['input' => [
             ['name' => 'order', 'type' => 'integer', 'required' => true],
             ['name' => 'tone', 'type' => 'string', 'one_of' => ['warm', 'plain']],
             ['name' => 'tags', 'type' => 'string', 'list' => true],
@@ -435,7 +451,7 @@ class DemoSeeder extends Seeder
             ['name' => 'morning', 'cron' => '0 8 * * *', 'timezone' => 'UTC', 'input' => ['order' => 1042, 'tone' => 'warm', 'tags' => ['late', 'fragile']], 'on' => true],
         ]])]);
 
-        $flow('tenders', 'Tenders', ['type' => 'trigger.manual', 'config' => ['input' => [
+        $this->saysDone($plexus, 'tenders', 'Tenders', ['type' => 'trigger.manual', 'config' => ['input' => [
             ['name' => 'notice', 'type' => 'group', 'required' => true, 'fields' => [
                 ['name' => 'title', 'type' => 'string', 'required' => true],
                 ['name' => 'value', 'type' => 'number'],
@@ -444,28 +460,30 @@ class DemoSeeder extends Seeder
             ['name' => 'documents', 'type' => 'string', 'list' => true],
         ]]]);
 
-        $noting = $flow('thanks-note', 'Thanks note', ['type' => 'trigger.event', 'config' => ['event' => 'order-paid']]);
+        $noting = $this->saysDone($plexus, 'thanks-note', 'Thanks note', ['type' => 'trigger.event', 'config' => ['event' => 'order-paid']]);
         Mode::set(Flow::findOrFail($noting->flow_id), Trigger::of($noting), Mode::OFF);
     }
 
     /**
-     * Four flows for e2e/triggers-page.spec.ts, e2e/listener.spec.ts and e2e/listener-setting.spec.ts, none with a model.
-     * `order-follow-up` was never turned on: it watches `orders`, has counted 4,012 events and keeps the newest hundred.
-     * `paid-thanks` is on for `order-paid`, with two done runs and one refused because its chain would be too deep.
-     * `paid-order-thanks` is on for an order that comes to be paid, with four done runs, one refused for the rate and two
-     * firings whose time is an hour ahead. `order-archive` is off.
+     * Four flows without a model that listen to an order (e2e/triggers-page.spec.ts, listener.spec.ts and
+     * listener-setting.spec.ts): `order-follow-up` watches, `paid-thanks` and `paid-order-thanks` are on, each with done
+     * runs and a refused one, the second with two firings that wait; `order-archive` is off.
      */
     private function listened(Plexus $plexus, Connection $db): void
     {
         DemoServiceProvider::sources($plexus);
 
-        $active = function (string $slug, string $name, string $note, array $trigger, string $tool, string $text) use ($plexus): Version {
+        $active = function (string $slug, string $name, string $note, array $trigger, string $tool, string $text, array $returns = []) use ($plexus): Version {
             $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
                 'note' => $note,
                 'graph' => ['schema' => 1, 'nodes' => [
                     ['id' => 'trigger', 'position' => ['x' => 0, 'y' => 80]] + $trigger,
                     ['id' => $tool, 'type' => 'tool', 'position' => ['x' => 320, 'y' => 80], 'config' => ['tool' => 'send_message', 'arguments' => ['text' => $text]]],
-                ], 'edges' => [['from' => 'trigger', 'port' => 'out', 'to' => $tool]]],
+                    ...($returns === [] ? [] : [['id' => 'done', 'type' => 'output', 'position' => ['x' => 640, 'y' => 80], 'config' => ['text' => "{{ nodes.{$tool}.result }}", 'data' => $returns]]]),
+                ], 'edges' => [
+                    ['from' => 'trigger', 'port' => 'out', 'to' => $tool],
+                    ...($returns === [] ? [] : [['from' => $tool, 'port' => 'out', 'to' => 'done']]),
+                ]],
             ]]);
             $version = Version::findOrFail($version->getKey());
             $version->activate();
@@ -475,7 +493,7 @@ class DemoSeeder extends Seeder
 
         $watching = $active('order-follow-up', 'Order follow-up', 'Writes a line about each order that is made or changed.',
             ['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['created', 'updated']]],
-            'summarise', 'Order {{ input.key }} is {{ input.fields.status }}.');
+            'summarise', 'Order {{ input.key }} is {{ input.fields.status }}.', ['id' => '{{ input.key }}']);
         // Made and activated on the day its watch began: the counter starts at the activation.
         foreach (['plexus_flows' => $watching->flow_id, 'plexus_versions' => $watching->getKey()] as $table => $id) {
             $db->table($table)->where('id', $id)->update(['created_at' => '2026-12-09 13:56:00', 'updated_at' => '2026-12-09 14:20:00']);
@@ -537,12 +555,14 @@ class DemoSeeder extends Seeder
         $this->container->make(QueuedRuns::class)->ask($flow, $paid(4711, 129.5), StartedBy::EVENT, $trigger->caller(), origin: Origin::of($deepest),
             refusedKey: fn (Refusal $refusal) => "{$trigger->caller()}:refused:{$refusal->reason}:".now('UTC')->format('Y-m-d\TH:i'));
 
+        // Its words name the order by the one place that a record's start and a flow's both have it in.
         $gathering = $active('paid-order-thanks', 'Paid order, thanks', 'Thanks for an order once it is paid.',
             ['type' => 'trigger.record', 'config' => [
                 'record' => 'orders', 'on' => ['created', 'updated'],
                 'when' => [['field' => 'status', 'changed' => true], ['field' => 'status', 'equals' => 'paid']], 'coalesce_seconds' => 30,
             ]],
-            'thank', 'Thank you: order {{ input.key }} is paid.');
+            'thank', 'Thank you: order {{ input.fields.id }} is paid.',
+            ['order_id' => '{{ input.fields.id }}', 'summary' => 'Order {{ input.fields.id }} is paid.', 'category' => 'complaint']);
         $flow = Flow::findOrFail($gathering->flow_id);
         $trigger = Trigger::of($gathering);
         Mode::set($flow, $trigger, Mode::ON);
@@ -574,6 +594,154 @@ class DemoSeeder extends Seeder
             ['type' => 'trigger.record', 'config' => ['record' => 'orders', 'on' => ['deleted']]],
             'archive', 'Order {{ input.key }} is deleted.');
         Mode::set(Flow::findOrFail($archiving->flow_id), Trigger::of($archiving), Mode::OFF);
+    }
+
+    /**
+     * Four chains of runs on 13 Dec 2026 (e2e/chain.spec.ts), their lengths and costs invented, and three flows that start
+     * at the end of a flow's run (e2e/flow-trigger.spec.ts): `supplier-follow-up`, on; `paid-thanks-digest`, watching under
+     * a condition; and `refund-note`, which names `refund-desk`, a flow that is not there.
+     */
+    private function chained(Plexus $plexus, Connection $db): void
+    {
+        $this->at('2026-12-09 14:30:00', function () use ($plexus): void {
+            foreach (['supplier-mail' => 'Supplier mail', 'customer-note' => 'Customer note', 'daily-digest' => 'Daily digest', 'audit-trail' => 'Audit trail',
+                'nightly-import' => 'Nightly import'] as $slug => $name) {
+                $this->saysDone($plexus, $slug, $name, ['type' => 'trigger.manual']);
+            }
+            // One at a product that is made, the other at one that is changed: a product starts one of them alone.
+            foreach (['product-sync' => ['Product sync', 'created'], 'restock' => ['Restock', 'updated']] as $slug => [$name, $event]) {
+                $version = $this->saysDone($plexus, $slug, $name, ['type' => 'trigger.record', 'config' => ['record' => 'products', 'on' => [$event]]]);
+                Mode::set(Flow::findOrFail($version->flow_id), Trigger::of($version), Mode::ON);
+            }
+        });
+        // Made as early as the others: both have a run in a chain.
+        $earlier = Flow::whereIn('slug', ['stock-check', 'paid-order-thanks']);
+        $db->table('plexus_versions')->whereIn('flow_id', $earlier->pluck('id'))->update(['created_at' => '2026-12-09 14:30:00']);
+        $db->table('plexus_flows')->whereIn('id', $earlier->pluck('id'))->update(['created_at' => '2026-12-09 14:30:00']);
+        foreach (['order-follow-up' => 0.5, 'nightly-import' => 5] as $slug => $usd) {
+            $db->table('plexus_flows')->where('slug', $slug)->update(['settings' => json_encode(['chain_budget' => $usd])]);
+        }
+
+        $flows = Flow::with('activeVersion')->get()->keyBy('slug');
+        // What a start is given: by the end of a run, with the fields of its output named here, for a saved record, each time
+        // the next order or product, or nothing. `product-sync` alone starts at one that is made.
+        $next = ['orders' => 4706, 'products' => 31];
+        $given = function (string $slug, ?string $caller, ?Run $starter, array $ticked = []) use (&$next): array {
+            [$by, $source] = explode(':', $caller ?? StartedBy::MANUAL.':');
+            $id = $by === StartedBy::RECORD ? $next[$source]++ : null;
+            [$changed, $fields] = $source === 'orders' ? ['status', ['id' => $id, 'status' => 'paid', 'total' => 88]] : ['stock', ['id' => $id, 'stock' => 4]];
+            [$event, $changed] = $slug === 'product-sync' ? ['created', []] : ['updated', [$changed]];
+
+            return [$by, match ($by) {
+                StartedBy::FLOW => ['flow' => $source, 'run' => $starter->getKey(), 'status' => $starter->status, 'failure' => $starter->failure, 'fields' => Arr::only($starter->output ?? [], $ticked)],
+                StartedBy::RECORD => ['record' => $source, 'event' => $event, 'key' => (string) $id, 'fields' => $fields, 'changed' => $changed],
+                default => [],
+            }];
+        };
+        // A run asked for so many seconds into its chain and played from $from on, for $ms; its second step took all of it.
+        $played = function (string $began, string $slug, ?Run $starter, ?string $caller, int $asked, int $from, int $ms, ?string $cost, ?string $key = null, array $ticked = []) use ($flows, $given): Run {
+            $start = Carbon::parse($began, 'UTC');
+            [$by, $input] = $given($slug, $caller, $starter, $ticked);
+            $run = $this->at($start->copy()->addSeconds($from)->toDateTimeString(), fn () => $this->container->make(Interpreter::class)
+                ->run($flows[$slug]->activeVersion, $input, trigger: $by, attributes: ['caller' => $caller, 'request_key' => $key, 'queued_at' => $start->copy()->addSeconds($asked)]
+                    + ($starter === null ? [] : Origin::of($starter)->columns())));
+            $took = ['finished_at' => $start->copy()->addMilliseconds($from * 1000 + $ms), 'duration_ms' => $ms, 'cost_usd' => $cost];
+            $run->update($took);
+            $run->steps()->where('sequence', 2)->update($took);
+            $run->steps()->where('sequence', '>', 2)->update(['started_at' => $took['finished_at'], 'finished_at' => $took['finished_at']]);
+
+            return $run;
+        };
+
+        // 312 runs, 1.2048 USD of 5: an import, a sync, ten restocks, 295 mails, 61 of them by one restock, and five notes.
+        $began = '2026-12-13 02:00:00';
+        $import = $played($began, 'nightly-import', null, Schedules::caller('nightly'), 0, 0, 1350, '0.000500', Schedules::key('nightly', Carbon::parse($began, 'UTC'), 'UTC', '0 2 * * *'));
+        $sync = $played($began, 'product-sync', $import, 'flow:nightly-import', 1, 1, 1800, '0.004100');
+        // The many of this chain, which hold no steps: each answered what the run of `product-sync` did.
+        $stored = function (string $slug, array $starters, ?string $caller, int $asked, int $from, int $each, array $lengths, string $cost) use ($db, $flows, $given, $began, $sync): void {
+            $start = Carbon::parse($began, 'UTC');
+            $rows = [];
+            foreach ($starters as $starter) {
+                foreach (range(0, $each - 1) as $nth) {
+                    [$by, $input] = $given($slug, $caller, $starter);
+                    $ms = $lengths[$nth % count($lengths)];
+                    $rows[] = [
+                        'flow_id' => $flows[$slug]->getKey(), 'version_id' => $flows[$slug]->active_version_id, 'triggered_by' => $by, 'caller' => $caller,
+                        'status' => RunStatus::DONE, 'input' => json_encode($input), 'output' => json_encode($sync->output), 'cost_usd' => $cost,
+                        'queued_at' => $start->copy()->addSeconds($asked)->toDateTimeString(), 'started_at' => $start->copy()->addSeconds($from)->toDateTimeString(),
+                        'finished_at' => $start->copy()->addMilliseconds($from * 1000 + $ms)->toDateTimeString(), 'duration_ms' => $ms,
+                    ] + Origin::of($starter)->columns();
+                }
+            }
+            foreach (array_chunk($rows, 100) as $chunk) {
+                $db->table('plexus_runs')->insert($chunk);
+            }
+        };
+        $startedBy = fn (Run $starter) => Run::where('origin_run_id', $starter->getKey())->orderBy('id');
+        $stored('restock', [$sync], 'record:products', 2, 3, 9, [2700], '0.002200');
+        $restocks = $startedBy($sync)->get();
+        $restock = $played($began, 'restock', $sync, 'record:products', 2, 3, 2700, '0.002200');
+        $stored('supplier-mail', [$restock], 'flow:restock', 5, 6, 61, [1350, 1800, 2250], '0.004000');
+        $mails = $startedBy($restock)->limit(5)->get();
+        $mails[2]->update([
+            'status' => RunStatus::FAILED, 'failure' => 'provider', 'error' => AgentFailed::class.': The provider is overloaded.', 'output' => null, 'cost_usd' => '0.000200',
+        ]);
+        $stored('supplier-mail', $restocks->all(), 'flow:restock', 5, 6, 26, [1350, 1800, 2250], '0.004000');
+        $stored('customer-note', $mails->all(), null, 7, 8, 1, [1100], '0.000400');
+
+        // Nine in a line, deeper than plexus.chain.max_depth is here.
+        $line = null;
+        foreach (range(0, 8) as $depth) {
+            $line = $played('2026-12-13 03:10:00', 'product-sync', $line, $line === null ? null : 'record:products', max(0, $depth - 1), $depth, 1000, '0.001100');
+        }
+
+        // Seven, 0.0142 USD of 0.50, the last two begun in the next minute.
+        $began = '2026-12-13 10:42:56';
+        $first = $played($began, 'order-follow-up', null, 'record:orders', 0, 0, 2100, '0.003100');
+        $check = $played($began, 'stock-check', $first, 'flow:order-follow-up', 2, 2, 1200, '0.001200');
+        $thanks = $played($began, 'paid-order-thanks', $first, 'flow:order-follow-up', 2, 2, 1840, '0.002700', ticked: ['id']);
+        $played($began, 'audit-trail', $first, 'flow:order-follow-up', 2, 2, 900, '0.001400');
+        $played($began, 'supplier-mail', $check, 'record:products', 3, 3, 3020, '0.004000');
+        $played($began, 'customer-note', $thanks, null, 3, 4, 1100, '0.001800');
+        $played($began, 'daily-digest', $thanks, 'flow:paid-order-thanks', 3, 4, 3540, null);
+
+        // Turned on after the mail of these seven and before that of the last chain, which alone it follows.
+        $following = $this->at('2026-12-13 10:43:30', function () use ($plexus): Version {
+            $version = $this->saysDone($plexus, 'supplier-follow-up', 'Supplier follow-up', ['type' => 'trigger.flow', 'config' => ['flow' => 'supplier-mail', 'on' => ['done']]]);
+            Mode::set(Flow::findOrFail($version->flow_id), Trigger::of($version), Mode::ON);
+
+            return $version;
+        });
+
+        // Five, 0.5021 USD of 0.50: the last two starts are refused.
+        $began = '2026-12-13 10:43:55';
+        $first = $played($began, 'order-follow-up', null, 'record:orders', 0, 0, 1350, '0.214000');
+        $check = $played($began, 'stock-check', $first, 'flow:order-follow-up', 1, 1, 1800, '0.188100');
+        $audit = $this->at('2026-12-13 10:43:56', fn () => Run::create([
+            'flow_id' => $flows['audit-trail']->getKey(), 'version_id' => $flows['audit-trail']->active_version_id, 'triggered_by' => StartedBy::FLOW, 'caller' => 'flow:order-follow-up',
+            'status' => RunStatus::QUEUED, 'input' => $given('audit-trail', 'flow:order-follow-up', $first)[1], 'queued_at' => now(), 'started_at' => now(),
+        ] + Origin::of($first)->columns()));
+        $mail = $played($began, 'supplier-mail', $check, 'record:products', 2, 3, 2700, '0.100000');
+        $this->at('2026-12-13 10:44:01', function () use ($audit, $following, $mail, $given): void {
+            // Refused as QueuedRuns::play() refuses a run it took, and as Firings::ask() refuses one it asks for.
+            $audit->take();
+            $audit->close(Run::refusal(Chain::again($audit)) + ['finished_at' => now()], RunStatus::RUNNING);
+            $trigger = Trigger::of($following);
+            $refusal = Chain::refusal(Origin::of($mail));
+            $this->container->make(QueuedRuns::class)->refuse(Flow::findOrFail($following->flow_id), $following, $given('supplier-follow-up', $trigger->caller(), $mail)[1], StartedBy::FLOW, $trigger->caller(),
+                null, $trigger->refusedKey($refusal), $refusal, Origin::of($mail));
+        });
+
+        $this->at('2026-12-13 12:00:00', function () use ($plexus): void {
+            $this->saysDone($plexus, 'paid-thanks-digest', 'Paid thanks digest', ['type' => 'trigger.flow', 'config' => [
+                'flow' => 'paid-order-thanks', 'on' => ['done', 'failed'], 'fields' => ['order_id', 'summary', 'category'], 'when' => [['field' => 'category', 'equals' => 'complaint']],
+            ]]);
+            $this->saysDone($plexus, 'refund-note', 'Refund note', ['type' => 'trigger.flow', 'config' => ['flow' => 'refund-desk', 'on' => ['done'], 'fields' => ['order_id', 'reason']]]);
+        });
+        // The ends of the runs `listened` played, told as a run's end is told.
+        foreach (Run::where('flow_id', $flows['paid-order-thanks']->getKey())->where('triggered_by', StartedBy::RECORD)->where('status', RunStatus::DONE)->orderBy('id')->get() as $run) {
+            $this->container->make(Firings::class)->ofRun($run);
+        }
     }
 
     /**
@@ -888,23 +1056,15 @@ class DemoSeeder extends Seeder
         $author = 'ada@example.com';
         $long = self::harbourRegulations();
 
-        // The clock as it was, put back at the end: a test that fixed it before seeding keeps it.
-        $clock = Carbon::getTestNow();
-
-        Carbon::setTestNow(Carbon::parse(self::HARBOUR_OFFICE_AT, 'UTC'));
-        try {
+        $this->at(self::HARBOUR_OFFICE_AT, function () use ($library, $author): void {
             $library->createBase('harbour-office', 'What the Harbour Office does, when it is open and how to reach it.', $author);
             $library->addDocuments('harbour-office', self::HARBOUR_OFFICE_NOW, $author);
-
-            Carbon::setTestNow(Carbon::parse('2026-12-03 11:20:00', 'UTC'));
-            $library->createBase('returns', null, $author);
-
-            Carbon::setTestNow(Carbon::parse('2026-12-03 11:35:00', 'UTC'));
+        });
+        $this->at('2026-12-03 11:20:00', fn () => $library->createBase('returns', null, $author));
+        $this->at('2026-12-03 11:35:00', function () use ($library, $long): void {
             $library->createBase($long['name'], $long['description'], $long['author']);
             $library->addDocuments($long['name'], $long['documents'], $long['author']);
-        } finally {
-            Carbon::setTestNow($clock);
-        }
+        });
 
         $file = fn (string $note, string $text, array $documents) => ['plexus' => 1, 'flow' => ['slug' => 'harbour', 'name' => 'Harbour assistant'], 'version' => [
             'note' => $note,

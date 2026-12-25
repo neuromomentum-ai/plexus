@@ -8,13 +8,13 @@ use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 
 /**
- * Saves a flow's five fences, and nothing else of the flow: in one transaction that reads the flow's row again for
+ * Saves a flow's fences, and nothing else of the flow: in one transaction that reads the flow's row again for
  * update, compares the stamp the page read, checks the fences as the console checks them and saves through the model,
  * whose own check is the one way settings are written. The times are kept as stored.
  */
 final class FenceWriting
 {
-    public const KEYS = ['limits', 'budget', 'breaker', 'time_limit', 'refused'];
+    public const KEYS = ['limits', 'budget', 'chain_budget', 'breaker', 'time_limit', 'refused'];
 
     public const STALE = 'The fences of this flow have been changed since the page read them: read them again.';
 
@@ -25,7 +25,7 @@ final class FenceWriting
     public const OTHERS = "The flow's other settings have problems, so no fence can be saved: set them right with php artisan plexus:settings.";
 
     /**
-     * What a save of the fences is made from: a hash of the five stored keys as the array cast reads them, in a fixed
+     * What a save of the fences is made from: a hash of the fences' stored keys as the array cast reads them, in a fixed
      * order, and of nothing else, so that a time, or an activation, does not make a save stale.
      * serialize() never throws, for a value written past every check (INF) as for any other.
      */
@@ -57,15 +57,16 @@ final class FenceWriting
             $settings = is_array($row->settings) ? $row->settings : [];
             $merged = [];
             // A key that stood stays where it stood, one the body gives anew goes last, and one it leaves out is gone.
+            // The chain budget is kept when left out and taken away by a null, so a form without it cannot lift it.
             foreach ($settings as $key => $value) {
-                if (! in_array($key, self::KEYS, true)) {
+                if (! in_array($key, self::KEYS, true) || ($key === 'chain_budget' && $value !== null && ! array_key_exists($key, $fences))) {
                     $merged[$key] = $value;
-                } elseif (array_key_exists($key, $fences)) {
+                } elseif (isset($fences[$key])) {
                     $merged[$key] = self::keep($fences[$key], $value);
                 }
             }
             foreach (self::KEYS as $key) {
-                if (array_key_exists($key, $fences) && ! array_key_exists($key, $merged)) {
+                if (isset($fences[$key]) && ! array_key_exists($key, $merged)) {
                     $merged[$key] = $fences[$key];
                 }
             }
@@ -77,7 +78,7 @@ final class FenceWriting
                 // The host's own check refused them: its sentences, told apart from the package's faults.
                 return [422, ['message' => self::APPLICATION, 'problems' => ['application' => $refused->problems()]]];
             } catch (InvalidSettings $invalid) {
-                // A fault of another key, stored past the check: the model refuses the whole, and nothing is written.
+                // A fault of a kept value, stored past the check: the model refuses the whole, and nothing is written.
                 return [422, ['message' => self::OTHERS, 'problems' => ['settings' => $invalid->problems()]]];
             }
 
@@ -125,8 +126,8 @@ final class FenceWriting
 
     /**
      * What is wrong with the fences, by place: limits by index and field (an object of objects, so it is encoded as one
-     * whatever the indexes), budget and breaker by field, `refused` by reason, the time limit as a list; a sentence of
-     * a whole key or of a key that is no fence goes under `fences`.
+     * whatever the indexes), budget and breaker by field, `refused` by reason, the time limit and the chain budget as
+     * lists; a sentence of a whole key or of a key that is no fence goes under `fences`.
      *
      * @return array<string, mixed>
      */
@@ -146,8 +147,13 @@ final class FenceWriting
             }
         }
 
+        // A null takes the chain budget away, which the stored settings' own check would refuse.
+        if (array_key_exists('chain_budget', $known) && $known['chain_budget'] === null) {
+            unset($known['chain_budget']);
+        }
+
         foreach (Settings::problems($known) as $sentence) {
-            if (preg_match('/\Asettings\.(limits|budget|breaker|time_limit|refused)(\.|\z| )/', $sentence, $found) !== 1) {
+            if (preg_match('/\Asettings\.(limits|budget|chain_budget|breaker|time_limit|refused)(\.|\z| )/', $sentence, $found) !== 1) {
                 $grouped['fences'][] = $sentence;
 
                 continue;
@@ -155,8 +161,8 @@ final class FenceWriting
             $key = $found[1];
             $rest = substr($sentence, strlen("settings.{$key}"));
 
-            if ($key === 'time_limit') {
-                $grouped['time_limit'][] = $sentence;
+            if ($key === 'time_limit' || $key === 'chain_budget') {
+                $grouped[$key][] = $sentence;
             } elseif ($key === 'limits' && preg_match('/\A\.(\d+)( must be an object\z|\.)/', $rest, $at) === 1) {
                 $index = (int) $at[1];
                 if ($at[2] !== '.') {

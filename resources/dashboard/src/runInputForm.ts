@@ -1,6 +1,6 @@
 import { fieldsFrom, type InputField } from './components/fields/inputFields'
-import { joinedCode, type NotePart } from './skills/words'
-import { has, isObject, list, removedAt, same, swapped, without } from './plain'
+import { namesInCode, type LinePart } from './lineParts'
+import { has, isObject, list, removedAt, same, strings, swapped, without } from './plain'
 
 /**
  * What a run is given, as the form of a list holds it: a box's text, a choice, a list's rows or ticks, a group's own
@@ -95,7 +95,7 @@ function fieldStateFrom(field: InputField, stored: unknown): FieldState {
     case 'values':
       return { values: Array.isArray(stored) ? stored.map(textOf) : [] }
     case 'ticks':
-      return { ticked: Array.isArray(stored) ? stored.filter((value): value is string => typeof value === 'string') : [] }
+      return { ticked: strings(stored) }
     case 'group': {
       const own = isObject(stored) ? stored : {}
       const kept = keptOf(field.fields, own)
@@ -388,8 +388,8 @@ export function placed(fields: readonly InputField[], state: FormState, path: st
 export const ALSO_GIVEN = { before: 'The run is also given ', box: ', which this box does not show.', form: ', which this form does not show.' }
 
 /** The line naming `keys`, each in the code face; null for no key. */
-export function alsoGivenParts(keys: readonly string[], place: 'box' | 'form'): NotePart[] | null {
-  return keys.length === 0 ? null : [{ text: ALSO_GIVEN.before, code: false }, ...joinedCode(keys), { text: ALSO_GIVEN[place], code: false }]
+export function alsoGivenParts(keys: readonly string[], place: 'box' | 'form'): LinePart[] | null {
+  return keys.length === 0 ? null : [ALSO_GIVEN.before, ...namesInCode(keys), ALSO_GIVEN[place]]
 }
 
 /**

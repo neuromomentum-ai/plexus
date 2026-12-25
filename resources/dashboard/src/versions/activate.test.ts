@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { wordsOf } from '../lineParts'
 import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, triggerOffLine, triggerOnLine, timesMisfitLines, misfitParts, triggerOnParagraph, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
 import type { ActivatedVersion, GraphNode, Overrule, PassedBy } from '../types'
 import { TRIGGER_QUEUE, TRIGGER_WAS_ON } from '../testing'
@@ -532,37 +533,36 @@ describe('timesMisfitLines', () => {
 })
 
 describe('misfitParts', () => {
-  const code = (text: string) => ({ text, code: true })
-  const words = (text: string) => ({ text, code: false })
+  const code = (code: string) => ({ code })
 
   // Fails without: the time's name and each field read out of the server's fixed sentence, to be set in code type.
   it("sets the time's name and each field the sentence names apart, and keeps the words between as they are", () => {
     const line = 'The time morning gives an input that version 3 does not take: order is required; tone must be one of warm, plain. Its runs are refused until the time is changed.'
 
     expect(misfitParts(line, 3)).toEqual([
-      words('The time '),
+      'The time ',
       code('morning'),
-      words(' gives an input that version 3 does not take: '),
+      ' gives an input that version 3 does not take: ',
       code('order'),
-      words(' is required; '),
+      ' is required; ',
       code('tone'),
-      words(' must be one of warm, plain. Its runs are refused until the time is changed.'),
+      ' must be one of warm, plain. Its runs are refused until the time is changed.',
     ])
-    expect(misfitParts(line, 3).map((part) => part.text).join('')).toBe(line)
+    expect(wordsOf(misfitParts(line, 3))).toBe(line)
   })
 
   // Fails without: a sentence of another frame or version said whole, and not cut at a guessed place.
   it('gives a sentence it does not know as one piece of words', () => {
     const line = 'The time morning gives an input that version 3 does not take: order is required. Its runs are refused until the time is changed.'
 
-    expect(misfitParts(line, 4)).toEqual([words(line)])
-    expect(misfitParts('Something else.', 3)).toEqual([words('Something else.')])
+    expect(misfitParts(line, 4)).toEqual([line])
+    expect(misfitParts('Something else.', 3)).toEqual(['Something else.'])
   })
 
   // Fails without: the first word of a problem set in code type only where it reads as a field's path.
   it('keeps in words a problem that does not begin with a path', () => {
     const line = 'The time morning gives an input that version 3 does not take: (the input) must be a map. Its runs are refused until the time is changed.'
 
-    expect(misfitParts(line, 3)).toEqual([words('The time '), code('morning'), words(' gives an input that version 3 does not take: (the input) must be a map. Its runs are refused until the time is changed.')])
+    expect(misfitParts(line, 3)).toEqual(['The time ', code('morning'), ' gives an input that version 3 does not take: (the input) must be a map. Its runs are refused until the time is changed.'])
   })
 })

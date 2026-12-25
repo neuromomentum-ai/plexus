@@ -10,15 +10,15 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class NodeFormsTest extends TestCase
 {
-    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes'];
+    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns'];
 
-    private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'classes'];
+    private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'classes', 'flows'];
 
     /** @return array<string, array{0: string}> */
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'output'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'output'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -114,6 +114,12 @@ class NodeFormsTest extends TestCase
                 ...$gathers,
             ],
             'trigger.event' => ['event' => ['choice', 'Event', 'events', null], ...$gathers],
+            'trigger.flow' => [
+                'flow' => ['choice', 'Flow', 'flows', null],
+                'on' => ['names', 'When its run ends', ['done' => 'Done', 'failed' => 'Failed', 'refused' => 'Refused'], null],
+                'fields' => ['returns', 'Fields of its output that may go', null, null],
+                'when' => ['conditions', 'Conditions', null, null],
+            ],
             'agent' => [
                 'instructions' => ['long_text', 'Instructions', null, null],
                 'prompt' => ['long_text', 'Prompt', null, null],
@@ -239,8 +245,8 @@ class NodeFormsTest extends TestCase
         $this->assertSame($expected, $actual);
     }
 
-    // Fails without: the helps of the four fields the dashboard draws as rows, in the design's words.
-    public function test_the_four_fields_drawn_as_rows_have_the_designs_helps(): void
+    // Fails without: the helps of the fields the dashboard draws as rows and ticks, in the design's words.
+    public function test_the_fields_drawn_as_rows_and_ticks_have_the_designs_helps(): void
     {
         $registry = $this->app->make(Registry::class);
         $when = 'At most ten, all of which must hold. With none, every event counts.';
@@ -250,6 +256,8 @@ class NodeFormsTest extends TestCase
             'condition.cases' => 'Tried in order. The first that holds names the port the run leaves by. Required.',
             'trigger.record.when' => $when,
             'trigger.event.when' => $when,
+            'trigger.flow.when' => 'At most ten, all of which must hold. With none, every ending counts.',
+            'trigger.flow.fields' => 'A run is given the ended run\'s flow, run, status and failure, and the ticked fields under fields. Nothing else of its output goes into a run. At most 20.',
         ];
 
         foreach ($expected as $where => $help) {

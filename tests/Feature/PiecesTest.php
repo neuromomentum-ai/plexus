@@ -452,6 +452,23 @@ class PiecesTest extends TestCase
         $this->assertSame(['reads input.event.x, and start gives no event.x'], $pieces['gone']['end']);
     }
 
+    // Fails without: a flow trigger's input being judged by its keys and the paths that may go.
+    public function test_a_flow_triggers_input_is_judged_by_its_keys_and_named_paths()
+    {
+        $paths = ['input.run', 'input.fields.order', 'input.fields.order.id.x', 'input.fields.total', 'input.text'];
+
+        $pieces = $this->pieces([GraphTest::node('start', 'trigger.flow', ['flow' => 'orders', 'on' => ['done'], 'fields' => ['order.id']]), $this->reader($paths)]);
+
+        $this->assertSame([
+            'input.run' => Pieces::KNOWN,
+            'input.fields.order' => Pieces::KNOWN,
+            'input.fields.order.id.x' => Pieces::UNSAID,
+            'input.fields.total' => Pieces::GONE,
+            'input.text' => Pieces::UNSAID,
+        ], $pieces['states']['end']);
+        $this->assertSame(['reads input.fields.total, and start gives no fields.total'], $pieces['gone']['end']);
+    }
+
     // Fails without: the input of a host's own trigger, or of a graph with no trigger, not said.
     public function test_the_input_of_an_applications_trigger_or_of_no_trigger_is_not_said()
     {

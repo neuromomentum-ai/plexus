@@ -12,7 +12,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
-/** A flow whose active version listens to the host's record `orders` or to its event `order-paid`. */
+/** A flow whose active version listens to the host's record `orders`, its event `order-paid` or a flow's end. */
 trait ListeningFlow
 {
     use OrdersTable;
@@ -47,6 +47,21 @@ trait ListeningFlow
         ], $version, $subject ? fn (OrderPaid $event) => $event->order->id : null);
 
         return $this->flowAt(['type' => 'trigger.event', 'config' => ['event' => 'order-paid'] + self::asked($when, $coalesce)], $mode, 'paid');
+    }
+
+    /**
+     * A flow that listens to the runs of the flow $flow, which it does not make.
+     *
+     * @param  list<string>  $on
+     * @param  list<string>  $fields
+     * @param  ?string  $mode  the mode given to the trigger; null for a trigger nobody set
+     * @param  list<array<string, mixed>>  $when  the trigger's conditions; [] writes none
+     */
+    private function listeningToFlow(string $flow = 'first', array $on = ['done'], array $fields = [], ?string $mode = 'on', string $slug = 'after', array $when = []): Flow
+    {
+        $config = ['flow' => $flow, 'on' => $on] + ($fields === [] ? [] : ['fields' => $fields]) + self::asked($when, null);
+
+        return $this->flowAt(['type' => 'trigger.flow', 'config' => $config], $mode, $slug);
     }
 
     /** @return array<string, mixed> the two keys of a trigger's config, each where it is given */

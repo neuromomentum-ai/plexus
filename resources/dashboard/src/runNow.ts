@@ -1,3 +1,4 @@
+import { leastSpent } from './format'
 import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
 import { endedWords, isSessionEnded, messageOf, under } from './api'
@@ -63,8 +64,7 @@ export function introWords(read: RunNowRead, kind: string | null): string {
 
 /** The UTC day's spend, against the flow's budget for a day when it sets one; at least that when a call had no price. */
 export function spentWords(spent: RunNowRead['spent']): string {
-  const least = spent.partial === true ? 'at least ' : ''
-  const why = spent.partial === true ? ': some calls have no price' : ''
+  const { least, why } = leastSpent(spent.partial)
 
   return spent.day === null
     ? `${least}${spent.amount} ${spent.currency}${why}; the flow sets no budget`

@@ -132,7 +132,7 @@ export const flush = (): Promise<unknown> => new Promise((resolve) => setTimeout
 export const gate = (over: Partial<Gate> = {}): Gate => ({ passed: false, errors: 0, failed: 0, groups: [], ...over })
 
 export const TRIGGER_QUEUE = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
-export const NO_TRIGGER_QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the request that raised the event.'
+export const NO_TRIGGER_QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the process that asked for it.'
 export const TIMES_QUEUE = 'The times cannot run on this host: its queue would play a run inside the scheduler.'
 export const STALE_TRIGGER = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
 export const TRIGGER_WAS_ON = "This version's trigger was turned on before: it starts runs as soon as the version is active."
@@ -142,6 +142,12 @@ export const NO_FALLBACK = 'the withhold guard needs the option fallback'
 
 /** A RouterLink for a mount without a router: a link to its `to`. */
 export const LinkStub = defineComponent({ props: { to: { type: String, required: true } }, setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()) })
+
+/** A RouterLink for a mount without a router, where the test looks at where it leads: an anchor whose address is its `to`, one that is no path as JSON. */
+export const PlaceStub = defineComponent({
+  props: { to: { type: [String, Object], required: true } },
+  setup: (props, { slots }) => () => h('a', { href: typeof props.to === 'string' ? props.to : JSON.stringify(props.to) }, slots.default?.()),
+})
 
 /** A RouterLink for a mount without a router: an anchor with no address, holding what the link holds. */
 export const AnchorStub = defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) })

@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Dashboard\EvaluationComparison;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Evaluation\PlayMark;
 use NeuroMomentum\Plexus\Evaluation\PlayResult;
+use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Run;
@@ -352,7 +353,7 @@ final class EvaluationResource
         $evaluation = $result->evaluation;
         // The column is nulled when a run is pruned; one that is gone all the same is no run to link to.
         $run = $result->plexus_run_id === null ? null : Run::query()->select(['id', 'thread_id'])
-            ->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')])
+            ->withCalledModel()
             ->find($result->plexus_run_id);
 
         return [
@@ -522,7 +523,7 @@ final class EvaluationResource
     private static function micros(mixed $dollars): int
     {
         return is_int($dollars) || is_float($dollars) || (is_string($dollars) && is_numeric($dollars))
-            ? (int) round((float) $dollars * 1_000_000)
+            ? (int) Chain::millionths((float) $dollars)
             : 0;
     }
 

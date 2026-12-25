@@ -371,9 +371,9 @@ function itemOf(fields: readonly Field[], value: unknown): SettingItem {
   return { words: [...named, ...others], value }
 }
 
-/** A setting a field of the form draws in lines or words: a list of texts, a group that is an object, rows that are a list. */
+/** A setting a field of the form draws in lines or words: a list of texts, the ticked fields of a flow, a group that is an object, rows that are a list. */
 function drawnRow(key: string, value: unknown, field: Field | undefined): SettingRow | null {
-  if (field?.kind === 'list' && isStrings(value)) {
+  if ((field?.kind === 'list' || field?.kind === 'returns') && isStrings(value)) {
     return { key, as: 'lines', text: '', value, lines: value }
   }
 

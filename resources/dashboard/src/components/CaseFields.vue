@@ -20,6 +20,7 @@ import FieldFaults from './FieldFaults.vue'
 import FormSection from './FormSection.vue'
 import FillFromStart from './FillFromStart.vue'
 import InputForm from './InputForm.vue'
+import LineParts from './LineParts.vue'
 import OutputParts from './OutputParts.vue'
 import StoredOnly from './fields/StoredOnly.vue'
 import { borderOf } from './fields/style'
@@ -136,7 +137,7 @@ function removeTurn(at: number): void {
 /** Whose fields the turns are, said above them; null where a turn is a text box. */
 const whose = computed(() => (props.form.fields !== null && props.takes !== null && props.takes !== undefined ? TIME.fieldsOf(props.takes.version) : null))
 
-/** A turn of a flow started by hand, at a time or by a webhook may be filled from an earlier run; one started at a record or an event, from a firing. */
+/** A turn of a flow started by hand, at a time or by a webhook may be filled from an earlier run; one started at a record, an event or a flow's end, from a firing. */
 const fillKind = computed(() => {
   const trigger = props.takes?.trigger ?? ''
 
@@ -281,7 +282,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
       <p v-if="whose !== null" class="m-0 max-w-[80ch] text-muted">{{ whose }}</p>
     </template>
     <div v-for="(turn, at) in form.turns" :key="turn.key" class="flex min-w-0 flex-col gap-1">
-      <FillFromStart v-if="fillKind !== null" :id="`${ids}-turn-${at}-fill`" :slug="slug" :kind="fillKind" class="mb-2" @fill="fill(at, $event)">
+      <FillFromStart v-if="fillKind !== null" :id="`${ids}-turn-${at}-fill`" :slug="slug" :kind="fillKind" :source="form.source" class="mb-2" @fill="fill(at, $event)">
         <p :class="helpClass">{{ CASES.keptInCase }}</p>
       </FillFromStart>
       <!-- The place a fault of the turn links to: the turn's box, or the first control of its form. -->
@@ -338,7 +339,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
         <p :id="`${ids}-turn-${at}-help`" :class="helpClass">{{ CASES.turnHelp }}</p>
       </template>
       <p v-if="moreId(at) !== null" :id="moreId(at)!" :class="helpClass">
-        <template v-for="(part, place) in alsoOf(at)" :key="place"><code v-if="part.code" :class="codeClass">{{ part.text }}</code><template v-else>{{ part.text }}</template></template>
+        <LineParts :parts="alsoOf(at)!" />
       </p>
       <FieldFaults :id="errorId(`turns.${at}`)" :lines="errorsOf(`turns.${at}`)" />
       <div v-if="form.turns.length > 1">

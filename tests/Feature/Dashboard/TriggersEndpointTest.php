@@ -196,7 +196,7 @@ class TriggersEndpointTest extends TestCase
         $this->assertSame(['follow-up'], array_column($this->triggers()['flows'], 'slug'));
     }
 
-    // Fails without: the newest run of the two kinds, of any day and any status, read as a time's last run is
+    // Fails without: the newest run of a kind of trigger, of any day and any status, read as a time's last run is
     public function test_the_last_run_is_the_newest_the_trigger_asked_for(): void
     {
         $today = $this->listening(slug: 'today');
@@ -235,7 +235,7 @@ class TriggersEndpointTest extends TestCase
         $this->assertStringContainsString("triggered_by in ('".implode("', '", Trigger::KINDS)."')", $older[0]);
     }
 
-    // Fails without: the two kinds alone counted, the refused ones apart
+    // Fails without: the kinds of a trigger alone counted, the refused ones apart
     public function test_the_day_counts_what_the_trigger_started_and_what_was_refused(): void
     {
         $flow = $this->listening();
@@ -343,13 +343,13 @@ class TriggersEndpointTest extends TestCase
     }
 
     // Fails without: Worker::works() asked where a flow is listed, and the sentence of all the triggers
-    public function test_queue_is_the_sentence_where_the_queue_would_play_a_run_inside_the_request(): void
+    public function test_queue_is_the_sentence_where_the_queue_would_play_a_run_where_it_is_asked_for(): void
     {
         $this->listening();
         $this->assertNull($this->triggers()['queue']);
 
         config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
-        $this->assertSame('No trigger can start a run on this host: its queue would play the run inside the request that raised the event.', $this->triggers()['queue']);
+        $this->assertSame('No trigger can start a run on this host: its queue would play the run inside the process that asked for it.', $this->triggers()['queue']);
     }
 
     // Fails without: Listener::migrated() asked before either table is named
@@ -428,6 +428,48 @@ class TriggersEndpointTest extends TestCase
         $this->assertNotEmpty($ofTwo);
         $this->assertSame(count($ofTwo), count($ofTen), implode("\n", $ofTen));
         $this->assertStringNotContainsString('cases', implode("\n", self::on('plexus_flows', $ofTen)));
+    }
+
+    // Fails without: a flow trigger's flow listed as any, with its conditions, and the runs of the kind `flow` its last and its day's
+    public function test_a_flow_trigger_is_a_row_with_its_last_run_and_its_day(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $flow = $this->listeningToFlow(fields: ['text'], when: [['field' => 'text', 'equals' => 'a']]);
+        $this->ran($flow, 'flow', 'refused');
+        $newest = $this->ran($flow, 'flow');
+        $this->ran($flow, 'manual');
+
+        $row = $this->row('after');
+
+        $this->assertSame([['slug' => 'first', 'name' => 'First'], 1], [$row['listener']['flow'], count($row['listener']['when'])]);
+        $this->assertSame([$newest->getKey(), ['started' => 1, 'refused' => 1]], [$row['last']['id'], $row['day']]);
+    }
+
+    // Fails without: the flows that the triggers name read in one statement for all of them, one that is gone too
+    public function test_ten_flow_triggers_make_no_more_statements_than_two(): void
+    {
+        $listen = function (int $number): void {
+            $this->flowAt(['type' => 'trigger.manual'], null, "first-{$number}");
+            $this->listeningToFlow("first-{$number}", slug: "after-{$number}");
+        };
+        $count = function (): int {
+            // The answer of a request holds nothing that an earlier one read.
+            $this->app->forgetScopedInstances();
+
+            return count($this->statements());
+        };
+        $listen(1);
+        $this->listeningToFlow('gone', slug: 'after-gone');
+        $count();
+        $ofTwo = $count();
+
+        foreach (range(2, 9) as $number) {
+            $listen($number);
+        }
+
+        $this->assertSame($ofTwo, $count());
+        $flows = array_column($this->triggers()['flows'], 'listener');
+        $this->assertSame([10, 1], [count($flows), count(array_filter($flows, fn (array $listener) => $listener['flow'] === null))]);
     }
 
     // Fails without: a read made of selects alone

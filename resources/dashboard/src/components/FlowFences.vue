@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { REASONS } from '../fences/form'
-import { barLabel, FENCES, restingWords, spentOf, whenWho } from '../fences/page'
+import { barLabel, chainLine, FENCES, restingWords, spentOf, whenWho } from '../fences/page'
 import { fenceSentences, limitTag, recentLine, tagShown } from '../fences/words'
 import type { FlowFences } from '../types'
 import { isObject, jsonOf, list } from '../plain'
 import { smallHeadingClass, headingClass, wrapClass } from '../style'
+import SpentSum from './SpentSum.vue'
+import StrongLine from './StrongLine.vue'
 
 /**
  * "Its fences" on a flow's page: the limits, the budget with the day's and the
- * month's spend, the breaker and the time, the refused words and the flow's last changes of its settings, for every
+ * month's spend, the chain budget, the breaker and the time, the refused words and the flow's last changes of its settings, for every
  * reader. One whom `fencePlexus` allows is given the way into the form; anyone else is told where they are changed.
  */
 const props = defineProps<{ fences: FlowFences; can: boolean; slug: string }>()
@@ -22,7 +24,9 @@ type Rest = Record<string, unknown>
 const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
 
 const settings = computed(() => props.fences.settings)
-const said = computed(() => fenceSentences(settings.value))
+const chainDefault = computed(() => props.fences.chain_default ?? null)
+const said = computed(() => fenceSentences(settings.value, chainDefault.value))
+const chain = computed(() => chainLine(settings.value, chainDefault.value))
 const lead = computed(() => (props.can ? FENCES.lead : `${FENCES.lead} ${FENCES.console}`))
 const budget = computed(() => (isObject(settings.value.budget) ? settings.value.budget : null))
 const currency = computed(() => text(budget.value?.currency))
@@ -80,6 +84,8 @@ const bars = computed(() => {
     </div>
 
     <p v-if="said.none !== null" class="m-0 max-w-[80ch]">{{ said.none }}</p>
+    <!-- With no fence of its own, the application's chain budget still holds. -->
+    <StrongLine v-if="said.none !== null && chain.strong !== null" :line="chain" class="max-w-[80ch]" />
 
     <!-- Two columns where each has 460 px, one under that. -->
     <div v-if="said.none === null || anyWords" class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] gap-4">
@@ -126,17 +132,10 @@ const bars = computed(() => {
           <template v-else>
             <p v-if="said.budget !== null" class="m-0">{{ said.budget }}</p>
             <p v-else class="m-0 font-mono text-[13px] [overflow-wrap:anywhere]">{{ jsonOf(settings.budget) }}</p>
-            <div v-for="bar in bars" :key="bar.label" class="flex flex-col gap-1">
-              <div class="flex justify-between gap-3">
-                <span>{{ bar.label }}</span>
-                <span><b class="font-semibold">{{ bar.spent }}</b> of {{ bar.of }}{{ bar.why }}</span>
-              </div>
-              <div role="img" :aria-label="bar.name" class="h-2 rounded bg-line">
-                <div class="h-2 rounded bg-ink" :style="{ width: `${bar.share}%` }"></div>
-              </div>
-            </div>
+            <SpentSum v-for="bar in bars" :key="bar.label" :label="bar.label" :spent="bar.spent" :of="` of ${bar.of}${bar.why}`" :name="bar.name" :share="bar.share" />
             <p class="m-0 text-muted">{{ FENCES.priced }}</p>
           </template>
+          <StrongLine :line="chain" class="border-t border-line pt-2.5" />
         </div>
 
         <div class="flex min-w-0 flex-col gap-2">

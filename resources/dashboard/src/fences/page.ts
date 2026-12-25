@@ -1,5 +1,5 @@
-import { date } from '../format'
-import type { Change, SpendPartial } from '../types'
+import { chainSum, date, leastSpent } from '../format'
+import type { Change, Fences, SpendPartial } from '../types'
 import { FENCE_WORDS } from './form'
 import { REASON_LABELS } from './words'
 import { oneShot } from '../plain'
@@ -50,8 +50,12 @@ export const FENCES = {
   currency: 'In the currency',
   usdRate: 'One dollar buys',
   spentSoFar: (day: number, month: number, currency: string, partial: SpendPartial = { day: false, month: false }): string =>
-    `Spent so far: ${partial.day ? 'at least ' : ''}${day.toFixed(2)} ${currency} today, ${partial.month ? 'at least ' : ''}${month.toFixed(2)} ${currency} this month${partial.day || partial.month ? ': some calls have no price' : ''}.`,
+    `Spent so far: ${leastSpent(partial.day).least}${day.toFixed(2)} ${currency} today, ${leastSpent(partial.month).least}${month.toFixed(2)} ${currency} this month${leastSpent(partial.day || partial.month).why}.`,
   unpriced: "Every model the flow's active version calls must have a price, or each run is refused as unpriced.",
+  chainBudget: 'A chain it begins may spend, in US dollars',
+  chainHelp: (applications: number | null): string =>
+    `What a run of this flow and every run it starts, directly or through other runs, may spend together, the first run included. In US dollars, as a run's cost is kept: the flows of one chain may have budgets in different currencies. Once it is spent, a start that would join the chain is refused. ${applications === null ? 'Empty: no chain budget.' : `Empty: the ${chainSum(applications)} USD the application sets for every flow (plexus.chain.budget).`}`,
+  noChainBudget: 'No chain budget: a chain it begins is bounded by its depth alone.',
   breakerOn: 'Rest the flow when its provider keeps failing',
   failures: 'Failures',
   window: 'Within minutes',
@@ -78,6 +82,17 @@ export const FENCES = {
   older: 'Older changes',
   newer: 'Newer changes',
 } as const
+
+/** The chain budget's line on a flow's page, its sum apart for the bold: the flow's own, else the application's default, else none. */
+export function chainLine(settings: Fences, chainDefault: number | null): { before: string; strong: string | null; after: string } {
+  // A stored value that is no number above 0 counts as none, as the engine counts it.
+  const own = typeof settings.chain_budget === 'number' && settings.chain_budget > 0 ? settings.chain_budget : null
+  const bound = own ?? chainDefault
+
+  return bound === null
+    ? { before: FENCES.noChainBudget, strong: null, after: '' }
+    : { before: 'A chain it begins may spend ', strong: `${chainSum(bound)} USD`, after: own === null ? ", the application's default." : '.' }
+}
 
 /** What the page of changes says when its page holds none: none recorded, or, past the last page, none on this one. */
 export function noChangeWords(page: number): string {
@@ -134,8 +149,6 @@ export function restingWords(until: string | null, now: Date = new Date()): { re
   return { resting: true, text: `Resting until ${sameDay ? date(until).replace(/^.*, /, '') : date(until)}` }
 }
 
-const NO_PRICE = ': some calls have no price'
-
 /**
  * What a budget bar says: the spend (at least that when a call has no price), the whole percent spent, rounded down so it
  * never says more than was spent, and why it is at least. The float's error is rounded off at six places first.
@@ -143,18 +156,21 @@ const NO_PRICE = ': some calls have no price'
 export function spentOf(spent: number, limit: unknown, currency: string, partial = false): { spent: string; of: string; share: number; why: string } {
   const number = typeof limit === 'number' && Number.isFinite(limit) ? limit : null
   const percent = number === null || number <= 0 ? 0 : (spent / number) * 100
+  const { least, why } = leastSpent(partial)
 
   return {
-    spent: `${partial ? 'at least ' : ''}${spent.toFixed(2)}`,
+    spent: `${least}${spent.toFixed(2)}`,
     of: `${number === null ? String(limit ?? '') : number.toFixed(2)} ${currency}`,
     share: Math.min(100, partial ? Math.floor(Number(percent.toFixed(6))) : Math.round(percent)),
-    why: partial ? NO_PRICE : '',
+    why,
   }
 }
 
 /** The name of a bar of the budget: the share of the day's or the month's budget spent, at least that, and why, when it holds a call with no price. */
 export function barLabel(share: number, of: "day's" | "month's", partial = false): string {
-  return partial ? `At least ${share} percent of the ${of} budget spent${NO_PRICE}` : `${share} percent of the ${of} budget spent`
+  const { first, why } = leastSpent(partial)
+
+  return `${first}${share} percent of the ${of} budget spent${why}`
 }
 
 const LIMIT_FIELDS: Record<string, string> = { name: FENCES.name, by: FENCES.by, tag: FENCES.tag, max: FENCES.max, per_hours: FENCES.perHours }
@@ -163,6 +179,7 @@ const FIELDS: Record<string, string> = {
   'budget.month': FENCES.month,
   'budget.currency': FENCES.currency,
   'budget.usd_rate': FENCES.usdRate,
+  chain_budget: FENCES.chainBudget,
   'breaker.failures': FENCES.failures,
   'breaker.window_minutes': FENCES.window,
   'breaker.rest_minutes': FENCES.rest,

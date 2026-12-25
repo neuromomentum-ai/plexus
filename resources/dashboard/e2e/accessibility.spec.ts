@@ -191,7 +191,7 @@ test('Schedules', async ({ page }) => {
 
 test('Triggers', async ({ page }) => {
   await page.goto('/plexus/triggers')
-  await expect(page.getByText(/^5 triggers: /)).toBeVisible()
+  await expect(page.getByText(/^10 triggers: /)).toBeVisible()
   await scan(page)
 })
 
@@ -483,7 +483,7 @@ test('the canvas, with the form of a node open and with a field opened wide: the
 })
 
 test('a run with the route on its graph', async ({ page }) => {
-  await page.goto('/plexus/runs')
+  await page.goto('/plexus/runs?flow=decide')
   const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: MARKUP }) })
   await row.getByRole('link', { name: /^Run \d+$/ }).click()
   await expect(page.getByRole('region', { name: 'The route on the graph' }).getByText(/\d+ of 5 nodes were visited\./)).toBeVisible()
@@ -533,7 +533,7 @@ test.describe('at the width of a phone', () => {
   })
 
   test('Runs and a run', async ({ page }) => {
-    await page.goto('/plexus/runs')
+    await page.goto('/plexus/runs?flow=decide')
     const row = page.getByRole('region', { name: 'The runs' }).getByRole('listitem').filter({ hasText: MARKUP })
     await expect(row).toBeVisible()
     await scan(page)
@@ -576,7 +576,7 @@ test.describe('at the width of a phone', () => {
 
   test('Triggers', async ({ page }) => {
     await page.goto('/plexus/triggers')
-    await expect(page.getByText(/^5 triggers: /)).toBeVisible()
+    await expect(page.getByText(/^10 triggers: /)).toBeVisible()
     await scan(page)
   })
 

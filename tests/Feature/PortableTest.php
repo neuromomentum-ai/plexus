@@ -507,6 +507,28 @@ class PortableTest extends TestCase
         $this->assertSame(['time_limit' => 20], Flow::first()->settings);
     }
 
+    // Fails without: `chain_budget` as a known key of Settings, with its check
+    public function test_a_flow_file_carries_the_chain_budget(): void
+    {
+        $file = $this->file();
+        $file['flow']['settings'] = ['chain_budget' => 0.5];
+
+        $version = $this->portable()->import($file);
+
+        $this->assertSame(0.5, $version->flow->fresh()->settings['chain_budget']);
+        $this->assertSame(0.5, ((array) $this->portable()->export($version)['flow']['settings'])['chain_budget']);
+    }
+
+    // Fails without: the check of `chain_budget` in Settings, which an import asks
+    public function test_a_flow_file_with_an_unsound_chain_budget_is_refused(): void
+    {
+        $file = $this->file();
+        $file['flow']['settings'] = ['chain_budget' => 0];
+
+        $this->assertContains('settings.chain_budget must be a number above 0', $this->problems($file));
+        $this->assertSame(0, Flow::count());
+    }
+
     public function test_bad_settings_in_a_file_are_problems_and_store_nothing()
     {
         $file = $this->file();

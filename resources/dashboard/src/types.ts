@@ -91,8 +91,8 @@ export interface VersionSummary {
   /** Why the version may not be made the active one, as stored; null when it may, or is the active one. */
   why_not_activatable: string | null
   /**
-   * True only where activating this version turns its trigger on: it starts at a record or an event, its trigger was set
-   * on, its source does not differ, and the active version has not the same trigger. False otherwise; absent from an older server.
+   * True only where activating this version turns its trigger on: it starts at a record, an event or a flow, its trigger
+   * was set on, its source does not differ, and the active version has not the same trigger. False otherwise; absent from an older server.
    */
   trigger_on?: boolean
   /** Why the queue starts no run, where `trigger_on` is true; null otherwise; absent from an older server. */
@@ -171,7 +171,7 @@ export interface FlowSummary {
   last_evaluated: { version: { id: number; number: number }; evaluation: EvaluationSummary } | null
 }
 
-/** A flow as the list has it: the summary and the runs a schedule, a webhook, a record or an event asked for that did not end well in the window. */
+/** A flow as the list has it: the summary and the runs a schedule, a webhook, a record, an event or a flow's end asked for that did not end well in the window. */
 export interface ListedFlow extends FlowSummary {
   unattended_unwell: number
 }
@@ -294,10 +294,61 @@ export interface WaitsPage {
   can: { approve: boolean }
 }
 
+/** A run of a chain, as a row of the tree. */
+export interface ChainRow {
+  id: number
+  /** The run that started it; null of the first. */
+  origin: number | null
+  depth: number
+  /** Null where the flow is gone. */
+  flow: { slug: string; name: string } | null
+  status: string
+  failure: string | null
+  expired: boolean
+  triggered_by: string
+  caller: string | null
+  /** When it was asked for. */
+  at: string | null
+  /** When its play began; of a run still queued or refused, when it was asked for. */
+  started_at: string | null
+  finished_at: string | null
+  /** The time it was played, a wait left out. */
+  duration_ms: number | null
+  cost_usd: string | null
+  called_model: boolean
+}
+
+/** The chain of runs a run belongs to: what is said of the whole of it, and its rows, all of a small one and a part of a big one. */
+export interface RunChain {
+  /** The run that began it. */
+  first: number
+  /** Null where the first run is no longer stored. */
+  began_at: string | null
+  /** The server's clock when it was read. */
+  read_at: string | null
+  /** The run that started the page's own run. */
+  starter: number | null
+  runs: number
+  deepest: number
+  /** The first of these that a run of the chain is; null when none is. */
+  unended: 'running' | 'waiting' | 'queued' | null
+  whole: boolean
+  /** How many runs the page's own run started beyond those among the rows. */
+  more: number
+  spent_usd: string
+  /** True when a model call of the chain had no price, so `spent_usd` is the least spent; an older server leaves it out. */
+  partial?: boolean
+  budget: { usd: string; flow: { slug: string; name: string } | null; default: boolean } | null
+  reached: boolean
+  rows: ChainRow[]
+}
+
 /** The answer to an answer or a stop: the run as it is now. */
 export interface RunAnswer {
   run: RunDetail
   can?: { approve: boolean }
+  /** Null of a run that nothing started and that started nothing; absent from an older application's reply and from the reply to an answer. */
+  chain?: RunChain | null
 }
 
 export interface RunSummary {
@@ -641,13 +692,13 @@ export interface VersionDetail extends ListedVersion {
 }
 
 /** The names a choice or a list of names may draw from. */
-export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills' | 'records' | 'events' | 'providers' | 'classes'
+export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills' | 'records' | 'events' | 'providers' | 'classes' | 'flows'
 
 /** One setting of a node type, as `Node::form()` describes it. */
 export interface Field {
   key: string
   label: string
-  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes'
+  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes' | 'returns'
   help?: string
   /** Only on a `choice` and on `names`: a source's name, a fixed list of values, or values with their labels. */
   options?: OptionSource | string[] | Record<string, string>
@@ -657,7 +708,7 @@ export interface Field {
   template?: true
   /** Only beside `template`: the template the node reads when the setting is left empty. */
   default?: string
-  /** On a `list`, `pattern` when each row is a pattern; on a `port`, the key of the `node` field whose node's ports it offers. */
+  /** On a `list`, `pattern` when each row is a pattern; on a `port`, the key of the `node` field whose node's ports it offers; on `returns`, the key of the flow whose fields are ticked. */
   of?: string
   /** Only on a `duration`: the units offered. */
   units?: ('minute' | 'hour' | 'day')[]
@@ -749,6 +800,8 @@ export interface Registry {
   guard_details?: GuardDetail[]
   /** The providers of `config/ai.php`, as Settings reads them; absent from an older answer. */
   providers?: string[]
+  /** The flows here by their slugs, with their names; absent from an older answer. */
+  flows?: { slug: string; name: string }[]
   /** Every model of the catalog, turned off ones too; absent from an older answer. */
   model_details?: ModelDetail[]
   /** The model settings the application names that can be read; absent from an older answer. */
@@ -764,11 +817,32 @@ export interface RegistryRecord {
   typed: TypedName[]
 }
 
-/** A field a record or an event names, with the type the application gave it: `any` where it gave none, and `list` for a list of that type. */
+/** A field a record, an event or a flow names, with the type the application gave it: `any` where it gave none, and `list` for a list of that type. */
 export interface TypedName {
   name: string
   type: 'string' | 'number' | 'integer' | 'boolean' | 'any'
   list: boolean
+}
+
+/** The type of a field a flow returns: a field's types, or a group of others. */
+export type ReturnedType = TypedName['type'] | 'group'
+
+/** A field a flow returns, by its path: the endings that give it, null where every one does, and why it cannot go into a run, null where it can. */
+export interface ReturnedField {
+  path: string
+  type: ReturnedType
+  list: boolean
+  ends: string[] | null
+  refused: 'name' | 'length' | null
+}
+
+/** What `GET flows/{slug}/returns` answers of the flow's newest version; with no version, `version` null and both lists empty. */
+export interface FlowReturns {
+  version: number | null
+  active: number | null
+  /** The nodes a run may end at, and whether each says what it gives. */
+  endings: { node: string; type: string; says: boolean }[]
+  rows: ReturnedField[]
 }
 
 export interface EventDetail {
@@ -777,8 +851,9 @@ export interface EventDetail {
 }
 
 /**
- * What a version takes, as the reads give it: its number, its trigger's type, a record's or an event's name, the events
- * a record's trigger listens to, the fields they name, and the fields its trigger names as stored; null where it names none.
+ * What a version takes, as the reads give it: its number, its trigger's type, the name of the record or the event or the
+ * flow's slug, the events or endings the trigger listens to, the fields the source names, and those its trigger names as
+ * stored; null where it names none.
  */
 export interface InputTakes {
   version: number
@@ -1056,7 +1131,8 @@ export interface ListedToken {
 
 /**
  * A start of a flow kept with what it was given, as `GET flows/{slug}/starts` answers it: how it started, the number of
- * its version (none for a trial's firing), a record's or an event's name, event and subject, and its whole input.
+ * its version (none for a trial's firing), the name, event and subject of a record, an event or a flow whose run ended,
+ * and its whole input.
  */
 export interface FlowStart {
   at: string | null
@@ -1068,7 +1144,7 @@ export interface FlowStart {
   input: Record<string, unknown>
 }
 
-/** One firing a trigger kept while it only watched: when, which event, for which record, and what would have gone into the run. */
+/** One firing a trigger kept while it only watched: when, which event or ending, for which record or run, and what would have gone into the run. */
 export interface KeptFiring {
   id: number
   at: string | null
@@ -1087,10 +1163,12 @@ export interface ListenerCondition {
   value: unknown
 }
 
-/** What a record's or an event's trigger listens to, its mode, and what it recorded while it watched; `watched` and `watched_since` are null while `fixed`. An older server leaves out the optional keys. */
+/** What a trigger at a record, an event or a flow's end listens to, its mode, and what it recorded while it watched; `watched` and `watched_since` are null while `fixed`. An older server leaves out the optional keys. */
 export interface FlowListener {
-  kind: 'record' | 'event'
+  kind: 'record' | 'event' | 'flow'
   source: string
+  /** The flow a flow trigger names; null where it is gone, and for the other kinds. */
+  flow?: { slug: string; name: string } | null
   /** The active trigger's settings as its version stores them. */
   config?: Record<string, unknown>
   events: string[]
@@ -1148,12 +1226,14 @@ export interface RunNowRead {
 }
 
 /**
- * A flow's five fences as stored: each key is present only when set. A limit, the budget and the breaker may hold keys the
+ * A flow's fences as stored: each key is present only when set. A limit, the budget and the breaker may hold keys the
  * form does not show; they are kept as read.
  */
 export interface Fences {
   limits?: Record<string, unknown>[]
   budget?: Record<string, unknown>
+  /** A number as stored; typed text or null as a save sends it. */
+  chain_budget?: number | string | null
   breaker?: Record<string, unknown>
   time_limit?: number | string
   refused?: Record<string, string>
@@ -1184,10 +1264,12 @@ export interface SpendPartial {
 /** What `GET flows/{slug}` says of the flow's fences. */
 export interface FlowFences {
   settings: Fences
-  /** What a save is made from: a hash of the five keys as stored. */
+  /** What a save is made from: a hash of the fences' keys as stored. */
   stamp: string
   /** For each period, `partial` is true when it holds a model call that had no price, so its sum is the least spent; an older server leaves it out. */
   spend: { day: number; month: number; partial?: SpendPartial } | null
+  /** The chain budget the application sets for every flow, in US dollars; an older server leaves it out. */
+  chain_default?: number | null
   resting_until: string | null
   problems: string[]
   changes: Change[]

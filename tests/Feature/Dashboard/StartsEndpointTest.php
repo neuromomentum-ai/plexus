@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
@@ -98,6 +99,23 @@ class StartsEndpointTest extends TestCase
             'at' => '2026-12-17T08:00:00+00:00', 'by' => 'event', 'version' => null, 'source' => 'order-paid', 'event' => null,
             'subject' => null, 'input' => ['event' => 'order-paid', 'fields' => ['order' => 1, 'total' => 58.5]],
         ]], $this->starts('paid'));
+    }
+
+    // Fails without: the runs that a flow's end started, and the ending and the ended run's id of a run and of a kept firing
+    public function test_a_run_and_a_kept_firing_of_a_flow_trigger_are_starts_to_fill_from(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'first');
+        $after = $this->listeningToFlow(fields: ['text']);
+        $caused = $this->app->make(Plexus::class)->run('first', [])->getKey();
+        $this->travel(1)->seconds();
+        $this->giveMode($after->activeVersion, 'trial');
+        $kept = $this->app->make(Plexus::class)->run('first', [])->getKey();
+
+        $start = fn (int $second, ?int $version, int $run) => [
+            'at' => "2026-12-17T08:00:0{$second}+00:00", 'by' => 'flow', 'version' => $version, 'source' => 'first', 'event' => 'done', 'subject' => (string) $run,
+            'input' => ['flow' => 'first', 'run' => $run, 'status' => 'done', 'failure' => null, 'fields' => ['text' => 'Kept.']],
+        ];
+        $this->assertSameStored([$start(1, null, $kept), $start(0, 1, $caused)], $this->starts('after'));
     }
 
     // Fails without: the newest 20 of the runs and of the firings, merged by time and cut to 20.

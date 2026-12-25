@@ -2,7 +2,6 @@
 
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
-use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Route;
@@ -24,11 +23,12 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PositiveInt;
 use NeuroMomentum\Plexus\Triggers\Mode;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
  * How a flow is started, as the dashboard reads it: its versions' trigger and input, schedules, hook's address and
- * tokens (never a token's hash), what of it sleeps, and its listener. Nothing is closed, expired or marked used. Six
- * statements at most run, the newest version's among them, one settings read for missed(), and those of the listener.
+ * tokens (never a token's hash), what of it sleeps, and its listener. Nothing is closed, expired or marked used, and the
+ * statements do not grow with the times or the tokens.
  */
 final class TriggerResource
 {
@@ -39,7 +39,7 @@ final class TriggerResource
 
     private const BY = [
         'trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.schedule' => 'a schedule',
-        'trigger.record' => "a record's event", 'trigger.event' => 'an event',
+        'trigger.record' => "a record's event", 'trigger.event' => 'an event', 'trigger.flow' => "the end of a flow's run",
     ];
 
     public function __construct(
@@ -332,7 +332,7 @@ final class TriggerResource
             if (isset($last[$name]) && $last[$name]['id'] > $row->getKey()) {
                 continue;
             }
-            $at = self::askedAt($row);
+            $at = $row->askedAt();
             if ($at === null) {
                 unset($since[$name]);
             } else {
@@ -355,7 +355,7 @@ final class TriggerResource
         return Run::query()
             ->whereIn('id', $ids)
             ->select(['id', 'triggered_by', 'status', 'failure', 'caller', 'queued_at', 'started_at', 'cost_usd'])
-            ->withExists(['steps as called_model' => fn (Builder $steps) => $steps->whereNotNull('model')])
+            ->withCalledModel()
             ->get();
     }
 
@@ -367,15 +367,10 @@ final class TriggerResource
             'status' => $run->status,
             'failure' => $run->failure,
             'expired' => RunResource::readsExpired($run),
-            'at' => self::askedAt($run)?->copy()->setTimezone($zone)->format(self::FORMAT),
+            'at' => $run->askedAt()?->copy()->setTimezone($zone)->format(self::FORMAT),
             'cost_usd' => $run->cost_usd,
             'called_model' => (bool) $run->getAttribute('called_model'),
         ];
-    }
-
-    private static function askedAt(Run $run): ?CarbonInterface
-    {
-        return $run->queued_at ?? $run->started_at;
     }
 
     private function zone(string $name): \DateTimeZone
@@ -454,10 +449,10 @@ final class TriggerResource
 
     private function queue(?string $kind): ?string
     {
-        return match ($kind) {
-            Schedules::TRIGGER => $this->scheduleQueue(),
-            'trigger.webhook' => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
-            'trigger.record', 'trigger.event' => Mode::noRuns(),
+        return match (true) {
+            $kind === Schedules::TRIGGER => $this->scheduleQueue(),
+            $kind === 'trigger.webhook' => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
+            isset(Trigger::KINDS[$kind ?? '']) => Mode::noRuns(Trigger::KINDS[$kind]),
             default => null,
         };
     }

@@ -6,12 +6,15 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\AgentSpec;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\History;
+use NeuroMomentum\Plexus\Jobs\RunQueued;
+use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Message;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
@@ -19,6 +22,7 @@ use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\KeptFlow;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\ReadsStoredJson;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -26,12 +30,13 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * What the chat path reads does not change with the form its rows were stored in (a float and {}, an integer, or []
- * and an integer): the next request to the model, the dashboard's run and the thread's record read the same. Nor does a
- * turn that no run started store or ask anything of a chain of runs.
+ * and an integer): the next request to the model, the dashboard's run and the thread's record read the same. A turn that
+ * no run started stores nothing of a chain of runs, and its end asks one statement: who listens to the flow.
  */
 class ChatPathUnchangedTest extends TestCase
 {
     use KeptFlow;
+    use ListeningFlow;
     use ReadsStoredJson;
     use RefreshDatabase;
     use WithoutChainMigration;
@@ -201,20 +206,19 @@ class ChatPathUnchangedTest extends TestCase
             'admitted' => [[], ['run', 'And to Bob?', 'Second.']],
             'admitted under a limit' => [$limit(2), ['run', 'And to Bob?', 'Second.']],
             'refused by a limit' => [$limit(1), ['refused', 'And to Bob?', 'Come back later.']],
+            'admitted with a chain budget' => [['chain_budget' => 0.01], ['run', 'And to Bob?', 'Second.']],
         ];
     }
 
-    // Fails without: Plexus::origin() answering null for no run being played, before Listener::migrated() is asked
+    // Fails without: Plexus::origin() answering null for no run being played, and no column named where it does
     #[DataProvider('turnsNoRunStarted')]
-    public function test_a_turn_that_no_run_started_stores_no_origin_and_asks_nothing_new(array $settings, array $turn)
+    public function test_a_turn_that_no_run_started_stores_no_origin_and_asks_no_chain(array $settings, array $turn)
     {
         $this->version->flow->update(['settings' => $settings]);
         $fake = new FakeCaller($this->answer(1.0, 'First.'), $this->answer(1.0, 'Second.'));
         $this->app->instance(Caller::class, $fake);
         $thread = $this->plexus->thread('kept', 'a');
         $this->say($thread, 'Write to Ann.');
-        // Once the listeners' table is remembered, a start that asks for it sends no statement.
-        $this->forgetTheListenersTableSeen();
         $run = null;
         $sent = [];
 
@@ -223,7 +227,8 @@ class ChatPathUnchangedTest extends TestCase
         }, $sent);
 
         $this->assertNotEmpty($sent);
-        $this->assertSame([], array_values(preg_grep('/plexus_listeners|plexus_firings/', array_column($sent, 0))));
+        // A chain's budget is read by a subselect of the chain's first run and its spend is a sum: neither is sent.
+        $this->assertSame([], array_values(preg_grep('/\(select .flow_id. from .plexus_runs|sum\(/i', array_column($sent, 0))));
         $this->assertSame(
             array_fill(0, $turn[0] === 'run' ? 2 : 1, [null, 0, null]),
             DB::table('plexus_runs')->get(['origin_run_id', 'origin_depth', 'chain_run_id'])->map(fn (\stdClass $row) => array_values((array) $row))->all(),
@@ -238,6 +243,76 @@ class ChatPathUnchangedTest extends TestCase
             $turn[0] === 'run' ? [[[], 'Write to Ann.'], [self::AFTER_THE_FIRST_TURN, 'And to Bob?']] : [[[], 'Write to Ann.']],
             array_map(fn (AgentSpec $spec) => [$spec->messages, $spec->prompt], $fake->specs),
         );
+    }
+
+    // Fails without: the flow given to ofRun() by Plexus::run(), and nothing read after the listeners where none is
+    #[DataProvider('turnsNoRunStarted')]
+    public function test_a_turns_end_asks_one_statement_of_the_listeners_and_nothing_else_new(array $settings, array $turn)
+    {
+        $this->version->flow->update(['settings' => $settings]);
+        $this->app->instance(Caller::class, new FakeCaller(
+            $this->answer(1.0, 'First.'), $this->answer(1.0, 'First.'), $this->answer(1.0, 'Second.'), $this->answer(1.0, 'Second.'),
+        ));
+        [$a, $b] = [$this->plexus->thread('kept', 'a'), $this->plexus->thread('kept', 'b')];
+        $this->say($a, 'Write to Ann.');
+        $this->say($b, 'Write to Ann.');
+        $second = fn (Thread $thread) => $this->plexus->run('kept', ['text' => 'And to Bob?'], $thread, $this->version);
+
+        // Inside withoutTriggers() the end of a run asks nothing: what is left is the turn alone.
+        $alone = $this->statementsOf(fn () => $this->plexus->withoutTriggers(fn () => $second($a)));
+        if ($turn[0] === 'refused') {
+            // The turns before hold the answer: without this a refused one that asks would go unseen.
+            $this->forgetTheListenersTableSeen();
+        }
+        $sent = [];
+        $this->statementsOfWithBindings(fn () => $second($b), $sent);
+
+        $listeners = array_filter($sent, fn (array $query) => str_contains($query[0], 'plexus_listeners'));
+        $this->assertSame($turn[0] === 'run' ? [['flow', 'kept']] : [], array_values(array_column($listeners, 1)));
+        $this->assertSame($alone, array_values(array_column(array_diff_key($sent, $listeners), 0)));
+    }
+
+    // Fails without: the table remembered by the cache once it was seen, for the turns of other requests
+    public function test_a_turns_end_asks_the_schema_only_until_the_table_was_seen()
+    {
+        $this->app->instance(Caller::class, new FakeCaller($this->answer(1.0, 'First.'), $this->answer(1.0, 'Second.'), $this->answer(1.0, 'Third.')));
+        $thread = $this->plexus->thread('kept', 'a');
+        $this->say($thread, 'Write to Ann.');
+        $askings = fn (string $text) => count(preg_grep("/'plexus_listeners'/", $this->statementsOf(fn () => $this->say($thread, $text))));
+
+        $this->forgetTheListenersTableSeen();
+        $this->assertSame(1, $askings('And to Bob?'));
+
+        // The next request holds no answer of its own.
+        $this->app->forgetInstance(Listener::MIGRATED);
+        $this->assertSame(0, $askings('And to Eve?'));
+    }
+
+    // Fails without: ofRun() leaving the run it is given as the caller holds it
+    public function test_a_turn_of_a_flow_that_is_listened_to_answers_the_same()
+    {
+        Queue::fake();
+        $this->freezeSecond();
+        $this->app->instance(Caller::class, new FakeCaller($this->answer(1.0, 'First.'), $this->answer(1.0, 'First.')));
+        [$a, $b] = [$this->plexus->thread('kept', 'a'), $this->plexus->thread('kept', 'b')];
+        $alone = $this->say($a, 'Write to Ann.');
+        $kept = $this->version;
+        $after = $this->listeningToFlow('kept', fields: ['structured.score']);
+        $this->version = $kept;
+
+        $listened = $this->say($b, 'Write to Ann.');
+
+        $own = ['id' => 1, 'thread_id' => 1, 'duration_ms' => 1];
+        $this->assertSame(array_diff_key($alone->getAttributes(), $own), array_diff_key($listened->getAttributes(), $own));
+        $this->assertSame(array_keys($alone->getRelations()), array_keys($listened->getRelations()));
+        $this->assertEquals(
+            array_diff_key((array) DB::table('plexus_runs')->find($alone->getKey()), $own),
+            array_diff_key((array) DB::table('plexus_runs')->find($listened->getKey()), $own),
+        );
+        $this->assertSame(History::thread($a), History::thread($b));
+        $started = Run::where('flow_id', $after->getKey())->sole();
+        $this->assertSame(['queued', $listened->getKey()], [$started->status, (int) $started->origin_run_id]);
+        Queue::assertPushed(RunQueued::class, 1);
     }
 
     public function test_the_dashboards_json_of_a_run_is_the_same_bytes()

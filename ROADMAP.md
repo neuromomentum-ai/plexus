@@ -4,46 +4,79 @@ What comes next in Plexus, in the order it is built.
 
 There are no dates here. A version is released when its tests pass and its review is done. Each version below is a [milestone](https://github.com/neuromomentum-ai/plexus/milestones) with its issues, where you can follow the work or comment on it.
 
+Before v1.0.0 the second number names a stage of the work, and the third a part of that stage small enough to be built and reviewed at once. A part only adds to what is there. A change that asks something of your application comes with the first version of a stage, with an upgrade note. If a mend is needed in between, it takes the next free number and the parts after it move by one, so read the numbers within a stage as an order. From v1.0.0 the numbers follow semantic versioning.
+
 Plexus is an engine for agent flows that must be trusted. Every new piece goes through the gates that exist today: versions are immutable and hashed, a version that calls a model goes live only after an evaluation of that exact version has passed, and fences stand in front of every run that an application, a schedule, a webhook or an event starts. An evaluation plays a flow outside the fences.
 
 ## Now
-
-### v0.5.7: A mail starts a flow
-
-- **An incoming mail starts a flow.** Your application receives the mail and hands it to Plexus with one call. The sender, the recipient, the subject and the text go into the run's input. Plexus itself is not planned to receive mail.
-
-The trigger is planned to keep the rules that the triggers at a record, at a Laravel event and at the end of a flow's run keep today:
-
-- one event makes at most one run of a flow;
-- a run starts only after the database transaction that raised the event has committed, and for a mail the `after_commit` setting of the queue connection decides this;
-- only the fields you name go into the run's input, and a mail's four always go;
-- a trigger belongs to a version of the flow and goes live with it through the same gate;
-- a new trigger only watches until a person turns it on;
-- a flow cannot set itself off without end;
-- an evaluation starts no run of another flow.
-
-## Next
 
 ### v0.5.8: A better approval mail
 
 - **The mail shows the whole text to approve.** Today it cuts the text at 2000 characters, and the rest is only in the dashboard.
 - **It says what is asked.** The subject is planned to name the flow and the time limit. In the mail, the question and the text are planned to stand apart, with a button that opens the run in the dashboard, and a plain text part for mail programs that show no HTML. Your application can still replace the view with its own.
 
-### v0.6.0: Flow control
+## Next
 
-- **Transform node.** It reshapes a step's output for the next step without a model call.
-- **Loop over a list.** "Do this for each item", with an upper bound, so that a loop cannot spend without end. Today a graph goes back only where a judge or an approval sends the work to be done again.
+### v0.5.9: A loading mark
+
+- **A page that is still reading shows a mark drawn from the logo.** Today it shows the word "Reading…" until its data arrives, and on a long list that word can stay on the screen for a while. The mark is planned to be the logo's three branches in motion.
+- **One mark for every page.** Pages, long lists and the parts of a page that read on their own are planned to show the same one.
+
+## v0.6: The flow's shape
+
+This stage covers what happens when a step fails, and adds two nodes that shape the work between steps.
+
+### v0.6.0: An error branch
+
 - **Error branch.** A branch taken when a node fails, instead of the whole run failing, beside the `refused` and `cut` ports an agent and a classify can have today and the `failed` port of a sub-flow.
 
-### v0.7.0: Ready-made tools
+### v0.6.1: A failed run goes on
 
-Tools planned to ship with Plexus, beside `read_feed`, the one tool it ships today. Each is planned to act only within what your configuration names.
+- **A failed run goes on from the step that failed.** Today a run that failed stays failed, and running the flow again repeats every step and its cost. A failed run is planned to be continued from the dashboard at the step that failed, with what the earlier steps returned kept.
 
-- **`http_request`:** https only, to the hosts you allow, with a bound on time and size.
-- **`send_mail`:** to the addresses or roles you allow, not to an address a model invents.
-- **`notify`:** through your application's Laravel notifications.
-- **`dispatch_job`:** for the jobs you register.
-- **A page for these tools.** A page of the dashboard is planned where the tools Plexus ships are switched on and their settings are kept. A line of your code that registers one of them today is planned to keep working unchanged.
+### v0.6.2: A run becomes a case
+
+- **A run becomes a case.** A run on the Runs page is planned to be saved as one of the flow's cases, with the input it was given, so that every later evaluation plays it. A fault seen once in a real run is then tested in every later version.
+
+### v0.6.3: A transform node
+
+- **Transform node.** It reshapes a step's output for the next step without a model call.
+
+### v0.6.4: A loop over a list
+
+- **Loop over a list.** "Do this for each item", with an upper bound, so that a loop cannot spend without end. Today a graph goes back only where a judge or an approval sends the work to be done again.
+
+## v0.7: Tools and MCP
+
+This stage opens flows to agents outside your application, and gives the tools a flow's agents use a page of their own.
+
+### v0.7.0: Flows as MCP tools
+
+- **An outside agent calls a flow.** A flow you choose is planned to be offered as a tool over MCP, so that an agent outside your application, or an assistant in an editor, can call it. Only the flows you name are offered, and a call runs the live version.
+- **A call is a run like any other.** The fences stand in front of it, and the run is on the Runs page with its steps and its cost.
+
+### v0.7.1: A page for tools
+
+One page of the dashboard is planned for the tools a flow's agents can use. Today a tool is registered by a line of your code, and Plexus ships one tool, `read_feed`.
+
+- **A page for tools.** Each tool is switched on there and its settings are kept there. A line of your code that registers a tool today is planned to keep working unchanged.
+- **Your application's tools.** The tools your application registers are planned to stand on that page. The ready-made tools and the tools of MCP servers join them in the two versions that follow, so that every tool a flow can use is in one list.
+
+### v0.7.2: Ready-made tools
+
+- **Ready-made tools.** Four tools are planned to ship with Plexus, beside `read_feed`. Each is planned to act only within what your configuration names:
+  - **`http_request`:** https only, to the hosts you allow, with a bound on time and size.
+  - **`send_mail`:** to the addresses or roles you allow, not to an address a model invents.
+  - **`notify`:** through your application's Laravel notifications.
+  - **`dispatch_job`:** for the jobs you register.
+
+### v0.7.3: Tools of MCP servers
+
+- **Tools of MCP servers.** An MCP server you name is planned to be connected on the page, and the tools it offers chosen one by one.
+
+## v0.8: A chat window
+
+This stage puts a chat window into the dashboard, and then shows a reply while it is being written.
 
 ### v0.8.0: A chat window
 
@@ -56,17 +89,57 @@ Tools planned to ship with Plexus, beside `read_feed`, the one tool it ships tod
 
 - **Streaming replies** for flows run on a thread (`trigger.chat`). The answer is planned to arrive as the model writes it, in the chat window and in your application's code.
 
+## v0.9: Vector knowledge
+
+Today the documents of a knowledge base are given to the model whole, which suits a few documents. This stage adds search over many.
+
+### v0.9.0: Search over many documents
+
+- **Vector knowledge.** A knowledge base is planned to be searched: its documents are cut into chunks, each chunk gets an embedding, and a step is given only the chunks that fit the question. The vectors are planned to be kept in PostgreSQL with pgvector, on a database connection of their own, so that your application's main database stays what it is.
+
+### v0.9.1: Sources read on the queue
+
+- **Ingestion on the queue.** A source is planned to be read by a queued job: a file you upload, a URL read once, or a source class your application registers.
+
+### v0.9.2: Citations
+
+- **Citations.** An answer is planned to name the documents it drew on, where a flow asks for that.
+
+## v0.10: Extension points
+
+The last stage before v1.0.0 lets your application, or a package built on Plexus, add to it without a fork.
+
+### v0.10.0: A scope resolver
+
+- **A scope resolver.** Every read and write of flows, runs, knowledge, tokens and budgets is planned to pass a resolver your application can bind. By default there is one scope, as today.
+
+### v0.10.1: Pages added to the dashboard
+
+- **Pages added to the dashboard.** Your application, or a package, is planned to add a page of its own to the dashboard, with a place in the menu.
+
+### v0.10.2: Events for what a person does
+
+- **Events for what a person does.** Plexus is planned to fire a Laravel event when a person acts in the dashboard, such as making a version live or answering an approval, so that your application can keep its own record.
+
+### v0.10.3: A resolver for a provider's key
+
+- **A resolver for a provider's key.** Where a provider's key comes from is planned to be a resolver your application can bind. By default the key is read from your configuration, as today.
+
+## v1.0
+
+### v1.0.0: The first stable version
+
+No new features are planned for it. The interface your application relies on is declared stable, the upgrade notes are gathered into one guide, and the documentation is read through once more. From this version the numbers follow semantic versioning.
+
 ## Later
 
-Planned, with no version and no order yet:
+Planned for after v1.0.0, with no version and no order yet:
 
 - **A run started once,** at a day and hour you set.
-- **Vector knowledge.** Search over many documents with pgvector, ingestion on the queue, and optional citations.
 - **Tracing.** An OpenTelemetry export of each run and step, with redaction before anything leaves your application. Off by default.
-- **An MCP server.** An outside agent lists flows, reads a version, drafts a new one, runs a draft and starts an evaluation, under the dashboard's gates.
+- **Flows built over MCP.** An outside agent lists flows, reads a version, drafts a new one, runs a draft and starts an evaluation, under the dashboard's gates.
 - **An AI builder in the dashboard.** Describe a flow and get a draft version. The draft is held to the same evaluation gate as a flow a person built.
-- **Developer conveniences.** Pin a node's output, replay a run with changed input, retry one failed step, and a fluent PHP builder for flows.
-- **Extension points,** before v1.0: a scope resolver, pages added to the dashboard, events for what a person does, and a resolver for a provider's key.
+- **Developer conveniences.** Pin a node's output, replay a run with changed input, and a fluent PHP builder for flows.
 
 ## Have a say
 

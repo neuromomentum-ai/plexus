@@ -47,6 +47,16 @@ A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or 
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
 
+## Going back to 0.5.6
+
+0.5.6 has no node `trigger.mail`, and every run of a version that holds one fails there. It has no `Plexus::mailbox()` and no `Plexus::received()` either. Before you go back:
+
+1. Take the calls of these two out of your application's code.
+2. In each flow whose active version starts at a mail, activate a version that does not.
+3. Let the queued runs of every version that starts at a mail end.
+
+A trigger with a condition that uses `contains` or `not_contains` starts no run in 0.5.6, and no error is reported.
+
 ## Going back to 0.5.5
 
 0.5.5 has no node `subflow`, and every run of a version that holds one fails there. Before you go back:

@@ -6,6 +6,8 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-26
+
 A mail can start a flow, and a trigger's condition can ask whether a text contains another.
 
 After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. The mail trigger uses the tables of the other triggers, so there is no migration.
@@ -14,6 +16,7 @@ After updating, run `php artisan plexus:install` to copy the dashboard's new fil
 
 - If your application replaces `NeuroMomentum\Plexus\Triggers\Firings` with a class of its own, change its `handle()`. It is now `public function handle(Fired $fired): array` and returns the list of the runs that were asked for or found. It returned `void`.
 - If your application registers a node type of its own named `trigger.mail`, yours is the one that runs. Where it is a trigger and its config has a `mailbox` that holds a name, Plexus reads it as a mail trigger with a mode.
+- If you go back to 0.5.6 later, first take `Plexus::mailbox()` and `Plexus::received()` out of your code, and activate a version without a `trigger.mail` node in every flow whose active version has one. See [Going back to 0.5.6](docs/reference/installation.md#going-back-to-056).
 
 The rest happens only once one of your flows has a mail trigger or one of the two new operators.
 
@@ -500,7 +503,8 @@ After updating, run `php artisan plexus:install` and `php artisan migrate`. The 
 - The library's pages read which versions hold a skill or a knowledge base from a new table, `plexus_version_copies`, which its migration fills from the versions there and `php artisan plexus:copies` writes again; what a source gives is kept for `source_cache_seconds` (60), and the versions list costs the same number of queries whatever its length, and one more only for a version whose pass stands on overrules.
 - A check that throws while a write reads the stored cases of a flow, or while an imported file's own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console's overrule and import and the evaluate dialog say the check's sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation's start, an evaluation's play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.
 
-[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.7...HEAD
+[0.5.7]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.7
 [0.5.6]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.6
 [0.5.5]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.5
 [0.5.4]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.4

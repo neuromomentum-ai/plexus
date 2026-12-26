@@ -24,6 +24,11 @@ The trigger is planned to keep the rules that the triggers at a record, at a Lar
 
 ## Next
 
+### v0.5.8: A better approval mail
+
+- **The mail shows the whole text to approve.** Today it cuts the text at 2000 characters, and the rest is only in the dashboard.
+- **It says what is asked.** The subject is planned to name the flow and the time limit. In the mail, the question and the text are planned to stand apart, with a button that opens the run in the dashboard, and a plain text part for mail programs that show no HTML. Your application can still replace the view with its own.
+
 ### v0.6.0: Flow control
 
 - **Transform node.** It reshapes a step's output for the next step without a model call.

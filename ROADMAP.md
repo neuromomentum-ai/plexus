@@ -8,15 +8,11 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.5.6: Flows call flows
+### v0.5.7: A mail starts a flow
 
-- **Sub-flow node.** One flow calls another flow and gets its output. The called flow's own fences apply, and the called run is a run of its own. The node is planned to draw the fields the called flow's trigger names as a form, with no JSON to type.
-- **The called version is pinned.** The caller's version holds the exact version of the called flow and runs only that one. An evaluation of the caller plays the called version too, so the gate proves what runs. A new version of the called flow reaches a caller through a new version of the caller and its evaluation.
-- **Who is affected.** Before a new version of a called flow is activated, the dashboard lists the flows that call it and the version each of them runs.
+- **An incoming mail starts a flow.** Your application receives the mail and hands it to Plexus with one call. The sender, the recipient, the subject and the text go into the run's input. Plexus itself is not planned to receive mail.
 
-## Next
-
-v0.5.7 below adds a trigger, an incoming mail. It is planned to keep the rules that the triggers at a record, at a Laravel event and at the end of a flow's run keep today:
+The trigger is planned to keep the rules that the triggers at a record, at a Laravel event and at the end of a flow's run keep today:
 
 - one event makes at most one run of a flow;
 - a run starts only after the database transaction that raised the event has committed;
@@ -26,15 +22,13 @@ v0.5.7 below adds a trigger, an incoming mail. It is planned to keep the rules t
 - a flow cannot set itself off without end;
 - an evaluation starts no run of another flow.
 
-### v0.5.7: A mail starts a flow
-
-- **An incoming mail starts a flow.** Your application receives the mail and hands it to Plexus with one call. The sender, the recipient, the subject and the text go into the run's input. Plexus itself is not planned to receive mail. The trigger keeps the triggers' rules.
+## Next
 
 ### v0.6.0: Flow control
 
 - **Transform node.** It reshapes a step's output for the next step without a model call.
 - **Loop over a list.** "Do this for each item", with an upper bound, so that a loop cannot spend without end. Today a graph goes back only where a judge or an approval sends the work to be done again.
-- **Error branch.** A branch taken when a node fails, instead of the whole run failing, beside the `refused` and `cut` ports an agent and a classify can have today.
+- **Error branch.** A branch taken when a node fails, instead of the whole run failing, beside the `refused` and `cut` ports an agent and a classify can have today and the `failed` port of a sub-flow.
 
 ### v0.7.0: Ready-made tools
 
